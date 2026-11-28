@@ -136,6 +136,13 @@ impl Driver for SystemDriver {
         false
     }
     fn type_text(&mut self, v: &str, s: TypingSpeed) -> Result<(), FillError> {
+        // D-125: a password field turns on macOS's Secure Input, and the typed characters (sent
+        // with their text, as enigo does) do not reach it: the page then has no password. It is
+        // pasted there, the clipboard put back right after.
+        if ax::focus_in(Some(self.pid)) == Focus::Password {
+            crate::log("mac: password field, pasted");
+            return self.kb.paste(v);
+        }
         self.kb.type_text(v, s)
     }
     fn press(&mut self, k: Key) -> Result<(), FillError> {

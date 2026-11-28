@@ -24,6 +24,9 @@
   deux essais existants.
 - Retour sur le build 8ffd3d6 : tout fonctionne, sauf sur Mac le mot de passe qui attendait un
   second appui (D-124, corrigé) ; Renew soon à 7 jours (mensuel) / 21 jours (annuel) (D-120).
+- Retour sur 53ff121 : mot de passe vide sur Mac (une et deux pages) : Secure Input, le mot de
+  passe est maintenant collé (D-125). Build d'essai Mac Intel seul demandé ; après validation de
+  l'utilisateur : étiquette v0.2.5 et brouillon.
 - Prochaine étape : build d'essai (Windows + macOS) dans `D:\.PRJCT_Perso\Dev\Cleis\builds\`,
   puis étiquette v0.2.5 après validation de l'utilisateur.
 

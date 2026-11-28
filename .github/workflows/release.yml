@@ -2,7 +2,7 @@ name: Build
 
 # Release builds of the desktop app.
 # - Run by hand on main (a dispatch): Windows installer (D-75) as a workflow artifact; macOS too
-#   when asked (input `macos`).
+#   when asked (input `macos`). Input `only`: a single Mac build, without Windows (a quick test).
 # - A `v*` tag (tag.yml dispatches this workflow on it): every build, attached to a DRAFT release
 #   that a person reviews and publishes.
 # Order (D-107): servers (Linux, QNAP) > Windows > macOS Apple silicon > macOS Intel. The repository
@@ -21,6 +21,11 @@ on:
         description: Also build for macOS (Apple silicon and Intel, unsigned)
         type: boolean
         default: false
+      only:
+        description: Only this build (no Windows)
+        type: choice
+        options: [all, mac-intel, mac-apple-silicon]
+        default: all
 
 permissions:
   contents: read
@@ -32,6 +37,7 @@ jobs:
   windows:
     # D-78: the installer carries Cleis Server for a NAS (QNAP packages, Linux servers).
     needs: server-qnap
+    if: inputs.only == '' || inputs.only == 'all'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -186,14 +192,22 @@ jobs:
   # D-109: a Cleis.app (Info.plist, icon, the NAS servers in its resources), ad-hoc signed (no
   # Apple membership: not notarized), in a disk image with the Applications shortcut.
   macos:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.macos
-    needs: windows
+    # After Windows, or alone when only one Mac is asked (input `only`).
+    if: >-
+      ${{ !cancelled() && needs.server-qnap.result == 'success'
+      && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+      && (startsWith(github.ref, 'refs/tags/v') || inputs.macos
+          || startsWith(inputs.only, 'mac-')) }}
+    needs: [server-qnap, windows]
     strategy:
       max-parallel: 1
       matrix:
-        include:
-          - { arch: arm64, lipo: arm64, label: apple-silicon, runner: macos-15, minimum: "11.0" }
-          - { arch: x64, lipo: x86_64, label: intel, runner: macos-15-intel, minimum: "10.15" }
+        include: >-
+          ${{ fromJSON(
+            inputs.only == 'mac-intel' && '[{"arch":"x64","lipo":"x86_64","label":"intel","runner":"macos-15-intel","minimum":"10.15"}]'
+            || inputs.only == 'mac-apple-silicon' && '[{"arch":"arm64","lipo":"arm64","label":"apple-silicon","runner":"macos-15","minimum":"11.0"}]'
+            || '[{"arch":"arm64","lipo":"arm64","label":"apple-silicon","runner":"macos-15","minimum":"11.0"},{"arch":"x64","lipo":"x86_64","label":"intel","runner":"macos-15-intel","minimum":"10.15"}]'
+          ) }}
     runs-on: ${{ matrix.runner }}
     env:
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.minimum }}

@@ -58,12 +58,26 @@ impl Keyboard {
         .map_err(input)
     }
 
-    /// Puts `value` on the clipboard, pastes it, then empties the clipboard.
+    /// Puts `value` on the clipboard, pastes it, then puts back what the clipboard held (or
+    /// empties it). The value is marked for clipboard history tools to leave out (macOS
+    /// concealed type, Windows history and cloud, Linux password managers' hint).
     pub fn paste(&mut self, value: &str) -> Result<(), FillError> {
         use enigo::Key as K;
         let clip = |e: arboard::Error| FillError::Clipboard(e.to_string());
         let mut cb = arboard::Clipboard::new().map_err(clip)?;
-        cb.set_text(value.to_owned()).map_err(clip)?;
+        let before = cb.get_text().ok();
+        {
+            #[cfg(target_os = "macos")]
+            use arboard::SetExtApple as _;
+            #[cfg(all(unix, not(target_os = "macos")))]
+            use arboard::SetExtLinux as _;
+            #[cfg(windows)]
+            use arboard::SetExtWindows as _;
+            cb.set()
+                .exclude_from_history()
+                .text(value.to_owned())
+                .map_err(clip)?;
+        }
         let modifier = if cfg!(target_os = "macos") {
             K::Meta
         } else {
@@ -77,6 +91,9 @@ impl Keyboard {
         r.map_err(input)?;
         // The target reads the clipboard asynchronously: give it time before clearing.
         std::thread::sleep(Duration::from_millis(400));
-        cb.clear().map_err(clip)
+        match before {
+            Some(t) if !t.is_empty() => cb.set_text(t).map_err(clip),
+            _ => cb.clear().map_err(clip),
+        }
     }
 }

@@ -1182,6 +1182,17 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   champs en un appel (`AXUIElementsForSearchPredicate`, `AXTextFieldSearchKey`, la recherche de
   VoiceOver que Chromium, Safari et Firefox servent), puis garde un champ sécurisé actif et
   visible (taille non nulle). Sans cette recherche : parcours de la page seule, 2,5 s au plus.
+- **D-125 Mac : mot de passe collé dans son champ** (28/11/2026). Retour sur le build 53ff121 :
+  sur g2a.com (une page) le site répondait « Saisissez un mot de passe valide », et sur une
+  connexion en deux pages la page du mot de passe restait vide. Un champ mot de passe allume
+  l'entrée sécurisée de macOS (Secure Input), et les caractères envoyés avec leur texte (ce que fait
+  `enigo` : `CGEventKeyboardSetUnicodeString`) n'y arrivent pas ; coller y arrive (constat
+  identique chez Keyboard Maestro). Sur Mac, quand le champ qui a le clavier est un champ mot de
+  passe, la valeur est collée : presse-papiers marqué pour les outils d'historique
+  (`exclude_from_history` : type « concealed » de nspasteboard.org ; historique et nuage exclus
+  sous Windows), puis remis à son contenu d'avant 400 ms après (ou vidé). Le reste se tape comme
+  avant. Au passage : le flux de build accepte `only` (`mac-intel`, `mac-apple-silicon`) pour un
+  seul build Mac sans Windows (essai rapide).
 - **D-123 Éléments de même nom regroupés** (28/11/2026, maquettes 53c–53e). Dans un même dossier,
   les éléments de même nom (casse et accents à part) tiennent sur une ligne : l'icône devient « › »
   au survol, « ⌄ » ouverte ; nombre de comptes dans Username, site commun, état le plus urgent,
