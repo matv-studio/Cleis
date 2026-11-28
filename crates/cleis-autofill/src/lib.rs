@@ -301,6 +301,7 @@ pub fn run<D: Driver>(
                     log(&format!("run: {f:?} refused, focus {focus:?}"));
                     return Err(FillError::NotAField);
                 }
+                log(&format!("run: {f:?} into {focus:?}, {method:?}"));
                 match method {
                     FillMethod::Paste => driver.paste(v)?,
                     FillMethod::Type => driver.type_text(v, speed)?,

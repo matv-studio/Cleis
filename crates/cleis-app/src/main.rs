@@ -68,6 +68,25 @@ fn main() {
             .ok()
             .and_then(|p| p.parent().map(|d| d.join("cleis-autofill.log")));
         cleis_autofill::set_log_file(log);
+    } else if cfg!(target_os = "macos") {
+        // D-126: on a Mac the fills are new; their steps (never values) go to the user's logs
+        // (Console.app shows them), kept under 512 KB.
+        let log = std::env::var_os("HOME").map(|h| {
+            PathBuf::from(h)
+                .join("Library")
+                .join("Logs")
+                .join("Cleis")
+                .join("autofill.log")
+        });
+        if let Some(l) = &log {
+            if let Some(d) = l.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            if std::fs::metadata(l).is_ok_and(|m| m.len() > 512 * 1024) {
+                let _ = std::fs::rename(l, l.with_extension("old.log"));
+            }
+        }
+        cleis_autofill::set_log_file(log);
     }
     let unlocked = flag("--unlocked") && demo;
     let tab = value("--tab");

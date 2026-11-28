@@ -1193,6 +1193,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   sous Windows), puis remis à son contenu d'avant 400 ms après (ou vidé). Le reste se tape comme
   avant. Au passage : le flux de build accepte `only` (`mac-intel`, `mac-apple-silicon`) pour un
   seul build Mac sans Windows (essai rapide).
+- **D-126 Journal des remplissages sur Mac** (29/11/2026). Le correctif D-125 n'a rien changé
+  chez l'utilisateur, et sans Mac ici chaque correction restait une hypothèse. Sur Mac, chaque
+  remplissage écrit ses étapes dans `~/Library/Logs/Cleis/autofill.log` (visible dans
+  Console.app ; jamais de valeur : programme, champ qui a le clavier avec son rôle et sous-rôle
+  d'Accessibilité, Secure Input allumé ou non, touches envoyées, collage, recherche du champ mot
+  de passe), ramené sous 512 Ko (l'ancien gardé en `.old.log`).
 - **D-123 Éléments de même nom regroupés** (28/11/2026, maquettes 53c–53e). Dans un même dossier,
   les éléments de même nom (casse et accents à part) tiennent sur une ligne : l'icône devient « › »
   au survol, « ⌄ » ouverte ; nombre de comptes dans Username, site commun, état le plus urgent,

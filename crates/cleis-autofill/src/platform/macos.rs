@@ -101,6 +101,19 @@ pub struct SystemDriver {
     pid: i32,
     kb: Keyboard,
     browser: bool,
+    /// The last focus logged (D-126: each change, not each poll).
+    seen: String,
+}
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> bool;
+}
+
+/// Whether macOS's Secure Input is on (a password field somewhere has the keyboard).
+fn secure_input() -> bool {
+    // SAFETY: no arguments, reads a system flag.
+    unsafe { IsSecureEventInputEnabled() }
 }
 
 impl SystemDriver {
@@ -111,10 +124,12 @@ impl SystemDriver {
             .map(|s| s.to_string().to_ascii_lowercase())
             .unwrap_or_default();
         let browser = ax::prepare_browser(pid, &program);
+        crate::log(&format!("mac: fill in {program} (browser {browser})"));
         Ok(Self {
             pid,
             kb: Keyboard::new()?,
             browser,
+            seen: String::new(),
         })
     }
 }
@@ -124,7 +139,13 @@ impl Driver for SystemDriver {
         Ok(front_pid() == Some(self.pid))
     }
     fn focus(&mut self) -> Focus {
-        ax::focus_in(Some(self.pid))
+        let f = ax::focus_in(Some(self.pid));
+        let d = format!("{f:?} ({})", ax::describe_focus(self.pid));
+        if d != self.seen {
+            crate::log(&format!("mac: focus {d}, secure input {}", secure_input()));
+            self.seen = d;
+        }
+        f
     }
     fn in_browser(&self) -> bool {
         self.browser
@@ -139,13 +160,24 @@ impl Driver for SystemDriver {
         // D-125: a password field turns on macOS's Secure Input, and the typed characters (sent
         // with their text, as enigo does) do not reach it: the page then has no password. It is
         // pasted there, the clipboard put back right after.
-        if ax::focus_in(Some(self.pid)) == Focus::Password {
-            crate::log("mac: password field, pasted");
-            return self.kb.paste(v);
+        let f = ax::focus_in(Some(self.pid));
+        crate::log(&format!(
+            "mac: {} characters into {f:?}, secure input {}",
+            v.chars().count(),
+            secure_input()
+        ));
+        if f == Focus::Password {
+            let r = self.kb.paste(v);
+            crate::log(&format!(
+                "mac: pasted ({})",
+                if r.is_ok() { "ok" } else { "error" }
+            ));
+            return r;
         }
         self.kb.type_text(v, s)
     }
     fn press(&mut self, k: Key) -> Result<(), FillError> {
+        crate::log(&format!("mac: press {k:?}"));
         self.kb.press(k)
     }
     fn paste(&mut self, v: &str) -> Result<(), FillError> {

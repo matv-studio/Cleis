@@ -325,6 +325,28 @@ fn walk<T>(
     None
 }
 
+/// The focused element of `pid` as the log shows it (D-126): role, subrole, whether its value
+/// reads, never the value.
+pub fn describe_focus(pid: i32) -> String {
+    let Some(app) = Elem::app(pid) else {
+        return "no app element".into();
+    };
+    let (err, v) = app.raw("AXFocusedUIElement");
+    let Some(e) = v.map(Elem) else {
+        return format!("no focused element (AX error {err})");
+    };
+    format!(
+        "role={} subrole={} value={}",
+        e.role(),
+        e.subrole(),
+        if e.attr("AXValue").is_some() {
+            "readable"
+        } else {
+            "none"
+        }
+    )
+}
+
 /// What kind of field has the keyboard (in `pid` when given, else wherever it is).
 pub fn focus_in(pid: Option<i32>) -> Focus {
     let e = pid
@@ -408,9 +430,16 @@ pub fn focus_password_field(pid: i32) -> Option<bool> {
     let app = Elem::app(pid)?;
     let win = app.element("AXFocusedWindow")?;
     let area = web_area(&app, &win);
+    crate::log(&format!(
+        "mac: password search, web area {}",
+        area.is_some()
+    ));
     let field = match area.as_ref() {
         Some(a) => match text_fields(a) {
-            Some(all) => all.into_iter().find(usable_password),
+            Some(all) => {
+                crate::log(&format!("mac: {} text fields in the page", all.len()));
+                all.into_iter().find(usable_password)
+            }
             None => walk(a, 20_000, Duration::from_millis(2500), |e| {
                 usable_password(e).then(|| Elem(e.0.clone()))
             }),
@@ -420,9 +449,11 @@ pub fn focus_password_field(pid: i32) -> Option<bool> {
         }),
     };
     let Some(field) = field else {
+        crate::log("mac: no usable password field");
         return Some(false);
     };
     if !field.set_bool("AXFocused", true) {
+        crate::log("mac: the password field refused the focus");
         return Some(false);
     }
     for _ in 0..15 {
@@ -431,5 +462,9 @@ pub fn focus_password_field(pid: i32) -> Option<bool> {
         }
         std::thread::sleep(Duration::from_millis(30));
     }
+    crate::log(&format!(
+        "mac: focus set, but reads {}",
+        describe_focus(pid)
+    ));
     Some(false)
 }
