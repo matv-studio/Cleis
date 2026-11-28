@@ -67,6 +67,7 @@ for theme in ${THEMES:-dark}; do
   shot "sign-in-edit-$theme" --demo --unlocked --menu sign-edit --theme $theme
   shot "health-find-$theme" --demo --unlocked --menu health-find --theme $theme
   shot "health-find-none-$theme" --demo --unlocked --menu health-none --theme $theme
+  shot "ax-attention-$theme" --demo --unlocked --menu ax-attention --theme $theme
   shot "org-sync-$theme" --demo --unlocked --tab settings --page org-backups --menu org-backup-list --theme $theme
   # 27/11/2026 (D-104): Microsoft and Google sync.
   shot "account-pick-microsoft-$theme" --demo --unlocked --tab settings --page account --menu pick-microsoft --theme $theme

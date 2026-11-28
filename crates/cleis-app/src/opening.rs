@@ -104,7 +104,22 @@ pub fn mode(vault: &Path) -> Mode {
 
 /// Whether Windows Hello can be offered here.
 pub fn hello_available() -> bool {
-    cleis_autofill::unlock::hello_available()
+    stand_in().is_some() || cleis_autofill::unlock::hello_available()
+}
+
+/// Tests: Windows Hello replaced by a function giving the key (no system prompt).
+pub type HelloStandIn = fn(&[u8]) -> Result<Zeroizing<[u8; 32]>, String>;
+static STAND_IN: std::sync::Mutex<Option<HelloStandIn>> = std::sync::Mutex::new(None);
+
+/// Tests only: Windows Hello answered by `f` from now on in this process.
+pub fn set_hello_stand_in(f: Option<HelloStandIn>) {
+    if let Ok(mut s) = STAND_IN.lock() {
+        *s = f;
+    }
+}
+
+fn stand_in() -> Option<HelloStandIn> {
+    STAND_IN.lock().ok().and_then(|s| *s)
 }
 
 /// The system's own way to check who is there: Windows Hello on Windows, Touch ID on a Mac,
@@ -153,6 +168,9 @@ pub fn hello_check() -> Result<(), String> {
 /// The key Windows Hello gives for `challenge` (the prompt is shown). Blocks: run it off the
 /// interface thread.
 pub fn hello_key(challenge: &[u8]) -> Result<Zeroizing<[u8; 32]>, String> {
+    if let Some(f) = stand_in() {
+        return f(challenge);
+    }
     let sig = Zeroizing::new(cleis_autofill::unlock::hello_sign(HELLO_KEY, challenge)?);
     Ok(Zeroizing::new(cleis_crypto::sha256(&sig)))
 }
@@ -364,6 +382,7 @@ pub fn open(path: &Path, hello: Option<&[u8; 32]>) -> Result<Vault, String> {
             )
         }
         (Mode::Pin, _) => return Err("The PIN is needed".into()),
+        _ if cfg!(target_os = "macos") => return Err("Touch ID is needed".into()),
         _ => return Err("Windows Hello is needed".into()),
     };
     locked.unlock_device(&key, &f.sealed).map_err(|e| match e {

@@ -1,9 +1,12 @@
 //! macOS: the app in front through AppKit (`NSWorkspace`), typing through `enigo`, which
 //! requires the Accessibility permission (System Settings › Privacy & Security).
 //!
-//! Field kinds and browser addresses are not read yet on macOS: plans run as classic
-//! auto-type, and items are matched by link or window name.
+//! Window titles, browser addresses and field kinds are read through Accessibility (`ax`), as
+//! UI Automation does on Windows (28/11/2026).
 #![allow(unsafe_code)]
+
+#[path = "macos_ax.rs"]
+mod ax;
 
 use super::keyboard::Keyboard;
 use crate::{Driver, FillError, Foreground, WindowRef};
@@ -12,14 +15,15 @@ use cleis_core::settings::TypingSpeed;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use std::time::{Duration, Instant};
 
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-}
-
 fn front_pid() -> Option<i32> {
     let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
     Some(app.processIdentifier())
+}
+
+/// The bundle id of the app in front, without reading its window (cheap: polled).
+pub fn front_program() -> Option<String> {
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    Some(app.bundleIdentifier()?.to_string().to_ascii_lowercase())
 }
 
 pub fn foreground() -> Option<Foreground> {
@@ -34,20 +38,29 @@ pub fn foreground() -> Option<Foreground> {
         .localizedName()
         .map(|s| s.to_string())
         .unwrap_or_default();
+    // The window's own title, as on Windows (the app's name without the permission).
+    let title = ax::window_title(pid).unwrap_or_else(|| app_name.clone());
     Some(Foreground {
         window: WindowRef(pid as u64),
         monitor: None,
         context: Context {
             program,
-            title: app_name.clone(),
+            title,
             app_name,
             url: None,
         },
     })
 }
 
-pub fn browser_url(_: WindowRef) -> Option<String> {
-    None
+pub fn browser_url(w: WindowRef) -> Option<String> {
+    let pid = w.0 as i32;
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+    let program = app
+        .bundleIdentifier()
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    ax::browser_url(pid, &program)
 }
 
 pub fn activate(w: WindowRef) -> Result<(), FillError> {
@@ -70,19 +83,15 @@ pub fn activate(w: WindowRef) -> Result<(), FillError> {
     }
 }
 
+/// Whether the Accessibility permission is given and works (a stale grant after an update
+/// says no, 28/11/2026).
 pub fn accessibility_allowed() -> bool {
-    // SAFETY: no arguments; reads this process's trust state.
-    unsafe { AXIsProcessTrusted() }
+    ax::working()
 }
 
-/// Opens the system prompt that leads to Privacy & Security › Accessibility.
+/// The system's prompt that adds Cleis to Privacy & Security › Accessibility.
 pub fn request_accessibility() -> bool {
-    if accessibility_allowed() {
-        return true;
-    }
-    // enigo shows the system prompt when created with the prompt setting on.
-    let _ = enigo::Enigo::new(&enigo::Settings::default());
-    accessibility_allowed()
+    accessibility_allowed() || ax::prompt()
 }
 
 /// enigo types independently of the keys held on the physical keyboard on macOS.
@@ -107,7 +116,10 @@ impl Driver for SystemDriver {
         Ok(front_pid() == Some(self.pid))
     }
     fn focus(&mut self) -> Focus {
-        Focus::Unknown
+        ax::focus()
+    }
+    fn focus_password_field(&mut self) -> Option<bool> {
+        ax::focus_password_field(self.pid)
     }
     fn set_value(&mut self, _: &str) -> bool {
         false
@@ -123,6 +135,30 @@ impl Driver for SystemDriver {
     }
     fn pause(&mut self, d: Duration) {
         std::thread::sleep(d);
+    }
+}
+
+/// Before a window is closed (28/11/2026): its keyboard focus is let go and it is hidden, so the
+/// Touch Bar stops watching its views. Closed at once, the Touch Bar's watcher was removed from
+/// a view already gone and AppKit ended the app (`_NSTouchBarFinderObservation`, MacBook Pro
+/// with a Touch Bar). `view`: the window's `NSView`, from its raw handle.
+pub fn retire_view(view: usize) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    let view = view as *mut AnyObject;
+    if view.is_null() {
+        return;
+    }
+    // SAFETY: `view` is the live NSView of a window still open (called before it closes), on
+    // the main thread; `window`, `makeFirstResponder:` and `orderOut:` are plain NSWindow calls.
+    unsafe {
+        let window: *mut AnyObject = msg_send![view, window];
+        if window.is_null() {
+            return;
+        }
+        let none: *mut AnyObject = std::ptr::null_mut();
+        let _: bool = msg_send![window, makeFirstResponder: none];
+        let _: () = msg_send![window, orderOut: none];
     }
 }
 

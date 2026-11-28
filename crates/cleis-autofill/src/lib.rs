@@ -20,7 +20,7 @@ use std::time::Duration;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-pub use platform::{accessibility_allowed, request_accessibility};
+pub use platform::{accessibility_allowed, front_program, request_accessibility, retire_view};
 
 /// Whether the system wants animations (Cleis' own, 26/11/2026, follow it).
 pub fn animations_enabled() -> bool {

@@ -44,6 +44,8 @@ pub struct Tokens {
     pub overlay: Hsla,
     pub range_track_bg: Hsla,
     pub selection: Hsla,
+    /// Selected text in the boxes (Ctrl+A…): the accent, whatever its scope (28/11/2026).
+    pub text_selection: Hsla,
     pub primary: Hsla,
     pub primary_ink: Hsla,
     pub focus: Hsla,
@@ -92,6 +94,7 @@ impl Tokens {
             overlay: c(rgba(0x0000008c)),
             range_track_bg: c(rgb(0x0c0c0c)),
             selection: text.opacity(0.14),
+            text_selection: text.opacity(0.28),
             primary: c(rgb(0xf2f2f2)),
             primary_ink: c(rgb(0x191919)),
             focus: c(rgb(0x9d9d9d)),
@@ -132,6 +135,7 @@ impl Tokens {
             overlay: c(rgba(0x00000047)),
             range_track_bg: c(rgb(0xc9c9c9)),
             selection: text.opacity(0.14),
+            text_selection: text.opacity(0.22),
             primary: c(rgb(0x1a1a1a)),
             primary_ink: c(rgb(0xffffff)),
             focus: c(rgb(0x626262)),
@@ -162,6 +166,8 @@ impl Tokens {
         let text: Rgba = self.text.into();
         self.focus = ah;
         self.stage_line = ah;
+        // The glyphs stay readable through it (gpui's own default is 40 %).
+        self.text_selection = ah.opacity(0.4);
         if scope != AccentScope::Minimal {
             self.primary = fill;
             self.primary_ink = ink_for(raw);
@@ -326,7 +332,7 @@ pub fn apply(appearance: &Appearance, cx: &mut App) {
     col.input = t.line_strong;
     col.ring = t.focus;
     col.caret = t.text;
-    col.selection = t.selection;
+    col.selection = t.text_selection;
     col.muted = t.surface_active;
     col.muted_foreground = t.text_muted;
     col.popover = t.surface_raised;

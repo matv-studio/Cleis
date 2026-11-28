@@ -27,6 +27,8 @@ pub struct QuickAccess {
     search: Entity<InputState>,
     query: String,
     selected: usize,
+    /// Closing (a Mac closes it a moment after hiding it).
+    closing: bool,
     _subs: Vec<Subscription>,
     _ticker: Task<()>,
 }
@@ -120,10 +122,36 @@ impl QuickAccess {
         // Opened from a shortcut pressed in another app: take the foreground explicitly, or the
         // keys typed next would still go to that app (seen on Windows, 25/11/2026).
         bring_to_front(window, cx);
-        let ticker = cx.spawn(async move |this, cx| {
+        // The 2FA codes count down; on a Mac the window also closes when another app is brought
+        // in front (a panel is not always told it lost the keyboard, 28/11/2026).
+        let ticker = cx.spawn_in(window, async move |this, cx| {
+            let mut n = 0u32;
             loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                n += 1;
+                let gone = if cfg!(target_os = "macos") {
+                    cx.background_spawn(async { cleis_autofill::front_program() })
+                        .await
+                } else {
+                    None
+                };
+                let ok = this.update_in(cx, |this, window, cx| {
+                    if let Some(front) = gone
+                        && !crate::autofill::is_cleis(&front)
+                        && front != this.fg.context.program
+                        && !window.is_window_active()
+                    {
+                        this.close(window, cx);
+                        return false;
+                    }
+                    if n.is_multiple_of(4) {
+                        cx.notify();
+                    }
+                    true
+                });
+                if !matches!(ok, Ok(true)) {
                     break;
                 }
             }
@@ -134,6 +162,7 @@ impl QuickAccess {
             search,
             query: String::new(),
             selected: 0,
+            closing: false,
             _subs: subs,
             _ticker: ticker,
         }
@@ -146,9 +175,26 @@ impl QuickAccess {
             .unwrap_or_default()
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closing {
+            return;
+        }
+        self.closing = true;
         if let Some(a) = self.app.upgrade() {
-            a.update(cx, |a, _| a.quick_access_closed());
+            a.update(cx, |a, cx| a.quick_access_closed(cx));
+        }
+        // Mac: hidden and let go first, closed a moment later (the Touch Bar crash, 28/11/2026).
+        #[cfg(target_os = "macos")]
+        if let Some(v) = crate::tray::ns_view_of(window) {
+            cleis_autofill::retire_view(v);
+            cx.spawn_in(window, async move |_, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                cx.update(|window, _| window.remove_window()).ok();
+            })
+            .detach();
+            return;
         }
         window.remove_window();
     }

@@ -1,5 +1,17 @@
 # Cleis — état
 
+## 28/11/2026 soir (0.2.5 en préparation)
+- 0.2.4 publiée par l'utilisateur. Version passée à 0.2.5.
+- D-116 : fenêtre du .dmg (maquette 51c validée) construite par dmgbuild ; à vérifier sur un Mac :
+  disposition, raccourci Privacy & Security.
+- D-117 : Mac — remplissage off par défaut, ligne Accessibilité qui clignote, lecture par
+  l'Accessibilité (titre, adresse, champs), Quick Access en panneau qui se ferme, plantage Touch
+  Bar contourné (rapports de l'utilisateur : ProtonVPN, LinkedIn dans Brave).
+- D-118 : Hello / Touch ID demandé tout seul quand Cleis verrouillé passe devant ; remplissage
+  possible verrouillé (Hello puis reverrouillage). Couleur d'accent pour le texte sélectionné.
+- À essayer sur le Mac de l'utilisateur : tout D-116 à D-118 (aucun Mac ici ; la CI compile
+  macOS au build).
+
 ## 28/11/2026 (retours sur la 0.2.4, avant brouillon)
 - Maquettes 50 (D-113 à D-115) : étiquettes de connexion avec un autre compte (proposition B,
   Google rouge orangé, roue pour une couleur à soi, pas de lien), recherche d'un mot de passe dans

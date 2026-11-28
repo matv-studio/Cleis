@@ -143,6 +143,9 @@ pub struct Unlock {
     pub pin: Option<crate::screens::pin::PinBoxes>,
     /// "Use the password" chosen over the PIN.
     pub pin_off: bool,
+    /// Windows Hello / Touch ID already asked by itself since the window came in front
+    /// (28/11/2026: asked when Cleis is shown, without a click on Unlock).
+    pub hello_asked: bool,
 }
 
 impl Unlock {
@@ -161,6 +164,7 @@ impl Unlock {
             pin: crate::opening::pin_info(path)
                 .map(|i| crate::screens::pin::PinBoxes::new(i.len, cx)),
             pin_off: false,
+            hello_asked: false,
         }
     }
 }
@@ -201,6 +205,14 @@ pub struct Session {
     pub backup_to_delete: Option<std::path::PathBuf>,
     /// The sign-in label asked to be deleted (D-113).
     pub label_to_delete: Option<String>,
+    /// Mac (28/11/2026): Autofill was switched on without Accessibility; its row pulses until
+    /// the permission works, then Autofill turns on by itself.
+    pub ax_attention: bool,
+    /// Its check every second while it pulses.
+    pub ax_watch: Option<gpui_kit::Task<()>>,
+    /// Whether filling needs Accessibility here, and whether it works (set at each render of
+    /// Settings › Autofill).
+    pub ax_state: (bool, bool),
     /// Sync & backups: every backup listed, not only the 5 latest (mockup 49i).
     pub backups_all: bool,
     /// Columns menu of the vault (screen 02).
@@ -694,6 +706,10 @@ pub struct CleisApp {
     pub forced_mode: Option<Mode>,
     /// The colour wheel's field to rewrite at the next render (it needs the window).
     pub wheel_field: Option<(Entity<InputState>, String)>,
+    /// Filling needs the Accessibility permission (a Mac), and how it is checked (replaced in
+    /// the tests, 28/11/2026).
+    pub ax_needed: bool,
+    pub ax_allowed: fn() -> bool,
     /// Main window, brought back when a shortcut is pressed while the vault is locked.
     pub main_window: Option<gpui_kit::AnyWindowHandle>,
     pub autofill: crate::autofill::AutofillState,
@@ -716,6 +732,8 @@ pub struct CleisApp {
     toast_seen: Option<SharedString>,
     _ticker: Task<()>,
     pub(crate) _subs: Vec<Subscription>,
+    /// The main window coming in front or leaving it (Hello asked by itself when locked).
+    _activation: Option<Subscription>,
 }
 
 fn password_input(
@@ -790,6 +808,8 @@ impl CleisApp {
             phase: Phase::Unlock(first),
             forced_mode,
             wheel_field: None,
+            ax_needed: cfg!(target_os = "macos"),
+            ax_allowed: cleis_autofill::accessibility_allowed,
             main_window: Some(window.window_handle()),
             autofill: Default::default(),
             no_shortcuts: false,
@@ -811,7 +831,11 @@ impl CleisApp {
             cloud_hosts: Default::default(),
             _ticker: ticker,
             _subs: vec![],
+            _activation: None,
         };
+        app._activation = Some(cx.observe_window_activation(window, |this, window, cx| {
+            this.window_activation(window.is_window_active(), window, cx)
+        }));
         // A server started by Cleis stops with it (an installed service does not).
         cx.on_app_quit(|_, _| {
             crate::host::stop();
@@ -1234,6 +1258,30 @@ impl CleisApp {
         .detach();
     }
 
+    /// Locked with Windows Hello / Touch ID (28/11/2026): shown in front, the prompt comes by
+    /// itself, once until the window is left; leaving it lets the next return ask again.
+    pub fn window_activation(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Phase::Unlock(u) = &mut self.phase else {
+            return;
+        };
+        if !active {
+            if !u.busy {
+                u.hello_asked = false;
+            }
+            return;
+        }
+        if u.mode != crate::opening::Mode::Hello
+            || u.busy
+            || u.hello_asked
+            || u.recovery
+            || !crate::opening::hello_available()
+        {
+            return;
+        }
+        u.hello_asked = true;
+        self.unlock_hello(window, cx);
+    }
+
     /// Nothing to type on this computer (D-76): the key kept for the Windows account opens it.
     pub fn unlock_device(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match crate::opening::open(&self.path, None) {
@@ -1402,6 +1450,9 @@ impl CleisApp {
             confirm: None,
             backup_to_delete: None,
             label_to_delete: None,
+            ax_attention: false,
+            ax_watch: None,
+            ax_state: (false, false),
             backups_all: false,
             columns_menu: None,
             import: Default::default(),
@@ -1473,6 +1524,7 @@ impl CleisApp {
             self.open_tab(Tab::Vault, Some(scope), cx);
         }
         self.open_gate(window, cx);
+        self.check_accessibility(cx);
         if !cfg!(test) && !self.no_shortcuts {
             self.sync_autofill(cx);
         }

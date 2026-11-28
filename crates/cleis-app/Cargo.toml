@@ -50,12 +50,10 @@ semver = "1"
 # in the tree).
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
-[target.'cfg(windows)'.dependencies]
-# Reads window handles: Quick Access brought in front without GPUI's simulated Alt, main window
-# hidden to the notification area.
-raw-window-handle = "0.6"
-
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Reads window handles: Quick Access brought in front without GPUI's simulated Alt, main window
+# hidden to the notification area (Windows); Quick Access let go before it closes (Mac).
+raw-window-handle = "0.6"
 # Notification area (Windows) / menu bar (macOS) icon.
 tray-icon = "0.26"
 

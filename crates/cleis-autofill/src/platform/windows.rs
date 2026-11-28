@@ -573,3 +573,11 @@ pub fn animations_enabled() -> bool {
     }
     on.as_bool()
 }
+
+/// Only the Mac needs to let a window go first.
+pub fn retire_view(_: usize) {}
+
+/// The program in front (Quick Access's check on a Mac; here from the window in front).
+pub fn front_program() -> Option<String> {
+    foreground().map(|f| f.context.program)
+}

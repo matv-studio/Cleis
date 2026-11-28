@@ -143,6 +143,8 @@ impl CleisApp {
 
     /// Main window back in front (tray, shortcut while locked).
     pub fn show_main(&mut self, cx: &mut Context<Self>) {
+        // Opened for a fill while locked, then shown: it stays open (28/11/2026).
+        self.autofill.relock = false;
         match self.main_hwnd {
             // Shown and brought in front by Cleis (no simulated Alt, see quick_access.rs).
             Some(h) => cx
@@ -189,4 +191,14 @@ pub fn hwnd_of(window: &Window) -> Option<u64> {
 #[cfg(not(windows))]
 pub fn hwnd_of(_: &Window) -> Option<u64> {
     None
+}
+
+/// Mac: the window's `NSView`, for closing a panel safely (see `cleis_autofill::retire_view`).
+#[cfg(target_os = "macos")]
+pub fn ns_view_of(window: &Window) -> Option<usize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::AppKit(h)) => Some(h.ns_view.as_ptr() as usize),
+        _ => None,
+    }
 }

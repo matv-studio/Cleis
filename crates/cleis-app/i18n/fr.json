@@ -1473,5 +1473,11 @@
   "Used by {} items": "Utilisé par {} éléments",
   "Vault › Folder": "Coffre › Dossier",
   "Delete this backup?": "Supprimer cette sauvegarde ?",
-  "{}: this copy of the organization is erased from this computer. The organization stays.": "{} : cette copie de l’organisation est effacée de cet ordinateur. L’organisation reste."
+  "{}: this copy of the organization is erased from this computer. The organization stays.": "{} : cette copie de l’organisation est effacée de cet ordinateur. L’organisation reste.",
+  "{} opens Cleis on this computer": "{} ouvre Cleis sur cet ordinateur",
+  "Touch ID is needed": "Touch ID est nécessaire",
+  "Windows Hello is needed": "Windows Hello est nécessaire",
+  "Turn Cleis on in Privacy & Security › Accessibility. After an update, remove it with − and add it again": "Activez Cleis dans Confidentialité et sécurité › Accessibilité. Après une mise à jour, retirez-le avec − puis ajoutez-le de nouveau",
+  "Autofill is on": "Remplissage activé",
+  "Autofill is off: allow Cleis in Accessibility": "Remplissage désactivé : autorisez Cleis dans Accessibilité"
 }

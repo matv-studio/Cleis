@@ -4784,3 +4784,150 @@ fn organization_sync_page(cx: &mut TestAppContext) {
         "the latest went"
     );
 }
+
+static AX_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn fake_ax() -> bool {
+    AX_OK.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Scenario (28/11/2026, a Mac): without Accessibility, Autofill goes off at unlock; switched
+/// on, it stays off and the permission's row pulses; once the permission works, Autofill turns
+/// on by itself.
+#[gpui_kit::test]
+fn autofill_waits_for_accessibility(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    app.update(cx, |a, _| {
+        a.ax_needed = true;
+        a.ax_allowed = fake_ax;
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    let state = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            (s.prefs.autofill.enabled, s.ax_attention)
+        })
+    };
+    assert_eq!(state(cx), (false, false), "off without the permission");
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Autofill", cx));
+    assert!(window_has(cx, h, "ax-allow"));
+    act(cx, h, |w, cx| w.click("af-on", cx));
+    assert_eq!(state(cx), (false, true), "still off, the row pulses");
+    assert!(window_has(cx, h, "ax-row"));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(
+        state(cx),
+        (false, true),
+        "nothing changes while it is not allowed"
+    );
+    AX_OK.store(true, std::sync::atomic::Ordering::SeqCst);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(state(cx), (true, false), "on by itself once allowed");
+    assert!(!window_has(cx, h, "ax-allow"));
+    act(cx, h, |w, cx| w.click("af-on", cx));
+    assert_eq!(state(cx), (false, false));
+    act(cx, h, |w, cx| w.click("af-on", cx));
+    assert_eq!(state(cx), (true, false), "allowed: on at once");
+}
+
+fn stand_in_hello(_: &[u8]) -> Result<zeroize::Zeroizing<[u8; 32]>, String> {
+    Ok(zeroize::Zeroizing::new([7u8; 32]))
+}
+
+/// Scenario (28/11/2026): Cleis locked, opened by Windows Hello / Touch ID on this computer;
+/// "Fill best match" in an app linked to Figma asks Hello, fills, and Cleis is locked again.
+#[gpui_kit::test]
+fn fill_while_locked_with_hello(cx: &mut TestAppContext) {
+    use cleis_autofill::hotkeys::Shortcut;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    let (h, app) = unlocked_with(cx, &path, "Figma");
+    cleis_app::opening::set_hello_stand_in(Some(stand_in_hello));
+    let figma = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let challenge = cleis_app::opening::new_challenge();
+        cleis_app::opening::set_hello(&path, &s.vault, challenge, &[7u8; 32]).unwrap();
+        let id = s.entries.iter().find(|e| e.name == "Figma").unwrap().id;
+        a.update_entry(
+            id,
+            |e| {
+                e.linked_apps.push(cleis_core::LinkedApp {
+                    program: "examplefigma.exe".into(),
+                    display_name: "Figma".into(),
+                })
+            },
+            cx,
+        );
+        id
+    });
+    act(cx, h, |w, cx| w.press("ctrl-l", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Unlock(u) = &a.phase else {
+            panic!("locked")
+        };
+        assert_eq!(u.mode, cleis_app::opening::Mode::Hello);
+    });
+    let fg = cleis_autofill::Foreground {
+        window: cleis_autofill::WindowRef(1),
+        monitor: None,
+        context: cleis_core::autofill::Context {
+            program: "examplefigma.exe".into(),
+            title: "Figma".into(),
+            app_name: "Figma".into(),
+            url: None,
+        },
+    };
+    let taken = app.update(cx, |a, cx| {
+        a.fill_while_locked(Shortcut::FillBestMatch, fg, cx)
+    });
+    assert!(taken);
+    for _ in 0..50 {
+        cx.run_until_parked();
+        let done = app.read_with(cx, |a, _| {
+            a.autofill.dry_run.as_ref().is_some_and(|l| !l.is_empty())
+                && matches!(a.phase, Phase::Unlock(_))
+        });
+        if done {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    app.read_with(cx, |a, _| {
+        let log = a.autofill.dry_run.as_ref().unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].0, figma, "Figma filled");
+        assert!(matches!(a.phase, Phase::Unlock(_)), "locked again");
+        assert!(!a.autofill.relock);
+    });
+    // Brought in front while locked: Hello is asked by itself, without a click on Unlock.
+    cx.update_window(h.into(), |_, window, cx| {
+        app.update(cx, |a, cx| a.window_activation(true, window, cx))
+    })
+    .unwrap();
+    for _ in 0..50 {
+        cx.run_until_parked();
+        if app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_))),
+        "opened by Hello"
+    );
+    cleis_app::opening::set_hello_stand_in(None);
+}

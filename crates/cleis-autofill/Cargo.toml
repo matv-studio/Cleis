@@ -44,6 +44,8 @@ security-framework = "3"
 # Touch ID (D-98): LocalAuthentication asks the fingerprint (or the Mac's password).
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "block2"] }
 block2 = "0.6"
+# Accessibility (window titles, browser addresses, fields), 28/11/2026.
+core-foundation = "0.10"
 
 [lints]
 workspace = true

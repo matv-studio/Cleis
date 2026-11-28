@@ -255,12 +255,25 @@ jobs:
         run: |
           sha=$(echo "${{ github.sha }}" | cut -c1-7)
           name="Cleis-$VER-$sha-macos-${{ matrix.label }}"
-          ln -s /Applications stage/Applications
           mkdir -p dist
-          # hdiutil sometimes answers "Resource busy" on GitHub's Macs (XProtect): tried again.
+          # D-116 (mockups 51c, 51d): Finder's window shows the first opening's steps; its
+          # shortcut opens Privacy & Security, where "Open Anyway" is (Cleis is not notarized).
+          cat > "stage/Privacy & Security.webloc" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>URL</key><string>x-apple.systempreferences:com.apple.preference.security?General</string></dict></plist>
+          PLIST
+          plutil -lint "stage/Privacy & Security.webloc"
+          # One picture for both kinds of screens (1x and 2x in a TIFF).
+          tiffutil -cathidpicheck packaging/macos/dmg-background.png \
+            packaging/macos/dmg-background@2x.png -out bg.tiff
+          python3 -m venv /tmp/dmgbuild
+          /tmp/dmgbuild/bin/pip install --quiet dmgbuild==1.6.7
+          # hdiutil (used by dmgbuild) sometimes answers "Resource busy" on GitHub's Macs: again.
           for i in 1 2 3 4 5; do
-            if hdiutil create -volname "Cleis $VER" -srcfolder stage -fs HFS+ -format UDZO \
-              -imagekey zlib-level=9 -ov "dist/$name.dmg"; then
+            if /tmp/dmgbuild/bin/dmgbuild -s packaging/macos/dmg_settings.py \
+              -D app=stage/Cleis.app -D "pane=stage/Privacy & Security.webloc" \
+              -D background=bg.tiff "Cleis $VER" "dist/$name.dmg"; then
               break
             fi
             [ "$i" = 5 ] && exit 1
@@ -272,6 +285,8 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "dist/$name.dmg"
           codesign --verify --strict --verbose=2 "$mnt/Cleis.app"
           test -x "$mnt/Cleis.app/Contents/Resources/server/cleis-server-x86_64"
+          test -f "$mnt/Privacy & Security.webloc" && test -f "$mnt/.DS_Store"
+          test -L "$mnt/Applications"
           for i in 1 2 3 4 5; do hdiutil detach "$mnt" && break; sleep $((i * 3)); done
           echo "NAME=$name" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

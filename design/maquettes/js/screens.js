@@ -2788,6 +2788,94 @@ function syncOrg50() {
   return shell('Settings', `<div class="settings">${nav}<div class="settings-body"><div class="page">${body}</div></div></div>`, { primary: null });
 }
 
+// ---------- 51. The Mac disk image explains the first opening (28/11/2026) ----------
+
+// 51a/51b. The window of the .dmg: drag Cleis to Applications, then the three steps macOS asks
+// of an app not notarized by Apple (no Apple developer membership, decided 28/11/2026). Finder
+// draws the file names in black over any background picture: the picture is light (charter's
+// light tokens). "Privacy & Security" is a shortcut in the disk image that opens that pane.
+function dmgWindow(bilingual, neutral = false) {
+  const fr = (t) => (bilingual ? `<div style="color:var(--text-muted);font-size:12px;margin-top:1px">${t}</div>` : '');
+  const step = (n, en, f) => `<div style="display:flex;gap:10px;align-items:flex-start">
+      <span style="flex:none;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#000;font-size:11px;font-weight:600;display:grid;place-items:center">${n}</span>
+      <div style="font-size:13px;line-height:20px">${en}${fr(f)}</div></div>`;
+  const label = (t) => `<div style="margin-top:6px;font:12px -apple-system,'Helvetica Neue',sans-serif;color:#000;text-align:center">${t}</div>`;
+  const folder = `<svg width="92" height="78" viewBox="0 0 92 78"><path d="M4 12a6 6 0 0 1 6-6h22l8 8h42a6 6 0 0 1 6 6v6H4z" fill="#3b8fe0"/><rect x="4" y="22" width="84" height="52" rx="6" fill="#5aa9f2"/><path d="M33 38l13 13 13-13M46 51V30" stroke="#2a74c2" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+  const link = `<svg width="54" height="64" viewBox="0 0 54 64"><path d="M6 2h30l16 16v42a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fff" stroke="#c8c8c8"/><path d="M36 2v16h16" fill="#eee" stroke="#c8c8c8"/><circle cx="27" cy="38" r="11" fill="#8e8e93"/><path d="M27 30v9M27 43v1" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`;
+  const bg = `<div class="theme-light" style="position:relative;width:660px;height:${bilingual ? 500 : 440}px;background:var(--bg);color:var(--text);font-family:var(--font)">
+      <div style="position:absolute;left:0;right:0;top:28px;text-align:center;font-size:15px;font-weight:600">Drag Cleis to Applications${bilingual ? '<span style="color:var(--text-muted);font-weight:400"> · Glissez Cleis dans Applications</span>' : ''}</div>
+      <div style="position:absolute;left:140px;top:72px;width:120px;text-align:center"><img src="img/cleis-light.svg" width="96" height="96" style="border-radius:22px;box-shadow:0 4px 14px rgb(0 0 0 / .18)">${label('Cleis')}</div>
+      <svg style="position:absolute;left:290px;top:108px" width="80" height="24" viewBox="0 0 80 24"><path d="M4 12h66M60 4l10 8-10 8" stroke="var(--text-faint)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div style="position:absolute;left:400px;top:72px;width:120px;text-align:center"><div style="height:96px;display:grid;place-items:center">${folder}</div>${label('Applications')}</div>
+      <div style="position:absolute;left:32px;right:32px;top:230px;bottom:24px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:flex;gap:16px">
+        <div style="flex:1;display:flex;flex-direction:column;gap:12px">
+          <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em">First opening${bilingual ? ' · Première ouverture' : ''}</div>
+          ${neutral ? `${step(1, 'Open Cleis, then close the message', 'Ouvrez Cleis, puis fermez le message')}
+          ${step(2, 'Open <b>Privacy &amp; Security</b> here, then <b>Open Anyway</b>', 'Ouvrez <b>Privacy &amp; Security</b> ici, puis <b>Ouvrir quand même</b>')}
+          ${step(3, 'Open Cleis again, then <b>Open</b>', 'Rouvrez Cleis, puis <b>Ouvrir</b>')}` : `${step(1, 'Open Cleis, then click <b>Done</b>', 'Ouvrez Cleis, puis cliquez sur <b>Terminé</b>')}
+          ${step(2, 'In <b>Privacy &amp; Security</b>, click <b>Open Anyway</b>', 'Dans <b>Confidentialité et sécurité</b>, cliquez sur <b>Ouvrir quand même</b>')}
+          ${step(3, 'Open Cleis again, then click <b>Open</b>', 'Rouvrez Cleis, puis cliquez sur <b>Ouvrir</b>')}`}
+        </div>
+        <div style="width:150px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;border-left:1px solid var(--line)">
+          ${link}${label('Privacy &amp; Security')}${neutral ? '<div style="font-size:11px;color:var(--text-muted);margin-top:1px">Réglages · Settings</div>' : ''}
+          <svg style="margin-top:6px" width="40" height="16" viewBox="0 0 40 16"><path d="M36 8H6M14 2 6 8l8 6" stroke="var(--text-faint)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+      </div>
+    </div>`;
+  const tl = (c) => `<span style="width:12px;height:12px;border-radius:50%;background:${c};display:inline-block"></span>`;
+  return `<div style="width:1440px;height:900px;background:radial-gradient(circle at 30% 20%,#3a4a5e,#161b22 70%);display:grid;place-items:center">
+    <div style="border-radius:12px;overflow:hidden;box-shadow:0 24px 70px rgb(0 0 0 / .55),0 0 0 1px rgb(0 0 0 / .4)">
+      <div style="height:28px;background:#ececec;border-bottom:1px solid #d6d6d6;display:flex;align-items:center;gap:8px;padding:0 12px;font:13px -apple-system,'Helvetica Neue',sans-serif;color:#333">
+        ${tl('#ff5f57')}${tl('#febc2e')}${tl('#28c840')}<span style="flex:1;text-align:center;margin-right:56px;font-weight:600">Cleis 0.2.4</span></div>
+      ${bg}
+    </div></div>`;
+}
+function dmgAnglais() { return dmgWindow(false); }
+function dmgBilingue() { return dmgWindow(true); }
+// 51c. The same words on every macOS from 10.15 on: the message is "closed" (Done, Cancel or OK
+// by version), and the shortcut opens the pane where "Open Anyway" is, whatever its name.
+function dmgNeutre() {
+  // What Finder shows: the background (51d), then the icons and their names at DMG_ICONS.
+  const name = (t) => `<div style="margin-top:4px;font:12px -apple-system,'Helvetica Neue',sans-serif;color:#000;text-align:center">${t}</div>`;
+  const at = ([x, y], el, label) => `<div style="position:absolute;left:${x - 60}px;top:${y - 44}px;width:120px;display:flex;flex-direction:column;align-items:center">${el}${name(label)}</div>`;
+  const folder = `<svg width="88" height="88" viewBox="0 0 92 92"><path d="M4 18a6 6 0 0 1 6-6h22l8 8h42a6 6 0 0 1 6 6v6H4z" fill="#3b8fe0"/><rect x="4" y="28" width="84" height="56" rx="6" fill="#5aa9f2"/><path d="M33 46l13 13 13-13M46 59V38" stroke="#2a74c2" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+  const link = `<svg width="88" height="88" viewBox="0 0 88 88"><path d="M22 6h30l16 16v58a2 2 0 0 1-2 2H22a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" fill="#fff" stroke="#c8c8c8"/><path d="M52 6v16h16" fill="#eee" stroke="#c8c8c8"/><circle cx="44" cy="50" r="13" fill="#8e8e93"/><path d="M44 41v10M44 56v1" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>`;
+  const icons = at(DMG_ICONS.app, '<img src="img/cleis-light.svg" width="88" height="88" style="border-radius:20px">', 'Cleis')
+    + at(DMG_ICONS.apps, folder, 'Applications') + at(DMG_ICONS.pane, link, 'Privacy &amp; Security');
+  const tl = (c) => `<span style="width:12px;height:12px;border-radius:50%;background:${c};display:inline-block"></span>`;
+  return `<div style="width:1440px;height:900px;background:radial-gradient(circle at 30% 20%,#3a4a5e,#161b22 70%);display:grid;place-items:center">
+    <div style="border-radius:12px;overflow:hidden;box-shadow:0 24px 70px rgb(0 0 0 / .55),0 0 0 1px rgb(0 0 0 / .4)">
+      <div style="height:28px;background:#ececec;border-bottom:1px solid #d6d6d6;display:flex;align-items:center;gap:8px;padding:0 12px;font:13px -apple-system,'Helvetica Neue',sans-serif;color:#333">
+        ${tl('#ff5f57')}${tl('#febc2e')}${tl('#28c840')}<span style="flex:1;text-align:center;margin-right:56px;font-weight:600">Cleis 0.2.5</span></div>
+      <div style="position:relative">${dmgFond()}${icons}</div>
+    </div></div>`;
+}
+
+// 51d. The disk image's background itself (28/11/2026, 51c validated): 660 × 500, drawn once
+// at 1× and 2× into packaging/macos/ by design/tools/dmg_background.py. Finder puts the real
+// icons and their names over it, at DMG_ICONS (packaging/macos/dmg_settings.py, icon size 88).
+export const DMG_ICONS = { app: [200, 122], apps: [460, 122], pane: [553, 322] };
+function dmgFond() {
+  const step = (n, en, f) => `<div style="display:flex;gap:10px;align-items:flex-start">
+      <span style="flex:none;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#000;font-size:11px;font-weight:600;display:grid;place-items:center">${n}</span>
+      <div style="font-size:13px;line-height:20px">${en}<div style="color:var(--text-muted);font-size:12px;margin-top:1px">${f}</div></div></div>`;
+  const [px, py] = DMG_ICONS.pane;
+  return `<div id="dmg-bg" class="theme-light" style="position:relative;width:660px;height:500px;background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden">
+    <div style="position:absolute;left:0;right:0;top:26px;text-align:center;font-size:15px;font-weight:600">Drag Cleis to Applications<span style="color:var(--text-muted);font-weight:400"> · Glissez Cleis dans Applications</span></div>
+    <svg style="position:absolute;left:290px;top:${DMG_ICONS.app[1] - 12}px" width="80" height="24" viewBox="0 0 80 24"><path d="M4 12h66M60 4l10 8-10 8" stroke="var(--text-faint)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div style="position:absolute;left:32px;right:32px;top:232px;bottom:24px;background:var(--surface);border:1px solid var(--line);border-radius:10px"></div>
+    <div style="position:absolute;left:478px;top:248px;bottom:40px;border-left:1px solid var(--line)"></div>
+    <div style="position:absolute;left:50px;top:248px;width:410px;display:flex;flex-direction:column;gap:12px">
+      <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em">First opening · Première ouverture</div>
+      ${step(1, 'Open Cleis, then close the message', 'Ouvrez Cleis, puis fermez le message')}
+      ${step(2, 'Open <b>Privacy &amp; Security</b> here, then <b>Open Anyway</b>', 'Ouvrez <b>Privacy &amp; Security</b> ici, puis <b>Ouvrir quand même</b>')}
+      ${step(3, 'Open Cleis again, then <b>Open</b>', 'Rouvrez Cleis, puis <b>Ouvrir</b>')}
+    </div>
+    <div style="position:absolute;left:${px - 75}px;width:150px;top:${py + 76}px;text-align:center;font-size:11px;color:var(--text-muted)">Réglages · Settings</div>
+    <svg style="position:absolute;left:${px - 20}px;top:${py + 96}px" width="40" height="16" viewBox="0 0 40 16"><path d="M36 8H6M14 2 6 8l8 6" stroke="var(--text-faint)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>`;
+}
+
 export const SCREENS = {
   '01-coffre': ['Vault', coffre],
   '01b-filtre': ['Vault filter', filtre],
@@ -2960,4 +3048,8 @@ export const SCREENS = {
   '50d-sante-recherche': ['Health — find a password', santeRecherche],
   '50e-sante-recherche-vide': ['Health — a password no item uses', santeRechercheVide],
   '50f-synchro-organisation': ['Settings — the organization’s Sync & backups', syncOrg50],
+  '51a-dmg-anglais': ['Mac disk image — first opening, in English', dmgAnglais],
+  '51b-dmg-bilingue': ['Mac disk image — first opening, English and French', dmgBilingue],
+  '51c-dmg-toutes-versions': ['Mac disk image — first opening, the same on every macOS', dmgNeutre],
+  '51d-dmg-fond': ['Mac disk image — its background alone (built into the .dmg)', dmgFond],
 };

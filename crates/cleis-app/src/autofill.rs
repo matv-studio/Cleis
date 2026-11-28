@@ -46,6 +46,8 @@ pub struct AutofillState {
     pub running: bool,
     /// "Fill best match" pressed during a fill: handled once that fill ends.
     pub queued: Option<Foreground>,
+    /// The vault was opened by Windows Hello / Touch ID for this fill only: locked again after.
+    pub relock: bool,
 }
 
 /// Empty plan: [`CleisApp::start_fill`] then uses the standard sign-in sequence of the item.
@@ -67,6 +69,22 @@ struct Job {
 impl CleisApp {
     /// Registers or releases the shortcuts after unlocking or a change in Settings › Autofill.
     /// Shortcuts stay registered while locked: pressing one then brings the unlock screen.
+    /// After unlocking: a Mac without a working Accessibility permission (none yet, or a grant
+    /// an update made stale) cannot fill, so Autofill goes off and says why (28/11/2026).
+    pub fn check_accessibility(&mut self, cx: &mut Context<Self>) {
+        if self.ax_needed
+            && matches!(&self.phase, Phase::Main(s) if s.prefs.autofill.enabled && !s.ax_attention)
+            && !(self.ax_allowed)()
+        {
+            self.update_prefs(|p| p.autofill.enabled = false, cx);
+            self.toast_for(
+                tr("Autofill is off: allow Cleis in Accessibility").to_string(),
+                8,
+                cx,
+            );
+        }
+    }
+
     pub fn sync_autofill(&mut self, cx: &mut Context<Self>) {
         let Phase::Main(s) = &self.phase else { return };
         let a = &s.prefs.autofill;
@@ -119,14 +137,24 @@ impl CleisApp {
             return;
         };
         // Pressed inside Cleis itself: nothing to fill.
-        if fg.context.program.starts_with("cleis") {
+        if is_cleis(&fg.context.program) {
             return;
         }
-        let Phase::Main(s) = &self.phase else {
-            // Locked: bring the unlock screen (also when hidden to the tray).
-            self.show_main(cx);
+        let Phase::Main(_) = &self.phase else {
+            // Locked: Windows Hello / Touch ID opens the vault for this fill only (28/11/2026);
+            // otherwise the unlock screen comes (also when hidden to the tray).
+            if !self.fill_while_locked(which, fg, cx) {
+                self.show_main(cx);
+            }
             return;
         };
+        self.dispatch_shortcut(which, fg, cx);
+    }
+
+    /// The shortcut's work once the vault is open: the browser's address read when allowed,
+    /// then Quick Access or the best match.
+    fn dispatch_shortcut(&mut self, which: Shortcut, fg: Foreground, cx: &mut Context<Self>) {
+        let Phase::Main(s) = &self.phase else { return };
         // Audit L-3: the organization's policy may forbid reading browser addresses.
         let org_ok = s
             .all_orgs()
@@ -145,6 +173,97 @@ impl CleisApp {
                 Shortcut::FillBestMatch => app.fill_best(fg, cx),
             })
             .ok();
+        })
+        .detach();
+    }
+
+    /// Locked, opened by Windows Hello / Touch ID on this computer: the prompt, then the vault
+    /// opens for this fill and locks again once it is done (or Quick Access closed). Returns
+    /// whether that way was taken.
+    pub fn fill_while_locked(
+        &mut self,
+        which: Shortcut,
+        fg: Foreground,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Phase::Unlock(u) = &mut self.phase else {
+            return false;
+        };
+        if u.mode != crate::opening::Mode::Hello || u.busy || !crate::opening::hello_available() {
+            return false;
+        }
+        let Some(challenge) = crate::opening::hello_challenge(&self.path) else {
+            return false;
+        };
+        let Some(main) = self.main_window else {
+            return false;
+        };
+        u.busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let key = cx
+                .background_spawn(async move { crate::opening::hello_key(&challenge) })
+                .await;
+            let _ = cx.update_window(main, |_, window, cx| {
+                let _ = this.update(cx, |app, cx| {
+                    if let Phase::Unlock(u) = &mut app.phase {
+                        u.busy = false;
+                    }
+                    let vault = key.and_then(|k| crate::opening::open(&app.path, Some(&k)));
+                    match vault {
+                        Ok(v) => {
+                            app.enter(v, window, cx);
+                            // A verification code at opening (Security): Cleis is shown instead.
+                            let gated = matches!(&app.phase, Phase::Main(s) if s.gate.is_some());
+                            if gated || !matches!(app.phase, Phase::Main(_)) {
+                                app.show_main(cx);
+                                return;
+                            }
+                            app.autofill.relock = true;
+                            app.dispatch_shortcut(which, fg, cx);
+                        }
+                        Err(e) => {
+                            let msg = crate::i18n::tr_dynamic(&e);
+                            if msg != tr("Canceled") {
+                                app.toast_for(crate::trf!("Not filled: {}", msg), 6, cx);
+                            }
+                        }
+                    }
+                });
+            });
+        })
+        .detach();
+        true
+    }
+
+    /// The vault opened for one fill while locked locks again (outside the current update: the
+    /// window is needed).
+    pub fn relock_after_fill(&mut self, cx: &mut Context<Self>) {
+        if !self.autofill.relock {
+            return;
+        }
+        let Some(main) = self.main_window else { return };
+        // A password page or 2FA step still to fill: kept open until it is due.
+        let wait = if self.autofill.pending.is_some() {
+            PENDING_FOR
+        } else {
+            std::time::Duration::ZERO
+        };
+        cx.spawn(async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
+            let _ = cx.update_window(main, |_, window, cx| {
+                let _ = this.update(cx, |app, cx| {
+                    if app.autofill.relock
+                        && !app.autofill.running
+                        && app.autofill.quick_access.is_none()
+                    {
+                        app.autofill.relock = false;
+                        app.lock(window, cx);
+                    }
+                });
+            });
         })
         .detach();
     }
@@ -179,7 +298,10 @@ impl CleisApp {
             return;
         }
         let Some(s) = self.session() else { return };
-        let ask = s.prefs.autofill.ask_unlinked;
+        // A browser whose address could not be read: its title alone never picks an item, Quick
+        // Access asks (28/11/2026, Mac: a page's title chose an item on its own).
+        let ask = s.prefs.autofill.ask_unlinked
+            || (fg.context.is_browser() && fg.context.host().is_none());
         let ranked = logic::rank(&s.entries, &fg.context);
         match logic::best(&ranked, ask) {
             Some(id) => self.start_fill(id, fg, false, standard, cx),
@@ -237,6 +359,7 @@ impl CleisApp {
             if from_quick_access {
                 self.learn_link(entry, &fg, cx);
             }
+            self.relock_after_fill(cx);
             return;
         }
         if self.autofill.running {
@@ -351,6 +474,7 @@ impl CleisApp {
         {
             self.fill_best(fg, cx);
         }
+        self.relock_after_fill(cx);
     }
 
     /// First fill of a desktop app from Quick Access links it to the item (screen 16).
@@ -395,6 +519,25 @@ impl CleisApp {
 
     pub fn open_quick_access(&mut self, fg: Foreground, cx: &mut Context<Self>) {
         if let Some(w) = self.autofill.quick_access.take() {
+            // Mac: hidden and let go first, closed a moment later (Touch Bar, 28/11/2026).
+            #[cfg(target_os = "macos")]
+            {
+                w.update(cx, |_, window, _| {
+                    if let Some(v) = crate::tray::ns_view_of(window) {
+                        cleis_autofill::retire_view(v);
+                    }
+                })
+                .ok();
+                cx.spawn(async move |_, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(200))
+                        .await;
+                    cx.update_window(w, |_, window, _| window.remove_window())
+                        .ok();
+                })
+                .detach();
+            }
+            #[cfg(not(target_os = "macos"))]
             w.update(cx, |_, window, _| window.remove_window()).ok();
         }
         let me = cx.entity().downgrade();
@@ -427,7 +570,11 @@ impl CleisApp {
             me.update(cx, |a, cx| match r {
                 Ok((handle, _)) => {
                     a.autofill.quick_access = Some(handle);
-                    cx.activate(true);
+                    // On a Mac the panel takes the keyboard without bringing Cleis's own windows
+                    // forward: the app filled stays the active one (28/11/2026).
+                    if !cfg!(target_os = "macos") {
+                        cx.activate(true);
+                    }
                 }
                 Err(e) => a.toast(crate::trf!("Quick Access unavailable: {}", e), cx),
             })
@@ -435,10 +582,17 @@ impl CleisApp {
         });
     }
 
-    /// Called by Quick Access when it closes (fill chosen, Escape, or lost focus).
-    pub fn quick_access_closed(&mut self) {
+    /// Called by Quick Access when it closes (fill chosen, Escape, or lost focus). Opened while
+    /// locked, the vault locks again unless a fill starts (checked after this update).
+    pub fn quick_access_closed(&mut self, cx: &mut Context<Self>) {
         self.autofill.quick_access = None;
+        self.relock_after_fill(cx);
     }
+}
+
+/// Cleis itself in front: `cleis.exe` on Windows, its bundle id on a Mac.
+pub fn is_cleis(program: &str) -> bool {
+    program.starts_with("cleis") || program == "studio.matv.cleis"
 }
 
 /// The filling way the organization allows, closest to the one wanted: filling fields through

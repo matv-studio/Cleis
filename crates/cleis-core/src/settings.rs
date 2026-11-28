@@ -228,7 +228,8 @@ pub struct Autofill {
 impl Default for Autofill {
     fn default() -> Self {
         Self {
-            enabled: true,
+            // A Mac fills only once Accessibility is allowed: off until then (28/11/2026).
+            enabled: !cfg!(target_os = "macos"),
             quick_access: Shortcut {
                 enabled: true,
                 keys: "Ctrl+Shift+Space".into(),

@@ -906,7 +906,12 @@ impl CleisApp {
                         {
                             Ok(()) => {
                                 s.opening = Mode::Hello;
-                                this.toast(tr("Windows Hello opens Cleis on this computer"), cx);
+                                // 28/11/2026: Touch ID named on a Mac (it said Windows Hello).
+                                let name = crate::opening::hello_name().unwrap_or_default();
+                                this.toast(
+                                    crate::trf!("{} opens Cleis on this computer", name),
+                                    cx,
+                                );
                             }
                             Err(e) => {
                                 s.toast = Some(crate::i18n::tr_dynamic(&e).into());

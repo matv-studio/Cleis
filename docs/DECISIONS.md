@@ -1098,6 +1098,43 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   dialogues (`scrim`, confirmation, GitHub, OneDrive / Google Drive, suppression du compte)
   arrête le clic ; avant, confirmer cliquait aussi la ligne de la liste sous le bouton.
 
+- **D-116 Fenêtre du .dmg : la première ouverture expliquée** (28/11/2026, maquettes 51c, 51d
+  validées ; pas d'adhésion Apple, donc pas de notarisation). La fenêtre de l'image disque montre
+  « Glisser Cleis dans Applications » puis les trois étapes de la première ouverture, en anglais et
+  en français, avec des mots justes sur chaque macOS depuis 10.15 (« fermez le message » : Terminé,
+  Annuler ou OK selon la version) et un raccourci `Privacy & Security.webloc` qui ouvre le volet où
+  est « Ouvrir quand même » (adresse `x-apple.systempreferences:com.apple.preference.security?General`,
+  à vérifier sur un Mac). Pourquoi un texte fixe : Finder ne change pas l'image de fond selon la
+  langue et rien du .dmg ne s'exécute avant l'autorisation. Fond clair : sur une image de fond,
+  Finder écrit les noms en noir. Construit par `dmgbuild` 1.6.7 (sans piloter Finder) avec
+  `packaging/macos/dmg_settings.py` ; l'image (1× et 2× en TIFF) vient de
+  `design/tools/dmg_background.py`.
+- **D-117 Mac : remplissage par l'Accessibilité, comme sous Windows** (28/11/2026, retours de
+  l'utilisateur sur un MacBook Pro Intel). Remplissage désactivé par défaut sur Mac ; l'activer
+  sans l'autorisation Accessibilité laisse l'interrupteur éteint et fait clignoter doucement la
+  ligne Accessibilité (contour de l'accent, plus vif) ; dès que l'autorisation fonctionne, le
+  remplissage s'allume seul. « Fonctionne » = une vraie requête d'Accessibilité réussit
+  (`AXIsProcessTrusted` peut répondre oui pour un accord périmé : une app signée ad hoc change
+  d'identité à chaque mise à jour, il faut la retirer avec − puis la rajouter, dit en info-bulle).
+  Au déverrouillage, un Mac sans autorisation repasse le remplissage à off et le dit. Lu par
+  l'Accessibilité (`platform/macos_ax.rs`) : titre de la fenêtre, adresse de la page (Safari,
+  Chromium avec `AXManualAccessibility`, Firefox), type du champ, champ mot de passe de la page.
+  « Fill best match » dans un navigateur dont l'adresse n'a pas pu être lue ouvre Quick Access au
+  lieu de choisir sur le titre. Quick Access sur Mac : panneau qui prend le clavier sans ramener
+  Cleis devant, fermé quand une autre app passe devant ; fermé en deux temps (clavier rendu et
+  fenêtre cachée, puis fermée 200 ms après) : la fermeture immédiate faisait planter AppKit sur un
+  MacBook Pro à Touch Bar (`_NSTouchBarFinderObservation`, deux rapports de plantage). En suspens :
+  une signature par certificat auto-signé garderait l'autorisation d'une version à l'autre
+  (exigence désignée stable), demande un secret de dépôt ajouté par l'utilisateur.
+- **D-118 Verrouillé : Windows Hello / Touch ID sans clic** (28/11/2026). Cleis verrouillé et
+  ouvert par Windows Hello / Touch ID sur cet ordinateur : passer la fenêtre devant demande Hello
+  tout seul (une fois tant qu'on ne la quitte pas) ; un raccourci de remplissage demande Hello,
+  ouvre le coffre pour ce remplissage seulement et le reverrouille après (ou à la fermeture de
+  Quick Access ; une page de mot de passe ou un 2FA attendus le gardent ouvert jusqu'à leur
+  échéance). Avec un code de vérification à l'ouverture, Cleis s'affiche à la place. Au passage :
+  la notification d'activation nomme Touch ID sur un Mac (elle disait Windows Hello) ; le texte
+  sélectionné dans les cases prend la couleur d'accent (40 %).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

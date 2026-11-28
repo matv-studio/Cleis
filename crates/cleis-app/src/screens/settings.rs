@@ -174,7 +174,7 @@ pub fn page(
         .as_ref()
         .is_some_and(|o| o.can(cleis_core::org::Perm::Backups));
     let body = match s.settings_page {
-        "Autofill" => autofill(s, t, cx),
+        "Autofill" => autofill(s, s.ax_state, t, cx),
         "Shortcuts" => super::keys::page(s, af, t, cx),
         "Import & export" => super::import::page(s, t, cx),
         p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
@@ -998,7 +998,9 @@ pub fn shortcut_from(ev: &KeyDownEvent) -> Option<String> {
     Some(s)
 }
 
-fn autofill(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+/// `ax`: whether filling needs Accessibility here (a Mac), and whether it works.
+fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let (ax_needed, ax_ok) = ax;
     let p = &s.prefs;
     let a = &p.autofill;
     let method_btns = div().flex().gap(px(2.)).children(
@@ -1190,13 +1192,11 @@ fn autofill(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .font_weight(W_STRONG)
                         .child(tr("Autofill")),
                 )
-                .child(toggle(
-                    "af-on",
-                    t,
-                    a.enabled,
-                    |p| p.autofill.enabled = !p.autofill.enabled,
-                    cx,
-                )),
+                .child(
+                    switch("af-on", t, a.enabled)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_autofill(cx)))
+                        .test_support(),
+                ),
         )
         .child(
             section(t)
@@ -1280,31 +1280,129 @@ fn autofill(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .when(!empty_links, |d| d.child(table)),
         )
         // Paused (D-38): shown greyed, as in the mockup (screen 19).
-        .when(cfg!(target_os = "macos"), |d| {
-            let allowed = cleis_autofill::accessibility_allowed();
-            d.child(
-                section(t)
-                    .child(section_title(t, tr("System permissions")))
-                    .child(
-                        row(t, true)
-                            .child(div().flex_1().child(tr("Accessibility")))
-                            .child(if allowed {
-                                chip(t, Tone::Ok, tr("Allowed"), true).into_any_element()
-                            } else {
-                                button("ax-allow", t, BtnKind::Default, true)
-                                    .child(tr("Allow"))
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        cleis_autofill::request_accessibility();
-                                        cx.notify();
-                                    }))
-                                    .into_any_element()
-                            }),
-                    ),
-            )
+        .when(ax_needed || s.ax_attention, |d| {
+            d.child(permissions_section(s, ax_ok, t, cx))
         })
 }
 
+/// Mac: Settings › Autofill › System permissions. Switching Autofill on without Accessibility
+/// (28/11/2026) makes this row pulse in a livelier accent until the permission works.
+fn permissions_section(s: &Session, ok: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let allowed = !s.ax_attention && ok;
+    let row_el = row(t, true)
+        .child(div().flex_1().child(tr("Accessibility")))
+        .child(if allowed {
+            chip(t, Tone::Ok, tr("Allowed"), true).into_any_element()
+        } else {
+            button("ax-allow", t, BtnKind::Default, true)
+                .child(tr("Allow"))
+                .tooltip(tip(tr(
+                    "Turn Cleis on in Privacy & Security › Accessibility. After an update, remove it with − and add it again",
+                )))
+                .on_click(cx.listener(|_, _, _, cx| {
+                    cleis_autofill::request_accessibility();
+                    cx.open_url(ACCESSIBILITY_PANE);
+                    cx.notify();
+                }))
+                .test_support()
+                .into_any_element()
+        });
+    let body = div()
+        .id("ax-row")
+        // The outline around the row, its text level with the other rows'.
+        .mx(px(-12.))
+        .px(px(10.))
+        .rounded(RADIUS_MD)
+        .border_2()
+        .border_color(gpui_kit::transparent_black())
+        .child(row_el)
+        .test_support();
+    let row_any = if s.ax_attention {
+        use gpui_kit::AnimationExt;
+        let glow = attention_color(t);
+        body.with_animation(
+            "ax-pulse",
+            gpui_kit::Animation::new(std::time::Duration::from_millis(1600))
+                .repeat()
+                .with_easing(gpui_kit::pulsating_between(0.25, 1.)),
+            move |d, v| d.border_color(glow.opacity(v)),
+        )
+        .into_any_element()
+    } else {
+        body.into_any_element()
+    };
+    section(t)
+        .child(section_title(t, tr("System permissions")))
+        .child(row_any)
+}
+
+/// System Settings › Privacy & Security › Accessibility.
+const ACCESSIBILITY_PANE: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+/// The accent, livelier: more saturated and lighter (the Accessibility row's pulse).
+fn attention_color(t: &Tokens) -> gpui_kit::Hsla {
+    let mut c = t.focus;
+    c.s = (c.s * 1.3 + 0.15).min(1.);
+    c.l = (c.l + 0.12).min(0.78);
+    c.a = 1.;
+    c
+}
+
 impl CleisApp {
+    /// Autofill's switch. On a Mac, switching it on needs Accessibility: without it the switch
+    /// stays off and the permission's row pulses; Autofill turns on once the permission works.
+    pub fn toggle_autofill(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.prefs.autofill.enabled {
+            s.ax_attention = false;
+            s.ax_watch = None;
+            self.update_prefs(|p| p.autofill.enabled = false, cx);
+            return;
+        }
+        let check = self.ax_allowed;
+        if !self.ax_needed || check() {
+            self.update_prefs(|p| p.autofill.enabled = true, cx);
+            return;
+        }
+        let Some(s) = self.session() else { return };
+        s.ax_attention = true;
+        s.ax_watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let ok = cx.background_spawn(async move { check() }).await;
+                let go_on = this
+                    .update(cx, |app, cx| {
+                        let Some(s) = app.session() else { return false };
+                        if !s.ax_attention {
+                            return false;
+                        }
+                        if ok {
+                            app.accessibility_granted(cx);
+                            return false;
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go_on {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    /// The permission works: the pulse stops and Autofill turns on.
+    pub fn accessibility_granted(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.ax_attention = false;
+        s.ax_watch = None;
+        self.update_prefs(|p| p.autofill.enabled = true, cx);
+        self.toast(tr("Autofill is on"), cx);
+    }
+
     /// Renames the personal vault (its first space); an empty name puts the current one back.
     pub fn rename_personal(&mut self, name: &str, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };

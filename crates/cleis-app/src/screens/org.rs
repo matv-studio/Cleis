@@ -5598,6 +5598,16 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 f.update(cx, |i, cx| i.set_value(text, window, cx));
             }
         }
+        // 28/11/2026, Mac: Autofill switched on without Accessibility, the row pulses (shown
+        // only; on Linux the section is drawn for this capture).
+        "ax-attention" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Settings;
+                s.settings_page = "Autofill";
+                s.ax_attention = true;
+                s.prefs.autofill.enabled = false;
+            }
+        }
         // Mockup 50f: 8 backups of the organization (copies of the demo file, shown only).
         "org-backup-list" => {
             let path = app.path.clone();

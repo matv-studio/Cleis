@@ -31,8 +31,15 @@ pub fn render(
     let update_dialog = super::update::dialog(app, &t, cx);
     let update_section = matches!(&app.phase, Phase::Main(s) if s.tab == Tab::Settings)
         .then(|| super::update::section_of(app, &t, cx));
+    // Settings › Autofill on a Mac: whether Accessibility works (asked only there).
+    let on_autofill = matches!(&app.phase, Phase::Main(s) if s.tab == Tab::Settings && s.settings_page == "Autofill");
+    let ax = (
+        app.ax_needed,
+        on_autofill && app.ax_needed && (app.ax_allowed)(),
+    );
     if let Phase::Main(s) = &mut app.phase {
         crate::nav::track(s);
+        s.ax_state = ax;
     }
     let Phase::Main(s) = &app.phase else {
         unreachable!()

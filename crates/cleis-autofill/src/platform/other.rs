@@ -65,6 +65,9 @@ impl Driver for SystemDriver {
     }
 }
 
+/// Only the Mac needs to let a window go first.
+pub fn retire_view(_: usize) {}
+
 /// Nothing to mask: releasing a modifier opens no menu here.
 pub fn mask_menu_key() {}
 
@@ -95,4 +98,9 @@ pub fn unprotect(stored: &[u8]) -> Result<Vec<u8>, String> {
 /// Whether the system wants animations (always, here).
 pub fn animations_enabled() -> bool {
     true
+}
+
+/// The program in front (Quick Access's check on a Mac; here from the window in front).
+pub fn front_program() -> Option<String> {
+    foreground().map(|f| f.context.program)
 }
