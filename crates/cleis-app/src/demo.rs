@@ -315,8 +315,8 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
             e.sign_in = Some(cleis_core::SignIn::new("Google", "#e5683c"));
         }
         e.password_changed = now - (i as i64 * 41 + 3) * 86_400;
-        // D-120: dates counted from today, so that "Renew soon" comes by itself (Notion,
-        // 12 days) and Figma's renewal stays ahead.
+        // D-120: dates counted from today, so that "Renew soon" comes by itself (Notion, monthly,
+        // 5 days) and Figma's renewal stays ahead.
         let in_days = |d: i64| {
             let (y, m, dd) = crate::format::civil(cleis_core::entry::today_days() + d);
             format!("{y:04}-{m:02}-{dd:02}")
@@ -326,7 +326,7 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
             e.renewal = Some(in_days(45));
         }
         if *name == "Notion" {
-            e.renewal = Some(in_days(12));
+            e.renewal = Some(in_days(5));
         }
         // D-102: recovery keys (fictitious codes), one set nearly spent.
         let codes = |n: usize, seed: &str| -> Vec<String> {

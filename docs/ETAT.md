@@ -22,6 +22,8 @@
   D-123 (éléments de même nom regroupés, réglage). Essais : `deselect_and_total_period`,
   `subscriptions_and_groups`, License keys dans `recovery_keys_and_trash_menu`, Add a field dans
   deux essais existants.
+- Retour sur le build 8ffd3d6 : tout fonctionne, sauf sur Mac le mot de passe qui attendait un
+  second appui (D-124, corrigé) ; Renew soon à 7 jours (mensuel) / 21 jours (annuel) (D-120).
 - Prochaine étape : build d'essai (Windows + macOS) dans `D:\.PRJCT_Perso\Dev\Cleis\builds\`,
   puis étiquette v0.2.5 après validation de l'utilisateur.
 

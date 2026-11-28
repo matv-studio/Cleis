@@ -260,8 +260,11 @@ pub fn interrupt() {
 fn settled_focus<D: Driver>(driver: &mut D) -> Result<Focus, FillError> {
     const STEP: u64 = 50;
     let mut focus = driver.focus();
+    // 28/11/2026: in a Mac browser the page answers "unknown" for a moment while the keyboard
+    // moves; only the password field ends the wait there.
+    let unknown_ends = !driver.in_browser();
     for _ in 0..(cleis_core::autofill::FOCUS_SETTLE_MS / STEP) {
-        if matches!(focus, Focus::Password | Focus::Unknown) {
+        if focus == Focus::Password || (focus == Focus::Unknown && unknown_ends) {
             break;
         }
         driver.pause(Duration::from_millis(STEP));
@@ -471,6 +474,8 @@ mod tests {
         moving: Option<usize>,
         /// A browser's page (its unreadable fields are not taken for the password field).
         browser: bool,
+        /// What the focus reads as while a Tab moves it (a Mac browser: unknown).
+        between: Option<Focus>,
     }
 
     impl Driver for Form {
@@ -478,6 +483,9 @@ mod tests {
             Ok(self.front)
         }
         fn focus(&mut self) -> Focus {
+            if let (Some(_), Some(b)) = (self.moving, self.between) {
+                return b;
+            }
             self.fields.get(self.at).copied().unwrap_or(Focus::Unknown)
         }
         fn in_browser(&self) -> bool {
@@ -570,6 +578,7 @@ mod tests {
             lag: 0,
             moving: None,
             browser: false,
+            between: None,
         }
     }
 
@@ -600,6 +609,7 @@ mod tests {
             lag: 0,
             moving: None,
             browser: false,
+            between: None,
         };
         let p = plan(true, true, f.focus(), O);
         let r = run(
@@ -636,6 +646,7 @@ mod tests {
             lag: 0,
             moving: None,
             browser: false,
+            between: None,
         };
         let p = plan(true, false, f.focus(), O);
         run(
@@ -673,6 +684,7 @@ mod tests {
             lag: 0,
             moving: None,
             browser: false,
+            between: None,
         };
         let p = plan(true, false, f.focus(), O);
         run(
@@ -701,6 +713,7 @@ mod tests {
             lag: 0,
             moving: None,
             browser: false,
+            between: None,
         };
         let r = run(
             &mut f,
@@ -832,6 +845,7 @@ mod tests {
             lag: 0,
             moving: None,
             browser: false,
+            between: None,
         };
         let p = plan(true, false, Focus::Unknown, O);
         assert_eq!(
@@ -958,6 +972,35 @@ mod tests {
     /// Mac, 28/11/2026 (Twitch in Brave): after Tab the browser cannot say what has the focus
     /// (a link, unreadable): the page shows no password field, so it is a two-page sign-in, never
     /// the password typed and Enter pressed on that link.
+    /// 28/11/2026 (Mac): the page reads "unknown" while Tab moves the keyboard; the fill waits
+    /// for the password field instead of searching the page and sending it as a two-page one.
+    #[test]
+    fn unknown_while_the_focus_moves_in_a_browser() {
+        let mut f = form(vec![Focus::EmptyText, Focus::Password], 0);
+        f.browser = true;
+        f.lag = 3;
+        f.between = Some(Focus::Unknown);
+        let p = plan(true, false, f.focus(), O);
+        let r = run(
+            &mut f,
+            &p.now,
+            &values(),
+            FillMethod::Type,
+            TypingSpeed::Fast,
+        )
+        .unwrap();
+        assert_eq!(r, Outcome::Done);
+        assert_eq!(
+            f.log,
+            [
+                "type:ines@example-studio.com",
+                "Tab",
+                "type:Bk-2026!",
+                "Enter"
+            ]
+        );
+    }
+
     #[test]
     fn unreadable_field_in_a_browser_is_not_the_password() {
         let mut f = form(vec![Focus::EmptyText, Focus::Unknown], 0);
@@ -1066,6 +1109,7 @@ mod tests {
             lag: 0,
             moving: None,
             browser: false,
+            between: None,
         };
         let p = plan(false, false, Focus::Unknown, O);
         run(

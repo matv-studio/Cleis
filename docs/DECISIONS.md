@@ -1151,7 +1151,9 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Recovery keys cachées) ; un clic sur le total en bas à droite passe de l'année au mois ; un clic
   sur l'élément ou le contact ouvert le referme.
 - **D-120 « Renew soon » automatique** (28/11/2026). Un abonnement Active dont la date de
-  renouvellement tombe dans les 30 jours s'affiche « Renew soon » ; la date passée, il redevient
+  renouvellement approche s'affiche « Renew soon » : 7 jours avant pour un abonnement mensuel,
+  14 pour un trimestriel, 21 pour un annuel ou de période inconnue (demande de l'utilisateur, même
+  jour, à la place de 30 jours pour tous) ; la date passée, il redevient
   « Active ». L'état enregistré ne change pas : le calcul (`Entry::status`) sert à la pastille, au
   filtre, au raccourci de la barre latérale, aux compteurs, au tri et à la colonne. « Renew soon »
   ne se choisit plus à la main ; un ancien « Renew soon » sans date s'affiche « Active ».
@@ -1170,6 +1172,16 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   nécessaire (jour gardé, ou dernier du mois), à l'ouverture du coffre puis à chaque nouveau jour,
   dans les éléments qu'on peut modifier (la synchronisation porte la date aux autres). Off, Free,
   Pending et paiements uniques ne bougent pas.
+- **D-124 Mac : connexion d'un navigateur trouvée du premier coup** (28/11/2026). Retour sur le
+  build 8ffd3d6 : Fill best match tapait l'identifiant puis attendait un second appui pour le mot
+  de passe. Deux causes corrigées : la page d'un navigateur Mac répond « inconnu » un instant
+  pendant que Tab déplace le clavier, et l'attente s'arrêtait là (elle attend désormais le champ
+  mot de passe, comme sous Windows) ; la recherche du champ parcourait toute la fenêtre (barres du
+  navigateur comprises) en 600 ms et manquait le formulaire d'une grande page. Elle part
+  maintenant de la page (`AXWebArea`, remontée depuis l'élément qui a le clavier) et demande ses
+  champs en un appel (`AXUIElementsForSearchPredicate`, `AXTextFieldSearchKey`, la recherche de
+  VoiceOver que Chromium, Safari et Firefox servent), puis garde un champ sécurisé actif et
+  visible (taille non nulle). Sans cette recherche : parcours de la page seule, 2,5 s au plus.
 - **D-123 Éléments de même nom regroupés** (28/11/2026, maquettes 53c–53e). Dans un même dossier,
   les éléments de même nom (casse et accents à part) tiennent sur une ligne : l'icône devient « › »
   au survol, « ⌄ » ouverte ; nombre de comptes dans Username, site commun, état le plus urgent,

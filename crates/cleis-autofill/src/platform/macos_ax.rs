@@ -39,7 +39,14 @@ unsafe extern "C" {
         attribute: CFStringRef,
         value: CFTypeRef,
     ) -> AXError;
+    fn AXUIElementCopyParameterizedAttributeValue(
+        element: AXUIElementRef,
+        attribute: CFStringRef,
+        parameter: CFTypeRef,
+        value: *mut CFTypeRef,
+    ) -> AXError;
     fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, seconds: f32) -> AXError;
+    fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> bool;
     fn AXIsProcessTrusted() -> bool;
     fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
     static kAXTrustedCheckOptionPrompt: CFStringRef;
@@ -109,19 +116,59 @@ impl Elem {
     }
 
     fn children(&self) -> Vec<Elem> {
-        let Some(v) = self.attr("AXChildren") else {
-            return vec![];
-        };
-        let Some(arr) = v.downcast::<CFArray>() else {
-            return vec![];
-        };
-        arr.iter()
-            .filter(|p| !p.is_null())
-            // SAFETY: the array keeps its items alive; each one is retained for us here.
-            .map(|p| Elem(unsafe { CFType::wrap_under_get_rule(*p as CFTypeRef) }))
-            .collect()
+        match self.attr("AXChildren") {
+            Some(v) => elements(v),
+            None => vec![],
+        }
     }
 
+    /// A parameterized attribute (a search predicate), its value.
+    fn param(&self, name: &str, arg: &CFType) -> Option<CFType> {
+        let key = CFString::new(name);
+        let mut out: CFTypeRef = std::ptr::null();
+        // SAFETY: valid element, key and parameter; `out` receives a Copy'd reference.
+        let err = unsafe {
+            AXUIElementCopyParameterizedAttributeValue(
+                self.ptr(),
+                key.as_concrete_TypeRef(),
+                arg.as_CFTypeRef(),
+                &mut out,
+            )
+        };
+        // SAFETY: Copy rule, one reference is ours.
+        (err == AX_SUCCESS && !out.is_null())
+            .then(|| unsafe { CFType::wrap_under_create_rule(out) })
+    }
+
+    /// Shown with a size (a field kept off the page for the browser's own filling is not).
+    fn has_size(&self) -> bool {
+        let Some(v) = self.attr("AXSize") else {
+            return true;
+        };
+        let mut size = [0f64; 2];
+        // SAFETY: `kAXValueCGSizeType` (2) writes a CGSize (two doubles) into `size`.
+        let ok = unsafe { AXValueGetValue(v.as_CFTypeRef(), 2, size.as_mut_ptr() as *mut c_void) };
+        !ok || (size[0] > 2.0 && size[1] > 2.0)
+    }
+
+    fn parent(&self) -> Option<Elem> {
+        self.element("AXParent")
+    }
+}
+
+/// The elements of an AX array value.
+fn elements(v: CFType) -> Vec<Elem> {
+    let Some(arr) = v.downcast::<CFArray>() else {
+        return vec![];
+    };
+    arr.iter()
+        .filter(|p| !p.is_null())
+        // SAFETY: the array keeps its items alive; each one is retained for us here.
+        .map(|p| Elem(unsafe { CFType::wrap_under_get_rule(*p as CFTypeRef) }))
+        .collect()
+}
+
+impl Elem {
     fn set_bool(&self, name: &str, on: bool) -> bool {
         let key = CFString::new(name);
         let v = if on {
@@ -307,25 +354,78 @@ pub fn focus_in(pid: Option<i32>) -> Focus {
     }
 }
 
+/// The web page shown in `win`: up from the focused element when it is inside the page (one
+/// call per level), else searched from the window (the browser's own bars come first).
+fn web_area(app: &Elem, win: &Elem) -> Option<Elem> {
+    let mut e = app.element("AXFocusedUIElement");
+    for _ in 0..64 {
+        let Some(cur) = e else { break };
+        if cur.role() == "AXWebArea" {
+            return Some(cur);
+        }
+        e = cur.parent();
+    }
+    walk(win, 3000, Duration::from_millis(900), |e| {
+        (e.role() == "AXWebArea").then(|| Elem(e.0.clone()))
+    })
+}
+
+/// A password field one can type in: secure, enabled, shown with a size.
+fn usable_password(e: &Elem) -> bool {
+    let secure = e.subrole() == "AXSecureTextField" || e.role() == "AXSecureTextField";
+    secure
+        && e.attr("AXEnabled")
+            .and_then(|v| v.downcast::<CFBoolean>())
+            .is_none_or(bool::from)
+        && e.has_size()
+}
+
+/// The page's text fields in one call (the search VoiceOver uses; Chromium, Safari and Firefox
+/// answer it), or `None` when the browser does not.
+fn text_fields(area: &Elem) -> Option<Vec<Elem>> {
+    use core_foundation::number::CFNumber;
+    let key = |k: &str| CFString::new(k).as_CFType();
+    let pred = CFDictionary::from_CFType_pairs(&[
+        (key("AXSearchKey"), key("AXTextFieldSearchKey")),
+        (key("AXDirection"), key("AXDirectionNext")),
+        (key("AXResultsLimit"), CFNumber::from(-1i32).as_CFType()),
+        (
+            key("AXImmediateDescendantsOnly"),
+            CFBoolean::false_value().as_CFType(),
+        ),
+    ]);
+    area.param("AXUIElementsForSearchPredicate", &pred.as_CFType())
+        .map(elements)
+}
+
 /// Gives the keyboard to the visible password field of `pid`'s window in front: `Some(true)`
 /// done, `Some(false)` it shows none, `None` the window cannot be searched.
+///
+/// 28/11/2026: in a browser the page's fields are found with one search call, else walked from
+/// the page itself (the whole window was walked before, and a large page ran out of time
+/// before reaching its form: the password was then left for a second press).
 pub fn focus_password_field(pid: i32) -> Option<bool> {
-    let win = Elem::app(pid)?.element("AXFocusedWindow")?;
-    let field = walk(&win, 4000, Duration::from_millis(600), |e| {
-        let secure = e.subrole() == "AXSecureTextField" || e.role() == "AXSecureTextField";
-        let enabled = e
-            .attr("AXEnabled")
-            .and_then(|v| v.downcast::<CFBoolean>())
-            .is_none_or(bool::from);
-        (secure && enabled).then(|| Elem(e.0.clone()))
-    });
+    let app = Elem::app(pid)?;
+    let win = app.element("AXFocusedWindow")?;
+    let area = web_area(&app, &win);
+    let field = match area.as_ref() {
+        Some(a) => match text_fields(a) {
+            Some(all) => all.into_iter().find(usable_password),
+            None => walk(a, 20_000, Duration::from_millis(2500), |e| {
+                usable_password(e).then(|| Elem(e.0.clone()))
+            }),
+        },
+        None => walk(&win, 6000, Duration::from_millis(1500), |e| {
+            usable_password(e).then(|| Elem(e.0.clone()))
+        }),
+    };
     let Some(field) = field else {
         return Some(false);
     };
     if !field.set_bool("AXFocused", true) {
         return Some(false);
     }
-    for _ in 0..10 {
+    for _ in 0..15 {
         if focus_in(Some(pid)) == Focus::Password {
             return Some(true);
         }

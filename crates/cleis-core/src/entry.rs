@@ -66,10 +66,9 @@ impl Plan {
     pub fn status_on(&self, today: i64) -> Subscription {
         match self.subscription {
             Subscription::Active | Subscription::RenewSoon => {
+                let window = renew_soon_days(self.price.as_ref().and_then(|p| p.period));
                 match self.renewal.as_deref().and_then(iso_days) {
-                    Some(d) if (0..=RENEW_SOON_DAYS).contains(&(d - today)) => {
-                        Subscription::RenewSoon
-                    }
+                    Some(d) if (0..=window).contains(&(d - today)) => Subscription::RenewSoon,
                     Some(_) => Subscription::Active,
                     // "Renew soon" chosen by hand before 0.2.5, without a date: active.
                     None => Subscription::Active,
@@ -129,8 +128,16 @@ impl Subscription {
     }
 }
 
-/// Days before the renewal date when an active subscription shows "Renew soon" (D-120).
-pub const RENEW_SOON_DAYS: i64 = 30;
+/// Days before the renewal date when an active subscription shows "Renew soon" (D-120,
+/// changed the same day): a week for a monthly one, two for a quarterly one, three for a yearly
+/// one (or when the period is not known).
+pub fn renew_soon_days(period: Option<Period>) -> i64 {
+    match period {
+        Some(Period::Month) => 7,
+        Some(Period::Quarter) => 14,
+        Some(Period::Year | Period::OneTime) | None => 21,
+    }
+}
 
 /// Days since 1970-01-01 of an ISO date `YYYY-MM-DD` (proleptic Gregorian calendar, H. Hinnant's
 /// `days_from_civil`).
@@ -503,7 +510,7 @@ impl Entry {
     }
 
     /// The subscription's state as shown (D-120): an active one whose renewal comes within
-    /// [`RENEW_SOON_DAYS`] is "Renew soon" by itself, and "Active" again once the date has
+    /// [`renew_soon_days`] is "Renew soon" by itself, and "Active" again once the date has
     /// passed. Other states are as chosen.
     pub fn status_on(&self, today: i64) -> Subscription {
         // D-121: with several subscriptions, the one that needs attention most.
@@ -898,8 +905,32 @@ mod status_tests {
         assert_eq!(e.status_on(today), Subscription::RenewSoon);
         e.renewal = Some("2026-11-28".into());
         assert_eq!(e.status_on(today), Subscription::RenewSoon, "today");
-        e.renewal = Some("2026-12-29".into());
-        assert_eq!(e.status_on(today), Subscription::Active, "31 days");
+        e.renewal = Some("2026-12-19".into());
+        assert_eq!(
+            e.status_on(today),
+            Subscription::RenewSoon,
+            "21 days, no period: yearly"
+        );
+        e.renewal = Some("2026-12-20".into());
+        assert_eq!(e.status_on(today), Subscription::Active, "22 days");
+        // Monthly: a week before; quarterly: two.
+        e.price = Some(Money::new(1500, "EUR", Some(Period::Month)));
+        assert_eq!(e.status_on(today), Subscription::Active);
+        e.renewal = Some("2026-12-05".into());
+        assert_eq!(
+            e.status_on(today),
+            Subscription::RenewSoon,
+            "7 days, monthly"
+        );
+        e.renewal = Some("2026-12-06".into());
+        assert_eq!(e.status_on(today), Subscription::Active, "8 days, monthly");
+        e.price = Some(Money::new(4500, "EUR", Some(Period::Quarter)));
+        assert_eq!(
+            e.status_on(today),
+            Subscription::RenewSoon,
+            "8 days, quarterly"
+        );
+        e.price = None;
         e.renewal = Some("2026-11-27".into());
         assert_eq!(e.status_on(today), Subscription::Active, "passed");
         e.subscription = Subscription::RenewSoon;
