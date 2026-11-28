@@ -315,9 +315,18 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
             e.sign_in = Some(cleis_core::SignIn::new("Google", "#e5683c"));
         }
         e.password_changed = now - (i as i64 * 41 + 3) * 86_400;
+        // D-120: dates counted from today, so that "Renew soon" comes by itself (Notion,
+        // 12 days) and Figma's renewal stays ahead.
+        let in_days = |d: i64| {
+            let (y, m, dd) = crate::format::civil(cleis_core::entry::today_days() + d);
+            format!("{y:04}-{m:02}-{dd:02}")
+        };
         if *name == "Figma" {
             e.notes = "Team account · invoices in the studio's name".into();
-            e.renewal = Some("2026-12-03".into());
+            e.renewal = Some(in_days(45));
+        }
+        if *name == "Notion" {
+            e.renewal = Some(in_days(12));
         }
         // D-102: recovery keys (fictitious codes), one set nearly spent.
         let codes = |n: usize, seed: &str| -> Vec<String> {
@@ -349,6 +358,11 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
                 e.add_recovery(codes(6, "ad"));
                 e.recovery[1].used = true;
                 e.recovery[4].used = true;
+                // D-119: product keys (made up).
+                e.add_license_keys(vec![
+                    "KT4WQ-9XB2M-7HD3P-2LZQ8".into(),
+                    "R7XN2-4QW9K-HD8LM-3TZP6".into(),
+                ]);
             }
             _ => {}
         }

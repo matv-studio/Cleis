@@ -49,14 +49,69 @@ pub struct EntryEditor {
     pub recovery_sub: Option<Subscription>,
     /// The Sign in menu's state (D-113).
     pub sign: crate::screens::sign_in::SignMenu,
+    /// Fields added with "Add a field" while they are still empty (D-119, mockup 52b): shown
+    /// until another item is opened.
+    pub added: std::collections::HashSet<Extra>,
+    /// License keys shown in clear (D-119; masked by default).
+    pub license_shown: bool,
+    /// The box where product keys are pasted.
+    pub license_add: Option<Entity<TextareaState>>,
+    pub license_sub: Option<Subscription>,
     _subs: Vec<Subscription>,
+}
+
+/// The fields of an item beyond Website, Username, Password, Sign in and Notes (D-119, mockups
+/// 52a–52c): shown when they hold something or were just added.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Extra {
+    Totp,
+    Recovery,
+    LicenseKeys,
+    Subscription,
+    Custom(ColumnId),
+}
+
+impl Extra {
+    /// Holds a value in this item.
+    pub fn filled(&self, e: &cleis_core::Entry) -> bool {
+        match self {
+            Extra::Totp => e.totp.is_some(),
+            Extra::Recovery => !e.recovery.is_empty(),
+            Extra::LicenseKeys => !e.license_keys.is_empty(),
+            // "Off" alone (an ended subscription, nothing else known) stays in the list's chip
+            // (mockup 52a: Dropbox).
+            Extra::Subscription => e.plans().iter().any(|p| {
+                !matches!(
+                    p.subscription,
+                    cleis_core::Subscription::None | cleis_core::Subscription::Off
+                ) || p.price.is_some()
+                    || p.licenses.is_some()
+                    || p.renewal.is_some()
+            }),
+            Extra::Custom(id) => e.fields.get(id).is_some_and(|v| match v {
+                Value::Text(t) => !t.trim().is_empty(),
+                Value::Bool(b) => *b,
+                _ => true,
+            }),
+        }
+    }
+}
+
+impl EntryEditor {
+    /// The field is shown in the inspector.
+    pub fn shows(&self, e: &cleis_core::Entry, x: &Extra) -> bool {
+        x.filled(e) || self.added.contains(x)
+    }
 }
 
 /// Small menus of the inspector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
     More,
-    Subscription,
+    /// The state menu of subscription `n` (D-121; 0: the first).
+    Subscription(u8),
+    /// "Add a field" (mockup 52b).
+    AddField,
     /// D-113 (mockup 50b): how one signs in, Password or a label.
     SignIn,
 }
@@ -64,7 +119,7 @@ pub enum Menu {
 /// The text of a box, its price period in the interface language (the parser reads both).
 fn shown_text(e: &cleis_core::Entry, f: Field) -> String {
     let v = edit::text(e, f);
-    if f != Field::Price {
+    if !matches!(f, Field::Price | Field::PlanPrice(_)) {
         return v;
     }
     [" / month", " / quarter", " / year"]
@@ -85,7 +140,10 @@ fn placeholder(f: Field) -> &'static str {
         Field::Notes => "Notes",
         Field::Price => "€15",
         Field::Licenses => "1",
-        Field::Renewal => "2026-12-03",
+        Field::Renewal | Field::PlanRenewal(_) => "2026-12-03",
+        Field::PlanName(_) => "Subscription",
+        Field::PlanPrice(_) => "€15",
+        Field::PlanLicenses(_) => "1",
     }
 }
 
@@ -123,6 +181,29 @@ impl CleisApp {
         if changed {
             self.flush_editor(cx);
         }
+        // D-121: a subscription added and left empty goes when the item is left.
+        let left = match &self.phase {
+            Phase::Main(s) => s.editor.as_ref().map(|ed| ed.entry).filter(|id| {
+                s.selected != Some(*id)
+                    && s.entries.iter().any(|e| {
+                        e.id == *id
+                            && e.more_plans
+                                .iter()
+                                .any(|p| p.is_empty() && p.name.is_empty())
+                    })
+            }),
+            _ => None,
+        };
+        if let Some(id) = left {
+            self.update_entry(
+                id,
+                |e| {
+                    e.more_plans
+                        .retain(|p| !(p.is_empty() && p.name.is_empty()))
+                },
+                cx,
+            );
+        }
         let Phase::Main(s) = &self.phase else { return };
         let Some(e) = s.selected_entry() else {
             if let Phase::Main(s) = &mut self.phase {
@@ -135,9 +216,25 @@ impl CleisApp {
         }
         let id = e.id;
         let reveal = s.reveal;
+        // D-121: each subscription's name, and the fields of those after the first.
+        let plans = e.plans().len().min(usize::from(u8::MAX)) as u8;
+        let plan_fields: Vec<Field> = (0..plans)
+            .flat_map(|n| {
+                let mut v = vec![Field::PlanName(n)];
+                if n > 0 {
+                    v.extend([
+                        Field::PlanPrice(n),
+                        Field::PlanLicenses(n),
+                        Field::PlanRenewal(n),
+                    ]);
+                }
+                v
+            })
+            .collect();
         let values: Vec<(Field, String)> = LINE_FIELDS
             .iter()
             .chain([Field::Totp, Field::Notes].iter())
+            .chain(plan_fields.iter())
             .map(|f| (*f, shown_text(e, *f)))
             .collect();
         let has_totp = e.totp.is_some();
@@ -228,9 +325,66 @@ impl CleisApp {
                 recovery_add: None,
                 sign: Default::default(),
                 recovery_sub: None,
+                added: Default::default(),
+                license_shown: false,
+                license_add: None,
+                license_sub: None,
                 _subs: subs,
             });
         }
+    }
+
+    /// D-121: the boxes of the subscriptions made again after one was added or removed (their
+    /// numbers moved).
+    pub fn sync_plan_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_editor(cx);
+        let Phase::Main(s) = &self.phase else { return };
+        let Some(ed) = s.editor.as_ref() else { return };
+        let Some(e) = s.entries.iter().find(|e| e.id == ed.entry) else {
+            return;
+        };
+        let plans = e.plans().len().min(usize::from(u8::MAX)) as u8;
+        let mut values = vec![];
+        for n in 0..plans {
+            values.push(Field::PlanName(n));
+            if n > 0 {
+                values.extend([
+                    Field::PlanPrice(n),
+                    Field::PlanLicenses(n),
+                    Field::PlanRenewal(n),
+                ]);
+            }
+        }
+        let values: Vec<(Field, String)> =
+            values.into_iter().map(|f| (f, shown_text(e, f))).collect();
+        let mut made = vec![];
+        for (f, v) in values {
+            let st = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(tr(placeholder(f)))
+                    .default_value(v)
+            });
+            let sub = cx.subscribe_in(&st, window, move |this, _, ev: &InputEvent, _, cx| {
+                this.on_field_event(f, ev, cx);
+            });
+            made.push((f, st, sub));
+        }
+        if let Some(ed) = self.editor_mut() {
+            ed.inputs.retain(|f, _| {
+                !matches!(
+                    f,
+                    Field::PlanName(_)
+                        | Field::PlanPrice(_)
+                        | Field::PlanLicenses(_)
+                        | Field::PlanRenewal(_)
+                )
+            });
+            for (f, st, sub) in made {
+                ed.inputs.insert(f, st);
+                ed._subs.push(sub);
+            }
+        }
+        cx.notify();
     }
 
     fn on_field_event(&mut self, f: Field, ev: &InputEvent, cx: &mut Context<Self>) {

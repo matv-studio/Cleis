@@ -407,6 +407,9 @@ fn topbar(
                 .items_center()
                 .justify_end()
                 .gap(px(8.))
+                // Mac: no window buttons on this side (they are at the left), so the last button
+                // keeps a margin from the window's edge (28/11/2026).
+                .when(cfg!(target_os = "macos"), |d| d.pr(px(12.)))
                 .children(update)
                 .child(sync_status(s, t, cx))
                 .child(super::profile::top_right(s, t, cx))
@@ -527,30 +530,92 @@ fn sync_status(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
 
 /// A row of a list with folder lines (mockups 48a, 48d): a folder's line, with its item count,
 /// or one of its items.
+#[derive(Clone)]
 pub enum ListRow<T> {
     Folder(cleis_core::SpaceId, usize),
     Entry(T),
+    /// D-123 (mockups 53c, 53d): items of the same name in a folder, on one line; its key
+    /// (`<space>/<folded name>`), its items, open.
+    Group(String, Vec<T>, bool),
+    /// An item of an open group, under its line.
+    Child(T),
 }
 
 /// The vault list's rows: `s.visible`, with a line before each folder when the list shows them
 /// (the items are already grouped by `refilter`).
 pub fn vault_rows(s: &Session) -> Vec<ListRow<usize>> {
+    let rows = grouped_rows(s);
     if !s.folder_lines() {
+        return rows;
+    }
+    let space = |r: &ListRow<usize>| match r {
+        ListRow::Entry(ix) | ListRow::Child(ix) => Some(s.entries[s.visible[*ix]].space),
+        ListRow::Group(_, m, _) => m.first().map(|ix| s.entries[s.visible[*ix]].space),
+        ListRow::Folder(..) => None,
+    };
+    let mut out = Vec::with_capacity(rows.len() + 8);
+    let mut current = None;
+    for (k, r) in rows.iter().enumerate() {
+        let sp = space(r);
+        if let Some(f) = sp.filter(|_| !matches!(r, ListRow::Child(_)) && current != sp) {
+            // The count: the folder's lines, a group counting once.
+            let n = rows[k..]
+                .iter()
+                .filter(|r| !matches!(r, ListRow::Child(_)))
+                .take_while(|r| space(r) == sp)
+                .count();
+            out.push(ListRow::Folder(f, n));
+            current = sp;
+        }
+        out.push(r.clone());
+    }
+    out
+}
+
+/// The group key of an item: its space and its name, case and accents aside (D-123).
+pub fn group_key(e: &Entry) -> String {
+    format!("{}/{}", e.space, cleis_core::text::fold(e.name.trim()))
+}
+
+/// `s.visible` as list lines, items of the same name in a folder grouped (D-123) unless
+/// Preferences › Appearance says otherwise, in cards or in "My order". A group is open when
+/// left open, while searching, or when one of its items is selected.
+fn grouped_rows(s: &Session) -> Vec<ListRow<usize>> {
+    let on = s.prefs.group_names
+        && !s.vault_cards
+        && !s.customize
+        && s.prefs.sort_by != cleis_core::settings::SortBy::Manual;
+    if !on {
         return (0..s.visible.len()).map(ListRow::Entry).collect();
     }
-    let mut out = Vec::with_capacity(s.visible.len() + 8);
-    let mut current = None;
-    for (ix, i) in s.visible.iter().enumerate() {
-        let sp = s.entries[*i].space;
-        if current != Some(sp) {
-            let n = s.visible[ix..]
-                .iter()
-                .take_while(|j| s.entries[**j].space == sp)
-                .count();
-            out.push(ListRow::Folder(sp, n));
-            current = Some(sp);
+    let keys: Vec<String> = s
+        .visible
+        .iter()
+        .map(|i| group_key(&s.entries[*i]))
+        .collect();
+    let mut members: std::collections::HashMap<&str, Vec<usize>> = Default::default();
+    for (ix, k) in keys.iter().enumerate() {
+        members.entry(k.as_str()).or_default().push(ix);
+    }
+    let searching = !s.query.trim().is_empty();
+    let mut out = Vec::with_capacity(s.visible.len());
+    for (ix, k) in keys.iter().enumerate() {
+        let m = &members[k.as_str()];
+        if m.len() < 2 {
+            out.push(ListRow::Entry(ix));
+            continue;
         }
-        out.push(ListRow::Entry(ix));
+        if m[0] != ix {
+            continue;
+        }
+        let open = s.prefs.open_groups.contains(k)
+            || searching
+            || m.iter()
+                .any(|j| s.selected == Some(s.entries[s.visible[*j]].id));
+        out.push(ListRow::Group(k.clone(), m.clone(), open));
+        if open {
+            out.extend(m.iter().map(|j| ListRow::Child(*j)));
+        }
     }
     out
 }
@@ -668,6 +733,197 @@ fn faint_dash(t: &Tokens) -> Div {
     div().text_color(t.text_faint).child("—")
 }
 
+/// D-123 (mockups 53c, 53d): the line of items with the same name. Its icon turns into the
+/// arrow on hover and stays the down arrow while open; the count in Username; the site when
+/// they share it; the state that needs attention most, the prices added up, the next renewal.
+/// A click folds or unfolds it, remembered.
+#[allow(clippy::too_many_arguments)]
+fn group_line(
+    key: &str,
+    members: &[(usize, EntryId, Entry)],
+    open: bool,
+    cols: &[ColumnDef],
+    all_cols: &[ColumnDef],
+    widths: &[Option<f32>],
+    t: &Tokens,
+    now: i64,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let Some((_, _, first)) = members.first() else {
+        return div().into_any_element();
+    };
+    let today = cleis_core::entry::today_days();
+    // One item standing for the group, for the columns it shares.
+    let mut g = first.clone();
+    let site = first.urls.first().cloned();
+    g.urls = if members
+        .iter()
+        .all(|(_, _, e)| e.urls.first() == site.as_ref())
+    {
+        site.into_iter().collect()
+    } else {
+        vec![]
+    };
+    g.subscription = members
+        .iter()
+        .map(|(_, _, e)| e.status_on(today))
+        .max_by_key(|s| s.urgency())
+        .unwrap_or_default();
+    g.renewal = {
+        let mut d: Vec<String> = members
+            .iter()
+            .filter_map(|(_, _, e)| e.next_renewal_on(today))
+            .collect();
+        d.sort_by_key(|r| cleis_core::entry::iso_days(r));
+        d.iter()
+            .find(|r| cleis_core::entry::iso_days(r).is_some_and(|x| x >= today))
+            .or(d.last())
+            .cloned()
+    };
+    // The prices as their lines show them, added up in one period.
+    let price_col = all_cols.iter().find(|c| c.id.0 == "price");
+    let shown: Vec<cleis_core::money::Money> = members
+        .iter()
+        .filter_map(|(_, _, e)| match price_col.and_then(|c| e.cell(c)) {
+            Some(cleis_core::column::Value::Money(m)) => Some(m),
+            _ => None,
+        })
+        .collect();
+    let cur = shown.first().map(|m| m.currency.clone());
+    g.price = cur.map(|cur| {
+        let sum: i64 = shown
+            .iter()
+            .filter(|m| m.currency == cur)
+            .map(|m| m.yearly_cents())
+            .sum();
+        let period = members
+            .iter()
+            .find_map(|(_, _, e)| e.price.as_ref().and_then(|p| p.period))
+            .filter(|p| *p != cleis_core::money::Period::OneTime)
+            .unwrap_or(cleis_core::money::Period::Year);
+        cleis_core::money::Money::new(
+            (sum as f64 / period.per_year() as f64).round() as i64,
+            &cur,
+            Some(period),
+        )
+    });
+    g.licenses = None;
+    g.more_plans.clear();
+    let n = members.len();
+    let k = key.to_owned();
+    let gid = SharedString::from(format!("grp-{key}"));
+    let hover_name = SharedString::from(format!("grp-h-{key}"));
+    let mut row = div()
+        .id(gid)
+        .group(hover_name.clone())
+        .w_full()
+        .h(ROW_H)
+        .flex()
+        .border_b_1()
+        .border_color(t.line)
+        .cursor_pointer()
+        .hover(|s| s.bg(t.surface_hover))
+        .tooltip(tip(if open {
+            tr("Click to fold")
+        } else {
+            tr("Click to unfold")
+        }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            let k = k.clone();
+            this.update_prefs(
+                |p| {
+                    if !p.open_groups.remove(&k) {
+                        p.open_groups.insert(k);
+                    }
+                },
+                cx,
+            );
+        }));
+    for (c, w) in cols.iter().zip(widths) {
+        let base = cell_box(c, *w);
+        let cell = match c.id.0.as_str() {
+            "name" => {
+                let letter = first.name.chars().next().unwrap_or('?');
+                let arrow = |name: &str| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(20.))
+                        .rounded(px(5.))
+                        .bg(t.surface_active)
+                        .child(icon(name, 14., t.text))
+                };
+                let ico = if open {
+                    arrow("chevron").into_any_element()
+                } else {
+                    div()
+                        .relative()
+                        .size(px(20.))
+                        .flex_none()
+                        .child(
+                            site_icon(t, letter, 20.)
+                                .group_hover(hover_name.clone(), |s| s.invisible()),
+                        )
+                        .child(
+                            arrow("chevronR")
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .invisible()
+                                .group_hover(hover_name.clone(), |s| s.visible()),
+                        )
+                        .into_any_element()
+                };
+                base.gap(px(8.))
+                    .child(ico)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .font_weight(W_MEDIUM)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(first.name.clone()),
+                    )
+                    .into_any_element()
+            }
+            "username" => base
+                .child(
+                    div()
+                        .id(SharedString::from(format!("grp-n-{key}")))
+                        .child(chip(t, Tone::Neutral, n.to_string(), false))
+                        .tooltip(tip(crate::trf!("{} accounts", n)))
+                        .test_support(),
+                )
+                .into_any_element(),
+            // Every account's yearly cost, licenses and subscriptions counted.
+            "yearly_cost" => {
+                let mut cur = None;
+                let sum: i64 = members
+                    .iter()
+                    .filter_map(|(_, _, e)| e.yearly_cents_total())
+                    .filter(|(_, c)| cur.get_or_insert_with(|| c.clone()) == c)
+                    .map(|(v, _)| v)
+                    .sum();
+                match cur {
+                    Some(c) => base
+                        .child(crate::format::money_cents(sum, &c))
+                        .into_any_element(),
+                    None => base.child(faint_dash(t)).into_any_element(),
+                }
+            }
+            "website" | "subscription" | "price" | "renewal" => {
+                row_cell(&g, c, all_cols, t, now, false, *w, false, false, cx)
+            }
+            _ => base.into_any_element(),
+        };
+        row = row.child(cell);
+    }
+    row.test_support().into_any_element()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn row_cell(
     e: &Entry,
@@ -678,11 +934,48 @@ fn row_cell(
     selected: bool,
     w: Option<f32>,
     editing: bool,
+    child: bool,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
     let id = e.id;
     let base = cell_box(c, w);
     match c.id.0.as_str() {
+        // D-123 (mockup 53d): an item of an open group, under its line: a guide, then the
+        // account it signs in with.
+        "name" if child => {
+            let label = match e.username.split_once('@') {
+                Some((local, _)) if !local.is_empty() => local.to_owned(),
+                _ if !e.username.is_empty() => e.username.clone(),
+                _ => e.name.clone(),
+            };
+            base.gap(px(8.))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(1.))
+                        .h(ROW_H)
+                        .ml(px(9.))
+                        .mr(px(2.))
+                        .bg(t.line_strong),
+                )
+                .child(site_icon(t, e.name.chars().next().unwrap_or('?'), 20.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_color(t.text_muted)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(label),
+                )
+                .when(e.favorite, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .child(icon("starFill", 12., t.warning_text)),
+                    )
+                })
+                .into_any_element()
+        }
         // Customize (mockup 35f): a handle, then the cross that moves the item to the trash;
         // the column grows by their width so that the name keeps its room.
         "name" => base
@@ -860,11 +1153,15 @@ fn row_cell(
             None => base.child(faint_dash(t)).into_any_element(),
         },
         "subscription" => base
-            .when_some(subscription_chip(t, e.subscription), |d, c| d.child(c))
+            .when_some(subscription_chip(t, e.status()), |d, c| d.child(c))
             .into_any_element(),
-        "price" => match &e.price {
+        // D-121: several subscriptions: their total in the first one's period.
+        "price" => match e.cell(c).and_then(|v| match v {
+            cleis_core::column::Value::Money(m) => Some(m),
+            _ => None,
+        }) {
             Some(m) => base
-                .child(money(m, true))
+                .child(money(&m, true))
                 .when_some(m.period.filter(|_| true), |d, p| {
                     d.child(
                         div()
@@ -877,8 +1174,11 @@ fn row_cell(
         },
         "licenses" => base
             .child(
-                e.licenses
-                    .map(|l| l.to_string())
+                e.cell(c)
+                    .and_then(|v| match v {
+                        cleis_core::column::Value::Number(n) => Some((n as u32).to_string()),
+                        _ => None,
+                    })
                     .unwrap_or_else(|| "—".into()),
             )
             .into_any_element(),
@@ -1014,16 +1314,25 @@ fn vault_cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
                     gpui_kit::MouseButton::Right,
                     super::ctx::on_right(super::ctx::CtxTarget::Entry(id), cx),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    if let Some(s) = this.session() {
-                        s.selected = Some(id);
-                        s.reveal = false;
-                        let f = s.main_focus.clone();
-                        window.focus(&f, cx);
-                    }
-                    cx.notify();
-                }))
+                .on_click(
+                    cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        // 28/11/2026: a click on the item already open closes it.
+                        if ev.click_count() == 1
+                            && this.session().is_some_and(|s| s.selected == Some(id))
+                        {
+                            this.deselect(cx);
+                            return;
+                        }
+                        if let Some(s) = this.session() {
+                            s.selected = Some(id);
+                            s.reveal = false;
+                            let f = s.main_focus.clone();
+                            window.focus(&f, cx);
+                        }
+                        cx.notify();
+                    }),
+                )
                 .child(
                     div()
                         .flex()
@@ -1056,7 +1365,7 @@ fn vault_cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .when_some(subscription_chip(t, e.subscription), |d, c| d.child(c))
+                        .when_some(subscription_chip(t, e.status()), |d, c| d.child(c))
                         .child(div().flex_1())
                         .when_some(e.price.as_ref(), |d, m| d.child(money(m, true))),
                 )
@@ -1176,7 +1485,7 @@ fn filter_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 format!("vf-{}", sub.id()),
                 label,
                 on,
-                count(&|e| e.subscription == sub),
+                count(&|e| e.status() == sub),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(s) = this.session() {
@@ -1306,11 +1615,11 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
         .iter()
         .filter_map(|i| {
             s.entries[*i]
-                .price
-                .as_ref()
-                // Yearly total in the currency of the preferences (others are not converted).
-                .filter(|p| p.currency == s.prefs.currency)
-                .map(|p| p.yearly_cents() * i64::from(s.entries[*i].licenses.unwrap_or(1)))
+                .yearly_cents_total()
+                // Yearly total in the currency of the preferences (others are not converted);
+                // every subscription of an item (D-121).
+                .filter(|(_, cur)| *cur == s.prefs.currency)
+                .map(|(c, _)| c)
         })
         .sum();
     let list = uniform_list(
@@ -1335,12 +1644,21 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                 let lines = vault_rows(s);
                 // Mockup 49c: the vault's name only when the list holds more than one vault.
                 let with_vault = s.mixes_vaults(s.visible.iter().map(|i| s.entries[*i].space));
+                let item = |ix: &usize| {
+                    s.visible
+                        .get(*ix)
+                        .map(|i| (*ix, s.entries[*i].id, s.entries[*i].clone()))
+                };
                 let rows: Vec<ListRow<(usize, EntryId, Entry)>> = range
                     .filter_map(|r| match lines.get(r)? {
                         ListRow::Folder(sp, n) => Some(ListRow::Folder(*sp, *n)),
-                        ListRow::Entry(ix) => s.visible.get(*ix).map(|i| {
-                            ListRow::Entry((*ix, s.entries[*i].id, s.entries[*i].clone()))
-                        }),
+                        ListRow::Entry(ix) => item(ix).map(ListRow::Entry),
+                        ListRow::Child(ix) => item(ix).map(ListRow::Child),
+                        ListRow::Group(k, m, open) => Some(ListRow::Group(
+                            k.clone(),
+                            m.iter().filter_map(item).collect(),
+                            *open,
+                        )),
                     })
                     .collect();
                 let sel = s.selected;
@@ -1354,12 +1672,18 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                 let reorder = editing || s.prefs.sort_by == cleis_core::settings::SortBy::Manual;
                 rows.into_iter()
                     .map(|row| {
-                        let (ix, id, e) = match row {
+                        let (child, (ix, id, e)) = match row {
                             ListRow::Folder(sp, n) => {
                                 let (vault, name) = s.folder_label(sp, with_vault);
                                 return folder_line(sp, &vault, &name, n, true, &t, cx);
                             }
-                            ListRow::Entry(x) => x,
+                            ListRow::Group(k, m, open) => {
+                                return group_line(
+                                    &k, &m, open, &cols, &all_cols, &widths, &t, now, cx,
+                                );
+                            }
+                            ListRow::Entry(x) => (false, x),
+                            ListRow::Child(x) => (true, x),
                         };
                         let selected = sel == Some(id);
                         let dragged = super::dnd::DraggedEntry {
@@ -1394,20 +1718,29 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                                 gpui_kit::MouseButton::Right,
                                 super::ctx::on_right(super::ctx::CtxTarget::Entry(id), cx),
                             )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                // The list below must not take it as a click in the void.
-                                cx.stop_propagation();
-                                if let Some(s) = this.session() {
-                                    s.selected = Some(id);
-                                    s.reveal = false;
-                                    let f = s.main_focus.clone();
-                                    window.focus(&f, cx);
-                                }
-                                cx.notify();
-                            }));
+                            .on_click(cx.listener(
+                                move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                                    // The list below must not take it as a click in the void.
+                                    cx.stop_propagation();
+                                    // 28/11/2026: a click on the item already open closes it.
+                                    if ev.click_count() == 1
+                                        && this.session().is_some_and(|s| s.selected == Some(id))
+                                    {
+                                        this.deselect(cx);
+                                        return;
+                                    }
+                                    if let Some(s) = this.session() {
+                                        s.selected = Some(id);
+                                        s.reveal = false;
+                                        let f = s.main_focus.clone();
+                                        window.focus(&f, cx);
+                                    }
+                                    cx.notify();
+                                },
+                            ));
                         for (c, w) in cols.iter().zip(&widths) {
                             row = row.child(row_cell(
-                                &e, c, &all_cols, &t, now, selected, *w, editing, cx,
+                                &e, c, &all_cols, &t, now, selected, *w, editing, child, cx,
                             ));
                         }
                         if aimed_at == Some(id) {
@@ -1546,12 +1879,41 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                     count,
                     if count == 1 { "" } else { "s" }
                 )))
-                .child(
+                .child({
+                    // 28/11/2026: a click shows the total per month, another per year.
+                    let monthly = s.prefs.total_monthly;
+                    let shown = if monthly {
+                        (total as f64 / 12.).round() as i64
+                    } else {
+                        total
+                    };
                     div()
-                        .font_weight(W_MEDIUM)
-                        .text_color(t.text)
-                        .child(crate::format::money_cents(total, &s.prefs.currency)),
-                ),
+                        .id("total-cost")
+                        .flex()
+                        .items_baseline()
+                        .gap(px(3.))
+                        .cursor_pointer()
+                        .tooltip(tip(if monthly {
+                            "Total per month · click for the year"
+                        } else {
+                            "Total per year · click for the month"
+                        }))
+                        .child(
+                            div()
+                                .font_weight(W_MEDIUM)
+                                .text_color(t.text)
+                                .child(crate::format::money_cents(shown, &s.prefs.currency)),
+                        )
+                        .child(div().text_color(t.text_faint).child(if monthly {
+                            tr(" /mo")
+                        } else {
+                            tr(" /yr")
+                        }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update_prefs(|p| p.total_monthly = !p.total_monthly, cx)
+                        }))
+                        .test_support()
+                }),
         );
     div()
         .flex_1()

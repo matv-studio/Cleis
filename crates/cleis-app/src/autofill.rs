@@ -220,7 +220,17 @@ impl CleisApp {
                                 return;
                             }
                             app.autofill.relock = true;
-                            app.dispatch_shortcut(which, fg, cx);
+                            // The prompt may have brought Cleis in front: the app filled comes
+                            // back first, alone (28/11/2026).
+                            let w = fg.window;
+                            cx.spawn(async move |this, cx| {
+                                let _ = cx
+                                    .background_spawn(async move { cleis_autofill::activate(w) })
+                                    .await;
+                                this.update(cx, |app, cx| app.dispatch_shortcut(which, fg, cx))
+                                    .ok();
+                            })
+                            .detach();
                         }
                         Err(e) => {
                             let msg = crate::i18n::tr_dynamic(&e);
@@ -298,10 +308,7 @@ impl CleisApp {
             return;
         }
         let Some(s) = self.session() else { return };
-        // A browser whose address could not be read: its title alone never picks an item, Quick
-        // Access asks (28/11/2026, Mac: a page's title chose an item on its own).
-        let ask = s.prefs.autofill.ask_unlinked
-            || (fg.context.is_browser() && fg.context.host().is_none());
+        let ask = s.prefs.autofill.ask_unlinked;
         let ranked = logic::rank(&s.entries, &fg.context);
         match logic::best(&ranked, ask) {
             Some(id) => self.start_fill(id, fg, false, standard, cx),
@@ -569,12 +576,9 @@ impl CleisApp {
             });
             me.update(cx, |a, cx| match r {
                 Ok((handle, _)) => {
+                    // Quick Access comes in front alone (it takes the keyboard itself): Cleis's
+                    // main window stays where it is (28/11/2026: both came forward).
                     a.autofill.quick_access = Some(handle);
-                    // On a Mac the panel takes the keyboard without bringing Cleis's own windows
-                    // forward: the app filled stays the active one (28/11/2026).
-                    if !cfg!(target_os = "macos") {
-                        cx.activate(true);
-                    }
                 }
                 Err(e) => a.toast(crate::trf!("Quick Access unavailable: {}", e), cx),
             })

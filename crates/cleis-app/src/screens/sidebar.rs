@@ -54,7 +54,7 @@ fn vault_shortcuts(
                     && if ix == 1 {
                         e.favorite
                     } else {
-                        e.subscription == cleis_core::Subscription::RenewSoon
+                        e.status() == cleis_core::Subscription::RenewSoon
                     }
             })
             .count();
@@ -140,7 +140,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         let n = match filter {
             Filter::All => count(&|_| true),
             Filter::Favorites => count(&|e| e.favorite),
-            _ => count(&|e| e.subscription == cleis_core::Subscription::RenewSoon),
+            _ => count(&|e| e.status() == cleis_core::Subscription::RenewSoon),
         };
         let key = key.clone();
         let row = row(s, t, id, ico, tr(label).into(), Some(n), filter, 0., cx)

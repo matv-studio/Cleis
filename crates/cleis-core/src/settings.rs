@@ -325,6 +325,13 @@ pub struct Preferences {
     pub folder_lines: bool,
     /// The labels of signing in with another account (D-113); `None`: the presets.
     pub sign_in_labels: Option<Vec<crate::SignIn>>,
+    /// The list's total cost per month rather than per year (a click on it, 28/11/2026).
+    pub total_monthly: bool,
+    /// Items of the same name in a folder on one line to unfold (D-123, mockups 53c–53e; on by
+    /// default).
+    pub group_names: bool,
+    /// The groups left open (`<space>/<folded name>`), kept between sessions.
+    pub open_groups: std::collections::BTreeSet<String>,
 }
 
 impl Default for Preferences {
@@ -357,6 +364,9 @@ impl Default for Preferences {
             item_order: Vec::new(),
             folder_lines: true,
             sign_in_labels: None,
+            total_monthly: false,
+            group_names: true,
+            open_groups: Default::default(),
         }
     }
 }

@@ -75,7 +75,7 @@ fn col_icon(c: &ColumnDef) -> &'static str {
     }
 }
 
-fn kind_icon(k: &ColumnKind) -> &'static str {
+pub fn kind_icon(k: &ColumnKind) -> &'static str {
     match k {
         ColumnKind::Text => "text",
         ColumnKind::Secret => "lock",

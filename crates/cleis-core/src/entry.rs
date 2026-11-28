@@ -3,7 +3,7 @@
 use crate::column::{ColumnDef, ColumnKind, Value};
 use crate::formula::{FormulaError, Num, Row};
 use crate::ids::{ColumnId, EntryId, MemberId, SpaceId, Timestamp, now};
-use crate::money::Money;
+use crate::money::{Money, Period};
 use crate::totp::Totp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -32,6 +32,146 @@ impl Subscription {
             Subscription::Off => "off",
         }
     }
+}
+
+/// One subscription of an item (D-121, mockup 53a): a service often bills several (Cloudflare:
+/// Workers and each domain name). The first is kept in the item's own fields
+/// ([`Entry::subscription`], [`Entry::price`]…, named by [`Entry::plan_name`]), the others in
+/// [`Entry::more_plans`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default)]
+    pub subscription: Subscription,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<Money>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licenses: Option<u32>,
+    /// ISO date `YYYY-MM-DD`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renewal: Option<String>,
+}
+
+impl Plan {
+    /// Nothing filled in (a name alone counts as nothing).
+    pub fn is_empty(&self) -> bool {
+        self.subscription == Subscription::None
+            && self.price.is_none()
+            && self.licenses.is_none()
+            && self.renewal.is_none()
+    }
+
+    /// Its state as shown (D-120): see [`Entry::status_on`].
+    pub fn status_on(&self, today: i64) -> Subscription {
+        match self.subscription {
+            Subscription::Active | Subscription::RenewSoon => {
+                match self.renewal.as_deref().and_then(iso_days) {
+                    Some(d) if (0..=RENEW_SOON_DAYS).contains(&(d - today)) => {
+                        Subscription::RenewSoon
+                    }
+                    Some(_) => Subscription::Active,
+                    // "Renew soon" chosen by hand before 0.2.5, without a date: active.
+                    None => Subscription::Active,
+                }
+            }
+            s => s,
+        }
+    }
+
+    /// D-122: the renewal date moved past `today` by whole billing periods, when it has
+    /// passed on a running subscription billed per month, quarter or year (`None`: nothing to
+    /// move). "Renew soon" then comes back at the next cycle.
+    pub fn rolled_renewal(&self, today: i64) -> Option<String> {
+        if !matches!(
+            self.subscription,
+            Subscription::Active | Subscription::RenewSoon
+        ) {
+            return None;
+        }
+        let months = match self.price.as_ref()?.period? {
+            Period::Month => 1,
+            Period::Quarter => 3,
+            Period::Year => 12,
+            Period::OneTime => return None,
+        };
+        let r = self.renewal.as_deref()?;
+        if iso_days(r)? >= today {
+            return None;
+        }
+        // From the stored date each time (31 Jan → 28 Feb → 31 Mar), never past the day kept.
+        (1..=1200)
+            .map(|k| add_months(r, k * months))
+            .find(|d| d.as_deref().and_then(iso_days).is_some_and(|d| d >= today))
+            .flatten()
+    }
+
+    /// What it costs over a year, licenses counted (one-time and unknown periods once).
+    pub fn yearly_cents(&self) -> Option<i64> {
+        self.price
+            .as_ref()
+            .map(|p| p.yearly_cents() * i64::from(self.licenses.unwrap_or(1)))
+    }
+}
+
+impl Subscription {
+    /// How much it needs attention, for the state shown for several subscriptions (D-121):
+    /// Renew soon, then Active, Pending, Free, Off.
+    pub fn urgency(self) -> u8 {
+        match self {
+            Subscription::RenewSoon => 5,
+            Subscription::Active => 4,
+            Subscription::Pending => 3,
+            Subscription::Free => 2,
+            Subscription::Off => 1,
+            Subscription::None => 0,
+        }
+    }
+}
+
+/// Days before the renewal date when an active subscription shows "Renew soon" (D-120).
+pub const RENEW_SOON_DAYS: i64 = 30;
+
+/// Days since 1970-01-01 of an ISO date `YYYY-MM-DD` (proleptic Gregorian calendar, H. Hinnant's
+/// `days_from_civil`).
+pub fn iso_days(iso: &str) -> Option<i64> {
+    let mut it = iso.trim().splitn(3, '-');
+    let y: i64 = it.next()?.parse().ok()?;
+    let m: i64 = it.next()?.parse().ok()?;
+    let d: i64 = it.next()?.get(..2)?.parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe - 719_468)
+}
+
+/// An ISO date `k` months later, the day kept or the month's last (31 Jan + 1 → 28 Feb).
+pub fn add_months(iso: &str, k: i64) -> Option<String> {
+    let mut it = iso.trim().splitn(3, '-');
+    let y: i64 = it.next()?.parse().ok()?;
+    let m: i64 = it.next()?.parse().ok()?;
+    let d: u32 = it.next()?.get(..2)?.parse().ok()?;
+    let total = y * 12 + (m - 1) + k;
+    let (y, m) = (total.div_euclid(12), total.rem_euclid(12) + 1);
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let last = match m {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    Some(format!("{y:04}-{m:02}-{:02}", d.min(last)))
+}
+
+/// Today, in days since 1970-01-01 (UTC).
+pub fn today_days() -> i64 {
+    crate::now().div_euclid(86_400)
 }
 
 /// A desktop application recognised for autofill (D-31).
@@ -82,6 +222,30 @@ pub fn parse_recovery_codes(text: &str) -> Vec<String> {
         if !out.iter().any(|o| o == c) {
             out.push(c.to_owned());
         }
+    }
+    out
+}
+
+/// The product keys in a pasted text (D-119, mockup 52c): one per line; a list's numbering
+/// (`1.`, `2)`) and duplicates are left out. A key may hold spaces ("XXXX XXXX XXXX").
+pub fn parse_license_keys(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for line in text.lines() {
+        let mut k = line.trim();
+        // "1. ABCD-…" / "2) ABCD-…": the numbering goes.
+        if let Some((n, rest)) = k.split_once(['.', ')'])
+            && !n.is_empty()
+            && n.len() <= 3
+            && n.chars().all(|d| d.is_ascii_digit())
+            && rest.starts_with(' ')
+        {
+            k = rest.trim();
+        }
+        let k = k.trim_matches(|c: char| matches!(c, '"' | '\'' | '•' | '·'));
+        if k.chars().count() < 4 || out.iter().any(|o| o == k) {
+            continue;
+        }
+        out.push(k.to_owned());
     }
     out
 }
@@ -172,6 +336,16 @@ pub struct Entry {
     /// Signed in with another account rather than a password (D-113).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in: Option<SignIn>,
+    /// Product keys of the software or the service (D-119), in clear only in the sealed
+    /// record.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub license_keys: Vec<String>,
+    /// The name of the first subscription, shown once there are several (D-121).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plan_name: String,
+    /// The subscriptions after the first (D-121).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_plans: Vec<Plan>,
     pub password_changed: Timestamp,
     pub created: Timestamp,
     pub updated: Timestamp,
@@ -181,6 +355,7 @@ pub struct Entry {
 impl Drop for Entry {
     fn drop(&mut self) {
         self.password.zeroize();
+        self.license_keys.zeroize();
     }
 }
 
@@ -206,6 +381,9 @@ impl Entry {
             password_history: vec![],
             recovery: vec![],
             sign_in: None,
+            license_keys: vec![],
+            plan_name: String::new(),
+            more_plans: vec![],
             password_changed: t,
             created: t,
             updated: t,
@@ -279,8 +457,33 @@ impl Entry {
         match col.id.0.as_str() {
             "name" => Some(Value::Text(self.name.clone())),
             "username" => Some(Value::Text(self.username.clone())),
-            "subscription" => (self.subscription != Subscription::None)
-                .then(|| Value::Choice(self.subscription.id().into())),
+            "subscription" => {
+                let s = self.status();
+                (s != Subscription::None).then(|| Value::Choice(s.id().into()))
+            }
+            // D-121: with several subscriptions, Price is their total cost (licenses
+            // counted) in the first one's period, Licenses is left empty so that the yearly
+            // cost adds them up, Renewal is the next date.
+            "price" if !self.more_plans.is_empty() => {
+                self.yearly_cents_total().map(|(sum, cur)| {
+                    let period = self
+                        .price
+                        .as_ref()
+                        .and_then(|p| p.period)
+                        .filter(|p| *p != Period::OneTime)
+                        .unwrap_or(Period::Year);
+                    let per = period.per_year();
+                    Value::Money(Money::new(
+                        (sum as f64 / per as f64).round() as i64,
+                        &cur,
+                        Some(period),
+                    ))
+                })
+            }
+            "licenses" if !self.more_plans.is_empty() => None,
+            "renewal" if !self.more_plans.is_empty() => {
+                self.next_renewal_on(today_days()).map(Value::Date)
+            }
             "price" => self.price.clone().map(Value::Money),
             "licenses" => self.licenses.map(|l| Value::Number(f64::from(l))),
             "renewal" => self.renewal.clone().map(Value::Date),
@@ -292,8 +495,125 @@ impl Entry {
                 let (left, all) = self.recovery_left();
                 Value::Text(format!("{left} / {all}"))
             }),
+            // D-119: how many keys, never the keys.
+            "license_keys" => (!self.license_keys.is_empty())
+                .then_some(Value::Number(self.license_keys.len() as f64)),
             _ => None,
         }
+    }
+
+    /// The subscription's state as shown (D-120): an active one whose renewal comes within
+    /// [`RENEW_SOON_DAYS`] is "Renew soon" by itself, and "Active" again once the date has
+    /// passed. Other states are as chosen.
+    pub fn status_on(&self, today: i64) -> Subscription {
+        // D-121: with several subscriptions, the one that needs attention most.
+        self.plans()
+            .iter()
+            .map(|p| p.status_on(today))
+            .max_by_key(|s| s.urgency())
+            .unwrap_or(Subscription::None)
+    }
+
+    /// Its subscriptions, the first from the item's own fields (D-121).
+    pub fn plans(&self) -> Vec<Plan> {
+        let mut v = vec![self.first_plan()];
+        v.extend(self.more_plans.iter().cloned());
+        v
+    }
+
+    fn first_plan(&self) -> Plan {
+        Plan {
+            name: self.plan_name.clone(),
+            subscription: self.subscription,
+            price: self.price.clone(),
+            licenses: self.licenses,
+            renewal: self.renewal.clone(),
+        }
+    }
+
+    /// Changes subscription `i` (0: the item's own fields).
+    pub fn with_plan<R>(&mut self, i: usize, f: impl FnOnce(&mut Plan) -> R) -> Option<R> {
+        if i == 0 {
+            let mut p = self.first_plan();
+            let r = f(&mut p);
+            self.set_first_plan(p);
+            Some(r)
+        } else {
+            self.more_plans.get_mut(i - 1).map(f)
+        }
+    }
+
+    fn set_first_plan(&mut self, p: Plan) {
+        self.plan_name = p.name;
+        self.subscription = p.subscription;
+        self.price = p.price;
+        self.licenses = p.licenses;
+        self.renewal = p.renewal;
+    }
+
+    /// Removes subscription `i`; the next one takes the first's place.
+    pub fn remove_plan(&mut self, i: usize) {
+        if i == 0 {
+            let next = if self.more_plans.is_empty() {
+                Plan::default()
+            } else {
+                self.more_plans.remove(0)
+            };
+            self.set_first_plan(next);
+        } else if i <= self.more_plans.len() {
+            self.more_plans.remove(i - 1);
+        }
+    }
+
+    /// D-122: moves the passed renewal dates of its running subscriptions to the next cycle;
+    /// whether anything changed.
+    pub fn roll_renewals(&mut self, today: i64) -> bool {
+        let mut changed = false;
+        for i in 0..=self.more_plans.len() {
+            let next = self.plans().get(i).and_then(|p| p.rolled_renewal(today));
+            if let Some(next) = next {
+                self.with_plan(i, |p| p.renewal = Some(next));
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// All its subscriptions over a year, in the first's currency (D-121).
+    pub fn yearly_cents_total(&self) -> Option<(i64, String)> {
+        let plans = self.plans();
+        let cur = plans
+            .iter()
+            .find_map(|p| p.price.as_ref())?
+            .currency
+            .clone();
+        let sum = plans
+            .iter()
+            .filter(|p| p.price.as_ref().is_some_and(|m| m.currency == cur))
+            .filter_map(Plan::yearly_cents)
+            .sum();
+        Some((sum, cur))
+    }
+
+    /// The next renewal among its subscriptions (the latest passed one when none is ahead).
+    pub fn next_renewal_on(&self, today: i64) -> Option<String> {
+        let mut dates: Vec<(i64, String)> = self
+            .plans()
+            .into_iter()
+            .filter_map(|p| p.renewal)
+            .filter_map(|r| iso_days(&r).map(|d| (d, r)))
+            .collect();
+        dates.sort();
+        dates
+            .iter()
+            .find(|(d, _)| *d >= today)
+            .or(dates.last())
+            .map(|(_, r)| r.clone())
+    }
+
+    /// [`Entry::status_on`] today.
+    pub fn status(&self) -> Subscription {
+        self.status_on(today_days())
     }
 
     /// Signs in with its own password (not with another account, D-113): the password
@@ -319,6 +639,18 @@ impl Entry {
                     code: c,
                     used: false,
                 });
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Adds the license keys not kept yet; returns how many were added.
+    pub fn add_license_keys(&mut self, keys: Vec<String>) -> usize {
+        let mut n = 0;
+        for k in keys {
+            if !self.license_keys.contains(&k) {
+                self.license_keys.push(k);
                 n += 1;
             }
         }
@@ -442,6 +774,172 @@ mod sign_in_tests {
         v.as_object_mut().unwrap().remove("sign_in");
         let back: Entry = serde_json::from_value(v).unwrap();
         assert_eq!(back.sign_in, None);
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+    use crate::column::default_vault_columns;
+
+    /// D-121 (mockup 53a): Cloudflare's Workers plan and a domain name.
+    #[test]
+    fn several_subscriptions() {
+        let cols = default_vault_columns("EUR");
+        let col = |id: &str| cols.iter().find(|c| c.id.0 == id).unwrap();
+        let mut e = Entry::new(SpaceId::new(), "Cloudflare");
+        e.subscription = Subscription::Active;
+        e.price = Some(Money::new(500, "EUR", Some(Period::Month)));
+        e.renewal = Some("2999-12-12".into());
+        e.more_plans.push(Plan {
+            name: "example-studio.com".into(),
+            subscription: Subscription::Active,
+            price: Some(Money::new(1044, "EUR", Some(Period::Year))),
+            licenses: None,
+            renewal: Some("2999-03-02".into()),
+        });
+        assert_eq!(e.yearly_cents_total(), Some((7044, "EUR".into())));
+        assert_eq!(
+            e.cell(col("price")),
+            Some(Value::Money(Money::new(587, "EUR", Some(Period::Month))))
+        );
+        assert_eq!(e.cell(col("licenses")), None);
+        assert_eq!(
+            e.cell(col("renewal")),
+            Some(Value::Date("2999-03-02".into()))
+        );
+        let ColumnKind::Formula { expr } = &col("yearly_cost").kind else {
+            panic!()
+        };
+        let y = e.compute(expr, &cols).unwrap().unwrap();
+        assert!((y.value - 70.44).abs() < 0.011, "{}", y.value);
+        // The most urgent state shows: the domain renews within 30 days.
+        let today = iso_days("2999-02-20").unwrap();
+        assert_eq!(e.status_on(today), Subscription::RenewSoon);
+        // Removing the first: the domain takes its place, with its name.
+        e.with_plan(0, |p| p.name = "Workers Paid".into());
+        assert_eq!(e.plan_name, "Workers Paid");
+        e.remove_plan(0);
+        assert_eq!(
+            (e.plan_name.as_str(), e.more_plans.len()),
+            ("example-studio.com", 0)
+        );
+        assert_eq!(e.price.as_ref().unwrap().cents, 1044);
+        // Older records have neither field.
+        let mut v = serde_json::to_value(&e).unwrap();
+        v.as_object_mut().unwrap().remove("plan_name");
+        let back: Entry = serde_json::from_value(v).unwrap();
+        assert!(back.plan_name.is_empty() && back.more_plans.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod roll_tests {
+    use super::*;
+
+    /// D-122: a passed renewal moves on by whole periods.
+    #[test]
+    fn renewal_moves_to_the_next_cycle() {
+        assert_eq!(add_months("2026-01-31", 1).as_deref(), Some("2026-02-28"));
+        assert_eq!(add_months("2024-01-31", 1).as_deref(), Some("2024-02-29"));
+        assert_eq!(add_months("2026-11-15", 3).as_deref(), Some("2027-02-15"));
+        let today = iso_days("2026-11-28").unwrap();
+        let mut e = Entry::new(SpaceId::new(), "Figma");
+        e.subscription = Subscription::Active;
+        e.price = Some(Money::new(1500, "EUR", Some(Period::Month)));
+        e.renewal = Some("2026-09-03".into());
+        assert!(e.roll_renewals(today));
+        assert_eq!(e.renewal.as_deref(), Some("2026-12-03"));
+        assert_eq!(
+            e.status_on(today),
+            Subscription::RenewSoon,
+            "the next cycle"
+        );
+        assert!(!e.roll_renewals(today), "ahead: kept");
+        // Today itself is not passed.
+        e.renewal = Some("2026-11-28".into());
+        assert!(!e.roll_renewals(today));
+        // Yearly, on the second subscription; stopped or one-time ones stay.
+        e.more_plans.push(Plan {
+            subscription: Subscription::Active,
+            price: Some(Money::new(1044, "EUR", Some(Period::Year))),
+            renewal: Some("2025-03-02".into()),
+            ..Plan::default()
+        });
+        assert!(e.roll_renewals(today));
+        assert_eq!(e.more_plans[0].renewal.as_deref(), Some("2027-03-02"));
+        e.subscription = Subscription::Off;
+        e.renewal = Some("2026-01-01".into());
+        assert!(!e.roll_renewals(today));
+        e.subscription = Subscription::Active;
+        e.price = Some(Money::new(1500, "EUR", Some(Period::OneTime)));
+        assert!(!e.roll_renewals(today));
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    #[test]
+    fn renew_soon_by_itself() {
+        assert_eq!(iso_days("1970-01-01"), Some(0));
+        assert_eq!(iso_days("2026-11-28"), Some(20_785));
+        assert_eq!(
+            iso_days("2000-03-01").unwrap() - iso_days("2000-02-28").unwrap(),
+            2
+        );
+        assert_eq!(iso_days("2026-13-01"), None);
+        let today = iso_days("2026-11-28").unwrap();
+        let mut e = Entry::new(SpaceId::new(), "Figma");
+        e.subscription = Subscription::Active;
+        assert_eq!(e.status_on(today), Subscription::Active, "no date");
+        e.renewal = Some("2026-12-03".into());
+        assert_eq!(e.status_on(today), Subscription::RenewSoon);
+        e.renewal = Some("2026-11-28".into());
+        assert_eq!(e.status_on(today), Subscription::RenewSoon, "today");
+        e.renewal = Some("2026-12-29".into());
+        assert_eq!(e.status_on(today), Subscription::Active, "31 days");
+        e.renewal = Some("2026-11-27".into());
+        assert_eq!(e.status_on(today), Subscription::Active, "passed");
+        e.subscription = Subscription::RenewSoon;
+        assert_eq!(
+            e.status_on(today),
+            Subscription::Active,
+            "passed, chosen by hand"
+        );
+        e.renewal = None;
+        assert_eq!(e.status_on(today), Subscription::Active, "by hand, no date");
+        e.renewal = Some("2026-12-03".into());
+        e.subscription = Subscription::Off;
+        assert_eq!(e.status_on(today), Subscription::Off);
+    }
+}
+
+#[cfg(test)]
+mod license_tests {
+    use super::*;
+
+    #[test]
+    fn license_keys_pasted() {
+        let t =
+            "1. KT4WQ-9XB2M-7HD3P-2LZQ8\n2) 7HD3P KT4WQ 9XB2M\n\n  KT4WQ-9XB2M-7HD3P-2LZQ8 \nab";
+        assert_eq!(
+            parse_license_keys(t),
+            ["KT4WQ-9XB2M-7HD3P-2LZQ8", "7HD3P KT4WQ 9XB2M"]
+        );
+        let mut e = Entry::new(SpaceId::new(), "Adobe");
+        assert_eq!(e.add_license_keys(parse_license_keys(t)), 2);
+        assert_eq!(e.add_license_keys(vec!["7HD3P KT4WQ 9XB2M".into()]), 0);
+        let cols = crate::column::default_vault_columns("EUR");
+        let c = cols.iter().find(|c| c.id.0 == "license_keys").unwrap();
+        assert!(!c.visible);
+        assert_eq!(e.cell(c), Some(Value::Number(2.)));
+        // Older records have no keys.
+        let mut v = serde_json::to_value(&e).unwrap();
+        v.as_object_mut().unwrap().remove("license_keys");
+        let back: Entry = serde_json::from_value(v).unwrap();
+        assert!(back.license_keys.is_empty());
     }
 }
 

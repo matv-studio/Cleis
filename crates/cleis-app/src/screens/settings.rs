@@ -652,6 +652,26 @@ fn preferences(
                         )),
                 )
                 .child(
+                    // D-123 (mockup 53e): items of the same name on one line to unfold.
+                    row(t, false)
+                        .child(
+                            div()
+                                .id("group-names-label")
+                                .flex_1()
+                                .child(tr("Group same names"))
+                                .tooltip(crate::ui::tip(tr(
+                                    "Items with the same name in a folder: one line to unfold",
+                                ))),
+                        )
+                        .child(toggle(
+                            "group-names",
+                            t,
+                            p.group_names,
+                            |p| p.group_names = !p.group_names,
+                            cx,
+                        )),
+                )
+                .child(
                     // Audit U-9: English or French, applied at once.
                     row(t, false)
                         .child(div().flex_1().child(tr("Language")))

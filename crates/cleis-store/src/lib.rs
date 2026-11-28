@@ -901,7 +901,7 @@ mod tests {
             Some("camille@example-print.com")
         );
         assert_eq!(v.spaces().unwrap().len(), 2);
-        assert_eq!(v.vault_columns().unwrap().len(), 13);
+        assert_eq!(v.vault_columns().unwrap().len(), 14);
         // D-102: columns saved by an older version gain the new built-in one, hidden.
         let mut old = default_vault_columns("EUR");
         old.retain(|c| c.id.0 != "recovery");

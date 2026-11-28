@@ -26,6 +26,8 @@ pub enum Target {
     Folder,
     /// Recovery keys (D-102): the codes, one per line or separated by spaces.
     Recovery,
+    /// License keys (D-119): product keys, one per line.
+    LicenseKeys,
     /// Into an existing or new custom column.
     Custom(ColumnId),
     Skip,
@@ -90,6 +92,24 @@ const RULES: &[Rule] = &[
             "codes de recup",
         ],
         || Target::Recovery,
+    ),
+    (
+        &[
+            "license key",
+            "license keys",
+            "licence key",
+            "licence keys",
+            "product key",
+            "product keys",
+            "serial",
+            "serial number",
+            "cle de licence",
+            "cles de licence",
+            "cle produit",
+            "cles produit",
+            "numero de serie",
+        ],
+        || Target::LicenseKeys,
     ),
     (
         &[
@@ -546,6 +566,9 @@ pub fn build(
                 Target::Recovery => {
                     e.add_recovery(crate::entry::parse_recovery_codes(v));
                 }
+                Target::LicenseKeys => {
+                    e.add_license_keys(crate::entry::parse_license_keys(v));
+                }
                 Target::Totp => match Totp::parse(v) {
                     Ok(t) => e.totp = Some(t),
                     Err(_) => out
@@ -713,13 +736,14 @@ pub fn target_label(t: &Target) -> &'static str {
         Target::Renewal => "Renewal",
         Target::Folder => "Folder",
         Target::Recovery => "Recovery keys",
+        Target::LicenseKeys => "License keys",
         Target::Custom(_) => "Custom",
         Target::Skip => "Skip",
     }
 }
 
 /// Built-in targets offered in the mapping menu (custom columns are added after them).
-pub const TARGETS: [Target; 13] = [
+pub const TARGETS: [Target; 14] = [
     Target::Name,
     Target::Username,
     Target::Password,
@@ -732,6 +756,7 @@ pub const TARGETS: [Target; 13] = [
     Target::Renewal,
     Target::Folder,
     Target::Recovery,
+    Target::LicenseKeys,
     Target::Skip,
 ];
 
@@ -744,6 +769,19 @@ Figma,design@example-studio.com,s3cret-Figma!,https://figma.com,actif,15 €,4,6
 Cloudflare,admin@example-studio.com,cf-Pass-2026,cloudflare.com,gratuit,,,,\n\
 Webflow,design@example-studio.com,wf,webflow.com,en cours,\"29,00 €\",1,29 €,\n\
 ,,,,,,,,\n";
+
+    /// D-119: a product-key column fills License keys, not the license count.
+    #[test]
+    fn license_keys_column() {
+        let csv = "Name,Licences,Clé de licence Office\nOffice,2,\"KT4WQ-9XB2M-7HD3P-2LZQ8\n7HD3P-KT4WQ-9XB2M-2LZQ8\"\n";
+        let p = preview(csv).unwrap();
+        let t: Vec<Target> = p.mappings.iter().map(|m| m.target.clone()).collect();
+        assert_eq!(t, vec![Target::Name, Target::Licenses, Target::LicenseKeys]);
+        let o = build(&p, &p.mappings, SpaceId::new(), "EUR", &[]);
+        let e = &o.entries[0];
+        assert_eq!(e.licenses, Some(2));
+        assert_eq!(e.license_keys.len(), 2);
+    }
 
     #[test]
     fn notion_export() {

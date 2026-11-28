@@ -235,6 +235,11 @@ pub trait Driver {
     fn focus_password_field(&mut self) -> Option<bool> {
         None
     }
+    /// The window is a web browser's: a field the system cannot tell is not taken for the
+    /// password field there (Mac, 28/11/2026: Enter reached "Trouble logging in?" on Twitch).
+    fn in_browser(&self) -> bool {
+        false
+    }
     /// Another press asked this fill to stop waiting ([`interrupt`]).
     fn interrupted(&self) -> bool {
         INTERRUPT.load(std::sync::atomic::Ordering::SeqCst)
@@ -305,7 +310,8 @@ pub fn run<D: Driver>(
             }
             Action::Press(k) => driver.press(*k)?,
             Action::ExpectPassword => match settled_focus(driver)? {
-                Focus::Password | Focus::Unknown => {}
+                Focus::Password => {}
+                Focus::Unknown if !driver.in_browser() => {}
                 other => {
                     let rest = actions[i + 1..].to_vec();
                     match driver.focus_password_field() {
@@ -338,6 +344,10 @@ pub fn run<D: Driver>(
                             // The rest runs on the password page (it may stop again: 2FA in a
                             // third).
                             return run(driver, &rest, values, method, speed);
+                        }
+                        // A browser page that cannot be searched either: typed as before.
+                        None if other == Focus::Unknown => {
+                            log("run: unknown field in a browser, page not searchable");
                         }
                         // Nothing sent on a guess: the user puts the keyboard in the password
                         // field and presses the shortcut again.
@@ -459,6 +469,8 @@ mod tests {
         lag: usize,
         /// A Tab on its way: pauses left before the focus moves.
         moving: Option<usize>,
+        /// A browser's page (its unreadable fields are not taken for the password field).
+        browser: bool,
     }
 
     impl Driver for Form {
@@ -467,6 +479,9 @@ mod tests {
         }
         fn focus(&mut self) -> Focus {
             self.fields.get(self.at).copied().unwrap_or(Focus::Unknown)
+        }
+        fn in_browser(&self) -> bool {
+            self.browser
         }
         fn set_value(&mut self, v: &str) -> bool {
             if self.accept_set {
@@ -554,6 +569,7 @@ mod tests {
             search: true,
             lag: 0,
             moving: None,
+            browser: false,
         }
     }
 
@@ -583,6 +599,7 @@ mod tests {
             search: true,
             lag: 0,
             moving: None,
+            browser: false,
         };
         let p = plan(true, true, f.focus(), O);
         let r = run(
@@ -618,6 +635,7 @@ mod tests {
             search: true,
             lag: 0,
             moving: None,
+            browser: false,
         };
         let p = plan(true, false, f.focus(), O);
         run(
@@ -654,6 +672,7 @@ mod tests {
             search: true,
             lag: 0,
             moving: None,
+            browser: false,
         };
         let p = plan(true, false, f.focus(), O);
         run(
@@ -681,6 +700,7 @@ mod tests {
             search: true,
             lag: 0,
             moving: None,
+            browser: false,
         };
         let r = run(
             &mut f,
@@ -811,6 +831,7 @@ mod tests {
             search: true,
             lag: 0,
             moving: None,
+            browser: false,
         };
         let p = plan(true, false, Focus::Unknown, O);
         assert_eq!(
@@ -934,6 +955,52 @@ mod tests {
         );
     }
 
+    /// Mac, 28/11/2026 (Twitch in Brave): after Tab the browser cannot say what has the focus
+    /// (a link, unreadable): the page shows no password field, so it is a two-page sign-in, never
+    /// the password typed and Enter pressed on that link.
+    #[test]
+    fn unreadable_field_in_a_browser_is_not_the_password() {
+        let mut f = form(vec![Focus::EmptyText, Focus::Unknown], 0);
+        f.browser = true;
+        f.next_page = Some((2, vec![Focus::Other, Focus::Password], 0));
+        let p = plan(true, false, f.focus(), O);
+        let r = run(
+            &mut f,
+            &p.now,
+            &values(),
+            FillMethod::Type,
+            TypingSpeed::Fast,
+        )
+        .unwrap();
+        assert_eq!(r, Outcome::Done);
+        assert_eq!(
+            f.log,
+            [
+                "type:ines@example-studio.com",
+                "Tab",
+                "BackTab",
+                "Enter",
+                "page",
+                "focus:password",
+                "type:Bk-2026!",
+                "Enter"
+            ]
+        );
+        // Outside a browser an unreadable field is still typed into (apps without accessibility).
+        let mut g = form(vec![Focus::EmptyText, Focus::Unknown], 0);
+        let p = plan(true, false, g.focus(), O);
+        run(
+            &mut g,
+            &p.now,
+            &values(),
+            FillMethod::Type,
+            TypingSpeed::Fast,
+        )
+        .unwrap();
+        assert!(g.log.contains(&"type:Bk-2026!".to_string()));
+        assert!(!g.log.contains(&"BackTab".to_string()));
+    }
+
     /// A second press while the first fill waits for the password page: the first stops
     /// waiting (its password kept for the next press) instead of typing alongside the second.
     #[test]
@@ -998,6 +1065,7 @@ mod tests {
             search: true,
             lag: 0,
             moving: None,
+            browser: false,
         };
         let p = plan(false, false, Focus::Unknown, O);
         run(

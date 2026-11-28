@@ -187,13 +187,46 @@ const CHROMIUM: [&str; 6] = [
     "com.operasoftware.opera",
 ];
 
+/// Makes a Chromium browser's web pages readable (their fields, links, buttons) before a fill:
+/// without it the focused element is only "the page" and a link cannot be told from a field.
+/// Returns whether `program` is a browser.
+pub fn prepare_browser(pid: i32, program: &str) -> bool {
+    if CHROMIUM.contains(&program) {
+        if let Some(app) = Elem::app(pid) {
+            app.set_bool("AXManualAccessibility", true);
+        }
+        // The tree is built a moment after (first fill in that browser).
+        std::thread::sleep(Duration::from_millis(150));
+        return true;
+    }
+    matches!(
+        program,
+        "com.apple.safari" | "org.mozilla.firefox" | "com.apple.safaritechnologypreview"
+    )
+}
+
 /// The address of the page shown by browser `pid` (bundle id `program`): the web area's own
 /// address, or else the address bar's text.
 pub fn browser_url(pid: i32, program: &str) -> Option<String> {
     let app = Elem::app(pid)?;
-    if CHROMIUM.contains(&program) {
+    let chromium = CHROMIUM.contains(&program);
+    if chromium {
         app.set_bool("AXManualAccessibility", true);
     }
+    // A Chromium browser builds its page's tree a moment after being asked (first time).
+    let tries = if chromium { 3 } else { 1 };
+    for i in 0..tries {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if let Some(u) = page_url(&app) {
+            return Some(u);
+        }
+    }
+    None
+}
+
+fn page_url(app: &Elem) -> Option<String> {
     let win = app.element("AXFocusedWindow")?;
     let mut bar: Option<String> = None;
     let found = walk(&win, 4000, Duration::from_millis(600), |e| {
@@ -245,9 +278,13 @@ fn walk<T>(
     None
 }
 
-/// What kind of field has the keyboard.
-pub fn focus() -> Focus {
-    let Some(e) = Elem::system_wide().and_then(|s| s.element("AXFocusedUIElement")) else {
+/// What kind of field has the keyboard (in `pid` when given, else wherever it is).
+pub fn focus_in(pid: Option<i32>) -> Focus {
+    let e = pid
+        .and_then(Elem::app)
+        .and_then(|a| a.element("AXFocusedUIElement"))
+        .or_else(|| Elem::system_wide().and_then(|s| s.element("AXFocusedUIElement")));
+    let Some(e) = e else {
         return Focus::Unknown;
     };
     let (role, sub) = (e.role(), e.subrole());
@@ -289,7 +326,7 @@ pub fn focus_password_field(pid: i32) -> Option<bool> {
         return Some(false);
     }
     for _ in 0..10 {
-        if focus() == Focus::Password {
+        if focus_in(Some(pid)) == Focus::Password {
             return Some(true);
         }
         std::thread::sleep(Duration::from_millis(30));

@@ -602,9 +602,18 @@ fn labels_row(t: &Tokens, c: &Contact) -> Div {
 fn select(
     id: ContactId,
 ) -> impl Fn(&mut CleisApp, &gpui_kit::ClickEvent, &mut Window, &mut Context<CleisApp>) {
-    move |this, _, window, cx| {
+    move |this, ev, window, cx| {
         // The list below must not take it as a click in the void.
         cx.stop_propagation();
+        // 28/11/2026: a click on the contact already open closes it.
+        if ev.click_count() == 1
+            && this
+                .session()
+                .is_some_and(|s| s.selected_contact == Some(id))
+        {
+            this.deselect_contact(cx);
+            return;
+        }
         if let Some(s) = this.session() {
             s.selected_contact = Some(id);
             s.contacts_ui.menu = None;

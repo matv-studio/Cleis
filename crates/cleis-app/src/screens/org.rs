@@ -5579,6 +5579,127 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 _ => {}
             }
         }
+        // Mockups 52a–52c (D-119): Dropbox with only the essentials (`inspector-min`), its
+        // "Add a field" menu (`add-field`); Adobe's license keys (`license-keys`).
+        "inspector-min" | "add-field" | "license-keys" => {
+            let name = if m == "license-keys" {
+                "Adobe Creative Cloud"
+            } else {
+                "Dropbox"
+            };
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Vault;
+                s.selected = s.entries.iter().find(|e| e.name == name).map(|e| e.id);
+            }
+            app.ensure_editor(window, cx);
+            if m == "add-field" {
+                app.toggle_menu(crate::editor::Menu::AddField, cx);
+            }
+        }
+        // Mockups 53a, 53b (D-121): Cloudflare with two subscriptions; `plan-rename`: the first
+        // one's name being typed.
+        "plans" | "plan-rename" => {
+            let today = cleis_core::entry::today_days();
+            let date = |d: i64| {
+                let (y, m, dd) = crate::format::civil(today + d);
+                format!("{y:04}-{m:02}-{dd:02}")
+            };
+            let id = app.session().and_then(|s| {
+                s.tab = crate::app::Tab::Vault;
+                let id = s
+                    .entries
+                    .iter()
+                    .find(|e| e.name == "Cloudflare")
+                    .map(|e| e.id);
+                s.selected = id;
+                id
+            });
+            if let Some(id) = id {
+                let (a, b) = (date(14), date(94));
+                app.update_entry(
+                    id,
+                    move |e| {
+                        use cleis_core::money::{Money, Period};
+                        e.subscription = cleis_core::Subscription::Active;
+                        e.plan_name = "Workers Paid".into();
+                        e.price = Some(Money::new(500, "EUR", Some(Period::Month)));
+                        e.licenses = Some(1);
+                        e.renewal = Some(b);
+                        e.more_plans = vec![cleis_core::entry::Plan {
+                            name: "example-studio.com".into(),
+                            subscription: cleis_core::Subscription::Active,
+                            price: Some(Money::new(1044, "EUR", Some(Period::Year))),
+                            licenses: Some(1),
+                            renewal: Some(a),
+                        }];
+                    },
+                    cx,
+                );
+            }
+            app.ensure_editor(window, cx);
+            if m == "plan-rename"
+                && let Some(st) = app
+                    .session()
+                    .and_then(|s| s.editor.as_ref())
+                    .and_then(|ed| {
+                        ed.inputs
+                            .get(&cleis_core::edit::Field::PlanName(0))
+                            .cloned()
+                    })
+            {
+                st.update(cx, |st, cx| st.focus(window, cx));
+            }
+        }
+        // Mockups 53c, 53d (D-123): a second GitHub and Google Workspace account; `groups-open`:
+        // GitHub unfolded.
+        "groups" | "groups-open" => {
+            let copies: Vec<cleis_core::Entry> = app
+                .session()
+                .map(|s| {
+                    s.entries
+                        .iter()
+                        .filter(|e| matches!(e.name.as_str(), "GitHub" | "Google Workspace"))
+                        .map(|e| {
+                            let mut c = cleis_core::Entry::new(e.space, e.name.clone());
+                            c.username = "studio@example-studio.com".into();
+                            c.password = "Demo-second-0042!x".into();
+                            c.urls = e.urls.clone();
+                            c.subscription = cleis_core::Subscription::Active;
+                            c.price = Some(cleis_core::money::Money::new(
+                                400,
+                                "EUR",
+                                Some(cleis_core::money::Period::Month),
+                            ));
+                            c
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Vault;
+                for c in copies {
+                    let _ = s.vault.put_entry(&c);
+                    s.entries.push(c);
+                }
+                s.refilter();
+            }
+            if m == "groups-open" {
+                let key = app.session().and_then(|s| {
+                    s.entries
+                        .iter()
+                        .find(|e| e.name == "GitHub")
+                        .map(super::main::group_key)
+                });
+                if let Some(k) = key {
+                    app.update_prefs(
+                        |p| {
+                            p.open_groups.insert(k);
+                        },
+                        cx,
+                    );
+                }
+            }
+        }
         // Mockup 50d: Health, a password typed (the demo's reused one); `health-none`: one no
         // item uses (50e).
         "health-find" | "health-none" => {

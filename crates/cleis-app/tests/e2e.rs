@@ -121,6 +121,198 @@ fn unlock_search_copy_lock(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| assert!(matches!(a.phase, Phase::Unlock(_))));
 }
 
+/// Scenario (28/11/2026): the default columns, a click on the open item closes it, the total
+/// at the bottom right switches between the year and the month.
+#[gpui_kit::test]
+fn deselect_and_total_period(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    let figma = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let shown: Vec<&str> = {
+            let mut c: Vec<_> = s
+                .columns
+                .iter()
+                .filter(|c| c.visible && c.table == cleis_core::column::Table::Vault)
+                .collect();
+            c.sort_by_key(|c| c.order);
+            c.iter().map(|c| c.id.0.as_str()).collect()
+        };
+        assert_eq!(
+            shown,
+            [
+                "name",
+                "username",
+                "password",
+                "totp",
+                "website",
+                "subscription",
+                "price",
+                "renewal"
+            ]
+        );
+        s.entries.iter().find(|e| e.name == "Figma").unwrap().id
+    });
+    let selected = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.selected
+        })
+    };
+    act(cx, h, |w, cx| w.click(format!("row-{figma}"), cx));
+    assert_eq!(selected(cx), Some(figma));
+    assert!(window_has(cx, h, "edit-website"));
+    act(cx, h, |w, cx| w.click(format!("row-{figma}"), cx));
+    assert_eq!(selected(cx), None, "a click on the open item closes it");
+    assert!(!window_has(cx, h, "edit-website"));
+    act(cx, h, |w, cx| w.click(format!("row-{figma}"), cx));
+    assert_eq!(selected(cx), Some(figma));
+
+    // The total: per year, then per month, kept in the preferences.
+    let monthly = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.prefs.total_monthly
+        })
+    };
+    assert!(!monthly(cx));
+    act(cx, h, |w, cx| w.click("total-cost", cx));
+    assert!(monthly(cx));
+    act(cx, h, |w, cx| w.click("total-cost", cx));
+    assert!(!monthly(cx));
+}
+
+/// Scenario (D-120 to D-123, mockups 53a–53e): a second subscription on Figma, named, priced,
+/// the first removed; "Renew soon" no longer offered by hand; two items of the same name on one
+/// line, unfolded and folded again (remembered), the grouping turned off.
+#[gpui_kit::test]
+fn subscriptions_and_groups(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    let figma = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.entries.iter().find(|e| e.name == "Figma").unwrap().id
+    });
+    let entry = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.entries.iter().find(|e| e.id == figma).unwrap().clone()
+        })
+    };
+    act(cx, h, |w, cx| w.click(format!("row-{figma}"), cx));
+    // The state menu: no "Renew soon" to choose.
+    act(cx, h, |w, cx| w.click("sub-state", cx));
+    assert!(window_has(cx, h, "sub-Active") && !window_has(cx, h, "sub-Renew soon"));
+    act(cx, h, |w, cx| w.click("sub-state", cx));
+    assert!(!window_has(cx, h, "plan-1"));
+
+    // A second subscription: its name box takes the keyboard.
+    settings_bottom(cx, h, "plan-0");
+    act(cx, h, |w, cx| w.click("add-field", cx));
+    act(cx, h, |w, cx| w.click("af-subscription", cx));
+    assert!(window_has(cx, h, "plan-1") && window_has(cx, h, "plan-remove-0"));
+    act(cx, h, |w, cx| {
+        w.input("example-studio.com", cx);
+        w.press("enter", cx);
+    });
+    settings_bottom(cx, h, "plan-1");
+    act(cx, h, |w, cx| {
+        w.click("edit-Price-1", cx);
+        w.input("€120 / year", cx);
+        w.press("enter", cx);
+    });
+    let e = entry(cx);
+    assert_eq!(e.more_plans.len(), 1);
+    assert_eq!(e.more_plans[0].name, "example-studio.com");
+    assert_eq!(e.more_plans[0].price.as_ref().unwrap().cents, 12_000);
+    let (total, _) = e.yearly_cents_total().unwrap();
+    assert_eq!(
+        total,
+        1500 * 12 * 4 + 12_000,
+        "Figma's 4 licenses and the domain"
+    );
+    assert!(window_has(cx, h, "plans-total"));
+    // Kept in the vault file.
+    let saved = cleis_store::LockedVault::open(&path)
+        .unwrap()
+        .unlock(cleis_app::demo::PASSWORD)
+        .unwrap()
+        .entries()
+        .unwrap();
+    assert_eq!(
+        saved
+            .iter()
+            .find(|x| x.id == figma)
+            .unwrap()
+            .more_plans
+            .len(),
+        1
+    );
+    // The first removed: the domain takes its place, with its name.
+    act(cx, h, |w, cx| w.click("plan-remove-0", cx));
+    let e = entry(cx);
+    assert_eq!(
+        (e.plan_name.as_str(), e.more_plans.len()),
+        ("example-studio.com", 0)
+    );
+    assert_eq!(e.price.as_ref().unwrap().cents, 12_000);
+    assert!(!window_has(cx, h, "plan-1") && !window_has(cx, h, "plan-remove-0"));
+
+    // Two items named Figma in the same folder: one line, folded.
+    let twin = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut t = cleis_core::Entry::new(e.space, "figma");
+        t.username = "studio@example-studio.com".into();
+        s.vault.put_entry(&t).unwrap();
+        let id = t.id;
+        s.entries.push(t);
+        s.selected = None;
+        s.refilter();
+        cx.notify();
+        id
+    });
+    cx.run_until_parked();
+    let key = cleis_app::screens::main::group_key(&e);
+    let grp = format!("grp-{key}");
+    assert!(window_has(cx, h, &grp));
+    assert!(!window_has(cx, h, &format!("row-{twin}")), "folded");
+    act(cx, h, |w, cx| w.click(grp.clone(), cx));
+    assert!(
+        window_has(cx, h, &format!("row-{twin}")) && window_has(cx, h, &format!("row-{figma}"))
+    );
+    let open = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.prefs.open_groups.contains(&key)
+        })
+    };
+    assert!(open(cx), "remembered");
+    act(cx, h, |w, cx| w.click(grp.clone(), cx));
+    assert!(!open(cx) && !window_has(cx, h, &format!("row-{twin}")));
+    // Preferences › Appearance: the grouping off, each item on its own line.
+    app.update(cx, |a, cx| a.update_prefs(|p| p.group_names = false, cx));
+    cx.run_until_parked();
+    assert!(!window_has(cx, h, &grp) && window_has(cx, h, &format!("row-{twin}")));
+}
+
 /// Scenario: first launch creates a vault, then the vault survives a restart.
 #[gpui_kit::test]
 fn first_launch_creates_vault(cx: &mut TestAppContext) {
@@ -333,6 +525,13 @@ fn edit_item_trash_restore_purge(cx: &mut TestAppContext) {
         w.input("ines@example-studio.com", cx);
         w.press("enter", cx);
     });
+    // D-119 (mockups 52a, 52b): a new item shows the essentials; the subscription is added.
+    for hidden in ["edit-Licenses", "edit-totp", "recovery", "license"] {
+        assert!(!window_has(cx, h, hidden), "{hidden} hidden at first");
+    }
+    act(cx, h, |w, cx| w.click("add-field", cx));
+    act(cx, h, |w, cx| w.click("af-subscription", cx));
+    assert!(!window_has(cx, h, "af-subscription"), "the menu closed");
     act(cx, h, |w, cx| {
         w.click("edit-Licenses", cx);
         w.input("three", cx);
@@ -470,8 +669,11 @@ fn custom_column_add_fill_hide_delete(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let field: &'static str = format!("custom-{}", col.0).leak();
+    // Empty in Figma: added from "Add a field" (mockup 52b), its box takes the keyboard.
+    assert!(!window_has(cx, h, field));
+    act(cx, h, |w, cx| w.click("add-field", cx));
+    act(cx, h, |w, cx| w.click(format!("af-col-{}", col.0), cx));
     act(cx, h, |w, cx| {
-        w.click(field, cx);
         w.input("31/02/2026x", cx);
         w.press("enter", cx);
     });
@@ -699,7 +901,14 @@ fn recovery_keys_and_trash_menu(cx: &mut TestAppContext) {
     // (The demo item may hold codes already.)
     let (n0, (left0, _)) = codes(cx);
     act(cx, h, |w, cx| w.click(format!("row-{id}"), cx));
-    act(cx, h, |w, cx| w.click("recovery-add", cx));
+    // D-119: shown when the item holds codes, otherwise added from "Add a field", which opens
+    // the paste box at once.
+    if window_has(cx, h, "recovery-add") {
+        act(cx, h, |w, cx| w.click("recovery-add", cx));
+    } else {
+        act(cx, h, |w, cx| w.click("add-field", cx));
+        act(cx, h, |w, cx| w.click("af-recovery", cx));
+    }
     act(cx, h, |w, cx| {
         w.input("1. r4tq-1kd9\n2. v8bn-3sz0\n3. h6wl-5ce2", cx)
     });
@@ -717,6 +926,69 @@ fn recovery_keys_and_trash_menu(cx: &mut TestAppContext) {
         .unwrap();
     let e = saved.iter().find(|e| e.id == id).unwrap();
     assert!(e.recovery[n0 + 1].used && e.recovery[n0].code == "r4tq-1kd9");
+
+    // D-119 (mockup 52c): license keys, pasted one per line, masked, copied, removed.
+    assert!(!window_has(cx, h, "license"));
+    act(cx, h, |w, cx| w.click("add-field", cx));
+    act(cx, h, |w, cx| w.click("af-license", cx));
+    act(cx, h, |w, cx| {
+        w.input(
+            "1. KT4WQ-9XB2M-7HD3P-2LZQ8\n2. 7HD3P-KT4WQ-9XB2M-2LZQ8\n3. QZ8L2-P3DH7",
+            cx,
+        )
+    });
+    act(cx, h, |w, cx| w.click("license-save", cx));
+    let keys = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.entries
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .license_keys
+                .clone()
+        })
+    };
+    assert_eq!(keys(cx).len(), 3);
+    act(cx, h, |w, cx| {
+        w.hover("lk-row-0", cx);
+        w.click("lk-copy-0", cx);
+    });
+    let clip = cx.update(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(clip.as_deref(), Some("KT4WQ-9XB2M-7HD3P-2LZQ8"));
+    act(cx, h, |w, cx| {
+        w.hover("lk-row-2", cx);
+        w.click("lk-remove-2", cx);
+    });
+    assert_eq!(
+        keys(cx),
+        ["KT4WQ-9XB2M-7HD3P-2LZQ8", "7HD3P-KT4WQ-9XB2M-2LZQ8"]
+    );
+    act(cx, h, |w, cx| w.click("license-show", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.editor.as_ref().unwrap().license_shown);
+    });
+    let saved = cleis_store::LockedVault::open(&path)
+        .unwrap()
+        .unlock(cleis_app::demo::PASSWORD)
+        .unwrap()
+        .entries()
+        .unwrap();
+    assert_eq!(
+        saved
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .license_keys
+            .len(),
+        2
+    );
+    // The menu offers only what is still hidden (the panel scrolled to its end).
+    settings_bottom(cx, h, "license");
+    act(cx, h, |w, cx| w.click("add-field", cx));
+    assert!(!window_has(cx, h, "af-license") && !window_has(cx, h, "af-recovery"));
+    act(cx, h, |w, cx| w.click("add-field", cx));
     // The column is among the vault's (a new built-in one).
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -840,9 +1112,21 @@ fn contacts_edit_merge_delete(cx: &mut TestAppContext) {
         assert!(c.phones.iter().any(|p| p.value == "+33 6 99 00 12 35"));
     });
 
-    // Delete, after confirming.
+    // Delete, after confirming. 28/11/2026: Camille is still open, a click on her row
+    // closes her, another opens her again.
     act(cx, h, |w, cx| w.click("cf-all", cx));
+    let open = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.selected_contact
+        })
+    };
+    assert_eq!(open(cx), Some(camille));
     act(cx, h, |w, cx| w.click(row, cx));
+    assert_eq!(open(cx), None, "a click on the open contact closes it");
+    assert!(!window_has(cx, h, "contact-more"));
+    act(cx, h, |w, cx| w.click(row, cx));
+    assert_eq!(open(cx), Some(camille));
     act(cx, h, |w, cx| w.click("contact-more", cx));
     act(cx, h, |w, cx| w.click("cm-delete", cx));
     act(cx, h, |w, cx| w.click("confirm-ok", cx));

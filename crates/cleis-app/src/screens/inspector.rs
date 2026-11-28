@@ -2,12 +2,11 @@
 //! subscription) and History (earlier passwords, dates).
 
 use crate::app::{CleisApp, Session};
-use crate::editor::{EntryEditor, Menu};
+use crate::editor::{EntryEditor, Extra, Menu};
 use crate::format::subscription_chip;
 use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
-use cleis_core::column::ColumnKind;
 use cleis_core::edit::{Field, SUBSCRIPTIONS};
 use cleis_core::totp::Totp;
 use cleis_core::{Entry, Subscription};
@@ -351,219 +350,84 @@ fn details(
         d = d.child(super::sign_in::sign_field(s, ed, e, t, cx));
     }
 
+    // D-119 (mockups 52a–52c): the other fields only when they hold something or were just
+    // added, between Sign in and Notes.
     // 2FA: the current code, or the box for its key.
     let totp_key = Input::new(&ed.totp).id("edit-totp");
-    d = d.child(match (&e.totp, ed.editing_totp) {
-        (Some(totp), false) => {
-            let code = totp.code_at(now);
-            field(
-                t,
-                "2FA code",
-                value_box(t)
-                    .h(px(36.))
-                    .child(div().flex_1().child(totp_view(t, totp, now)))
-                    .child(copy("it", code, "Code", cx))
-                    .child(
-                        icon_button("edit-totp-key", t, "key", true)
-                            .tooltip(tip(tr("Change the 2FA key")))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(s) = this.session()
-                                    && let Some(ed) = s.editor.as_mut()
-                                {
-                                    ed.editing_totp = true;
-                                }
-                                cx.notify();
-                            }))
-                            .test_support(),
-                    ),
-            )
-        }
-        _ => field(t, tr("2FA key"), boxed(t, ed, Field::Totp, totp_key)),
+    d = d.when(ed.shows(e, &Extra::Totp), |d| {
+        d.child(match (&e.totp, ed.editing_totp) {
+            (Some(totp), false) => {
+                let code = totp.code_at(now);
+                field(
+                    t,
+                    "2FA code",
+                    value_box(t)
+                        .h(px(36.))
+                        .child(div().flex_1().child(totp_view(t, totp, now)))
+                        .child(copy("it", code, "Code", cx))
+                        .child(
+                            icon_button("edit-totp-key", t, "key", true)
+                                .tooltip(tip(tr("Change the 2FA key")))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(s) = this.session()
+                                        && let Some(ed) = s.editor.as_mut()
+                                    {
+                                        ed.editing_totp = true;
+                                    }
+                                    cx.notify();
+                                }))
+                                .test_support(),
+                        ),
+                )
+            }
+            _ => field(t, tr("2FA key"), boxed(t, ed, Field::Totp, totp_key)),
+        })
     });
 
     // D-102 (mockups 47f, 47g): the account's recovery keys.
-    d = d.child(recovery_section(s, e, ed, t, cx));
+    if ed.shows(e, &Extra::Recovery) {
+        d = d.child(recovery_section(s, e, ed, t, cx));
+    }
+    // D-119 (mockup 52c): the product keys.
+    if ed.shows(e, &Extra::LicenseKeys) {
+        d = d.child(license_section(s, e, ed, t, cx));
+    }
 
-    d = d.child(field(t, tr("Notes"), Textarea::new(&ed.notes)));
-
-    // Subscription: state, price, licenses, yearly cost, renewal.
-    let yearly = cleis_core::column::default_vault_columns(&s.prefs.currency)
-        .iter()
-        .find(|c| c.id.0 == "yearly_cost")
-        .and_then(|c| match &c.kind {
-            ColumnKind::Formula { expr } => e.compute(expr, &s.columns).ok().flatten(),
-            _ => None,
-        });
-    let sub_open = ed.menu == Some(Menu::Subscription);
-    let chip_el = subscription_chip(t, e.subscription)
-        .unwrap_or_else(|| chip(t, Tone::Neutral, tr("None"), false));
-    let sub_menu = menu_box(t)
-        .top(px(26.))
-        .right_0()
-        .children(SUBSCRIPTIONS.iter().map(|st| {
-            let st = *st;
-            let label = match st {
-                Subscription::None => "None",
-                Subscription::Active => "Active",
-                Subscription::Free => "Free",
-                Subscription::RenewSoon => "Renew soon",
-                Subscription::Pending => "Pending",
-                Subscription::Off => "Off",
-            };
-            menu_item(format!("sub-{label}"), t, None, label, false)
-                .when(st == e.subscription, |d| d.text_color(t.accent_text))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update_entry(id, |e| e.subscription = st, cx);
-                    this.toggle_menu(Menu::Subscription, cx);
-                }))
-                .test_support()
-        }));
-    let kv = |label: &str, f: Field, cx: &mut Context<CleisApp>| -> AnyElement {
-        let _ = cx;
-        match input(f) {
-            // Label level with the box, even when a message opens below it.
-            Some(st) => div()
-                .flex()
-                .items_start()
-                .gap(px(8.))
-                .text_size(TEXT_SM)
-                .child(
-                    div()
-                        .w(px(96.))
-                        .h(CONTROL_SM)
-                        .flex()
-                        .items_center()
-                        .text_color(t.text_muted)
-                        .child(crate::i18n::tr_owned(label)),
-                )
-                .child({
-                    let target = super::calendar::CalTarget::Field(f);
-                    let date = f == Field::Renewal;
-                    let open = s.calendar.as_ref().filter(|c| date && c.target == target);
-                    let mut inp = Input::new(&st)
-                        .id(SharedString::from(format!("edit-{label}")))
-                        .small();
-                    if date {
-                        inp = inp.suffix(super::calendar::open_button(
-                            "cal-open-renewal",
-                            target,
-                            t,
-                            cx,
-                        ));
-                    }
-                    // Mockup 48h: the billing period, a text button at the right end of the
-                    // box (no background), month and year in turn.
-                    if f == Field::Price
-                        && let Some(p) = e.price.as_ref()
-                    {
-                        let (per, next) = cleis_core::edit::period_label(p.period);
-                        let other = if next == cleis_core::money::Period::Year {
-                            "Billed per month · click for yearly"
-                        } else {
-                            "Billed per year · click for monthly"
-                        };
-                        inp = inp.suffix(
-                            div()
-                                .id("price-period")
-                                .flex_none()
-                                .cursor_pointer()
-                                .text_size(TEXT_SM)
-                                .text_color(t.text_muted)
-                                .hover(|d| d.text_color(t.text))
-                                .child(tr(per))
-                                .tooltip(tip(tr(other)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.update_entry(
-                                        id,
-                                        |e| {
-                                            if let Some(p) = e.price.as_mut() {
-                                                p.period = Some(next);
-                                            }
-                                        },
-                                        cx,
-                                    )
-                                }))
-                                .test_support(),
-                        );
-                    }
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .relative()
-                        .child(boxed(t, ed, f, inp))
-                        .when_some(open, |d, c| {
-                            d.child(super::calendar::popup(
-                                super::calendar::render(s, c, t, cx),
-                                CONTROL_SM,
-                            ))
-                        })
-                })
-                .into_any_element(),
-            None => div().into_any_element(),
+    // Subscriptions (D-121, mockups 53a, 53b): one block each; their yearly cost added up
+    // below when there are several.
+    if ed.shows(e, &Extra::Subscription) {
+        let plans = e.plans();
+        let several = plans.len() > 1;
+        for (i, p) in plans.iter().enumerate() {
+            d = d.child(plan_block(s, ed, e, i as u8, p, several, t, cx));
         }
-    };
-    let sub = div()
-        .p(px(12.))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .bg(t.surface_raised)
-        .border_1()
-        .border_color(t.line)
-        .rounded(RADIUS_LG)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(TEXT_SM)
-                        .font_weight(W_MEDIUM)
-                        .text_color(t.text_muted)
-                        .child(tr("Subscription")),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .child(
-                            div()
-                                .id("sub-state")
-                                .cursor_pointer()
-                                .child(chip_el)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_menu(Menu::Subscription, cx)
-                                }))
-                                .test_support(),
-                        )
-                        .when(sub_open, |d| d.child(gpui_kit::deferred(sub_menu))),
-                ),
-        )
-        .child(kv("Price", Field::Price, cx))
-        .child(kv("Licenses", Field::Licenses, cx))
-        .when_some(yearly, |d, y| {
-            d.child(
+        if several && let Some((sum, cur)) = e.yearly_cents_total() {
+            d = d.child(
                 div()
+                    .id("plans-total")
                     .flex()
+                    .px(px(12.))
                     .text_size(TEXT_SM)
                     .child(
                         div()
-                            .w(px(96.))
+                            .flex_1()
                             .text_color(t.text_muted)
-                            .child(tr("Yearly cost")),
+                            .child(tr("Yearly cost, all subscriptions")),
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .text_right()
                             .font_weight(W_MEDIUM)
-                            .child(crate::format::num(&y)),
-                    ),
-            )
-        })
-        .child(kv("Renewal", Field::Renewal, cx));
-    for (c, st) in &ed.custom {
+                            .child(crate::format::money_cents(sum, &cur)),
+                    )
+                    .test_support(),
+            );
+        }
+    }
+    for (c, st) in ed
+        .custom
+        .iter()
+        .filter(|(c, _)| ed.shows(e, &Extra::Custom(c.id.clone())))
+    {
         let err = ed.custom_errors.get(&c.id).cloned();
         let date = matches!(c.kind, cleis_core::column::ColumnKind::Date);
         let target = super::calendar::CalTarget::Custom(c.id.clone());
@@ -599,13 +463,367 @@ fn details(
                 }),
         ));
     }
-    d = d.child(sub);
+    d = d.child(field(t, tr("Notes"), Textarea::new(&ed.notes)));
+    if s.may(e.space, cleis_core::org::Perm::Edit) {
+        d = d.child(add_field(ed, e, t, cx));
+    }
     d.child(
         div()
             .text_size(TEXT_SM)
             .text_color(t.text_faint)
             .child(crate::trf!("Edited {}", crate::format::date(e.updated))),
     )
+}
+
+/// One subscription (mockups 52c, 53a, 53b): its name once there are several, its state, price
+/// and period, licenses, yearly cost and renewal. `n` 0 is the item's own fields.
+#[allow(clippy::too_many_arguments)]
+fn plan_block(
+    s: &Session,
+    ed: &EntryEditor,
+    e: &Entry,
+    n: u8,
+    p: &cleis_core::entry::Plan,
+    several: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let id = e.id;
+    let edit = s.may(e.space, cleis_core::org::Perm::Edit);
+    let (price_f, lic_f, ren_f) = if n == 0 {
+        (Field::Price, Field::Licenses, Field::Renewal)
+    } else {
+        (
+            Field::PlanPrice(n),
+            Field::PlanLicenses(n),
+            Field::PlanRenewal(n),
+        )
+    };
+    let input = |f: Field| ed.inputs.get(&f).cloned();
+    let status = p.status_on(cleis_core::entry::today_days());
+    let sub_open = ed.menu == Some(Menu::Subscription(n));
+    let chip_el =
+        subscription_chip(t, status).unwrap_or_else(|| chip(t, Tone::Neutral, tr("None"), false));
+    let sub_menu = menu_box(t)
+        .top(px(26.))
+        .right_0()
+        .children(SUBSCRIPTIONS.iter().map(|st| {
+            let st = *st;
+            let label = match st {
+                Subscription::None => "None",
+                Subscription::Active => "Active",
+                Subscription::Free => "Free",
+                Subscription::RenewSoon => "Renew soon",
+                Subscription::Pending => "Pending",
+                Subscription::Off => "Off",
+            };
+            let sid = if n == 0 {
+                format!("sub-{label}")
+            } else {
+                format!("sub-{n}-{label}")
+            };
+            menu_item(sid, t, None, label, false)
+                .when(st == status, |d| d.text_color(t.accent_text))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.update_entry(
+                        id,
+                        |e| {
+                            e.with_plan(usize::from(n), |p| p.subscription = st);
+                        },
+                        cx,
+                    );
+                    this.toggle_menu(Menu::Subscription(n), cx);
+                }))
+                .test_support()
+        }));
+    let kv = |label: &str, f: Field, cx: &mut Context<CleisApp>| -> AnyElement {
+        match input(f) {
+            // Label level with the box, even when a message opens below it.
+            Some(st) => div()
+                .flex()
+                .items_start()
+                .gap(px(8.))
+                .text_size(TEXT_SM)
+                .child(
+                    div()
+                        .w(px(96.))
+                        .h(CONTROL_SM)
+                        .flex()
+                        .items_center()
+                        .text_color(t.text_muted)
+                        .child(crate::i18n::tr_owned(label)),
+                )
+                .child({
+                    let target = super::calendar::CalTarget::Field(f);
+                    let date = matches!(f, Field::Renewal | Field::PlanRenewal(_));
+                    let open = s.calendar.as_ref().filter(|c| date && c.target == target);
+                    let box_id = if n == 0 {
+                        format!("edit-{label}")
+                    } else {
+                        format!("edit-{label}-{n}")
+                    };
+                    let mut inp = Input::new(&st).id(SharedString::from(box_id)).small();
+                    if date {
+                        let cal_id = if n == 0 {
+                            "cal-open-renewal".to_owned()
+                        } else {
+                            format!("cal-open-renewal-{n}")
+                        };
+                        inp = inp.suffix(super::calendar::open_button(cal_id, target, t, cx));
+                    }
+                    // Mockup 48h: the billing period, a text button at the right end of the
+                    // box (no background), month and year in turn.
+                    if matches!(f, Field::Price | Field::PlanPrice(_))
+                        && let Some(pr) = p.price.as_ref()
+                    {
+                        let (per, next) = cleis_core::edit::period_label(pr.period);
+                        let other = if next == cleis_core::money::Period::Year {
+                            "Billed per month · click for yearly"
+                        } else {
+                            "Billed per year · click for monthly"
+                        };
+                        let pid = if n == 0 {
+                            "price-period".to_owned()
+                        } else {
+                            format!("price-period-{n}")
+                        };
+                        inp = inp.suffix(
+                            div()
+                                .id(SharedString::from(pid))
+                                .flex_none()
+                                .cursor_pointer()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_muted)
+                                .hover(|d| d.text_color(t.text))
+                                .child(tr(per))
+                                .tooltip(tip(tr(other)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.update_entry(
+                                        id,
+                                        |e| {
+                                            e.with_plan(usize::from(n), |p| {
+                                                if let Some(pr) = p.price.as_mut() {
+                                                    pr.period = Some(next);
+                                                }
+                                            });
+                                        },
+                                        cx,
+                                    )
+                                }))
+                                .test_support(),
+                        );
+                    }
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .relative()
+                        .child(boxed(t, ed, f, inp))
+                        .when_some(open, |d, c| {
+                            d.child(super::calendar::popup(
+                                super::calendar::render(s, c, t, cx),
+                                CONTROL_SM,
+                            ))
+                        })
+                })
+                .into_any_element(),
+            None => div().into_any_element(),
+        }
+    };
+    // The title: "Subscription" alone; its own name, typed in place, once there are several.
+    let title: AnyElement = match input(Field::PlanName(n)).filter(|_| several && edit) {
+        Some(st) => div()
+            .flex_1()
+            .min_w_0()
+            .rounded(RADIUS_SM)
+            .hover(|d| d.bg(t.surface_hover))
+            .child(boxed(
+                t,
+                ed,
+                Field::PlanName(n),
+                Input::new(&st)
+                    .id(SharedString::from(format!("plan-name-{n}")))
+                    .appearance(false)
+                    .small()
+                    .font_weight(W_MEDIUM),
+            ))
+            .id(SharedString::from(format!("plan-title-{n}")))
+            .tooltip(tip("Click to rename"))
+            .into_any_element(),
+        None => div()
+            .flex_1()
+            .text_size(TEXT_SM)
+            .font_weight(W_MEDIUM)
+            .text_color(t.text_muted)
+            .child(if several && !p.name.is_empty() {
+                SharedString::from(p.name.clone())
+            } else {
+                tr("Subscription").into()
+            })
+            .into_any_element(),
+    };
+    let yearly = p.yearly_cents();
+    let currency = p
+        .price
+        .as_ref()
+        .map(|m| m.currency.clone())
+        .unwrap_or_else(|| s.prefs.currency.clone());
+    div()
+        .id(SharedString::from(format!("plan-{n}")))
+        .p(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .bg(t.surface_raised)
+        .border_1()
+        .border_color(t.line)
+        .rounded(RADIUS_LG)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_h(CONTROL_SM)
+                .child(title)
+                .child(
+                    div()
+                        .relative()
+                        .child(
+                            div()
+                                .id(if n == 0 {
+                                    SharedString::from("sub-state")
+                                } else {
+                                    SharedString::from(format!("sub-state-{n}"))
+                                })
+                                .cursor_pointer()
+                                .child(chip_el)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_menu(Menu::Subscription(n), cx)
+                                }))
+                                .test_support(),
+                        )
+                        .when(sub_open, |d| d.child(gpui_kit::deferred(sub_menu))),
+                )
+                .when(several && edit, |d| {
+                    d.child(
+                        icon_button(format!("plan-remove-{n}"), t, "x", true)
+                            .tooltip(tip("Remove this subscription"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.remove_plan(id, usize::from(n), window, cx)
+                            }))
+                            .test_support(),
+                    )
+                }),
+        )
+        .child(kv("Price", price_f, cx))
+        .child(kv("Licenses", lic_f, cx))
+        .when_some(yearly, |d, y| {
+            d.child(
+                div()
+                    .flex()
+                    .text_size(TEXT_SM)
+                    .child(
+                        div()
+                            .w(px(96.))
+                            .text_color(t.text_muted)
+                            .child(tr("Yearly cost")),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_right()
+                            .font_weight(W_MEDIUM)
+                            .child(crate::format::money_cents(y, &currency)),
+                    ),
+            )
+        })
+        .child(kv("Renewal", ren_f, cx))
+        .test_support()
+        .into_any_element()
+}
+
+/// "+ Add a field" and its menu (mockup 52b): the fields still hidden, the space's columns,
+/// then New column….
+fn add_field(ed: &EntryEditor, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let open = ed.menu == Some(Menu::AddField);
+    let built: [(Extra, &str, &str, &str); 4] = [
+        (Extra::Totp, "af-totp", "totp", "2FA key"),
+        (Extra::Recovery, "af-recovery", "key", "Recovery keys"),
+        (Extra::LicenseKeys, "af-license", "key", "License keys"),
+        (
+            Extra::Subscription,
+            "af-subscription",
+            "euro",
+            "Subscription",
+        ),
+    ];
+    let item = |x: Extra,
+                id: String,
+                icon: &'static str,
+                label: SharedString,
+                cx: &mut Context<CleisApp>| {
+        menu_item(id, t, Some(icon), label, false)
+            .on_click(cx.listener(move |this, _, window, cx| this.add_field(x.clone(), window, cx)))
+            .test_support()
+    };
+    // Under the button, above it when the window has no room below.
+    let mut menu = menu_box(t).relative().w(px(240.));
+    for (x, id, icon, label) in built {
+        // D-121: Subscription stays offered; another one is added below the first.
+        if !ed.shows(e, &x) || x == Extra::Subscription {
+            menu = menu.child(item(x, id.into(), icon, tr(label).into(), cx));
+        }
+    }
+    let cols: Vec<_> = ed
+        .custom
+        .iter()
+        .filter(|(c, _)| !ed.shows(e, &Extra::Custom(c.id.clone())))
+        .map(|(c, _)| c.clone())
+        .collect();
+    if !cols.is_empty() {
+        menu = menu.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+            div()
+                .px(px(8.))
+                .py(px(4.))
+                .text_size(TEXT_XS)
+                .font_weight(W_MEDIUM)
+                .text_color(t.text_faint)
+                .child(tr("Columns")),
+        );
+        for c in cols {
+            menu = menu.child(item(
+                Extra::Custom(c.id.clone()),
+                format!("af-col-{}", c.id.0),
+                crate::screens::columns::kind_icon(&c.kind),
+                c.name.clone().into(),
+                cx,
+            ));
+        }
+    }
+    menu = menu.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+        menu_item("af-new-column", t, Some("plus"), tr("New column…"), false)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_menu(Menu::AddField, cx);
+                this.toggle_columns_menu(cleis_core::column::Table::Vault, cx);
+                this.start_new_column(window, cx);
+            }))
+            .test_support(),
+    );
+    div()
+        .relative()
+        .flex()
+        .child(
+            button("add-field", t, BtnKind::Ghost, true)
+                .when(open, |b| b.bg(t.surface_hover))
+                .text_color(t.text_muted)
+                .child(icon("plus", 14., t.text_muted))
+                .child(tr("Add a field"))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::AddField, cx)))
+                .test_support(),
+        )
+        .when(open, |d| {
+            d.child(popup_below_left(menu.occlude(), CONTROL_SM))
+        })
 }
 
 fn totp_view(t: &Tokens, totp: &Totp, now: i64) -> Div {
@@ -936,6 +1154,202 @@ fn recovery_section(
     div().child(box_.test_support())
 }
 
+/// License keys (D-119, mockup 52c): masked, shown with the eye, copied or removed on hover,
+/// pasted one per line with "+".
+fn license_section(
+    s: &Session,
+    e: &Entry,
+    ed: &EntryEditor,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let id = e.id;
+    let edit = s.may(e.space, cleis_core::org::Perm::Edit);
+    let see = s.may_see(e);
+    let shown = ed.license_shown && see;
+    let n = e.license_keys.len();
+    let adding = ed.license_add.clone();
+    let mut box_ =
+        div()
+            .id("license")
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .p(px(12.))
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line)
+            .rounded(RADIUS_LG)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(24.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(TEXT_SM)
+                            .font_weight(W_MEDIUM)
+                            .text_color(t.text_muted)
+                            .child(tr("License keys")),
+                    )
+                    .when(n > 0, |d| {
+                        d.child(chip(t, Tone::Neutral, n.to_string(), false))
+                    })
+                    .when(n > 0 && see, |d| {
+                        d.child(
+                            icon_button("license-show", t, "eye", true)
+                                .when(shown, |b| b.bg(t.surface_active))
+                                .tooltip(tip(if shown {
+                                    "Hide the keys"
+                                } else {
+                                    "Show the keys"
+                                }))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let first =
+                                        this.session().and_then(|s| s.editor.as_mut()).map(|ed| {
+                                            ed.license_shown = !ed.license_shown;
+                                            ed.license_shown
+                                        });
+                                    // Shown keys are reported like a shown password.
+                                    if first == Some(true)
+                                        && let Some(e) = this.session().and_then(|s| {
+                                            s.entries.iter().find(|e| e.id == id).cloned()
+                                        })
+                                    {
+                                        this.org_report(
+                                            cleis_core::org::Action::Viewed,
+                                            &e,
+                                            "license_keys",
+                                            cx,
+                                        );
+                                    }
+                                    cx.notify();
+                                }))
+                                .test_support(),
+                        )
+                    })
+                    .when(edit, |d| {
+                        d.child(
+                            icon_button("license-add", t, "plus", true)
+                                .tooltip(tip("Add keys"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_license_add(window, cx)
+                                }))
+                                .test_support(),
+                        )
+                    }),
+            );
+    for (i, key) in e.license_keys.iter().enumerate() {
+        let group = SharedString::from(format!("lk-{i}"));
+        let text = if shown {
+            key.clone()
+        } else {
+            "•••••-•••••-•••••".to_owned()
+        };
+        let value = key.clone();
+        let hover = t.surface_hover;
+        box_ = box_.child(
+            div()
+                .id(SharedString::from(format!("lk-row-{i}")))
+                .group(group.clone())
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .h(px(26.))
+                .px(px(4.))
+                .rounded(RADIUS_SM)
+                .hover(move |d| d.bg(hover))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_family(FONT_MONO)
+                        .text_size(TEXT_SM)
+                        .child(text),
+                )
+                .child(
+                    cell_button(format!("lk-copy-{i}"), t, "copy")
+                        .invisible()
+                        .group_hover(group.clone(), |s| s.visible())
+                        .tooltip(tip("Copy"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy_of(id, value.clone(), "License key", cx)
+                        }))
+                        .test_support(),
+                )
+                .when(edit, |d| {
+                    d.child(
+                        cell_button(format!("lk-remove-{i}"), t, "x")
+                            .invisible()
+                            .group_hover(group, |s| s.visible())
+                            .tooltip(tip("Remove"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.update_entry(
+                                    id,
+                                    |e| {
+                                        if i < e.license_keys.len() {
+                                            e.license_keys.remove(i);
+                                        }
+                                    },
+                                    cx,
+                                )
+                            }))
+                            .test_support(),
+                    )
+                })
+                .test_support(),
+        );
+    }
+    if let Some(st) = adding {
+        let found = cleis_core::entry::parse_license_keys(&st.read(cx).value()).len();
+        box_ = box_
+            .child(div().pt(px(4.)).child(Textarea::new(&st)))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        button("license-cancel", t, BtnKind::Default, true)
+                            .child(tr("Cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(ed) = this.session().and_then(|s| s.editor.as_mut()) {
+                                    ed.license_add = None;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        button("license-save", t, BtnKind::Primary, true)
+                            .when(found == 0, |b| b.opacity(0.45))
+                            .child(if found == 0 {
+                                tr("Add").to_owned()
+                            } else {
+                                crate::trf!("Add {}", found)
+                            })
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.save_license_add(id, cx)),
+                            )
+                            .test_support(),
+                    ),
+            );
+    } else if n == 0 {
+        box_ = box_.child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(tr("None")),
+        );
+    }
+    div().child(box_.test_support())
+}
+
 impl CleisApp {
     /// "+" of Recovery keys (mockup 47g): the box where a site's codes are pasted.
     pub fn open_recovery_add(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
@@ -949,6 +1363,133 @@ impl CleisApp {
         if let Some(ed) = self.session().and_then(|s| s.editor.as_mut()) {
             ed.recovery_add = Some(st);
             ed.recovery_sub = Some(sub);
+        }
+        cx.notify();
+    }
+
+    /// "+" of License keys (mockup 52c): the box where keys are pasted, one per line.
+    pub fn open_license_add(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        let st = cx.new(|cx| {
+            gpui_kit::component::input::TextareaState::new(window, cx)
+                .auto_grow(2, 8)
+                .placeholder(tr("Paste the keys, one per line"))
+        });
+        st.update(cx, |s, cx| s.focus(window, cx));
+        let sub = cx.observe(&st, |_, _, cx| cx.notify());
+        if let Some(ed) = self.session().and_then(|s| s.editor.as_mut()) {
+            ed.license_add = Some(st);
+            ed.license_sub = Some(sub);
+        }
+        cx.notify();
+    }
+
+    /// The keys pasted, added to the item (those it has already are left out).
+    pub fn save_license_add(&mut self, id: cleis_core::EntryId, cx: &mut Context<Self>) {
+        let Some(st) = self
+            .session()
+            .and_then(|s| s.editor.as_ref())
+            .and_then(|ed| ed.license_add.clone())
+        else {
+            return;
+        };
+        let keys = cleis_core::entry::parse_license_keys(&st.read(cx).value());
+        if keys.is_empty() {
+            return;
+        }
+        if let Some(ed) = self.session().and_then(|s| s.editor.as_mut()) {
+            ed.license_add = None;
+        }
+        self.update_entry(
+            id,
+            move |e| {
+                e.add_license_keys(keys);
+            },
+            cx,
+        );
+    }
+
+    /// D-121 (mockup 53a): subscription `n` removed; the next takes the first's place.
+    pub fn remove_plan(
+        &mut self,
+        id: cleis_core::EntryId,
+        n: usize,
+        window: &mut gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_editor(cx);
+        self.update_entry(id, |e| e.remove_plan(n), cx);
+        self.sync_plan_inputs(window, cx);
+    }
+
+    /// A field from "Add a field" (mockup 52b): shown, and its box takes the keyboard.
+    pub fn add_field(&mut self, x: Extra, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        // D-121: a subscription when one is already shown: another below it, its name to type.
+        let more = x == Extra::Subscription
+            && self.session().is_some_and(|s| {
+                let Some(ed) = s.editor.as_ref() else {
+                    return false;
+                };
+                s.entries
+                    .iter()
+                    .find(|e| e.id == ed.entry)
+                    .is_some_and(|e| ed.shows(e, &Extra::Subscription))
+            });
+        if more {
+            let Some(id) = self
+                .session()
+                .and_then(|s| s.editor.as_ref())
+                .map(|ed| ed.entry)
+            else {
+                return;
+            };
+            if let Some(ed) = self.session().and_then(|s| s.editor.as_mut()) {
+                ed.menu = None;
+            }
+            self.flush_editor(cx);
+            let mut n = 0;
+            self.update_entry(
+                id,
+                |e| {
+                    e.more_plans.push(cleis_core::entry::Plan::default());
+                    n = e.more_plans.len();
+                },
+                cx,
+            );
+            self.sync_plan_inputs(window, cx);
+            let name = self
+                .session()
+                .and_then(|s| s.editor.as_ref())
+                .and_then(|ed| ed.inputs.get(&Field::PlanName(n as u8)).cloned());
+            if let Some(st) = name {
+                st.update(cx, |s, cx| s.focus(window, cx));
+            }
+            return;
+        }
+        let Some(ed) = self.session().and_then(|s| s.editor.as_mut()) else {
+            return;
+        };
+        ed.menu = None;
+        ed.added.insert(x.clone());
+        let focus = match &x {
+            Extra::Totp => {
+                ed.editing_totp = true;
+                Some(ed.totp.clone())
+            }
+            Extra::Subscription => ed.inputs.get(&Field::Price).cloned(),
+            Extra::Custom(id) => ed
+                .custom
+                .iter()
+                .find(|(c, _)| &c.id == id)
+                .map(|(_, st)| st.clone()),
+            Extra::Recovery | Extra::LicenseKeys => None,
+        };
+        match x {
+            Extra::Recovery => self.open_recovery_add(window, cx),
+            Extra::LicenseKeys => self.open_license_add(window, cx),
+            _ => {}
+        }
+        if let Some(st) = focus {
+            st.update(cx, |s, cx| s.focus(window, cx));
         }
         cx.notify();
     }

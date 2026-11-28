@@ -100,13 +100,21 @@ pub fn wait_modifiers_released(_: Duration) {}
 pub struct SystemDriver {
     pid: i32,
     kb: Keyboard,
+    browser: bool,
 }
 
 impl SystemDriver {
     pub fn new(w: WindowRef) -> Result<Self, FillError> {
+        let pid = w.0 as i32;
+        let program = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .and_then(|a| a.bundleIdentifier())
+            .map(|s| s.to_string().to_ascii_lowercase())
+            .unwrap_or_default();
+        let browser = ax::prepare_browser(pid, &program);
         Ok(Self {
-            pid: w.0 as i32,
+            pid,
             kb: Keyboard::new()?,
+            browser,
         })
     }
 }
@@ -116,7 +124,10 @@ impl Driver for SystemDriver {
         Ok(front_pid() == Some(self.pid))
     }
     fn focus(&mut self) -> Focus {
-        ax::focus()
+        ax::focus_in(Some(self.pid))
+    }
+    fn in_browser(&self) -> bool {
+        self.browser
     }
     fn focus_password_field(&mut self) -> Option<bool> {
         ax::focus_password_field(self.pid)

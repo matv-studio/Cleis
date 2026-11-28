@@ -19,6 +19,12 @@ pub enum Field {
     Price,
     Licenses,
     Renewal,
+    /// D-121: the name of subscription `n` (0: the first).
+    PlanName(u8),
+    /// D-121: the fields of subscription `n` ≥ 1 (the first uses Price, Licenses, Renewal).
+    PlanPrice(u8),
+    PlanLicenses(u8),
+    PlanRenewal(u8),
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -48,7 +54,19 @@ pub fn text(e: &Entry, f: Field) -> String {
         Field::Price => e.price.as_ref().map(amount_text).unwrap_or_default(),
         Field::Licenses => e.licenses.map(|l| l.to_string()).unwrap_or_default(),
         Field::Renewal => e.renewal.clone().unwrap_or_default(),
+        Field::PlanName(n) => plan(e, n).map(|p| p.name).unwrap_or_default(),
+        Field::PlanPrice(n) => plan(e, n)
+            .and_then(|p| p.price.as_ref().map(amount_text))
+            .unwrap_or_default(),
+        Field::PlanLicenses(n) => plan(e, n)
+            .and_then(|p| p.licenses.map(|l| l.to_string()))
+            .unwrap_or_default(),
+        Field::PlanRenewal(n) => plan(e, n).and_then(|p| p.renewal).unwrap_or_default(),
     }
+}
+
+fn plan(e: &Entry, n: u8) -> Option<crate::entry::Plan> {
+    e.plans().into_iter().nth(usize::from(n))
 }
 
 /// The key as people paste it: base32 for the usual 6 digits / 30 s / SHA-1, else the full
@@ -166,6 +184,34 @@ pub fn apply(e: &mut Entry, f: Field, value: &str, currency: &str) -> Result<boo
                 Some(parse_date(v).ok_or(EditError::Date)?)
             };
         }
+        Field::PlanName(n) => {
+            e.with_plan(usize::from(n), |p| p.name = v.to_owned());
+        }
+        Field::PlanPrice(n) => {
+            let old = plan(e, n).and_then(|p| p.price.and_then(|m| m.period));
+            let price = if v.is_empty() {
+                None
+            } else {
+                Some(Money::parse(v, currency, old).ok_or(EditError::Price)?)
+            };
+            e.with_plan(usize::from(n), |p| p.price = price);
+        }
+        Field::PlanLicenses(n) => {
+            let l = if v.is_empty() {
+                None
+            } else {
+                Some(v.parse::<u32>().map_err(|_| EditError::Licenses)?)
+            };
+            e.with_plan(usize::from(n), |p| p.licenses = l);
+        }
+        Field::PlanRenewal(n) => {
+            let r = if v.is_empty() {
+                None
+            } else {
+                Some(parse_date(v).ok_or(EditError::Date)?)
+            };
+            e.with_plan(usize::from(n), |p| p.renewal = r);
+        }
     }
     let changed = text(e, f) != before;
     if changed {
@@ -175,11 +221,11 @@ pub fn apply(e: &mut Entry, f: Field, value: &str, currency: &str) -> Result<boo
 }
 
 /// Subscription states offered in the inspector, in menu order.
-pub const SUBSCRIPTIONS: [Subscription; 6] = [
+/// No "Renew soon": it comes by itself from the renewal date (D-120).
+pub const SUBSCRIPTIONS: [Subscription; 5] = [
     Subscription::None,
     Subscription::Active,
     Subscription::Free,
-    Subscription::RenewSoon,
     Subscription::Pending,
     Subscription::Off,
 ];
@@ -191,6 +237,29 @@ mod tests {
 
     fn e() -> Entry {
         Entry::new(SpaceId::new(), "Figma")
+    }
+
+    /// D-121: a second subscription, edited field by field; the first one's name.
+    #[test]
+    fn plan_fields() {
+        let mut x = e();
+        x.more_plans.push(crate::entry::Plan::default());
+        for (f, v) in [
+            (Field::PlanName(0), "Workers Paid"),
+            (Field::PlanName(1), "example-studio.com"),
+            (Field::PlanPrice(1), "€10.44"),
+            (Field::PlanLicenses(1), "2"),
+            (Field::PlanRenewal(1), "2027-03-02"),
+        ] {
+            assert_eq!(apply(&mut x, f, v, "EUR"), Ok(true), "{f:?}");
+            assert_eq!(text(&x, f), v, "{f:?}");
+        }
+        assert_eq!(x.plan_name, "Workers Paid");
+        assert_eq!(x.more_plans[0].licenses, Some(2));
+        assert_eq!(
+            apply(&mut x, Field::PlanRenewal(1), "soon", "EUR"),
+            Err(EditError::Date)
+        );
     }
 
     #[test]

@@ -289,6 +289,8 @@ pub struct Session {
     pub pin_setup: Option<crate::screens::pin::PinSetup>,
     /// Views behind and ahead: the mouse's side buttons, Alt+← / Alt+→ (27/11/2026).
     pub history: crate::nav::History,
+    /// The day the renewal dates were last moved on (D-122).
+    pub rolled_day: i64,
 }
 
 /// Vaults shown by the Vault tab: everything (one tab), the personal vault, or one organization
@@ -321,7 +323,7 @@ impl VaultFilter {
 
     /// Whether `e` passes the filters that are on.
     pub fn keeps(&self, e: &cleis_core::Entry) -> bool {
-        (self.subs.is_empty() || self.subs.contains(&e.subscription))
+        (self.subs.is_empty() || self.subs.contains(&e.status()))
             && self.two_fa.is_none_or(|w| e.totp.is_some() == w)
             && (!self.favorites || e.favorite)
             && (!self.recovery || !e.recovery.is_empty())
@@ -337,15 +339,30 @@ impl Session {
         match self.prefs.sort_by {
             SortBy::Name => v.sort_by_key(name),
             SortBy::Edited => v.sort_by_key(|i| (Reverse(self.entries[*i].updated), name(i))),
-            SortBy::Price => v.sort_by_key(|i| {
-                let e = &self.entries[*i];
-                (Reverse(e.price.as_ref().map(|m| m.yearly_cents())), name(i))
-            }),
+            // As the Price column shows it (D-121: several subscriptions added up).
+            SortBy::Price => {
+                let col = self
+                    .columns
+                    .iter()
+                    .find(|c| c.id.0 == "price" && c.table == cleis_core::column::Table::Vault);
+                v.sort_by_key(|i| {
+                    let e = &self.entries[*i];
+                    let y = match col.and_then(|c| e.cell(c)) {
+                        Some(cleis_core::column::Value::Money(m)) => Some(m.yearly_cents()),
+                        _ => None,
+                    };
+                    (Reverse(y), name(i))
+                })
+            }
             // The nearest renewal first; without a date, last.
-            SortBy::Renewal => v.sort_by_key(|i| {
-                let e = &self.entries[*i];
-                (e.renewal.is_none(), e.renewal.clone(), name(i))
-            }),
+            SortBy::Renewal => {
+                // D-121: the next date among the item's subscriptions.
+                let today = cleis_core::entry::today_days();
+                v.sort_by_key(|i| {
+                    let r = self.entries[*i].next_renewal_on(today);
+                    (r.is_none(), r, name(i))
+                })
+            }
             SortBy::Manual => {
                 let pos = |i: &usize| {
                     let id = self.entries[*i].id;
@@ -501,7 +518,7 @@ impl Session {
             .filter(|(_, e)| match self.filter {
                 Filter::All => true,
                 Filter::Favorites => e.favorite,
-                Filter::RenewSoon => e.subscription == cleis_core::Subscription::RenewSoon,
+                Filter::RenewSoon => e.status() == cleis_core::Subscription::RenewSoon,
                 Filter::Space(s) => e.space == s,
                 Filter::Personal => self.scope_has(&Scope::Personal, e.space),
                 Filter::Org(h) => self
@@ -509,8 +526,7 @@ impl Session {
                     .is_some_and(|o| org_hash(&o.m.key()) == h),
                 Filter::FavoritesOf(h) => e.favorite && self.in_vault(h, e.space),
                 Filter::RenewSoonOf(h) => {
-                    e.subscription == cleis_core::Subscription::RenewSoon
-                        && self.in_vault(h, e.space)
+                    e.status() == cleis_core::Subscription::RenewSoon && self.in_vault(h, e.space)
                 }
                 Filter::Trash => false,
             })
@@ -790,6 +806,8 @@ impl CleisApp {
                     }
                     // An organization asks again after its own inactivity delay (D-98).
                     app.org_idle_check(cx);
+                    // D-122: a new day may move renewal dates on.
+                    app.roll_renewals(cx);
                     app.idle_lock_due().then_some(app.main_window).flatten()
                 }) else {
                     break;
@@ -1493,6 +1511,7 @@ impl CleisApp {
             erase: None,
             pin_setup: None,
             history: Default::default(),
+            rolled_day: 0,
         };
         match s.prefs.start_in.as_str() {
             "favorites" => s.filter = Filter::Favorites,
@@ -1505,6 +1524,7 @@ impl CleisApp {
         window.focus(&s.main_focus.clone(), cx);
         self.phase = Phase::Main(Box::new(s));
         self.load_org(cx);
+        self.roll_renewals(cx);
         // Start in a vault tab (mockup 37k): known once the organizations are loaded.
         let start = self.session().and_then(|s| {
             let key = s.prefs.start_in.strip_prefix("vault:")?;
@@ -1716,6 +1736,44 @@ impl CleisApp {
             );
         }
         self.copy(text, what, cx);
+    }
+
+    /// D-122: passed renewal dates of running subscriptions move to the next cycle, once a
+    /// day, in the items one may edit.
+    pub fn roll_renewals(&mut self, cx: &mut Context<Self>) {
+        let today = cleis_core::entry::today_days();
+        let Some(s) = self.session() else { return };
+        if s.rolled_day == today {
+            return;
+        }
+        s.rolled_day = today;
+        let ids: Vec<EntryId> = s
+            .entries
+            .iter()
+            .filter(|e| e.plans().iter().any(|p| p.rolled_renewal(today).is_some()))
+            .filter(|e| s.may(e.space, cleis_core::org::Perm::Edit))
+            .map(|e| e.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        if s.editor.as_ref().is_some_and(|ed| ids.contains(&ed.entry)) {
+            self.flush_editor(cx);
+        }
+        let Some(s) = self.session() else { return };
+        for id in &ids {
+            if let Some(e) = s.entries.iter_mut().find(|e| e.id == *id) {
+                e.roll_renewals(today);
+                e.touch(None);
+                let _ = s.vault.put_entry(e);
+            }
+        }
+        // The open item's boxes are made again with the new date.
+        if s.editor.as_ref().is_some_and(|ed| ids.contains(&ed.entry)) {
+            s.editor = None;
+        }
+        s.refilter();
+        cx.notify();
     }
 
     pub fn touch_activity(&mut self) {

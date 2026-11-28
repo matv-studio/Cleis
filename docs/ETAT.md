@@ -11,6 +11,19 @@
   possible verrouillé (Hello puis reverrouillage). Couleur d'accent pour le texte sélectionné.
 - À essayer sur le Mac de l'utilisateur : tout D-116 à D-118 (aucun Mac ici ; la CI compile
   macOS au build).
+- Retours sur le build d'essai 0.2.5 (même jour) : Fill best match ouvrait Cleis et Quick Access
+  (Quick Access ne prend plus le premier plan ; après Touch ID / Hello, l'appli visée repasse
+  devant) ; connexion en deux pages sur Mac (champ illisible dans un navigateur : on cherche le
+  mot de passe au lieu de taper Entrée ; Accessibilité de Chromium activée à la création du
+  pilote) ; marge à droite de la barre du haut sur Mac.
+- Maquettes 52 et 53 validées et codées : D-119 (inspecteur essentiel, Add a field, License keys,
+  colonnes par défaut, total mensuel / annuel, reclic qui désélectionne), D-120 (Renew soon
+  automatique), D-121 (plusieurs abonnements), D-122 (date de renouvellement qui avance seule),
+  D-123 (éléments de même nom regroupés, réglage). Essais : `deselect_and_total_period`,
+  `subscriptions_and_groups`, License keys dans `recovery_keys_and_trash_menu`, Add a field dans
+  deux essais existants.
+- Prochaine étape : build d'essai (Windows + macOS) dans `D:\.PRJCT_Perso\Dev\Cleis\builds\`,
+  puis étiquette v0.2.5 après validation de l'utilisateur.
 
 ## 28/11/2026 (retours sur la 0.2.4, avant brouillon)
 - Maquettes 50 (D-113 à D-115) : étiquettes de connexion avec un autre compte (proposition B,

@@ -127,7 +127,9 @@ pub fn subscription_options() -> Vec<ChoiceOption> {
     ]
 }
 
-/// Default vault columns, as in the mockups (02-colonnes).
+/// Default vault columns (02-colonnes; 28/11/2026, the user's choice): Name, Username,
+/// Password, 2FA code, Website, Subscription, Price, Renewal shown; Licenses, Yearly cost,
+/// Notes, Space, Recovery keys hidden (Columns shows them).
 pub fn default_vault_columns(currency: &str) -> Vec<ColumnDef> {
     let t = Table::Vault;
     vec![
@@ -135,6 +137,7 @@ pub fn default_vault_columns(currency: &str) -> Vec<ColumnDef> {
         col(t, "username", "Username", ColumnKind::Text, true, 1),
         col(t, "password", "Password", ColumnKind::Secret, true, 2),
         col(t, "totp", "2FA code", ColumnKind::Totp, true, 3),
+        col(t, "website", "Website", ColumnKind::Url, true, 4),
         col(
             t,
             "subscription",
@@ -143,7 +146,7 @@ pub fn default_vault_columns(currency: &str) -> Vec<ColumnDef> {
                 options: subscription_options(),
             },
             true,
-            4,
+            5,
         ),
         col(
             t,
@@ -154,15 +157,16 @@ pub fn default_vault_columns(currency: &str) -> Vec<ColumnDef> {
                 default_period: Some(Period::Month),
             },
             true,
-            5,
+            6,
         ),
+        col(t, "renewal", "Renewal", ColumnKind::Date, true, 7),
         col(
             t,
             "licenses",
             "Licenses",
             ColumnKind::Number { decimals: 0 },
             false,
-            6,
+            8,
         ),
         col(
             t,
@@ -171,15 +175,22 @@ pub fn default_vault_columns(currency: &str) -> Vec<ColumnDef> {
             ColumnKind::Formula {
                 expr: "yearly([Price]) * default([Licenses], 1)".into(),
             },
-            true,
-            7,
+            false,
+            9,
         ),
-        col(t, "website", "Website", ColumnKind::Url, false, 8),
-        col(t, "renewal", "Renewal", ColumnKind::Date, false, 9),
         col(t, "notes", "Notes", ColumnKind::Text, false, 10),
         col(t, "space", "Space", ColumnKind::Text, false, 11),
         // D-102: unused codes left / codes kept; shown from Columns (the table keeps its room).
         col(t, "recovery", "Recovery keys", ColumnKind::Text, false, 12),
+        // D-119: how many product keys; the keys themselves stay in the inspector.
+        col(
+            t,
+            "license_keys",
+            "License keys",
+            ColumnKind::Number { decimals: 0 },
+            false,
+            13,
+        ),
     ]
 }
 
@@ -518,6 +529,8 @@ mod tests {
         let mut cols = default_vault_columns("EUR");
         cols.extend(default_contact_columns());
         let web = ColumnId("website".into());
+        // (Website is shown in the vault by default since 28/11/2026: hidden here.)
+        find_mut(&mut cols, Table::Vault, &web).unwrap().visible = false;
         find_mut(&mut cols, Table::Contacts, &web).unwrap().visible = true;
         let shown = |cols: &[ColumnDef], t: Table| {
             visible_columns(cols, t, None).iter().any(|c| c.id == web)

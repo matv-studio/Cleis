@@ -69,6 +69,16 @@ for theme in ${THEMES:-dark}; do
   shot "health-find-none-$theme" --demo --unlocked --menu health-none --theme $theme
   shot "ax-attention-$theme" --demo --unlocked --menu ax-attention --theme $theme
   shot "org-sync-$theme" --demo --unlocked --tab settings --page org-backups --menu org-backup-list --theme $theme
+  # 28/11/2026 (mockups 52, 53): the inspector's essentials, Add a field, license keys, several
+  # subscriptions, items of the same name grouped, the grouping preference.
+  shot "inspector-min-$theme" --demo --unlocked --menu inspector-min --theme $theme
+  shot "add-field-$theme" --demo --unlocked --menu add-field --theme $theme
+  shot "license-keys-$theme" --demo --unlocked --menu license-keys --theme $theme
+  shot "plans-$theme" --demo --unlocked --menu plans --theme $theme
+  shot "plan-rename-$theme" --demo --unlocked --menu plan-rename --theme $theme
+  shot "groups-$theme" --demo --unlocked --menu groups --theme $theme
+  shot "groups-open-$theme" --demo --unlocked --menu groups-open --theme $theme
+  shot "prefs-groups-$theme" --demo --unlocked --tab settings --page preferences --theme $theme
   # 27/11/2026 (D-104): Microsoft and Google sync.
   shot "account-pick-microsoft-$theme" --demo --unlocked --tab settings --page account --menu pick-microsoft --theme $theme
   shot "cloud-microsoft-$theme" --demo --unlocked --tab settings --page account --menu cloud-microsoft --theme $theme
@@ -147,7 +157,7 @@ for theme in ${THEMES:-dark}; do
   shot "new-space-$theme" --demo --unlocked --menu new-space --theme $theme
   shot "server-code-$theme" --demo --unlocked --menu server-code --theme $theme
   shot "super-admin-$theme" --demo --unlocked --tab settings --page members --menu super-admin --theme $theme
-  shot "profile-$theme" --demo --unlocked --tab settings --page profile --theme $theme
+  shot "profile-$theme" --demo --unlocked --tab settings --page preferences --theme $theme
   shot "devices-$theme" --demo --unlocked --tab settings --page devices --theme $theme
   shot "spaces-$theme" --demo --unlocked --tab settings --page spaces --theme $theme
   shot "rename-space-$theme" --demo --unlocked --tab settings --page spaces --menu rename-space --theme $theme

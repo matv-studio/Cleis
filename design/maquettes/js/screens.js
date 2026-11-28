@@ -1203,7 +1203,7 @@ function glisserVersDossier() {
 // 35d. Reorder: folders in the sidebar, items in "My order".
 function reorganiser() {
   const ghost = `<div class="drag-ghost" style="left:70px;top:318px">${i('folder')}Dev</div>`;
-  return frameB(`${vaultToolbar()}<div class="table-wrap">${vaultTable({ selected: null }).replace('<th style="width:190px" class="sorted">Name <span class="sort">↑</span></th>', '<th style="width:190px">Name</th>')}</div>`,
+  return frameB(`${vaultToolbar()}<div class="table-wrap">${vaultTable({ selected: null }).replace('<th style="width:186px" class="sorted">Name <span class="sort">↑</span></th>', '<th style="width:190px">Name</th>')}</div>`,
     { side: sidebarB({ line: 'General' }), overlay: ghost });
 }
 
@@ -2876,6 +2876,189 @@ function dmgFond() {
   </div>`;
 }
 
+// ---------- 52. The inspector: the essentials first, the rest added (28/11/2026) ----------
+// 52a. By default only Website, Username, Password, Sign in and Notes; any other field that
+// holds something is shown too; "Add a field" offers the others.
+function insp52({ menu = false, keys = false } = {}) {
+  const head = (c, n, sub) => `<div class="inspector-head">
+      <span class="site-ico site-ico--lg">${c}</span>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+        <span style="font-weight:var(--weight-medium);font-size:var(--text-lg)">${n}</span>
+        <span style="color:var(--text-muted);font-size:var(--text-sm)">${sub}</span>
+      </div>
+      <button class="icon-btn" title="Favorite">${i('star')}</button><button class="icon-btn" title="More">${i('more')}</button>
+    </div>
+    <div class="inspector-tabs"><span class="is-active">Details</span><span>History</span></div>`;
+  const f = (label, body, extra = '') => `<div class="field"><span class="label">${label}</span>${body}${extra}</div>`;
+  const inp = (v, acts) => `<div class="input"><span class="grow">${v}</span><span class="act">${acts}</span></div>`;
+  const btn = (ic, t) => `<button class="icon-btn icon-btn--sm" title="${t}">${i(ic)}</button>`;
+  const name = keys ? ['A', 'Adobe Creative Cloud', 'Example Studio › Design', 'studio@example-studio.com', 'adobe.com']
+    : ['D', 'Dropbox', 'My vault', 'studio@example-studio.com', 'dropbox.com'];
+  let body = f('Website', inp(name[4], btn('external', 'Open website')))
+    + f('Username', inp(name[3], btn('copy', 'Copy')))
+    + f('Password', inp('<span class="dots">••••••••••••</span>', btn('eye', 'Show') + btn('copy', 'Copy') + btn('refresh', 'Generate a password')), '<div class="strength s3"><i></i><i></i><i></i><i></i></div>')
+    + f('Sign in', `<div class="input select"><span class="grow">Password</span></div>`);
+  if (keys) {
+    // Filled fields are shown by themselves, between Sign in and Notes: here the license keys
+    // and the subscription.
+    const k = (v, hover) => `<div style="display:flex;align-items:center;gap:var(--s-2);height:26px;padding:0 4px;border-radius:var(--radius-sm);${hover ? 'background:var(--surface-hover)' : ''}">
+        <span class="code" style="flex:1;font-size:var(--text-sm);font-family:var(--font-mono)">${v}</span>${hover ? `${btn('copy', 'Copy')}${btn('x', 'Remove')}` : ''}</div>`;
+    body += `<div class="section" style="padding:var(--s-3);gap:4px;background:var(--surface-raised)">
+        <div style="display:flex;align-items:center;gap:var(--s-2);height:24px"><h3 style="flex:1">License keys</h3><span class="chip" title="Keys">2</span>
+          ${btn('eye', 'Show the keys')}${btn('plus', 'Add keys')}</div>
+        ${k('•••••-•••••-•••••', true)}${k('•••••-•••••-•••••', false)}</div>`;
+    const sm = (label, v, suffix = '') => `<div style="display:flex;align-items:center;gap:var(--s-2);font-size:var(--text-sm)"><span style="width:96px;color:var(--text-muted)">${label}</span>
+        <div class="input" style="flex:1;height:26px"><span class="grow">${v}</span>${suffix}</div></div>`;
+    body += `<div class="section" style="padding:var(--s-3);gap:var(--s-2);background:var(--surface-raised)">
+        <div style="display:flex;align-items:center;justify-content:space-between"><h3>Subscription</h3>${statusChip('Active')}</div>
+        ${sm('Price', '€69.99', '<span style="color:var(--text-muted);font-size:var(--text-sm)">/ month</span>')}${sm('Licenses', '2')}
+        <div style="display:flex;font-size:var(--text-sm)"><span style="width:96px;color:var(--text-muted)">Yearly cost</span><span class="num" style="flex:1;text-align:right;font-weight:var(--weight-medium)">€1,679.76</span></div>
+        ${sm('Renewal', 'Mar 14, 2027', btn('calendar', 'Pick a date'))}</div>`;
+  }
+  body += f('Notes', '<div class="input" style="height:auto;min-height:48px;align-items:flex-start;padding:6px 8px;color:var(--text-muted)">Notes</div>');
+  const opt = (ic, label, sub = '') => `<div class="menu-item" style="white-space:nowrap">${i(ic)}<span class="grow">${label}</span>${sub ? `<span style="color:var(--text-faint);font-size:var(--text-sm)">${sub}</span>` : ''}</div>`;
+  const add = `<div style="position:relative"><button class="btn btn--ghost btn--sm" style="color:var(--text-muted)${menu ? ';background:var(--surface-hover)' : ''}">${i('plus')}Add a field</button>
+      ${menu ? `<div class="menu" style="position:absolute;left:0;top:30px;width:254px;z-index:5">
+        ${opt('totp', '2FA key')}${opt('key', 'Recovery keys')}${opt('key', 'License keys')}${opt('euro', 'Subscription')}
+        <div class="menu-sep"></div><div class="menu-head">Columns</div>${opt('hash', 'Account number')}${opt('calendar', 'Contract end')}
+        <div class="menu-sep"></div>${opt('plus', 'New column…')}
+      </div>` : ''}</div>`;
+  return `<aside class="inspector pane">${head(name[0], name[1], name[2])}
+    <div class="inspector-body" style="padding-top:var(--s-3)${menu ? ';overflow:visible' : ''}">${body}${add}
+      <span style="color:var(--text-faint);font-size:var(--text-sm)">Edited Nov 28, 2026</span></div></aside>`;
+}
+// The vault with the new default columns (28/11/2026): Website and Renewal shown,
+// Licenses and Yearly cost hidden.
+const SITE52 = { OVHcloud: 'ovhcloud.com', Cloudflare: 'cloudflare.com', Figma: 'figma.com', 'Adobe Creative Cloud': 'adobe.com', Notion: 'notion.so', 'Google Workspace': 'workspace.google.com', 'Microsoft 365': 'microsoft.com', 'Bank — business portal': 'bank.example-bank.com', GitHub: 'github.com', Webflow: 'webflow.com', Slack: 'slack.com', 'Office router': '192.168.1.1', Canva: 'canva.com', Dropbox: 'dropbox.com' };
+const RENEW52 = { OVHcloud: 'Jan 8, 2027', Figma: 'Dec 3, 2026', 'Adobe Creative Cloud': 'Mar 14, 2027', Notion: 'Dec 1, 2026', 'Google Workspace': 'Feb 2, 2027', 'Microsoft 365': 'Jun 30, 2027', Webflow: 'Dec 20, 2026', Canva: 'Sep 9, 2027' };
+function vaultTable52({ selected = null } = {}) {
+  const head = `<tr><th style="width:186px" class="sorted">Name <span class="sort">↑</span></th><th>Username</th><th style="width:112px">Password</th><th style="width:102px">2FA code</th><th style="width:110px">Website</th><th style="width:120px">Subscription</th><th class="num" style="width:104px">Price</th><th style="width:106px">Renewal</th></tr>`;
+  const order = [['My vault', ''], ['My vault', 'Banking'], ['My vault', 'Shopping'], ['Example Studio', 'General'], ['Example Studio', 'Design'], ['Example Studio', 'Accounting'], ['Example Studio', 'Dev']];
+  const faint = '<span style="color:var(--text-faint)">—</span>';
+  let body = '';
+  for (const [v, f] of order) {
+    const rows = ROWS.filter((r) => FOLDER48[r.n][0] === v && FOLDER48[r.n][1] === f);
+    if (!rows.length) continue;
+    body += sepRow49(8, v, f, rows.length);
+    body += rows.map((r) => {
+      const totp = r.totp ? `<span class="totp"><span class="ring ${r.p < 25 ? 'low' : ''}" style="--p:${r.p}%"></span>${r.totp}</span>` : faint;
+      const l = LOGIN50[r.n];
+      const pw = l ? `<span class="chip ${l[1]}" title="No password: signed in with ${l[0]}">${i('link')}${l[0]}</span>` : '<span class="dots">••••••</span>';
+      const soon = r.st === 'Renew soon';
+      return `<tr class="${r.n === selected ? 'is-selected' : ''}"><td>${name49(r)}</td><td class="muted">${r.u}</td><td>${pw}</td><td>${totp}</td><td class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${SITE52[r.n]}</td><td>${statusChip(r.st)}</td><td class="num">${r.price}${r.per ? `<span style="color:var(--text-faint)"> /${r.per}</span>` : ''}</td><td${soon ? ' style="color:var(--warning-text)"' : ''}>${RENEW52[r.n] || faint}</td></tr>`;
+    }).join('');
+  }
+  return `<table class="table table--fixed"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+function inspecteur52(opts) {
+  const sel = opts.keys ? 'Adobe Creative Cloud' : 'Dropbox';
+  return shell('Vault', `<div class="work">${side48('All items')}<section class="center">${toolbar48(search48())}<div class="table-wrap">${vaultTable52({ selected: sel })}</div></section>${insp52(opts)}</div>${statusbar()}`);
+}
+function inspecteurEssentiel() { return inspecteur52({}); }
+function inspecteurAjout() { return inspecteur52({ menu: true }); }
+function inspecteurCles() { return inspecteur52({ keys: true }); }
+
+// ---------- 53. Several subscriptions on one item; items of the same name grouped (28/11/2026) ----------
+// The rows of the 53 series: Cloudflare holds two subscriptions (Workers Paid and a domain name),
+// GitHub and Google Workspace have two accounts each.
+const ROWS53 = ROWS.map((r) => r.n === 'Cloudflare' ? { ...r, st: 'Active', price: '€5.87', per: 'mo', plans: 2 } : r).concat([
+  { n: 'GitHub', c: 'G', u: 'admin@example-studio.com', totp: '518 207', p: 55, st: 'Active', price: '€4.00', per: 'mo', lic: 3, cost: '€144.00', second: true },
+  { n: 'Google Workspace', c: 'G', u: 'studio@example-studio.com', totp: '', st: 'Active', price: '€6.80', per: 'mo', lic: 1, cost: '€81.60', second: true },
+]);
+const RENEW53 = { ...RENEW52, Cloudflare: 'Dec 12, 2026' };
+// grouped: 'closed' | 'open' | null (every row on its own, as today).
+function vaultTable53({ selected = null, grouped = null, openName = 'GitHub' } = {}) {
+  const head = `<tr><th style="width:208px" class="sorted">Name <span class="sort">↑</span></th><th>Username</th><th style="width:104px">Password</th><th style="width:96px">2FA code</th><th style="width:104px">Website</th><th style="width:116px">Subscription</th><th class="num" style="width:128px">Price</th><th style="width:104px">Renewal</th></tr>`;
+  const order = [['My vault', ''], ['My vault', 'Banking'], ['My vault', 'Shopping'], ['Example Studio', 'General'], ['Example Studio', 'Design'], ['Example Studio', 'Accounting'], ['Example Studio', 'Dev']];
+  const faint = '<span style="color:var(--text-faint)">—</span>';
+  const price = (r) => r.price === '—' ? '<span style="color:var(--text-faint)">—</span>' : `${r.price}<span style="color:var(--text-faint)"> /${r.per}</span>`;
+  const cells = (r, { child = false } = {}) => {
+    const totp = r.totp ? `<span class="totp"><span class="ring ${r.p < 25 ? 'low' : ''}" style="--p:${r.p}%"></span>${r.totp}</span>` : faint;
+    const l = LOGIN50[r.n];
+    const pw = l && !r.second ? `<span class="chip ${l[1]}">${i('link')}${l[0]}</span>` : '<span class="dots">••••••</span>';
+    const plans = '';
+    const name = child
+      ? `<span class="site" style="padding-left:22px;position:relative"><span style="position:absolute;left:9px;top:-8px;bottom:-8px;width:1px;background:var(--line-strong)"></span><span class="site-ico">${r.c}</span><span class="site-name" style="color:var(--text-muted)">${r.u.split('@')[0]}</span></span>`
+      : name49(r);
+    return `<td>${name}</td><td class="muted">${r.u}</td><td>${pw}</td><td>${totp}</td><td class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${SITE52[r.n]}</td><td>${statusChip(r.st)}</td><td class="num">${price(r)}${plans}</td><td${r.st === 'Renew soon' ? ' style="color:var(--warning-text)"' : ''}>${(!r.second && RENEW53[r.n]) || (r.second ? 'Jan 15, 2027' : faint)}</td>`;
+  };
+  let body = '';
+  for (const [v, f] of order) {
+    const rows = ROWS53.filter((r) => FOLDER48[r.n][0] === v && FOLDER48[r.n][1] === f);
+    if (!rows.length) continue;
+    const names = [...new Set(rows.map((r) => r.n))];
+    body += sepRow49(8, v, f, names.length === rows.length || !grouped ? rows.length : names.length);
+    for (const n of names) {
+      const same = rows.filter((r) => r.n === n);
+      if (same.length === 1 || !grouped) {
+        body += same.map((r) => `<tr class="${r.n === selected && !r.second ? 'is-selected' : ''}">${cells(r)}</tr>`).join('');
+        continue;
+      }
+      const open = grouped === 'open' && n === openName;
+      const r0 = same[0];
+      // The group's line: the shared name, how many, the earliest renewal and the summed price.
+      // 53c (feedback): no chevron column; the icon turns into the arrow on hover, stays the
+      // down arrow while open; the count sits in Username.
+      const hover = grouped === 'closed' && n === 'Google Workspace';
+      const ico = open || hover
+        ? `<span class="site-ico" style="background:var(--surface-active);color:var(--text)">${i(open ? 'chevron' : 'chevronR')}</span>`
+        : `<span class="site-ico">${r0.c}</span>`;
+      body += `<tr class="row-group" title="${open ? 'Click to fold' : 'Click to unfold'}" style="cursor:pointer;${hover ? 'background:var(--surface-hover)' : ''}"><td><span class="site">${ico}<span class="site-name">${n}</span></span></td>
+        <td><span class="chip" style="height:18px;padding:0 6px" title="${same.length} accounts">${same.length}</span></td><td></td><td></td><td class="muted">${SITE52[n]}</td><td>${statusChip('Active')}</td><td class="num">${n === 'GitHub' ? '€4.00' : '€13.60'}<span style="color:var(--text-faint)"> /mo</span></td><td>${n === 'GitHub' ? 'Jan 15, 2027' : 'Feb 2, 2027'}</td></tr>`;
+      if (open) body += same.map((r) => `<tr class="${r.u === selected ? 'is-selected' : ''}">${cells(r, { child: true })}</tr>`).join('');
+    }
+  }
+  return `<table class="table table--fixed"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+// 53a/53b. Cloudflare: two subscriptions. With more than one, each title can be renamed.
+function insp53({ editing = false } = {}) {
+  const btn = (ic, t) => `<button class="icon-btn icon-btn--sm" title="${t}">${i(ic)}</button>`;
+  const f = (label, body) => `<div class="field"><span class="label">${label}</span>${body}</div>`;
+  const inp = (v, acts) => `<div class="input"><span class="grow">${v}</span><span class="act">${acts}</span></div>`;
+  const sm = (label, v, suffix = '') => `<div style="display:flex;align-items:center;gap:var(--s-2);font-size:var(--text-sm)"><span style="width:96px;color:var(--text-muted)">${label}</span>
+      <div class="input" style="flex:1;height:26px"><span class="grow">${v}</span>${suffix}</div></div>`;
+  const per = (p) => `<span style="color:var(--text-muted);font-size:var(--text-sm)">/ ${p}</span>`;
+  const plan = (title, price, p, lic, yearly, renewal, { edit = false, hover = false } = {}) => `<div class="section" style="padding:var(--s-3);gap:var(--s-2);background:var(--surface-raised)">
+      <div style="display:flex;align-items:center;gap:var(--s-2);height:26px">
+        ${edit
+          ? `<div class="input is-focus" style="flex:1;height:26px"><span class="grow" style="font-weight:var(--weight-medium)">Workers Paid<span class="caret"></span></span></div>`
+          : `<h3 style="flex:1;cursor:text;${hover ? 'text-decoration:underline dotted var(--text-faint);text-underline-offset:3px' : ''}" title="Click to rename">${title}</h3>`}
+        ${statusChip('Active')}${btn('x', 'Remove this subscription')}</div>
+      ${sm('Price', price, per(p))}${sm('Licenses', lic)}
+      <div style="display:flex;font-size:var(--text-sm)"><span style="width:96px;color:var(--text-muted)">Yearly cost</span><span class="num" style="flex:1;text-align:right;font-weight:var(--weight-medium)">${yearly}</span></div>
+      ${sm('Renewal', renewal, btn('calendar', 'Pick a date'))}</div>`;
+  const body = f('Website', inp('cloudflare.com', btn('external', 'Open website')))
+    + f('Username', inp('admin@example-studio.com', btn('copy', 'Copy')))
+    + f('Password', inp('<span class="dots">••••••••••••</span>', btn('eye', 'Show') + btn('copy', 'Copy') + btn('refresh', 'Generate a password')) + '<div class="strength s4"><i></i><i></i><i></i><i></i></div>')
+    + f('Sign in', '<div class="input select"><span class="grow">Password</span></div>')
+    + f('2FA code', `<div class="input" style="height:36px"><span class="totp grow" style="font-size:17px;letter-spacing:.06em"><span class="ring" style="--p:80%"></span>771 302</span><span class="act">${btn('copy', 'Copy code')}</span></div>`)
+    + plan('Workers Paid', '€5.00', 'month', '1', '€60.00', 'Dec 12, 2026', { edit: editing, hover: !editing })
+    + plan('example-studio.com', '€10.44', 'year', '1', '€10.44', 'Mar 2, 2027')
+    + `<div style="display:flex;justify-content:space-between;font-size:var(--text-sm);padding:0 var(--s-3)"><span style="color:var(--text-muted)">Yearly cost, all subscriptions</span><span class="num" style="font-weight:var(--weight-medium)">€70.44</span></div>`
+    + f('Notes', '<div class="input" style="height:auto;min-height:48px;align-items:flex-start;padding:6px 8px;color:var(--text-muted)">Notes</div>')
+    + `<button class="btn btn--ghost btn--sm" style="color:var(--text-muted);align-self:flex-start">${i('plus')}Add a field</button>`;
+  return `<aside class="inspector pane"><div class="inspector-head">
+      <span class="site-ico site-ico--lg">C</span>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:var(--weight-medium);font-size:var(--text-lg)">Cloudflare</span><span style="color:var(--text-muted);font-size:var(--text-sm)">Example Studio › General</span></div>
+      <button class="icon-btn" title="Favorite">${i('star')}</button><button class="icon-btn" title="More">${i('more')}</button></div>
+    <div class="inspector-tabs"><span class="is-active">Details</span><span>History</span></div>
+    <div class="inspector-body" style="padding-top:var(--s-3)">${body}</div></aside>`;
+}
+const vault53 = (table, insp) => shell('Vault', `<div class="work">${side48('All items')}<section class="center">${toolbar48(search48())}<div class="table-wrap">${table}</div></section>${insp}</div>${statusbar()}`);
+function abonnements() { return vault53(vaultTable53({ selected: 'Cloudflare' }), insp53()); }
+function abonnementNom() { return vault53(vaultTable53({ selected: 'Cloudflare' }), insp53({ editing: true })); }
+// 53c/53d. Items of the same name in one folder: one line, folded or unfolded (remembered).
+function groupesFermes() { return vault53(vaultTable53({ grouped: 'closed', selected: 'Dropbox' }), insp52({})); }
+function groupesOuverts() { return vault53(vaultTable53({ grouped: 'open', selected: 'Dropbox' }), insp52({})); }
+// 53e. Preferences › Appearance: the grouping can be turned off (on by default).
+function preferencesGroupes() {
+  const body = pref49Body().replace(`<span class="switch on"></span></div>
+      <div class="row"><span class="row-label">Language</span>`, `<span class="switch on"></span></div>
+      <div class="row"><span class="row-label" title="Items with the same name in a folder: one line to unfold">Group same names</span><span class="switch on"></span></div>
+      <div class="row"><span class="row-label">Language</span>`);
+  return settings('Preferences', body);
+}
+
 export const SCREENS = {
   '01-coffre': ['Vault', coffre],
   '01b-filtre': ['Vault filter', filtre],
@@ -3051,5 +3234,13 @@ export const SCREENS = {
   '51a-dmg-anglais': ['Mac disk image — first opening, in English', dmgAnglais],
   '51b-dmg-bilingue': ['Mac disk image — first opening, English and French', dmgBilingue],
   '51c-dmg-toutes-versions': ['Mac disk image — first opening, the same on every macOS', dmgNeutre],
+  '53a-abonnements': ['Inspector — two subscriptions on one item', abonnements],
+  '53b-abonnement-nom': ['Inspector — renaming a subscription', abonnementNom],
+  '53c-groupes-fermes': ['All items — same names grouped, folded', groupesFermes],
+  '53d-groupes-ouverts': ['All items — a group unfolded', groupesOuverts],
+  '53e-preferences-groupes': ['Preferences — Group same names', preferencesGroupes],
+  '52a-inspecteur-essentiel': ['Inspector — the essentials, Add a field', inspecteurEssentiel],
+  '52b-inspecteur-ajout': ['Inspector — Add a field menu', inspecteurAjout],
+  '52c-inspecteur-cles': ['Inspector — license keys and a filled subscription', inspecteurCles],
   '51d-dmg-fond': ['Mac disk image — its background alone (built into the .dmg)', dmgFond],
 };

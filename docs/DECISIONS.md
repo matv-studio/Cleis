@@ -1135,6 +1135,50 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   la notification d'activation nomme Touch ID sur un Mac (elle disait Windows Hello) ; le texte
   sélectionné dans les cases prend la couleur d'accent (40 %).
 
+- **D-119 Inspecteur : l'essentiel, puis « Add a field » ; clés de licence** (28/11/2026,
+  maquettes 52a–52c). Par défaut : Website, Username, Password, Sign in, Notes. Les autres champs
+  (2FA, Recovery keys, License keys, Subscription, colonnes de l'espace) s'affichent quand ils
+  contiennent quelque chose, entre Sign in et Notes dans un ordre fixe, ou quand on les ajoute par
+  « + Add a field » (menu des champs encore cachés, puis « New column… »). Un champ ajouté et
+  laissé vide disparaît en quittant l'élément ; pas de bouton « retirer le champ » (on n'efface
+  pas des clés par erreur). « Off » seul (abonnement arrêté, rien d'autre) reste dans la pastille
+  de la liste. License keys : clés produit (`Entry::license_keys`, scellées comme le reste),
+  masquées, l'œil les montre (rapporté à l'organisation comme un mot de passe vu), collées une par
+  ligne (numérotation et doublons ignorés), copiées ou retirées au survol ; colonne cachée qui
+  donne leur nombre ; import CSV (« license key », « clé de licence », « numéro de série »…). Le
+  nombre « Licenses » reste celui du coût annuel. Au passage : colonnes par défaut Name, Username,
+  Password, 2FA, Website, Subscription, Price, Renewal (Licenses, Yearly cost, Notes, Space,
+  Recovery keys cachées) ; un clic sur le total en bas à droite passe de l'année au mois ; un clic
+  sur l'élément ou le contact ouvert le referme.
+- **D-120 « Renew soon » automatique** (28/11/2026). Un abonnement Active dont la date de
+  renouvellement tombe dans les 30 jours s'affiche « Renew soon » ; la date passée, il redevient
+  « Active ». L'état enregistré ne change pas : le calcul (`Entry::status`) sert à la pastille, au
+  filtre, au raccourci de la barre latérale, aux compteurs, au tri et à la colonne. « Renew soon »
+  ne se choisit plus à la main ; un ancien « Renew soon » sans date s'affiche « Active ».
+- **D-121 Plusieurs abonnements sur un élément** (28/11/2026, maquettes 53a, 53b). Le premier reste
+  dans les champs de l'élément (nommé par `plan_name`), les suivants dans `more_plans` (nom, état,
+  prix et période, licences, renouvellement). « Add a field › Subscription » en ajoute un ; dès
+  qu'il y en a deux, chaque titre se renomme sur place et chaque bloc a son ×, le premier retiré
+  laissant sa place au suivant ; un abonnement ajouté et laissé vide disparaît en quittant
+  l'élément. Liste : Price = leur total (licences comptées) ramené à la période du premier, Licenses
+  vide (le coût annuel les additionne alors exactement), Renewal = la prochaine date, Subscription =
+  l'état le plus urgent (Renew soon, Active, Pending, Free, Off). Pourquoi pas un tableau unique
+  d'abonnements : les anciens coffres, les formules, l'import et les colonnes lisent les champs
+  existants sans changement.
+- **D-122 Date de renouvellement qui avance seule** (28/11/2026). Un abonnement Active facturé au
+  mois, au trimestre ou à l'année dont la date est passée avance d'autant de périodes que
+  nécessaire (jour gardé, ou dernier du mois), à l'ouverture du coffre puis à chaque nouveau jour,
+  dans les éléments qu'on peut modifier (la synchronisation porte la date aux autres). Off, Free,
+  Pending et paiements uniques ne bougent pas.
+- **D-123 Éléments de même nom regroupés** (28/11/2026, maquettes 53c–53e). Dans un même dossier,
+  les éléments de même nom (casse et accents à part) tiennent sur une ligne : l'icône devient « › »
+  au survol, « ⌄ » ouverte ; nombre de comptes dans Username, site commun, état le plus urgent,
+  prix additionnés, prochain renouvellement, coût annuel de tous. Un clic ouvre ou ferme, gardé dans
+  les préférences (`open_groups`) ; la recherche et la sélection ouvrent le groupe concerné. Les
+  comptes s'affichent en retrait, nommés par leur identifiant. Pas de regroupement en cartes, en
+  « My order » ni en personnalisation. Réglage Preferences › Appearance « Group same names »,
+  activé par défaut.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
