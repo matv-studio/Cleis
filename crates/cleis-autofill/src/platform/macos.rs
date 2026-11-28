@@ -103,6 +103,8 @@ pub struct SystemDriver {
     browser: bool,
     /// The last focus logged (D-126: each change, not each poll).
     seen: String,
+    /// A Chromium browser's accessibility switched on for the fill, put back when dropped.
+    _tree: Option<ax::OpenedTree>,
 }
 
 #[link(name = "Carbon", kind = "framework")]
@@ -123,13 +125,14 @@ impl SystemDriver {
             .and_then(|a| a.bundleIdentifier())
             .map(|s| s.to_string().to_ascii_lowercase())
             .unwrap_or_default();
-        let browser = ax::prepare_browser(pid, &program);
+        let (browser, tree) = ax::prepare_browser(pid, &program);
         crate::log(&format!("mac: fill in {program} (browser {browser})"));
         Ok(Self {
             pid,
             kb: Keyboard::new()?,
             browser,
             seen: String::new(),
+            _tree: tree,
         })
     }
 }
@@ -157,23 +160,13 @@ impl Driver for SystemDriver {
         false
     }
     fn type_text(&mut self, v: &str, s: TypingSpeed) -> Result<(), FillError> {
-        // D-125: a password field turns on macOS's Secure Input, and the typed characters (sent
-        // with their text, as enigo does) do not reach it: the page then has no password. It is
-        // pasted there, the clipboard put back right after.
-        let f = ax::focus_in(Some(self.pid));
+        // D-127: typed, password fields included (the log of 29/11 shows a password typed into
+        // Brave's field with Secure Input on, and the user saw it arrive): D-125's paste is gone.
         crate::log(&format!(
-            "mac: {} characters into {f:?}, secure input {}",
+            "mac: {} characters typed, secure input {}",
             v.chars().count(),
             secure_input()
         ));
-        if f == Focus::Password {
-            let r = self.kb.paste(v);
-            crate::log(&format!(
-                "mac: pasted ({})",
-                if r.is_ok() { "ok" } else { "error" }
-            ));
-            return r;
-        }
         self.kb.type_text(v, s)
     }
     fn press(&mut self, k: Key) -> Result<(), FillError> {

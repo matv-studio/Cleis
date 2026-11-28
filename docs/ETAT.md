@@ -27,6 +27,9 @@
 - Retour sur 53ff121 : mot de passe vide sur Mac (une et deux pages) : Secure Input, le mot de
   passe est maintenant collé (D-125). Build d'essai Mac Intel seul demandé ; après validation de
   l'utilisateur : étiquette v0.2.5 et brouillon.
+- 29/11 : Mac relié à la session (dossiers Applications, Téléchargements, Documents/Cleis,
+  ~/Library/Logs/Cleis). Le journal (D-126) a donné la cause : Brave ne montrait pas son arbre
+  d'Accessibilité (D-127, corrigé). Build Mac Intel d'essai dans Documents/Cleis.
 - Prochaine étape : build d'essai (Windows + macOS) dans `D:\.PRJCT_Perso\Dev\Cleis\builds\`,
   puis étiquette v0.2.5 après validation de l'utilisateur.
 

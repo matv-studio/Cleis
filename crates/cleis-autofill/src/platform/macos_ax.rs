@@ -224,7 +224,7 @@ pub fn window_title(pid: i32) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-/// Chromium browsers build their web pages' tree only when asked (their own flag).
+/// Chromium browsers build their web pages' tree only when asked.
 const CHROMIUM: [&str; 6] = [
     "com.google.chrome",
     "com.microsoft.edgemac",
@@ -234,43 +234,78 @@ const CHROMIUM: [&str; 6] = [
     "com.operasoftware.opera",
 ];
 
-/// Makes a Chromium browser's web pages readable (their fields, links, buttons) before a fill:
-/// without it the focused element is only "the page" and a link cannot be told from a field.
-/// Returns whether `program` is a browser.
-pub fn prepare_browser(pid: i32, program: &str) -> bool {
-    if CHROMIUM.contains(&program) {
-        if let Some(app) = Elem::app(pid) {
-            app.set_bool("AXManualAccessibility", true);
+/// What [`open_tree`] changed, to put back.
+pub struct OpenedTree {
+    pid: i32,
+    /// `AXEnhancedUserInterface` before (`None`: it could not be read).
+    before: Option<bool>,
+}
+
+impl Drop for OpenedTree {
+    fn drop(&mut self) {
+        // Left on, the flag slows window moves by window managers (Magnet, Rectangle…): back to
+        // what it was. Chromium keeps the tree it built for a while.
+        if self.before == Some(false)
+            && let Some(app) = Elem::app(self.pid)
+        {
+            app.set_bool("AXEnhancedUserInterface", false);
         }
-        // The tree is built a moment after (first fill in that browser).
-        std::thread::sleep(Duration::from_millis(150));
-        return true;
     }
-    matches!(
+}
+
+/// D-127: asks a Chromium browser for its accessibility tree and waits until it answers.
+/// Chromium (Chrome, Brave, Edge…) builds it when a screen reader sets
+/// `AXEnhancedUserInterface` on the application; `AXManualAccessibility` is Electron's own
+/// flag, which Brave ignored (D-117 used it alone: no focused element, no page, on the user's
+/// Mac). Both are set; the first is put back when the returned value is dropped.
+pub fn open_tree(pid: i32) -> Option<OpenedTree> {
+    let app = Elem::app(pid)?;
+    let before = app
+        .attr("AXEnhancedUserInterface")
+        .and_then(|v| v.downcast::<CFBoolean>())
+        .map(bool::from);
+    let manual = app.set_bool("AXManualAccessibility", true);
+    let enhanced = app.set_bool("AXEnhancedUserInterface", true);
+    let start = Instant::now();
+    let mut ready = false;
+    while start.elapsed() < Duration::from_millis(1500) {
+        let (err, v) = app.raw("AXFocusedUIElement");
+        if err == AX_SUCCESS && v.map(Elem).is_some_and(|e| !e.role().is_empty()) {
+            ready = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    crate::log(&format!(
+        "mac: tree asked (manual {manual}, enhanced {enhanced}, was {before:?}), ready {ready} \
+         after {} ms",
+        start.elapsed().as_millis()
+    ));
+    Some(OpenedTree { pid, before })
+}
+
+/// Makes a browser's web pages readable before a fill. Returns whether `program` is a browser,
+/// and for a Chromium one what to put back afterwards.
+pub fn prepare_browser(pid: i32, program: &str) -> (bool, Option<OpenedTree>) {
+    if CHROMIUM.contains(&program) {
+        return (true, open_tree(pid));
+    }
+    let browser = matches!(
         program,
         "com.apple.safari" | "org.mozilla.firefox" | "com.apple.safaritechnologypreview"
-    )
+    );
+    (browser, None)
 }
 
 /// The address of the page shown by browser `pid` (bundle id `program`): the web area's own
 /// address, or else the address bar's text.
 pub fn browser_url(pid: i32, program: &str) -> Option<String> {
     let app = Elem::app(pid)?;
-    let chromium = CHROMIUM.contains(&program);
-    if chromium {
-        app.set_bool("AXManualAccessibility", true);
-    }
-    // A Chromium browser builds its page's tree a moment after being asked (first time).
-    let tries = if chromium { 3 } else { 1 };
-    for i in 0..tries {
-        if i > 0 {
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        if let Some(u) = page_url(&app) {
-            return Some(u);
-        }
-    }
-    None
+    let _tree = CHROMIUM
+        .contains(&program)
+        .then(|| open_tree(pid))
+        .flatten();
+    page_url(&app)
 }
 
 fn page_url(app: &Elem) -> Option<String> {

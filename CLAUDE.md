@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-126,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-127,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
 2. Outils : Rust stable (voir `rust-toolchain.toml`), `cargo test --workspace`,
    `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`.
@@ -211,7 +211,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `cfg(unix)` (et ajouter `raw-window-handle` aux dépendances), `cargo clippy -p cleis-app`, puis
   remettre les fichiers ; `cleis-autofill` se vérifie avec `--target aarch64-apple-darwin`.
 - Mac : journal des remplissages dans `~/Library/Logs/Cleis/autofill.log` (D-126, sans valeurs) ;
-  c'est lui qu'on lit pour comprendre un remplissage raté sur le Mac de l'utilisateur.
+  c'est lui qu'on lit pour comprendre un remplissage raté sur le Mac de l'utilisateur (dossier
+  ouvert à la session par `device_request_folder_access`, puis `device_stage_files`).
+- Mac, navigateurs Chromium : l'arbre d'Accessibilité s'obtient par `AXEnhancedUserInterface`
+  (`AXManualAccessibility` ne vaut que pour Electron), remis à sa valeur après le remplissage
+  (D-127, `macos_ax::open_tree`).
 - Mac : une fenêtre de Cleis se ferme en deux temps (`cleis_autofill::retire_view`, puis
   `remove_window` 200 ms après), sinon AppKit plante sur un Mac à Touch Bar (D-117).
 - Essais de l'Accessibilité (D-117) : `app.ax_needed` / `app.ax_allowed` remplacés ; Windows Hello
