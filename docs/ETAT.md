@@ -17,6 +17,9 @@
   vue Team, cloche et réponses aux invitations, mon calendrier chez les autres. Essais :
   `calendar_events_and_tasks` (e2e), `calendar_shared_with_member` (`tests/org.rs`, vrai
   serveur). Le serveur d'organisation doit passer en 0.3.0.
+- Retouches sur le build du lot 2 (D-150) : My Tasks en fenêtre de côté depuis la barre latérale,
+  aperçu vivant des cartes glissées, clic droit dans un jour, Ctrl+Z, molette des minuteurs, plus
+  de date dans la barre, « from Hugo » retiré.
 - Lots suivants : 3 Library (pages, tables, modèles, emoji, clic droit), 4 fichiers
   (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
   dossiers repliés du Vault, ordre des onglets.

@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-149,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-150,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -22,7 +22,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
-   `--tab calendar [--cal week|day|month|month-weekends|tasks|team] [--menu new-work|event-form|task-form|bell|people|share]`,
+   `--tab calendar [--cal week|day|month|month-weekends|tasks|team] [--menu new-work|event-form|
+   task-form|bell|people|share]` (`tasks` : fenêtre My Tasks ouverte),
    `--tab settings --page calendar`). Serveur : `cargo run -p cleis-server -- init --data DIR
    --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` (code du premier admin affiché) ;
    `install [--print]`, `backup`, `restore`, `invite`, `status` ; configuration `cleis-server.toml`,
@@ -236,5 +237,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Calendrier : `screens::agenda::today()` (heure locale, chrono), jamais `entry::today_days()`
   (UTC) pour un jour affiché. Un samedi ou un dimanche, week-ends masqués : la semaine montrée est
   la suivante (`week_of`), et un nouvel élément va au premier jour montré.
+- Calendrier, Ctrl+Z (D-150) : toute action qui change un événement ou une tâche appelle d'abord
+  `remember(events, tasks)` (ou bâtit son `UndoStep`, comme `save_form`) ; sinon elle ne s'annule pas.
 - Dossier partagé supprimé (D-98) : seule `deleted.json` reste ; le registre `folder_org` a pour clé le
   chemin de la copie (`replica_dir(...).display()`), pas la clé de l'organisation.

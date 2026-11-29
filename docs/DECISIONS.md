@@ -1407,6 +1407,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - **Reportés** : invitations aux contacts hors de Cleis (iMIP), créneaux libres dans la fenêtre
     Event, calendriers Outlook / Teams (En suspens 17).
 
+- **D-150 Retouches sur le build du lot 2** (29/11/2026).
+  - **My Tasks** n'est plus une vue : une ligne en haut de la barre latérale (le nombre des
+    tâches du jour et en retard) ouvre une fenêtre de côté plus large (520 px) à la place du
+    panneau ; sa propre période Day / Week / Month (la semaine est celle de la grille) ; une
+    tâche ouverte prend la place de la liste, flèche de retour. Une vue « tasks » enregistrée
+    avant devient cette fenêtre ouverte.
+  - **Glisser** : la carte elle-même s'allonge, se raccourcit ou se déplace pendant le
+    glissement (aperçu calculé à chaque jour survolé), plus de rectangle qui suit le pointeur.
+  - **Clic droit dans un jour**, à côté des cartes : New event, New task ce jour-là.
+  - **Plus aucune date dans la barre** (la colonne, le petit calendrier la donnent).
+  - **Ctrl+Z** (⌘Z) dans l'onglet Calendar : chaque changement (création, modification,
+    suppression, glisser, fait / pas fait, sous-tâche, privé, horaire accepté) est annulé dans
+    l'ordre inverse, cent au plus ; un enregistrement réécrit après un effacement n'est plus
+    effacé (`Vault::put` retire sa ligne de `purged`).
+  - **Minuteurs** : un cran de molette = un pas (Windows envoie trois lignes par cran) ; une
+    durée va jusqu'à 24 h.
+  - **« from Hugo » retiré** des cartes et de My Tasks ; la cloche dit toujours qui a ajouté.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
