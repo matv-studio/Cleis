@@ -5,7 +5,7 @@
 //! of whoever reads them (a "floating" time, as an `.ics` `DATE-TIME` without a zone): the people
 //! of one organisation share a time zone. Zones come with external calendars.
 
-use crate::ids::{ContactId, EventId, MemberId, SpaceId, TaskId, Timestamp, now};
+use crate::ids::{ContactId, EventId, GroupId, MemberId, SpaceId, TaskId, Timestamp, now};
 use serde::{Deserialize, Serialize};
 
 /// A card's colour (D-143): none by default, else one of the charter's.
@@ -81,10 +81,90 @@ pub enum Person {
 /// An answer to an invitation (D-147: only when the event was created with "Create invite").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Reply {
+pub enum Answer {
     Yes,
     Maybe,
     No,
+    /// Another time proposed (`Reply::day`, `Reply::start`).
+    Other,
+}
+
+/// A member's answer to an event, a record of its own (kind `reply`, id `{event}.{member}`):
+/// the organizer never rewrites the event for an answer, so no answer is lost to a merge
+/// (conception § 5.1).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reply {
+    pub event: EventId,
+    pub member: MemberId,
+    pub answer: Answer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u16>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    pub at: Timestamp,
+}
+
+impl Reply {
+    pub fn record_id(event: EventId, member: MemberId) -> String {
+        format!("{event}.{member}")
+    }
+}
+
+/// People shown together (the sidebar's groups, the Team view's teams), kind `group`, in the
+/// organization's calendar space: everyone sees the same groups.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: GroupId,
+    /// The calendar space it is kept in (its organization).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SpaceId>,
+    pub name: String,
+    pub members: Vec<MemberId>,
+    #[serde(default)]
+    pub updated: Timestamp,
+}
+
+/// What others see of my calendar (D-131, Settings › Calendar › My calendar on other screens).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Share {
+    /// My events and tasks, titles included (private ones never).
+    #[default]
+    Members,
+    /// "Busy", never a title or a person.
+    Busy,
+    Nobody,
+}
+
+/// One of my personal events or tasks as others may see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MirrorItem {
+    pub day: i64,
+    pub end_day: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<u16>,
+    /// Empty with `Share::Busy`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Minutes of a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
+}
+
+/// My personal calendar published to an organization (kind `mirror`, id = my member id), in its
+/// calendar space: recomputed by my app when my events change, over a window around today.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mirror {
+    pub member: MemberId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SpaceId>,
+    pub share: Share,
+    pub items: Vec<MirrorItem>,
+    pub updated: Timestamp,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,7 +189,10 @@ pub struct Event {
     pub reminder: Option<u16>,
     /// "Create invite": the people answer; off, the event is simply in their calendars.
     pub invite: bool,
-    pub replies: Vec<(MemberId, Reply)>,
+    /// The whole organization's (the Team calendar, D-131).
+    pub team: bool,
+    /// Never shown to others, whatever my calendar's sharing (right-click › Private).
+    pub private: bool,
     pub created: Timestamp,
     pub updated: Timestamp,
 }
@@ -133,7 +216,8 @@ impl Default for Event {
             colour: Colour::None,
             reminder: None,
             invite: false,
-            replies: Vec::new(),
+            team: false,
+            private: false,
             created: t,
             updated: t,
         }
@@ -155,6 +239,8 @@ pub struct Task {
     pub notes: String,
     /// The day it is planned for; `None`: no date (My Tasks lists it under "No date").
     pub day: Option<i64>,
+    /// Its last day when it runs over several (its card's edge dragged).
+    pub end_day: Option<i64>,
     /// A fixed time; `None`: anytime that day.
     pub time: Option<u16>,
     /// Estimated duration in minutes, shown on the card ("2h").
@@ -182,6 +268,7 @@ impl Default for Task {
             title: String::new(),
             notes: String::new(),
             day: None,
+            end_day: None,
             time: None,
             duration: None,
             repeat: Repeat::Never,
@@ -379,11 +466,22 @@ impl Event {
 
 impl Task {
     pub fn on(&self, day: i64) -> bool {
-        match self.day {
-            Some(d) if self.repeat == Repeat::Never => d == day,
-            Some(d) => occurs(d, self.repeat, day),
-            None => false,
+        let Some(d) = self.day else { return false };
+        let span = self.span();
+        if span == 0 {
+            return occurs(d, self.repeat, day);
         }
+        (0..=span).any(|k| occurs(d, self.repeat, day - k))
+    }
+    /// Days after the first that it covers.
+    pub fn span(&self) -> i64 {
+        match (self.day, self.end_day) {
+            (Some(a), Some(b)) => (b - a).max(0),
+            _ => 0,
+        }
+    }
+    pub fn last_day(&self) -> Option<i64> {
+        self.day.map(|d| d + self.span())
     }
     /// `10:00 · 2h`, `2h`, ``.
     pub fn meta(&self) -> String {
@@ -398,7 +496,115 @@ impl Task {
     }
     /// Late: planned before `today` and not done.
     pub fn overdue(&self, today: i64) -> bool {
-        self.done.is_none() && self.repeat == Repeat::Never && self.day.is_some_and(|d| d < today)
+        self.done.is_none()
+            && self.repeat == Repeat::Never
+            && self.last_day().is_some_and(|d| d < today)
+    }
+}
+
+// ---------- who ----------
+
+impl Event {
+    /// Whether the event is on `m`'s calendar: its author or one of its people (D-147).
+    pub fn involves(&self, m: MemberId) -> bool {
+        self.author == Some(m) || self.people.contains(&Person::Member(m))
+    }
+    /// The members it concerns, its author first.
+    pub fn members(&self) -> Vec<MemberId> {
+        let mut v: Vec<MemberId> = self.author.into_iter().collect();
+        for p in &self.people {
+            if let Person::Member(id) = p
+                && !v.contains(id)
+            {
+                v.push(*id);
+            }
+        }
+        v
+    }
+}
+
+impl Task {
+    /// Whether `m` does it: an assignee, or its author when nobody is assigned (D-131: a task
+    /// given to someone goes to their calendar, not the author's).
+    pub fn done_by(&self, m: MemberId) -> bool {
+        let assigned: Vec<MemberId> = self
+            .assignees
+            .iter()
+            .filter_map(|p| match p {
+                Person::Member(id) => Some(*id),
+                Person::Contact(_) => None,
+            })
+            .collect();
+        if assigned.is_empty() {
+            self.author == Some(m)
+        } else {
+            assigned.contains(&m)
+        }
+    }
+}
+
+/// What `member` publishes of their personal events and tasks between `from` and `to`
+/// (private events left out; titles left out with `Share::Busy`).
+pub fn mirror(
+    member: MemberId,
+    share: Share,
+    events: &[&Event],
+    tasks: &[&Task],
+    from: i64,
+    to: i64,
+) -> Mirror {
+    let mut items = Vec::new();
+    if share != Share::Nobody {
+        let title = |t: &str| {
+            if share == Share::Busy {
+                String::new()
+            } else {
+                t.to_owned()
+            }
+        };
+        for e in events.iter().filter(|e| !e.private) {
+            for day in from..=to {
+                // A repeated or long event: each day it starts on, in the window.
+                let starts = if e.end_day > e.day {
+                    occurs(e.day, e.repeat, day)
+                } else {
+                    e.on(day)
+                };
+                if starts {
+                    items.push(MirrorItem {
+                        day,
+                        end_day: day + (e.end_day - e.day).max(0),
+                        start: e.start,
+                        end: e.end,
+                        title: title(&e.title),
+                        minutes: None,
+                    });
+                }
+            }
+        }
+        for t in tasks.iter().filter(|t| t.done.is_none()) {
+            let Some(d) = t.day else { continue };
+            for day in from..=to {
+                if occurs(d, t.repeat, day) {
+                    items.push(MirrorItem {
+                        day,
+                        end_day: day + t.span(),
+                        start: t.time,
+                        end: None,
+                        title: title(&t.title),
+                        minutes: t.duration,
+                    });
+                }
+            }
+        }
+    }
+    items.sort_by_key(|i| (i.day, i.start));
+    Mirror {
+        member,
+        space: None,
+        share,
+        items,
+        updated: now(),
     }
 }
 
@@ -612,5 +818,48 @@ mod tests {
         let b = birthdays(&[c], days(2027, 1, 1), days(2028, 12, 31));
         let got: Vec<_> = b.iter().map(|m| ymd(m.day)).collect();
         assert_eq!(got, vec![(2027, 2, 28), (2028, 2, 29)]);
+    }
+
+    #[test]
+    fn who_and_mirror() {
+        let (a, b, c) = (MemberId::new(), MemberId::new(), MemberId::new());
+        let e = Event {
+            author: Some(a),
+            people: vec![Person::Member(b)],
+            title: "Review".into(),
+            day: 10,
+            end_day: 10,
+            start: Some(600),
+            end: Some(660),
+            ..Default::default()
+        };
+        assert!(e.involves(a) && e.involves(b) && !e.involves(c));
+        assert_eq!(e.members(), vec![a, b]);
+        let mine = Task {
+            author: Some(a),
+            day: Some(11),
+            end_day: Some(13),
+            ..Default::default()
+        };
+        let given = Task {
+            author: Some(a),
+            assignees: vec![Person::Member(b)],
+            ..Default::default()
+        };
+        assert!(mine.done_by(a) && !given.done_by(a) && given.done_by(b));
+        assert!(mine.on(12) && !mine.on(14) && mine.overdue(14) && !mine.overdue(13));
+        let secret = Event {
+            private: true,
+            ..e.clone()
+        };
+        let m = mirror(a, Share::Busy, &[&e, &secret], &[&mine], 0, 20);
+        assert_eq!(m.items.len(), 2);
+        assert!(m.items.iter().all(|i| i.title.is_empty()));
+        assert_eq!(m.items[1].end_day, 13);
+        assert!(mirror(a, Share::Nobody, &[&e], &[], 0, 20).items.is_empty());
+        assert_eq!(
+            mirror(a, Share::Members, &[&e], &[], 0, 20).items[0].title,
+            "Review"
+        );
     }
 }

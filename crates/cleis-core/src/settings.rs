@@ -347,10 +347,24 @@ pub struct CalendarPrefs {
     pub weekends: bool,
     /// `week`, `month` or `day`.
     pub span: String,
-    /// `grid` or `tasks` (My Tasks); `team` with an organization.
+    /// `grid`, `team` or `tasks` (My Tasks), kept between tabs and sessions.
     pub view: String,
-    /// Duration of a new task, in minutes.
-    pub task_minutes: u32,
+    /// The span of My Tasks (`day`, `week` or `month`), its own: the grid keeps `span`.
+    pub tasks_span: String,
+    /// Colleagues listed under People (D-131), and those of them unticked (listed, not shown).
+    pub people: Vec<crate::MemberId>,
+    pub hidden: std::collections::BTreeSet<crate::MemberId>,
+    /// Groups listed under People, and those ticked (all their members shown).
+    pub groups: Vec<crate::GroupId>,
+    pub groups_on: std::collections::BTreeSet<crate::GroupId>,
+    /// The organizations' Team calendars shown (D-131).
+    pub team: bool,
+    /// What the organizations' members see of my calendar.
+    pub share: crate::work::Share,
+    /// Notifications read up to this time; those dismissed or put off one by one.
+    pub seen: i64,
+    pub dismissed: std::collections::BTreeSet<String>,
+    pub snoozed: std::collections::BTreeMap<String, i64>,
     /// From Cleis (D-133): dates the app already knows, drawn as thin lines in the grid.
     pub renewals: bool,
     pub birthdays: bool,
@@ -365,7 +379,16 @@ impl Default for CalendarPrefs {
             weekends: false,
             span: "week".into(),
             view: "grid".into(),
-            task_minutes: 60,
+            tasks_span: "day".into(),
+            people: Vec::new(),
+            hidden: Default::default(),
+            groups: Vec::new(),
+            groups_on: Default::default(),
+            team: true,
+            share: Default::default(),
+            seen: 0,
+            dismissed: Default::default(),
+            snoozed: Default::default(),
             renewals: true,
             birthdays: false,
             sidebar: true,

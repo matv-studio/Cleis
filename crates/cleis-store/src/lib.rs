@@ -16,7 +16,10 @@
 
 use cleis_core::column::{ColumnDef, default_contact_columns, default_vault_columns};
 use cleis_core::settings::Preferences;
-use cleis_core::{Contact, ContactId, Entry, EntryId, Event, EventId, SpaceId, Task, TaskId};
+use cleis_core::work::{Group, Mirror, Reply};
+use cleis_core::{
+    Contact, ContactId, Entry, EntryId, Event, EventId, GroupId, SpaceId, Task, TaskId,
+};
 use cleis_crypto::{
     CryptoError, KdfParams, KeyPair, SigningKeyPair, SymmetricKey, derive_master_key, open,
     random_bytes, seal, unwrap_key, wrap_key,
@@ -105,6 +108,11 @@ pub struct SpaceInfo {
     /// with the rest, so an organization's spaces show theirs to every member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// An organization's calendar (0.3.0, D-149): its shared events and tasks, the answers, the
+    /// groups and the members' published calendars; given to every member, never listed in the
+    /// Vault.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub calendar: bool,
 }
 
 #[derive(Serialize, Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
@@ -443,6 +451,7 @@ impl Vault {
             for_contacts,
             unfiled: false,
             icon: None,
+            calendar: false,
         };
         let wrapped = wrap_key(&self.account.public(), &key, id.0.as_bytes())?;
         let sealed = seal(
@@ -456,6 +465,12 @@ impl Vault {
         )?;
         self.space_keys.insert(id, key);
         Ok(id)
+    }
+
+    /// Marks a space as an organization's calendar (D-149; the demo, the tests: the app makes
+    /// them through the organization).
+    pub fn mark_calendar(&mut self, id: SpaceId) -> Result<()> {
+        self.update_space(id, |info| info.calendar = true)
     }
 
     pub fn rename_space(&mut self, id: SpaceId, name: &str) -> Result<()> {
@@ -655,6 +670,48 @@ impl Vault {
     }
     pub fn purge_task(&self, id: TaskId) -> Result<bool> {
         self.purge("task", &id.to_string())
+    }
+
+    /// A member's answer to an event (`Reply::record_id`), in the event's space.
+    pub fn put_reply(&self, space: SpaceId, r: &Reply) -> Result<()> {
+        self.put(
+            "reply",
+            &Reply::record_id(r.event, r.member),
+            space,
+            r.at,
+            r,
+        )
+    }
+    pub fn replies(&self) -> Result<Vec<Reply>> {
+        self.load_all("reply", false)
+    }
+    pub fn purge_reply(&self, event: EventId, member: cleis_core::MemberId) -> Result<bool> {
+        self.purge("reply", &Reply::record_id(event, member))
+    }
+
+    pub fn put_group(&self, space: SpaceId, g: &Group) -> Result<()> {
+        self.put("group", &g.id.to_string(), space, g.updated, g)
+    }
+    /// The groups with the space they are in.
+    pub fn groups(&self) -> Result<Vec<Group>> {
+        self.load_all("group", false)
+    }
+    pub fn purge_group(&self, id: GroupId) -> Result<bool> {
+        self.purge("group", &id.to_string())
+    }
+
+    /// My calendar as an organization's members may see it (one per member and space).
+    pub fn put_mirror(&self, space: SpaceId, m: &Mirror) -> Result<()> {
+        self.put(
+            "mirror",
+            &format!("{}.{}", m.member, space),
+            space,
+            m.updated,
+            m,
+        )
+    }
+    pub fn mirrors(&self) -> Result<Vec<Mirror>> {
+        self.load_all("mirror", false)
     }
 
     /// Writes many records in one transaction (imports).
