@@ -1253,6 +1253,49 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   sur l'ordinateur, ou fichiers en clair sur le serveur au choix par espace). En suspens : défaut,
   lecteurs 3D / vidéo, masquage des noms côté serveur.
 
+- **D-133 Onglets : ordre et affichage réglables** (29/11/2026, troisième tour). Ordre par défaut :
+  Vault, Calendar, Library, Contacts, Health, Activity, Settings ; Settings › Preferences › Tabs les
+  déplace (poignée) et les masque. Activity : admins seulement. Health : affiché pour les admins,
+  masqué par défaut pour les membres non admins qui ont un coffre personnel (ils peuvent l'afficher).
+- **D-134 Panneaux latéraux redimensionnables et fermables** (29/11/2026), comme Notion et Claude :
+  bord à tirer (ligne d'accent pendant le geste, largeur affichée), bouton de panneau dans la barre
+  du contenu, Ctrl+\ pour la barre latérale ; largeurs et panneaux ouverts gardés par onglet.
+- **D-135 Calendrier, troisième tour** (29/11/2026). Corps des cartes : valeurs retouchées à la main
+  par l'utilisateur (#1D1B19 accent, #171B1B sarcelle, #19171D violet), déclinées pour les autres
+  couleurs. Cases « People » neutres. Vue Team par équipes repliables, chaque personne en détail
+  (cartes) ou résumée (barre d'heures par jour). « Agenda » remplacé par **My Tasks**, à droite de
+  Team : tâches du jour à cocher, sous-tâches dans le panneau de droite. Notifications **dans
+  l'appli seulement** (cloche avec réponse rapide Yes / Maybe / No / Other time), aucune
+  notification système ni fenêtre surgissante. Une tâche donnée à quelqu'un est acceptée par défaut.
+- **D-136 Une seule fenêtre pour événement et tâche** (29/11/2026). La case avant le titre montre ce
+  que Cleis a compris : heure fixe et autres personnes → événement (invitation dans la cloche) ;
+  sinon → tâche (les personnes nommées la reçoivent dans My Tasks). Un clic change. Rappel au
+  choix : interrupteur et délai. « + » ajoute membres et contacts ; pas d'invitation par e-mail.
+- **D-137 Choix du § 11 tranchés** (29/11/2026) : dans Cleis (pas d'appli sœur) ; pas
+  d'invitations externes ; pages collaboratives en direct dès le départ (CRDT) ; nom « Library » ;
+  mon calendrier visible des membres par défaut (événements privés cachés).
+- **D-138 Bibliothèque, troisième tour** (29/11/2026). Icône de page : emoji ou icône de Cleis.
+  Modèles prêts (table de projets, page de projet, planning éditorial, compte rendu, workflow)
+  avec un panneau d'options en mots simples (colonnes, choix, vues, contenu des pages). Protection
+  choisie à la création d'une page ou d'un dossier : **Readable** (défaut : fichiers ordinaires
+  sur le serveur, lisibles sans Cleis) ou **Encrypted** (papiers administratifs, contrats) ;
+  Settings › Library files la change par dossier parent. Pas de copie lisible en plus. « Masquer
+  les noms sur le serveur » : désactivé par défaut.
+- **D-139 Lecteurs de fichiers** (29/11/2026, choix laissé à Claude) : réactifs, sans carte
+  graphique dédiée, un outil par type et par système. Images : GPUI. PDF : Pdfium
+  (`pdfium-render`, rendu CPU, ~10 Mo) ; `hayro` (pur Rust, CPU) à suivre. Vidéo : lecteur du
+  système, décodage matériel du GPU intégré (Media Foundation, `IMFMediaEngine` en mode serveur
+  d'images sous Windows ; AVFoundation et l'élément `surface` de GPUI sur Mac). Tableurs : `calamine`
+  (lecture seule) affiché comme une table de Cleis ; Word : lecteur de Cleis (texte, titres,
+  tableaux, images) ; PowerPoint : aperçu du système (gestionnaire d'aperçu sous Windows, Quick
+  Look sur Mac), sinon la vignette du fichier. 3D : **Obview 3D** (Vulkan, repli OpenGL 4.3) :
+  fenêtre plein écran = Obview ouvert sur le fichier ; vignette dans la page = une commande
+  d'Obview à ajouter (`--thumbnail`, rendu hors écran). HTML : vue web du système dans sa fenêtre,
+  scripts coupés. Partout : « Ouvrir avec » en dernier recours.
+- **D-140 Health, troisième tour** (29/11/2026). Pas de tâches : « Change » ouvre l'élément dans le
+  Vault, mot de passe affiché, générateur flottant dessous (aléatoire, mots, PIN ; longueur ;
+  « Use this password ») ; bascule Personal / organisation en tête de Health.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
@@ -1269,5 +1312,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
 10 à 14. ~~Choix de fin d'audit~~ (D-71).
 15. Format monétaire régional en français (`69,99 €`) : aujourd'hui `€69.99` dans les deux
     langues (D-73).
+17. Agenda Outlook / Teams en lecture (§ 13 de la conception) : permission `Calendars.Read`
+    à ajouter par l'utilisateur à l'application Microsoft de Cleis, ou lien `.ics` publié.
 16. Signature des paquets de mise à jour (D-74) : clé Ed25519 gardée dans les secrets du dépôt,
     à créer par l'utilisateur.

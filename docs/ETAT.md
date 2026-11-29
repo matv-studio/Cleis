@@ -4,6 +4,8 @@
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
   `docs/CONCEPTION-travail.md` (socle commun d'objets scellés reliés par `ObjectRef` /
   `PersonRef`, rétroliens calculés sur l'appareil, fusion champ par champ, pages en CRDT).
+  Troisième tour (D-133 à D-140, § 13) : onglets réglables, panneaux, My Tasks, une fenêtre
+  événement/tâche, cloche, protection par dossier, lecteurs de fichiers, Health → Vault.
   Second tour le même jour (retours : trop dense, couleurs) : D-128 à D-132, § 12 de la conception,
   22 écrans refaits ou nouveaux (calendrier en cartes sans heures, bibliothèque, fichiers), à
   valider. Maquettes sur le canevas https://claude.ai/artifact/NnZejvDHRFYBXkP13heQfe

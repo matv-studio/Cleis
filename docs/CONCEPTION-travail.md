@@ -1,7 +1,7 @@
 # Cleis — Calendrier, tâches, réunions, projets, pages : conception
 
 Proposition du 29/11/2026. Rien n'est codé. Les choix encore ouverts sont en fin de document (§ 11).
-Maquettes (second tour : 22 écrans + 3 en backup, thème sombre, à valider ; voir § 12) : canevas « Cleis — Agenda, tâches, réunions, projets,
+Maquettes (troisième tour : 27 écrans + 3 en backup, thème sombre, à valider ; voir § 12 et § 13) : canevas « Cleis — Agenda, tâches, réunions, projets,
 pages » (https://claude.ai/artifact/NnZejvDHRFYBXkP13heQfe) : semaine du calendrier, réunion,
 calendrier d'équipe, mes tâches, tableau d'un projet, tâche ouverte, page de compte rendu, fiche
 contact reliée, saisie rapide (raccourci global proposé : Ctrl+Alt+N, Ctrl+Shift+Space étant
@@ -419,6 +419,32 @@ Les choix du § 11 (1, 3, 4, 5, 6) restent ; le 2 est tranché (Calendar et Libr
 nom de « Library » ; réglage par défaut du partage de mon calendrier ; réglage par défaut de
 « lisible sans Cleis » ; choix des lecteurs 3D et vidéo.
 
+## 13. Troisième tour (29/11/2026)
+
+Retours sur le second canevas et ce qui change (décisions D-133 à D-140).
+
+- **Onglets** : Vault, Calendar, Library, Contacts, Health, Activity, Settings ; ordre et
+  affichage dans Settings › Preferences › Tabs ; Activity aux admins ; Health masqué par défaut
+  pour les membres non admins.
+- **Panneaux** : tout panneau latéral se redimensionne et se ferme ; état gardé par onglet.
+- **Calendrier** : couleurs des cartes reprises des retouches de l'utilisateur ; vue Team par
+  équipes, personne en détail ou résumée ; My Tasks au lieu d'Agenda ; une fenêtre pour
+  événement et tâche (règle de devinette, un clic pour changer) ; rappel au choix ; cloche des
+  notifications dans l'appli, réponse rapide aux invitations ; tâche donnée acceptée par défaut.
+- **Outlook et Teams en lecture** : les réunions Teams sont des événements du calendrier Outlook.
+  Deux voies : (1) Microsoft Graph, `GET /me/calendarView`, permission déléguée `Calendars.Read`
+  (pas de consentement d'admin requis par défaut, mais une organisation peut l'exiger) : la
+  connexion Microsoft de Cleis existe déjà (D-103), l'utilisateur ajoute la permission à
+  l'application ; (2) lien `.ics` publié depuis Outlook sur le web (un admin peut l'interdire),
+  lu comme tout abonnement. Rien n'est écrit dans Outlook ni Teams.
+- **Library** : icônes emoji ; modèles avec options ; protection Readable (défaut) ou Encrypted
+  choisie à la création, modifiable par dossier parent ; noms visibles sur le serveur par défaut.
+- **Fichiers** : lecteurs par type et par système (D-139) ; 3D par Obview 3D.
+- **Health** : « Change » ouvre le Vault avec le générateur ; bascule Personal / organisation.
+
+Ouverts : la voie Outlook (Graph ou `.ics`) ; la commande `--thumbnail` d'Obview ; l'exécution du
+socle (étape 0) après validation des maquettes.
+
 ## Sources
 
 - JSCalendar, RFC 8984 : https://www.rfc-editor.org/rfc/rfc8984 ; révision 2.0 :
@@ -435,5 +461,11 @@ nom de « Library » ; réglage par défaut du partage de mon calendrier ; régl
 - Groupes de calendriers Outlook :
   https://support.microsoft.com/office/create-view-or-delete-a-calendar-group-04fc64f2-b658-450b-8dce-dd27ed660570
 - Licence Unsplash : https://unsplash.com/license
+- Microsoft Graph, permissions de calendrier : https://learn.microsoft.com/graph/api/calendar-list-events ;
+  https://graphpermissions.merill.net/permission/Calendars.Read ; publication `.ics` bloquée par un
+  admin : https://learn.microsoft.com/en-us/troubleshoot/exchange/outlook-on-the-web-issues/publish-calendar-option-missing-from-calendar-settings
+- Media Foundation, `TransferVideoFrame` : https://learn.microsoft.com/windows/win32/api/mfmediaengine/nf-mfmediaengine-imfmediaengine-transfervideoframe
+- GPUI `surface` (CVPixelBuffer) : https://docs.rs/crate/gpui/0.2.2/source/src/elements/surface.rs
+- calamine : https://docs.rs/calamine/ ; hayro : https://docs.rs/hayro
 - Vérification des permissions sensibles Google :
   https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification
