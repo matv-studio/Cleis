@@ -1,5 +1,21 @@
 # Cleis — état
 
+## 29/11/2026 soir (0.3.0, lot 1 en cours)
+- Maquettes du travail validées (D-147) ; développement commencé, builds d'essai **Windows
+  seulement** (demande de l'utilisateur).
+- Lot 1 codé (D-148) : `cleis_core::work` (Event, Task, sous-tâches, répétitions, dates,
+  « From Cleis »), sortes `event` / `task` du coffre et migration de la table `records`, onglet
+  Calendar (`screens/agenda.rs` : semaine, jour, mois, My Tasks, formulaire Event / Task, panneau,
+  « + New ▾ »), Paramètres › Calendar, interrupteur Calendar tab. Démo : `--tab calendar
+  [--cal week|day|month|month-weekends|tasks] [--menu new-work|event-form|task-form]`. Essai
+  de bout en bout `calendar_events_and_tasks`.
+- Retouches de l'utilisateur sur le build : « Weekends » avant son interrupteur ; menu de
+  « + New ▾ » resserré contre le bouton.
+- Lots suivants : 2 organisation (calendriers des personnes, Team, cloche, invitations, sortes
+  acceptées par le serveur), 3 Library (pages, tables, modèles, emoji, clic droit), 4 fichiers
+  (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
+  dossiers repliés du Vault, ordre des onglets.
+
 ## 29/11/2026 (après le brouillon 0.2.5)
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
   `docs/CONCEPTION-travail.md` (socle commun d'objets scellés reliés par `ObjectRef` /

@@ -1335,6 +1335,36 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   calendrier. Une tâche est imposée : jamais d'invitation (corrige D-146). Maquettes validées par
   l'utilisateur ; les réglages par défaut s'ajusteront à l'essai.
 
+- **D-148 Lot 1 de la 0.3.0 : événements et tâches dans le coffre** (29/11/2026).
+  - **Stockage.** Deux nouvelles sortes d'enregistrements scellés, `event` et `task`
+    (`cleis_core::work`), dans la table `records` comme les éléments et les contacts : même
+    scellement (AAD `cleis/{sorte}/{id}/{espace}`), même fusion de synchronisation, mêmes
+    suppressions définitives (`purged`). La table des coffres faits avant limitait les sortes par
+    un `CHECK` que SQLite ne sait pas retirer : `migrate` la reconstruit une fois, dans une
+    transaction, lignes, révisions et colonnes de synchronisation gardées (essai
+    `events_and_tasks_in_a_vault_made_before_them`).
+    *Pourquoi une seule table plutôt qu'une table à part (qu'une 0.2 ignorerait) :* toute la
+    mécanique d'organisation (envoi, réception, rechiffrement, déplacement d'espace) travaille sur
+    `records` ; une seconde table la doublait partout et laissait une 0.2 effacer la table de la
+    copie synchronisée à chaque passage. *Contrepartie :* un appareil resté en 0.2 qui synchronise
+    le même coffre par un dossier ou une place refuse la fusion (contrainte `CHECK`) tant qu'il
+    n'est pas mis à jour : **tous les appareils passent en 0.3.0** (dit dans les notes de version).
+  - **Dates.** Jours depuis 1970 et minutes après minuit, à l'heure de celui qui lit (« heure
+    flottante », comme un `DATE-TIME` `.ics` sans fuseau) : les membres d'une organisation
+    partagent un fuseau ; les fuseaux viendront avec les calendriers externes.
+  - **Ce lot.** Onglet Calendar (après Vault, interrupteur dans Préférences) : semaine, jour,
+    mois, cartes fines, Weekends (le week-end masqué devient une bande ; un samedi ou un dimanche,
+    la semaine montrée est la suivante), petit calendrier, « From Cleis » (renouvellements du
+    Vault, anniversaires des contacts, une couleur), panneau de droite (prochain événement, tâches
+    de la semaine, rappels), My Tasks avec sous-tâches et notes, formulaire Event / Task
+    (« + New ▾ », double clic dans un jour, raccourci New ; E et T dans le menu), Paramètres ›
+    Calendar (week-ends, durée d'une tâche, calques). Les événements et tâches vont dans le coffre
+    personnel ; les personnes choisies sont enregistrées, le partage avec elles (leurs calendriers,
+    Team, invitations, cloche) vient au lot 2 avec la synchronisation d'organisation des nouvelles
+    sortes (le serveur ne les accepte pas encore : `api.rs` filtre `entry` / `contact`).
+  - **Reportés :** déplacer une carte à la souris, menus du clic droit, événements sur plusieurs
+    jours depuis le formulaire (le modèle les connaît), rappels affichés à l'heure (la cloche, lot 2).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
