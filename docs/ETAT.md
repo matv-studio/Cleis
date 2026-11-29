@@ -4,6 +4,8 @@
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
   `docs/CONCEPTION-travail.md` (socle commun d'objets scellés reliés par `ObjectRef` /
   `PersonRef`, rétroliens calculés sur l'appareil, fusion champ par champ, pages en CRDT).
+  Cible : **version 0.3.0** (D-141). Quatrième tour (D-142 à D-145, § 14) : couleur des cartes au
+  choix, « + New | ▾ », tâches à plusieurs, Vault replié et emoji (maquettes 54a–54c).
   Troisième tour (D-133 à D-140, § 13) : onglets réglables, panneaux, My Tasks, une fenêtre
   événement/tâche, cloche, protection par dossier, lecteurs de fichiers, Health → Vault.
   Second tour le même jour (retours : trop dense, couleurs) : D-128 à D-132, § 12 de la conception,

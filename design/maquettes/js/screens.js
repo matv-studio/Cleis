@@ -3059,6 +3059,75 @@ function preferencesGroupes() {
   return settings('Preferences', body);
 }
 
+// ---------- 54. Release 0.3.0 (29/11/2026): spaces and folders of the list fold and unfold like the
+// groups of same names (53c): the icon of a closed one becomes › on hover, an open one shows ⌄.
+// Folder and space icons: an emoji or a Cleis icon (no picture of one's own in the vault). ----------
+const EMOJI54 = { 'My vault': '🔐', Banking: '🏦', Shopping: '🛒', General: '', Design: '🎨', Accounting: '🧾', Dev: '' };
+const ICON54 = { 'My vault': 'user', 'Example Studio': 'users', General: 'folder', Dev: 'code', Banking: 'bank', Shopping: 'cart', Design: 'palette', Accounting: 'receipt' };
+const emo54 = (e, size = 13) => `<span style="font-size:${size}px;line-height:1;font-family:'Noto Color Emoji','Segoe UI Emoji','Apple Color Emoji',sans-serif">${e}</span>`;
+// The slot before a space's or a folder's name: its emoji or icon when closed, › on hover, ⌄ open.
+const fold54 = (name, state) => {
+  const arrow = (n) => `<span class="site-ico" style="width:18px;height:18px;background:var(--surface-active);color:var(--text)">${i(n)}</span>`;
+  if (state === 'open') return arrow('chevron');
+  if (state === 'hover') return arrow('chevronR');
+  const e = EMOJI54[name];
+  return `<span class="site-ico" style="width:18px;height:18px;background:transparent">${e ? emo54(e) : i(ICON54[name] || 'folder')}</span>`;
+};
+const spaceRow54 = (name, n, state) => `<tr class="grp" title="${state === 'open' ? 'Click to fold' : 'Click to unfold'}" style="cursor:pointer"><td colspan="7" style="background:var(--surface);height:32px"><span class="grp-in">${fold54(name, state)}<span class="grp-name" style="font-size:var(--text-sm)">${name}</span><span class="grp-n">${n}</span></span></td></tr>`;
+const folderRow54 = (name, n, state) => `<tr class="grp" title="${state === 'open' ? 'Click to fold' : 'Click to unfold'}" style="cursor:pointer;${state === 'hover' ? '--surface-raised:var(--surface-hover)' : ''}"><td colspan="7"><span class="grp-in" style="padding-left:18px">${fold54(name, state)}<span class="grp-name">${name}</span><span class="grp-n">${n}</span></span></td></tr>`;
+function vaultTable54({ spaces = {}, folders = {}, selected = null } = {}) {
+  const head = `<tr><th style="width:214px" class="sorted">Name <span class="sort">↑</span></th><th>Username</th><th style="width:116px">Password</th><th style="width:100px">2FA code</th><th style="width:120px">Subscription</th><th class="num" style="width:120px">Price</th><th class="num" style="width:100px">Yearly cost</th></tr>`;
+  const tree = [['My vault', ['', 'Banking', 'Shopping']], ['Example Studio', ['General', 'Design', 'Accounting', 'Dev']]];
+  let body = '';
+  for (const [v, fs] of tree) {
+    const all = ROWS.filter((r) => FOLDER48[r.n][0] === v);
+    const vs = spaces[v] || 'open';
+    body += spaceRow54(v, all.length, vs);
+    if (vs !== 'open') continue;
+    for (const f of fs) {
+      const rows = all.filter((r) => FOLDER48[r.n][1] === f);
+      if (!rows.length) continue;
+      const st = f ? (folders[f] || 'open') : 'open';
+      if (f) body += folderRow54(f, rows.length, st);
+      if (st !== 'open') continue;
+      body += rows.map((r) => {
+        const totp = r.totp ? `<span class="totp"><span class="ring ${r.p < 25 ? 'low' : ''}" style="--p:${r.p}%"></span>${r.totp}</span>` : '<span style="color:var(--text-faint)">—</span>';
+        return `<tr class="${r.n === selected ? 'is-selected' : ''}"><td style="padding-left:${f ? 26 : 8}px">${name49(r)}</td><td class="muted">${r.u}</td><td><span class="dots">••••••</span></td><td>${totp}</td><td>${statusChip(r.st)}</td><td class="num">${r.price}${r.per ? `<span style="color:var(--text-faint)"> /${r.per}</span>` : ''}</td><td class="num">${r.cost}</td></tr>`;
+      }).join('');
+    }
+  }
+  return `<table class="table table--fixed"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+// The sidebar with emoji where the user chose one.
+const side54 = (active) => side48(active)
+  .replace(`${i('user')}<span>My vault</span>`, `${emo54('🔐', 14)}<span>My vault</span>`)
+  .replace(`${i('bank')}<span>Banking</span>`, `${emo54('🏦', 14)}<span>Banking</span>`)
+  .replace(`${i('cart')}<span>Shopping</span>`, `${emo54('🛒', 14)}<span>Shopping</span>`)
+  .replace(`${i('palette')}<span>Design</span>`, `${emo54('🎨', 14)}<span>Design</span>`)
+  .replace(`${i('receipt')}<span>Accounting</span>`, `${emo54('🧾', 14)}<span>Accounting</span>`);
+// 54a. All items: My vault open, Design folded (its emoji), Accounting folded under the pointer (›),
+// the other folders open (⌄). Clicking a line folds or unfolds it; the state is remembered.
+function dossiersPlies() {
+  const table = vaultTable54({ folders: { Design: 'closed', Accounting: 'hover' } });
+  return frameB(`${toolbar48(search48())}<div class="table-wrap" style="position:relative">${table}</div>`, { side: side54('All items') });
+}
+// 54b. My vault folded: only its line, with its emoji.
+function espacePlie() {
+  const table = vaultTable54({ spaces: { 'My vault': 'closed' }, folders: { Dev: 'closed' } });
+  return frameB(`${toolbar48(search48())}<div class="table-wrap" style="position:relative">${table}</div>`, { side: side54('All items') });
+}
+// 54c. A folder's icon: Emoji or Cleis icons (no picture of one's own in the vault); Default puts
+// the folder icon back. Same menu for a space (its admins).
+const EMOJIS54 = ['🎨', '🧾', '🏦', '🛒', '💼', '🏠', '🚗', '✈️', '🎓', '💊', '🎮', '🎵', '📷', '🛠️', '💻', '🌐', '☁️', '🔐', '📦', '📁', '⭐', '❤️', '🌿', '🎁'];
+function iconeEmoji() {
+  const menu = ctx(150, 296, `${mi('plus', 'New item here')}${mi('text', 'Rename')}${mi('palette', 'Icon', '', { hover: true, sub: true })}${sep}${mi('trash', 'Delete', '', { danger: true })}`, 200);
+  const tabs = `<div class="segmented" role="radiogroup" style="width:100%"><button role="radio" aria-checked="true" style="flex:1;justify-content:center">Emoji</button><button role="radio" aria-checked="false" style="flex:1;justify-content:center">Cleis icons</button></div>`;
+  const grid = EMOJIS54.map((e) => `<button class="ico-pick ${e === '🎨' ? 'is-on' : ''} ${e === '💼' ? 'is-hover' : ''}">${emo54(e, 18)}</button>`).join('');
+  const pick = `<div class="menu" style="left:374px;top:352px;width:236px;padding:8px;display:flex;flex-direction:column;gap:8px">${tabs}<div class="input search" style="height:28px">${i('search')}<span class="grow ph">Search</span></div><div class="ico-grid">${grid}</div><div class="menu-sep"></div><div style="display:flex"><button class="btn btn--ghost btn--sm">${i('folder')}Default</button></div></div>`;
+  const center = `${toolbar48(search48())}<div class="table-wrap" style="position:relative">${vaultTable54({})}</div>`;
+  return frameB(center, { side: side54('Design'), overlay: menu + pick });
+}
+
 export const SCREENS = {
   '01-coffre': ['Vault', coffre],
   '01b-filtre': ['Vault filter', filtre],
@@ -3243,4 +3312,7 @@ export const SCREENS = {
   '52b-inspecteur-ajout': ['Inspector — Add a field menu', inspecteurAjout],
   '52c-inspecteur-cles': ['Inspector — license keys and a filled subscription', inspecteurCles],
   '51d-dmg-fond': ['Mac disk image — its background alone (built into the .dmg)', dmgFond],
+  '54a-dossiers-plies': ['All items — folders fold like groups (0.3.0)', dossiersPlies],
+  '54b-espace-plie': ['All items — a space folded (0.3.0)', espacePlie],
+  '54c-icone-emoji': ['Folder — emoji or Cleis icon (0.3.0)', iconeEmoji],
 };

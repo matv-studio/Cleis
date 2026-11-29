@@ -60,7 +60,12 @@ def reminder(on, when="15 min before"):
     sel = boxed(when, icon="bell") if on else ""
     return switch(on) + sel
 
-def new_form(title, todo, when, repeat, cal, people, project, rem_on, rem_when, free=True, foot="Create"):
+def colour_row(sel=None):
+    sw = lambda c: f'<span title="Colour" style="width:18px;height:18px;border-radius:9px;background:{c};{"box-shadow:0 0 0 2px "+SURF+",0 0 0 3.5px "+TEXT if c==sel else ""}"></span>'
+    none = f'<span title="No colour" style="width:18px;height:18px;border-radius:9px;border:1.5px solid {LINE2};position:relative;overflow:hidden;{"box-shadow:0 0 0 2px "+SURF+",0 0 0 3.5px "+TEXT if sel is None else ""}"><span style="position:absolute;left:-3px;top:7px;width:24px;height:1.5px;background:{LINE2};transform:rotate(-45deg)"></span></span>'
+    return f'<span class="row" style="gap:8px">{none}{sw(ACC_TEXT)}{sw(TEAL)}{sw(PURPLE)}{sw(BLUE)}{sw(GREEN)}{sw(ORANGE)}{sw("#e98bb5")}</span>'
+
+def new_form(kind, title, when, repeat, cal, people, project, rem_on, rem_when, free=True, foot="Create", people_label="People"):
     busy = ""
     if free:
         for who, blocks in (("lea", [(0, 18), (72, 14)]), ("hugo", [(10, 30), (70, 20)]), ("maxime", [(30, 22)])):
@@ -68,27 +73,35 @@ def new_form(title, todo, when, repeat, cal, people, project, rem_on, rem_when, 
             busy += f'<div class="row" style="gap:8px;height:24px">{ph(who,18)}<div style="flex:1;position:relative;height:24px;border-radius:4px;background:{BG}">{bl}<span style="position:absolute;left:55.5%;width:11.1%;top:2px;bottom:2px;border-radius:3px;border:1.5px solid {ACC_TEXT}"></span></div></div>'
         hours = "".join(f'<span style="position:absolute;left:{(h-9)/9*100:.1f}%;transform:translateX(-50%);font-size:10px;color:{FAINT}">{h}</span>' for h in (9,11,13,15,17))
         busy = f'<div style="margin:0 0 0 100px;padding:8px 10px;border-radius:8px;background:{RAISED};border:1px solid {LINE};display:flex;flex-direction:column;gap:3px">{busy}<div style="margin-left:26px;position:relative;height:14px">{hours}</div></div>'
-    return f'''<div style="padding:14px 14px 10px;display:flex;flex-direction:column;gap:8px">
-<div class="row" style="gap:10px">{todo_toggle(todo)}<span style="flex:1;font-size:17px;font-weight:600">{title}</span><button class="ic" aria-label="Open in full">{i("expand",13)}</button><button class="ic" aria-label="Close">{i("x",13)}</button></div>
+    calrow = field("Calendar", seg(["Mine","Team","Selected people"], cal, 11)) if cal else ""
+    return f'''<div style="padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px">
+<div class="row" style="gap:10px">{seg(["Event","Task"], kind, 12)}<span style="flex:1"></span><button class="ic" aria-label="Open in full">{i("expand",13)}</button><button class="ic" aria-label="Close">{i("x",13)}</button></div>
+<div style="font-size:17px;font-weight:600;padding:2px 0">{title}</div>
 {field("When", when)}
 {field("Repeat", boxed(repeat, icon="repeat"))}
-{field("Calendar", seg(["Mine","Team","Selected people"], cal, 11))}
-{field("People", people + plus_pill(), 34)}
+{calrow}
+{field(people_label, people + plus_pill(), 34)}
 {busy}
 {field("Project", boxed(project, icon="folder") if project else f'<span style="color:{FAINT}">None</span>')}
+{field("Colour", colour_row())}
 {field("Reminder", reminder(rem_on, rem_when))}
 </div>
 <div class="row" style="height:46px;padding:0 14px;border-top:1px solid {LINE};gap:8px"><span style="flex:1"></span><button class="btn" style="background:{RAISED}">Cancel</button><button class="btn" style="background:{ACC};color:#000">{foot}</button></div>'''
 
 def new_event():
-    ev = new_form("Grading review — Example Hotels", False,
+    ev = new_form("Event", "Grading review — Example Hotels",
                   boxed("Wed, Dec 2", icon="calendar") + boxed("14:00") + f'<span style="color:{FAINT}">–</span>' + boxed("15:00"),
                   "Never", "Selected people", pchip("lea") + pchip("hugo") + pchip("maxime"), "Example Hotels — film", True, "15 min before", True, "Create and invite")
-    tk = new_form("Send the revised quote", True,
-                  boxed("Tue, Dec 1", icon="calendar") + boxed("Anytime") + boxed("30 min", icon="clock"),
-                  "Never", "Mine", pchip("hugo"), "Site redesign", False, "", False, "Create")
-    cap = lambda x, y, t: f'<div style="position:absolute;left:{x}px;top:{y}px;z-index:6;font-size:12px;color:{MUTED}" class="row">{t}</div>'
+    edit = f'<span title="Assignees can edit the task" class="row" style="gap:4px;font-size:11px;color:{FAINT}">{i("users",12)}can edit</span>'
+    tk = new_form("Task", "Shoot the lobby — Example Hotels",
+                  boxed("Thu, Dec 3", icon="calendar") + boxed("Anytime") + boxed("4h", icon="clock"),
+                  "Never", None, pchip("hugo") + pchip("maxime") + edit, "Example Hotels — film", False, "", False, "Create", "Assignees")
     return popover(ev, 250, 110, 500) + popover(tk, 790, 110, 500)
+
+def new_menu():
+    item = lambda ic, t, k, sel=False: f'<div class="row" style="height:34px;padding:0 10px;border-radius:6px;gap:10px;{"background:"+ACTIVE+";" if sel else ""}">{i(ic,15,MUTED)}<span style="flex:1">{t}</span><span style="font-size:11px;color:{FAINT}">{k}</span></div>'
+    inner = f'''<div style="padding:4px">{item("calendar","Event","E",True)}{item("box","Task","T")}<div style="height:1px;background:{LINE};margin:4px 6px"></div>{item("spark","Quick capture","Ctrl Alt N")}</div>'''
+    return popover(inner, 0, 2, 230, "left:auto;right:8px;top:2px")
 
 # ---------- Meeting, opened from a card ----------
 def meeting_panel():
@@ -173,4 +186,5 @@ if __name__ == "__main__":
     write("Cal-New", shell2("Calendar — new event", "Calendar", sidebar() + center(week_grid()) + right_panel() + scrim() + new_event()))
     write("Cal-Meeting", shell2("Calendar — meeting", "Calendar", sidebar() + center(week_grid()) + meeting_panel()))
     write("Settings-Calendar", shell2("Settings — Calendar", "Settings", settings_cal(), primary=None, h=1180))
+    write("Cal-NewMenu", shell2("Calendar — New", "Calendar", sidebar() + center(week_grid()) + right_panel() + new_menu(), new_open=True))
     write("Notifications", shell2("Calendar — notifications", "Calendar", sidebar() + center(week_grid()) + right_panel() + bell_panel(), bell=3, bell_open=True))

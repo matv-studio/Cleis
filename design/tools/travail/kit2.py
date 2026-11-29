@@ -37,6 +37,7 @@ P.update({
  "dice": '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 5.5h.01M10.5 5.5h.01M8 8h.01M5.5 10.5h.01M10.5 10.5h.01"/>',
  "copy": '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1 1 0 0 0 10 2.5H3.5a1 1 0 0 0-1 1V10a1 1 0 0 0 1 1H5"/>',
  "globe": '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.8 1.7 2.5 3.7 2.5 6S9.8 12.3 8 14C6.2 12.3 5.5 10.3 5.5 8S6.2 3.7 8 2Z"/>',
+ "pen": '<path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5V10.5Z"/>',
  "sun": '<circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15"/>',
 })
 
@@ -66,7 +67,7 @@ CARD_BG = "#232323"
 BODY = {ACC_TEXT: "#1D1B19", TEAL: "#171B1B", PURPLE: "#19171D", BLUE: "#17191E", GREEN: "#171C19",
         ORANGE: "#1E1A16", "#d39a5b": "#1E1A16", "#e98bb5": "#1D1719", RED: "#1E1717", MUTED: "#1B1B1B"}
 def body(c):
-    return BODY.get(c, "#1B1B1B")
+    return BODY.get(c, "#1C1C1C") if c else "#1C1C1C"
 
 import json as _json, os as _os
 _BLOBS = _json.load(open(_os.path.join(_os.path.dirname(__file__), "blobs.json")))
@@ -86,18 +87,22 @@ def phs(keys, size=18):
         out += f'<img src="{src(f)}" alt="{name}" title="{name}" style="width:{size}px;height:{size}px;border-radius:999px;object-fit:cover;flex:none;box-shadow:0 0 0 1.5px {SURF};{ml}">'
     return f'<span class="row" style="gap:0">{out}</span>'
 
-def card(title, meta="", bar=ACC_TEXT, people=(), icon=None, sel=False, faded=False, lock=False, line=False):
-    """Thin card: colour only on the left bar, a hint of it in the body."""
+# Card colours are the user's choice (29/11, third feedback): none by default.
+USER_COLOURS = {"Kick-off — Site redesign": ACC_TEXT, "Client demo — Example Print": ORANGE, "Client demo": ORANGE, "Inès — day off": PURPLE, "Day off": PURPLE}
+
+def card(title, meta="", bar=None, people=(), icon=None, sel=False, faded=False, lock=False, line=False):
+    """Thin card: no colour unless the user gave one; then on the left bar, a hint in the body."""
+    bar = USER_COLOURS.get(title)
     if line:
         av = phs(people, 14) if people else ""
-        return f'''<div style="position:relative;height:24px;box-sizing:border-box;padding:0 6px 0 11px;border-radius:5px;background:{body(bar)};border:1px solid {LINE};display:flex;align-items:center;gap:6px;overflow:hidden;font-size:12px"><span style="position:absolute;left:0;top:0;bottom:0;width:3px;background:{bar}"></span><span style="flex:1;min-width:0;font-weight:530;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{title}</span><span style="font-size:11px;color:{MUTED}">{meta}</span>{av}</div>'''
+        return f'''<div style="position:relative;height:24px;box-sizing:border-box;padding:0 6px 0 {11 if bar else 8}px;border-radius:5px;background:{body(bar)};border:1px solid {LINE};display:flex;align-items:center;gap:6px;overflow:hidden;font-size:12px">{f'<span style="position:absolute;left:0;top:0;bottom:0;width:3px;background:{bar}"></span>' if bar else ""}<span style="flex:1;min-width:0;font-weight:530;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{title}</span><span style="font-size:11px;color:{MUTED}">{meta}</span>{av}</div>'''
     ic = i(icon, 12, MUTED) + " " if icon else ""
     lk = i("lock", 11, FAINT) if lock else ""
     av = phs(people, 16) if people else ""
     ring = f"box-shadow:0 0 0 1.5px {ACC_TEXT};" if sel else ""
     op = "opacity:.55;" if faded else ""
     m = f'<div class="row" style="gap:6px;font-size:11px;color:{MUTED};margin-top:1px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{meta}</span>{lk}{av}</div>' if (meta or av) else ""
-    return f'''<div style="position:relative;padding:5px 8px 5px 11px;border-radius:6px;background:{body(bar)};border:1px solid {LINE};overflow:hidden;{ring}{op}"><span style="position:absolute;left:0;top:0;bottom:0;width:3px;background:{bar}"></span><div class="row" style="gap:4px;font-size:12px;font-weight:530;white-space:nowrap;overflow:hidden">{ic}<span style="overflow:hidden;text-overflow:ellipsis">{title}</span></div>{m}</div>'''
+    return f'''<div style="position:relative;padding:5px 8px 5px {11 if bar else 8}px;border-radius:6px;background:{body(bar)};border:1px solid {LINE};overflow:hidden;{ring}{op}">{f'<span style="position:absolute;left:0;top:0;bottom:0;width:3px;background:{bar}"></span>' if bar else ""}<div class="row" style="gap:4px;font-size:12px;font-weight:530;white-space:nowrap;overflow:hidden">{ic}<span style="overflow:hidden;text-overflow:ellipsis">{title}</span></div>{m}</div>'''
 
 def chipline(text, icon, color=FROM):
     return f'<div class="row" style="gap:5px;height:20px;padding:0 6px;border-radius:4px;font-size:11px;color:{MUTED};background:color-mix(in srgb,{color} 7%,transparent);white-space:nowrap;overflow:hidden">{i(icon,11,color)}<span style="overflow:hidden;text-overflow:ellipsis">{text}</span></div>'
@@ -117,14 +122,18 @@ def switch(on, label=""):
 def check(on, color=ACC_TEXT):
     return f'<span style="width:14px;height:14px;border-radius:4px;background:{color if on else "transparent"};border:1.5px solid {color if on else LINE2};display:inline-flex;align-items:center;justify-content:center;flex:none">{i("check",10,"#000") if on else ""}</span>'
 
-def shell2(title, active, body, primary="New event", h=900, footer=None, bell=2, bell_open=False):
+def shell2(title, active, body, primary="New event", h=900, footer=None, bell=2, bell_open=False, new_open=False):
     tabs = ""
     for t in TABS2:
         if t == active:
             tabs += f'<a href="#" style="height:33px;margin-bottom:-1px;padding:0 16px;display:flex;align-items:center;color:{ACC_TEXT};background:{BG};border:1px solid {ACC};border-bottom:0;border-radius:8px 8px 0 0;font-weight:530;text-decoration:none">{t}</a>'
         else:
             tabs += f'<a href="#" style="height:32px;padding:0 16px;display:flex;align-items:center;color:{MUTED};font-weight:530;text-decoration:none">{t}</a>'
-    prim = f'<button class="btn" style="background:{ACC};color:#000;height:28px">{i("plus",13,"#000")}{primary}</button>' if primary else ""
+    # 29/11 (third feedback): one split button everywhere, "+ New | v"; the arrow lists what can be made.
+    prim = (f'<span class="row" style="gap:0;height:28px;border-radius:6px;background:{ACC};color:#000;font-weight:600;overflow:hidden">'
+            f'<button class="btn" style="background:transparent;color:#000;height:28px;padding:0 8px 0 10px">{i("plus",13,"#000")}New</button>'
+            f'<span style="width:1px;height:16px;background:rgba(0,0,0,.35)"></span>'
+            f'<button class="btn" aria-label="Choose what to create" style="background:{"rgba(0,0,0,.18)" if new_open else "transparent"};color:#000;height:28px;padding:0 7px">{i("chevD",13,"#000")}</button></span>') if primary else ""
     top = f'''<header style="height:44px;flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;padding:0 8px 0 12px;background:#2a2a2a;border-bottom:1px solid {ACC}">
 <div class="row" style="height:44px"><span style="width:22px;height:22px;border-radius:6px;background:{ACC};display:inline-flex;align-items:center;justify-content:center;color:#000">{i("key",13,"#000")}</span><span style="font-weight:530">Example Studio</span>{i("chev",12,MUTED)}</div>
 <nav style="display:flex;align-items:flex-end;height:44px" aria-label="Main">{tabs}</nav>

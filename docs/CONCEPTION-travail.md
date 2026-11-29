@@ -445,6 +445,15 @@ Retours sur le second canevas et ce qui change (décisions D-133 à D-140).
 Ouverts : la voie Outlook (Graph ou `.ics`) ; la commande `--thumbnail` d'Obview ; l'exécution du
 socle (étape 0) après validation des maquettes.
 
+## 14. Quatrième tour (29/11/2026) — version 0.3.0
+
+Tout ce qui précède sort en **0.3.0** (D-141). Changements : couleur des cartes au choix, aucune
+par défaut (D-143) ; « + New | ▾ » qui propose Event ou Task, tâches à plusieurs assignés qui
+peuvent les modifier (D-144) ; personnes cochées en tête de la vue Team ; « Project Table » ; clic
+droit dans la barre latérale de la Library (D-145) ; Vault : espaces et dossiers repliables comme
+les groupes de même nom, icônes emoji ou Cleis (D-142, maquettes 54a–54c dans le vrai style de
+Cleis, `design/maquettes/`).
+
 ## Sources
 
 - JSCalendar, RFC 8984 : https://www.rfc-editor.org/rfc/rfc8984 ; révision 2.0 :

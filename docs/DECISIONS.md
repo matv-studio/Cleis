@@ -1296,6 +1296,28 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Vault, mot de passe affiché, générateur flottant dessous (aléatoire, mots, PIN ; longueur ;
   « Use this password ») ; bascule Personal / organisation en tête de Health.
 
+- **D-141 Version 0.3.0** (29/11/2026) : agenda, tâches, réunions, projets, bibliothèque, fichiers
+  et les retouches du Vault de cette série (D-128 à D-145) sortent ensemble en 0.3.0. Les maquettes
+  du canevas « travail » ont leur propre allure : le code les traduit dans les composants de Cleis
+  (`theme.rs`, `ui.rs`), comme les maquettes 54 faites dans `design/maquettes/`.
+- **D-142 Vault : espaces et dossiers repliables, icônes emoji** (29/11/2026, maquettes 54a–54c).
+  Dans la liste, la ligne d'un espace ou d'un dossier se plie et se déplie comme un groupe de même
+  nom (D-123) : fermée, son icône ; au survol, « › » ; ouverte, « ⌄ » ; état gardé. Coffre
+  personnel et coffres d'organisation. Icône d'un dossier ou d'un espace : un emoji ou une icône de
+  Cleis (menu Icon : Emoji / Cleis icons, Default) ; pas d'image personnelle dans le Vault.
+- **D-143 Couleur des cartes au choix, aucune par défaut** (29/11/2026). Champ « Colour » (aucune,
+  ou une des couleurs de la charte) sur un événement ou une tâche ; remplace la couleur par
+  calendrier de D-130 et D-135 (les valeurs de corps de D-135 restent pour les cartes colorées).
+- **D-144 « + New | ▾ » et tâches à plusieurs** (29/11/2026). Le bouton principal devient « + New »
+  avec une flèche séparée qui liste ce qu'on peut créer (Calendar : Event, Task, Quick capture) ;
+  la fenêtre s'ouvre sur ce type et peut basculer. Remplace la devinette de D-136 : une tâche peut
+  avoir plusieurs personnes. Une tâche a un ou plusieurs assignés (soi-même ou d'autres) ; l'auteur
+  et les assignés peuvent la modifier.
+- **D-145 Team, Library** (29/11/2026). Vue Team : les personnes cochées dans People s'affichent en
+  premier, sous « Team », puis les équipes. Modèle « Project Table » (au lieu de « Projects »).
+  Clic droit dans la barre latérale de la Library : New page, New Project Table, New folder, From a
+  template ›, Upload files…, Change icon…, Rename, Protection ›, Move to trash.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

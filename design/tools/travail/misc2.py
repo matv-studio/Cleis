@@ -60,10 +60,9 @@ def capture():
         s = f'<span style="color:{FAINT};font-weight:400">{sub}</span>' if sub else ""
         return f'<span class="row" style="gap:6px;height:28px;padding:0 10px 0 6px;border-radius:7px;background:{RAISED};border:1px solid {LINE2}">{lead}<span style="font-weight:530">{t}</span>{s}</span>'
     def win(mode, text, chips, extra, foot):
-        from cal_more import todo_toggle
-        segs = todo_toggle(mode == "Task")
+        segs = seg(["Event", "Task"], mode, 12)
         return f'''<div style="width:680px;border-radius:12px;background:{SURF};border:1px solid {LINE2};box-shadow:0 24px 64px rgba(0,0,0,.55);overflow:hidden">
-<div class="row" style="padding:12px 14px 0;gap:10px">{segs}<span style="font-size:12px;color:{MUTED}">{"To do" if mode == "Task" else "Event"}</span><span style="flex:1"></span><span style="font-size:12px;color:{FAINT}">Example Studio</span></div>
+<div class="row" style="padding:12px 14px 0;gap:10px">{segs}<span style="flex:1"></span><span style="font-size:12px;color:{FAINT}">Example Studio</span></div>
 <div style="padding:14px 16px 10px;font-size:19px;line-height:1.55">{text}<span style="display:inline-block;width:1.5px;height:20px;background:{ACC_TEXT};vertical-align:-4px;margin-left:2px"></span></div>
 <div class="row" style="padding:0 16px 12px;flex-wrap:wrap;gap:6px">{chips}</div>{extra}
 <div class="row" style="height:42px;padding:0 14px;border-top:1px solid {LINE};background:{BG};font-size:12px;color:{FAINT};gap:12px">{foot}<span style="flex:1"></span><span>Tab next field</span><span>Esc close</span><button class="btn" style="background:{ACC};color:#000;height:26px">Create ↵</button></div></div>'''

@@ -10,11 +10,11 @@ def task_panel():
 <div class="row" style="padding:12px 12px 6px;align-items:flex-start;gap:8px">{i("box",18,MUTED)}<div style="flex:1;min-width:0"><div style="font-size:16px;font-weight:600">Homepage wireframes</div><div style="font-size:12px;color:{MUTED}">Site redesign · task</div></div><button class="ic" aria-label="Open the project">{i("expand",14)}</button><button class="ic" aria-label="Close">{i("x")}</button></div>
 <div style="padding:6px 14px 10px;display:flex;flex-direction:column;gap:4px">
 {field("Status", status("In progress"))}
-{field("Assignee", f'{ph("lea",20)}Léa Martin')}
+{field("Assignees", f'<span class="row" style="gap:5px">{ph("lea",20)}Léa Martin{ph("hugo",20)}Hugo Bernard</span><button class="ic" aria-label="Add an assignee" style="width:24px;height:24px;border-radius:999px;border:1px dashed {LINE2}">{i("plus",12,MUTED)}</button>')}
 {field("When", boxed("Tue, Dec 1", icon="calendar") + boxed("Anytime") + boxed("2h"))}
 {field("Repeat", f'<span style="color:{FAINT}">Never</span>')}
 {field("Project", f'{i("table",13,MUTED)}Site redesign <span style="font-size:11px;color:{FAINT}">· 5725</span>')}
-{field("Added by", f'{ph("hugo",18)}<span style="color:{MUTED}">Hugo Bernard · Nov 28</span>')}</div>
+{field("Added by", f'{ph("hugo",18)}<span style="color:{MUTED}">Hugo Bernard · Nov 28</span><span title="The author and the assignees can edit" class="row" style="gap:4px;font-size:11px;color:{FAINT}">{i("users",12)}3 can edit</span>')}</div>
 <div style="padding:8px 14px;border-top:1px solid {LINE}"><div class="row" style="height:26px"><span class="lbl" style="flex:1">Subtasks · 2 / 5</span>{i("plus",13,FAINT)}</div>
 {sub(True,"Sitemap")}{sub(True,"Hero section")}{sub(False,"Services grid")}{sub(False,"Case studies")}{sub(False,"Contact block")}</div>
 <div style="padding:8px 14px;border-top:1px solid {LINE};flex:1;display:flex;flex-direction:column"><div class="row" style="height:26px;gap:12px"><span style="font-weight:530">Comments 2</span><span style="color:{FAINT}">History</span></div>
@@ -131,7 +131,7 @@ def new_page():
 {field("In", f'<span class="row" style="gap:6px">{i("folder",13,MUTED)}Clients<span style="color:{FAINT}">/</span>{ico("e:🏨",13)}Example Hotels</span>')}
 <div class="lbl" style="margin-top:4px">Start from</div>
 <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
-{tpl("doc","Blank page","Text, toggles, tabs, files")}{tpl("table","Projects","Table of projects; each one gets its page",True)}{tpl("e:📁","Project page","Tasks, files, notes")}
+{tpl("doc","Blank page","Text, toggles, tabs, files")}{tpl("table","Project Table","Table of projects; each one gets its page",True)}{tpl("e:📁","Project page","Tasks, files, notes")}
 {tpl("e:📣","Social media planning","Posts by date, network, state")}{tpl("users","Meeting notes","Agenda, then minutes")}{tpl("e:🧰","Workflow","Tabs and steps")}</div>
 <div class="row" style="gap:10px;margin-top:4px;position:relative"><span style="width:92px;color:{MUTED};font-size:12px" class="row" title="Readable: ordinary files on the server, open without Cleis. Encrypted: for contracts, pay slips, papers.">Protection {i("info",13,MUTED)}</span>{seg(["Readable","Encrypted"],"Readable",12)}<span style="font-size:11px;color:{FAINT}">like Example Hotels</span></div>
 </div>
@@ -146,7 +146,7 @@ def template_options():
     choice = lambda items: "".join(f'<span style="display:inline-flex;height:20px;padding:0 7px;border-radius:5px;background:{RAISED};border:1px solid {LINE};font-size:11px;color:{MUTED};align-items:center;gap:5px">{"<span style=\"width:6px;height:6px;border-radius:9px;background:"+c+"\"></span>" if c else ""}{t}</span>' for t, c in items)
     view = lambda ic, t, on: f'<div class="row" style="height:36px;padding:0 12px;gap:9px;border-bottom:1px solid {LINE}">{i(ic,14,MUTED)}<span style="flex:1">{t}</span>{switch(on)}</div>'
     panel = f'''<aside style="width:420px;flex:none;border-left:1px solid {LINE};background:{SURF};display:flex;flex-direction:column;position:relative">{edge("left")}
-<div class="row" style="padding:14px 14px 8px"><div style="flex:1"><div style="font-weight:600;font-size:15px">Projects table</div><div style="font-size:12px;color:{FAINT}">Template options · change them later in the table</div></div><button class="ic" aria-label="Close">{i("x")}</button></div>
+<div class="row" style="padding:14px 14px 8px"><div style="flex:1"><div style="font-weight:600;font-size:15px">Project Table</div><div style="font-size:12px;color:{FAINT}">Template options · change them later in the table</div></div><button class="ic" aria-label="Close">{i("x")}</button></div>
 <div style="flex:1;min-height:0;overflow:hidden;padding:4px 14px;display:flex;flex-direction:column;gap:12px">
 <div><div class="lbl" style="padding:4px 0">Columns</div><div style="border-radius:8px;border:1px solid {LINE};overflow:hidden">
 {col(True,"No.","number","")}{col(True,"Client","contact")}{col(True,"Type","choice",choice([("Project",None),("Tender",None)]))}
@@ -159,6 +159,17 @@ def template_options():
 <div class="row" style="height:50px;padding:0 14px;border-top:1px solid {LINE};gap:8px"><span style="flex:1"></span><button class="btn" style="background:{RAISED}">Back</button><button class="btn" style="background:{ACC};color:#000">Create the table</button></div></aside>'''
     from lib import projects
     return projects() + panel
+
+# ---------- Right-click in the Library's sidebar: quick creation ----------
+def lib_context():
+    from lib import ico
+    mi = lambda ic, t, k="", sub=False, hov=False: f'<div class="row" style="height:30px;padding:0 10px;border-radius:5px;gap:9px;{"background:"+ACTIVE+";" if hov else ""}">{ico(ic,14,MUTED)}<span style="flex:1">{t}</span><span style="font-size:11px;color:{FAINT}">{k}</span>{i("chevR",11,FAINT) if sub else ""}</div>'
+    sep = f'<div style="height:1px;background:{LINE};margin:4px 6px"></div>'
+    menu = f'''<div style="position:absolute;left:150px;top:418px;width:240px;border-radius:9px;background:{SURF};border:1px solid {LINE2};box-shadow:0 14px 40px rgba(0,0,0,.55);padding:4px;z-index:6">
+{mi("doc","New page","Ctrl N")}{mi("table","New Project Table")}{mi("folder","New folder")}{mi("e:📄","From a template","",True,True)}{mi("upload","Upload files…")}{sep}{mi("smile","Change icon…")}{mi("pen","Rename","F2")}{mi("lock","Protection","",True)}{sep}{mi("x","Move to trash","Del")}</div>'''
+    sub = f'''<div style="position:absolute;left:394px;top:500px;width:220px;border-radius:9px;background:{SURF};border:1px solid {LINE2};box-shadow:0 14px 40px rgba(0,0,0,.55);padding:4px;z-index:6">
+{mi("users","Meeting notes")}{mi("e:📁","Project page")}{mi("e:📣","Social media planning")}{mi("e:🧰","Workflow")}{sep}{mi("gear","Manage templates…")}</div>'''
+    return menu + sub
 
 # ---------- Side panels: closed sidebar, right panel resized ----------
 def panels():
@@ -177,4 +188,5 @@ if __name__ == "__main__":
     write("Settings-Files", shell2("Settings — Library files", "Settings", settings_files(), primary=None))
     write("Lib-New", shell2("Library — new page", "Library", lib_side("hotels") + files_page() + new_page(), primary="New page"))
     write("Lib-Templates", shell2("Library — template options", "Library", template_options(), primary="New page"))
+    write("Lib-Context", shell2("Library — right-click in the sidebar", "Library", lib_side("hotels").replace('Example Hotels</span>', 'Example Hotels</span>', 1) + files_page() + lib_context(), primary="New page"))
     write("Panels", shell2("Library — side panels", "Library", panels(), primary="New page"))

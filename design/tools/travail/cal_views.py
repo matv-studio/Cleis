@@ -57,9 +57,9 @@ def team():
         out = who
         for k in range(5):
             if k in off:
-                out += cell(card("Day off", "", CAL[key], line=True, faded=True), k)
+                out += cell(card("Day off", "", None, line=True, faded=True), k)
             else:
-                out += cell("".join(card(t, m, CAL[key], line=True) for t, m in cells.get(k, [])), k)
+                out += cell("".join(card(t, m, None, line=True) for t, m in cells.get(k, [])), k)
         return out
     def summary(key, h, hours):
         who = f'<div class="row" style="height:34px;padding:0 12px 0 26px;gap:8px;border-bottom:1px solid {LINE};color:{MUTED}">{ph(key,20)}<span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{PEOPLE[key][0]}</span><span style="font-size:11px;color:{FAINT}">{h}h</span><button class="ic" style="width:22px;height:22px" aria-label="Show in detail">{i("eyeoff",13,FAINT)}</button></div>'
@@ -75,14 +75,16 @@ def team():
         return f'<div class="row" style="grid-column:1/-1;height:34px;padding:0 12px;gap:8px;background:{SURF};border-bottom:1px solid {LINE}">{car}{i("users",14,MUTED)}<span style="font-weight:600">{name}</span>{phs(keys,18)}{cnt}<span style="flex:1"></span></div>'
     everyone = f'<div class="row" style="height:34px;padding:0 12px;gap:8px;border-bottom:1px solid {LINE}">{i("users",14,BLUE)}<span style="font-weight:530">Team</span><span style="font-size:11px;color:{FAINT}">everyone</span></div>' + "".join(cell(card(*{2: ("Monthly all-hands","9:30",BLUE)}[k], line=True) if k == 2 else "", k, "5px 4px") for k in range(5))
     body = everyone
-    body += team_head("Studio", ("lea","hugo","ines"), 74, True, 3)
+    shown = f'<div class="row" style="grid-column:1/-1;height:30px;padding:0 12px;gap:8px;border-bottom:1px solid {LINE}"><span class="lbl" style="flex:1">Shown · ticked in People</span></div>'
+    body += shown
     body += detail("lea", 27, {0: [("Kick-off — Site redesign","10:00"),("Brand guidelines","2h")], 1: [("Call Camille Martin","11:00"),("Homepage wireframes","2h")], 2: [("Copy review","1h")], 3: [("Quarterly budget","16:00")], 4: [("Client demo","11:00"),("Copy for the homepage","3h")]})
     body += detail("hugo", 33, {0: [("Retouch key visual","1h"),("Kick-off — Site redesign","10:00")], 1: [("Newsletter December","3h")], 3: [("Navigation and footer","3h"),("Quarterly budget","16:00")], 4: [("Edit — Example Hotels","4h")]})
-    body += summary("ines", 14, [0, 4, 3, 0, 0])
+    body += detail("ines", 14, {1: [("Design tokens","4h")], 2: [("Workshop — Example Print","10:00")]}, off=(3, 4))
     body += team_head("Post-prod", ("noe","maxime","lucas"), 96, True, 3)
     body += summary("noe", 34, [7, 7, 6, 7, 7])
     body += summary("maxime", 38, [8, 8, 7, 8, 7])
     body += summary("lucas", 24, [6, 4, 6, 4, 4])
+    body += team_head("Studio", ("lea","hugo","ines","julie"), 96, False, 6)
     body += team_head("Strategy", ("julie","sarah"), 61, False, 4)
     grid = f'<div style="flex:1;min-height:0;overflow:hidden;display:grid;grid-template-columns:{cols};grid-auto-rows:min-content;align-content:start">{heads}{body}</div>'
     return center(grid, "Week", "Team", right=False)
