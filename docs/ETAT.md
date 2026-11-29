@@ -1,5 +1,11 @@
 # Cleis — état
 
+## 29/11/2026 (après le brouillon 0.2.5)
+- Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
+  `docs/CONCEPTION-travail.md` (socle commun d'objets scellés reliés par `ObjectRef` /
+  `PersonRef`, rétroliens calculés sur l'appareil, fusion champ par champ, pages en CRDT).
+  En attente des choix de l'utilisateur (§ 11), puis maquettes de l'étape 0-1.
+
 ## 28/11/2026 soir (0.2.5 en préparation)
 - 0.2.4 publiée par l'utilisateur. Version passée à 0.2.5.
 - D-116 : fenêtre du .dmg (maquette 51c validée) construite par dmgbuild ; à vérifier sur un Mac :
