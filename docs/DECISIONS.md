@@ -1227,6 +1227,32 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   « My order » ni en personnalisation. Réglage Preferences › Appearance « Group same names »,
   activé par défaut.
 
+- **D-128 Pas d'onglet Projects** (29/11/2026, retour sur les maquettes). Un projet est une ligne
+  d'une table de la bibliothèque, sa page porte tâches, fichiers et notes ; ses tâches datées vont
+  au calendrier. Les écrans de l'onglet Projects du premier tour restent en « Backup » sur le
+  canevas. Pourquoi : c'est l'usage réel de l'équipe (table « Projets » de Notion + plannings).
+- **D-129 Calendrier sans grille horaire par défaut** (29/11/2026). Cartes fines par jour (titre,
+  heure éventuelle, durée, photos), mois en cartes, bascule Weekends (bande repliée). Barres
+  séparées `Day · Week · Month` et `Grid · Agenda · Team` ; Team = une ligne par personne avec sa
+  charge. L'écran « trouver un créneau » est retiré (disponibilités dans la création d'un
+  événement). Pourquoi : le pôle stratégie planifie en durées, pas en heures.
+- **D-130 Couleur sur la barre gauche seulement** (29/11/2026). Corps des cartes neutre (6 % de la
+  couleur), « From Cleis » d'une seule couleur réglable par catégorie, colonne de droite limitée à
+  mes tâches, photos à la place des initiales. Pourquoi : « des couleurs dans tous les sens ».
+  En suspens : report dans la charte après validation des maquettes.
+- **D-131 Calendriers des collègues et événements d'équipe** (29/11/2026). Collègues cochés un à
+  un (ou par groupe enregistré) depuis un sélecteur avec recherche ; c'est ce réglage qui montre
+  mon calendrier chez les autres. Calendrier « Team » (renommable) pour toute l'organisation ;
+  événements « Selected people » vus des participants et de qui affiche leur calendrier (règle
+  d'affichage, pas de secret : le confidentiel va dans un espace restreint). En suspens : défaut
+  du partage de mon calendrier (proposé : membres de l'organisation, privés toujours cachés).
+- **D-132 « Pages » renommé, fichiers dans la bibliothèque** (29/11/2026). Onglet proposé :
+  Library (en suspens : le nom). Panneau « Linked here » retiré. Fichiers de tous types intégrés
+  ou liés, visionneuse plein écran, rangés dans l'arborescence de la bibliothèque que le serveur
+  reproduit ; lisibles sans Cleis (outil libre `cleis-files` + clé de récupération, copie lisible
+  sur l'ordinateur, ou fichiers en clair sur le serveur au choix par espace). En suspens : défaut,
+  lecteurs 3D / vidéo, masquage des noms côté serveur.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

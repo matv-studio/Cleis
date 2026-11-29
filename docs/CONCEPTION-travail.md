@@ -1,7 +1,7 @@
 # Cleis — Calendrier, tâches, réunions, projets, pages : conception
 
 Proposition du 29/11/2026. Rien n'est codé. Les choix encore ouverts sont en fin de document (§ 11).
-Maquettes (9 écrans, thème sombre, à valider) : canevas « Cleis — Agenda, tâches, réunions, projets,
+Maquettes (second tour : 22 écrans + 3 en backup, thème sombre, à valider ; voir § 12) : canevas « Cleis — Agenda, tâches, réunions, projets,
 pages » (https://claude.ai/artifact/NnZejvDHRFYBXkP13heQfe) : semaine du calendrier, réunion,
 calendrier d'équipe, mes tâches, tableau d'un projet, tâche ouverte, page de compte rendu, fiche
 contact reliée, saisie rapide (raccourci global proposé : Ctrl+Alt+N, Ctrl+Shift+Space étant
@@ -340,6 +340,85 @@ elle devient une page liée ensuite, sans migration perdue.
    vérification Google).
 6. **Rôle « Commenter seulement »** : utile pour des clients invités sur un projet.
 
+## 12. Second tour (29/11/2026, retours sur les maquettes)
+
+Retours de l'utilisateur sur le premier canevas (trop dense, couleurs partout) et ce qui change.
+Les maquettes du second tour sont sur le même canevas ; le premier tour de l'onglet Projects est
+gardé en bas, rangée « Backup ».
+
+### 12.1 Navigation
+- Onglets : Vault, Contacts, **Calendar**, **Library**, Health, Activity, Settings. Plus d'onglet
+  Projects (D-128) : un projet est une ligne d'une **table** de la bibliothèque (n° de dossier,
+  client, type, état, facturation, personnes, échéance, avancement), sa page porte ses tâches,
+  ses fichiers et ses notes ; les tâches datées vont au calendrier. C'est l'usage de la table
+  « Projets Stratégie » de Notion.
+- « Pages » est renommé (D-132). Nom proposé : **Library** (pages, tables et fichiers ensemble) ;
+  autres : Docs, Wiki, Hub. Le panneau « Linked here » des pages est retiré.
+
+### 12.2 Calendrier
+- Vue par défaut **sans grille horaire** (D-129) : une colonne par jour, des cartes fines empilées
+  (titre, heure si fixée, durée, photos des personnes) ; une heure fixe reste possible
+  (« 10:00 · 1h »), une tâche n'a souvent qu'une durée (« 2h »). Mois en cartes (comme le
+  « Planning studio » de Notion). Bascule **Weekends** dans la barre (repliés en une bande
+  « 5–6 » qu'un clic déplie), réglage par défaut dans Settings › Calendar.
+- Deux barres distinctes : `Day · Week · Month` (la période) et `Grid · Agenda · Team` (la forme).
+  **Team** = une ligne par personne affichée, la semaine en colonnes, avec la charge (somme des
+  durées) : remplace les onglets « Planning Rox / Camille / Matthis » de Notion. L'ancien écran
+  « trouver un créneau » disparaît : les disponibilités s'affichent dans la fenêtre de création
+  d'un événement.
+- Couleurs (D-130) : la couleur d'un calendrier n'est que sur la **barre gauche** d'une carte, le
+  corps est neutre (6 % de la couleur). « From Cleis » (échéances, jalons, renouvellements,
+  anniversaires) : une seule couleur par défaut (celle des échéances), réglable par catégorie ;
+  la section est en bas de la barre latérale. Colonne de droite : seulement **mes** tâches ;
+  rappels alignés en bas.
+- Personnes (D-131) : la barre latérale ne montre que les collègues cochés (photo + case) et les
+  groupes enregistrés sur une ligne ; « + » ouvre un sélecteur avec recherche et groupes repliés
+  (48 membres sans défilement infini, comme les « calendar groups » d'Outlook). Mon calendrier
+  s'affiche chez les autres selon un réglage : membres de l'organisation (proposé par défaut),
+  occupé seulement, personne ; les événements privés restent cachés.
+- Événements d'organisation (D-131) : calendrier **Team** (nom modifiable par les admins), vu de
+  tous ; ou **Selected people** : vu des participants, et de ceux qui affichent le calendrier
+  d'un participant. C'est une règle d'affichage, pas un secret : un sujet confidentiel va dans
+  un espace restreint (clé à part).
+- Mon calendrier montre aussi les tâches que d'autres (chefs de projet) m'ont données (« from
+  Hugo ») ; les miennes, données à d'autres, vont sur leur calendrier.
+- Réunion : un seul **Notes** (ordre du jour avant, compte rendu après, la même page, d'un
+  modèle) au lieu de deux onglets Agenda / Minutes. Une invitation externe dit qu'elle sort du
+  chiffrement de bout en bout.
+
+### 12.3 Bibliothèque et fichiers (D-132)
+- Pages : onglets, blocs repliables, encadrés, texte coloré sobrement, tables avec colonnes de
+  texte long (deux lignes dans la table, tout à l'ouverture), vues enregistrées, table
+  verrouillée, modèles de page, menu « / ».
+- Fichiers : PDF, Excel, Word, HTML, images, vidéos, modèles 3D ; **intégrés** (aperçu dans la
+  page) ou **liés** (une ligne) ; visionneuse plein écran dans une fenêtre à part, avec les autres
+  fichiers du dossier en bas. Chaque fichier est rangé dans un dossier de la bibliothèque, et le
+  serveur crée **la même arborescence** (mêmes noms, contenu chiffré, extension `.cleis`) ;
+  déplacer dans Cleis déplace sur le serveur.
+- Lisible sans Cleis, trois choix par espace : chiffré dans un format ouvert, ouvert par un petit
+  outil libre `cleis-files` avec la clé de récupération (défaut) ; en plus une copie lisible sur
+  l'ordinateur (dossier tenu à jour) ; ou fichiers lisibles sur le serveur (sort du chiffrement
+  de bout en bout). Contrepartie de l'arborescence visible : le serveur voit les noms et tailles,
+  jamais le contenu ; un réglage « masquer les noms » (façon Cryptomator : noms chiffrés,
+  arborescence aplatie) l'évite, au prix d'un serveur illisible sans l'outil.
+- Lecteurs : PDF par Pdfium (`pdfium-render`, bibliothèque de Chromium, chargée à l'exécution) ;
+  vidéo par GStreamer (`gpui-video-player` existe pour GPUI) ; 3D glTF / GLB / OBJ par un rendu
+  wgpu (à choisir : `scena`, `three-d`…) ; Word, Excel, PowerPoint par l'aperçu du système
+  (gestionnaires `IPreviewHandler` sous Windows, `QLPreviewView` sur Mac), sinon « Ouvrir avec » ;
+  HTML dans le navigateur. À évaluer avant de coder : poids des bibliothèques, licences, essais.
+
+### 12.4 Contacts et reste
+- Fiche contact : onglet **Activity** (au lieu de Linked) avec son nombre dans un cadre (comme au
+  survol de l'icône copier) ; catégories délimitées, chacune se replie d'un clic sur sa ligne.
+- Photos libres de droits (licence Unsplash) pour les personnes des maquettes.
+- Recherche Ctrl+K sur tout Cleis ; saisie rapide Ctrl+Alt+N ; Health crée une tâche qui se
+  ferme seule quand le mot de passe change.
+
+### 12.5 Encore ouverts
+Les choix du § 11 (1, 3, 4, 5, 6) restent ; le 2 est tranché (Calendar et Library). S'y ajoutent :
+nom de « Library » ; réglage par défaut du partage de mon calendrier ; réglage par défaut de
+« lisible sans Cleis » ; choix des lecteurs 3D et vidéo.
+
 ## Sources
 
 - JSCalendar, RFC 8984 : https://www.rfc-editor.org/rfc/rfc8984 ; révision 2.0 :
@@ -348,5 +427,13 @@ elle devient une page liée ensuite, sans migration perdue.
   https://devguide.calconnect.org/iMIP/iMIPBest-Practices
 - Loro : https://github.com/loro-dev/loro ; protocole et variante chiffrée :
   https://github.com/loro-dev/protocol
+- Cryptomator, chiffrement des noms et des dossiers : https://docs.cryptomator.org/security/vault/
+- pdfium-render : https://github.com/ajrcarey/pdfium-render ; gpui-video-player :
+  https://lib.rs/crates/gpui-video-player
+- Aperçus du système : https://learn.microsoft.com/windows/win32/shell/preview-handlers ;
+  https://developer.apple.com/documentation/quicklookui/qlpreviewview
+- Groupes de calendriers Outlook :
+  https://support.microsoft.com/office/create-view-or-delete-a-calendar-group-04fc64f2-b658-450b-8dce-dd27ed660570
+- Licence Unsplash : https://unsplash.com/license
 - Vérification des permissions sensibles Google :
   https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification
