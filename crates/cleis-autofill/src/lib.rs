@@ -257,17 +257,29 @@ pub fn interrupt() {
 
 /// The focus after a move (Tab): read again until it is a password field or the system cannot
 /// tell, for up to [`FOCUS_SETTLE_MS`](cleis_core::autofill::FOCUS_SETTLE_MS).
+///
+/// In a browser "unknown" means the page is not readable yet (29/11/2026, Mac: Chromium builds
+/// its accessibility tree a second or two after being asked): the wait goes on, up to
+/// [`TREE_WAIT_MS`], until the page says what has the keyboard. Taken for a two-page sign-in
+/// too early, a one-page form was sent without its password.
 fn settled_focus<D: Driver>(driver: &mut D) -> Result<Focus, FillError> {
     const STEP: u64 = 50;
+    let settle = cleis_core::autofill::FOCUS_SETTLE_MS;
+    let browser = driver.in_browser();
     let mut focus = driver.focus();
-    // 28/11/2026: in a Mac browser the page answers "unknown" for a moment while the keyboard
-    // moves; only the password field ends the wait there.
-    let unknown_ends = !driver.in_browser();
-    for _ in 0..(cleis_core::autofill::FOCUS_SETTLE_MS / STEP) {
-        if focus == Focus::Password || (focus == Focus::Unknown && unknown_ends) {
+    let mut waited = 0;
+    loop {
+        let done = match focus {
+            Focus::Password => true,
+            Focus::Unknown if browser => waited >= TREE_WAIT_MS,
+            Focus::Unknown => true,
+            _ => waited >= settle,
+        };
+        if done {
             break;
         }
         driver.pause(Duration::from_millis(STEP));
+        waited += STEP;
         if !driver.still_target()? {
             return Err(FillError::WindowChanged);
         }
@@ -275,6 +287,9 @@ fn settled_focus<D: Driver>(driver: &mut D) -> Result<Focus, FillError> {
     }
     Ok(focus)
 }
+
+/// How long a browser's page may stay unreadable after Tab before the fill decides without it.
+pub const TREE_WAIT_MS: u64 = 3000;
 
 /// Runs a plan's actions against `driver`.
 pub fn run<D: Driver>(
@@ -980,6 +995,35 @@ mod tests {
         let mut f = form(vec![Focus::EmptyText, Focus::Password], 0);
         f.browser = true;
         f.lag = 3;
+        f.between = Some(Focus::Unknown);
+        let p = plan(true, false, f.focus(), O);
+        let r = run(
+            &mut f,
+            &p.now,
+            &values(),
+            FillMethod::Type,
+            TypingSpeed::Fast,
+        )
+        .unwrap();
+        assert_eq!(r, Outcome::Done);
+        assert_eq!(
+            f.log,
+            [
+                "type:ines@example-studio.com",
+                "Tab",
+                "type:Bk-2026!",
+                "Enter"
+            ]
+        );
+    }
+
+    /// 29/11/2026 (Mac, Brave): the page stays unreadable for a second after Tab while the
+    /// browser builds its tree; the fill waits for it instead of sending a one-page form.
+    #[test]
+    fn page_readable_a_second_after_tab() {
+        let mut f = form(vec![Focus::EmptyText, Focus::Password], 0);
+        f.browser = true;
+        f.lag = 20;
         f.between = Some(Focus::Unknown);
         let p = plan(true, false, f.focus(), O);
         let r = run(

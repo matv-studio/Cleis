@@ -234,46 +234,32 @@ const CHROMIUM: [&str; 6] = [
     "com.operasoftware.opera",
 ];
 
-/// What [`open_tree`] changed, to put back.
-pub struct OpenedTree {
-    pid: i32,
-    /// `AXEnhancedUserInterface` before (`None`: it could not be read).
-    before: Option<bool>,
-}
+/// Kept for the fill (the tree stays on afterwards: see [`open_tree`]).
+pub struct OpenedTree;
 
-impl Drop for OpenedTree {
-    fn drop(&mut self) {
-        // Left on, the flag slows window moves by window managers (Magnet, Rectangle…): back to
-        // what it was. Chromium keeps the tree it built for a while.
-        if self.before == Some(false)
-            && let Some(app) = Elem::app(self.pid)
-        {
-            app.set_bool("AXEnhancedUserInterface", false);
-        }
-    }
-}
-
-/// D-127: asks a Chromium browser for its accessibility tree.
-/// Chromium (Chrome, Brave, Edge…) builds it when a screen reader sets
-/// `AXEnhancedUserInterface` on the application; `AXManualAccessibility` is Electron's own
-/// flag, which Brave ignored (D-117 used it alone: no focused element, no page, on the user's
-/// Mac). Both are set; the first is put back when the returned value is dropped.
+/// D-127: asks a Chromium browser for its accessibility tree. Chromium (Chrome, Brave,
+/// Edge…) builds it when a screen reader sets `AXEnhancedUserInterface` on the application;
+/// `AXManualAccessibility` is Electron's own flag, which Brave ignored (D-117 used it alone: no
+/// focused element, no page). Both are set. Not waited for here (the page shows its focused
+/// element only once the keyboard moves; the password step waits for the page, see
+/// `settled_focus`), and left on: put back after each fill, Brave dropped its tree and the next
+/// fill waited about two seconds for it again (log of 29/11/2026).
 pub fn open_tree(pid: i32) -> Option<OpenedTree> {
     let app = Elem::app(pid)?;
     let before = app
         .attr("AXEnhancedUserInterface")
         .and_then(|v| v.downcast::<CFBoolean>())
         .map(bool::from);
+    if before == Some(true) {
+        return Some(OpenedTree);
+    }
     let manual = app.set_bool("AXManualAccessibility", true);
     let enhanced = app.set_bool("AXEnhancedUserInterface", true);
-    // Not waited for (29/11/2026: waiting for the focused element cost 1.5 s twice per fill, and
-    // the page only shows it once the keyboard moves): the username is typed meanwhile, and the
-    // password step waits for its field as it does anyway. The set calls report a failure even
-    // when Brave builds its tree.
+    // The set calls report a failure even when Brave builds its tree.
     crate::log(&format!(
         "mac: tree asked (manual {manual}, enhanced {enhanced}, was {before:?})"
     ));
-    Some(OpenedTree { pid, before })
+    Some(OpenedTree)
 }
 
 /// Makes a browser's web pages readable before a fill. Returns whether `program` is a browser,

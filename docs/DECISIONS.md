@@ -1206,14 +1206,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   connexion en deux pages (Maj+Tab, Entrée : g2a.com répondait « mot de passe non valide »), puis
   attendait 10 s un champ qu'il ne pouvait pas voir. Cause : `AXManualAccessibility` est le drapeau
   d'Electron ; Chromium (Chrome, Brave, Edge…) construit son arbre quand un lecteur d'écran met
-  `AXEnhancedUserInterface` sur l'application. Cleis met les deux sans attendre (une première
-  version attendait l'élément focalisé, 1,5 s deux fois par remplissage : la page ne le montre
-  qu'une fois le clavier déplacé ; l'identifiant se tape pendant que l'arbre se construit, et
-  l'étape du mot de passe attend son champ de toute façon), et remet `AXEnhancedUserInterface` à sa valeur d'avant
-  à la fin du remplissage (laissé allumé, il ralentit les gestionnaires de fenêtres). Le même
-  journal montre un mot de passe tapé dans le champ de Brave, Secure Input allumé, et arrivé : le
-  collage de D-125 n'était pas la cause et il est retiré (les valeurs restent tapées) ; le
-  presse-papiers du mode « Paste » garde l'exclusion des historiques et sa remise en état.
+  `AXEnhancedUserInterface` sur l'application. Cleis met les deux et les laisse allumés : remis à
+  leur valeur après chaque remplissage, Brave défaisait son arbre et le suivant attendait de
+  nouveau environ 2 s (journal du 29/11 ; contrepartie : un gestionnaire de fenêtres peut animer
+  moins vite les fenêtres de ce navigateur). Rien n'est attendu avant de taper l'identifiant (une
+  première version attendait l'élément focalisé, 1,5 s deux fois par remplissage : la page ne le
+  montre qu'une fois le clavier déplacé). Après Tab, dans un navigateur, un champ « inconnu » veut
+  dire « page pas encore lisible » : Cleis attend jusqu'à 3 s qu'elle dise ce qui a le clavier,
+  au lieu de conclure à une connexion en deux pages (le journal du 29/11 montre g2a.com envoyé
+  une première fois sans mot de passe pour cette raison). Le même journal montre un mot de passe
+  tapé dans le champ de Brave, Secure Input allumé, et arrivé : le collage de D-125 n'était pas la
+  cause et il est retiré (les valeurs restent tapées) ; le presse-papiers du mode « Paste » garde
+  l'exclusion des historiques et sa remise en état.
 - **D-123 Éléments de même nom regroupés** (28/11/2026, maquettes 53c–53e). Dans un même dossier,
   les éléments de même nom (casse et accents à part) tiennent sur une ligne : l'icône devient « › »
   au survol, « ⌄ » ouverte ; nombre de comptes dans Username, site commun, état le plus urgent,

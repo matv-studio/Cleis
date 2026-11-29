@@ -214,8 +214,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   c'est lui qu'on lit pour comprendre un remplissage raté sur le Mac de l'utilisateur (dossier
   ouvert à la session par `device_request_folder_access`, puis `device_stage_files`).
 - Mac, navigateurs Chromium : l'arbre d'Accessibilité s'obtient par `AXEnhancedUserInterface`
-  (`AXManualAccessibility` ne vaut que pour Electron), remis à sa valeur après le remplissage
-  (D-127, `macos_ax::open_tree`).
+  (`AXManualAccessibility` ne vaut que pour Electron), laissé allumé (remis à zéro, Brave défait
+  son arbre) ; l'arbre arrive 1 à 2 s après la demande : `settled_focus` attend jusqu'à
+  `TREE_WAIT_MS` dans un navigateur (D-127, `macos_ax::open_tree`).
 - Mac : une fenêtre de Cleis se ferme en deux temps (`cleis_autofill::retire_view`, puis
   `remove_window` 200 ms après), sinon AppKit plante sur un Mac à Touch Bar (D-117).
 - Essais de l'Accessibilité (D-117) : `app.ax_needed` / `app.ax_allowed` remplacés ; Windows Hello
