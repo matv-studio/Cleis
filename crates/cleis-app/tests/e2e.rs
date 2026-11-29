@@ -5215,3 +5215,184 @@ fn fill_while_locked_with_hello(cx: &mut TestAppContext) {
     );
     cleis_app::opening::set_hello_stand_in(None);
 }
+
+/// Calendar (0.3.0, mockups Cal-NewMenu, Cal-New, Cal-MyTasks): "+ New ▾" › Event, filled and
+/// created; opened again, renamed, deleted; a time that cannot be read is refused; a task with a
+/// duration, done from My Tasks, a subtask added and ticked; the month and the weekends.
+#[gpui_kit::test]
+fn calendar_events_and_tasks(cx: &mut TestAppContext) {
+    use cleis_core::work::Colour;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let (events0, tasks0) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, Tab::Calendar);
+        assert!(!s.agenda.events.is_empty(), "the demo's week");
+        (s.agenda.events.len(), s.agenda.tasks.len())
+    });
+
+    // "+ New ▾": the whole button opens the menu; Event opens the form.
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    assert!(window_has(cx, h, "new-event"));
+    act(cx, h, |w, cx| w.click("new-event", cx));
+    assert!(window_has(cx, h, "work-form"));
+    act(cx, h, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Grading review — Example Hotels", cx);
+        w.click("form-start", cx);
+        w.press("ctrl-a", cx);
+        w.input("25:00", cx);
+        w.click("form-save", cx);
+    });
+    // A time that cannot be read: said in the form, nothing saved.
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().expect("still open");
+        assert!(f.error.is_some());
+        assert_eq!(s.agenda.events.len(), events0);
+    });
+    act(cx, h, |w, cx| {
+        w.click("form-start", cx);
+        w.press("ctrl-a", cx);
+        w.input("14:00", cx);
+        w.click("form-end", cx);
+        w.press("ctrl-a", cx);
+        w.input("15h30", cx);
+        w.click("colour-Teal", cx);
+        w.click("form-reminder", cx);
+        w.click("form-invite", cx);
+        w.click("form-save", cx);
+    });
+    let id = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.form.is_none());
+        let e = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| e.title == "Grading review — Example Hotels")
+            .expect("created");
+        assert_eq!((e.start, e.end), (Some(14 * 60), Some(15 * 60 + 30)));
+        assert_eq!(e.colour, Colour::Teal);
+        assert_eq!(e.reminder, Some(15));
+        assert!(e.invite);
+        // Kept in the vault, sealed with the rest.
+        assert!(s.vault.events().unwrap().iter().any(|x| x.id == e.id));
+        e.id
+    });
+
+    // A click on its card opens it again; renamed, then deleted.
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s.agenda.events.iter().find(|e| e.id == id).unwrap();
+        format!("ev-{}-{}", e.id, e.day)
+    });
+    act(cx, h, |w, cx| {
+        w.click(gpui_kit::SharedString::from(card), cx)
+    });
+    act(cx, h, |w, cx| {
+        w.click("form-title", cx);
+        w.press("ctrl-a", cx);
+        w.input("Grading review", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s.agenda.events.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(e.title, "Grading review");
+        assert_eq!(s.agenda.events.len(), events0 + 1);
+    });
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s.agenda.events.iter().find(|e| e.id == id).unwrap();
+        format!("ev-{}-{}", e.id, e.day)
+    });
+    act(cx, h, |w, cx| {
+        w.click(gpui_kit::SharedString::from(card), cx)
+    });
+    act(cx, h, |w, cx| w.click("form-delete", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.agenda.events.len(), events0);
+        assert!(!s.vault.events().unwrap().iter().any(|x| x.id == id));
+    });
+
+    // A task: "+ New ▾" › Task, a duration.
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-task", cx));
+    act(cx, h, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Shoot the lobby", cx);
+        w.click("form-duration", cx);
+        w.press("ctrl-a", cx);
+        w.input("4h", cx);
+        w.click("form-save", cx);
+    });
+    let task = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.agenda.tasks.len(), tasks0 + 1);
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.title == "Shoot the lobby")
+            .unwrap();
+        assert_eq!(k.duration, Some(240));
+        assert!(k.day.is_some());
+        k.id
+    });
+
+    // My Tasks: done, a subtask added and ticked.
+    act(cx, h, |w, cx| w.click("view-tasks", cx));
+    act(cx, h, |w, cx| {
+        w.click(gpui_kit::SharedString::from(format!("task-{task}")), cx)
+    });
+    assert!(window_has(cx, h, "task-detail"));
+    act(cx, h, |w, cx| w.click("sub-add", cx));
+    act(cx, h, |w, cx| {
+        w.click("sub-input", cx);
+        w.input("Wide shot", cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("sub-0", cx));
+    act(cx, h, |w, cx| w.click("detail-done", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let k = s
+            .vault
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|k| k.id == task)
+            .unwrap();
+        assert_eq!(k.subtasks.len(), 1);
+        assert!(k.subtasks[0].done);
+        assert!(k.done.is_some());
+        assert_eq!(s.prefs.calendar.view, "tasks");
+    });
+
+    // The month, the weekends: kept in the preferences.
+    act(cx, h, |w, cx| w.click("view-grid", cx));
+    act(cx, h, |w, cx| w.click("span-month", cx));
+    act(cx, h, |w, cx| w.click("cal-weekends", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.prefs.calendar.span, "month");
+        assert!(s.prefs.calendar.weekends);
+        let saved = s.vault.saved_preferences().unwrap().unwrap();
+        assert!(saved.calendar.weekends);
+    });
+    // Esc closes "+ New ▾".
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(!window_has(cx, h, "new-event"));
+}

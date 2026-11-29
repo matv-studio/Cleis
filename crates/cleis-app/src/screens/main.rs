@@ -51,6 +51,7 @@ pub fn render(
     let tab = s.tab;
     let page: AnyElement = match tab {
         Tab::Vault => vault_page(s, &t, window, cx).into_any_element(),
+        Tab::Calendar => super::agenda::page(s, &t, cx).into_any_element(),
         Tab::Contacts => super::contacts::page(s, &t, cx).into_any_element(),
         Tab::Health => super::health::page(s, &t, cx).into_any_element(),
         Tab::Activity => super::org::activity(s, &t, cx).into_any_element(),
@@ -92,6 +93,16 @@ pub fn render(
                 if k.key == "enter" && this.session().is_some_and(|s| s.confirm.is_some()) {
                     cx.stop_propagation();
                     this.cancel_confirm(cx);
+                    return;
+                }
+                // "+ New ▾" open: E for an event, T for a task.
+                if this
+                    .session()
+                    .is_some_and(|s| s.main_focus.is_focused(window))
+                    && k.modifiers.number_of_modifiers() == 0
+                    && this.agenda_key(k.key.as_str(), window, cx)
+                {
+                    cx.stop_propagation();
                     return;
                 }
                 // Item shortcuts (mockup 33) while no box has the keyboard.
@@ -144,6 +155,10 @@ pub fn render(
                     match this.session().map(|s| s.tab) {
                         Some(crate::app::Tab::Vault) => this.new_entry(window, cx),
                         Some(crate::app::Tab::Contacts) => this.new_contact(window, cx),
+                        // The calendar's "New" is an event (its menu offers the task).
+                        Some(crate::app::Tab::Calendar) => {
+                            this.open_new_on(super::agenda::FormKind::Event, None, window, cx)
+                        }
                         _ => {}
                     }
                 } else if pressed(k, &p.app_key("search")) {
@@ -216,6 +231,7 @@ pub fn render(
         })
         .when_some(super::places::dialog(s, &t, cx), |d, dlg| d.child(dlg))
         .when_some(update_dialog, |d, dlg| d.child(dlg))
+        .when_some(super::agenda::form_dialog(s, &t, cx), |d, dlg| d.child(dlg))
         .when_some(super::ctx::outside(s, cx), |d, m| d.child(m))
         .when_some(super::ctx::render(s, &t, window, cx), |d, m| d.child(m))
         // A column's edge let go anywhere (vault, contacts): its width is kept.
@@ -253,6 +269,15 @@ fn topbar(
         }
     } else {
         tabs.push((Tab::Vault, None, "tab-Vault".into(), tr("Vault").into()));
+    }
+    // D-138: Calendar comes right after the vaults.
+    if s.prefs.tabs.calendar {
+        tabs.push((
+            Tab::Calendar,
+            None,
+            "tab-Calendar".into(),
+            tr("Calendar").into(),
+        ));
     }
     if s.prefs.tabs.contacts {
         tabs.push((
@@ -437,6 +462,9 @@ fn topbar(
                     .on_click(cx.listener(|this, _, window, cx| this.lock(window, cx)))
                     .test_support(),
                 )
+                .when(s.tab == Tab::Calendar, |d| {
+                    d.child(super::agenda::new_button(s, t, cx))
+                })
                 .when_some(primary, |d, (id, label)| {
                     d.child(
                         button(id, t, BtnKind::Primary, false)

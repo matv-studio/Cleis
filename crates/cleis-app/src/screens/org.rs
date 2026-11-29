@@ -4952,6 +4952,56 @@ impl CleisApp {
 /// Dialogs opened for screenshots (`--menu`).
 pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Context<CleisApp>) {
     match m {
+        // Calendar (0.3.0): "+ New ▾" open, the Event and Task forms filled as in Cal-New.
+        "new-work" => {
+            if let Some(s) = app.session() {
+                s.agenda.new_menu = true;
+            }
+        }
+        "event-form" | "task-form" => {
+            use crate::screens::agenda::FormKind;
+            let kind = if m == "event-form" {
+                FormKind::Event
+            } else {
+                FormKind::Task
+            };
+            let day = crate::screens::agenda::today() + 1;
+            app.open_new_on(kind, Some(day), window, cx);
+            if let Some(s) = app.session() {
+                let people: Vec<cleis_core::work::Person> = s
+                    .org
+                    .as_ref()
+                    .and_then(|o| o.state.as_ref())
+                    .map(|st| {
+                        st.members
+                            .iter()
+                            .filter(|x| x.id != st.me.id)
+                            .take(2)
+                            .map(|x| cleis_core::work::Person::Member(x.id))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(f) = s.agenda.form.as_mut() {
+                    f.people = people;
+                    if kind == FormKind::Event {
+                        f.reminder = Some(15);
+                    }
+                    let (title, a, b) = if kind == FormKind::Event {
+                        ("Grading review — Example Hotels", "14:00", "15:00")
+                    } else {
+                        ("Shoot the lobby — Example Hotels", "", "4h")
+                    };
+                    let (t, x, y) = if kind == FormKind::Event {
+                        (f.title.clone(), f.start.clone(), f.end.clone())
+                    } else {
+                        (f.title.clone(), f.time.clone(), f.duration.clone())
+                    };
+                    t.update(cx, |i, cx| i.set_value(title, window, cx));
+                    x.update(cx, |i, cx| i.set_value(a, window, cx));
+                    y.update(cx, |i, cx| i.set_value(b, window, cx));
+                }
+            }
+        }
         "place-github" | "place-sftp" => {
             let kind = if m == "place-github" {
                 crate::sync::Provider::GitHub

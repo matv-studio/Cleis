@@ -13,13 +13,15 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, SharedString, div, px};
 
 // Account holds what Security and Profile were (27/11/2026, mockups 39a, 39b).
-const ACCOUNT: [(&str, &str); 5] = [
+const ACCOUNT: [(&str, &str); 6] = [
     ("cloud", "Account"),
     ("gear", "Preferences"),
     ("fill", "Autofill"),
     ("sync", "Sync & backups"),
     // Mockup 38: every keyboard shortcut, the system-wide ones included.
     ("keyboard", "Shortcuts"),
+    // 0.3.0 (mockup Settings-Calendar): the week, the layers From Cleis.
+    ("calendar", "Calendar"),
 ];
 
 /// Pages of the navigation: `(group, organization key, [(icon, name)])`. Without an
@@ -176,6 +178,7 @@ pub fn page(
     let body = match s.settings_page {
         "Autofill" => autofill(s, s.ax_state, t, cx),
         "Shortcuts" => super::keys::page(s, af, t, cx),
+        "Calendar" => super::agenda::settings_page(s, t, cx),
         "Import & export" => super::import::page(s, t, cx),
         p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
         "Security" | "Profile" => super::account::page(s, s.account_pick, hosts, t, cx),
@@ -300,6 +303,14 @@ fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context
                         }),
                 ),
         )
+        .child(tab_row(
+            "tab-calendar",
+            "calendar",
+            "Calendar tab",
+            p.tabs.calendar,
+            |p| p.tabs.calendar = !p.tabs.calendar,
+            cx,
+        ))
         .child(tab_row(
             "tab-contacts",
             "users",
@@ -1456,6 +1467,9 @@ impl CleisApp {
             s.refilter();
         }
         if !s.prefs.tabs.activity && s.tab == crate::app::Tab::Activity {
+            s.tab = crate::app::Tab::Vault;
+        }
+        if !s.prefs.tabs.calendar && s.tab == crate::app::Tab::Calendar {
             s.tab = crate::app::Tab::Vault;
         }
         if let Err(e) = s.vault.set_preferences(&s.prefs) {

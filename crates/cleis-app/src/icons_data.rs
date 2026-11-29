@@ -242,4 +242,47 @@ pub const ICONS: &[(&str, &[u8])] = &[
         "icons/autoscroll.svg",
         include_bytes!("../assets/icons/autoscroll.svg"),
     ),
+    (
+        "icons/chevronL.svg",
+        include_bytes!("../assets/icons/chevronL.svg"),
+    ),
+    (
+        "icons/panelLeft.svg",
+        include_bytes!("../assets/icons/panelLeft.svg"),
+    ),
+    (
+        "icons/panelRight.svg",
+        include_bytes!("../assets/icons/panelRight.svg"),
+    ),
+    (
+        "icons/repeat.svg",
+        include_bytes!("../assets/icons/repeat.svg"),
+    ),
+    ("icons/flag.svg", include_bytes!("../assets/icons/flag.svg")),
+    ("icons/bell.svg", include_bytes!("../assets/icons/bell.svg")),
+    (
+        "icons/expand.svg",
+        include_bytes!("../assets/icons/expand.svg"),
+    ),
+    (
+        "icons/subtask.svg",
+        include_bytes!("../assets/icons/subtask.svg"),
+    ),
+    (
+        "icons/video.svg",
+        include_bytes!("../assets/icons/video.svg"),
+    ),
+    (
+        "icons/checkbox.svg",
+        include_bytes!("../assets/icons/checkbox.svg"),
+    ),
+    (
+        "icons/checkboxOn.svg",
+        include_bytes!("../assets/icons/checkboxOn.svg"),
+    ),
+    (
+        "icons/slash.svg",
+        include_bytes!("../assets/icons/slash.svg"),
+    ),
+    ("icons/pen.svg", include_bytes!("../assets/icons/pen.svg")),
 ];

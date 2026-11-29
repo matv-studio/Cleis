@@ -24,6 +24,8 @@ pub enum FolderDialog {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Vault,
+    /// Events and tasks (0.3.0).
+    Calendar,
     Contacts,
     Health,
     /// Organization activity log (screen 11): members who may audit.
@@ -291,6 +293,8 @@ pub struct Session {
     pub history: crate::nav::History,
     /// The day the renewal dates were last moved on (D-122).
     pub rolled_day: i64,
+    /// Calendar tab: events, tasks, the day shown, the form (0.3.0).
+    pub agenda: crate::screens::agenda::AgendaUi,
 }
 
 /// Vaults shown by the Vault tab: everything (one tab), the personal vault, or one organization
@@ -1512,6 +1516,7 @@ impl CleisApp {
             pin_setup: None,
             history: Default::default(),
             rolled_day: 0,
+            agenda: Default::default(),
         };
         match s.prefs.start_in.as_str() {
             "favorites" => s.filter = Filter::Favorites,
@@ -1523,6 +1528,7 @@ impl CleisApp {
         s.refilter();
         window.focus(&s.main_focus.clone(), cx);
         self.phase = Phase::Main(Box::new(s));
+        self.load_agenda();
         self.load_org(cx);
         self.roll_renewals(cx);
         // Start in a vault tab (mockup 37k): known once the organizations are loaded.

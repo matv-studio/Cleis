@@ -1,4 +1,5 @@
 pub mod account;
+pub mod agenda;
 pub mod calendar;
 pub mod cloud;
 pub mod columns;

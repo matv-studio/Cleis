@@ -90,6 +90,7 @@ fn main() {
     }
     let unlocked = flag("--unlocked") && demo;
     let tab = value("--tab");
+    let cal = value("--cal");
     let page = value("--page");
     let quick_access = flag("--quick-access") && unlocked;
     let menu = value("--menu").filter(|_| unlocked);
@@ -209,6 +210,27 @@ fn main() {
                         if let Some(s) = app.session() {
                             if !no_org {
                                 cleis_app::demo::org(s);
+                                cleis_app::demo::agenda_people(s);
+                            }
+                            // Calendar captures: `--cal week|month|day|tasks`.
+                            if let Some(c) = cal.clone() {
+                                match c.as_str() {
+                                    "tasks" => {
+                                        s.prefs.calendar.view = "tasks".into();
+                                        s.prefs.calendar.span = "day".into();
+                                        s.agenda.task = s
+                                            .agenda
+                                            .tasks
+                                            .iter()
+                                            .find(|t| !t.subtasks.is_empty())
+                                            .map(|t| t.id);
+                                    }
+                                    "month-weekends" => {
+                                        s.prefs.calendar.span = "month".into();
+                                        s.prefs.calendar.weekends = true;
+                                    }
+                                    span => s.prefs.calendar.span = span.into(),
+                                }
                             }
                             // Screenshots of a vault opened with nothing: the open padlock (27/11/2026).
                             if unlock_with.as_deref() == Some("nothing") {
@@ -238,6 +260,7 @@ fn main() {
                             }
                             s.tab = match tab.as_deref() {
                                 Some("contacts") => cleis_app::app::Tab::Contacts,
+                                Some("calendar") => cleis_app::app::Tab::Calendar,
                                 Some("health") => cleis_app::app::Tab::Health,
                                 Some("activity") => cleis_app::app::Tab::Activity,
                                 Some("settings") => cleis_app::app::Tab::Settings,
@@ -263,6 +286,7 @@ fn main() {
                                     "devices" => "Devices",
                                     "spaces" => "Spaces",
                                     "shortcuts" => "Shortcuts",
+                                    "calendar" => "Calendar",
                                     _ => "Preferences",
                                 };
                                 if p == "server-here"

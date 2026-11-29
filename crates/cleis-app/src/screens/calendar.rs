@@ -21,6 +21,8 @@ pub enum CalTarget {
     Birthday,
     /// A date column of the contacts.
     ContactCustom(ColumnId),
+    /// The day of the Event or Task form (0.3.0).
+    Work,
 }
 
 /// The calendar open below a date box, on the month shown.
@@ -62,6 +64,18 @@ fn read(text: &str) -> Option<NaiveDate> {
 
 /// The text of the box a calendar fills.
 fn text_of(s: &Session, target: &CalTarget, cx: &gpui_kit::App) -> String {
+    if *target == CalTarget::Work {
+        return s
+            .agenda
+            .form
+            .as_ref()
+            .and_then(|f| f.day)
+            .map(|d| {
+                let (y, m, dd) = cleis_core::work::ymd(d);
+                format!("{y:04}-{m:02}-{dd:02}")
+            })
+            .unwrap_or_default();
+    }
     if let Some(i) = contact_input(s, target) {
         return i.read(cx).value().to_string();
     }
@@ -69,7 +83,7 @@ fn text_of(s: &Session, target: &CalTarget, cx: &gpui_kit::App) -> String {
         return String::new();
     };
     match target {
-        CalTarget::Birthday | CalTarget::ContactCustom(_) => String::new(),
+        CalTarget::Birthday | CalTarget::ContactCustom(_) | CalTarget::Work => String::new(),
         CalTarget::Field(f) => ed
             .inputs
             .get(f)
@@ -409,6 +423,11 @@ impl CleisApp {
     fn write_date(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let Some(cal) = s.calendar.take() else { return };
+        if cal.target == CalTarget::Work {
+            let day = cleis_core::entry::iso_days(&text);
+            self.form_date(day, cx);
+            return;
+        }
         if let Some(i) = contact_input(s, &cal.target) {
             i.update(cx, |st, cx| st.set_value(text, window, cx));
             match cal.target {
@@ -423,7 +442,7 @@ impl CleisApp {
         }
         let Some(ed) = s.editor.as_ref() else { return };
         let input = match &cal.target {
-            CalTarget::Birthday | CalTarget::ContactCustom(_) => None,
+            CalTarget::Birthday | CalTarget::ContactCustom(_) | CalTarget::Work => None,
             CalTarget::Field(f) => ed.inputs.get(f).cloned(),
             CalTarget::Custom(id) => ed
                 .custom
@@ -437,7 +456,7 @@ impl CleisApp {
         match cal.target {
             CalTarget::Field(f) => self.commit_field(f, cx),
             CalTarget::Custom(id) => self.commit_custom(&id, cx),
-            CalTarget::Birthday | CalTarget::ContactCustom(_) => {}
+            CalTarget::Birthday | CalTarget::ContactCustom(_) | CalTarget::Work => {}
         }
         cx.notify();
     }

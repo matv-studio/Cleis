@@ -1619,8 +1619,19 @@ impl CleisApp {
         let closed = if s.ctx.is_some() {
             s.ctx = None;
             true
+        } else if s.agenda.new_menu {
+            s.agenda.new_menu = false;
+            true
+        } else if s.agenda.form.as_ref().is_some_and(|f| f.menu.is_some()) {
+            if let Some(f) = s.agenda.form.as_mut() {
+                f.menu = None;
+            }
+            true
         } else if s.calendar.is_some() {
             s.calendar = None;
+            true
+        } else if s.agenda.form.is_some() {
+            s.agenda.form = None;
             true
         } else if s.wheel.is_some() {
             self.toggle_wheel(cx);

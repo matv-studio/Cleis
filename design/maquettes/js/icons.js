@@ -89,5 +89,18 @@ const P = {
   wallet: '<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H12v2"/><rect x="2" y="5" width="12" height="8.5" rx="1.5"/><path d="M14 8h-2.8a1.3 1.3 0 0 0 0 2.6H14"/>',
   starFill: '<path fill="currentColor" d="m8 2 1.8 3.8 4.1.5-3 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1-3-2.9 4.1-.5Z"/>',
   autoscroll: '<circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r=".8" fill="currentColor"/><path d="m6 5.3 2-2 2 2M6 10.7l2 2 2-2"/>',
+  chevronL: '<path d="m10 4-4 4 4 4"/>',
+  panelLeft: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/>',
+  panelRight: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/>',
+  repeat: '<path d="M2.5 7V6a2 2 0 0 1 2-2h9l-2-2M13.5 9v1a2 2 0 0 1-2 2h-9l2 2"/>',
+  flag: '<path d="M3 14.5V2M3 2.5h8l-1.5 3 1.5 3H3"/>',
+  bell: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1.5 1.5h-11ZM6.5 14h3"/>',
+  expand: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/>',
+  subtask: '<path d="M4 3v5.5a2 2 0 0 0 2 2h7M10.5 8l2.5 2.5-2.5 2.5"/>',
+  video: '<rect x="1.5" y="4" width="9" height="8" rx="1.5"/><path d="m10.5 7 4-2.5v7l-4-2.5"/>',
+  checkbox: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/>',
+  checkboxOn: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="m5 8 2 2 4-4"/>',
+  slash: '<path d="m4.5 11.5 7-7"/>',
+  pen: '<path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5V10.5Z"/>',
 };
 export const i = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 16 16" aria-hidden="true">${P[name] || ''}</svg>`;
