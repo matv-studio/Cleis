@@ -171,6 +171,13 @@ for theme in ${THEMES:-dark}; do
   shot "ctx-list-$theme" --demo --unlocked --menu ctx-list --theme $theme
   shot "ctx-sidebar-$theme" --demo --unlocked --menu ctx-sidebar --theme $theme
   shot "calendar-$theme" --demo --unlocked --menu calendar --theme $theme
+  # 30/11/2026 (0.3.0, D-152): Library sections, right-click with its submenu, My Tasks, detail.
+  shot "lib-projects-$theme" --demo --unlocked --tab library --lib projects --theme $theme
+  shot "lib-context-$theme" --demo --unlocked --tab library --lib context --theme $theme
+  shot "cal-week-$theme" --demo --unlocked --tab calendar --cal week --theme $theme
+  shot "cal-detail-$theme" --demo --unlocked --tab calendar --cal detail --theme $theme
+  shot "cal-detail-task-$theme" --demo --unlocked --tab calendar --cal detail-task --theme $theme
+  shot "cal-tasks-$theme" --demo --unlocked --tab calendar --cal tasks --theme $theme
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme
   shot "ctx-member-$theme" --demo --unlocked --tab settings --page members --menu ctx-member --theme $theme
   shot "confirm-transfer-$theme" --demo --unlocked --tab settings --page members --menu confirm-transfer --theme $theme

@@ -158,31 +158,47 @@ pub struct LibraryUi {
     pub new_menu: bool,
     /// A page dragged in the sidebar, and where it would go.
     pub drop_on: Option<PageId>,
+    /// Organizations whose section was asked for (made once by an admin).
+    pub asked_sections: BTreeSet<String>,
     /// A tab of a tabs block being renamed.
     pub tab_rename: Option<(PageId, String, Entity<InputState>, Subscription)>,
 }
 
 // ---------- the tree ----------
 
-/// The spaces shown as sections: the organizations' first, then the personal vault's.
+/// The sections of the sidebar (D-152): one per organization (its calendar space, given to
+/// every member, so a page of the team is everyone's), then Private (this vault's own space).
+/// The vault's folders are not the Library's: inside a section the user makes the folders and
+/// pages they want. A space that already holds pages keeps its section, so nothing is hidden.
 pub fn sections(s: &Session) -> Vec<(SpaceId, String)> {
-    let mut org = vec![];
-    let mut own = vec![];
-    for sp in &s.spaces {
-        if sp.for_contacts || sp.calendar {
-            continue;
-        }
-        if s.org_of(sp.id).is_some() {
-            org.push((sp.id, sp.name.clone()));
-        } else {
-            own.push((sp.id, sp.name.clone()));
+    let mut v: Vec<(SpaceId, String)> = vec![];
+    for (key, name) in s.org_tabs() {
+        if let Some(cal) = super::agenda_org::calendar_of(s, &key) {
+            v.push((cal, name));
         }
     }
-    if own.len() == 1 {
-        own[0].1 = tr("Private").into();
+    let home = s.vault.home_space();
+    v.push((home, tr("Private").into()));
+    let mut extra: Vec<SpaceId> = s
+        .library
+        .nodes
+        .values()
+        .map(|n| n.space)
+        .filter(|sp| !v.iter().any(|x| x.0 == *sp))
+        .collect();
+    extra.sort();
+    extra.dedup();
+    for sp in extra {
+        let name = s
+            .spaces
+            .iter()
+            .chain(s.agenda.spaces.iter())
+            .find(|x| x.id == sp)
+            .map(|x| x.name.clone())
+            .unwrap_or_else(|| tr("Shared").into());
+        v.push((sp, name));
     }
-    org.extend(own);
-    org
+    v
 }
 
 /// Whether a page is in the trash, itself or through a page above it.
@@ -1071,15 +1087,23 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
         .flex()
         .flex_col()
         .child(bar(s, Some(id), t, cx))
-        .when(table, |d| {
-            d.child(
-                div()
-                    .px(px(20.))
-                    .pt(px(24.))
-                    .child(header(s, id, n, true, t, cx)),
-            )
-        })
-        .child(body)
+        .child(page_in(
+            format!("lib-page-{id}"),
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .when(table, |d| {
+                    d.child(
+                        div()
+                            .px(px(20.))
+                            .pt(px(24.))
+                            .child(header(s, id, n, true, t, cx)),
+                    )
+                })
+                .child(body),
+        ))
 }
 
 /// The icon and the title of the open page.
@@ -1692,7 +1716,10 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
             scrim(t)
                 .id("lib-new-scrim")
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(dialog.test_support()),
+                .child(menu_in(
+                    "lib-new-dialog-in",
+                    div().child(dialog.test_support()),
+                )),
         )
         .with_priority(1)
         .into_any_element(),
@@ -1802,86 +1829,92 @@ fn options_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
     }
     let name = tr_dyn(np.template.name());
     Some(
-        div()
-            .id("lib-options")
-            .w(px(OPTIONS_W))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .border_l_1()
-            .border_color(t.line)
-            .bg(t.chrome)
-            .child(
+        panel_in(
+            "lib-options-in",
+            div().h_full().flex_none().child(
                 div()
-                    .px(px(16.))
-                    .pt(px(14.))
-                    .pb(px(8.))
+                    .id("lib-options")
+                    .w(px(OPTIONS_W))
+                    .flex_none()
                     .flex()
-                    .items_start()
+                    .flex_col()
+                    .border_l_1()
+                    .border_color(t.line)
+                    .bg(t.chrome)
                     .child(
                         div()
-                            .flex_1()
+                            .px(px(16.))
+                            .pt(px(14.))
+                            .pb(px(8.))
                             .flex()
-                            .flex_col()
-                            .child(div().text_size(TEXT_LG).font_weight(W_STRONG).child(name))
+                            .items_start()
                             .child(
                                 div()
-                                    .text_size(TEXT_XS)
-                                    .text_color(t.text_muted)
-                                    .child(tr("Template options · change them later in the table")),
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div().text_size(TEXT_LG).font_weight(W_STRONG).child(name),
+                                    )
+                                    .child(
+                                        div().text_size(TEXT_XS).text_color(t.text_muted).child(
+                                            tr("Template options · change them later in the table"),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                icon_button("lib-opt-close", t, "x", true)
+                                    .on_click(cx.listener(|this, _, _, cx| this.close_new_page(cx)))
+                                    .test_support(),
                             ),
                     )
                     .child(
-                        icon_button("lib-opt-close", t, "x", true)
-                            .on_click(cx.listener(|this, _, _, cx| this.close_new_page(cx)))
-                            .test_support(),
-                    ),
-            )
-            .child(
-                div()
-                    .id("lib-opt-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(px(16.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(opt_label(t, tr("Columns")))
-                    .child(cols)
-                    .child(opt_label(t, tr("Views")))
-                    .child(views)
-                    .when(np.template == Template::ProjectTable, |d| {
-                        d.child(opt_label(t, tr("Each project page holds")))
-                            .child(holds)
-                    })
-                    .child(div().h(px(12.))),
-            )
-            .child(
-                div()
-                    .p(px(12.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(
-                        button("lib-opt-back", t, BtnKind::Default, false)
-                            .child(tr("Back"))
-                            .on_click(cx.listener(|this, _, _, cx| this.options_back(cx)))
-                            .test_support(),
+                        div()
+                            .id("lib-opt-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(px(16.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
+                            .child(opt_label(t, tr("Columns")))
+                            .child(cols)
+                            .child(opt_label(t, tr("Views")))
+                            .child(views)
+                            .when(np.template == Template::ProjectTable, |d| {
+                                d.child(opt_label(t, tr("Each project page holds")))
+                                    .child(holds)
+                            })
+                            .child(div().h(px(12.))),
                     )
                     .child(
-                        button("lib-opt-create", t, BtnKind::Primary, false)
-                            .child(tr("Create the table"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.create_new_page(window, cx)),
+                        div()
+                            .p(px(12.))
+                            .border_t_1()
+                            .border_color(t.line)
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                button("lib-opt-back", t, BtnKind::Default, false)
+                                    .child(tr("Back"))
+                                    .on_click(cx.listener(|this, _, _, cx| this.options_back(cx)))
+                                    .test_support(),
                             )
-                            .test_support(),
-                    ),
-            )
-            .test_support()
-            .into_any_element(),
+                            .child(
+                                button("lib-opt-create", t, BtnKind::Primary, false)
+                                    .child(tr("Create the table"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.create_new_page(window, cx)
+                                    }))
+                                    .test_support(),
+                            ),
+                    )
+                    .test_support(),
+            ),
+        )
+        .into_any_element(),
     )
 }
 
@@ -2083,6 +2116,26 @@ impl CleisApp {
     pub fn ensure_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The calendar shows a task's page: the pages are read as soon as the vault is open.
         self.load_library();
+        // An organization's section is its calendar space: an admin opening the Library makes
+        // it for everyone, once.
+        let missing: Vec<String> = match self.session() {
+            Some(s) if s.tab == crate::app::Tab::Library => s
+                .org_tabs()
+                .into_iter()
+                .map(|(k, _)| k)
+                .filter(|k| {
+                    super::agenda_org::calendar_of(s, k).is_none()
+                        && !s.library.asked_sections.contains(k)
+                })
+                .collect(),
+            _ => vec![],
+        };
+        for k in missing {
+            if let Some(s) = self.session() {
+                s.library.asked_sections.insert(k.clone());
+            }
+            self.ensure_calendar(&k, cx);
+        }
         let Some(s) = self.session() else { return };
         if s.tab != crate::app::Tab::Library {
             return;
@@ -2811,5 +2864,200 @@ impl CleisApp {
             }
             _ => false,
         }
+    }
+}
+
+// ---------- import from Notion (D-152) ----------
+
+/// The files of a Notion export: a zip (zips inside it too: Notion splits a large export), an
+/// unpacked folder, or loose `.md` / `.csv` files. Only pages and tables are read.
+pub fn notion_files(
+    paths: &[std::path::PathBuf],
+) -> Result<Vec<cleis_core::import_notion::File>, String> {
+    use cleis_core::import_notion::File;
+    fn wanted(name: &str) -> bool {
+        let l = name.to_ascii_lowercase();
+        l.ends_with(".md") || l.ends_with(".csv") || l.ends_with(".zip")
+    }
+    fn add(
+        out: &mut Vec<File>,
+        prefix: &str,
+        name: &str,
+        bytes: Vec<u8>,
+        depth: u8,
+    ) -> Result<(), String> {
+        let path = if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if name.to_ascii_lowercase().ends_with(".zip") {
+            if depth > 3 {
+                return Ok(());
+            }
+            let mut z =
+                zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+            // The zip's own name is no level of the tree: Notion's parts all start from the top.
+            let base = prefix.to_owned();
+            for i in 0..z.len() {
+                let mut e = z.by_index(i).map_err(|e| e.to_string())?;
+                let n = e.name().map_err(|e| e.to_string())?.into_owned();
+                if e.is_dir() || !wanted(&n) {
+                    continue;
+                }
+                let mut b = Vec::with_capacity(e.size() as usize);
+                std::io::Read::read_to_end(&mut e, &mut b).map_err(|e| e.to_string())?;
+                add(out, &base, &n, b, depth + 1)?;
+            }
+            return Ok(());
+        }
+        out.push(File { path, bytes });
+        Ok(())
+    }
+    fn walk(out: &mut Vec<File>, dir: &std::path::Path, rel: &str) -> Result<(), String> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let p = e.path();
+            let r = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if p.is_dir() {
+                walk(out, &p, &r)?;
+            } else if wanted(&name) {
+                let b = std::fs::read(&p).map_err(|e| e.to_string())?;
+                add(out, rel, &name, b, 0)?;
+            }
+        }
+        Ok(())
+    }
+    let mut out = vec![];
+    for p in paths {
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if p.is_dir() {
+            walk(&mut out, p, &name)?;
+        } else if wanted(&name) {
+            let b = std::fs::read(p).map_err(|e| e.to_string())?;
+            add(&mut out, "", &name, b, 0)?;
+        }
+    }
+    Ok(out)
+}
+
+impl CleisApp {
+    /// Library › right-click › Import from Notion…: the export's zip (or its folder).
+    pub fn import_notion_prompt(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(s) = self.session() {
+            s.ctx = None;
+        }
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(tr("Import").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let read = cx
+                .background_spawn(async move { notion_files(&paths) })
+                .await;
+            this.update(cx, |this, cx| match read {
+                Ok(files) => this.import_notion(space, parent, &files, cx),
+                Err(e) => {
+                    if let Some(s) = this.session() {
+                        s.toast = Some(crate::trf!("Not imported: {}", e).into());
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Makes the pages of an export, under `parent` in `space`, and opens the first.
+    pub fn import_notion(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        files: &[cleis_core::import_notion::File],
+        cx: &mut Context<Self>,
+    ) {
+        self.load_library();
+        let Some(s) = self.session() else { return };
+        // Pages go into a page or a folder, beside a row's table.
+        let parent = parent.and_then(|p| {
+            let n = s.library.nodes.get(&p)?;
+            if n.meta.kind == NodeKind::Table {
+                n.meta.parent
+            } else {
+                Some(p)
+            }
+        });
+        let out = cleis_core::import_notion::import(files, &|x| crate::i18n::tr_dynamic(x));
+        if out.pages.is_empty() {
+            s.toast = Some(tr("No Notion page in this file").into());
+            cx.notify();
+            return;
+        }
+        let last = children(&s.library, space, parent)
+            .last()
+            .and_then(|l| s.library.nodes.get(l))
+            .map(|n| n.meta.order);
+        let by = me(s, space);
+        let mut first = None;
+        let mut top = last;
+        let n = out.pages.len();
+        for d in out.pages {
+            let id = d.id;
+            if d.meta_info().parent.is_none() {
+                let _ = d.set_parent(parent);
+                let o = cleis_core::library::order_between(top, None);
+                let _ = d.set_order(o);
+                top = Some(o);
+                first.get_or_insert(id);
+            }
+            if let Some(m) = by {
+                let _ = d.set_author(m);
+                d.touch(Some(m));
+            }
+            s.library.nodes.insert(id, Node::new(space, d));
+            save(s, id);
+        }
+        if let Some(p) = parent {
+            s.prefs.library.open.insert(p.to_string());
+        }
+        s.toast = Some(crate::trf!("Imported from Notion: {} pages", n).into());
+        s.library.mode = LibMode::Page;
+        if let Some(f) = first {
+            s.tab = crate::app::Tab::Library;
+            s.library.open = Some(f);
+            s.library.editing = None;
+            s.prefs.library.last = Some(f.to_string());
+            if let Some(n) = s.library.nodes.get(&f) {
+                s.library
+                    .undo
+                    .entry(f)
+                    .or_insert_with(|| cleis_core::library::UndoKeeper::new(&n.doc));
+            }
+        }
+        let _ = s.vault.set_preferences(&s.prefs);
+        cx.notify();
     }
 }

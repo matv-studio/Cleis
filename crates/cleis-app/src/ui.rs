@@ -677,6 +677,62 @@ pub fn tab_in(key: impl Into<SharedString>, dir: f32, el: Div) -> gpui_kit::Anim
     )
 }
 
+/// A size or a place that changes (30/11/2026): it moves there in 160 ms.
+pub const MOVE_MS: u64 = 160;
+
+/// Where moving things were, by key, kept between frames (a card's edge dragged, a side window
+/// widening): each animation goes from the last place to the new one.
+#[derive(Default)]
+pub struct Moves(std::cell::RefCell<std::collections::HashMap<String, Way>>);
+
+/// Where a moving thing comes from and where it goes.
+pub type Way = ([f32; 2], [f32; 2]);
+
+impl Moves {
+    /// The way of `key`, now heading for `to`: (from, to).
+    pub fn track(&self, key: &str, to: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+        let mut m = self.0.borrow_mut();
+        let e = m.entry(key.to_owned()).or_insert((to, to));
+        if e.1 != to {
+            *e = (e.1, to);
+        }
+        *e
+    }
+}
+
+/// `el` moved from `from` to `to` (two numbers `apply` sets: a left and a width…).
+pub fn move_to(
+    key: &str,
+    el: Div,
+    (from, to): ([f32; 2], [f32; 2]),
+    apply: fn(Div, f32, f32) -> Div,
+) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    el.with_animation(
+        ElementId::Name(format!("{key}-{:.4}-{:.4}", to[0], to[1]).into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(MOVE_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        move |d, v| {
+            apply(
+                d,
+                from[0] + (to[0] - from[0]) * v,
+                from[1] + (to[1] - from[1]) * v,
+            )
+        },
+    )
+}
+
+/// A side panel opened: fades in and slides from the right edge, 150 ms.
+pub fn panel_in(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    el.relative().with_animation(
+        ElementId::Name(key.into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(PAGE_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        |d, v| d.opacity(v).left(px((1. - v) * 16.)),
+    )
+}
+
 /// A menu or popup opened: fades in and drops into place.
 pub fn menu_in(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationElement<Div> {
     use gpui_kit::AnimationExt;

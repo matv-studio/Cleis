@@ -437,7 +437,10 @@ fn toolbar(
                             .test_support(),
                         );
                     }
-                    d.child(popup_below_left(m, px(28.)))
+                    d.child(popup_below_left(
+                        menu_in("lib-menu-in", div().child(m)),
+                        px(28.),
+                    ))
                 }),
         );
     }
@@ -500,7 +503,13 @@ fn toolbar(
                         .test_support(),
                 )
                 .when(ui.filter_menu == Some(id), |d| {
-                    d.child(popup_below(filter_menu(s, id, n, v, t, cx), px(28.)))
+                    d.child(popup_below(
+                        menu_in(
+                            "lib-filter-in",
+                            div().child(filter_menu(s, id, n, v, t, cx)),
+                        ),
+                        px(28.),
+                    ))
                 }),
         )
         .map(|d| match search {
@@ -767,7 +776,13 @@ fn grid(
                     )
                 })
                 .when(menu_open, |d| {
-                    d.child(popup_below_left(field_menu(s, id, f, v, t, cx), px(HEAD)))
+                    d.child(popup_below_left(
+                        menu_in(
+                            "lib-field-menu-in",
+                            div().child(field_menu(s, id, f, v, t, cx)),
+                        ),
+                        px(HEAD),
+                    ))
                 }),
         );
     }
@@ -805,7 +820,7 @@ fn grid(
                             .test_support(),
                         );
                     }
-                    d.child(popup_below(m, px(28.)))
+                    d.child(popup_below(menu_in("lib-menu-in", div().child(m)), px(28.)))
                 }),
         );
     }
@@ -1898,7 +1913,10 @@ fn settings_panel(
                                 .test_support(),
                             );
                         }
-                        d.child(popup_below_left(m, px(28.)))
+                        d.child(popup_below_left(
+                            menu_in("lib-menu-in", div().child(m)),
+                            px(28.),
+                        ))
                     }),
             )
         })

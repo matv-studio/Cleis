@@ -80,6 +80,8 @@ pub struct AgendaUi {
     pub preview_task: Option<Task>,
     /// Ctrl+Z: what each change replaced, the last last (29/11/2026).
     pub undo: Vec<UndoStep>,
+    /// Cards stretched or moved, the side windows widening: animated (30/11/2026).
+    pub moves: crate::ui::Moves,
 }
 
 /// One change of the calendar to undo: each record as it was before (`None`: it did not exist).
@@ -571,13 +573,48 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .flex()
                         .flex_col()
                         .child(toolbar(s, t, cx))
-                        .child(center),
+                        // Another period or view: it fades in (30/11/2026).
+                        .child(crate::ui::page_in(
+                            format!(
+                                "cal-{}-{}-{}",
+                                p.span,
+                                p.view,
+                                if p.span == "month" {
+                                    work::ymd(s.agenda.day).1 as i64
+                                } else {
+                                    week_of(s)
+                                }
+                            ),
+                            div().flex_1().min_h_0().flex().flex_col().child(center),
+                        )),
                 )
                 // My Tasks (29/11/2026): a side window, wider than the panel, in its place.
                 .map(|d| match detail_panel(s, t, cx) {
                     Some(dp) => d.child(dp),
                     None => d
-                        .when(p.tasks_panel, |d| d.child(tasks_window(s, t, cx)))
+                        .when(p.tasks_panel, |d| {
+                            // Opened: it slides in; a task opened: it widens.
+                            let open = s.agenda.task.is_some();
+                            let w = if open {
+                                TASKS_W - 60. + DETAIL_W - 20.
+                            } else {
+                                TASKS_W
+                            };
+                            let way = s.agenda.moves.track("tasks-window", [w, 0.]);
+                            d.child(crate::ui::panel_in(
+                                "tasks-window-in",
+                                div().h_full().flex_none().child(crate::ui::move_to(
+                                    "tasks-window",
+                                    div()
+                                        .h_full()
+                                        .flex_none()
+                                        .overflow_hidden()
+                                        .child(tasks_window(s, t, cx)),
+                                    way,
+                                    |d, w, _| d.w(px(w)),
+                                )),
+                            ))
+                        })
                         .when(!p.tasks_panel && p.panel && !team_view, |d| {
                             d.child(panel(s, t, cx))
                         }),
@@ -759,27 +796,45 @@ fn my_tasks_row(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
         .filter(|k| k.done.is_none() && (k.overdue(now) || k.on(now)))
         .count();
     let fg = if on { t.accent_text } else { t.text };
+    // 30/11/2026: larger than the rows around it, framed, so it reads as the place to go.
     div()
         .id("side-my-tasks")
-        .h(CONTROL_MD)
+        .h(px(44.))
         .mb(px(6.))
-        .px(px(8.))
+        .px(px(12.))
         .flex()
         .items_center()
-        .gap(px(8.))
-        .rounded(RADIUS_MD)
+        .gap(px(10.))
+        .rounded(RADIUS_LG)
+        .border_1()
+        .border_color(if on {
+            t.accent_text.opacity(0.5)
+        } else {
+            t.line_strong
+        })
         .cursor_pointer()
         .text_color(fg)
-        .font_weight(W_MEDIUM)
+        .text_size(TEXT_LG)
+        .font_weight(W_STRONG)
         .when(on, |d| d.bg(t.accent_soft))
-        .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
-        .child(icon("checkboxOn", 16., fg))
+        .when(!on, |d| {
+            d.bg(t.surface_raised).hover(|d| d.bg(t.surface_hover))
+        })
+        .child(icon("checkboxOn", 20., fg))
         .child(div().flex_1().child(tr("My Tasks")))
         .when(due > 0, |d| {
             d.child(
                 div()
+                    .min_w(px(22.))
+                    .h(px(22.))
+                    .px(px(6.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(if on { t.accent_text } else { t.surface_active })
                     .text_size(TEXT_SM)
-                    .text_color(t.text_faint)
+                    .text_color(if on { t.bg } else { t.text })
                     .child(due.to_string()),
             )
         })
@@ -1433,15 +1488,22 @@ fn lanes_area(
         .child(cells);
     for (li, lane) in ls.into_iter().enumerate() {
         for (it, first, count) in lane {
-            area = area.child(
+            // A card's edge dragged or the card moved: it stretches or slides there.
+            let key = format!("lane-{}", it.key());
+            let way = s
+                .agenda
+                .moves
+                .track(&key, [first as f32 / n, count as f32 / n]);
+            area = area.child(crate::ui::move_to(
+                &key,
                 div()
                     .absolute()
                     .top(px(2. + li as f32 * 28.))
-                    .left(gpui_kit::relative(first as f32 / n))
-                    .w(gpui_kit::relative(count as f32 / n))
                     .px(px(4.))
                     .child(card(s, t, it, days[first], true, cx)),
-            );
+                way,
+                |d, l, w| d.left(gpui_kit::relative(l)).w(gpui_kit::relative(w)),
+            ));
         }
     }
     Some(area)
@@ -2548,13 +2610,7 @@ fn event_detail(
                             .child(icon("lock", 13., t.text_faint))
                             .child(tr("Private")),
                     )
-                })
-                .child(
-                    div()
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_faint)
-                        .child(tr("Right-click the card to edit it")),
-                ),
+                }),
         )
 }
 
@@ -2570,20 +2626,29 @@ fn detail_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
             task_detail(s, k, true, t, cx).into_any_element()
         }
     };
+    let key = match s.agenda.detail? {
+        Detail::Event(id) => format!("detail-{id}"),
+        Detail::Task(id) => format!("detail-{id}"),
+    };
     Some(
-        div()
-            .id("work-detail")
-            .w(px(DETAIL_W))
-            .flex_none()
-            .h_full()
-            .bg(t.surface)
-            .border_l_1()
-            .border_color(t.line)
-            .flex()
-            .flex_col()
-            .child(body)
-            .test_support()
-            .into_any_element(),
+        crate::ui::panel_in(
+            key,
+            div().h_full().flex_none().child(
+                div()
+                    .id("work-detail")
+                    .w(px(DETAIL_W))
+                    .flex_none()
+                    .h_full()
+                    .bg(t.surface)
+                    .border_l_1()
+                    .border_color(t.line)
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .test_support(),
+            ),
+        )
+        .into_any_element(),
     )
 }
 
@@ -3702,19 +3767,22 @@ pub fn form_dialog(
                     cx.notify();
                 }
             }))
-            .child(
-                card.on_click(cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    if let Some(s) = this.session() {
-                        if let Some(f) = s.agenda.form.as_mut() {
-                            f.menu = None;
+            .child(menu_in(
+                "work-form-in",
+                div().child(
+                    card.on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(s) = this.session() {
+                            if let Some(f) = s.agenda.form.as_mut() {
+                                f.menu = None;
+                            }
+                            s.calendar = None;
                         }
-                        s.calendar = None;
-                    }
-                    cx.notify();
-                }))
-                .test_support(),
-            ),
+                        cx.notify();
+                    }))
+                    .test_support(),
+                ),
+            )),
     )
 }
 

@@ -1,4 +1,5 @@
-//! Settings › Import & export (screen 14): CSV import in three steps — file, columns, review.
+//! Settings › Import & export (screen 14): CSV (or Bitwarden JSON) import in three steps — file,
+//! columns, review.
 
 use crate::app::{CleisApp, Phase, Session, Tab};
 use crate::i18n::tr;
@@ -274,9 +275,9 @@ fn step_file(s: &Session, st: &ImportState, t: &Tokens, cx: &mut Context<CleisAp
                     div()
                         .id("import-hint")
                         .text_color(t.text_muted)
-                        .child(tr("Drop a CSV file here"))
+                        .child(tr("Drop a CSV or JSON file here"))
                         .tooltip(tip(
-                            "Notion, Excel, Google Sheets, Bitwarden, 1Password, Chrome, Firefox (CSV)",
+                            "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV); Bitwarden (CSV or JSON)",
                         )),
                 )
                 .child(
@@ -800,7 +801,16 @@ impl CleisApp {
             .unwrap_or_default();
         let result = std::fs::read(path)
             .map_err(|e| e.to_string())
-            .and_then(|b| import_csv::preview(&import_csv::decode(&b)).map_err(|e| e.to_string()));
+            .and_then(|b| {
+                let text = import_csv::decode(&b);
+                // Bitwarden's JSON export (D-152) is read into the same table as a CSV.
+                if cleis_core::import_json::looks_like_json(&text) {
+                    cleis_core::import_json::bitwarden_preview(&text)
+                } else {
+                    import_csv::preview(&text)
+                }
+                .map_err(|e| e.to_string())
+            });
         match result {
             Ok(preview) => {
                 let mappings = preview.mappings.clone();

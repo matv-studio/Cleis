@@ -556,7 +556,10 @@ fn block_row(
             })
         })
         .when_some(slash_here.cloned(), |d, sl| {
-            d.child(popup_below_left(slash_menu(s, &sl, t, cx), px(line + top)))
+            d.child(popup_below_left(
+                menu_in("lib-slash-in", div().child(slash_menu(s, &sl, t, cx))),
+                px(line + top),
+            ))
         });
     // A toggle's content, indented; hidden when folded.
     if b.kind == BlockKind::Toggle && !b.collapsed {

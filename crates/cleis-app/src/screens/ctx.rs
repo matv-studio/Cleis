@@ -64,6 +64,9 @@ pub struct CtxMenu {
     pub at: Point<Pixels>,
     pub target: CtxTarget,
     pub sub: Option<Sub>,
+    /// A submenu about to close (the pointer left its row): cancelled when it reaches the
+    /// submenu, so a diagonal path across the rows below does not close it.
+    pub closing: u64,
 }
 
 const ROW: f32 = 28.;
@@ -205,7 +208,7 @@ fn parent(
 fn plain(el: Stateful<Div>, cx: &mut Context<CleisApp>) -> Stateful<Div> {
     el.on_hover(cx.listener(|this, on: &bool, _, cx| {
         if *on {
-            this.ctx_sub(None, cx);
+            this.ctx_sub_later(cx);
         }
     }))
 }
@@ -223,6 +226,21 @@ fn act(
         }))
         .test_support()
         .into_any_element()
+}
+
+/// A row of a submenu: runs `f` then closes the menu; hovering it keeps the submenu open
+/// (29/11/2026: `act` would close it, the pointer could not reach the templates).
+fn sub_act(
+    el: Stateful<Div>,
+    cx: &mut Context<CleisApp>,
+    f: impl Fn(&mut CleisApp, &mut Window, &mut Context<CleisApp>) + 'static,
+) -> AnyElement {
+    el.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        this.close_ctx(cx);
+        f(this, window, cx);
+    }))
+    .test_support()
+    .into_any_element()
 }
 
 /// A greyed row with the reason in its tooltip.
@@ -347,6 +365,18 @@ fn lib_menu(
         cx,
         move |this, window, cx| this.new_folder(space, parent, window, cx),
     ));
+    r.row(act(
+        item(
+            "cx-lib-notion",
+            t,
+            "upload",
+            tr("Import from Notion…"),
+            None,
+            false,
+        ),
+        cx,
+        move |this, _, cx| this.import_notion_prompt(space, parent, cx),
+    ));
     if let (Some(p), Some(n)) = (page, node) {
         let fav = s.prefs.library.favorites.contains(&p.to_string());
         r.sep();
@@ -408,7 +438,7 @@ fn lib_menu(
         let mut m = Rows::new(t);
         for tpl in Template::ALL {
             let label = crate::i18n::tr_dynamic(tpl.name());
-            m.row(act(
+            m.row(sub_act(
                 menu_item(
                     SharedString::from(format!("cx-lib-tpl-{}", tpl.key())),
                     t,
@@ -443,7 +473,7 @@ fn lib_menu(
         {
             let id = *id;
             let _ = n;
-            m.row(act(
+            m.row(sub_act(
                 item(
                     SharedString::from(format!("cx-lib-own-{id}")),
                     t,
@@ -460,7 +490,7 @@ fn lib_menu(
             ));
         }
         m.sep();
-        m.row(act(
+        m.row(sub_act(
             item(
                 "cx-lib-manage",
                 t,
@@ -598,7 +628,7 @@ fn block_menu(
                 (BlockKind::Callout, "Callout"),
                 (BlockKind::Code, "Code"),
             ] {
-                m.row(act(
+                m.row(sub_act(
                     check_item(format!("cx-blk-kind-{}", k.key()), t, name, b.kind == k),
                     cx,
                     move |this, _, cx| this.block_turn_into(page, k, cx),
@@ -618,7 +648,7 @@ fn block_menu(
                 (Some("auto"), "Purple"),
             ] {
                 let on = b.color.as_deref() == tone;
-                m.row(act(
+                m.row(sub_act(
                     check_item(format!("cx-blk-tone-{name}"), t, name, on),
                     cx,
                     move |this, _, cx| this.block_tone(page, tone, cx),
@@ -786,13 +816,21 @@ pub fn render(
     let left = room < px(WIDTH + 240. + 16.);
     // Near the bottom, it ends with the menu instead of starting at its row.
     let up = window.viewport_size().height - m.at.y < px(340.);
+    let keep = cx.listener(|this, on: &bool, _, cx| {
+        if *on && let Some(m) = this.session().and_then(|s| s.ctx.as_mut()) {
+            m.closing = m.closing.wrapping_add(1);
+            cx.notify();
+        }
+    });
     let body = main.when_some(sub, |d, (y, menu)| {
         d.child(
             menu.absolute()
                 .when(!left, |d| d.left(px(WIDTH - 4.)))
                 .when(left, |d| d.right(px(WIDTH - 4.)))
                 .when(!up, |d| d.top(px(y - PAD)))
-                .when(up, |d| d.bottom(px(-1.))),
+                .when(up, |d| d.bottom(px(-1.)))
+                .id("ctx-submenu")
+                .on_hover(keep),
         )
     });
     Some(
@@ -1867,6 +1905,7 @@ impl CleisApp {
             at,
             target,
             sub: None,
+            closing: 0,
         });
         let focus = s.main_focus.clone();
         window.focus(&focus, cx);
@@ -1955,13 +1994,43 @@ impl CleisApp {
         }
     }
 
+    /// The pointer on another row: the submenu closes a moment later, unless it reaches it.
+    fn ctx_sub_later(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.session().and_then(|s| s.ctx.as_mut()) else {
+            return;
+        };
+        if m.sub.is_none() {
+            return;
+        }
+        m.closing = m.closing.wrapping_add(1);
+        let token = m.closing;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(220))
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(m) = this.session().and_then(|s| s.ctx.as_mut())
+                    && m.closing == token
+                {
+                    m.sub = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn ctx_sub(&mut self, sub: Option<Sub>, cx: &mut Context<Self>) {
         if let Some(s) = self.session()
             && let Some(m) = s.ctx.as_mut()
-            && m.sub != sub
         {
-            m.sub = sub;
-            cx.notify();
+            // Back on the parent row: a close on its way is cancelled.
+            m.closing = m.closing.wrapping_add(1);
+            if m.sub != sub {
+                m.sub = sub;
+                cx.notify();
+            }
         }
     }
 

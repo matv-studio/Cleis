@@ -1829,7 +1829,6 @@
   "Reading list": "À lire",
   "Reel": "Reel",
   "Renew the domain names": "Renouveler les noms de domaine",
-  "Right-click the card to edit it": "Clic droit sur la carte pour la modifier",
   "Save as template": "Enregistrer comme modèle",
   "Saved as a template": "Enregistrée comme modèle",
   "Scheduled": "Programmé",
@@ -1892,5 +1891,11 @@
   "{} before": "{} avant",
   "{} of {} done · shown in the calendar": "{} sur {} faites · affichées dans le calendrier",
   "{} rows": "{} lignes",
-  "{} yes · {} waiting": "{} oui · {} en attente"
+  "{} yes · {} waiting": "{} oui · {} en attente",
+  "Drop a CSV or JSON file here": "Déposez un fichier CSV ou JSON ici",
+  "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV); Bitwarden (CSV or JSON)": "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV) ; Bitwarden (CSV ou JSON)",
+  "Strategy": "Stratégie",
+  "Import from Notion…": "Importer depuis Notion…",
+  "No Notion page in this file": "Aucune page Notion dans ce fichier",
+  "Imported from Notion: {} pages": "Importé depuis Notion : {} pages"
 }

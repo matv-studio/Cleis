@@ -1410,11 +1410,10 @@ pub fn library(s: &mut crate::app::Session) {
     use cleis_core::library::{Block, BlockKind, Cell, NodeKind, PageDoc, Place};
     use cleis_core::templates::{self, Template};
     let tr = |x: &str| crate::i18n::tr_dynamic(x);
-    let space_named = |n: &str| s.spaces.iter().find(|x| x.name == n).map(|x| x.id);
-    let (Some(general), Some(design)) = (space_named("General"), space_named("Design")) else {
-        return;
-    };
+    // The team's pages in the organization's section (its calendar space), the rest Private.
     let home = s.vault.home_space();
+    let team = s.agenda.spaces.first().map(|x| x.id).unwrap_or(home);
+    let (general, design) = (team, team);
     let members: Vec<(cleis_core::MemberId, String)> = s
         .org
         .as_ref()
@@ -1702,13 +1701,22 @@ pub fn library(s: &mut crate::app::Session) {
         None,
     ));
 
-    // Social media planning, in Design.
+    // Social media planning, in a Strategy folder made by the team.
+    let (_, strategy) = page(
+        design,
+        NodeKind::Folder,
+        &tr("Strategy"),
+        Some("emoji:🧠"),
+        None,
+    );
+    let strategy_id = strategy.id;
+    docs.push((design, strategy));
     let opts = templates::options(Template::SocialPlanning, "EUR", &tr);
     let social = templates::build(
         Template::SocialPlanning,
         PageId::new(),
         &tr("Social media planning"),
-        None,
+        Some(strategy_id),
         opts.as_ref(),
         &tr,
     );
@@ -1855,6 +1863,7 @@ pub fn library(s: &mut crate::app::Session) {
         .collect();
     s.prefs.library.open.insert(wf_id.to_string());
     s.prefs.library.open.insert(cid.to_string());
+    s.prefs.library.open.insert(strategy_id.to_string());
     s.library = Default::default();
 }
 
@@ -1898,7 +1907,7 @@ pub fn library_shot(
     };
     let general = app
         .session()
-        .and_then(|s| s.spaces.iter().find(|x| x.name == "General").map(|x| x.id));
+        .and_then(|s| crate::screens::library::sections(s).first().map(|x| x.0));
     match what {
         "trash" => app.lib_mode(crate::screens::library::LibMode::Trash, cx),
         "templates" => app.lib_mode(crate::screens::library::LibMode::Templates, cx),

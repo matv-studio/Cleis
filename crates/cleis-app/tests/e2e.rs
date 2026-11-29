@@ -5765,3 +5765,173 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         assert!(s.vault.pages().unwrap().iter().any(|x| x.0 == row));
     });
 }
+
+/// Scenario (D-152): Bitwarden's JSON export imported like its CSV — logins with their two
+/// addresses and 2FA, a secure note, its folder made in the personal vault.
+#[gpui_kit::test]
+fn import_bitwarden_json(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let json = dir.path().join("bitwarden_export.json");
+    std::fs::write(
+        &json,
+        r#"{"encrypted": false,
+            "folders": [{"id": "f1", "name": "Streaming"}],
+            "items": [
+              {"id": "1", "folderId": "f1", "type": 1, "name": "Example Stream",
+               "login": {"uris": [{"uri": "https://example-stream.com"},
+                                  {"uri": "https://tv.example-stream.com"}],
+                         "username": "lea@example-studio.com", "password": "Demo-stream-7!",
+                         "totp": "JBSWY3DPEHPK3PXP"}},
+              {"id": "2", "folderId": "f1", "type": 2, "name": "Example Stream PIN",
+               "notes": "Parental PIN 0000", "secureNote": {"type": 0}}
+            ]}"#,
+    )
+    .unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Import & export", cx));
+    app.update(cx, |a, cx| a.load_import(&json, cx));
+    cx.run_until_parked();
+    app.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase {
+            assert!(s.import.error.is_none(), "{:?}", s.import.error);
+            s.import.space = Some(s.vault.home_space());
+        }
+    });
+    act(cx, h, |w, cx| w.click("import-continue", cx));
+    act(cx, h, |w, cx| w.click("import-run", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s
+            .entries
+            .iter()
+            .find(|e| e.name == "Example Stream")
+            .expect("imported");
+        assert_eq!(e.username, "lea@example-studio.com");
+        assert_eq!(e.urls.len(), 2);
+        assert!(e.totp.is_some());
+        let note = s
+            .entries
+            .iter()
+            .find(|e| e.name == "Example Stream PIN")
+            .expect("the note");
+        assert!(note.notes.contains("Parental PIN"));
+        assert!(
+            s.spaces.iter().any(|sp| sp.name == "Streaming"),
+            "its folder made"
+        );
+    });
+}
+
+/// Library › right-click › Import from Notion…: a "Markdown & CSV" export (a zip holding the
+/// zip of its part, as Notion makes large ones) becomes pages, a table and its rows (D-152).
+#[gpui_kit::test]
+fn import_notion_export(cx: &mut TestAppContext) {
+    use cleis_core::library::{BlockKind, NodeKind};
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let id = "0123456789abcdef0123456789abcdef";
+    let zip_of = |files: &[(String, Vec<u8>)]| {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (n, b) in files {
+            z.start_file(n.as_str(), o).unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    };
+    let part = zip_of(&[
+        (
+            format!("Team wiki {id}.md"),
+            b"# Team wiki\n\n- [ ] Read the guide\n\n## Links\n\nSee [Clients](Clients%20x.md)."
+                .to_vec(),
+        ),
+        (
+            format!("Team wiki {id}/Clients {id}.csv"),
+            "Name,Stage,Since\nExample Studio,Active,\"March 2, 2026\"\nExample Films,Active,\"May 9, 2026\"\nExample Print,Lead,\"June 1, 2026\"\n"
+                .as_bytes()
+                .to_vec(),
+        ),
+        (
+            format!("Team wiki {id}/Clients {id}/Example Studio {id}.md"),
+            b"# Example Studio\n\nStage: Active\nSince: March 2, 2026\n\nMain contact: front desk."
+                .to_vec(),
+        ),
+    ]);
+    let outer = zip_of(&[("Export-Part-1.zip".to_owned(), part)]);
+    let file = dir.path().join("notion-export.zip");
+    std::fs::write(&file, outer).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    // The menu offers it.
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    assert!(window_has(cx, h, "cx-lib-notion"));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // The file prompt is the system's: its answer is given here.
+    let files = cleis_app::screens::library::notion_files(&[file]).unwrap();
+    assert_eq!(files.len(), 3);
+    app.update(cx, |a, cx| a.import_notion(space, None, &files, cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let find = |t: &str| {
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == t)
+                .map(|(id, n)| (*id, n))
+                .unwrap_or_else(|| panic!("{t} imported"))
+        };
+        let (wiki, w) = find("Team wiki");
+        assert_eq!(s.library.open, Some(wiki), "the page imported is open");
+        assert_eq!(w.space, space);
+        assert_eq!(w.blocks[0].kind, BlockKind::Task);
+        assert!(w.blocks.iter().any(|b| b.text == "See Clients."));
+        let (table, tn) = find("Clients");
+        assert_eq!(tn.meta.kind, NodeKind::Table);
+        assert_eq!(tn.meta.parent, Some(wiki));
+        assert_eq!(tn.fields.len(), 3);
+        assert_eq!(tn.fields[1].kind.key(), "choice");
+        assert_eq!(tn.fields[2].kind.key(), "date");
+        let (_, row) = find("Example Studio");
+        assert_eq!(row.meta.parent, Some(table));
+        assert_eq!(row.blocks.len(), 1, "its properties are values");
+        // Saved: the vault holds them.
+        let saved = s.vault.pages().unwrap();
+        assert!(saved.iter().any(|(id, _, _)| *id == wiki));
+        assert!(saved.iter().any(|(id, _, _)| *id == table));
+    });
+    // Shown in the sidebar.
+    assert!(window_has(
+        cx,
+        h,
+        &format!(
+            "lib-node-{}",
+            app.read_with(cx, |a, _| {
+                let Phase::Main(s) = &a.phase else { panic!() };
+                s.library.open.unwrap()
+            })
+        )
+    ));
+}

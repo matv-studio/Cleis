@@ -5291,6 +5291,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     at: gpui_kit::point(gpui_kit::px(1200.), gpui_kit::px(300.)),
                     target: super::ctx::CtxTarget::PasswordField(id),
                     sub: None,
+                    closing: 0,
                 });
             }
         }
@@ -5398,7 +5399,12 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 _ => (None, point(px(0.), px(0.)), None),
             };
             if let Some(target) = target {
-                s.ctx = Some(CtxMenu { at, target, sub });
+                s.ctx = Some(CtxMenu {
+                    at,
+                    target,
+                    sub,
+                    closing: 0,
+                });
             }
             if let Some(id) = member {
                 match m {
