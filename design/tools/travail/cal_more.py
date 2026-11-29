@@ -73,7 +73,7 @@ def new_form(kind, title, when, repeat, cal, people, project, rem_on, rem_when, 
             busy += f'<div class="row" style="gap:8px;height:24px">{ph(who,18)}<div style="flex:1;position:relative;height:24px;border-radius:4px;background:{BG}">{bl}<span style="position:absolute;left:55.5%;width:11.1%;top:2px;bottom:2px;border-radius:3px;border:1.5px solid {ACC_TEXT}"></span></div></div>'
         hours = "".join(f'<span style="position:absolute;left:{(h-9)/9*100:.1f}%;transform:translateX(-50%);font-size:10px;color:{FAINT}">{h}</span>' for h in (9,11,13,15,17))
         busy = f'<div style="margin:0 0 0 100px;padding:8px 10px;border-radius:8px;background:{RAISED};border:1px solid {LINE};display:flex;flex-direction:column;gap:3px">{busy}<div style="margin-left:26px;position:relative;height:14px">{hours}</div></div>'
-    calrow = field("Calendar", seg(["Mine","Team","Selected people"], cal, 11)) if cal else ""
+    calrow = ""  # 29/11: no calendar choice; the event goes to my calendar and to the people chosen
     return f'''<div style="padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px">
 <div class="row" style="gap:10px">{seg(["Event","Task"], kind, 12)}<span style="flex:1"></span><button class="ic" aria-label="Open in full">{i("expand",13)}</button><button class="ic" aria-label="Close">{i("x",13)}</button></div>
 <div style="font-size:17px;font-weight:600;padding:2px 0">{title}</div>
@@ -85,14 +85,14 @@ def new_form(kind, title, when, repeat, cal, people, project, rem_on, rem_when, 
 {field("Project", boxed(project, icon="folder") if project else f'<span style="color:{FAINT}">None</span>')}
 {field("Colour", colour_row())}
 {field("Reminder", reminder(rem_on, rem_when))}
-{field("Create invite", f'<span title="Also put it in the assignees\' calendars as an invitation">{switch(False)}</span>') if kind == "Task" else ""}
+{field("Create invite", f'<span class="row" title="Ask the people to accept; off: the event is simply put in their calendars">{switch(False)}</span>') if kind == "Event" else ""}
 </div>
 <div class="row" style="height:46px;padding:0 14px;border-top:1px solid {LINE};gap:8px"><span style="flex:1"></span><button class="btn" style="background:{RAISED}">Cancel</button><button class="btn" style="background:{ACC};color:#000">{foot}</button></div>'''
 
 def new_event():
     ev = new_form("Event", "Grading review — Example Hotels",
                   boxed("Wed, Dec 2", icon="calendar") + boxed("14:00") + f'<span style="color:{FAINT}">–</span>' + boxed("15:00"),
-                  "Never", "Selected people", pchip("lea") + pchip("hugo") + pchip("maxime"), "Example Hotels — film", True, "15 min before", True, "Create and invite")
+                  "Never", None, pchip("lea") + pchip("hugo") + pchip("maxime"), "Example Hotels — film", True, "15 min before", False, "Create")
     tk = new_form("Task", "Shoot the lobby — Example Hotels",
                   boxed("Thu, Dec 3", icon="calendar") + boxed("Anytime") + boxed("4h", icon="clock"),
                   "Never", None, pchip("hugo") + pchip("maxime"), "Example Hotels — film", False, "", False, "Create", "Assignees")

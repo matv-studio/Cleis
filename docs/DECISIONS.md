@@ -1328,6 +1328,13 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   notes, Social media planning, Workflow, Manage templates…) ; « New Project Table » et « From a
   template » retirés. Les maquettes 54 du Vault restent dans le dépôt, hors du canevas.
 
+- **D-147 Fenêtre Event, validation** (29/11/2026). Plus de choix de calendrier ni de bande des
+  disponibilités : l'auteur est toujours concerné, l'événement va dans son calendrier et dans
+  celui des personnes choisies. **Create invite** (désactivé par défaut) est sur l'**Event** :
+  allumé, les personnes reçoivent une invitation à accepter ; éteint, l'événement est mis dans leur
+  calendrier. Une tâche est imposée : jamais d'invitation (corrige D-146). Maquettes validées par
+  l'utilisateur ; les réglages par défaut s'ajusteront à l'essai.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
