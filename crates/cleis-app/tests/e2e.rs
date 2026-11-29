@@ -5312,15 +5312,25 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         e.id
     });
 
-    // A click on its card opens it again; renamed, then deleted.
+    // A left click on its card shows it on the right (29/11/2026); right-click › Edit opens
+    // it again; renamed, then deleted.
     let card = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let e = s.agenda.events.iter().find(|e| e.id == id).unwrap();
         format!("ev-{}-{}", e.id, e.day)
     });
     act(cx, h, |w, cx| {
-        w.click(gpui_kit::SharedString::from(card), cx)
+        w.click(gpui_kit::SharedString::from(card.clone()), cx)
     });
+    assert!(window_has(cx, h, "work-detail"));
+    assert!(
+        !window_has(cx, h, "work-form"),
+        "a click shows, it does not edit"
+    );
+    act(cx, h, |w, cx| {
+        w.right_click(gpui_kit::SharedString::from(card), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-work-open", cx));
     act(cx, h, |w, cx| {
         w.click("form-title", cx);
         w.press("ctrl-a", cx);
@@ -5339,8 +5349,9 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         format!("ev-{}-{}", e.id, e.day)
     });
     act(cx, h, |w, cx| {
-        w.click(gpui_kit::SharedString::from(card), cx)
+        w.right_click(gpui_kit::SharedString::from(card), cx)
     });
+    act(cx, h, |w, cx| w.click("cx-work-open", cx));
     act(cx, h, |w, cx| w.click("form-delete", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -5465,6 +5476,10 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         w.click(gpui_kit::SharedString::from(format!("task-{task}")), cx)
     });
     assert!(window_has(cx, h, "task-detail"));
+    assert!(
+        window_has(cx, h, &format!("task-{task}")),
+        "the list stays beside the subtasks"
+    );
     act(cx, h, |w, cx| w.click("sub-add", cx));
     act(cx, h, |w, cx| {
         w.click("sub-input", cx);
@@ -5515,4 +5530,238 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "new-event"));
     act(cx, h, |w, cx| w.click("cal-weekends", cx));
     assert!(!window_has(cx, h, "new-event"));
+}
+
+/// Scenario (D-151): the Library — a page from the sidebar's menu, typed in with "/" and
+/// Markdown shortcuts, an emoji, renamed, a favourite; a Project Table with its options, a row,
+/// its values, a board, the row's page with a task of the calendar; the trash.
+#[gpui_kit::test]
+fn library_pages_and_tables(cx: &mut TestAppContext) {
+    use cleis_core::library::{BlockKind, Cell, NodeKind};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, Tab::Library);
+        let home = s.vault.home_space();
+        assert!(
+            cleis_app::screens::library::sections(s)
+                .iter()
+                .any(|x| x.0 == home)
+        );
+        home
+    });
+    let lib = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .map(|(id, n)| (*id, n.meta.title.clone(), n.meta.kind))
+                .collect::<Vec<_>>()
+        })
+    };
+
+    // Right-click the section: New page (a blank one), named, made.
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    assert!(window_has(cx, h, "lib-new-dialog"));
+    act(cx, h, |w, cx| {
+        w.input("Kick-off", cx);
+        w.click("lib-new-go", cx);
+    });
+    let page = lib(cx)
+        .into_iter()
+        .find(|x| x.1 == "Kick-off")
+        .expect("made")
+        .0;
+    // Typed: "# " makes a heading, "/" opens the menu, Enter picks, Enter goes on.
+    act(cx, h, |w, cx| w.input("# Agenda", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("/task", cx));
+    assert!(window_has(cx, h, "lib-slash"));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| {
+        w.input("Call the printer", cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.input("Book the room", cx));
+    let blocks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .map(|b| (b.kind, b.text.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        blocks(cx),
+        vec![
+            (BlockKind::H1, "Agenda".to_string()),
+            (BlockKind::Task, "Call the printer".to_string()),
+            (BlockKind::Task, "Book the room".to_string()),
+        ]
+    );
+    // Saved in the vault.
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (_, _, bytes) = s
+            .vault
+            .pages()
+            .unwrap()
+            .into_iter()
+            .find(|x| x.0 == page)
+            .unwrap();
+        let d = cleis_core::library::PageDoc::from_bytes(page, &bytes).unwrap();
+        assert_eq!(d.blocks().len(), 3);
+    });
+    // Ctrl+Z, then Ctrl+Shift+Z: undone, then done again.
+    let before = blocks(cx);
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_ne!(blocks(cx), before, "undone");
+    act(cx, h, |w, cx| w.press("ctrl-shift-z", cx));
+    assert_eq!(blocks(cx), before, "done again");
+
+    // An emoji for the page, found by a French word.
+    act(cx, h, |w, cx| w.click("lib-page-icon", cx));
+    assert!(window_has(cx, h, "lib-icon-picker"));
+    act(cx, h, |w, cx| w.input("dossier", cx));
+    act(cx, h, |w, cx| w.click("lib-emoji-0", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.library.nodes[&page].meta.icon.as_deref(),
+            Some("emoji:📁")
+        );
+    });
+    // Renamed and put in the favourites from its menu.
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-rename", cx));
+    act(cx, h, |w, cx| {
+        w.input("Kick-off notes", cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-fav", cx));
+    assert!(window_has(cx, h, &format!("lib-fav-{page}")));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.nodes[&page].meta.title, "Kick-off notes");
+        assert!(s.prefs.library.favorites.contains(&page.to_string()));
+    });
+
+    // A Project Table: the options, the Budget column ticked.
+    act(cx, h, |w, cx| w.click("lib-new", cx));
+    act(cx, h, |w, cx| w.click("lib-new-project_table", cx));
+    act(cx, h, |w, cx| w.click("lib-new-go", cx));
+    assert!(window_has(cx, h, "lib-options"));
+    act(cx, h, |w, cx| w.click("lib-opt-field-budget", cx));
+    act(cx, h, |w, cx| w.click("lib-opt-create", cx));
+    let table = lib(cx)
+        .into_iter()
+        .find(|x| x.2 == NodeKind::Table)
+        .expect("table made")
+        .0;
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&table];
+        assert!(n.fields.iter().any(|f| f.id == "budget"));
+        assert_eq!(s.library.open, Some(table));
+    });
+    // A row: its title typed, a status picked, a due date, an amount.
+    act(cx, h, |w, cx| w.click("lib-row-new", cx));
+    act(cx, h, |w, cx| {
+        w.input("Site redesign", cx);
+        w.press("enter", cx);
+    });
+    let rows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::library::rows_of(&s.library, table)
+        })
+    };
+    let row = rows(cx)[0];
+    let today = cleis_app::screens::agenda::today();
+    act(cx, h, |w, cx| w.click(format!("lib-cell-{row}-status"), cx));
+    act(cx, h, |w, cx| w.click("lib-pick-opt-In progress", cx));
+    act(cx, h, |w, cx| w.click(format!("lib-cell-{row}-due"), cx));
+    act(cx, h, |w, cx| w.click(format!("lib-pick-day-{today}"), cx));
+    let in_progress = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let r = &s.library.nodes[&row];
+        assert_eq!(r.meta.title, "Site redesign");
+        assert_eq!(r.cells.get("due"), Some(&Cell::Date(today)));
+        let Some(Cell::Choice(c)) = r.cells.get("status") else {
+            panic!("status set")
+        };
+        c.clone()
+    });
+    // A board by status: the row's card in its column.
+    act(cx, h, |w, cx| w.click("lib-view-add", cx));
+    act(cx, h, |w, cx| w.click("lib-view-new-Board", cx));
+    assert!(window_has(cx, h, &format!("lib-col-{in_progress}")));
+    assert!(window_has(cx, h, &format!("lib-card-{row}")));
+    // The row's page: its values at the top, a task of the calendar added to it.
+    act(cx, h, |w, cx| w.click(format!("lib-card-{row}"), cx));
+    act(cx, h, |w, cx| w.click(format!("lib-task-add-{row}"), cx));
+    act(cx, h, |w, cx| {
+        w.input("Wireframes of the home", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.open, Some(row));
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.title == "Wireframes of the home")
+            .expect("in the calendar");
+        assert_eq!(k.page, Some(row));
+    });
+    assert!(
+        window_has(cx, h, &format!("lib-cell-{row}-status")),
+        "values on its page"
+    );
+    // An amount typed on the row's page (the table is wider than the test's window).
+    act(cx, h, |w, cx| w.click(format!("lib-cell-{row}-budget"), cx));
+    act(cx, h, |w, cx| {
+        w.input("1200", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let r = &s.library.nodes[&row];
+        assert!(matches!(r.cells.get("budget"), Some(Cell::Money(m)) if m.cents == 120_000));
+    });
+
+    // The trash: moved there, restored, then erased for good.
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-trash", cx));
+    assert!(!window_has(cx, h, &format!("lib-node-{page}")));
+    act(cx, h, |w, cx| w.click("lib-trash", cx));
+    act(cx, h, |w, cx| w.click(format!("lib-restore-{page}"), cx));
+    assert!(window_has(cx, h, &format!("lib-node-{page}")));
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-trash", cx));
+    act(cx, h, |w, cx| w.click("lib-trash", cx));
+    act(cx, h, |w, cx| w.click(format!("lib-erase-{page}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.library.nodes.contains_key(&page));
+        assert!(!s.vault.pages().unwrap().iter().any(|x| x.0 == page));
+        assert!(s.vault.pages().unwrap().iter().any(|x| x.0 == row));
+    });
 }

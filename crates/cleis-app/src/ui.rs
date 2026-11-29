@@ -560,6 +560,7 @@ pub fn menu_item(
     div()
         .id(ElementId::Name(id.into()))
         .h(px(28.))
+        .flex_none()
         .px(px(8.))
         .flex()
         .items_center()

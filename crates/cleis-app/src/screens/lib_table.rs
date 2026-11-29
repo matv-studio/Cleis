@@ -1,0 +1,3089 @@
+//! Tables of the Library (D-128, D-145, D-151; mockups Lib-Projects, Lib-Table, Lib-Project):
+//! a table's views (rows, rows by person, cards by status, the month by date), its fields and
+//! values edited in place, a row's page with its values at the top, a table shown in a page.
+
+use super::library::{Node, check_box, page_icon, rows_of, title_of};
+use crate::app::{CleisApp, Session};
+use crate::i18n::tr;
+use crate::theme::*;
+use crate::ui::*;
+use cleis_core::library::{
+    Block, Cell, Choice, Field, FieldKind, Filter, FilterOp, NodeKind, TITLE, Target, View,
+    ViewKind, new_id,
+};
+use cleis_core::{MemberId, PageId};
+use gpui_kit::TestSupportExt;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, Context, Div, Entity, MouseButton, SharedString, Subscription, Window, div, px,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+const ROW: f32 = 39.;
+const HEAD: f32 = 34.;
+
+/// What a table being worked on keeps.
+#[derive(Default)]
+pub struct TableUi {
+    /// A value being typed: row, field, box.
+    pub cell: Option<(PageId, String, Entity<InputState>, Subscription)>,
+    /// A picker open under a value (choice, people, contact, date).
+    pub pick: Option<Pick>,
+    /// The menu of a field's header.
+    pub field_menu: Option<(PageId, String)>,
+    /// A field, a view or an option being renamed.
+    pub rename: Option<(Renaming, Entity<InputState>, Subscription)>,
+    /// Words searched in a table.
+    pub search: Option<(PageId, Entity<InputState>, Subscription)>,
+    /// The panel of a table's fields.
+    pub settings: Option<PageId>,
+    /// The menu of a table's filters; the menu adding a view; adding a field.
+    pub filter_menu: Option<PageId>,
+    pub view_menu: Option<PageId>,
+    pub add_field: Option<PageId>,
+    /// The month shown by each calendar view (`view id` → year, month).
+    pub months: BTreeMap<String, (i64, u32)>,
+    /// Groups folded (`view/group`).
+    pub folded: BTreeSet<String>,
+    /// A column's edge being dragged: table, field, x where it started, width then.
+    pub resize: Option<(PageId, String, f32, f32)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Renaming {
+    Field(PageId, String),
+    View(PageId, String),
+    Option(PageId, String, String),
+}
+
+pub struct Pick {
+    pub row: PageId,
+    pub field: String,
+    pub query: Entity<InputState>,
+    pub _sub: Subscription,
+    /// The month shown by a date picker.
+    pub month: (i64, u32),
+}
+
+pub fn view_icon(k: ViewKind) -> &'static str {
+    match k {
+        ViewKind::Table => "table",
+        ViewKind::Board => "kanban",
+        ViewKind::Calendar => "calendar",
+    }
+}
+
+pub fn field_icon(k: &FieldKind) -> &'static str {
+    match k {
+        FieldKind::Title => "file",
+        FieldKind::Text | FieldKind::LongText => "text",
+        FieldKind::Number { .. } => "hash",
+        FieldKind::Money { .. } => "euro",
+        FieldKind::Date => "calendar",
+        FieldKind::Choice { .. } => "list",
+        FieldKind::People => "users",
+        FieldKind::Contact => "user",
+        FieldKind::Checkbox => "checkbox",
+        FieldKind::Url => "chain",
+        FieldKind::Formula { .. } => "sigma",
+        FieldKind::Tasks => "check",
+    }
+}
+
+fn default_width(k: &FieldKind) -> f32 {
+    match k {
+        FieldKind::Title => 230.,
+        FieldKind::Number { .. } | FieldKind::Tasks | FieldKind::Checkbox => 80.,
+        FieldKind::Date => 100.,
+        FieldKind::Money { .. } | FieldKind::Formula { .. } => 110.,
+        FieldKind::Choice { .. } => 130.,
+        FieldKind::People => 110.,
+        FieldKind::Contact => 150.,
+        FieldKind::LongText => 360.,
+        _ => 170.,
+    }
+}
+
+fn width_of(ui: &TableUi, table: PageId, f: &Field) -> f32 {
+    if let Some((t, id, x0, w0)) = &ui.resize
+        && *t == table
+        && *id == f.id
+    {
+        let _ = x0;
+        return *w0;
+    }
+    f.width
+        .map(f32::from)
+        .unwrap_or_else(|| default_width(&f.kind))
+}
+
+/// The kinds offered when adding a field, with their names.
+pub const KINDS: &[(&str, &str)] = &[
+    ("text", "Text"),
+    ("long_text", "Long text"),
+    ("number", "Number"),
+    ("money", "Amount"),
+    ("date", "Date"),
+    ("choice", "Choice"),
+    ("people", "People"),
+    ("contact", "Contact"),
+    ("checkbox", "Checkbox"),
+    ("url", "Link"),
+    ("formula", "Formula"),
+    ("tasks", "Tasks done"),
+];
+
+fn kind_from(key: &str, currency: &str) -> FieldKind {
+    match key {
+        "long_text" => FieldKind::LongText,
+        "number" => FieldKind::Number { decimals: 0 },
+        "money" => FieldKind::Money {
+            currency: currency.to_owned(),
+        },
+        "date" => FieldKind::Date,
+        "choice" => FieldKind::Choice { options: vec![] },
+        "people" => FieldKind::People,
+        "contact" => FieldKind::Contact,
+        "checkbox" => FieldKind::Checkbox,
+        "url" => FieldKind::Url,
+        "formula" => FieldKind::Formula {
+            expr: String::new(),
+        },
+        "tasks" => FieldKind::Tasks,
+        _ => FieldKind::Text,
+    }
+}
+
+/// The view of a table shown: the one picked last, or its first.
+pub fn current_view<'a>(s: &Session, table: PageId, n: &'a Node) -> Option<&'a View> {
+    let want = s.prefs.library.views.get(&table.to_string());
+    want.and_then(|w| n.views.iter().find(|v| &v.id == w))
+        .or_else(|| n.views.first())
+}
+
+/// The rows a view shows: filtered, searched, sorted.
+pub fn view_rows(s: &Session, table: PageId, n: &Node, v: Option<&View>) -> Vec<PageId> {
+    let ui = &s.library;
+    let mut rows = rows_of(ui, table);
+    let q = ui
+        .table
+        .search
+        .as_ref()
+        .filter(|(t, _, _)| *t == table)
+        .map(|(_, i, _)| i.clone());
+    let words = q.map(|_| String::new());
+    let _ = words;
+    if let Some(v) = v {
+        // Filters on the same field: any of them; on different fields: all.
+        let mut by_field: BTreeMap<&str, Vec<&Filter>> = BTreeMap::new();
+        for f in &v.filters {
+            by_field.entry(f.field.as_str()).or_default().push(f);
+        }
+        rows.retain(|r| {
+            let Some(rn) = ui.nodes.get(r) else {
+                return false;
+            };
+            by_field.iter().all(|(fid, fs)| {
+                let Some(f) = n.fields.iter().find(|x| x.id == *fid) else {
+                    return true;
+                };
+                fs.iter().any(|x| x.matches(rn.cells.get(*fid), &f.kind))
+            })
+        });
+        if let Some((fid, asc)) = &v.sort
+            && let Some(f) = n.fields.iter().find(|x| &x.id == fid)
+        {
+            rows.sort_by(|a, b| {
+                let ca = sort_key(s, *a, f);
+                let cb = sort_key(s, *b, f);
+                let o = match (ca, cb) {
+                    (Some(x), Some(y)) => x.cmp_for(&y, &f.kind),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                };
+                if *asc { o } else { o.reverse() }
+            });
+        }
+    }
+    rows
+}
+
+fn sort_key(s: &Session, row: PageId, f: &Field) -> Option<Cell> {
+    let rn = s.library.nodes.get(&row)?;
+    match f.kind {
+        FieldKind::Title => Some(Cell::Text(rn.meta.title.clone())),
+        _ => rn.cells.get(&f.id).cloned(),
+    }
+}
+
+fn searched(s: &Session, table: PageId, rows: Vec<PageId>, cx: &gpui_kit::App) -> Vec<PageId> {
+    let Some((_, input, _)) = s
+        .library
+        .table
+        .search
+        .as_ref()
+        .filter(|(t, _, _)| *t == table)
+    else {
+        return rows;
+    };
+    let q = cleis_core::text::fold(input.read(cx).value().trim());
+    if q.is_empty() {
+        return rows;
+    }
+    let ui = &s.library;
+    rows.into_iter()
+        .filter(|r| {
+            ui.nodes.get(r).is_some_and(|n| {
+                cleis_core::text::fold(&n.meta.title).contains(&q)
+                    || n.cells.values().any(|c| match c {
+                        Cell::Text(t) => cleis_core::text::fold(t).contains(&q),
+                        _ => false,
+                    })
+            })
+        })
+        .collect()
+}
+
+// ---------- the table's page ----------
+
+pub fn table_page(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let v = current_view(s, id, n);
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(toolbar(s, id, n, v, t, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(
+                    div()
+                        .id("lib-table-scroll")
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_scroll()
+                        .child(view_body(s, id, n, v, false, t, cx)),
+                )
+                .when(s.library.table.settings == Some(id), |d| {
+                    d.child(settings_panel(s, id, n, v, t, cx))
+                }),
+        )
+}
+
+/// A table shown in a page (block "Table of a list").
+pub fn embedded(
+    s: &Session,
+    page: PageId,
+    b: &Block,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let target = b.target.as_deref().and_then(Target::parse);
+    let Some(Target::Page(table)) = target else {
+        return div()
+            .h(px(36.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_color(t.text_faint)
+            .child(icon("table", 14., t.text_faint))
+            .child(tr("Choose a table…"));
+    };
+    let Some(n) = s.library.nodes.get(&table) else {
+        return div().text_color(t.text_faint).child(tr("Table removed"));
+    };
+    let v = b
+        .view
+        .as_deref()
+        .and_then(|w| n.views.iter().find(|v| v.id == w))
+        .or_else(|| n.views.first());
+    let _ = page;
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .py(px(6.))
+        .child(
+            div()
+                .id(SharedString::from(format!("lib-embed-{}", b.id)))
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 16.))
+                .child(
+                    div()
+                        .font_weight(W_STRONG)
+                        .hover(|d| d.underline())
+                        .child(title_of(&s.library, table)),
+                )
+                .when_some(v, |d, v| {
+                    d.child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(v.name.clone()),
+                    )
+                })
+                .on_click(cx.listener(move |this, _, window, cx| this.open_page(table, window, cx)))
+                .test_support(),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("lib-embed-scroll-{}", b.id)))
+                .w_full()
+                .overflow_x_scroll()
+                .border_t_1()
+                .border_color(t.line)
+                .child(view_body(s, table, n, v, true, t, cx)),
+        )
+}
+
+fn toolbar(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    v: Option<&View>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let ui = &s.library.table;
+    let locked = n.meta.locked;
+    let mut tabs = div().flex().items_center().gap(px(2.));
+    for view in &n.views {
+        let on = v.is_some_and(|x| x.id == view.id);
+        let vid = view.id.clone();
+        let renaming = ui
+            .rename
+            .as_ref()
+            .filter(|(r, _, _)| *r == Renaming::View(id, view.id.clone()))
+            .map(|(_, i, _)| i.clone());
+        tabs = tabs.child(match renaming {
+            Some(input) => div()
+                .w(px(140.))
+                .child(Input::new(&input).id("view-rename"))
+                .into_any_element(),
+            None => div()
+                .id(SharedString::from(format!("lib-view-{}", view.id)))
+                .h(px(28.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .when(on, |d| d.bg(t.surface_active).font_weight(W_STRONG))
+                .when(!on, |d| {
+                    d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
+                })
+                .child(icon(
+                    view_icon(view.kind),
+                    14.,
+                    if on { t.text } else { t.text_muted },
+                ))
+                .child(view.name.clone())
+                .on_click(
+                    cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                        if ev.click_count() >= 2 && !locked {
+                            this.start_lib_rename(Renaming::View(id, vid.clone()), window, cx);
+                        } else {
+                            this.pick_view(id, &vid, cx);
+                        }
+                    }),
+                )
+                .test_support()
+                .into_any_element(),
+        });
+    }
+    if !locked {
+        tabs = tabs.child(
+            div()
+                .relative()
+                .child(
+                    icon_button("lib-view-add", t, "plus", true)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 1, cx)),
+                        )
+                        .test_support(),
+                )
+                .when(ui.view_menu == Some(id), |d| {
+                    let mut m = menu_box(t).w(px(200.)).id("lib-view-menu");
+                    for (k, label) in [
+                        (ViewKind::Table, tr("Table")),
+                        (ViewKind::Board, tr("Board")),
+                        (ViewKind::Calendar, tr("Calendar")),
+                    ] {
+                        m = m.child(
+                            menu_item(
+                                format!("lib-view-new-{label}"),
+                                t,
+                                Some(view_icon(k)),
+                                label,
+                                false,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.add_view(id, k, cx)))
+                            .test_support(),
+                        );
+                    }
+                    d.child(popup_below_left(m, px(28.)))
+                }),
+        );
+    }
+    let filters = v.map(|v| v.filters.len()).unwrap_or(0);
+    let search = ui
+        .search
+        .as_ref()
+        .filter(|(t, _, _)| *t == id)
+        .map(|(_, i, _)| i.clone());
+    div()
+        .px(px(20.))
+        .pb(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(tabs.flex_1())
+        .child(
+            div()
+                .id("lib-lock")
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon(
+                    if locked { "lock" } else { "unlock" },
+                    13.,
+                    t.text_muted,
+                ))
+                .when(locked, |d| d.child(tr("Locked")))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(if locked {
+                        tr("Columns and views locked: click to change them")
+                    } else {
+                        tr("Lock the columns and views")
+                    })
+                    .build(window, cx)
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.lib_change(id, |d| d.set_locked(!locked), cx);
+                }))
+                .test_support(),
+        )
+        .child(
+            div()
+                .relative()
+                .child(
+                    icon_button("lib-filter", t, "filter", true)
+                        .when(filters > 0, |d| d.bg(t.accent_soft))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 0, cx)),
+                        )
+                        .test_support(),
+                )
+                .when(ui.filter_menu == Some(id), |d| {
+                    d.child(popup_below(filter_menu(s, id, n, v, t, cx), px(28.)))
+                }),
+        )
+        .map(|d| match search {
+            Some(input) => d.child(div().w(px(200.)).child(search_box(
+                &input,
+                "lib-table-search",
+                t,
+                cx,
+            ))),
+            None => d.child(
+                icon_button("lib-table-find", t, "search", true)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_table_search(id, window, cx)
+                    }))
+                    .test_support(),
+            ),
+        })
+        .child(
+            icon_button("lib-table-settings", t, "gear", true)
+                .when(ui.settings == Some(id), |d| d.bg(t.surface_active))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)))
+                .test_support(),
+        )
+        .child(
+            button("lib-row-new", t, BtnKind::Primary, true)
+                .child(icon("plus", 14., t.primary_ink))
+                .child(tr("New"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(r) = this.new_row(id, vec![], cx) {
+                        this.edit_cell(r, TITLE, window, cx);
+                    }
+                }))
+                .test_support(),
+        )
+}
+
+fn filter_menu(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    v: Option<&View>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let mut m = menu_box(t)
+        .w(px(300.))
+        .max_h(px(420.))
+        .id("lib-filter-menu")
+        .overflow_y_scroll();
+    let Some(v) = v else {
+        return m.into_any_element();
+    };
+    let vid = v.id.clone();
+    let mut any = false;
+    for f in &n.fields {
+        let values: Vec<(String, String, bool)> = match &f.kind {
+            FieldKind::Choice { options } => options
+                .iter()
+                .map(|o| {
+                    let on = v
+                        .filters
+                        .iter()
+                        .any(|x| x.field == f.id && x.op == FilterOp::Is && x.value == o.id);
+                    (o.id.clone(), o.label.clone(), on)
+                })
+                .collect(),
+            FieldKind::People => people_of(s, n.space)
+                .into_iter()
+                .map(|(m, name)| {
+                    let k = m.to_string();
+                    let on = v
+                        .filters
+                        .iter()
+                        .any(|x| x.field == f.id && x.op == FilterOp::Is && x.value == k);
+                    (k, name, on)
+                })
+                .collect(),
+            FieldKind::Checkbox => {
+                let on = v
+                    .filters
+                    .iter()
+                    .any(|x| x.field == f.id && x.value == "true");
+                vec![("true".into(), tr("Ticked").into(), on)]
+            }
+            _ => continue,
+        };
+        if values.is_empty() {
+            continue;
+        }
+        any = true;
+        m = m.child(
+            div()
+                .px(px(8.))
+                .pt(px(8.))
+                .pb(px(4.))
+                .text_size(TEXT_XS)
+                .font_weight(W_STRONG)
+                .text_color(t.text_muted)
+                .child(f.name.clone()),
+        );
+        let mut chips = div().px(px(6.)).pb(px(4.)).flex().flex_wrap().gap(px(4.));
+        for (val, label, on) in values {
+            let fid = f.id.clone();
+            let vid = vid.clone();
+            chips = chips.child(
+                tag_toggle(
+                    SharedString::from(format!("lib-filter-{}-{}", f.id, val)),
+                    t,
+                    &label,
+                    on,
+                )
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.toggle_filter(id, &vid, &fid, &val, cx)),
+                )
+                .test_support(),
+            );
+        }
+        m = m.child(chips);
+    }
+    if !any {
+        m = m.child(
+            div()
+                .p(px(8.))
+                .text_color(t.text_faint)
+                .child(tr("Filters work on choice, people and checkbox columns")),
+        );
+    }
+    if !v.filters.is_empty() {
+        let vid = vid.clone();
+        m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+            menu_item(
+                "lib-filter-clear",
+                t,
+                Some("x"),
+                tr("Clear the filters"),
+                false,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.clear_filters(id, &vid, cx)))
+            .test_support(),
+        );
+    }
+    m.into_any_element()
+}
+
+/// The members one can put in a People value: the organization's of the table's space.
+pub fn people_of(s: &Session, space: cleis_core::SpaceId) -> Vec<(MemberId, String)> {
+    let Some(o) = s.org_of(space) else {
+        return vec![];
+    };
+    let Some(st) = o.state.as_ref() else {
+        return vec![];
+    };
+    let mut v: Vec<(MemberId, String)> = st
+        .members
+        .iter()
+        .filter(|m| !m.revoked)
+        .map(|m| (m.id, m.name.clone()))
+        .collect();
+    v.sort_by_key(|x| x.1.to_lowercase());
+    v
+}
+
+fn view_body(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    v: Option<&View>,
+    embedded: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let rows = searched(s, id, view_rows(s, id, n, v), cx);
+    match v.map(|v| v.kind).unwrap_or(ViewKind::Table) {
+        ViewKind::Board => board(s, id, n, v.expect("board view"), &rows, t, cx).into_any_element(),
+        ViewKind::Calendar => {
+            month(s, id, n, v.expect("calendar view"), &rows, t, cx).into_any_element()
+        }
+        ViewKind::Table => grid(s, id, n, v, &rows, embedded, t, cx).into_any_element(),
+    }
+}
+
+fn shown_fields<'a>(n: &'a Node, v: Option<&View>) -> Vec<&'a Field> {
+    n.fields
+        .iter()
+        .filter(|f| v.is_none_or(|v| !v.hidden.contains(&f.id)))
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn grid(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    v: Option<&View>,
+    rows: &[PageId],
+    embedded: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let fields = shown_fields(n, v);
+    let ui = &s.library.table;
+    let locked = n.meta.locked;
+    let total: f32 = fields.iter().map(|f| width_of(ui, id, f)).sum::<f32>() + 40. + 20.;
+    let mut head = div()
+        .h(px(HEAD))
+        .flex()
+        .items_center()
+        .pl(px(20.))
+        .border_b_1()
+        .border_color(t.line);
+    for f in &fields {
+        let w = width_of(ui, id, f);
+        let fid = f.id.clone();
+        let menu_open = ui.field_menu.as_ref() == Some(&(id, f.id.clone()));
+        let renaming = ui
+            .rename
+            .as_ref()
+            .filter(|(r, _, _)| *r == Renaming::Field(id, f.id.clone()))
+            .map(|(_, i, _)| i.clone());
+        head = head.child(
+            div()
+                .id(SharedString::from(format!("lib-head-{}", f.id)))
+                .relative()
+                .w(px(w))
+                .flex_none()
+                .h_full()
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon(field_icon(&f.kind), 12., t.text_faint))
+                .map(|d| match renaming {
+                    Some(input) => {
+                        d.child(div().flex_1().child(Input::new(&input).id("field-rename")))
+                    }
+                    None => d.child(div().flex_1().truncate().child(f.name.clone())),
+                })
+                .when(!locked && !embedded, |d| {
+                    let fid2 = fid.clone();
+                    d.on_click(
+                        cx.listener(move |this, _, _, cx| this.open_field_menu(id, &fid2, cx)),
+                    )
+                    // The edge to drag for the width.
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("lib-edge-{}", f.id)))
+                            .absolute()
+                            .top_0()
+                            .right(px(-3.))
+                            .w(px(6.))
+                            .h_full()
+                            .cursor_col_resize()
+                            .on_mouse_down(MouseButton::Left, {
+                                let fid = fid.clone();
+                                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.start_resize(id, &fid, f32::from(ev.position.x), w, cx)
+                                })
+                            }),
+                    )
+                })
+                .when(menu_open, |d| {
+                    d.child(popup_below_left(field_menu(s, id, f, v, t, cx), px(HEAD)))
+                }),
+        );
+    }
+    if !locked && !embedded {
+        head = head.child(
+            div()
+                .relative()
+                .w(px(40.))
+                .flex_none()
+                .flex()
+                .justify_center()
+                .child(
+                    icon_button("lib-field-add", t, "plus", true)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 2, cx)),
+                        )
+                        .test_support(),
+                )
+                .when(ui.add_field == Some(id), |d| {
+                    let mut m = menu_box(t).w(px(200.)).id("lib-add-field-menu");
+                    for (k, label) in KINDS {
+                        let k = *k;
+                        let kind = kind_from(k, "EUR");
+                        m = m.child(
+                            menu_item(
+                                format!("lib-add-field-{k}"),
+                                t,
+                                Some(field_icon(&kind)),
+                                *label,
+                                false,
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.add_table_field(id, k, window, cx)
+                            }))
+                            .test_support(),
+                        );
+                    }
+                    d.child(popup_below(m, px(28.)))
+                }),
+        );
+    }
+    let mut body = div().flex().flex_col();
+    let group = v
+        .and_then(|v| v.group.as_ref())
+        .and_then(|g| n.fields.iter().find(|f| &f.id == g));
+    match group {
+        Some(gf) => {
+            for (key, label, members) in groups(s, n, gf, rows) {
+                let gkey = format!("{}/{}", v.map(|v| v.id.as_str()).unwrap_or(""), key);
+                let folded = ui.folded.contains(&gkey);
+                body = body.child(
+                    div()
+                        .id(SharedString::from(format!("lib-group-{key}")))
+                        .h(px(36.))
+                        .pl(px(20.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .border_b_1()
+                        .border_color(t.line)
+                        .bg(t.surface)
+                        .cursor_pointer()
+                        .child(icon(
+                            if folded { "chevronR" } else { "chevron" },
+                            12.,
+                            t.text_muted,
+                        ))
+                        .child(div().font_weight(W_STRONG).child(label))
+                        .child(
+                            div()
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .child(members.len().to_string()),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.fold_group(&gkey, cx)))
+                        .test_support(),
+                );
+                if !folded {
+                    for r in members {
+                        body = body.child(row(s, id, n, &fields, r, embedded, t, cx));
+                    }
+                }
+            }
+        }
+        None => {
+            for r in rows {
+                body = body.child(row(s, id, n, &fields, *r, embedded, t, cx));
+            }
+        }
+    }
+    // Totals of amounts, the count.
+    let mut sums: Vec<String> = vec![];
+    for f in &fields {
+        if let FieldKind::Money { currency } = &f.kind {
+            let cents: i64 = rows
+                .iter()
+                .filter_map(|r| s.library.nodes.get(r))
+                .filter_map(|rn| match rn.cells.get(&f.id) {
+                    Some(Cell::Money(m)) if &m.currency == currency => Some(m.cents),
+                    _ => None,
+                })
+                .sum();
+            sums.push(format!(
+                "{} {}",
+                f.name,
+                cleis_core::edit::price_text(&cleis_core::Money {
+                    cents,
+                    currency: currency.clone(),
+                    period: None
+                })
+            ));
+        }
+    }
+    let count = crate::trf!("{} rows", rows.len());
+    div()
+        .min_w(px(total))
+        .flex()
+        .flex_col()
+        .child(head)
+        .child(body)
+        .child(
+            div()
+                .h(px(36.))
+                .pl(px(20.))
+                .pr(px(20.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_color(t.text_muted)
+                .child(
+                    div()
+                        .id(SharedString::from(format!("lib-row-add-{id}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .cursor_pointer()
+                        .hover(|d| d.text_color(t.text))
+                        .child(icon("plus", 13., t.text_muted))
+                        .child(tr("New row"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(r) = this.new_row(id, vec![], cx) {
+                                this.edit_cell(r, TITLE, window, cx);
+                            }
+                        }))
+                        .test_support(),
+                )
+                .child(
+                    div()
+                        .pl(px(16.))
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(
+                            std::iter::once(count)
+                                .chain(sums)
+                                .collect::<Vec<_>>()
+                                .join(" · "),
+                        ),
+                ),
+        )
+}
+
+/// Rows grouped by a field: people (a row in each of its people's groups) or a choice.
+fn groups(
+    s: &Session,
+    n: &Node,
+    gf: &Field,
+    rows: &[PageId],
+) -> Vec<(String, String, Vec<PageId>)> {
+    let ui = &s.library;
+    let mut out: Vec<(String, String, Vec<PageId>)> = vec![];
+    let mut none = vec![];
+    match &gf.kind {
+        FieldKind::People => {
+            let mut map: BTreeMap<MemberId, Vec<PageId>> = BTreeMap::new();
+            for r in rows {
+                match ui.nodes.get(r).and_then(|rn| rn.cells.get(&gf.id)) {
+                    Some(Cell::People(p)) if !p.is_empty() => {
+                        for m in p {
+                            map.entry(*m).or_default().push(*r);
+                        }
+                    }
+                    _ => none.push(*r),
+                }
+            }
+            let mut named: Vec<(String, String, Vec<PageId>)> = map
+                .into_iter()
+                .map(|(m, rs)| {
+                    (
+                        m.to_string(),
+                        super::agenda::person_name(s, &cleis_core::work::Person::Member(m)),
+                        rs,
+                    )
+                })
+                .collect();
+            named.sort_by_key(|x| x.1.to_lowercase());
+            out.extend(named);
+        }
+        FieldKind::Choice { options } => {
+            for o in options {
+                let rs: Vec<PageId> = rows
+                    .iter()
+                    .copied()
+                    .filter(|r| {
+                        matches!(ui.nodes.get(r).and_then(|rn| rn.cells.get(&gf.id)), Some(Cell::Choice(c)) if c == &o.id)
+                    })
+                    .collect();
+                out.push((o.id.clone(), o.label.clone(), rs));
+            }
+            none = rows
+                .iter()
+                .copied()
+                .filter(|r| {
+                    !matches!(ui.nodes.get(r).and_then(|rn| rn.cells.get(&gf.id)), Some(Cell::Choice(c)) if options.iter().any(|o| &o.id == c))
+                })
+                .collect();
+        }
+        _ => {
+            none = rows.to_vec();
+        }
+    }
+    let _ = n;
+    if !none.is_empty() {
+        out.push((
+            "-".into(),
+            crate::trf!("No {}", gf.name.to_lowercase()),
+            none,
+        ));
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn row(
+    s: &Session,
+    table: PageId,
+    n: &Node,
+    fields: &[&Field],
+    r: PageId,
+    embedded: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let Some(rn) = s.library.nodes.get(&r) else {
+        return div().into_any_element();
+    };
+    let selected = s.library.open == Some(r);
+    let mut d = div()
+        .id(SharedString::from(format!("lib-row-{r}")))
+        .w_full()
+        .h(px(ROW))
+        .pl(px(20.))
+        .flex()
+        .items_center()
+        .border_b_1()
+        .border_color(t.line)
+        .when(selected, |d| d.bg(t.accent_soft))
+        .hover(|d| d.bg(t.surface_hover))
+        .on_mouse_down(
+            MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(r), Some(rn.space)), cx),
+        );
+    for f in fields {
+        let w = width_of(&s.library.table, table, f);
+        d = d.child(
+            div()
+                .relative()
+                .w(px(w))
+                .flex_none()
+                .h_full()
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .child(cell_view(s, table, n, f, r, rn, embedded, false, t, cx)),
+        );
+    }
+    d.test_support().into_any_element()
+}
+
+/// A value as shown (and edited) in a table or on a row's page.
+#[allow(clippy::too_many_arguments)]
+pub fn cell_view(
+    s: &Session,
+    table: PageId,
+    n: &Node,
+    f: &Field,
+    r: PageId,
+    rn: &Node,
+    embedded: bool,
+    big: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let ui = &s.library.table;
+    let fid = f.id.clone();
+    let key = format!("lib-cell-{r}-{}", f.id);
+    // Being typed.
+    if let Some((cr, cf, input, _)) = &ui.cell
+        && *cr == r
+        && *cf == f.id
+    {
+        return div()
+            .w_full()
+            .child(Input::new(input).id("lib-cell-input").appearance(false))
+            .into_any_element();
+    }
+    let picking = ui
+        .pick
+        .as_ref()
+        .is_some_and(|p| p.row == r && p.field == f.id);
+    let value = rn.cells.get(&f.id);
+    let content: AnyElement = match &f.kind {
+        FieldKind::Title => div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .min_w_0()
+            .child(page_icon(t, rn.meta.icon.as_deref(), NodeKind::Page, 14.))
+            .child(
+                div()
+                    .font_weight(W_STRONG)
+                    .truncate()
+                    .child(title_of(&s.library, r)),
+            )
+            .into_any_element(),
+        FieldKind::Choice { options } => match value {
+            Some(Cell::Choice(c)) => match options.iter().find(|o| &o.id == c) {
+                Some(o) => choice_chip(t, o).into_any_element(),
+                None => div().into_any_element(),
+            },
+            _ => div().into_any_element(),
+        },
+        FieldKind::People => match value {
+            Some(Cell::People(p)) if !p.is_empty() => {
+                let people: Vec<cleis_core::work::Person> = p
+                    .iter()
+                    .map(|m| cleis_core::work::Person::Member(*m))
+                    .collect();
+                let mut d = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(super::agenda::faces(s, t, &people));
+                if p.len() == 1 || big {
+                    let names: Vec<String> = people
+                        .iter()
+                        .map(|x| super::agenda::person_name(s, x))
+                        .collect();
+                    d = d.child(div().truncate().text_size(TEXT_SM).child(names.join(", ")));
+                }
+                d.into_any_element()
+            }
+            _ => div().into_any_element(),
+        },
+        FieldKind::Contact => match value {
+            Some(Cell::Contact(c)) => {
+                let name = s
+                    .contacts
+                    .iter()
+                    .find(|x| x.id == *c)
+                    .map(|x| x.display_name())
+                    .unwrap_or_else(|| tr("Contact removed").into());
+                chip(t, Tone::Neutral, name, false).into_any_element()
+            }
+            _ => div().into_any_element(),
+        },
+        FieldKind::Checkbox => {
+            let on = matches!(value, Some(Cell::Bool(true)));
+            check_box(t, on).into_any_element()
+        }
+        FieldKind::Date => match value {
+            Some(Cell::Date(d)) => div()
+                .text_size(TEXT_SM)
+                .when(*d < super::agenda::today(), |x| x.text_color(t.text_muted))
+                .child(super::agenda::short_date(*d))
+                .into_any_element(),
+            _ => div().into_any_element(),
+        },
+        FieldKind::Tasks => {
+            let (done, all) = s
+                .agenda
+                .tasks
+                .iter()
+                .filter(|k| k.page == Some(r))
+                .fold((0, 0), |(d, a), k| {
+                    (d + usize::from(k.done.is_some()), a + 1)
+                });
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(if all == 0 {
+                    "—".to_owned()
+                } else {
+                    format!("{done}/{all}")
+                })
+                .into_any_element()
+        }
+        FieldKind::Formula { expr } => {
+            let row = cleis_core::library::FormulaRow {
+                fields: &n.fields,
+                cells: &rn.cells,
+            };
+            let out = if expr.trim().is_empty() {
+                String::new()
+            } else {
+                match cleis_core::formula::eval(expr, &row) {
+                    Ok(Some(num)) => match num.currency {
+                        Some(c) => cleis_core::edit::price_text(&cleis_core::Money {
+                            cents: (num.value * 100.).round() as i64,
+                            currency: c,
+                            period: None,
+                        }),
+                        None => {
+                            let v = (num.value * 100.).round() / 100.;
+                            if v.fract() == 0. {
+                                format!("{v:.0}")
+                            } else {
+                                format!("{v}")
+                            }
+                        }
+                    },
+                    Ok(None) => String::new(),
+                    Err(_) => "#?".into(),
+                }
+            };
+            div().text_size(TEXT_SM).child(out).into_any_element()
+        }
+        FieldKind::LongText => div()
+            .text_size(TEXT_SM)
+            .line_height(px(16.))
+            .text_color(t.text_muted)
+            .when(!big, |d| d.line_clamp(2))
+            .child(value.map(|c| c.display(&f.kind)).unwrap_or_default())
+            .into_any_element(),
+        FieldKind::Url => div()
+            .text_size(TEXT_SM)
+            .text_color(t.accent_text)
+            .truncate()
+            .child(value.map(|c| c.display(&f.kind)).unwrap_or_default())
+            .into_any_element(),
+        _ => div()
+            .text_size(TEXT_SM)
+            .truncate()
+            .child(value.map(|c| c.display(&f.kind)).unwrap_or_default())
+            .into_any_element(),
+    };
+    let space = n.space;
+    let kind = f.kind.clone();
+    div()
+        .id(SharedString::from(key))
+        .w_full()
+        .h_full()
+        .flex()
+        .items_center()
+        .min_w_0()
+        .cursor_pointer()
+        .child(content)
+        .when(!embedded || !matches!(f.kind, FieldKind::Title), |d| {
+            d.on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                match &kind {
+                    FieldKind::Title => {
+                        if big {
+                            return;
+                        }
+                        this.open_page(r, window, cx)
+                    }
+                    FieldKind::Checkbox => {
+                        let on = this
+                            .session()
+                            .and_then(|s| s.library.nodes.get(&r))
+                            .is_some_and(|x| matches!(x.cells.get(&fid), Some(Cell::Bool(true))));
+                        let v = Cell::Bool(!on);
+                        this.set_cell(r, &fid, Some(v), cx);
+                    }
+                    FieldKind::Tasks | FieldKind::Formula { .. } => this.open_page(r, window, cx),
+                    FieldKind::Choice { .. }
+                    | FieldKind::People
+                    | FieldKind::Contact
+                    | FieldKind::Date => this.open_pick(r, &fid, window, cx),
+                    _ => this.edit_cell(r, &fid, window, cx),
+                }
+            }))
+        })
+        .when(embedded && matches!(f.kind, FieldKind::Title), |d| {
+            d.on_click(cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)))
+        })
+        .when(picking, |d| {
+            d.child(popup_below_left(
+                picker(s, table, f, r, rn, space, t, cx),
+                px(if big { 30. } else { ROW - 6. }),
+            ))
+        })
+        .test_support()
+        .into_any_element()
+}
+
+pub fn choice_chip(t: &Tokens, o: &Choice) -> Div {
+    let tone = match o.tone.as_deref() {
+        Some("ok") => Tone::Ok,
+        Some("warn") => Tone::Warn,
+        Some("danger") => Tone::Danger,
+        Some("set") => Tone::Set,
+        Some("auto") => Tone::Auto,
+        _ => Tone::Neutral,
+    };
+    // A coloured dot and the label (mockup Lib-Projects: "● In progress").
+    let dot = match tone {
+        Tone::Neutral => t.text_faint,
+        Tone::Ok => t.success_text,
+        Tone::Warn => t.warning_text,
+        Tone::Danger => t.danger_text,
+        Tone::Set => t.set_text,
+        Tone::Auto => t.auto_text,
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .text_size(TEXT_SM)
+        .when(matches!(tone, Tone::Warn), |d| d.text_color(t.warning_text))
+        .child(div().size(px(6.)).rounded_full().bg(dot))
+        .child(o.label.clone())
+}
+
+/// The picker under a choice, people, contact or date value.
+#[allow(clippy::too_many_arguments)]
+fn picker(
+    s: &Session,
+    table: PageId,
+    f: &Field,
+    r: PageId,
+    rn: &Node,
+    space: cleis_core::SpaceId,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let Some(p) = &s.library.table.pick else {
+        return div().into_any_element();
+    };
+    let q = cleis_core::text::fold(p.query.read(cx).value().trim());
+    let fid = f.id.clone();
+    let mut m = menu_box(t)
+        .w(px(260.))
+        .max_h(px(380.))
+        .id("lib-pick")
+        .overflow_y_scroll()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    let value = rn.cells.get(&f.id);
+    let clear = {
+        let fid = fid.clone();
+        menu_item("lib-pick-clear", t, Some("x"), tr("Clear"), false)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.set_cell(r, &fid, None, cx);
+                this.close_pick(cx);
+            }))
+            .test_support()
+    };
+    match &f.kind {
+        FieldKind::Date => {
+            let (y, mo) = p.month;
+            let first = cleis_core::work::days(y, mo, 1);
+            let start = cleis_core::work::week_start(first);
+            let picked = match value {
+                Some(Cell::Date(d)) => Some(*d),
+                _ => None,
+            };
+            let today = super::agenda::today();
+            let mut grid = div().flex().flex_wrap().w(px(7. * 34.));
+            for wd in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+                grid = grid.child(
+                    div()
+                        .w(px(34.))
+                        .h(px(22.))
+                        .flex()
+                        .justify_center()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(tr_dyn(wd)),
+                );
+            }
+            for i in 0..42 {
+                let day = start + i;
+                let (_, dm, dd) = cleis_core::work::ymd(day);
+                let fid = fid.clone();
+                grid = grid.child(
+                    div()
+                        .id(SharedString::from(format!("lib-pick-day-{day}")))
+                        .w(px(34.))
+                        .h(px(30.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .text_size(TEXT_SM)
+                        .when(dm != mo, |d| d.text_color(t.text_faint))
+                        .when(day == today, |d| {
+                            d.font_weight(W_STRONG).text_color(t.accent_text)
+                        })
+                        .when(picked == Some(day), |d| {
+                            d.bg(t.primary).text_color(t.primary_ink)
+                        })
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(dd.to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_cell(r, &fid, Some(Cell::Date(day)), cx);
+                            this.close_pick(cx);
+                        }))
+                        .test_support(),
+                );
+            }
+            m = m
+                .w(px(7. * 34. + 10.))
+                .child(
+                    div()
+                        .h(px(30.))
+                        .flex()
+                        .items_center()
+                        .child(
+                            div()
+                                .flex_1()
+                                .pl(px(6.))
+                                .font_weight(W_STRONG)
+                                .child(month_name(y, mo)),
+                        )
+                        .child(
+                            icon_button("lib-pick-prev", t, "chevronL", true)
+                                .on_click(cx.listener(|this, _, _, cx| this.pick_month(-1, cx)))
+                                .test_support(),
+                        )
+                        .child(
+                            icon_button("lib-pick-next", t, "chevronR", true)
+                                .on_click(cx.listener(|this, _, _, cx| this.pick_month(1, cx)))
+                                .test_support(),
+                        ),
+                )
+                .child(grid)
+                .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                .child(clear);
+        }
+        FieldKind::Choice { options } => {
+            m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
+            let mut exact = false;
+            for o in options {
+                let label = cleis_core::text::fold(&o.label);
+                if !q.is_empty() && !label.contains(&q) {
+                    continue;
+                }
+                exact |= label == q;
+                let on = matches!(value, Some(Cell::Choice(c)) if c == &o.id);
+                let oid = o.id.clone();
+                let fid = fid.clone();
+                m = m.child(
+                    div()
+                        .id(SharedString::from(format!("lib-pick-opt-{}", o.label)))
+                        .h(px(30.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .when(on, |d| d.bg(t.surface_active))
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(choice_chip(t, o))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_cell(r, &fid, Some(Cell::Choice(oid.clone())), cx);
+                            this.close_pick(cx);
+                        }))
+                        .test_support(),
+                );
+            }
+            if !q.is_empty()
+                && !exact
+                && !s.library.nodes.get(&table).is_some_and(|x| x.meta.locked)
+            {
+                let typed = p.query.read(cx).value().trim().to_string();
+                let fid = fid.clone();
+                m = m.child(
+                    menu_item(
+                        "lib-pick-create",
+                        t,
+                        Some("plus"),
+                        crate::trf!("Create “{}”", typed),
+                        false,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.create_option(table, r, &fid, &typed, cx)
+                    }))
+                    .test_support(),
+                );
+            }
+            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
+        }
+        FieldKind::People => {
+            let people = people_of(s, space);
+            let have: Vec<MemberId> = match value {
+                Some(Cell::People(p)) => p.clone(),
+                _ => vec![],
+            };
+            if people.is_empty() {
+                m = m.child(
+                    div()
+                        .p(px(8.))
+                        .text_color(t.text_faint)
+                        .child(tr("People are the members of an organization")),
+                );
+            } else {
+                m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
+            }
+            for (mid, name) in people {
+                if !q.is_empty() && !cleis_core::text::fold(&name).contains(&q) {
+                    continue;
+                }
+                let on = have.contains(&mid);
+                let fid = fid.clone();
+                m = m.child(
+                    div()
+                        .id(SharedString::from(format!("lib-pick-person-{mid}")))
+                        .h(px(30.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(check_box(t, on))
+                        .child(super::agenda::tiny_face(
+                            s,
+                            t,
+                            &cleis_core::work::Person::Member(mid),
+                        ))
+                        .child(name)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.toggle_person(r, &fid, mid, cx)),
+                        )
+                        .test_support(),
+                );
+            }
+        }
+        FieldKind::Contact => {
+            m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
+            let mut shown = 0;
+            for c in &s.contacts {
+                let name = c.display_name();
+                if !q.is_empty() && !cleis_core::text::fold(&name).contains(&q) {
+                    continue;
+                }
+                shown += 1;
+                if shown > 40 {
+                    break;
+                }
+                let cid = c.id;
+                let fid = fid.clone();
+                m = m.child(
+                    menu_item(
+                        format!("lib-pick-contact-{cid}"),
+                        t,
+                        Some("user"),
+                        name,
+                        false,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_cell(r, &fid, Some(Cell::Contact(cid)), cx);
+                        this.close_pick(cx);
+                    }))
+                    .test_support(),
+                );
+            }
+            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
+        }
+        _ => {}
+    }
+    m.into_any_element()
+}
+
+fn tr_dyn(s: &str) -> String {
+    crate::i18n::tr_dynamic(s)
+}
+
+fn month_name(y: i64, m: u32) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    format!(
+        "{} {y}",
+        tr_dyn(MONTHS[(m as usize).saturating_sub(1).min(11)])
+    )
+}
+
+fn field_menu(
+    s: &Session,
+    table: PageId,
+    f: &Field,
+    v: Option<&View>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let fid = f.id.clone();
+    let mut m = menu_box(t)
+        .w(px(250.))
+        .id("lib-field-menu")
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    let item = |id: &str, ico: &str, label: &str| {
+        menu_item(
+            SharedString::from(id.to_owned()),
+            t,
+            Some(ico),
+            label.to_owned(),
+            false,
+        )
+    };
+    {
+        let fid = fid.clone();
+        m = m.child(
+            item("lib-field-rename", "pen", tr("Rename"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.start_lib_rename(Renaming::Field(table, fid.clone()), window, cx)
+                }))
+                .test_support(),
+        );
+    }
+    if let Some(v) = v {
+        for (asc, label, ico) in [
+            (true, tr("Sort ascending"), "arrowR"),
+            (false, tr("Sort descending"), "arrowR"),
+        ] {
+            let fid = fid.clone();
+            let vid = v.id.clone();
+            let on = v.sort.as_ref() == Some(&(f.id.clone(), asc));
+            m =
+                m.child(
+                    item(&format!("lib-field-sort-{asc}"), ico, label)
+                        .when(on, |d| d.bg(t.surface_active))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sort_view(table, &vid, &fid, asc, cx)
+                        }))
+                        .test_support(),
+                );
+        }
+        if f.id != TITLE {
+            let fid = fid.clone();
+            let vid = v.id.clone();
+            m = m.child(
+                item("lib-field-hide", "eye", tr("Hide in this view"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.hide_field(table, &vid, &fid, true, cx)
+                    }))
+                    .test_support(),
+            );
+        }
+    }
+    // Options of a choice: renamed, coloured, removed, added.
+    if let FieldKind::Choice { options } = &f.kind {
+        m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+            div()
+                .px(px(8.))
+                .py(px(4.))
+                .text_size(TEXT_XS)
+                .font_weight(W_STRONG)
+                .text_color(t.text_muted)
+                .child(tr("Options")),
+        );
+        for o in options {
+            let renaming = s
+                .library
+                .table
+                .rename
+                .as_ref()
+                .filter(|(r, _, _)| *r == Renaming::Option(table, f.id.clone(), o.id.clone()))
+                .map(|(_, i, _)| i.clone());
+            let oid = o.id.clone();
+            let fid2 = fid.clone();
+            let next_tone = match o.tone.as_deref() {
+                None => Some("set"),
+                Some("set") => Some("ok"),
+                Some("ok") => Some("warn"),
+                Some("warn") => Some("danger"),
+                Some("danger") => Some("auto"),
+                _ => None,
+            };
+            m = m.child(
+                div()
+                    .h(px(30.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("lib-opt-tone-{}", o.id)))
+                            .cursor_pointer()
+                            .child(choice_chip(
+                                t,
+                                &Choice {
+                                    label: String::new(),
+                                    ..o.clone()
+                                },
+                            ))
+                            .on_click({
+                                let fid = fid2.clone();
+                                let oid = oid.clone();
+                                cx.listener(move |this, _, _, cx| {
+                                    this.tone_option(table, &fid, &oid, next_tone, cx)
+                                })
+                            })
+                            .test_support(),
+                    )
+                    .map(|d| match renaming {
+                        Some(input) => {
+                            d.child(div().flex_1().child(Input::new(&input).id("option-rename")))
+                        }
+                        None => d.child(
+                            div()
+                                .id(SharedString::from(format!("lib-opt-name-{}", o.id)))
+                                .flex_1()
+                                .cursor_text()
+                                .child(o.label.clone())
+                                .on_click({
+                                    let fid = fid2.clone();
+                                    let oid = oid.clone();
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.start_lib_rename(
+                                            Renaming::Option(table, fid.clone(), oid.clone()),
+                                            window,
+                                            cx,
+                                        )
+                                    })
+                                })
+                                .test_support(),
+                        ),
+                    })
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("lib-opt-del-{}", o.id)))
+                            .cursor_pointer()
+                            .child(icon("x", 12., t.text_faint))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.remove_option(table, &fid2, &oid, cx)
+                            }))
+                            .test_support(),
+                    ),
+            );
+        }
+        let fid = fid.clone();
+        m =
+            m.child(
+                item("lib-opt-add", "plus", tr("Add an option"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.add_option(table, &fid, window, cx)
+                    }))
+                    .test_support(),
+            );
+    }
+    if let FieldKind::Formula { .. } = &f.kind {
+        let fid = fid.clone();
+        m = m.child(
+            item("lib-field-formula", "sigma", tr("Edit the formula"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.edit_formula(table, &fid, window, cx)
+                }))
+                .test_support(),
+        );
+    }
+    if f.id != TITLE {
+        m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+            menu_item(
+                "lib-field-delete",
+                t,
+                Some("trash"),
+                tr("Delete the column"),
+                true,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.remove_field(table, &fid, cx)))
+            .test_support(),
+        );
+    }
+    m.into_any_element()
+}
+
+fn settings_panel(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    v: Option<&View>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let mut list = div()
+        .flex()
+        .flex_col()
+        .rounded(RADIUS_MD)
+        .border_1()
+        .border_color(t.line);
+    let count = n.fields.len();
+    for (i, f) in n.fields.iter().enumerate() {
+        let shown = v.is_none_or(|v| !v.hidden.contains(&f.id));
+        let fid = f.id.clone();
+        let vid = v.map(|v| v.id.clone()).unwrap_or_default();
+        list = list.child(
+            div()
+                .h(px(36.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .when(i > 0, |d| d.border_t_1().border_color(t.line))
+                .child(icon(field_icon(&f.kind), 13., t.text_muted))
+                .child(div().flex_1().truncate().child(f.name.clone()))
+                .child(
+                    icon_button(
+                        SharedString::from(format!("lib-set-up-{}", f.id)),
+                        t,
+                        "chevronL",
+                        true,
+                    )
+                    .when(i == 0, |d| d.opacity(0.3))
+                    .on_click({
+                        let fid = fid.clone();
+                        cx.listener(move |this, _, _, cx| {
+                            this.move_field(id, &fid, i.saturating_sub(1), cx)
+                        })
+                    })
+                    .test_support(),
+                )
+                .child(
+                    icon_button(
+                        SharedString::from(format!("lib-set-down-{}", f.id)),
+                        t,
+                        "chevronR",
+                        true,
+                    )
+                    .when(i + 1 == count, |d| d.opacity(0.3))
+                    .on_click({
+                        let fid = fid.clone();
+                        cx.listener(move |this, _, _, cx| this.move_field(id, &fid, i + 1, cx))
+                    })
+                    .test_support(),
+                )
+                .when(f.id != TITLE, |d| {
+                    d.child(
+                        switch(
+                            SharedString::from(format!("lib-set-show-{}", f.id)),
+                            t,
+                            shown,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.hide_field(id, &vid, &fid, shown, cx)
+                        }))
+                        .test_support(),
+                    )
+                }),
+        );
+    }
+    div()
+        .id("lib-table-settings-panel")
+        .w(px(320.))
+        .flex_none()
+        .border_l_1()
+        .border_color(t.line)
+        .bg(t.chrome)
+        .p(px(16.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .overflow_y_scroll()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .child(div().flex_1().font_weight(W_STRONG).child(tr("Columns")))
+                .child(
+                    icon_button("lib-set-close", t, "x", true)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)),
+                        )
+                        .test_support(),
+                ),
+        )
+        .child(
+            div()
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .child(tr("Shown in this view, in this order")),
+        )
+        .child(list)
+        .when(!n.meta.locked, |d| {
+            d.child(
+                div()
+                    .relative()
+                    .child(
+                        button("lib-set-add", t, BtnKind::Default, true)
+                            .child(icon("plus", 13., t.text))
+                            .child(tr("Add a column"))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 2, cx)),
+                            )
+                            .test_support(),
+                    )
+                    .when(s.library.table.add_field == Some(id), |d| {
+                        let mut m = menu_box(t).w(px(200.)).id("lib-add-field-menu");
+                        for (k, label) in KINDS {
+                            let k = *k;
+                            let kind = kind_from(k, "EUR");
+                            m = m.child(
+                                menu_item(
+                                    format!("lib-add-field-{k}"),
+                                    t,
+                                    Some(field_icon(&kind)),
+                                    *label,
+                                    false,
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.add_table_field(id, k, window, cx)
+                                }))
+                                .test_support(),
+                            );
+                        }
+                        d.child(popup_below_left(m, px(28.)))
+                    }),
+            )
+        })
+        .into_any_element()
+}
+
+// ---------- board and month ----------
+
+/// A row dragged in a board or a month.
+#[derive(Clone)]
+pub struct RowDrag {
+    pub table: PageId,
+    pub row: PageId,
+    pub title: String,
+}
+
+fn card(
+    s: &Session,
+    table: PageId,
+    n: &Node,
+    v: &View,
+    r: PageId,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let Some(rn) = s.library.nodes.get(&r) else {
+        return div().into_any_element();
+    };
+    let title = title_of(&s.library, r);
+    let mut d = div()
+        .id(SharedString::from(format!("lib-card-{r}")))
+        .p(px(10.))
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .rounded(RADIUS_MD)
+        .bg(t.surface_raised)
+        .border_1()
+        .border_color(t.line)
+        .cursor_pointer()
+        .hover(|d| d.border_color(t.line_strong))
+        .child(div().font_weight(W_STRONG).child(title.clone()));
+    for f in n.fields.iter().filter(|f| !v.hidden.contains(&f.id)) {
+        if Some(&f.id) == v.group.as_ref() || f.id == TITLE {
+            continue;
+        }
+        if !matches!(
+            f.kind,
+            FieldKind::Date | FieldKind::People | FieldKind::Choice { .. } | FieldKind::Contact
+        ) {
+            continue;
+        }
+        if rn.cells.contains_key(&f.id) {
+            d = d.child(
+                div()
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .child(cell_view(s, table, n, f, r, rn, true, false, t, cx)),
+            );
+        }
+    }
+    d.on_click(cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)))
+        .on_drag(
+            RowDrag {
+                table,
+                row: r,
+                title: title.clone(),
+            },
+            |d, _, _, cx| cx.new(|_| super::library::PageGhost(d.title.clone())),
+        )
+        .test_support()
+        .into_any_element()
+}
+
+fn board(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    v: &View,
+    rows: &[PageId],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let hover = t.surface_hover;
+    let Some(gf) = v
+        .group
+        .as_ref()
+        .and_then(|g| n.fields.iter().find(|f| &f.id == g))
+    else {
+        return div()
+            .p(px(20.))
+            .text_color(t.text_faint)
+            .child(tr("A board needs a choice column"));
+    };
+    let mut cols = div().p(px(20.)).flex().items_start().gap(px(12.));
+    for (key, label, members) in groups(s, n, gf, rows) {
+        let gid = gf.id.clone();
+        let value = (key != "-").then(|| Cell::Choice(key.clone()));
+        let v2 = value.clone();
+        let mut col = div()
+            .id(SharedString::from(format!("lib-col-{key}")))
+            .w(px(260.))
+            .flex_none()
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .rounded(RADIUS_LG)
+            .bg(t.surface)
+            .drag_over::<RowDrag>(move |d, _, _, _| d.bg(hover))
+            .on_drop(cx.listener(move |this, d: &RowDrag, _, cx| {
+                if d.table == id {
+                    this.set_cell(d.row, &gid, v2.clone(), cx);
+                }
+            }))
+            .child(
+                div()
+                    .h(px(24.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(match &gf.kind {
+                        FieldKind::Choice { options } => options
+                            .iter()
+                            .find(|o| o.id == key)
+                            .map(|o| choice_chip(t, o).into_any_element())
+                            .unwrap_or_else(|| {
+                                div()
+                                    .text_color(t.text_muted)
+                                    .child(label.clone())
+                                    .into_any_element()
+                            }),
+                        _ => div().child(label.clone()).into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .child(members.len().to_string()),
+                    ),
+            );
+        for r in &members {
+            col = col.child(card(s, id, n, v, *r, t, cx));
+        }
+        let gid = gf.id.clone();
+        col = col.child(
+            div()
+                .id(SharedString::from(format!("lib-col-new-{key}")))
+                .h(px(28.))
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .text_color(t.text_muted)
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon("plus", 12., t.text_muted))
+                .child(tr("New"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let values = value
+                        .clone()
+                        .map(|c| vec![(gid.clone(), c)])
+                        .unwrap_or_default();
+                    if let Some(r) = this.new_row(id, values, cx) {
+                        this.open_page(r, window, cx);
+                    }
+                }))
+                .test_support(),
+        );
+        cols = cols.child(col.test_support());
+    }
+    cols
+}
+
+fn month(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    v: &View,
+    rows: &[PageId],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let hover = t.surface_hover;
+    let Some(df) = v
+        .date
+        .as_ref()
+        .and_then(|g| n.fields.iter().find(|f| &f.id == g))
+    else {
+        return div()
+            .p(px(20.))
+            .text_color(t.text_faint)
+            .child(tr("A calendar needs a date column"));
+    };
+    let today = super::agenda::today();
+    let (y, m) = s
+        .library
+        .table
+        .months
+        .get(&v.id)
+        .copied()
+        .unwrap_or_else(|| {
+            let (y, m, _) = cleis_core::work::ymd(today);
+            (y, m)
+        });
+    let first = cleis_core::work::days(y, m, 1);
+    let start = cleis_core::work::week_start(first);
+    let weeks = (first - start + cleis_core::work::month_len(y, m) as i64 + 6) / 7;
+    let mut by_day: BTreeMap<i64, Vec<PageId>> = BTreeMap::new();
+    for r in rows {
+        if let Some(Cell::Date(d)) = s.library.nodes.get(r).and_then(|x| x.cells.get(&df.id)) {
+            by_day.entry(*d).or_default().push(*r);
+        }
+    }
+    let vid = v.id.clone();
+    let head = div()
+        .h(px(40.))
+        .px(px(20.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex_1()
+                .font_weight(W_STRONG)
+                .text_size(TEXT_LG)
+                .child(month_name(y, m)),
+        )
+        .child({
+            let vid = vid.clone();
+            icon_button("lib-month-prev", t, "chevronL", true)
+                .on_click(cx.listener(move |this, _, _, cx| this.step_month(&vid, (y, m), -1, cx)))
+                .test_support()
+        })
+        .child({
+            let vid = vid.clone();
+            button("lib-month-today", t, BtnKind::Default, true)
+                .child(tr("Today"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.library.table.months.remove(&vid);
+                    }
+                    cx.notify();
+                }))
+                .test_support()
+        })
+        .child({
+            let vid = vid.clone();
+            icon_button("lib-month-next", t, "chevronR", true)
+                .on_click(cx.listener(move |this, _, _, cx| this.step_month(&vid, (y, m), 1, cx)))
+                .test_support()
+        });
+    let mut grid = div().px(px(20.)).flex().flex_col();
+    for w in 0..weeks {
+        let mut line = div().flex().border_t_1().border_color(t.line);
+        for d in 0..7 {
+            let day = start + w * 7 + d;
+            let (_, dm, dd) = cleis_core::work::ymd(day);
+            let fid = df.id.clone();
+            let mut cell = div()
+                .id(SharedString::from(format!("lib-day-{day}")))
+                .flex_1()
+                .min_w(px(110.))
+                .h(px(116.))
+                .p(px(4.))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .when(d > 0, |x| x.border_l_1().border_color(t.line))
+                .drag_over::<RowDrag>(move |x, _, _, _| x.bg(hover))
+                .on_drop(cx.listener(move |this, dr: &RowDrag, _, cx| {
+                    if dr.table == id {
+                        this.set_cell(dr.row, &fid, Some(Cell::Date(day)), cx);
+                    }
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .text_size(TEXT_XS)
+                        .when(dm != m, |x| x.text_color(t.text_faint))
+                        .when(day == today, |x| {
+                            x.text_color(t.accent_text).font_weight(W_STRONG)
+                        })
+                        .child(dd.to_string()),
+                );
+            for r in by_day
+                .get(&day)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .take(4)
+            {
+                let title = title_of(&s.library, r);
+                cell = cell.child(
+                    div()
+                        .id(SharedString::from(format!("lib-mchip-{r}")))
+                        .h(px(20.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .rounded(RADIUS_SM)
+                        .bg(t.surface_raised)
+                        .border_1()
+                        .border_color(t.line)
+                        .text_size(TEXT_XS)
+                        .cursor_pointer()
+                        .child(div().truncate().child(title.clone()))
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)),
+                        )
+                        .on_drag(
+                            RowDrag {
+                                table: id,
+                                row: r,
+                                title,
+                            },
+                            |d, _, _, cx| cx.new(|_| super::library::PageGhost(d.title.clone())),
+                        )
+                        .test_support(),
+                );
+            }
+            let more = by_day
+                .get(&day)
+                .map(|x| x.len())
+                .unwrap_or(0)
+                .saturating_sub(4);
+            if more > 0 {
+                cell = cell.child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_muted)
+                        .child(crate::trf!("+{} more", more)),
+                );
+            }
+            line = line.child(cell);
+        }
+        grid = grid.child(line);
+    }
+    div().flex().flex_col().child(head).child(grid)
+}
+
+// ---------- a row's page ----------
+
+/// A row's values at the top of its page (mockup Lib-Project), two columns.
+pub fn properties(
+    s: &Session,
+    row: PageId,
+    table: &Node,
+    rn: &Node,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let Some(tid) = rn.meta.parent else {
+        return div();
+    };
+    let fields: Vec<&Field> = table
+        .fields
+        .iter()
+        .filter(|f| f.id != TITLE && !matches!(f.kind, FieldKind::Number { .. } if f.id == "no"))
+        .collect();
+    let half = fields.len().div_ceil(2);
+    let col = |list: &[&Field], cx: &mut Context<CleisApp>| {
+        let mut c = div().flex_1().flex().flex_col();
+        for f in list {
+            c = c.child(
+                div()
+                    .min_h(px(32.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .w(px(130.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(icon(field_icon(&f.kind), 13., t.text_faint))
+                            .child(div().truncate().child(f.name.clone())),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h(px(30.))
+                            .px(px(4.))
+                            .rounded(RADIUS_SM)
+                            .hover(|d| d.bg(t.surface_hover))
+                            .flex()
+                            .items_center()
+                            .child(cell_view(s, tid, table, f, row, rn, false, true, t, cx)),
+                    ),
+            );
+        }
+        c
+    };
+    let left = col(&fields[..half], cx);
+    let right = col(&fields[half..], cx);
+    div()
+        .pb(px(16.))
+        .mb(px(8.))
+        .border_b_1()
+        .border_color(t.line)
+        .flex()
+        .gap(px(24.))
+        .child(left)
+        .child(right)
+}
+
+/// Boxes need the window: made by the clicks that open them.
+pub fn ensure_inputs(_app: &mut CleisApp, _window: &mut Window, _cx: &mut Context<CleisApp>) {}
+
+// ---------- actions ----------
+
+impl CleisApp {
+    /// A new row in a table, with values; its "No." follows the last one.
+    pub fn new_row(
+        &mut self,
+        table: PageId,
+        values: Vec<(String, Cell)>,
+        cx: &mut Context<Self>,
+    ) -> Option<PageId> {
+        let s = self.session()?;
+        let tn = s.library.nodes.get(&table)?;
+        let space = tn.space;
+        let id = PageId::new();
+        let doc = cleis_core::templates::new_row(&tn.doc, id, "");
+        let rows = rows_of(&s.library, table);
+        let last = rows
+            .last()
+            .and_then(|r| s.library.nodes.get(r))
+            .map(|n| n.meta.order);
+        let _ = doc.set_order(cleis_core::library::order_between(last, None));
+        if tn.fields.iter().any(|f| f.id == "no") {
+            let max = rows
+                .iter()
+                .filter_map(|r| match s.library.nodes.get(r)?.cells.get("no") {
+                    Some(Cell::Number(n)) => Some(*n),
+                    _ => None,
+                })
+                .fold(None::<f64>, |a, b| Some(a.map_or(b, |a| a.max(b))));
+            if let Some(m) = max {
+                let _ = doc.set_cell("no", Some(&Cell::Number(m + 1.)));
+            }
+        }
+        for (f, c) in &values {
+            let _ = doc.set_cell(f, Some(c));
+        }
+        let by = super::library::me(s, space);
+        if let Some(m) = by {
+            let _ = doc.set_author(m);
+        }
+        doc.touch(by);
+        s.library.nodes.insert(id, Node::new(space, doc));
+        super::library::save(s, id);
+        cx.notify();
+        Some(id)
+    }
+
+    pub fn set_cell(&mut self, row: PageId, field: &str, v: Option<Cell>, cx: &mut Context<Self>) {
+        self.lib_change(row, |d| d.set_cell(field, v.as_ref()), cx);
+    }
+
+    /// Types a value in its cell (the title too).
+    pub fn edit_cell(
+        &mut self,
+        row: PageId,
+        field: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let Some(rn) = s.library.nodes.get(&row) else {
+            return;
+        };
+        let Some(tn) = rn.meta.parent.and_then(|p| s.library.nodes.get(&p)) else {
+            return;
+        };
+        let Some(f) = tn.fields.iter().find(|f| f.id == field).cloned() else {
+            return;
+        };
+        let text = match f.kind {
+            FieldKind::Title => rn.meta.title.clone(),
+            FieldKind::Money { .. } => match rn.cells.get(field) {
+                Some(Cell::Money(m)) => format!("{:.2}", m.cents as f64 / 100.),
+                _ => String::new(),
+            },
+            _ => rn
+                .cells
+                .get(field)
+                .map(|c| c.display(&f.kind))
+                .unwrap_or_default(),
+        };
+        let st = cx.new(|cx| InputState::new(window, cx));
+        st.update(cx, |i, cx| {
+            i.set_value(text.clone(), window, cx);
+            i.set_selected_range(0..text.len(), cx);
+            i.focus(window, cx);
+        });
+        let fid = field.to_owned();
+        let sub = cx.subscribe_in(
+            &st,
+            window,
+            move |this, input, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    let v = input.read(cx).value().to_string();
+                    let still = this
+                        .session()
+                        .and_then(|s| s.library.table.cell.as_ref())
+                        .is_some_and(|(r, f, _, _)| *r == row && *f == fid);
+                    if !still {
+                        return;
+                    }
+                    if let Some(s) = this.session() {
+                        s.library.table.cell = None;
+                    }
+                    this.commit_cell(row, &fid, &f.kind, &v, cx);
+                    if let Some(s) = this.session() {
+                        let focus = s.main_focus.clone();
+                        window.focus(&focus, cx);
+                    }
+                }
+            },
+        );
+        if let Some(s) = self.session() {
+            s.library.editing = None;
+            s.library.table.pick = None;
+            s.library.table.cell = Some((row, field.to_owned(), st, sub));
+        }
+        cx.notify();
+    }
+
+    fn commit_cell(
+        &mut self,
+        row: PageId,
+        field: &str,
+        kind: &FieldKind,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if *kind == FieldKind::Title {
+            let v = text.trim().to_owned();
+            self.lib_change(row, |d| d.set_title(&v), cx);
+            return;
+        }
+        match Cell::parse(kind, text) {
+            Ok(v) => self.set_cell(row, field, v, cx),
+            Err(_) => {
+                if let Some(s) = self.session() {
+                    s.toast = Some(tr("This value does not fit the column").into());
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn open_pick(
+        &mut self,
+        row: PageId,
+        field: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        st.update(cx, |i, cx| i.focus(window, cx));
+        let sub = cx.subscribe_in(&st, window, |_, _, _: &InputEvent, _, cx| cx.notify());
+        let month = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&row))
+            .and_then(|n| match n.cells.get(field) {
+                Some(Cell::Date(d)) => Some(*d),
+                _ => None,
+            })
+            .unwrap_or_else(super::agenda::today);
+        let (y, m, _) = cleis_core::work::ymd(month);
+        if let Some(s) = self.session() {
+            s.library.table.cell = None;
+            s.library.table.pick = Some(Pick {
+                row,
+                field: field.to_owned(),
+                query: st,
+                _sub: sub,
+                month: (y, m),
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn close_pick(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.table.pick = None;
+        }
+        cx.notify();
+    }
+
+    fn pick_month(&mut self, step: i64, cx: &mut Context<Self>) {
+        if let Some(p) = self.session().and_then(|s| s.library.table.pick.as_mut()) {
+            let n = p.month.0 * 12 + p.month.1 as i64 - 1 + step;
+            p.month = (n.div_euclid(12), n.rem_euclid(12) as u32 + 1);
+        }
+        cx.notify();
+    }
+
+    fn step_month(&mut self, view: &str, (y, m): (i64, u32), step: i64, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            let n = y * 12 + m as i64 - 1 + step;
+            s.library.table.months.insert(
+                view.to_owned(),
+                (n.div_euclid(12), n.rem_euclid(12) as u32 + 1),
+            );
+        }
+        cx.notify();
+    }
+
+    fn toggle_person(&mut self, row: PageId, field: &str, m: MemberId, cx: &mut Context<Self>) {
+        let mut have: Vec<MemberId> = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&row))
+            .and_then(|n| match n.cells.get(field) {
+                Some(Cell::People(p)) => Some(p.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        if let Some(i) = have.iter().position(|x| *x == m) {
+            have.remove(i);
+        } else {
+            have.push(m);
+        }
+        let v = (!have.is_empty()).then_some(Cell::People(have));
+        self.set_cell(row, field, v, cx);
+    }
+
+    fn create_option(
+        &mut self,
+        table: PageId,
+        row: PageId,
+        field: &str,
+        label: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let opt = Choice::new(label, None);
+        let oid = opt.id.clone();
+        let Some(mut f) = self.field_of(table, field) else {
+            return;
+        };
+        if let FieldKind::Choice { options } = &mut f.kind {
+            options.push(opt);
+        }
+        self.lib_change(table, |d| d.put_field(&f), cx);
+        self.set_cell(row, field, Some(Cell::Choice(oid)), cx);
+        self.close_pick(cx);
+    }
+
+    fn field_of(&mut self, table: PageId, field: &str) -> Option<Field> {
+        self.session()?
+            .library
+            .nodes
+            .get(&table)?
+            .fields
+            .iter()
+            .find(|f| f.id == field)
+            .cloned()
+    }
+
+    fn view_of(&mut self, table: PageId, view: &str) -> Option<View> {
+        self.session()?
+            .library
+            .nodes
+            .get(&table)?
+            .views
+            .iter()
+            .find(|v| v.id == view)
+            .cloned()
+    }
+
+    fn tone_option(
+        &mut self,
+        table: PageId,
+        field: &str,
+        opt: &str,
+        tone: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut f) = self.field_of(table, field) else {
+            return;
+        };
+        if let FieldKind::Choice { options } = &mut f.kind
+            && let Some(o) = options.iter_mut().find(|o| o.id == opt)
+        {
+            o.tone = tone.map(str::to_owned);
+        }
+        self.lib_change(table, |d| d.put_field(&f), cx);
+    }
+
+    fn remove_option(&mut self, table: PageId, field: &str, opt: &str, cx: &mut Context<Self>) {
+        let Some(mut f) = self.field_of(table, field) else {
+            return;
+        };
+        if let FieldKind::Choice { options } = &mut f.kind {
+            options.retain(|o| o.id != opt);
+        }
+        self.lib_change(table, |d| d.put_field(&f), cx);
+    }
+
+    fn add_option(
+        &mut self,
+        table: PageId,
+        field: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut f) = self.field_of(table, field) else {
+            return;
+        };
+        let opt = Choice::new(tr("Option"), None);
+        let oid = opt.id.clone();
+        if let FieldKind::Choice { options } = &mut f.kind {
+            options.push(opt);
+        }
+        self.lib_change(table, |d| d.put_field(&f), cx);
+        self.start_lib_rename(Renaming::Option(table, field.to_owned(), oid), window, cx);
+    }
+
+    pub fn start_lib_rename(
+        &mut self,
+        what: Renaming,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let current = match &what {
+            Renaming::Field(t, f) => s
+                .library
+                .nodes
+                .get(t)
+                .and_then(|n| n.fields.iter().find(|x| &x.id == f))
+                .map(|x| x.name.clone()),
+            Renaming::View(t, v) => s
+                .library
+                .nodes
+                .get(t)
+                .and_then(|n| n.views.iter().find(|x| &x.id == v))
+                .map(|x| x.name.clone()),
+            Renaming::Option(t, f, o) => s
+                .library
+                .nodes
+                .get(t)
+                .and_then(|n| n.fields.iter().find(|x| &x.id == f))
+                .and_then(|x| match &x.kind {
+                    FieldKind::Choice { options } => {
+                        options.iter().find(|y| &y.id == o).map(|y| y.label.clone())
+                    }
+                    _ => None,
+                }),
+        }
+        .unwrap_or_default();
+        let st = cx.new(|cx| InputState::new(window, cx));
+        st.update(cx, |i, cx| {
+            i.set_value(current.clone(), window, cx);
+            i.set_selected_range(0..current.len(), cx);
+            i.focus(window, cx);
+        });
+        let w = what.clone();
+        let sub = cx.subscribe_in(&st, window, move |this, input, ev: &InputEvent, _, cx| {
+            if !matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                return;
+            }
+            let still = this
+                .session()
+                .and_then(|s| s.library.table.rename.as_ref())
+                .is_some_and(|(r, _, _)| *r == w);
+            if !still {
+                return;
+            }
+            let v = input.read(cx).value().trim().to_string();
+            if let Some(s) = this.session() {
+                s.library.table.rename = None;
+            }
+            if v.is_empty() {
+                cx.notify();
+                return;
+            }
+            match &w {
+                Renaming::Field(t, f) => {
+                    if let Some(mut x) = this.field_of(*t, f) {
+                        x.name = v;
+                        this.lib_change(*t, |d| d.put_field(&x), cx);
+                    }
+                }
+                Renaming::View(t, vw) => {
+                    if let Some(mut x) = this.view_of(*t, vw) {
+                        x.name = v;
+                        this.lib_change(*t, |d| d.put_view(&x), cx);
+                    }
+                }
+                Renaming::Option(t, f, o) => {
+                    if let Some(mut x) = this.field_of(*t, f) {
+                        if let FieldKind::Choice { options } = &mut x.kind
+                            && let Some(y) = options.iter_mut().find(|y| &y.id == o)
+                        {
+                            y.label = v;
+                        }
+                        this.lib_change(*t, |d| d.put_field(&x), cx);
+                    }
+                }
+            }
+        });
+        if let Some(s) = self.session() {
+            s.library.table.rename = Some((what, st, sub));
+        }
+        cx.notify();
+    }
+
+    fn edit_formula(
+        &mut self,
+        table: PageId,
+        field: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The formula is typed where the column's name is: "= [Budget] * 1.2".
+        let Some(f) = self.field_of(table, field) else {
+            return;
+        };
+        let FieldKind::Formula { expr } = &f.kind else {
+            return;
+        };
+        let st = cx.new(|cx| InputState::new(window, cx).placeholder("[Budget] * 1.2"));
+        let text = expr.clone();
+        st.update(cx, |i, cx| {
+            i.set_value(text, window, cx);
+            i.focus(window, cx);
+        });
+        let fid = field.to_owned();
+        let sub = cx.subscribe_in(&st, window, move |this, input, ev: &InputEvent, _, cx| {
+            if !matches!(ev, InputEvent::PressEnter { .. }) {
+                return;
+            }
+            let v = input.read(cx).value().trim().to_string();
+            let Some(mut x) = this.field_of(table, &fid) else {
+                return;
+            };
+            let names: Vec<String> = this
+                .session()
+                .and_then(|s| s.library.nodes.get(&table))
+                .map(|n| n.fields.iter().map(|f| f.name.clone()).collect())
+                .unwrap_or_default();
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            if let Err(e) = cleis_core::formula::validate(&v, &refs) {
+                if let Some(s) = this.session() {
+                    s.toast = Some(crate::trf!("Formula: {}", e).into());
+                }
+                cx.notify();
+                return;
+            }
+            x.kind = FieldKind::Formula { expr: v };
+            if let Some(s) = this.session() {
+                s.library.table.rename = None;
+            }
+            this.lib_change(table, |d| d.put_field(&x), cx);
+        });
+        if let Some(s) = self.session() {
+            s.library.table.rename = Some((Renaming::Field(table, field.to_owned()), st, sub));
+        }
+        cx.notify();
+    }
+
+    pub fn pick_view(&mut self, table: PageId, view: &str, cx: &mut Context<Self>) {
+        let (t, v) = (table.to_string(), view.to_owned());
+        self.update_prefs(
+            move |p| {
+                p.library.views.insert(t, v);
+            },
+            cx,
+        );
+    }
+
+    fn add_view(&mut self, table: PageId, k: ViewKind, cx: &mut Context<Self>) {
+        let Some(n) = self.session().and_then(|s| s.library.nodes.get(&table)) else {
+            return;
+        };
+        let mut v = View::new(
+            match k {
+                ViewKind::Table => tr("Table"),
+                ViewKind::Board => tr("Board"),
+                ViewKind::Calendar => tr("Calendar"),
+            },
+            k,
+        );
+        match k {
+            ViewKind::Board => {
+                // The choice that reads as a state (its options coloured), else the first.
+                v.group = n
+                    .fields
+                    .iter()
+                    .filter_map(|f| match &f.kind {
+                        FieldKind::Choice { options } => {
+                            Some((options.iter().filter(|o| o.tone.is_some()).count(), f))
+                        }
+                        _ => None,
+                    })
+                    .max_by_key(|(toned, _)| *toned)
+                    .map(|(_, f)| f.id.clone());
+                if v.group.is_none() {
+                    if let Some(s) = self.session() {
+                        s.toast = Some(tr("A board needs a choice column").into());
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
+            ViewKind::Calendar => {
+                v.date = n
+                    .fields
+                    .iter()
+                    .find(|f| f.kind == FieldKind::Date)
+                    .map(|f| f.id.clone());
+                if v.date.is_none() {
+                    if let Some(s) = self.session() {
+                        s.toast = Some(tr("A calendar needs a date column").into());
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
+            ViewKind::Table => {}
+        }
+        let vid = v.id.clone();
+        self.lib_change(table, |d| d.put_view(&v), cx);
+        if let Some(s) = self.session() {
+            s.library.table.view_menu = None;
+        }
+        self.pick_view(table, &vid, cx);
+    }
+
+    /// Opens one of a table's menus (`which`: 0 filters, 1 new view, 2 new column), or closes it.
+    pub fn table_menu(&mut self, table: Option<PageId>, which: u8, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            let ui = &mut s.library.table;
+            let slot = match which {
+                0 => &mut ui.filter_menu,
+                1 => &mut ui.view_menu,
+                _ => &mut ui.add_field,
+            };
+            let was = *slot;
+            ui.filter_menu = None;
+            ui.view_menu = None;
+            ui.add_field = None;
+            ui.field_menu = None;
+            let slot = match which {
+                0 => &mut ui.filter_menu,
+                1 => &mut ui.view_menu,
+                _ => &mut ui.add_field,
+            };
+            *slot = if was == table { None } else { table };
+        }
+        cx.notify();
+    }
+
+    fn open_field_menu(&mut self, table: PageId, field: &str, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            let ui = &mut s.library.table;
+            let k = (table, field.to_owned());
+            ui.field_menu = if ui.field_menu.as_ref() == Some(&k) {
+                None
+            } else {
+                Some(k)
+            };
+            ui.filter_menu = None;
+            ui.view_menu = None;
+            ui.add_field = None;
+        }
+        cx.notify();
+    }
+
+    fn add_table_field(
+        &mut self,
+        table: PageId,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let currency = self
+            .session()
+            .map(|s| s.prefs.currency.clone())
+            .unwrap_or_default();
+        let kind = kind_from(key, &currency);
+        let name = KINDS
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, n)| tr_dyn(n))
+            .unwrap_or_default();
+        let f = Field {
+            id: new_id(),
+            name,
+            kind,
+            width: None,
+        };
+        let fid = f.id.clone();
+        self.lib_change(table, |d| d.put_field(&f), cx);
+        if let Some(s) = self.session() {
+            s.library.table.add_field = None;
+        }
+        self.start_lib_rename(Renaming::Field(table, fid), window, cx);
+    }
+
+    fn remove_field(&mut self, table: PageId, field: &str, cx: &mut Context<Self>) {
+        self.lib_change(table, |d| d.remove_field(field), cx);
+        if let Some(s) = self.session() {
+            s.library.table.field_menu = None;
+        }
+    }
+
+    fn move_field(&mut self, table: PageId, field: &str, to: usize, cx: &mut Context<Self>) {
+        self.lib_change(table, |d| d.move_field(field, to), cx);
+    }
+
+    fn sort_view(
+        &mut self,
+        table: PageId,
+        view: &str,
+        field: &str,
+        asc: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut v) = self.view_of(table, view) else {
+            return;
+        };
+        let k = (field.to_owned(), asc);
+        v.sort = if v.sort.as_ref() == Some(&k) {
+            None
+        } else {
+            Some(k)
+        };
+        self.lib_change(table, |d| d.put_view(&v), cx);
+        if let Some(s) = self.session() {
+            s.library.table.field_menu = None;
+        }
+    }
+
+    fn hide_field(
+        &mut self,
+        table: PageId,
+        view: &str,
+        field: &str,
+        hide: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut v) = self.view_of(table, view) else {
+            return;
+        };
+        v.hidden.retain(|x| x != field);
+        if hide {
+            v.hidden.push(field.to_owned());
+        }
+        self.lib_change(table, |d| d.put_view(&v), cx);
+        if let Some(s) = self.session() {
+            s.library.table.field_menu = None;
+        }
+    }
+
+    fn toggle_filter(
+        &mut self,
+        table: PageId,
+        view: &str,
+        field: &str,
+        value: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut v) = self.view_of(table, view) else {
+            return;
+        };
+        let at = v
+            .filters
+            .iter()
+            .position(|f| f.field == field && f.value == value);
+        match at {
+            Some(i) => {
+                v.filters.remove(i);
+            }
+            None => v.filters.push(Filter {
+                field: field.to_owned(),
+                op: FilterOp::Is,
+                value: value.to_owned(),
+            }),
+        }
+        self.lib_change(table, |d| d.put_view(&v), cx);
+    }
+
+    fn clear_filters(&mut self, table: PageId, view: &str, cx: &mut Context<Self>) {
+        let Some(mut v) = self.view_of(table, view) else {
+            return;
+        };
+        v.filters.clear();
+        self.lib_change(table, |d| d.put_view(&v), cx);
+    }
+
+    fn fold_group(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            let f = &mut s.library.table.folded;
+            if !f.remove(key) {
+                f.insert(key.to_owned());
+            }
+        }
+        cx.notify();
+    }
+
+    fn toggle_table_settings(&mut self, table: PageId, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            let ui = &mut s.library.table;
+            ui.settings = if ui.settings == Some(table) {
+                None
+            } else {
+                Some(table)
+            };
+        }
+        cx.notify();
+    }
+
+    fn start_table_search(&mut self, table: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        st.update(cx, |i, cx| i.focus(window, cx));
+        let sub = cx.subscribe_in(&st, window, move |this, input, ev: &InputEvent, _, cx| {
+            if let InputEvent::Blur = ev
+                && input.read(cx).value().trim().is_empty()
+                && let Some(s) = this.session()
+            {
+                s.library.table.search = None;
+            }
+            cx.notify();
+        });
+        if let Some(s) = self.session() {
+            s.library.table.search = Some((table, st, sub));
+        }
+        cx.notify();
+    }
+
+    fn start_resize(&mut self, table: PageId, field: &str, x: f32, w: f32, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.table.resize = Some((table, field.to_owned(), x, w));
+            s.library.table.field_menu = None;
+        }
+        cx.notify();
+    }
+
+    /// The pointer moves while a column's edge is held.
+    pub fn resize_move(&mut self, x: f32, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some((_, field, x0, _)) = s.library.table.resize.clone() else {
+            return;
+        };
+        let base = s
+            .library
+            .table
+            .resize
+            .as_ref()
+            .and_then(|(t, f, _, _)| s.library.nodes.get(t)?.fields.iter().find(|x| &x.id == f))
+            .map(|f| {
+                f.width
+                    .map(f32::from)
+                    .unwrap_or_else(|| default_width(&f.kind))
+            })
+            .unwrap_or(120.);
+        let _ = field;
+        if let Some(r) = s.library.table.resize.as_mut() {
+            r.3 = (base + x - x0).clamp(60., 800.);
+        }
+        cx.notify();
+    }
+
+    /// The edge let go: the width is kept with the table.
+    pub fn resize_end(&mut self, cx: &mut Context<Self>) {
+        let Some((table, field, _, w)) = self.session().and_then(|s| s.library.table.resize.take())
+        else {
+            return;
+        };
+        if let Some(mut f) = self.field_of(table, &field) {
+            f.width = Some(w.round() as u16);
+            self.lib_change(table, |d| d.put_field(&f), cx);
+        }
+    }
+}

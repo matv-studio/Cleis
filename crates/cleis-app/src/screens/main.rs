@@ -26,6 +26,7 @@ pub fn render(
     app.ensure_org_inputs(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
+    app.ensure_library(window, cx);
     // Updates (D-74), read before the session is borrowed.
     let update_button = super::update::top_button(app, &t, cx);
     let update_dialog = super::update::dialog(app, &t, cx);
@@ -41,6 +42,9 @@ pub fn render(
     if let Phase::Main(s) = &mut app.phase {
         crate::nav::track(s);
         // A card's drag ended away from any day: its preview goes.
+        if !dragging {
+            s.library.drop_on = None;
+        }
         if !dragging && s.agenda.preview_at.is_some() {
             s.agenda.preview_at = None;
             s.agenda.preview_event = None;
@@ -59,6 +63,7 @@ pub fn render(
     let page: AnyElement = match tab {
         Tab::Vault => vault_page(s, &t, window, cx).into_any_element(),
         Tab::Calendar => super::agenda::page(s, &t, cx).into_any_element(),
+        Tab::Library => super::library::page(s, &t, cx).into_any_element(),
         Tab::Contacts => super::contacts::page(s, &t, cx).into_any_element(),
         Tab::Health => super::health::page(s, &t, cx).into_any_element(),
         Tab::Activity => super::org::activity(s, &t, cx).into_any_element(),
@@ -122,6 +127,19 @@ pub fn render(
                         cx.stop_propagation();
                         return;
                     }
+                    // Ctrl+Z / Ctrl+Shift+Z on a Library page (a block being typed in handles
+                    // its own).
+                    if k.key == "z"
+                        && cmd
+                        && !m.alt
+                        && this
+                            .session()
+                            .is_some_and(|s| s.tab == crate::app::Tab::Library)
+                        && this.lib_undo(m.shift, cx)
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                 }
                 // "+ New ▾" open: E for an event, T for a task.
                 if this
@@ -129,6 +147,14 @@ pub fn render(
                     .is_some_and(|s| s.main_focus.is_focused(window))
                     && k.modifiers.number_of_modifiers() == 0
                     && this.agenda_key(k.key.as_str(), window, cx)
+                {
+                    cx.stop_propagation();
+                    return;
+                }
+                if this
+                    .session()
+                    .is_some_and(|s| s.main_focus.is_focused(window))
+                    && this.library_key(k, window, cx)
                 {
                     cx.stop_propagation();
                     return;
@@ -187,6 +213,7 @@ pub fn render(
                         Some(crate::app::Tab::Calendar) => {
                             this.open_new_on(super::agenda::FormKind::Event, None, window, cx)
                         }
+                        Some(crate::app::Tab::Library) => this.library_new(window, cx),
                         _ => {}
                     }
                 } else if pressed(k, &p.app_key("search")) {
@@ -309,6 +336,15 @@ fn topbar(
             tr("Calendar").into(),
         ));
     }
+    // D-133: Library after Calendar.
+    if s.prefs.tabs.library {
+        tabs.push((
+            Tab::Library,
+            None,
+            "tab-Library".into(),
+            tr("Library").into(),
+        ));
+    }
     if s.prefs.tabs.contacts {
         tabs.push((
             Tab::Contacts,
@@ -415,6 +451,7 @@ fn topbar(
     let primary = match s.tab {
         Tab::Vault => Some(("new-item", "New password")),
         Tab::Contacts => Some(("new-contact", "New contact")),
+        Tab::Library => Some(("lib-new", "New page")),
         _ => None,
     };
     // The top bar is the window's title bar (charter §5: the frame is the top bar): it moves the
@@ -508,6 +545,8 @@ fn topbar(
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if id == "new-item" {
                                     this.new_entry(window, cx);
+                                } else if id == "lib-new" {
+                                    this.library_new(window, cx);
                                 } else {
                                     this.new_contact(window, cx);
                                 }
@@ -2127,6 +2166,9 @@ impl CleisApp {
         }
         if tab == Tab::Calendar {
             self.agenda_opened(cx);
+        }
+        if tab == Tab::Library {
+            self.load_library();
         }
         if let Some(s) = self.session() {
             s.tab = tab;

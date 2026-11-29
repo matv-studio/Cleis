@@ -1748,4 +1748,59 @@ fn calendar_shared_with_member(cx: &mut TestAppContext) {
             "deleted for everyone"
         )
     });
+
+    // A page of the Library written by both at once (D-151): nothing typed is lost.
+    use cleis_core::library::{Block, BlockKind, NodeKind, PageDoc, Place};
+    let page = cleis_core::PageId::new();
+    let block = lea.update(cx, |a, _| {
+        a.load_library();
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let doc = PageDoc::new(page, NodeKind::Page, "Kick-off", None);
+        let b = doc
+            .insert(
+                Place::End,
+                &Block::new(BlockKind::Text, "Agenda for Monday"),
+            )
+            .unwrap();
+        s.library
+            .nodes
+            .insert(page, cleis_app::screens::library::Node::new(cal, doc));
+        cleis_app::screens::library::save(s, page);
+        b
+    });
+    sync(cx, &lea);
+    hugo.update(cx, |a, _| a.load_library());
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert_eq!(s.library.nodes[&page].blocks[0].text, "Agenda for Monday")
+    });
+    // Apart: Lea at the start, Hugo at the end, then a block each.
+    let b2 = block.clone();
+    lea.update(cx, |a, cx| {
+        a.lib_change(page, |d| d.set_text(&b2, "Draft: Agenda for Monday"), cx);
+        a.lib_change(
+            page,
+            |d| d.insert(Place::End, &Block::new(BlockKind::Task, "Book the room")),
+            cx,
+        );
+    });
+    let b3 = block.clone();
+    hugo.update(cx, |a, cx| {
+        a.lib_change(page, |d| d.set_text(&b3, "Agenda for Monday, 10:00"), cx);
+        a.lib_change(page, |d| d.set_title("Kick-off — Site redesign"), cx);
+    });
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    for app in [&lea, &hugo] {
+        session(cx, app, |s| {
+            let n = &s.library.nodes[&page];
+            assert_eq!(n.blocks[0].text, "Draft: Agenda for Monday, 10:00");
+            assert!(n.blocks.iter().any(|b| b.text == "Book the room"));
+            assert_eq!(n.meta.title, "Kick-off — Site redesign");
+        });
+    }
 }

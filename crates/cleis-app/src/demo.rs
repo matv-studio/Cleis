@@ -1401,3 +1401,589 @@ pub fn second_org(s: &mut crate::app::Session) {
     });
     s.refilter();
 }
+
+/// The Library of the mockups (Lib-Projects, Lib-Project, Lib-Wiki, Lib-Table): a Project
+/// Table with its projects, a project's page with its tasks and notes, workflows, clients, a
+/// social media planning, private notes.
+pub fn library(s: &mut crate::app::Session) {
+    use cleis_core::PageId;
+    use cleis_core::library::{Block, BlockKind, Cell, NodeKind, PageDoc, Place};
+    use cleis_core::templates::{self, Template};
+    let tr = |x: &str| crate::i18n::tr_dynamic(x);
+    let space_named = |n: &str| s.spaces.iter().find(|x| x.name == n).map(|x| x.id);
+    let (Some(general), Some(design)) = (space_named("General"), space_named("Design")) else {
+        return;
+    };
+    let home = s.vault.home_space();
+    let members: Vec<(cleis_core::MemberId, String)> = s
+        .org
+        .as_ref()
+        .and_then(|o| o.state.as_ref())
+        .map(|st| st.members.iter().map(|m| (m.id, m.name.clone())).collect())
+        .unwrap_or_default();
+    let who = |n: &str| members.iter().find(|m| m.1.starts_with(n)).map(|m| m.0);
+    let me = s
+        .org
+        .as_ref()
+        .and_then(|o| o.state.as_ref())
+        .map(|st| st.me.id);
+    let today = demo_today();
+    let mut docs: Vec<(cleis_core::SpaceId, PageDoc)> = vec![];
+    let mut order = 0.;
+    let mut page = |space, kind, title: &str, icon: Option<&str>, parent: Option<PageId>| {
+        let d = PageDoc::new(PageId::new(), kind, title, parent);
+        if let Some(i) = icon {
+            let _ = d.set_icon(Some(i));
+        }
+        order += 1.;
+        let _ = d.set_order(order);
+        if let Some(m) = me {
+            let _ = d.set_author(m);
+            d.touch(Some(m));
+        }
+        (space, d)
+    };
+
+    // Projects (a Project Table), every view on.
+    let mut opts = templates::options(Template::ProjectTable, "EUR", &tr);
+    if let Some(o) = opts.as_mut() {
+        for v in &mut o.views {
+            v.1 = true;
+        }
+    }
+    let projects = templates::build(
+        Template::ProjectTable,
+        PageId::new(),
+        &tr("Projects"),
+        None,
+        opts.as_ref(),
+        &tr,
+    );
+    let _ = projects.set_order(1.);
+    let choice = |field: &str, label: &str| -> Option<Cell> {
+        projects
+            .fields()
+            .iter()
+            .find(|f| f.id == field)
+            .and_then(|f| match &f.kind {
+                cleis_core::library::FieldKind::Choice { options } => options
+                    .iter()
+                    .find(|o| o.label == tr(label))
+                    .map(|o| Cell::Choice(o.id.clone())),
+                _ => None,
+            })
+    };
+    let contacts: Vec<cleis_core::ContactId> = s.contacts.iter().map(|c| c.id).collect();
+    #[allow(clippy::type_complexity)]
+    let rows: [(f64, usize, &str, &str, &str, &str, &[&str], i64, i64); 9] = [
+        (
+            5725.,
+            0,
+            "Project",
+            "Site redesign",
+            "In progress",
+            "Not billable",
+            &["Hugo", "Ines"],
+            47,
+            0,
+        ),
+        (
+            5738.,
+            1,
+            "Project",
+            "Brand film",
+            "In progress",
+            "To bill",
+            &["Sarah", "Tom"],
+            19,
+            0,
+        ),
+        (
+            5750.,
+            1,
+            "Project",
+            "Social campaign — winter",
+            "In progress",
+            "Not billable",
+            &["Ines", "Hugo"],
+            23,
+            0,
+        ),
+        (
+            5749.,
+            2,
+            "Tender",
+            "New shop opening",
+            "To do",
+            "Not billable",
+            &["Tom"],
+            40,
+            0,
+        ),
+        (
+            5702.,
+            3,
+            "Project",
+            "Annual report 2026",
+            "In progress",
+            "To bill",
+            &["Hugo", "Sarah"],
+            12,
+            0,
+        ),
+        (
+            5649.,
+            0,
+            "Project",
+            "Catalogue spring",
+            "Stand-by",
+            "Not billable",
+            &["Ines"],
+            0,
+            0,
+        ),
+        (
+            5534.,
+            1,
+            "Project",
+            "Recruitment videos",
+            "Done",
+            "Billed",
+            &["Tom", "Sarah"],
+            -9,
+            0,
+        ),
+        (
+            5511.,
+            3,
+            "Project",
+            "Employer brand",
+            "In progress",
+            "Not billable",
+            &["Hugo"],
+            65,
+            0,
+        ),
+        (
+            5428.,
+            2,
+            "Project",
+            "Packaging",
+            "To do",
+            "Not billable",
+            &["Ines", "Tom"],
+            92,
+            0,
+        ),
+    ];
+    let mut site = None;
+    for (i, (no, client, kind, title, status, billing, people, due, _)) in rows.iter().enumerate() {
+        let r = templates::new_row(&projects, PageId::new(), title);
+        let _ = r.set_order(i as f64);
+        let _ = r.set_cell("no", Some(&Cell::Number(*no)));
+        if let Some(c) = contacts.get(*client) {
+            let _ = r.set_cell("client", Some(&Cell::Contact(*c)));
+        }
+        for (f, l) in [("type", *kind), ("status", *status), ("billing", *billing)] {
+            let _ = r.set_cell(f, choice(f, l).as_ref());
+        }
+        let ppl: Vec<_> = people.iter().filter_map(|p| who(p)).collect();
+        if !ppl.is_empty() {
+            let _ = r.set_cell("people", Some(&Cell::People(ppl)));
+        }
+        if *due != 0 {
+            let _ = r.set_cell("due", Some(&Cell::Date(today + due)));
+        }
+        if let Some(m) = me {
+            let _ = r.set_author(m);
+            r.touch(who("Ines").or(Some(m)));
+        }
+        if i == 0 {
+            site = Some(r.id);
+            // Its notes: a meeting page under it.
+            let notes = templates::build(
+                Template::MeetingNotes,
+                PageId::new(),
+                &tr("Kick-off — notes"),
+                Some(r.id),
+                None,
+                &tr,
+            );
+            let blocks = notes.blocks();
+            if let Some(b) = blocks.get(1) {
+                let _ = notes.set_text(&b.id, &tr("Goals, pages, calendar"));
+            }
+            docs.push((general, notes));
+            docs.push(page(
+                general,
+                NodeKind::Page,
+                &tr("Wireframe brief"),
+                None,
+                Some(r.id),
+            ));
+            let first = r.blocks().first().map(|b| b.id.clone());
+            if let Some(f) = first {
+                let _ = r.insert(
+                    Place::Before(f),
+                    &Block::new(
+                        BlockKind::Text,
+                        &tr("A new site for **Example Print**: six services, case studies, a contact block. Brief in [the shared folder](https://example-print.com/brief)."),
+                    ),
+                );
+            }
+        }
+        docs.push((general, r));
+    }
+    docs.push((general, projects));
+
+    // Workflows, with two pages under it.
+    let (_, wf) = page(
+        general,
+        NodeKind::Page,
+        &tr("Workflows"),
+        Some("emoji:🧰"),
+        None,
+    );
+    let wf_id = wf.id;
+    let built = templates::build(Template::Workflow, PageId::new(), "", None, None, &tr);
+    for b in built.blocks() {
+        let _ = wf.insert(Place::End, &b);
+    }
+    docs.push((general, wf));
+    docs.push(page(
+        general,
+        NodeKind::Page,
+        &tr("Colmap tracking"),
+        None,
+        Some(wf_id),
+    ));
+    let (sp, grading) = page(
+        general,
+        NodeKind::Page,
+        &tr("Colour grading"),
+        Some("emoji:🎨"),
+        Some(wf_id),
+    );
+    for (k, text) in [
+        (BlockKind::H2, "Before grading"),
+        (BlockKind::Task, "Export the timeline as **XML**"),
+        (BlockKind::Task, "Check the `LUT` of the camera"),
+        (BlockKind::H2, "Settings"),
+        (BlockKind::Bullet, "Colour space: Rec. 709"),
+        (BlockKind::Bullet, "Gamma 2.4, *never* 2.2"),
+        (BlockKind::Quote, "Grade on the calibrated screen only."),
+    ] {
+        let _ = grading.insert(Place::End, &Block::new(k, &tr(text)));
+    }
+    docs.push((sp, grading));
+    // Clients: a folder with a page per client.
+    let (_, clients) = page(general, NodeKind::Folder, &tr("Clients"), None, None);
+    let cid = clients.id;
+    docs.push((general, clients));
+    docs.push(page(
+        general,
+        NodeKind::Page,
+        "Example Hotels",
+        Some("emoji:🏨"),
+        Some(cid),
+    ));
+    docs.push(page(
+        general,
+        NodeKind::Page,
+        "Example Print",
+        None,
+        Some(cid),
+    ));
+    docs.push(page(
+        general,
+        NodeKind::Page,
+        &tr("Gear and tools"),
+        Some("emoji:🎥"),
+        None,
+    ));
+
+    // Social media planning, in Design.
+    let opts = templates::options(Template::SocialPlanning, "EUR", &tr);
+    let social = templates::build(
+        Template::SocialPlanning,
+        PageId::new(),
+        &tr("Social media planning"),
+        None,
+        opts.as_ref(),
+        &tr,
+    );
+    let sc = |field: &str, label: &str| -> Option<Cell> {
+        social
+            .fields()
+            .iter()
+            .find(|f| f.id == field)
+            .and_then(|f| match &f.kind {
+                cleis_core::library::FieldKind::Choice { options } => options
+                    .iter()
+                    .find(|o| o.label == tr(label))
+                    .map(|o| Cell::Choice(o.id.clone())),
+                _ => None,
+            })
+    };
+    let posts: [(i64, &str, &str, &str, &str, &str, &str); 6] = [
+        (
+            -14,
+            "Culture post",
+            "Ines",
+            "Instagram",
+            "Carousel",
+            "Between the Winter Games, the elections and the World Cup, culture stays at the heart of what we do. All year we will share a few cultural picks.",
+            "Published",
+        ),
+        (
+            -14,
+            "Culture post",
+            "Ines",
+            "LinkedIn",
+            "Carousel",
+            "Culture stays at the heart of our work. All year long we will suggest a few exciting cultural picks — starting with January and February.",
+            "Published",
+        ),
+        (
+            2,
+            "New year film",
+            "Ines",
+            "LinkedIn",
+            "Video",
+            "",
+            "Scheduled",
+        ),
+        (
+            2,
+            "New year film",
+            "Ines",
+            "Instagram",
+            "Reel",
+            "",
+            "Scheduled",
+        ),
+        (
+            6,
+            "Call for video makers",
+            "Tom",
+            "Instagram",
+            "Story",
+            "Calling all talents: we are looking for social media video partners. Mobile-first, sharp on hooks and rhythm? Details and application: link in bio.",
+            "Scheduled",
+        ),
+        (
+            9,
+            "Behind the scenes — shoot",
+            "Tom",
+            "Instagram",
+            "Reel",
+            "",
+            "Draft",
+        ),
+    ];
+    for (i, (d, title, p, net, fmt, text, state)) in posts.iter().enumerate() {
+        let r = templates::new_row(&social, PageId::new(), title);
+        let _ = r.set_order(i as f64);
+        let _ = r.set_cell("date", Some(&Cell::Date(today + d)));
+        if let Some(m) = who(p) {
+            let _ = r.set_cell("person", Some(&Cell::People(vec![m])));
+        }
+        let _ = r.set_cell("network", sc("network", net).as_ref());
+        let _ = r.set_cell("format", sc("format", fmt).as_ref());
+        if !text.is_empty() {
+            let _ = r.set_cell("text", Some(&Cell::Text((*text).into())));
+        }
+        let _ = r.set_cell("state", sc("state", state).as_ref());
+        docs.push((design, r));
+    }
+    let social_id = social.id;
+    docs.push((design, social));
+
+    // Private notes.
+    let (_, notes) = page(home, NodeKind::Page, &tr("Notes"), None, None);
+    let _ = notes.insert(
+        Place::End,
+        &Block::new(BlockKind::Task, &tr("Renew the domain names")),
+    );
+    let _ = notes.insert(
+        Place::End,
+        &Block::new(
+            BlockKind::Text,
+            &tr("Ideas for the studio's site: a page per workflow."),
+        ),
+    );
+    docs.push((home, notes));
+    docs.push(page(
+        home,
+        NodeKind::Page,
+        &tr("Reading list"),
+        Some("emoji:📚"),
+        None,
+    ));
+
+    let projects_id = docs
+        .iter()
+        .find(|(_, d)| d.kind() == NodeKind::Table)
+        .map(|(_, d)| d.id);
+    for (sp, d) in &docs {
+        let _ = s
+            .vault
+            .put_page(d.id, *sp, cleis_core::now(), &d.to_bytes());
+    }
+    // The project's tasks of the calendar.
+    if let Some(site) = site {
+        for k in s.agenda.tasks.iter_mut() {
+            if [
+                "Homepage wire",
+                "Navigation and",
+                "Copy for the ho",
+                "Design tokens",
+                "Brand guidelines",
+            ]
+            .iter()
+            .any(|p| k.title.starts_with(p))
+            {
+                k.page = Some(site);
+                let _ = s.vault.put_task(k);
+            }
+        }
+    }
+    s.prefs.library.favorites = [projects_id, Some(social_id)]
+        .into_iter()
+        .flatten()
+        .map(|i| i.to_string())
+        .collect();
+    s.prefs.library.open.insert(wf_id.to_string());
+    s.prefs.library.open.insert(cid.to_string());
+    s.library = Default::default();
+}
+
+/// Screenshots of the Library: `--lib projects|person|board|calendar|project|workflow|grading|
+/// social|new|options|context|emoji|insert|trash|templates`.
+pub fn library_shot(
+    app: &mut crate::app::CleisApp,
+    what: &str,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
+) {
+    use cleis_core::library::NodeKind;
+    let Some(s) = app.session() else { return };
+    s.tab = crate::app::Tab::Library;
+    app.load_library();
+    let find = |app: &mut crate::app::CleisApp, title: &str| {
+        let s = app.session()?;
+        let t = crate::i18n::tr_dynamic(title);
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == t)
+            .map(|(id, _)| *id)
+    };
+    let view = |app: &mut crate::app::CleisApp,
+                table: cleis_core::PageId,
+                name: &str,
+                cx: &mut gpui_kit::Context<crate::app::CleisApp>| {
+        let vid = app.session().and_then(|s| {
+            s.library
+                .nodes
+                .get(&table)?
+                .views
+                .iter()
+                .find(|v| v.name == crate::i18n::tr_dynamic(name))
+                .map(|v| v.id.clone())
+        });
+        if let Some(v) = vid {
+            app.pick_view(table, &v, cx);
+        }
+    };
+    let general = app
+        .session()
+        .and_then(|s| s.spaces.iter().find(|x| x.name == "General").map(|x| x.id));
+    match what {
+        "trash" => app.lib_mode(crate::screens::library::LibMode::Trash, cx),
+        "templates" => app.lib_mode(crate::screens::library::LibMode::Templates, cx),
+        "new" | "options" => {
+            if let Some(p) = find(app, "Projects") {
+                app.open_page(p, window, cx);
+            }
+            if let Some(g) = general {
+                app.open_new_page(
+                    g,
+                    None,
+                    cleis_core::templates::Template::ProjectTable,
+                    window,
+                    cx,
+                );
+                if what == "options" {
+                    app.new_page_options(cx);
+                }
+            }
+        }
+        "context" => {
+            if let Some(p) = find(app, "Clients") {
+                app.open_page(p, window, cx);
+                let space = app
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&p).map(|n| n.space));
+                app.open_ctx(
+                    crate::screens::ctx::CtxTarget::Lib(Some(p), space),
+                    gpui_kit::point(gpui_kit::px(150.), gpui_kit::px(330.)),
+                    window,
+                    cx,
+                );
+                if let Some(m) = app.session().and_then(|s| s.ctx.as_mut()) {
+                    m.sub = Some(crate::screens::ctx::Sub::NewPage);
+                }
+            }
+        }
+        "emoji" => {
+            if let Some(p) = find(app, "Workflows") {
+                app.open_page(p, window, cx);
+                app.open_icon_picker(crate::screens::library::IconFor::Page(p), window, cx);
+            }
+        }
+        "insert" => {
+            if let Some(g) = general {
+                app.open_new_page(g, None, cleis_core::templates::Template::Blank, window, cx);
+                app.create_new_page(window, cx);
+                let page = app.session().and_then(|s| s.library.open);
+                if let Some(p) = page {
+                    app.lib_change(
+                        p,
+                        |d| d.set_title(&crate::i18n::tr_dynamic("Kick-off — agenda")),
+                        cx,
+                    );
+                    app.focus_first_block(p, window, cx);
+                    let e = app
+                        .session()
+                        .and_then(|s| s.library.editing.as_ref().map(|e| e.input.clone()));
+                    if let Some(input) = e {
+                        input.update(cx, |i, cx| {
+                            i.set_value("/", window, cx);
+                            cx.emit(gpui_kit::component::input::InputEvent::Change);
+                        });
+                    }
+                }
+            }
+        }
+        other => {
+            let (title, v) = match other {
+                "person" => ("Projects", Some("By person")),
+                "board" => ("Projects", Some("By status")),
+                "calendar" => ("Projects", Some("Calendar")),
+                "project" => ("Site redesign", None),
+                "workflow" => ("Workflows", None),
+                "grading" => ("Colour grading", None),
+                "social" => ("Social media planning", None),
+                _ => ("Projects", None),
+            };
+            if let Some(p) = find(app, title) {
+                if let Some(v) = v {
+                    view(app, p, v, cx);
+                }
+                app.open_page(p, window, cx);
+                let _ = NodeKind::Page;
+            }
+        }
+    }
+}

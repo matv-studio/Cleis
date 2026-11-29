@@ -1,0 +1,2815 @@
+//! Library tab (0.3.0, D-128 to D-146, D-151; mockups Lib-Projects, Lib-Project, Lib-Wiki,
+//! Lib-Table, Lib-Context, Lib-New, Lib-Templates, Lib-Insert of « Cleis — Agenda, tâches,
+//! réunions, pages »): pages, folders and tables in a tree per space, a page's blocks, a table's
+//! views, the templates, the trash.
+//!
+//! Every page is a CRDT document ([`cleis_core::library::PageDoc`]) kept open here and saved in
+//! the vault after each change; a sync merges what others wrote ([`reload`]).
+
+use crate::app::{CleisApp, Session};
+use crate::i18n::tr;
+use crate::theme::*;
+use crate::ui::*;
+use cleis_core::library::{Block, Cell, Field, Meta, NodeKind, PageDoc, View};
+use cleis_core::templates::{self, TableOptions, Template};
+use cleis_core::{MemberId, PageId, SpaceId};
+use gpui_kit::Focusable;
+use gpui_kit::TestSupportExt;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, Context, Div, Entity, MouseButton, SharedString, Subscription, Window, deferred,
+    div, px,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const SIDE_W: f32 = 256.;
+const OPTIONS_W: f32 = 420.;
+const PAGE_W: f32 = 860.;
+
+/// A page of the Library, open.
+pub struct Node {
+    pub space: SpaceId,
+    pub doc: PageDoc,
+    pub meta: Meta,
+    pub blocks: Vec<Block>,
+    pub fields: Vec<Field>,
+    pub views: Vec<View>,
+    pub cells: BTreeMap<String, Cell>,
+}
+
+impl Node {
+    pub fn new(space: SpaceId, doc: PageDoc) -> Self {
+        let mut n = Self {
+            space,
+            meta: doc.meta_info(),
+            doc,
+            blocks: vec![],
+            fields: vec![],
+            views: vec![],
+            cells: BTreeMap::new(),
+        };
+        n.refresh();
+        n
+    }
+    /// Reads the document again (after a change, a merge, an undo).
+    pub fn refresh(&mut self) {
+        self.meta = self.doc.meta_info();
+        self.blocks = self.doc.blocks();
+        if self.meta.kind == NodeKind::Table {
+            self.fields = self.doc.fields();
+            self.views = self.doc.views();
+        }
+        self.cells = self.doc.cells();
+    }
+}
+
+/// What the main area shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LibMode {
+    #[default]
+    Page,
+    Trash,
+    Templates,
+}
+
+/// The block being typed in.
+pub struct Editing {
+    pub page: PageId,
+    pub block: String,
+    pub input: Entity<TextareaState>,
+    pub _subs: Vec<Subscription>,
+}
+
+/// Where a chosen icon goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IconFor {
+    Page(PageId),
+    Callout(PageId, String),
+    NewPage,
+}
+
+pub struct IconPicker {
+    pub target: IconFor,
+    pub cleis: bool,
+    pub query: Entity<InputState>,
+    pub _sub: Subscription,
+}
+
+/// "New page" (mockup Lib-New), then a table template's options (mockup Lib-Templates).
+pub struct NewPage {
+    pub space: SpaceId,
+    pub parent: Option<PageId>,
+    pub template: Template,
+    /// A template made by the user (Manage templates).
+    pub own: Option<PageId>,
+    pub name: Entity<InputState>,
+    pub icon: Option<String>,
+    pub folder: bool,
+    pub options: Option<TableOptions>,
+    pub _sub: Subscription,
+}
+
+/// The "/" menu of a block (mockup Lib-Insert).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slash {
+    pub page: PageId,
+    pub block: String,
+    pub mode: SlashMode,
+    pub sel: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlashMode {
+    Kinds,
+    /// Picking what a link points at.
+    Link,
+    /// Picking the table a table view shows.
+    Table,
+}
+
+#[derive(Default)]
+pub struct LibraryUi {
+    pub loaded: bool,
+    pub nodes: BTreeMap<PageId, Node>,
+    pub open: Option<PageId>,
+    pub mode: LibMode,
+    pub search: Option<(Entity<InputState>, Subscription)>,
+    pub query: String,
+    pub editing: Option<Editing>,
+    /// The open page's title box.
+    pub title: Option<(PageId, Entity<InputState>, Subscription)>,
+    /// A page renamed in the sidebar.
+    pub rename: Option<(PageId, Entity<InputState>, Subscription)>,
+    pub new_page: Option<NewPage>,
+    pub picker: Option<IconPicker>,
+    pub slash: Option<Slash>,
+    /// The block whose menu is open (`CtxTarget::Block`).
+    pub block_menu: Option<String>,
+    /// The tab shown of each tabs block.
+    pub tabs: BTreeMap<String, String>,
+    pub undo: BTreeMap<PageId, cleis_core::library::UndoKeeper>,
+    pub table: super::lib_table::TableUi,
+    /// The box adding a task to a page (Tasks block).
+    pub task_input: Option<(PageId, Entity<InputState>, Subscription)>,
+    /// The text of the block being typed changed elsewhere: the box takes it at the next frame.
+    pub resync: bool,
+    /// The "+ New" menu of the top bar.
+    pub new_menu: bool,
+    /// A page dragged in the sidebar, and where it would go.
+    pub drop_on: Option<PageId>,
+    /// A tab of a tabs block being renamed.
+    pub tab_rename: Option<(PageId, String, Entity<InputState>, Subscription)>,
+}
+
+// ---------- the tree ----------
+
+/// The spaces shown as sections: the organizations' first, then the personal vault's.
+pub fn sections(s: &Session) -> Vec<(SpaceId, String)> {
+    let mut org = vec![];
+    let mut own = vec![];
+    for sp in &s.spaces {
+        if sp.for_contacts || sp.calendar {
+            continue;
+        }
+        if s.org_of(sp.id).is_some() {
+            org.push((sp.id, sp.name.clone()));
+        } else {
+            own.push((sp.id, sp.name.clone()));
+        }
+    }
+    if own.len() == 1 {
+        own[0].1 = tr("Private").into();
+    }
+    org.extend(own);
+    org
+}
+
+/// Whether a page is in the trash, itself or through a page above it.
+pub fn trashed(ui: &LibraryUi, id: PageId) -> bool {
+    let mut at = Some(id);
+    let mut hops = 0;
+    while let Some(p) = at {
+        let Some(n) = ui.nodes.get(&p) else { break };
+        if n.meta.trashed.is_some() {
+            return true;
+        }
+        at = n.meta.parent;
+        hops += 1;
+        if hops > 64 {
+            break;
+        }
+    }
+    false
+}
+
+/// The pages under `parent` in `space` shown in the tree (not rows of a table, not templates,
+/// not in the trash), in their order.
+pub fn children(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<PageId> {
+    let parent_is_table = parent
+        .and_then(|p| ui.nodes.get(&p))
+        .is_some_and(|n| n.meta.kind == NodeKind::Table);
+    if parent_is_table {
+        return vec![];
+    }
+    let mut v: Vec<(&PageId, &Node)> = ui
+        .nodes
+        .iter()
+        .filter(|(_, n)| {
+            n.space == space
+                && n.meta.trashed.is_none()
+                && !n.meta.template
+                && (n.meta.parent == parent
+                    || (parent.is_none()
+                        && n.meta.parent.is_some_and(|p| !ui.nodes.contains_key(&p))))
+        })
+        .collect();
+    v.sort_by(|a, b| {
+        a.1.meta
+            .order
+            .partial_cmp(&b.1.meta.order)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.1.meta.created.cmp(&b.1.meta.created))
+    });
+    v.into_iter().map(|(id, _)| *id).collect()
+}
+
+/// A table's rows (pages under it), in creation order.
+pub fn rows_of(ui: &LibraryUi, table: PageId) -> Vec<PageId> {
+    let mut v: Vec<(&PageId, &Node)> = ui
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.meta.parent == Some(table) && n.meta.trashed.is_none())
+        .collect();
+    v.sort_by(|a, b| {
+        a.1.meta
+            .order
+            .partial_cmp(&b.1.meta.order)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.1.meta.created.cmp(&b.1.meta.created))
+    });
+    v.into_iter().map(|(id, _)| *id).collect()
+}
+
+/// The pages above `id`, the top first.
+pub fn path_of(ui: &LibraryUi, id: PageId) -> Vec<PageId> {
+    let mut v = vec![];
+    let mut at = ui.nodes.get(&id).and_then(|n| n.meta.parent);
+    while let Some(p) = at {
+        if v.contains(&p) || v.len() > 32 {
+            break;
+        }
+        v.push(p);
+        at = ui.nodes.get(&p).and_then(|n| n.meta.parent);
+    }
+    v.reverse();
+    v
+}
+
+/// The title shown for a page ("Untitled" when empty).
+pub fn title_of(ui: &LibraryUi, id: PageId) -> String {
+    ui.nodes
+        .get(&id)
+        .map(|n| n.meta.title.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| tr("Untitled").into())
+}
+
+/// A page's icon: its emoji, a Cleis icon, or the icon of its kind.
+pub fn page_icon(t: &Tokens, icon: Option<&str>, kind: NodeKind, size: f32) -> AnyElement {
+    match icon {
+        Some(i) if i.starts_with("emoji:") => div()
+            .flex_none()
+            .w(px(size + 2.))
+            .flex()
+            .justify_center()
+            .text_size(px(size * 0.9))
+            .line_height(px(size + 2.))
+            .child(i["emoji:".len()..].to_owned())
+            .into_any_element(),
+        Some(i) if i.starts_with("cleis:") => div()
+            .flex_none()
+            .child(icon_named(&i["cleis:".len()..], size, t.text_muted))
+            .into_any_element(),
+        _ => div()
+            .flex_none()
+            .child(icon_named(
+                match kind {
+                    NodeKind::Page => "file",
+                    NodeKind::Folder => "folder",
+                    NodeKind::Table => "table",
+                },
+                size,
+                t.text_muted,
+            ))
+            .into_any_element(),
+    }
+}
+
+fn icon_named(name: &str, size: f32, color: gpui_kit::Hsla) -> impl IntoElement {
+    icon(name, size, color)
+}
+
+/// Me, in the organization of `space` (who changed a page).
+pub fn me(s: &Session, space: SpaceId) -> Option<MemberId> {
+    super::agenda_org::me_in(s, space)
+}
+
+/// Reads the pages again after a sync: what others wrote is merged into the open documents;
+/// the copies a sync set aside are merged too, and the result saved.
+pub fn reload(s: &mut Session) {
+    if !s.library.loaded {
+        return;
+    }
+    let editing_text = s
+        .library
+        .editing
+        .as_ref()
+        .map(|e| (e.page, e.block.clone()))
+        .and_then(|(p, b)| s.library.nodes.get(&p)?.doc.block(&b).map(|x| x.text));
+    let stored = s.vault.pages().unwrap_or_default();
+    let ids: BTreeSet<PageId> = stored.iter().map(|(i, _, _)| *i).collect();
+    for (id, space, bytes) in stored {
+        match s.library.nodes.get_mut(&id) {
+            Some(n) => {
+                n.space = space;
+                if let Ok((changed, send)) = n.doc.merge(&bytes) {
+                    if changed {
+                        n.refresh();
+                    }
+                    if send {
+                        let _ = s
+                            .vault
+                            .put_page(id, n.space, n.meta.updated, &n.doc.to_bytes());
+                    }
+                }
+            }
+            None => {
+                if let Ok(doc) = PageDoc::from_bytes(id, &bytes) {
+                    s.library.nodes.insert(id, Node::new(space, doc));
+                }
+            }
+        }
+    }
+    // Erased elsewhere for good.
+    s.library.nodes.retain(|id, _| ids.contains(id));
+    take_merges(s);
+    let now_text = s
+        .library
+        .editing
+        .as_ref()
+        .map(|e| (e.page, e.block.clone()))
+        .and_then(|(p, b)| s.library.nodes.get(&p)?.doc.block(&b).map(|x| x.text));
+    if editing_text != now_text {
+        s.library.resync = true;
+    }
+    if s.library
+        .open
+        .is_some_and(|o| !s.library.nodes.contains_key(&o))
+    {
+        s.library.open = None;
+        s.library.editing = None;
+    }
+}
+
+fn take_merges(s: &mut Session) {
+    for (id, _, bytes) in s.vault.take_merges().unwrap_or_default() {
+        if let Some(n) = s.library.nodes.get_mut(&id)
+            && let Ok((changed, _)) = n.doc.merge(&bytes)
+            && changed
+        {
+            n.refresh();
+            let _ = s
+                .vault
+                .put_page(id, n.space, cleis_core::now(), &n.doc.to_bytes());
+        }
+    }
+}
+
+/// Writes a page to the vault (and so to its organization at the next sync).
+pub fn save(s: &mut Session, id: PageId) {
+    let Some(n) = s.library.nodes.get(&id) else {
+        return;
+    };
+    if let Err(e) = s
+        .vault
+        .put_page(id, n.space, cleis_core::now(), &n.doc.to_bytes())
+    {
+        s.toast = Some(crate::trf!("Not saved: {}", e).into());
+    }
+}
+
+// ---------- the page ----------
+
+pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let ui = &s.library;
+    let side = !s.prefs.library.no_sidebar;
+    let main: AnyElement = match ui.mode {
+        LibMode::Trash => trash_view(s, t, cx).into_any_element(),
+        LibMode::Templates => templates_view(s, t, cx).into_any_element(),
+        LibMode::Page => match ui.open.and_then(|id| ui.nodes.get(&id).map(|n| (id, n))) {
+            Some((id, n)) => open_view(s, id, n, t, cx).into_any_element(),
+            None => empty_view(s, t, cx).into_any_element(),
+        },
+    };
+    let status = match ui.mode {
+        LibMode::Trash => crate::trf!("Library — {}", tr("Trash")),
+        LibMode::Templates => crate::trf!("Library — {}", tr("Templates")),
+        LibMode::Page => match ui.open {
+            Some(id) => crate::trf!("Library — {}", title_of(ui, id)),
+            None => tr("Library").to_owned(),
+        },
+    };
+    let main_focus = s.main_focus.clone();
+    let resizing = ui.table.resize.is_some();
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            if window.focused(cx).is_none() {
+                window.focus(&main_focus, cx);
+            }
+        })
+        .when(resizing, |d| {
+            d.cursor_col_resize()
+                .on_mouse_move(cx.listener(|this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
+                    this.resize_move(f32::from(ev.position.x), cx)
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.resize_end(cx)),
+                )
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .when(side, |d| d.child(sidebar(s, t, cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .bg(t.bg)
+                        .child(main),
+                )
+                .when_some(options_panel(s, t, cx), |d, p| d.child(p)),
+        )
+        .child(status_bar(t, status))
+        .when_some(new_page_dialog(s, t, cx), |d, dlg| d.child(dlg))
+        .when_some(icon_picker(s, t, cx), |d, p| d.child(p))
+}
+
+fn status_bar(t: &Tokens, status: String) -> Div {
+    div()
+        .h(STATUSBAR_H)
+        .flex_none()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .border_t_1()
+        .border_color(t.line)
+        .bg(t.chrome)
+        .text_size(TEXT_XS)
+        .text_color(t.text_muted)
+        .child(div().flex_1().truncate().child(status))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(icon("shield", 12., t.text_muted))
+                .child(tr("End-to-end encryption")),
+        )
+}
+
+// ---------- sidebar ----------
+
+fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let ui = &s.library;
+    let mut list = div().flex().flex_col().px(px(8.)).pb(px(8.));
+    let q = cleis_core::text::fold(ui.query.trim());
+    if !q.is_empty() {
+        // Searching: the pages whose title holds the words, flat.
+        let mut found: Vec<(PageId, &Node)> = ui
+            .nodes
+            .iter()
+            .filter(|(id, n)| {
+                !n.meta.template
+                    && !trashed(ui, **id)
+                    && cleis_core::text::fold(&n.meta.title).contains(&q)
+            })
+            .map(|(i, n)| (*i, n))
+            .collect();
+        found.sort_by_key(|(_, n)| cleis_core::text::fold(&n.meta.title));
+        if found.is_empty() {
+            list = list.child(
+                div()
+                    .px(px(8.))
+                    .py(px(6.))
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(tr("No page found")),
+            );
+        }
+        for (id, _) in found {
+            list = list.child(node_row(s, id, 0, false, t, cx));
+        }
+    } else {
+        let favs: Vec<PageId> = s
+            .prefs
+            .library
+            .favorites
+            .iter()
+            .filter_map(|f| f.parse().ok().map(PageId))
+            .filter(|id| ui.nodes.contains_key(id) && !trashed(ui, *id))
+            .collect();
+        if !favs.is_empty() {
+            list = list.child(section_head("lib-sec-fav", t, tr("Favorites"), None, cx));
+            for id in favs {
+                list = list.child(node_row(s, id, 0, true, t, cx));
+            }
+        }
+        for (space, name) in sections(s) {
+            list = list.child(section_head(
+                &format!("lib-sec-{space}"),
+                t,
+                &name,
+                Some(space),
+                cx,
+            ));
+            let roots = children(ui, space, None);
+            if roots.is_empty() {
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("lib-empty-{space}")))
+                        .h(px(28.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .text_color(t.text_faint)
+                        .hover(|d| d.bg(t.surface_hover).text_color(t.text_muted))
+                        .child(icon("plus", 14., t.text_faint))
+                        .child(tr("New page"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_new_page(space, None, Template::Blank, window, cx)
+                        }))
+                        .test_support(),
+                );
+            }
+            list = tree(s, space, None, 0, list, t, cx);
+        }
+    }
+    let search = ui.search.as_ref().map(|(st, _)| st.clone());
+    div()
+        .id("lib-sidebar")
+        .w(px(SIDE_W))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .border_r_1()
+        .border_color(t.line)
+        .bg(t.chrome)
+        .on_mouse_down(
+            MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Lib(None, None), cx),
+        )
+        .when_some(search, |d, st| {
+            d.child(div().p(px(8.)).child(search_box(&st, "lib-search", t, cx)))
+        })
+        .child(
+            div()
+                .id("lib-tree")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(list),
+        )
+        .child(
+            div()
+                .flex_none()
+                .border_t_1()
+                .border_color(t.line)
+                .p(px(8.))
+                .flex()
+                .flex_col()
+                .child(bottom_row(
+                    "lib-templates",
+                    "file",
+                    tr("Templates"),
+                    ui.mode == LibMode::Templates,
+                    t,
+                    cx,
+                    |this, cx| this.lib_mode(LibMode::Templates, cx),
+                ))
+                .child(bottom_row(
+                    "lib-trash",
+                    "trash",
+                    tr("Trash"),
+                    ui.mode == LibMode::Trash,
+                    t,
+                    cx,
+                    |this, cx| this.lib_mode(LibMode::Trash, cx),
+                )),
+        )
+}
+
+fn bottom_row(
+    id: &'static str,
+    icon_name: &'static str,
+    label: &str,
+    on: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+    f: fn(&mut CleisApp, &mut Context<CleisApp>),
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(RADIUS_SM)
+        .cursor_pointer()
+        .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+        .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
+        .child(icon(icon_name, 14., t.text_muted))
+        .child(label.to_owned())
+        .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
+        .test_support()
+}
+
+fn section_head(
+    id: &str,
+    t: &Tokens,
+    name: &str,
+    space: Option<SpaceId>,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let group: SharedString = format!("{id}-g").into();
+    div()
+        .id(SharedString::from(id.to_owned()))
+        .group(group.clone())
+        .mt(px(12.))
+        .h(px(24.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .text_size(TEXT_XS)
+        .font_weight(W_STRONG)
+        .text_color(t.text_muted)
+        .child(div().flex_1().truncate().child(name.to_owned()))
+        .when_some(space, |d, space| {
+            d.on_mouse_down(
+                MouseButton::Right,
+                super::ctx::on_right(super::ctx::CtxTarget::Lib(None, Some(space)), cx),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("lib-add-{space}")))
+                    .invisible()
+                    .group_hover(group.clone(), |d| d.visible())
+                    .size(px(20.))
+                    .rounded(RADIUS_SM)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(icon("plus", 12., t.text_muted))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tr("New page")).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_new_page(space, None, Template::Blank, window, cx)
+                    }))
+                    .test_support(),
+            )
+        })
+        .test_support()
+}
+
+fn tree(
+    s: &Session,
+    space: SpaceId,
+    parent: Option<PageId>,
+    depth: usize,
+    mut list: Div,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    for id in children(&s.library, space, parent) {
+        list = list.child(node_row(s, id, depth, false, t, cx));
+        if s.prefs.library.open.contains(&id.to_string()) && depth < 12 {
+            list = tree(s, space, Some(id), depth + 1, list, t, cx);
+        }
+    }
+    list
+}
+
+/// A page dragged in the sidebar (to put it in another page or folder).
+#[derive(Clone)]
+pub struct PageDrag {
+    pub id: PageId,
+    pub title: String,
+}
+
+pub struct PageGhost(pub String);
+
+impl gpui_kit::Render for PageGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(RADIUS_SM)
+            .bg(gpui_kit::hsla(0., 0., 0.2, 0.9))
+            .text_size(TEXT_SM)
+            .text_color(gpui_kit::hsla(0., 0., 0.95, 1.))
+            .child(self.0.clone())
+    }
+}
+
+fn node_row(
+    s: &Session,
+    id: PageId,
+    depth: usize,
+    fav: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let ui = &s.library;
+    let Some(n) = ui.nodes.get(&id) else {
+        return div().into_any_element();
+    };
+    let has_kids = !children(ui, n.space, Some(id)).is_empty();
+    let open = s.prefs.library.open.contains(&id.to_string());
+    let selected = ui.mode == LibMode::Page && ui.open == Some(id) && !fav;
+    let count = (n.meta.kind == NodeKind::Table).then(|| rows_of(ui, id).len());
+    let key = if fav {
+        format!("lib-fav-{id}")
+    } else {
+        format!("lib-node-{id}")
+    };
+    let group: SharedString = format!("{key}-g").into();
+    if let Some((rid, input, _)) = &ui.rename
+        && *rid == id
+        && !fav
+    {
+        return div()
+            .h(px(28.))
+            .pl(px(8. + depth as f32 * 14.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(div().w(px(14.)))
+            .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+            .child(
+                div().flex_1().child(
+                    gpui_kit::component::input::Input::new(input)
+                        .id("lib-rename")
+                        .text_size(TEXT_MD),
+                ),
+            )
+            .into_any_element();
+    }
+    let drop_here = ui.drop_on == Some(id);
+    let title = title_of(ui, id);
+    div()
+        .id(SharedString::from(key))
+        .group(group.clone())
+        .h(px(28.))
+        .pl(px(4. + depth as f32 * 14.))
+        .pr(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .rounded(RADIUS_SM)
+        .cursor_pointer()
+        .when(selected, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+        .when(!selected, |d| d.hover(|d| d.bg(t.surface_hover)))
+        .when(drop_here, |d| d.border_1().border_color(t.focus))
+        .child(
+            div()
+                .id(SharedString::from(format!("lib-fold-{id}")))
+                .size(px(18.))
+                .flex_none()
+                .rounded(RADIUS_SM)
+                .flex()
+                .items_center()
+                .justify_center()
+                .hover(|d| d.bg(t.surface_active))
+                .when(has_kids || n.meta.kind == NodeKind::Folder, |d| {
+                    d.child(icon(
+                        if open { "chevron" } else { "chevronR" },
+                        12.,
+                        t.text_faint,
+                    ))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_node(id, cx)
+                }))
+                .test_support(),
+        )
+        .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .pl(px(4.))
+                .child(title.clone()),
+        )
+        .when_some(count, |d, c| {
+            d.child(
+                div()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(c.to_string()),
+            )
+        })
+        .on_mouse_down(
+            MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(id), Some(n.space)), cx),
+        )
+        .on_click(
+            cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                if ev.click_count() >= 2 {
+                    this.start_rename(id, window, cx);
+                } else {
+                    this.open_page(id, window, cx);
+                }
+            }),
+        )
+        .on_drag(
+            PageDrag {
+                id,
+                title: title.clone(),
+            },
+            |d, _, _, cx| cx.new(|_| PageGhost(d.title.clone())),
+        )
+        .drag_over::<PageDrag>(|d, _, _, _| d)
+        .on_drag_move::<PageDrag>(cx.listener(
+            move |this, ev: &gpui_kit::DragMoveEvent<PageDrag>, _, cx| {
+                if ev.bounds.contains(&ev.event.position) {
+                    let d = ev.drag(cx).id;
+                    if let Some(s) = this.session()
+                        && d != id
+                        && s.library.drop_on != Some(id)
+                    {
+                        s.library.drop_on = Some(id);
+                        cx.notify();
+                    }
+                }
+            },
+        ))
+        .on_drop(
+            cx.listener(move |this, d: &PageDrag, _, cx| this.move_page_into(d.id, Some(id), cx)),
+        )
+        .test_support()
+        .into_any_element()
+}
+
+// ---------- the main area ----------
+
+fn bar(s: &Session, id: Option<PageId>, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let ui = &s.library;
+    let mut crumbs = div().flex().items_center().gap(px(6.)).min_w_0();
+    if let Some(id) = id {
+        let mut path = path_of(ui, id);
+        path.push(id);
+        let space = ui.nodes.get(&id).map(|n| n.space);
+        if let Some(sp) = space
+            && let Some((_, name)) = sections(s).into_iter().find(|(x, _)| *x == sp)
+        {
+            crumbs = crumbs.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_color(t.text_muted)
+                    .child(icon("folder", 13., t.text_muted))
+                    .child(name),
+            );
+        }
+        for (i, p) in path.iter().enumerate() {
+            let p = *p;
+            let last = i + 1 == path.len();
+            crumbs = crumbs
+                .child(div().text_color(t.text_faint).child("/"))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("lib-crumb-{p}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .px(px(4.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover))
+                        .when(!last, |d| d.text_color(t.text_muted))
+                        .child(div().max_w(px(220.)).truncate().child(title_of(ui, p)))
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.open_page(p, window, cx)),
+                        ),
+                );
+        }
+    }
+    let edited = id.and_then(|id| ui.nodes.get(&id)).map(|n| {
+        let ago = ago(n.meta.updated);
+        (ago, n.meta.editor)
+    });
+    div()
+        .h(px(40.))
+        .flex_none()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            icon_button("lib-side", t, "panelLeft", true)
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(crate::trf!(
+                        "Sidebar ({})",
+                        super::ctx::keys("Ctrl+\\")
+                    ))
+                    .build(window, cx)
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_lib_sidebar(cx)))
+                .test_support(),
+        )
+        .child(crumbs.flex_1())
+        .when_some(edited, |d, (ago, editor)| {
+            d.child(
+                div()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(crate::trf!("Edited {}", ago)),
+            )
+            .when_some(editor, |d, m| {
+                d.child(super::agenda::tiny_face(
+                    s,
+                    t,
+                    &cleis_core::work::Person::Member(m),
+                ))
+            })
+        })
+        .when_some(id, |d, id| {
+            let space = ui.nodes.get(&id).map(|n| n.space);
+            d.child(
+                icon_button("lib-page-menu", t, "more", true)
+                    .on_mouse_down(MouseButton::Left, {
+                        let target = super::ctx::CtxTarget::Lib(Some(id), space);
+                        cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_ctx(target, ev.position, window, cx)
+                        })
+                    })
+                    .test_support(),
+            )
+        })
+}
+
+/// "5 min ago", "Nov 28".
+pub fn ago(at: i64) -> String {
+    let d = cleis_core::now() - at;
+    if d < 60 {
+        tr("just now").to_owned()
+    } else if d < 3600 {
+        crate::trf!("{} min ago", d / 60)
+    } else if d < 86_400 {
+        crate::trf!("{} h ago", d / 3600)
+    } else {
+        super::agenda::short_date(at.div_euclid(86_400))
+    }
+}
+
+fn empty_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let space = sections(s).first().map(|(id, _)| *id);
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .child(bar(s, None, t, cx))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(12.))
+                .text_color(t.text_muted)
+                .child(icon("book", 28., t.text_faint))
+                .child(tr("Pages, tables and notes of the team"))
+                .when_some(space, |d, space| {
+                    d.child(
+                        button("lib-empty-new", t, BtnKind::Primary, false)
+                            .child(icon("plus", 14., t.primary_ink))
+                            .child(tr("New page"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_new_page(space, None, Template::Blank, window, cx)
+                            }))
+                            .test_support(),
+                    )
+                }),
+        )
+}
+
+fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let ui = &s.library;
+    let table = n.meta.kind == NodeKind::Table;
+    let row_of = n
+        .meta
+        .parent
+        .and_then(|p| ui.nodes.get(&p))
+        .filter(|p| p.meta.kind == NodeKind::Table);
+    let head = header(s, id, n, table, t, cx);
+    let body: AnyElement = if table {
+        super::lib_table::table_page(s, id, n, t, cx).into_any_element()
+    } else {
+        let mut col = div()
+            .w_full()
+            .max_w(px(PAGE_W))
+            .mx_auto()
+            .px(px(48.))
+            .pb(px(120.))
+            .flex()
+            .flex_col()
+            .child(head);
+        if let Some(tbl) = row_of {
+            col = col.child(super::lib_table::properties(s, id, tbl, n, t, cx));
+        }
+        if n.meta.kind == NodeKind::Folder {
+            col = col.child(folder_list(s, id, n, t, cx));
+        } else {
+            col = col.child(super::page_blocks::blocks(s, id, n, t, cx));
+        }
+        div()
+            .id("lib-page-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .pt(px(28.))
+            .child(col)
+            .into_any_element()
+    };
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(bar(s, Some(id), t, cx))
+        .when(table, |d| {
+            d.child(
+                div()
+                    .px(px(20.))
+                    .pt(px(24.))
+                    .child(header(s, id, n, true, t, cx)),
+            )
+        })
+        .child(body)
+}
+
+/// The icon and the title of the open page.
+fn header(
+    s: &Session,
+    id: PageId,
+    n: &Node,
+    table: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let ui = &s.library;
+    let title = ui
+        .title
+        .as_ref()
+        .filter(|(p, _, _)| *p == id)
+        .map(|(_, i, _)| i.clone());
+    let size = if table { 24. } else { 34. };
+    let icon_el = div()
+        .id("lib-page-icon")
+        .flex_none()
+        .rounded(RADIUS_MD)
+        .p(px(4.))
+        .cursor_pointer()
+        .hover(|d| d.bg(t.surface_hover))
+        .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, size))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_icon_picker(IconFor::Page(id), window, cx)
+        }))
+        .test_support();
+    let kicker = n
+        .meta
+        .parent
+        .and_then(|p| ui.nodes.get(&p))
+        .filter(|p| p.meta.kind == NodeKind::Table)
+        .and_then(|p| {
+            // "5725" above a project's name (mockup Lib-Project): its number field.
+            let f = p
+                .fields
+                .iter()
+                .find(|f| matches!(f.kind, cleis_core::library::FieldKind::Number { .. }))?;
+            n.cells.get(&f.id).map(|c| c.display(&f.kind))
+        });
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .pb(px(if table { 8. } else { 16. }))
+        .when_some(kicker, |d, k| {
+            d.child(div().text_color(t.text_muted).child(k))
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(icon_el)
+                .child(div().flex_1().min_w_0().map(|d| {
+                    match title {
+                        Some(input) => d.child(
+                            gpui_kit::component::input::Input::new(&input)
+                                .id("lib-title")
+                                .appearance(false)
+                                .text_size(px(if table { 26. } else { 30. }))
+                                .line_height(px(if table { 34. } else { 40. }))
+                                .font_weight(W_STRONG),
+                        ),
+                        None => d
+                            .text_size(px(30.))
+                            .line_height(px(40.))
+                            .font_weight(W_STRONG)
+                            .child(title_of(ui, id)),
+                    }
+                })),
+        )
+}
+
+fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let ui = &s.library;
+    let kids = children(ui, n.space, Some(id));
+    let space = n.space;
+    let mut list = div()
+        .flex()
+        .flex_col()
+        .border_t_1()
+        .border_color(t.line)
+        .child(
+            div()
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .child(div().flex_1().child(tr("Name")))
+                .child(div().w(px(140.)).child(tr("Modified")))
+                .child(div().w(px(140.)).child(tr("By"))),
+        );
+    for k in kids {
+        let Some(c) = ui.nodes.get(&k) else { continue };
+        list = list.child(
+            div()
+                .id(SharedString::from(format!("lib-child-{k}")))
+                .h(px(36.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_t_1()
+                .border_color(t.line)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(page_icon(t, c.meta.icon.as_deref(), c.meta.kind, 15.))
+                .child(
+                    div()
+                        .flex_1()
+                        .font_weight(W_MEDIUM)
+                        .truncate()
+                        .child(title_of(ui, k)),
+                )
+                .child(
+                    div()
+                        .w(px(140.))
+                        .text_color(t.text_muted)
+                        .child(ago(c.meta.updated)),
+                )
+                .child(
+                    div()
+                        .w(px(140.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_color(t.text_muted)
+                        .when_some(c.meta.editor.or(c.meta.author), |d, m| {
+                            d.child(super::agenda::tiny_face(
+                                s,
+                                t,
+                                &cleis_core::work::Person::Member(m),
+                            ))
+                            .child(super::agenda::person_name(
+                                s,
+                                &cleis_core::work::Person::Member(m),
+                            ))
+                        }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(k), Some(space)), cx),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| this.open_page(k, window, cx)))
+                .test_support(),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(
+                    button("lib-folder-new-page", t, BtnKind::Primary, true)
+                        .child(icon("plus", 14., t.primary_ink))
+                        .child(tr("New page"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_new_page(space, Some(id), Template::Blank, window, cx)
+                        }))
+                        .test_support(),
+                )
+                .child(
+                    button("lib-folder-new-folder", t, BtnKind::Default, true)
+                        .child(icon("folder", 14., t.text))
+                        .child(tr("New folder"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.new_folder(space, Some(id), window, cx)
+                        }))
+                        .test_support(),
+                ),
+        )
+        .child(list)
+}
+
+fn trash_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let ui = &s.library;
+    let mut items: Vec<(&PageId, &Node)> = ui
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.meta.trashed.is_some())
+        .collect();
+    items.sort_by_key(|(_, n)| std::cmp::Reverse(n.meta.trashed));
+    let mut list = div().flex().flex_col();
+    if items.is_empty() {
+        list = list.child(
+            div()
+                .py(px(40.))
+                .flex()
+                .justify_center()
+                .text_color(t.text_faint)
+                .child(tr("The trash is empty")),
+        );
+    }
+    for (id, n) in items {
+        let id = *id;
+        list = list.child(
+            div()
+                .id(SharedString::from(format!("lib-trashed-{id}")))
+                .h(px(40.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+                .child(div().flex_1().truncate().child(title_of(ui, id)))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(ago(n.meta.trashed.unwrap_or(0))),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("lib-restore-{id}")),
+                        t,
+                        BtnKind::Ghost,
+                        true,
+                    )
+                    .child(tr("Restore"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.restore_page(id, cx)))
+                    .test_support(),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("lib-erase-{id}")),
+                        t,
+                        BtnKind::DangerGhost,
+                        true,
+                    )
+                    .child(tr("Delete forever"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.erase_page(id, cx)))
+                    .test_support(),
+                ),
+        );
+    }
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .child(bar(s, None, t, cx))
+        .child(
+            div()
+                .id("lib-trash-scroll")
+                .flex_1()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .max_w(px(PAGE_W))
+                        .mx_auto()
+                        .w_full()
+                        .px(px(48.))
+                        .pt(px(28.))
+                        .child(
+                            div()
+                                .text_size(px(26.))
+                                .font_weight(W_STRONG)
+                                .pb(px(16.))
+                                .child(tr("Trash")),
+                        )
+                        .child(list),
+                ),
+        )
+}
+
+fn templates_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let ui = &s.library;
+    let mut grid = div().flex().flex_wrap().gap(px(12.));
+    for tpl in Template::ALL {
+        grid = grid.child(template_card(
+            &format!("lib-tpl-{}", tpl.key()),
+            t,
+            Some(tpl.icon()),
+            NodeKind::Page,
+            tr_dyn(tpl.name()),
+            tr_dyn(tpl.blurb()),
+            false,
+            cx.listener(move |this, _, window, cx| {
+                if let Some(space) = this
+                    .session()
+                    .and_then(|s| sections(s).first().map(|x| x.0))
+                {
+                    this.open_new_page(space, None, tpl, window, cx)
+                }
+            }),
+        ));
+    }
+    let own: Vec<(&PageId, &Node)> = ui
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.meta.template && n.meta.trashed.is_none())
+        .collect();
+    let mut mine = div().flex().flex_col();
+    for (id, n) in &own {
+        let id = **id;
+        mine = mine.child(
+            div()
+                .id(SharedString::from(format!("lib-own-tpl-{id}")))
+                .h(px(40.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+                .child(div().flex_1().truncate().child(title_of(ui, id)))
+                .child(
+                    button(
+                        SharedString::from(format!("lib-tpl-edit-{id}")),
+                        t,
+                        BtnKind::Ghost,
+                        true,
+                    )
+                    .child(tr("Edit"))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.open_page(id, window, cx)),
+                    )
+                    .test_support(),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("lib-tpl-del-{id}")),
+                        t,
+                        BtnKind::DangerGhost,
+                        true,
+                    )
+                    .child(tr("Move to trash"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.trash_page(id, cx)))
+                    .test_support(),
+                ),
+        );
+    }
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .child(bar(s, None, t, cx))
+        .child(
+            div()
+                .id("lib-tpl-scroll")
+                .flex_1()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .max_w(px(PAGE_W))
+                        .mx_auto()
+                        .w_full()
+                        .px(px(48.))
+                        .pt(px(28.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .child(
+                            div()
+                                .text_size(px(26.))
+                                .font_weight(W_STRONG)
+                                .child(tr("Templates")),
+                        )
+                        .child(grid)
+                        .child(
+                            div()
+                                .pt(px(12.))
+                                .text_size(TEXT_SM)
+                                .font_weight(W_STRONG)
+                                .text_color(t.text_muted)
+                                .child(tr("Made by the team")),
+                        )
+                        .child(if own.is_empty() {
+                            div().text_color(t.text_faint).text_size(TEXT_SM).child(tr(
+                                "A page becomes a template from its menu: Save as template.",
+                            ))
+                        } else {
+                            mine
+                        }),
+                ),
+        )
+}
+
+fn tr_dyn(s: &str) -> String {
+    crate::i18n::tr_dynamic(s)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn template_card(
+    id: &str,
+    t: &Tokens,
+    icon_key: Option<&str>,
+    kind: NodeKind,
+    name: String,
+    blurb: String,
+    on: bool,
+    click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(id.to_owned()))
+        .w(px(184.))
+        .min_h(px(92.))
+        .p(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .rounded(RADIUS_MD)
+        .border_1()
+        .border_color(if on { t.accent_text } else { t.line_strong })
+        .when(on, |d| d.bg(t.accent_soft))
+        .cursor_pointer()
+        .hover(|d| d.bg(t.surface_hover))
+        .child(page_icon(t, icon_key, kind, 18.))
+        .child(div().font_weight(W_STRONG).child(name))
+        .child(
+            div()
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .child(blurb),
+        )
+        .on_click(click)
+        .test_support()
+}
+
+// ---------- New page (mockup Lib-New) ----------
+
+fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let np = s.library.new_page.as_ref()?;
+    if np.options.is_some() {
+        return None;
+    }
+    let ui = &s.library;
+    let mut path = np.parent.map(|p| path_of(ui, p)).unwrap_or_default();
+    if let Some(p) = np.parent {
+        path.push(p);
+    }
+    let section = sections(s)
+        .into_iter()
+        .find(|(x, _)| *x == np.space)
+        .map(|x| x.1)
+        .unwrap_or_default();
+    let mut in_line = div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(icon("folder", 13., t.text_muted))
+        .child(section);
+    for p in path {
+        in_line = in_line
+            .child(div().text_color(t.text_faint).child("/"))
+            .child(title_of(ui, p));
+    }
+    let mut cards = div().flex().flex_wrap().gap(px(8.));
+    if !np.folder {
+        for tpl in Template::ALL {
+            let on = np.own.is_none() && np.template == tpl;
+            cards = cards.child(template_card(
+                &format!("lib-new-{}", tpl.key()),
+                t,
+                Some(tpl.icon()),
+                NodeKind::Page,
+                tr_dyn(tpl.name()),
+                tr_dyn(tpl.blurb()),
+                on,
+                cx.listener(move |this, _, _, cx| this.pick_template(tpl, None, cx)),
+            ));
+        }
+        for (id, n) in ui
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.meta.template && n.meta.trashed.is_none())
+        {
+            let id = *id;
+            cards = cards.child(template_card(
+                &format!("lib-new-own-{id}"),
+                t,
+                n.meta.icon.as_deref(),
+                n.meta.kind,
+                title_of(ui, id),
+                tr("Template of the team").into(),
+                np.own == Some(id),
+                cx.listener(move |this, _, _, cx| {
+                    this.pick_template(Template::Blank, Some(id), cx)
+                }),
+            ));
+        }
+    }
+    let has_options =
+        np.own.is_none() && templates::options(np.template, "EUR", &|x| x.into()).is_some();
+    let icon_now = np.icon.clone().or_else(|| {
+        (!np.folder && np.own.is_none() && np.template != Template::Blank)
+            .then(|| np.template.icon().to_owned())
+    });
+    let dialog = dialog_box(t)
+        .w(px(600.))
+        .id("lib-new-dialog")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(TEXT_LG)
+                        .font_weight(W_STRONG)
+                        .child(if np.folder {
+                            tr("New folder")
+                        } else {
+                            tr("New page")
+                        }),
+                )
+                .child(
+                    icon_button("lib-new-close", t, "x", true)
+                        .on_click(cx.listener(|this, _, _, cx| this.close_new_page(cx)))
+                        .test_support(),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("lib-new-icon")
+                        .size(px(40.))
+                        .flex_none()
+                        .rounded(RADIUS_MD)
+                        .border_1()
+                        .border_color(t.line_strong)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(page_icon(
+                            t,
+                            icon_now.as_deref(),
+                            if np.folder {
+                                NodeKind::Folder
+                            } else {
+                                NodeKind::Page
+                            },
+                            20.,
+                        ))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_icon_picker(IconFor::NewPage, window, cx)
+                        }))
+                        .test_support(),
+                )
+                .child(
+                    div().flex_1().child(
+                        gpui_kit::component::input::Input::new(&np.name)
+                            .id("lib-new-name")
+                            .text_size(TEXT_LG),
+                    ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .text_size(TEXT_SM)
+                .child(div().w(px(80.)).text_color(t.text_muted).child(tr("In")))
+                .child(in_line),
+        )
+        .when(!np.folder, |d| {
+            d.child(
+                div()
+                    .text_size(TEXT_XS)
+                    .font_weight(W_STRONG)
+                    .text_color(t.text_muted)
+                    .child(tr("Start from")),
+            )
+            .child(cards)
+        })
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    button("lib-new-cancel", t, BtnKind::Default, false)
+                        .child(tr("Cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_new_page(cx)))
+                        .test_support(),
+                )
+                .child(
+                    button("lib-new-go", t, BtnKind::Primary, false)
+                        .child(if has_options {
+                            tr("Next: options")
+                        } else {
+                            tr("Create")
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if has_options {
+                                this.new_page_options(cx)
+                            } else {
+                                this.create_new_page(window, cx)
+                            }
+                        }))
+                        .test_support(),
+                ),
+        );
+    Some(
+        deferred(
+            scrim(t)
+                .id("lib-new-scrim")
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(dialog.test_support()),
+        )
+        .with_priority(1)
+        .into_any_element(),
+    )
+}
+
+/// The options of a table template, on the right (mockup Lib-Templates).
+fn options_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let np = s.library.new_page.as_ref()?;
+    let o = np.options.as_ref()?;
+    let kind_label = |k: &cleis_core::library::FieldKind| -> String {
+        use cleis_core::library::FieldKind as F;
+        match k {
+            F::Choice { options } => options
+                .iter()
+                .map(|o| o.label.clone())
+                .collect::<Vec<_>>()
+                .join(" · "),
+            F::Number { .. } => tr("number").into(),
+            F::Money { .. } => tr("amount").into(),
+            F::Date => tr("date").into(),
+            F::People => tr("members").into(),
+            F::Contact => tr("contact").into(),
+            F::Tasks => tr("tasks done").into(),
+            F::LongText => tr("long text").into(),
+            _ => tr("text").into(),
+        }
+    };
+    let mut cols = div()
+        .flex()
+        .flex_col()
+        .rounded(RADIUS_MD)
+        .border_1()
+        .border_color(t.line);
+    for (i, (f, on)) in o.fields.iter().enumerate() {
+        let on = *on;
+        cols = cols.child(
+            div()
+                .id(SharedString::from(format!("lib-opt-field-{}", f.id)))
+                .h(px(40.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .when(i > 0, |d| d.border_t_1().border_color(t.line))
+                .cursor_pointer()
+                .child(check_box(t, on))
+                .child(
+                    div()
+                        .flex_1()
+                        .when(!on, |d| d.text_color(t.text_muted))
+                        .child(f.name.clone()),
+                )
+                .child(
+                    div()
+                        .max_w(px(200.))
+                        .truncate()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(kind_label(&f.kind)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_option(0, i, cx)))
+                .test_support(),
+        );
+    }
+    let mut views = div()
+        .flex()
+        .flex_col()
+        .rounded(RADIUS_MD)
+        .border_1()
+        .border_color(t.line);
+    for (i, (v, on)) in o.views.iter().enumerate() {
+        views = views.child(
+            div()
+                .id(SharedString::from(format!("lib-opt-view-{i}")))
+                .h(px(36.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .when(i > 0, |d| d.border_t_1().border_color(t.line))
+                .child(icon(super::lib_table::view_icon(v.kind), 14., t.text_muted))
+                .child(div().flex_1().child(v.name.clone()))
+                .child(
+                    switch(SharedString::from(format!("lib-opt-view-sw-{i}")), t, *on)
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_option(1, i, cx)))
+                        .test_support(),
+                ),
+        );
+    }
+    let mut holds = div().flex().flex_wrap().gap(px(6.));
+    for (i, (k, on)) in o.row_blocks.iter().enumerate() {
+        let label = match k {
+            cleis_core::library::BlockKind::Tasks => tr("Tasks"),
+            _ => tr("Meeting notes"),
+        };
+        holds = holds.child(
+            tag_toggle(
+                SharedString::from(format!("lib-opt-holds-{i}")),
+                t,
+                label,
+                *on,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_option(2, i, cx)))
+            .test_support(),
+        );
+    }
+    let name = tr_dyn(np.template.name());
+    Some(
+        div()
+            .id("lib-options")
+            .w(px(OPTIONS_W))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .border_l_1()
+            .border_color(t.line)
+            .bg(t.chrome)
+            .child(
+                div()
+                    .px(px(16.))
+                    .pt(px(14.))
+                    .pb(px(8.))
+                    .flex()
+                    .items_start()
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(TEXT_LG).font_weight(W_STRONG).child(name))
+                            .child(
+                                div()
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_muted)
+                                    .child(tr("Template options · change them later in the table")),
+                            ),
+                    )
+                    .child(
+                        icon_button("lib-opt-close", t, "x", true)
+                            .on_click(cx.listener(|this, _, _, cx| this.close_new_page(cx)))
+                            .test_support(),
+                    ),
+            )
+            .child(
+                div()
+                    .id("lib-opt-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(opt_label(t, tr("Columns")))
+                    .child(cols)
+                    .child(opt_label(t, tr("Views")))
+                    .child(views)
+                    .when(np.template == Template::ProjectTable, |d| {
+                        d.child(opt_label(t, tr("Each project page holds")))
+                            .child(holds)
+                    })
+                    .child(div().h(px(12.))),
+            )
+            .child(
+                div()
+                    .p(px(12.))
+                    .border_t_1()
+                    .border_color(t.line)
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        button("lib-opt-back", t, BtnKind::Default, false)
+                            .child(tr("Back"))
+                            .on_click(cx.listener(|this, _, _, cx| this.options_back(cx)))
+                            .test_support(),
+                    )
+                    .child(
+                        button("lib-opt-create", t, BtnKind::Primary, false)
+                            .child(tr("Create the table"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.create_new_page(window, cx)),
+                            )
+                            .test_support(),
+                    ),
+            )
+            .test_support()
+            .into_any_element(),
+    )
+}
+
+fn opt_label(t: &Tokens, s: &str) -> Div {
+    div()
+        .pt(px(8.))
+        .text_size(TEXT_XS)
+        .font_weight(W_STRONG)
+        .text_color(t.text_muted)
+        .child(s.to_owned())
+}
+
+pub fn check_box(t: &Tokens, on: bool) -> Div {
+    div()
+        .size(px(16.))
+        .flex_none()
+        .rounded(RADIUS_SM)
+        .border_1()
+        .border_color(if on { t.accent_text } else { t.line_strong })
+        .when(on, |d| d.bg(t.accent_soft))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(on, |d| d.child(icon("check", 12., t.accent_text)))
+}
+
+// ---------- icons (mockup Lib-Wiki) ----------
+
+fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let p = s.library.picker.as_ref()?;
+    let q = p.query.read(cx).value().to_string();
+    let mut body = div().flex().flex_wrap().gap(px(2.));
+    if p.cleis {
+        for name in super::emoji::CLEIS_ICONS {
+            let key = format!("cleis:{name}");
+            body = body.child(
+                div()
+                    .id(SharedString::from(format!("lib-ico-{name}")))
+                    .size(px(34.))
+                    .rounded(RADIUS_SM)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(icon(name, 18., t.text_muted))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.pick_icon(Some(key.clone()), cx)),
+                    )
+                    .test_support(),
+            );
+        }
+    } else {
+        let mut shown: Vec<&str> = vec![];
+        if q.trim().is_empty() {
+            for r in s.prefs.library.recent_emoji.iter().take(18) {
+                if let Some((e, _)) = super::emoji::EMOJI.iter().find(|(e, _)| e == r) {
+                    shown.push(e);
+                }
+            }
+        }
+        let recent = shown.len();
+        for e in super::emoji::find(&q) {
+            if !shown[..recent].contains(&e) {
+                shown.push(e);
+            }
+        }
+        for (i, e) in shown.into_iter().enumerate() {
+            if i == recent && recent > 0 {
+                body = body.child(div().w_full().h(px(6.)));
+            }
+            let key = format!("emoji:{e}");
+            body = body.child(
+                div()
+                    .id(SharedString::from(format!("lib-emoji-{i}")))
+                    .size(px(34.))
+                    .rounded(RADIUS_SM)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_size(px(20.))
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(e)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.pick_icon(Some(key.clone()), cx)),
+                    )
+                    .test_support(),
+            );
+        }
+    }
+    let seg = segmented(
+        "lib-ico-kind",
+        t,
+        &[tr("Emoji"), tr("Cleis icons")],
+        usize::from(p.cleis),
+    );
+    let panel = menu_box(t)
+        .w(px(380.))
+        .p(px(10.))
+        .gap(px(8.))
+        .id("lib-icon-picker")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("lib-ico-seg")
+                        .child(seg)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_icon_kind(cx))),
+                )
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("lib-ico-remove")
+                        .text_size(TEXT_SM)
+                        .text_color(t.accent_text)
+                        .cursor_pointer()
+                        .child(tr("Remove"))
+                        .on_click(cx.listener(|this, _, _, cx| this.pick_icon(None, cx)))
+                        .test_support(),
+                ),
+        )
+        .when(!p.cleis, |d| {
+            d.child(search_box(&p.query, "lib-ico-search", t, cx))
+        })
+        .child(
+            div()
+                .id("lib-ico-grid")
+                .max_h(px(300.))
+                .overflow_y_scroll()
+                .child(body),
+        );
+    Some(
+        deferred(
+            div()
+                .id("lib-ico-layer")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.library.picker = None;
+                        }
+                        cx.notify();
+                    }),
+                )
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(menu_in(
+                    "lib-icon-picker",
+                    div().relative().child(
+                        panel
+                            .relative()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .test_support(),
+                    ),
+                )),
+        )
+        .with_priority(3)
+        .into_any_element(),
+    )
+}
+
+// ---------- actions ----------
+
+impl CleisApp {
+    /// Reads the pages once the vault is open.
+    pub fn load_library(&mut self) {
+        let Some(s) = self.session() else { return };
+        if s.library.loaded {
+            return;
+        }
+        s.library.loaded = true;
+        for (id, space, bytes) in s.vault.pages().unwrap_or_default() {
+            if let Ok(doc) = PageDoc::from_bytes(id, &bytes) {
+                s.library.nodes.insert(id, Node::new(space, doc));
+            }
+        }
+        take_merges(s);
+        if s.library.open.is_none() {
+            s.library.open = s
+                .prefs
+                .library
+                .last
+                .as_deref()
+                .and_then(|l| l.parse().ok())
+                .map(PageId)
+                .filter(|id| s.library.nodes.contains_key(id));
+        }
+    }
+
+    /// The boxes of the Library need the window: made at the next frame.
+    pub fn ensure_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The calendar shows a task's page: the pages are read as soon as the vault is open.
+        self.load_library();
+        let Some(s) = self.session() else { return };
+        if s.tab != crate::app::Tab::Library {
+            return;
+        }
+        if s.library.search.is_none() {
+            let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+            let sub = cx.subscribe_in(&st, window, |this, input, ev: &InputEvent, _, cx| {
+                if let InputEvent::Change = ev {
+                    let q = input.read(cx).value().to_string();
+                    if let Some(s) = this.session() {
+                        s.library.query = q;
+                    }
+                    cx.notify();
+                }
+            });
+            if let Some(s) = self.session() {
+                s.library.search = Some((st, sub));
+            }
+        }
+        let Some(s) = self.session() else { return };
+        // The open page's title box.
+        let want = s.library.open.filter(|_| s.library.mode == LibMode::Page);
+        if s.library.title.as_ref().map(|x| x.0) != want {
+            s.library.title = None;
+            if let Some(id) = want
+                && let Some(n) = s.library.nodes.get(&id)
+            {
+                let text = n.meta.title.clone();
+                let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Untitled")));
+                st.update(cx, |i, cx| i.set_value(text, window, cx));
+                let sub = cx.subscribe_in(
+                    &st,
+                    window,
+                    move |this, input, ev: &InputEvent, window, cx| match ev {
+                        InputEvent::Change => {
+                            let v = input.read(cx).value().to_string();
+                            this.lib_change(id, |d| d.set_title(&v), cx);
+                        }
+                        InputEvent::PressEnter { .. } => this.focus_first_block(id, window, cx),
+                        _ => {}
+                    },
+                );
+                if let Some(s) = self.session() {
+                    s.library.title = Some((id, st, sub));
+                }
+            }
+        } else if let Some((id, input, _)) = &s.library.title {
+            // Renamed elsewhere (a sync, the sidebar) while the box is not being typed in.
+            let id = *id;
+            let input = input.clone();
+            if let Some(n) = s.library.nodes.get(&id) {
+                let want = n.meta.title.clone();
+                if !input.read(cx).focus_handle(cx).is_focused(window)
+                    && input.read(cx).value().as_ref() != want
+                {
+                    input.update(cx, |i, cx| i.set_value(want, window, cx));
+                }
+            }
+        }
+        let Some(s) = self.session() else { return };
+        if std::mem::take(&mut s.library.resync)
+            && let Some(e) = &s.library.editing
+            && let Some(b) = s
+                .library
+                .nodes
+                .get(&e.page)
+                .and_then(|n| n.doc.block(&e.block))
+        {
+            let input = e.input.clone();
+            let (old, cur) = {
+                let st = input.read(cx);
+                (st.value().to_string(), st.cursor())
+            };
+            if old != b.text {
+                // The cursor keeps its place in the words around it.
+                let common = old
+                    .bytes()
+                    .zip(b.text.bytes())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let at = if cur <= common {
+                    cur
+                } else {
+                    (cur as isize + b.text.len() as isize - old.len() as isize).max(0) as usize
+                };
+                let mut at = at.min(b.text.len());
+                while !b.text.is_char_boundary(at) {
+                    at -= 1;
+                }
+                input.update(cx, |i, cx| {
+                    i.set_value(b.text.clone(), window, cx);
+                    i.set_selected_range(at..at, cx);
+                });
+            }
+        }
+        super::page_blocks::ensure_inputs(self, window, cx);
+        super::lib_table::ensure_inputs(self, window, cx);
+    }
+
+    /// Runs a change on a page, then keeps it: who and when, the cache, the vault.
+    pub fn lib_change<T>(
+        &mut self,
+        id: PageId,
+        f: impl FnOnce(&PageDoc) -> Result<T, cleis_core::library::PageError>,
+        cx: &mut Context<Self>,
+    ) -> Option<T> {
+        let s = self.session()?;
+        let space = s.library.nodes.get(&id)?.space;
+        let by = me(s, space);
+        {
+            let lib = &mut s.library;
+            let doc = &lib.nodes.get(&id)?.doc;
+            lib.undo
+                .entry(id)
+                .or_insert_with(|| cleis_core::library::UndoKeeper::new(doc));
+        }
+        let n = s.library.nodes.get_mut(&id)?;
+        let out = match f(&n.doc) {
+            Ok(v) => v,
+            Err(e) => {
+                s.toast = Some(crate::trf!("Not saved: {}", e).into());
+                cx.notify();
+                return None;
+            }
+        };
+        n.doc.touch(by);
+        n.refresh();
+        save(s, id);
+        cx.notify();
+        Some(out)
+    }
+
+    pub fn lib_mode(&mut self, mode: LibMode, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.mode = mode;
+            s.library.editing = None;
+        }
+        cx.notify();
+    }
+
+    pub fn open_page(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.tab = crate::app::Tab::Library;
+        s.library.mode = LibMode::Page;
+        s.library.open = Some(id);
+        s.library.editing = None;
+        s.library.slash = None;
+        s.library.table.cell = None;
+        // The pages above it unfold, so it shows in the tree.
+        for p in path_of(&s.library, id) {
+            s.prefs.library.open.insert(p.to_string());
+        }
+        s.prefs.library.last = Some(id.to_string());
+        let _ = s.vault.set_preferences(&s.prefs);
+        if let Some(n) = s.library.nodes.get(&id) {
+            s.library
+                .undo
+                .entry(id)
+                .or_insert_with(|| cleis_core::library::UndoKeeper::new(&n.doc));
+        }
+        let focus = s.main_focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub fn toggle_node(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let k = id.to_string();
+        if !s.prefs.library.open.remove(&k) {
+            s.prefs.library.open.insert(k);
+        }
+        let _ = s.vault.set_preferences(&s.prefs);
+        cx.notify();
+    }
+
+    pub fn toggle_lib_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.update_prefs(|p| p.library.no_sidebar = !p.library.no_sidebar, cx);
+    }
+
+    pub fn toggle_favorite(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let k = id.to_string();
+        self.update_prefs(
+            |p| {
+                if let Some(i) = p.library.favorites.iter().position(|f| *f == k) {
+                    p.library.favorites.remove(i);
+                } else {
+                    p.library.favorites.push(k);
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn open_new_page(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        template: Template,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new(space, parent, template, false, window, cx);
+    }
+
+    pub fn new_folder(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new(space, parent, Template::Blank, true, window, cx);
+    }
+
+    fn open_new(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        template: Template,
+        folder: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A row of a table is not a place for pages: they go beside the table.
+        let parent = {
+            let Some(s) = self.session() else { return };
+            parent.and_then(|p| {
+                let n = s.library.nodes.get(&p)?;
+                if n.meta.kind == NodeKind::Table {
+                    n.meta.parent
+                } else {
+                    Some(p)
+                }
+            })
+        };
+        let name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(if folder {
+                tr("Folder name")
+            } else {
+                tr("Untitled")
+            })
+        });
+        let sub = cx.subscribe_in(&name, window, |this, _, ev: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                let opts = this
+                    .session()
+                    .and_then(|s| s.library.new_page.as_ref())
+                    .is_some_and(|n| {
+                        n.own.is_none()
+                            && templates::options(n.template, "EUR", &|x| x.into()).is_some()
+                    });
+                if opts {
+                    this.new_page_options(cx);
+                } else {
+                    this.create_new_page(window, cx);
+                }
+            }
+        });
+        name.update(cx, |i, cx| i.focus(window, cx));
+        let Some(s) = self.session() else { return };
+        s.ctx = None;
+        s.library.new_menu = false;
+        s.library.new_page = Some(NewPage {
+            space,
+            parent,
+            template,
+            own: None,
+            name,
+            icon: None,
+            folder,
+            options: None,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    pub fn pick_template(&mut self, tpl: Template, own: Option<PageId>, cx: &mut Context<Self>) {
+        if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
+            np.template = tpl;
+            np.own = own;
+            np.icon = None;
+        }
+        cx.notify();
+    }
+
+    pub fn close_new_page(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.new_page = None;
+        }
+        cx.notify();
+    }
+
+    pub fn new_page_options(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let currency = s.prefs.currency.clone();
+        if let Some(np) = s.library.new_page.as_mut() {
+            np.options = templates::options(np.template, &currency, &|x| tr_dyn(x));
+        }
+        cx.notify();
+    }
+
+    pub fn options_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
+            np.options = None;
+        }
+        cx.notify();
+    }
+
+    /// Ticks a column, a view or what each row holds (`which`: 0, 1, 2).
+    pub fn toggle_option(&mut self, which: u8, i: usize, cx: &mut Context<Self>) {
+        if let Some(o) = self
+            .session()
+            .and_then(|s| s.library.new_page.as_mut())
+            .and_then(|n| n.options.as_mut())
+        {
+            match which {
+                0 => {
+                    if let Some(x) = o.fields.get_mut(i) {
+                        x.1 = !x.1;
+                    }
+                }
+                1 => {
+                    if let Some(x) = o.views.get_mut(i) {
+                        x.1 = !x.1;
+                    }
+                }
+                _ => {
+                    if let Some(x) = o.row_blocks.get_mut(i) {
+                        x.1 = !x.1;
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Makes the page of the New page dialog, and opens it.
+    pub fn create_new_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(np) = s.library.new_page.take() else {
+            return;
+        };
+        let typed = np.name.read(cx).value().trim().to_owned();
+        let id = PageId::new();
+        let title =
+            if typed.is_empty() && np.own.is_none() && !np.folder && np.template != Template::Blank
+            {
+                tr_dyn(np.template.name())
+            } else {
+                typed
+            };
+        let doc = if np.folder {
+            let d = PageDoc::new(id, NodeKind::Folder, &title, np.parent);
+            if let Some(i) = &np.icon {
+                let _ = d.set_icon(Some(i));
+            }
+            d
+        } else if let Some(src) = np.own.and_then(|o| s.library.nodes.get(&o)) {
+            let title = if title.is_empty() {
+                src.meta.title.clone()
+            } else {
+                title
+            };
+            match src.doc.copy_as(id, &title, np.parent) {
+                Ok(d) => d,
+                Err(e) => {
+                    s.toast = Some(crate::trf!("Not saved: {}", e).into());
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            let d = templates::build(
+                np.template,
+                id,
+                &title,
+                np.parent,
+                np.options.as_ref(),
+                &|x| tr_dyn(x),
+            );
+            if let Some(i) = &np.icon {
+                let _ = d.set_icon(Some(i));
+            }
+            d
+        };
+        let _ = doc.set_template(false);
+        // Last among its neighbours.
+        let last = children(&s.library, np.space, np.parent)
+            .last()
+            .and_then(|l| s.library.nodes.get(l))
+            .map(|n| n.meta.order);
+        let _ = doc.set_order(cleis_core::library::order_between(last, None));
+        if let Some(m) = me(s, np.space) {
+            let _ = doc.set_author(m);
+            doc.touch(Some(m));
+        }
+        s.library.nodes.insert(id, Node::new(np.space, doc));
+        if let Some(p) = np.parent {
+            s.prefs.library.open.insert(p.to_string());
+        }
+        save(s, id);
+        self.open_page(id, window, cx);
+        // A blank page starts with a line to type in.
+        let blank = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&id))
+            .is_some_and(|n| n.meta.kind == NodeKind::Page && n.blocks.is_empty());
+        if blank && !np.folder {
+            self.focus_first_block(id, window, cx);
+        }
+    }
+
+    pub fn start_rename(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&id) else {
+            return;
+        };
+        let text = n.meta.title.clone();
+        let st = cx.new(|cx| InputState::new(window, cx));
+        st.update(cx, |i, cx| {
+            i.set_value(text.clone(), window, cx);
+            i.set_selected_range(0..text.len(), cx);
+            i.focus(window, cx);
+        });
+        let sub = cx.subscribe_in(
+            &st,
+            window,
+            move |this, input, ev: &InputEvent, _, cx| match ev {
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    let v = input.read(cx).value().trim().to_string();
+                    if let Some(s) = this.session() {
+                        s.library.rename = None;
+                    }
+                    if !v.is_empty() {
+                        this.lib_change(id, |d| d.set_title(&v), cx);
+                    }
+                    cx.notify();
+                }
+                _ => {}
+            },
+        );
+        if let Some(s) = self.session() {
+            s.ctx = None;
+            s.library.rename = Some((id, st, sub));
+        }
+        cx.notify();
+    }
+
+    pub fn trash_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        self.lib_change(id, |d| d.set_trashed(Some(cleis_core::now())), cx);
+        if let Some(s) = self.session() {
+            s.ctx = None;
+            if s.library
+                .open
+                .is_some_and(|o| o == id || path_of(&s.library, o).contains(&id))
+            {
+                s.library.open = s.library.nodes.get(&id).and_then(|n| n.meta.parent);
+                s.library.editing = None;
+            }
+            s.toast = Some(tr("Moved to the trash").into());
+        }
+        cx.notify();
+    }
+
+    pub fn restore_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        self.lib_change(id, |d| d.set_trashed(None), cx);
+    }
+
+    /// Erases a page for good, with the pages under it.
+    pub fn erase_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let mut all = vec![id];
+        let mut i = 0;
+        while i < all.len() {
+            let p = all[i];
+            all.extend(
+                s.library
+                    .nodes
+                    .iter()
+                    .filter(|(_, n)| n.meta.parent == Some(p))
+                    .map(|(k, _)| *k),
+            );
+            i += 1;
+        }
+        for p in all {
+            let _ = s.vault.purge_page(p);
+            s.library.nodes.remove(&p);
+            s.library.undo.remove(&p);
+        }
+        // Its tasks stay in the calendar, without their page.
+        let mut changed = vec![];
+        for k in s.agenda.tasks.iter_mut() {
+            if k.page.is_some_and(|p| !s.library.nodes.contains_key(&p)) {
+                k.page = None;
+                changed.push(k.clone());
+            }
+        }
+        for k in changed {
+            let _ = s.vault.put_task(&k);
+        }
+        cx.notify();
+    }
+
+    pub fn duplicate_page(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&id) else {
+            return;
+        };
+        let new = PageId::new();
+        let title = crate::trf!("{} (copy)", n.meta.title);
+        let space = n.space;
+        let Ok(doc) = n.doc.copy_as(new, &title, n.meta.parent) else {
+            return;
+        };
+        let _ = doc.set_order(n.meta.order + 0.5);
+        let rows = rows_of(&s.library, id);
+        let mut made = vec![(new, doc)];
+        // A table comes with its rows.
+        for r in rows {
+            if let Some(rn) = s.library.nodes.get(&r)
+                && let Ok(d) = rn.doc.copy_as(PageId::new(), &rn.meta.title, Some(new))
+            {
+                let _ = d.set_order(rn.meta.order);
+                made.push((d.id, d));
+            }
+        }
+        for (pid, d) in made {
+            s.library.nodes.insert(pid, Node::new(space, d));
+            save(s, pid);
+        }
+        s.ctx = None;
+        self.open_page(new, window, cx);
+    }
+
+    pub fn save_as_template(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&id) else {
+            return;
+        };
+        let new = PageId::new();
+        let space = n.space;
+        let Ok(doc) = n.doc.copy_as(new, &n.meta.title, None) else {
+            return;
+        };
+        let _ = doc.set_template(true);
+        s.library.nodes.insert(new, Node::new(space, doc));
+        save(s, new);
+        s.ctx = None;
+        s.toast = Some(tr("Saved as a template").into());
+        cx.notify();
+    }
+
+    /// Puts a page into another (dropped on it in the sidebar), in the same space.
+    pub fn move_page_into(&mut self, id: PageId, into: Option<PageId>, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.library.drop_on = None;
+        let ok = match into {
+            Some(p) => {
+                p != id
+                    && !path_of(&s.library, p).contains(&id)
+                    && s.library.nodes.get(&p).map(|n| n.space)
+                        == s.library.nodes.get(&id).map(|n| n.space)
+                    && s.library
+                        .nodes
+                        .get(&p)
+                        .is_some_and(|n| n.meta.kind != NodeKind::Table)
+            }
+            None => true,
+        };
+        if !ok {
+            cx.notify();
+            return;
+        }
+        if let Some(p) = into {
+            s.prefs.library.open.insert(p.to_string());
+        }
+        let space = s.library.nodes.get(&id).map(|n| n.space);
+        let last = space
+            .map(|sp| children(&s.library, sp, into))
+            .and_then(|c| c.last().copied())
+            .and_then(|l| s.library.nodes.get(&l))
+            .map(|n| n.meta.order);
+        self.lib_change(
+            id,
+            |d| {
+                d.set_parent(into)?;
+                d.set_order(cleis_core::library::order_between(last, None))
+            },
+            cx,
+        );
+    }
+
+    pub fn open_icon_picker(
+        &mut self,
+        target: IconFor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        st.update(cx, |i, cx| i.focus(window, cx));
+        let sub = cx.subscribe_in(&st, window, |_, _, _: &InputEvent, _, cx| cx.notify());
+        if let Some(s) = self.session() {
+            s.ctx = None;
+            s.library.picker = Some(IconPicker {
+                target,
+                cleis: false,
+                query: st,
+                _sub: sub,
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_icon_kind(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = self.session().and_then(|s| s.library.picker.as_mut()) {
+            p.cleis = !p.cleis;
+        }
+        cx.notify();
+    }
+
+    pub fn pick_icon(&mut self, icon: Option<String>, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(p) = s.library.picker.take() else {
+            return;
+        };
+        if let Some(e) = icon.as_deref().and_then(|i| i.strip_prefix("emoji:")) {
+            let r = &mut s.prefs.library.recent_emoji;
+            r.retain(|x| x != e);
+            r.insert(0, e.to_owned());
+            r.truncate(18);
+            let _ = s.vault.set_preferences(&s.prefs);
+        }
+        match p.target {
+            IconFor::NewPage => {
+                if let Some(np) = s.library.new_page.as_mut() {
+                    np.icon = icon;
+                }
+                cx.notify();
+            }
+            IconFor::Page(id) => {
+                self.lib_change(id, |d| d.set_icon(icon.as_deref()), cx);
+            }
+            IconFor::Callout(id, block) => {
+                let e = icon
+                    .as_deref()
+                    .and_then(|i| i.strip_prefix("emoji:"))
+                    .map(str::to_owned);
+                self.lib_change(id, |d| d.set_block_icon(&block, e.as_deref()), cx);
+            }
+        }
+    }
+
+    /// Ctrl+Z (Ctrl+Shift+Z to redo) on the open page.
+    pub fn lib_undo(&mut self, redo: bool, cx: &mut Context<Self>) -> bool {
+        let Some(s) = self.session() else {
+            return false;
+        };
+        let Some(id) = s.library.open else {
+            return false;
+        };
+        let Some(u) = s.library.undo.get_mut(&id) else {
+            return false;
+        };
+        let done = if redo { u.redo() } else { u.undo() };
+        if done {
+            if let Some(n) = s.library.nodes.get_mut(&id) {
+                n.refresh();
+            }
+            s.library.resync = true;
+            save(s, id);
+            cx.notify();
+        }
+        done
+    }
+
+    /// "+ New" of the top bar (and its shortcut): a page in the folder open, or in the first
+    /// section.
+    pub fn library_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let open = s.library.open.filter(|_| s.library.mode == LibMode::Page);
+        let space = open
+            .and_then(|o| s.library.nodes.get(&o))
+            .map(|n| n.space)
+            .or_else(|| sections(s).first().map(|x| x.0));
+        let parent = open.filter(|o| {
+            s.library
+                .nodes
+                .get(o)
+                .is_some_and(|n| n.meta.kind == NodeKind::Folder)
+        });
+        if let Some(space) = space {
+            self.open_new_page(space, parent, Template::Blank, window, cx);
+        }
+    }
+
+    /// Keys of the Library while no box has the keyboard: F2, Ctrl+\.
+    pub fn library_key(
+        &mut self,
+        k: &gpui_kit::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(s) = self.session() else {
+            return false;
+        };
+        if s.tab != crate::app::Tab::Library {
+            return false;
+        }
+        let m = &k.modifiers;
+        let cmd = if cfg!(target_os = "macos") {
+            m.platform
+        } else {
+            m.control
+        };
+        let open = s.library.open;
+        match (k.key.as_str(), cmd) {
+            ("\\", true) => {
+                self.toggle_lib_sidebar(cx);
+                true
+            }
+            ("f2", false) => {
+                if let Some(o) = open {
+                    self.start_rename(o, window, cx);
+                }
+                open.is_some()
+            }
+            _ => false,
+        }
+    }
+}

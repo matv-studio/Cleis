@@ -1,5 +1,16 @@
 // Icônes dessinées pour l'application : 16 × 16, trait 1,5, extrémités arrondies (charte §4).
 const P = {
+  table: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M2 10h12M6.5 6.5v7"/>',
+  heading: '<path d="M3.5 3v10M10.5 3v10M3.5 8h7M12.5 9.5 14 8.5V13"/>',
+  quote: '<path d="M3 3.5v9M6.5 5h7M6.5 8h7M6.5 11h5"/>',
+  callout: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>',
+  toggle: '<path d="m4 5.5 2 2-2 2M8.5 7.5h5M8.5 11h5"/>',
+  minus: '<path d="M3 8h10"/>',
+  smile: '<circle cx="8" cy="8" r="6"/><path d="M5.6 9.6s.9 1.4 2.4 1.4 2.4-1.4 2.4-1.4M6 6.3v.4M10 6.3v.4"/>',
+  tabs: '<path d="M2 13V5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 2h4.5A1.5 1.5 0 0 1 14 7v6Z"/><path d="M2 7h12"/>',
+  kanban: '<rect x="2" y="2.5" width="3.5" height="11" rx="1"/><rect x="6.25" y="2.5" width="3.5" height="7" rx="1"/><rect x="10.5" y="2.5" width="3.5" height="9" rx="1"/>',
+  numbers: '<path d="M2.5 3.5 4 2.5v4M2.5 9.5a1.2 1.2 0 0 1 2.3.5L2.5 13h2.5M7.5 4.5h6M7.5 8h6M7.5 11.5h6"/>',
+  bullets: '<circle cx="3.5" cy="4.5" r=".8"/><circle cx="3.5" cy="8" r=".8"/><circle cx="3.5" cy="11.5" r=".8"/><path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h7"/>',
   key: '<circle cx="5.5" cy="10.5" r="3"/><path d="M7.6 8.4 13.5 2.5M11.5 4.5l1.5 1.5M10 6l1.2 1.2"/>',
   search: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',

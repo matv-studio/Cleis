@@ -37,6 +37,10 @@ pub enum CtxTarget {
     Work(Option<cleis_core::EventId>, Option<cleis_core::TaskId>),
     /// A day of the calendar, beside its cards: new event, new task that day.
     Day(i64),
+    /// The Library: a page (or a section, or the sidebar outside any page) (D-145).
+    Lib(Option<cleis_core::PageId>, Option<SpaceId>),
+    /// A block of a Library page (its handle); the block is `library.block_menu`.
+    Block(cleis_core::PageId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +52,12 @@ pub enum Sub {
     Sort,
     /// A folder's icon (mockup 48g).
     Icon,
+    /// The Library's templates under "New page" (D-146).
+    NewPage,
+    /// A block turned into another kind.
+    TurnInto,
+    /// A block's colour.
+    Tone,
 }
 
 pub struct CtxMenu {
@@ -237,7 +247,7 @@ fn work_menu(
     if let Some(id) = event {
         let e = s.agenda.events.iter().find(|e| e.id == id)?;
         r.row(act(
-            item("cx-work-open", t, "pen", tr("Open"), None, false),
+            item("cx-work-open", t, "pen", tr("Edit"), None, false),
             cx,
             move |this, window, cx| this.edit_event(id, window, cx),
         ));
@@ -264,7 +274,7 @@ fn work_menu(
     if let Some(id) = task {
         let k = s.agenda.tasks.iter().find(|k| k.id == id)?;
         r.row(act(
-            item("cx-work-open", t, "pen", tr("Open"), None, false),
+            item("cx-work-open", t, "pen", tr("Edit"), None, false),
             cx,
             move |this, window, cx| this.edit_task(id, window, cx),
         ));
@@ -294,8 +304,341 @@ fn work_menu(
     Some(r.menu)
 }
 
+/// The Library's menu (D-145, D-146; mockup Lib-Context): New page ▸ templates, New folder,
+/// favourite, icon, rename, duplicate, template, trash.
+fn lib_menu(
+    s: &Session,
+    page: Option<cleis_core::PageId>,
+    space: Option<SpaceId>,
+    sub: Option<Sub>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<Built> {
+    use cleis_core::library::NodeKind;
+    use cleis_core::templates::Template;
+    let ui = &s.library;
+    let node = page.and_then(|p| ui.nodes.get(&p));
+    let space = space
+        .or_else(|| node.map(|n| n.space))
+        .or_else(|| super::library::sections(s).first().map(|x| x.0))?;
+    // New pages go in the page right-clicked (beside it when it is a row of a table).
+    let parent = page;
+    let mut r = Rows::new(t);
+    r.sub_y = r.y;
+    r.row(parent_row(
+        "cx-lib-new-page",
+        t,
+        "file",
+        "New page",
+        Sub::NewPage,
+        sub == Some(Sub::NewPage),
+        cx,
+        move |this, window, cx| this.open_new_page(space, parent, Template::Blank, window, cx),
+    ));
+    r.row(act(
+        item(
+            "cx-lib-new-folder",
+            t,
+            "folder",
+            tr("New folder"),
+            None,
+            false,
+        ),
+        cx,
+        move |this, window, cx| this.new_folder(space, parent, window, cx),
+    ));
+    if let (Some(p), Some(n)) = (page, node) {
+        let fav = s.prefs.library.favorites.contains(&p.to_string());
+        r.sep();
+        r.row(act(
+            item(
+                "cx-lib-fav",
+                t,
+                if fav { "starFill" } else { "star" },
+                if fav {
+                    tr("Remove from favorites")
+                } else {
+                    tr("Add to favorites")
+                },
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.toggle_favorite(p, cx),
+        ));
+        r.row(act(
+            item("cx-lib-icon", t, "smile", tr("Change icon…"), None, false),
+            cx,
+            move |this, window, cx| {
+                this.open_icon_picker(super::library::IconFor::Page(p), window, cx)
+            },
+        ));
+        r.row(act(
+            item("cx-lib-rename", t, "pen", tr("Rename"), Some("F2"), false),
+            cx,
+            move |this, window, cx| this.start_rename(p, window, cx),
+        ));
+        r.row(act(
+            item("cx-lib-duplicate", t, "copy", tr("Duplicate"), None, false),
+            cx,
+            move |this, window, cx| this.duplicate_page(p, window, cx),
+        ));
+        if n.meta.kind == NodeKind::Page && !n.meta.template {
+            r.row(act(
+                item(
+                    "cx-lib-template",
+                    t,
+                    "file",
+                    tr("Save as template"),
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| this.save_as_template(p, cx),
+            ));
+        }
+        r.sep();
+        r.row(act(
+            item("cx-lib-trash", t, "trash", tr("Move to trash"), None, true),
+            cx,
+            move |this, _, cx| this.trash_page(p, cx),
+        ));
+    }
+    let subm = (sub == Some(Sub::NewPage)).then(|| {
+        let mut m = Rows::new(t);
+        for tpl in Template::ALL {
+            let label = crate::i18n::tr_dynamic(tpl.name());
+            m.row(act(
+                menu_item(
+                    SharedString::from(format!("cx-lib-tpl-{}", tpl.key())),
+                    t,
+                    None,
+                    label,
+                    false,
+                )
+                .child(div())
+                .map(|d| {
+                    let ico = tpl.icon();
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(8.))
+                            .child(super::library::page_icon(t, Some(ico), NodeKind::Page, 14.)),
+                    )
+                    .pl(px(32.))
+                    .relative()
+                }),
+                cx,
+                move |this, window, cx| this.open_new_page(space, parent, tpl, window, cx),
+            ));
+            if tpl == Template::Blank {
+                m.sep();
+            }
+        }
+        for (id, n) in ui
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.meta.template && n.meta.trashed.is_none())
+            .take(8)
+        {
+            let id = *id;
+            let _ = n;
+            m.row(act(
+                item(
+                    SharedString::from(format!("cx-lib-own-{id}")),
+                    t,
+                    "file",
+                    super::library::title_of(ui, id),
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, window, cx| {
+                    this.open_new_page(space, parent, Template::Blank, window, cx);
+                    this.pick_template(Template::Blank, Some(id), cx);
+                },
+            ));
+        }
+        m.sep();
+        m.row(act(
+            item(
+                "cx-lib-manage",
+                t,
+                "gear",
+                tr("Manage templates…"),
+                None,
+                false,
+            ),
+            cx,
+            |this, _, cx| this.lib_mode(super::library::LibMode::Templates, cx),
+        ));
+        (r.sub_y, m.menu)
+    });
+    Some((r.menu, subm))
+}
+
+/// A row that opens a submenu on hover and does `f` when clicked ("New page" makes a blank page).
+#[allow(clippy::too_many_arguments)]
+fn parent_row(
+    id: &str,
+    t: &Tokens,
+    icon_name: &str,
+    label: &'static str,
+    sub: Sub,
+    open: bool,
+    cx: &mut Context<CleisApp>,
+    f: impl Fn(&mut CleisApp, &mut Window, &mut Context<CleisApp>) + 'static,
+) -> AnyElement {
+    menu_item(
+        SharedString::from(id.to_owned()),
+        t,
+        Some(icon_name),
+        label,
+        false,
+    )
+    .when(open, |d| d.bg(t.surface_hover))
+    .child(div().flex_1())
+    .child(icon("chevronR", 12., t.text_muted))
+    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+        if *on {
+            this.ctx_sub(Some(sub), cx);
+        }
+    }))
+    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        this.close_ctx(cx);
+        f(this, window, cx);
+    }))
+    .test_support()
+    .into_any_element()
+}
+
+/// A block's menu (its handle in the margin).
+fn block_menu(
+    s: &Session,
+    page: cleis_core::PageId,
+    sub: Option<Sub>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<Built> {
+    use cleis_core::library::BlockKind;
+    let bid = s.library.block_menu.clone()?;
+    let b = s.library.nodes.get(&page)?.doc.block(&bid)?;
+    let mut r = Rows::new(t);
+    let mut turn_y = r.y;
+    if b.kind.has_text() {
+        turn_y = r.y;
+        r.row(parent(
+            "cx-blk-turn",
+            t,
+            "refresh",
+            "Turn into",
+            Sub::TurnInto,
+            sub == Some(Sub::TurnInto),
+            cx,
+        ));
+    }
+    let tone_y = r.y;
+    r.row(parent(
+        "cx-blk-tone",
+        t,
+        "palette",
+        "Colour",
+        Sub::Tone,
+        sub == Some(Sub::Tone),
+        cx,
+    ));
+    if b.kind == BlockKind::Task && cleis_core::library::task_target(&b).is_none() {
+        r.row(act(
+            item(
+                "cx-blk-task",
+                t,
+                "calendar",
+                tr("Add to the calendar"),
+                None,
+                false,
+            ),
+            cx,
+            move |this, window, cx| this.block_to_task(page, window, cx),
+        ));
+    }
+    r.row(act(
+        item("cx-blk-dup", t, "copy", tr("Duplicate"), None, false),
+        cx,
+        move |this, _, cx| this.block_duplicate(page, cx),
+    ));
+    r.row(act(
+        item("cx-blk-up", t, "chevronL", tr("Move up"), None, false),
+        cx,
+        move |this, _, cx| this.block_nudge(page, false, cx),
+    ));
+    r.row(act(
+        item("cx-blk-down", t, "chevronR", tr("Move down"), None, false),
+        cx,
+        move |this, _, cx| this.block_nudge(page, true, cx),
+    ));
+    r.sep();
+    r.row(act(
+        item("cx-blk-delete", t, "trash", tr("Delete"), Some("Del"), true),
+        cx,
+        move |this, _, cx| this.block_remove(page, cx),
+    ));
+    let subm = match sub {
+        Some(Sub::TurnInto) => {
+            let mut m = Rows::new(t);
+            for (k, name) in [
+                (BlockKind::Text, "Text"),
+                (BlockKind::H1, "Heading 1"),
+                (BlockKind::H2, "Heading 2"),
+                (BlockKind::H3, "Heading 3"),
+                (BlockKind::Task, "Task"),
+                (BlockKind::Bullet, "Bulleted list"),
+                (BlockKind::Number, "Numbered list"),
+                (BlockKind::Toggle, "Toggle"),
+                (BlockKind::Quote, "Quote"),
+                (BlockKind::Callout, "Callout"),
+                (BlockKind::Code, "Code"),
+            ] {
+                m.row(act(
+                    check_item(format!("cx-blk-kind-{}", k.key()), t, name, b.kind == k),
+                    cx,
+                    move |this, _, cx| this.block_turn_into(page, k, cx),
+                ));
+            }
+            Some((turn_y, m.menu))
+        }
+        Some(Sub::Tone) => {
+            let mut m = Rows::new(t);
+            for (tone, name) in [
+                (None, "Default"),
+                (Some("accent"), "Accent"),
+                (Some("set"), "Blue"),
+                (Some("ok"), "Green"),
+                (Some("warn"), "Orange"),
+                (Some("danger"), "Red"),
+                (Some("auto"), "Purple"),
+            ] {
+                let on = b.color.as_deref() == tone;
+                m.row(act(
+                    check_item(format!("cx-blk-tone-{name}"), t, name, on),
+                    cx,
+                    move |this, _, cx| this.block_tone(page, tone, cx),
+                ));
+            }
+            Some((tone_y, m.menu))
+        }
+        _ => None,
+    };
+    Some((r.menu, subm))
+}
+
 pub fn menu_open(s: &Session) -> bool {
-    s.agenda.new_menu
+    let lt = &s.library.table;
+    lt.pick.is_some()
+        || lt.field_menu.is_some()
+        || lt.filter_menu.is_some()
+        || lt.view_menu.is_some()
+        || lt.add_field.is_some()
+        || s.agenda.new_menu
         || s.agenda.bell
         || s.agenda.picker.is_some()
         || s.agenda.share_menu
@@ -357,6 +700,8 @@ pub fn render(
         CtxTarget::ContactsVoid => (contacts_void_menu(s, t, cx), None),
         CtxTarget::PasswordField(id) => (password_field_menu(s, id, t, cx)?, None),
         CtxTarget::Work(e, k) => (work_menu(s, e, k, t, cx)?, None),
+        CtxTarget::Lib(page, space) => lib_menu(s, page, space, m.sub, t, cx)?,
+        CtxTarget::Block(page) => block_menu(s, page, m.sub, t, cx)?,
         CtxTarget::Day(day) => {
             use super::agenda::FormKind;
             let mut r = Rows::new(t);
@@ -1559,6 +1904,14 @@ impl CleisApp {
 
     pub fn close_menus(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        {
+            let lt = &mut s.library.table;
+            lt.pick = None;
+            lt.field_menu = None;
+            lt.filter_menu = None;
+            lt.view_menu = None;
+            lt.add_field = None;
+        }
         s.filter_menu = false;
         s.calendar = None;
         s.agenda.new_menu = false;
@@ -1728,8 +2081,32 @@ impl CleisApp {
         let Some(s) = self.session() else {
             return false;
         };
+        let lt = &mut s.library.table;
+        let lib_popup = lt.pick.is_some()
+            || lt.field_menu.is_some()
+            || lt.filter_menu.is_some()
+            || lt.view_menu.is_some()
+            || lt.add_field.is_some();
         let closed = if s.ctx.is_some() {
             s.ctx = None;
+            true
+        } else if s.library.picker.is_some() {
+            s.library.picker = None;
+            true
+        } else if lib_popup {
+            let lt = &mut s.library.table;
+            lt.pick = None;
+            lt.field_menu = None;
+            lt.filter_menu = None;
+            lt.view_menu = None;
+            lt.add_field = None;
+            true
+        } else if s.library.new_page.is_some() {
+            s.library.new_page = None;
+            true
+        } else if s.library.table.cell.is_some() || s.library.table.rename.is_some() {
+            s.library.table.cell = None;
+            s.library.table.rename = None;
             true
         } else if s.agenda.new_menu
             || s.agenda.bell
@@ -1751,6 +2128,9 @@ impl CleisApp {
             true
         } else if s.agenda.form.is_some() {
             s.agenda.form = None;
+            true
+        } else if s.agenda.detail.is_some() && s.tab == Tab::Calendar {
+            s.agenda.detail = None;
             true
         } else if s.wheel.is_some() {
             self.toggle_wheel(cx);

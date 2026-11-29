@@ -1469,6 +1469,9 @@ impl CleisApp {
         if !s.prefs.tabs.activity && s.tab == crate::app::Tab::Activity {
             s.tab = crate::app::Tab::Vault;
         }
+        if !s.prefs.tabs.library && s.tab == crate::app::Tab::Library {
+            s.tab = crate::app::Tab::Vault;
+        }
         if !s.prefs.tabs.calendar && s.tab == crate::app::Tab::Calendar {
             s.tab = crate::app::Tab::Vault;
         }

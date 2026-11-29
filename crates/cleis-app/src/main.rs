@@ -91,6 +91,7 @@ fn main() {
     let unlocked = flag("--unlocked") && demo;
     let tab = value("--tab");
     let cal = value("--cal");
+    let lib = value("--lib");
     let page = value("--page");
     let quick_access = flag("--quick-access") && unlocked;
     let menu = value("--menu").filter(|_| unlocked);
@@ -212,6 +213,7 @@ fn main() {
                                 cleis_app::demo::org(s);
                                 cleis_app::demo::agenda_shared(s);
                             }
+                            cleis_app::demo::library(s);
                             // Calendar captures: `--cal week|month|day|tasks`.
                             if let Some(c) = cal.clone() {
                                 match c.as_str() {
@@ -225,6 +227,22 @@ fn main() {
                                             .map(|t| t.id);
                                     }
                                     "team" => s.prefs.calendar.view = "team".into(),
+                                    "detail" => {
+                                        s.agenda.detail =
+                                            s.agenda.events.iter().find(|e| e.invite).map(|e| {
+                                                cleis_app::screens::agenda::Detail::Event(e.id)
+                                            });
+                                    }
+                                    "detail-task" => {
+                                        s.agenda.detail = s
+                                            .agenda
+                                            .tasks
+                                            .iter()
+                                            .find(|t| !t.subtasks.is_empty())
+                                            .map(|t| {
+                                                cleis_app::screens::agenda::Detail::Task(t.id)
+                                            });
+                                    }
                                     "month-weekends" => {
                                         s.prefs.calendar.span = "month".into();
                                         s.prefs.calendar.weekends = true;
@@ -261,6 +279,7 @@ fn main() {
                             s.tab = match tab.as_deref() {
                                 Some("contacts") => cleis_app::app::Tab::Contacts,
                                 Some("calendar") => cleis_app::app::Tab::Calendar,
+                                Some("library") => cleis_app::app::Tab::Library,
                                 Some("health") => cleis_app::app::Tab::Health,
                                 Some("activity") => cleis_app::app::Tab::Activity,
                                 Some("settings") => cleis_app::app::Tab::Settings,
@@ -323,6 +342,10 @@ fn main() {
                     }
                     if let Some(m) = menu.as_deref() {
                         cleis_app::screens::org::demo_dialog(&mut app, m, window, cx);
+                    }
+                    if unlocked && (lib.is_some() || tab.as_deref() == Some("library")) {
+                        let what = lib.clone().unwrap_or_else(|| "projects".into());
+                        cleis_app::demo::library_shot(&mut app, &what, window, cx);
                     }
                     if org_welcome {
                         app.demo = true;

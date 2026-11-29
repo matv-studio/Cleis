@@ -26,6 +26,8 @@ pub enum Tab {
     Vault,
     /// Events and tasks (0.3.0).
     Calendar,
+    /// Pages and tables (0.3.0, D-151).
+    Library,
     Contacts,
     Health,
     /// Organization activity log (screen 11): members who may audit.
@@ -295,6 +297,8 @@ pub struct Session {
     pub rolled_day: i64,
     /// Calendar tab: events, tasks, the day shown, the form (0.3.0).
     pub agenda: crate::screens::agenda::AgendaUi,
+    /// Library tab: pages, tables (0.3.0, D-151).
+    pub library: crate::screens::library::LibraryUi,
 }
 
 /// Vaults shown by the Vault tab: everything (one tab), the personal vault, or one organization
@@ -1519,6 +1523,7 @@ impl CleisApp {
             history: Default::default(),
             rolled_day: 0,
             agenda: Default::default(),
+            library: Default::default(),
         };
         match s.prefs.start_in.as_str() {
             "favorites" => s.filter = Filter::Favorites,

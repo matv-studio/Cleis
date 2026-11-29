@@ -2,6 +2,47 @@
 //! by design/tools/icons.py. Do not edit by hand.
 
 pub const ICONS: &[(&str, &[u8])] = &[
+    (
+        "icons/table.svg",
+        include_bytes!("../assets/icons/table.svg"),
+    ),
+    (
+        "icons/heading.svg",
+        include_bytes!("../assets/icons/heading.svg"),
+    ),
+    (
+        "icons/quote.svg",
+        include_bytes!("../assets/icons/quote.svg"),
+    ),
+    (
+        "icons/callout.svg",
+        include_bytes!("../assets/icons/callout.svg"),
+    ),
+    (
+        "icons/toggle.svg",
+        include_bytes!("../assets/icons/toggle.svg"),
+    ),
+    (
+        "icons/minus.svg",
+        include_bytes!("../assets/icons/minus.svg"),
+    ),
+    (
+        "icons/smile.svg",
+        include_bytes!("../assets/icons/smile.svg"),
+    ),
+    ("icons/tabs.svg", include_bytes!("../assets/icons/tabs.svg")),
+    (
+        "icons/kanban.svg",
+        include_bytes!("../assets/icons/kanban.svg"),
+    ),
+    (
+        "icons/numbers.svg",
+        include_bytes!("../assets/icons/numbers.svg"),
+    ),
+    (
+        "icons/bullets.svg",
+        include_bytes!("../assets/icons/bullets.svg"),
+    ),
     ("icons/key.svg", include_bytes!("../assets/icons/key.svg")),
     (
         "icons/search.svg",

@@ -26,6 +26,15 @@ const TASKS_W: f32 = 520.;
 const FORM_W: f32 = 500.;
 const LABEL_W: f32 = 100.;
 
+/// What the panel on the right shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    Event(EventId),
+    Task(TaskId),
+}
+
+const DETAIL_W: f32 = 380.;
+
 /// What the Calendar tab keeps while it is open.
 #[derive(Default)]
 pub struct AgendaUi {
@@ -40,6 +49,9 @@ pub struct AgendaUi {
     pub form: Option<WorkForm>,
     /// My Tasks: the task whose subtasks and notes are shown on the right.
     pub task: Option<TaskId>,
+    /// The event or task shown on the right after a left click (mockups Cal-Meeting, Lib-Task);
+    /// editing is in the right-click menu (29/11/2026).
+    pub detail: Option<Detail>,
     /// The box adding a subtask to it.
     pub subtask: Option<(Entity<InputState>, Subscription)>,
     pub loaded: bool,
@@ -562,9 +574,13 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .child(center),
                 )
                 // My Tasks (29/11/2026): a side window, wider than the panel, in its place.
-                .when(p.tasks_panel, |d| d.child(tasks_window(s, t, cx)))
-                .when(!p.tasks_panel && p.panel && !team_view, |d| {
-                    d.child(panel(s, t, cx))
+                .map(|d| match detail_panel(s, t, cx) {
+                    Some(dp) => d.child(dp),
+                    None => d
+                        .when(p.tasks_panel, |d| d.child(tasks_window(s, t, cx)))
+                        .when(!p.tasks_panel && p.panel && !team_view, |d| {
+                            d.child(panel(s, t, cx))
+                        }),
                 }),
         )
         .child(
@@ -673,8 +689,9 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .child(my_tasks_row(s, t, cx))
                 .child(mini_month(s, t, cx))
+                .child(div().h(px(6.)))
+                .child(my_tasks_row(s, t, cx))
                 .child(super::agenda_org::sidebar_sections(s, t, cx)),
         )
         .child(div().flex_1())
@@ -1049,7 +1066,11 @@ fn tasks_window(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
     }
     div()
         .id("tasks-window")
-        .w(px(TASKS_W))
+        .w(px(if open.is_some() {
+            TASKS_W - 60. + DETAIL_W - 20.
+        } else {
+            TASKS_W
+        }))
         .flex_none()
         .h_full()
         .bg(t.surface)
@@ -1067,20 +1088,6 @@ fn tasks_window(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                 .px(px(12.))
                 .border_b_1()
                 .border_color(t.line)
-                .when(open.is_some(), |d| {
-                    d.child(
-                        icon_button("tasks-back", t, "chevronL", false)
-                            .tooltip(tip(tr("Back to the list")))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(s) = this.session() {
-                                    s.agenda.task = None;
-                                    s.agenda.subtask = None;
-                                }
-                                cx.notify();
-                            }))
-                            .test_support(),
-                    )
-                })
                 .child(
                     div()
                         .flex_1()
@@ -1088,7 +1095,7 @@ fn tasks_window(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                         .font_weight(W_STRONG)
                         .child(tr("My Tasks")),
                 )
-                .when(open.is_none(), |d| d.child(spans))
+                .child(spans)
                 .child(
                     icon_button("tasks-close", t, "x", false)
                         .tooltip(tip(tr("Close")))
@@ -1098,10 +1105,37 @@ fn tasks_window(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                         .test_support(),
                 ),
         )
-        .child(match open {
-            Some(task) => task_detail(s, task, t, cx).into_any_element(),
-            None => my_tasks(s, t, cx).into_any_element(),
-        })
+        // A task clicked: the window widens, its subtasks beside the list (29/11/2026).
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(
+                    div()
+                        .w(px(if open.is_some() {
+                            TASKS_W - 60.
+                        } else {
+                            TASKS_W
+                        }))
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .child(my_tasks(s, t, cx)),
+                )
+                .when_some(open, |d, task| {
+                    d.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .border_l_1()
+                            .border_color(t.line)
+                            .child(task_detail(s, task, false, t, cx)),
+                    )
+                }),
+        )
         .test_support()
 }
 
@@ -1285,13 +1319,9 @@ fn card(
             gpui_kit::MouseButton::Right,
             super::ctx::on_right(card_target, cx),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
+        .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
-            if let Some(e) = event {
-                this.edit_event(e, window, cx);
-            } else if let Some(k) = task {
-                this.edit_task(k, window, cx);
-            }
+            this.show_work(event, task, cx);
         }))
         .child(handle(Edge::Start))
         .child(handle(Edge::End))
@@ -2002,14 +2032,12 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                             .text_color(t.text_muted)
                             .child(task.duration.map(work::duration).unwrap_or_default()),
                     )
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Right,
+                        super::ctx::on_right(super::ctx::CtxTarget::Work(None, Some(id)), cx),
+                    )
                     .on_click(
-                        cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
-                            if ev.click_count() >= 2 {
-                                this.edit_task(id, window, cx);
-                            } else {
-                                this.select_task(id, window, cx);
-                            }
-                        }),
+                        cx.listener(move |this, _, window, cx| this.select_task(id, window, cx)),
                     )
                     .test_support(),
             );
@@ -2021,6 +2049,7 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
 fn task_detail(
     s: &Session,
     task: &Task,
+    in_panel: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
@@ -2147,19 +2176,15 @@ fn task_detail(
                         }),
                 )
                 .child(
-                    icon_button("detail-edit", t, "pen", true)
-                        .tooltip(tip(tr("Edit")))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.edit_task(id, window, cx)),
-                        )
-                        .test_support(),
-                )
-                .child(
                     icon_button("detail-close", t, "x", true)
-                        .tooltip(tip(tr("Back to the list")))
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .tooltip(tip(tr("Close")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(s) = this.session() {
-                                s.agenda.task = None;
+                                if in_panel {
+                                    s.agenda.detail = None;
+                                } else {
+                                    s.agenda.task = None;
+                                }
                                 s.agenda.subtask = None;
                             }
                             cx.notify();
@@ -2167,6 +2192,7 @@ fn task_detail(
                         .test_support(),
                 ),
         )
+        .child(task_props(s, task, t, cx))
         .child(
             div()
                 .flex()
@@ -2228,30 +2254,337 @@ fn task_detail(
                     ),
             )
         })
-        .when(!task.assignees.is_empty(), |d| {
-            let mut who = div().flex().flex_wrap().gap(px(6.));
-            for p in &task.assignees {
-                who = who.child(pill(s, t, p, None, cx));
-            }
+        .test_support()
+}
+
+/// A row of a detail: its label on the left, its value.
+fn prop_row(t: &Tokens, label: &str, value: impl IntoElement) -> Div {
+    div()
+        .min_h(px(30.))
+        .px(px(14.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(
+            div()
+                .w(px(96.))
+                .flex_none()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(label.to_owned()),
+        )
+        .child(div().flex_1().min_w_0().text_size(TEXT_SM).child(value))
+}
+
+/// A task's assignees, its day, its repeat, its page, who added it (mockup Lib-Task).
+fn task_props(s: &Session, task: &Task, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let mut d = div()
+        .py(px(8.))
+        .flex()
+        .flex_col()
+        .border_b_1()
+        .border_color(t.line);
+    if !task.assignees.is_empty() {
+        let mut who = div().flex().flex_wrap().gap(px(6.));
+        for p in &task.assignees {
+            who = who.child(pill(s, t, p, None, cx));
+        }
+        d = d.child(prop_row(t, tr("Assignees"), who));
+    }
+    let mut when = vec![];
+    match (task.day, task.end_day) {
+        (Some(a), Some(b)) if b > a => when.push(format!("{} → {}", short_date(a), short_date(b))),
+        (Some(a), _) => when.push(short_date(a)),
+        _ => when.push(tr("No date").to_owned()),
+    }
+    when.push(
+        task.time
+            .map(work::clock)
+            .unwrap_or_else(|| tr("Anytime").to_owned()),
+    );
+    if let Some(du) = task.duration {
+        when.push(work::duration(du));
+    }
+    d = d.child(prop_row(t, tr("When"), when.join(" · ")));
+    if task.repeat != Repeat::Never {
+        d = d.child(prop_row(
+            t,
+            tr("Repeat"),
+            tr_dynamic_label(task.repeat.label()),
+        ));
+    }
+    if let Some(page) = task.page
+        && s.library.nodes.contains_key(&page)
+    {
+        let title = super::library::title_of(&s.library, page);
+        d = d.child(prop_row(
+            t,
+            tr("Project"),
+            div()
+                .id("detail-page")
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .cursor_pointer()
+                .text_color(t.accent_text)
+                .hover(|d| d.underline())
+                .child(icon("file", 13., t.accent_text))
+                .child(title)
+                .on_click(cx.listener(move |this, _, window, cx| this.open_page(page, window, cx)))
+                .test_support(),
+        ));
+    }
+    if let Some(a) = task.author {
+        d = d.child(prop_row(
+            t,
+            tr("Added by"),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(tiny_face(s, t, &Person::Member(a)))
+                .child(person_name(s, &Person::Member(a)))
+                .child(
+                    div()
+                        .text_color(t.text_faint)
+                        .child(format!("· {}", short_date(task.created.div_euclid(86_400)))),
+                ),
+        ));
+    }
+    d
+}
+
+fn tr_dynamic_label(s: &str) -> String {
+    crate::i18n::tr_dynamic(s)
+}
+
+/// An event shown on the right (mockup Cal-Meeting): when, who and their answers, notes.
+fn event_detail(
+    s: &Session,
+    e: &Event,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let id = e.id;
+    let mut when = if e.end_day > e.day {
+        format!("{} → {}", short_date(e.day), short_date(e.end_day))
+    } else {
+        short_date(e.day)
+    };
+    match (e.start, e.end) {
+        (Some(a), Some(b)) => when.push_str(&format!(" · {} – {}", work::clock(a), work::clock(b))),
+        (Some(a), None) => when.push_str(&format!(" · {}", work::clock(a))),
+        _ => when.push_str(&format!(" · {}", tr("All day"))),
+    }
+    let mut people = div().flex().flex_col();
+    let mut all: Vec<Person> = vec![];
+    if let Some(a) = e.author {
+        all.push(Person::Member(a));
+    }
+    for p in &e.people {
+        if !all.contains(p) {
+            all.push(*p);
+        }
+    }
+    let (mut yes, mut waiting) = (0, 0);
+    for p in &all {
+        let answer: (String, Option<gpui_kit::Hsla>) = match p {
+            Person::Member(m) if Some(*m) == e.author => (tr("Organiser").into(), None),
+            Person::Member(m) if e.invite => match super::agenda_org::reply_of(s, id, *m) {
+                Some(r) => match r.answer {
+                    work::Answer::Yes => {
+                        yes += 1;
+                        (tr("Yes").into(), None)
+                    }
+                    work::Answer::No => (tr("No").into(), Some(t.danger_text)),
+                    work::Answer::Maybe => (tr("Maybe").into(), Some(t.warning_text)),
+                    work::Answer::Other => (tr("Other time").into(), Some(t.warning_text)),
+                },
+                None => {
+                    waiting += 1;
+                    (tr("Waiting").into(), Some(t.warning_text))
+                }
+            },
+            Person::Member(_) => (String::new(), None),
+            Person::Contact(_) => (tr("contact").into(), None),
+        };
+        people = people.child(
+            div()
+                .h(px(34.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(tiny_face(s, t, p))
+                .child(div().flex_1().truncate().child(person_name(s, p)))
+                .child(
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(answer.1.unwrap_or(t.text_muted))
+                        .child(answer.0),
+                ),
+        );
+    }
+    let summary = if e.invite {
+        crate::trf!("{} yes · {} waiting", yes, waiting)
+    } else {
+        String::new()
+    };
+    div()
+        .id("event-detail")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .overflow_y_scroll()
+        .child(
+            div()
+                .p(px(14.))
+                .flex()
+                .items_start()
+                .gap(px(10.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(TEXT_LG)
+                                .font_weight(W_STRONG)
+                                .child(e.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_muted)
+                                .child(when),
+                        ),
+                )
+                .child(
+                    icon_button("detail-close", t, "x", true)
+                        .tooltip(tip(tr("Close")))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.agenda.detail = None;
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                ),
+        )
+        .when(!all.is_empty(), |d| {
+            d.child(
+                div()
+                    .h(px(34.))
+                    .px(px(14.))
+                    .flex()
+                    .items_center()
+                    .text_size(TEXT_XS)
+                    .font_weight(W_MEDIUM)
+                    .text_color(t.text_muted)
+                    .child(div().flex_1().child(crate::trf!("People · {}", all.len())))
+                    .child(summary),
+            )
+            .child(people.pb(px(8.)).border_b_1().border_color(t.line))
+        })
+        .when(!e.notes.trim().is_empty(), |d| {
             d.child(
                 div()
                     .p(px(14.))
-                    .border_t_1()
-                    .border_color(t.line)
                     .flex()
                     .flex_col()
                     .gap(px(6.))
+                    .border_b_1()
+                    .border_color(t.line)
                     .child(
                         div()
                             .text_size(TEXT_XS)
                             .font_weight(W_MEDIUM)
                             .text_color(t.text_muted)
-                            .child(tr("Assignees")),
+                            .child(tr("Notes")),
                     )
-                    .child(who),
+                    .child(div().text_size(TEXT_SM).child(e.notes.clone())),
             )
         })
-        .test_support()
+        .child(
+            div()
+                .p(px(14.))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .when(e.repeat != Repeat::Never, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(icon("repeat", 13., t.text_faint))
+                            .child(tr_dynamic_label(e.repeat.label())),
+                    )
+                })
+                .when_some(e.reminder, |d, m| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(icon("bell", 13., t.text_faint))
+                            .child(crate::trf!("{} before", work::duration(u32::from(m)))),
+                    )
+                })
+                .when(e.private, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(icon("lock", 13., t.text_faint))
+                            .child(tr("Private")),
+                    )
+                })
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(tr("Right-click the card to edit it")),
+                ),
+        )
+}
+
+/// The panel of the event or task clicked, in place of the panel on the right.
+fn detail_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let body: AnyElement = match s.agenda.detail? {
+        Detail::Event(id) => {
+            let e = s.agenda.events.iter().find(|e| e.id == id)?;
+            event_detail(s, e, t, cx).into_any_element()
+        }
+        Detail::Task(id) => {
+            let k = s.agenda.tasks.iter().find(|k| k.id == id)?;
+            task_detail(s, k, true, t, cx).into_any_element()
+        }
+    };
+    Some(
+        div()
+            .id("work-detail")
+            .w(px(DETAIL_W))
+            .flex_none()
+            .h_full()
+            .bg(t.surface)
+            .border_l_1()
+            .border_color(t.line)
+            .flex()
+            .flex_col()
+            .child(body)
+            .test_support()
+            .into_any_element(),
+    )
 }
 
 // ---------- right panel ----------
@@ -2353,7 +2686,11 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                                 }),
                         ),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| this.edit_task(id, window, cx)))
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Right,
+                    super::ctx::on_right(super::ctx::CtxTarget::Work(None, Some(id)), cx),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.show_work(None, Some(id), cx)))
                 .test_support(),
         );
     }
@@ -2498,9 +2835,11 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                                 ),
                         )
                     })
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.edit_event(id, window, cx)),
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Right,
+                        super::ctx::on_right(super::ctx::CtxTarget::Work(Some(id), None), cx),
                     )
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_work(Some(id), None, cx)))
                     .test_support(),
             )
         })
@@ -3999,6 +4338,30 @@ impl CleisApp {
         )
     }
 
+    /// A left click on a card or a row: its detail on the right (in My Tasks for a task when
+    /// that window is open); a second click closes it.
+    pub fn show_work(
+        &mut self,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        if let Some(k) = task
+            && s.prefs.calendar.tasks_panel
+            && s.agenda.detail.is_none()
+        {
+            s.agenda.task = Some(k);
+            s.agenda.subtask = None;
+            cx.notify();
+            return;
+        }
+        let want = event.map(Detail::Event).or(task.map(Detail::Task));
+        s.agenda.detail = if s.agenda.detail == want { None } else { want };
+        s.agenda.subtask = None;
+        cx.notify();
+    }
+
     fn select_task(&mut self, id: TaskId, _window: &mut Window, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             s.agenda.task = if s.agenda.task == Some(id) {
@@ -4021,7 +4384,10 @@ impl CleisApp {
                 return;
             }
             let text = st.read(cx).value().trim().to_string();
-            let Some(id) = this.session().and_then(|s| s.agenda.task) else {
+            let Some(id) = this.session().and_then(|s| match s.agenda.detail {
+                Some(Detail::Task(k)) => Some(k),
+                _ => s.agenda.task,
+            }) else {
                 return;
             };
             if text.is_empty() {
