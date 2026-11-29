@@ -48,6 +48,7 @@ impl Vault {
                  DELETE FROM purged WHERE space IN (SELECT id FROM spaces WHERE org IS NOT NULL);
                  DELETE FROM spaces WHERE org IS NOT NULL;
                  DELETE FROM meta WHERE key LIKE 'org_seq:%';
+                 DELETE FROM merges;
                  VACUUM;",
             )?;
             Ok(())
@@ -139,6 +140,16 @@ impl Vault {
                  INSERT INTO main.purged(kind, id, at)
                    SELECT kind, id, at FROM o.purged WHERE sent = 1
                    ON CONFLICT(kind, id) DO UPDATE SET at = max(main.purged.at, excluded.at);
+                 INSERT INTO main.merges(kind, id, space, sealed, at)
+                   SELECT m.kind, m.id, m.space, m.sealed, m.changed FROM main.records m
+                     JOIN o.records t USING (kind, id)
+                   WHERE m.kind = 'page' AND t.changed > m.changed AND t.sealed != m.sealed
+                     AND m.space NOT IN (SELECT id FROM main.spaces WHERE org IS NOT NULL)
+                   UNION ALL
+                   SELECT t.kind, t.id, t.space, t.sealed, t.changed FROM o.records t
+                     JOIN main.records m USING (kind, id)
+                   WHERE t.kind = 'page' AND m.changed >= t.changed AND t.sealed != m.sealed
+                     AND m.space NOT IN (SELECT id FROM main.spaces WHERE org IS NOT NULL);
                  INSERT INTO main.records(kind, id, space, sealed, rev, updated, deleted, changed)
                    SELECT kind, id, space, sealed, rev, updated, deleted, changed FROM o.records t
                    WHERE t.space NOT IN (SELECT id FROM o.spaces WHERE org IS NOT NULL)
@@ -221,6 +232,47 @@ mod tests {
     use cleis_crypto::KdfParams;
 
     const PW: &str = "correct horse battery";
+
+    #[test]
+    fn pages_edited_on_two_devices_merge() {
+        use cleis_core::library::{Block, BlockKind, NodeKind, PageDoc, Place};
+        let d = tempfile::tempdir().unwrap();
+        let place = d.path().join("place/vault.cleis");
+        let mut a = Vault::create(
+            &d.path().join("a.cleis"),
+            PW,
+            KdfParams::insecure_for_tests(),
+        )
+        .unwrap();
+        let space = a.home_space();
+        let pa = PageDoc::new(cleis_core::PageId::new(), NodeKind::Page, "Notes", None);
+        let block = pa
+            .insert(Place::End, &Block::new(BlockKind::Text, "Hello"))
+            .unwrap();
+        a.put_page(pa.id, space, 1, &pa.to_bytes()).unwrap();
+        a.sync_with(&place).unwrap();
+        let b_path = d.path().join("b.cleis");
+        std::fs::copy(&place, &b_path).unwrap();
+        let mut b = LockedVault::open(&b_path).unwrap().unlock(PW).unwrap();
+        // Both write apart; B syncs first, then A: A keeps its copy newer, B's goes to merges.
+        let (_, _, bytes) = b.pages().unwrap().remove(0);
+        let mut pb = PageDoc::from_bytes(pa.id, &bytes).unwrap();
+        pb.set_text(&block, "Hello there").unwrap();
+        b.put_page(pa.id, space, 2, &pb.to_bytes()).unwrap();
+        b.sync_with(&place).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        pa.set_text(&block, "Oh Hello").unwrap();
+        a.put_page(pa.id, space, 3, &pa.to_bytes()).unwrap();
+        a.sync_with(&place).unwrap();
+        let m = a.take_merges().unwrap();
+        assert_eq!(m.len(), 1);
+        let mut merged = PageDoc::from_bytes(pa.id, &a.pages().unwrap()[0].2).unwrap();
+        merged.merge(&m[0].2).unwrap();
+        assert_eq!(merged.blocks()[0].text, "Oh Hello there");
+        assert!(a.take_merges().unwrap().is_empty());
+        // The copy in the place never carries the set-aside rows.
+        let _ = &mut pb;
+    }
 
     #[test]
     fn two_devices_merge() {

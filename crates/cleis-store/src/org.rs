@@ -243,11 +243,37 @@ impl Vault {
                     |x| Ok((x.get(0)?, x.get(1)?)),
                 )
                 .optional()?;
+            // A page edited on both sides (D-151): the copy not kept is merged by the app.
+            let merged = r.kind == "page";
+            let local_sealed: Option<Vec<u8>> = if merged && local.is_some() {
+                self.conn
+                    .query_row(
+                        "SELECT sealed FROM records WHERE kind = ?1 AND id = ?2",
+                        params![r.kind, r.id],
+                        |x| x.get(0),
+                    )
+                    .optional()?
+            } else {
+                None
+            };
+            let differs = local_sealed.as_ref().is_some_and(|l| l != &r.sealed);
             if let Some((changed, pushed)) = local
                 && changed > pushed
                 && changed > r.changed
             {
+                if differs {
+                    self.conn.execute(
+                        "INSERT INTO merges(kind, id, space, sealed, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![r.kind, r.id, r.space.to_string(), r.sealed, r.changed],
+                    )?;
+                }
                 continue;
+            }
+            if differs && let (Some(l), Some((changed, _))) = (&local_sealed, local) {
+                self.conn.execute(
+                    "INSERT INTO merges(kind, id, space, sealed, at) SELECT kind, id, space, ?3, ?4 FROM records WHERE kind = ?1 AND id = ?2",
+                    params![r.kind, r.id, l, changed],
+                )?;
             }
             n += self.conn.execute(
                 "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed, pushed)

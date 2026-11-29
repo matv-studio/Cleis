@@ -186,6 +186,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS purged (kind TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, id)) STRICT;",
     )?;
+    // Pages edited apart (D-151): the copy a sync did not keep, still sealed, waits here for the
+    // app to merge it into the kept one (`Vault::take_merges`).
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS merges (kind TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL, sealed BLOB NOT NULL, at INTEGER NOT NULL) STRICT;",
+    )?;
     // Organization spaces (D-59): which organization a space comes from (NULL: this vault's own),
     // its key generation; for records, the `changed` last agreed with the server; for erasures
     // in an organization space, whether the server was told.
@@ -543,7 +548,18 @@ impl Vault {
         value: &T,
     ) -> Result<()> {
         let plain = Zeroizing::new(serde_json::to_vec(value)?);
-        let sealed = seal(self.key(space)?, &aad(kind, id, &space), &plain)?;
+        self.put_raw(kind, id, space, updated, &plain)
+    }
+
+    fn put_raw(
+        &self,
+        kind: &str,
+        id: &str,
+        space: SpaceId,
+        updated: i64,
+        plain: &[u8],
+    ) -> Result<()> {
+        let sealed = seal(self.key(space)?, &aad(kind, id, &space), plain)?;
         self.conn.execute(
             "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES (?1, ?2, ?3, ?4, 1, ?5, NULL, ?6)
              ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
@@ -654,6 +670,61 @@ impl Vault {
     }
     pub fn restore_contact(&self, id: ContactId) -> Result<bool> {
         self.restore("contact", &id.to_string())
+    }
+
+    /// A Library page (D-151): its CRDT document as bytes.
+    pub fn put_page(
+        &self,
+        id: cleis_core::PageId,
+        space: SpaceId,
+        updated: i64,
+        doc: &[u8],
+    ) -> Result<()> {
+        self.put_raw("page", &id.to_string(), space, updated, doc)
+    }
+    /// Every page this vault can open: id, space, document.
+    pub fn pages(&self) -> Result<Vec<(cleis_core::PageId, SpaceId, Vec<u8>)>> {
+        self.load_raw("SELECT id, space, sealed FROM records WHERE kind = 'page' AND deleted IS NULL ORDER BY id", "page")
+    }
+    pub fn purge_page(&self, id: cleis_core::PageId) -> Result<bool> {
+        self.purge("page", &id.to_string())
+    }
+    /// The copies of pages a sync set aside (see the `merges` table), opened; they are gone
+    /// from the vault once read.
+    pub fn take_merges(&self) -> Result<Vec<(cleis_core::PageId, SpaceId, Vec<u8>)>> {
+        let out = self.load_raw(
+            "SELECT id, space, sealed FROM merges WHERE kind = 'page' ORDER BY at",
+            "page",
+        )?;
+        self.conn.execute("DELETE FROM merges", [])?;
+        Ok(out)
+    }
+
+    fn load_raw(
+        &self,
+        sql: &str,
+        kind: &str,
+    ) -> Result<Vec<(cleis_core::PageId, SpaceId, Vec<u8>)>> {
+        let mut st = self.conn.prepare(sql)?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+        let mut out = vec![];
+        for row in rows {
+            let (id, space, sealed) = row?;
+            let (Ok(pid), Ok(sid)) = (id.parse(), space.parse()) else {
+                continue;
+            };
+            let sid = SpaceId(sid);
+            let Ok(key) = self.key(sid) else { continue };
+            let plain = open(key, &aad(kind, &id, &sid), &sealed)?;
+            out.push((cleis_core::PageId(pid), sid, plain));
+        }
+        Ok(out)
     }
 
     pub fn put_event(&self, e: &Event) -> Result<()> {
