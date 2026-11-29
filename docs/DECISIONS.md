@@ -1475,6 +1475,42 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : commentaires et historique d'une page (maquette Lib-Task) ; mentions « @ » dans
     le texte ; fichiers, protection par dossier (lot 4).
 
+- **D-152 Retouches de la Library et du calendrier ; imports Bitwarden JSON et Notion**
+  (30/11/2026).
+  - **Sections de la Library** : plus de section par coffre. Une section par organisation (son
+    espace de calendrier, D-149, créé par un admin à l'ouverture de la Library, nommé comme
+    l'organisation), puis **Private** (l'espace personnel), toujours montrée ; un autre espace
+    n'apparaît que s'il porte déjà des pages. Pourquoi : l'utilisateur ne veut que les sections
+    qu'il a décidées, pas le reflet du Vault.
+  - **Sous-menu du clic droit** (New page › modèles) : il se fermait dès que le pointeur passait
+    sur une ligne voisine en chemin ; il reste maintenant 220 ms (« intention » de survol, comme
+    les menus de macOS et Windows) et tant que le pointeur est dessus ; ses lignes ne le
+    referment pas.
+  - **My Tasks** dans la barre du calendrier : ligne de 44 px encadrée, texte grand et gras,
+    icône de 20 px, nombre en pastille : la catégorie se distingue des calques.
+  - **Animations** (160 ms, `ui::MOVE_MS`) : largeur et place des cartes de plusieurs jours, largeur
+    de la fenêtre My Tasks quand le volet des sous-tâches s'ouvre, fiche de droite et panneau des
+    options (`panel_in`), vues du calendrier et pages (`page_in`), dialogues et menus flottants
+    de la Library (`menu_in`). `ui::Moves` garde la dernière place de chaque élément animé.
+  - **Fiche d'un événement** : la phrase « Right-click the card to edit it » retirée (pas de texte
+    d'explication visible).
+  - **Import JSON de Bitwarden** (`cleis_core::import_json`) : l'export non chiffré (`folders`,
+    `items` : identifiants, notes, cartes, identités, clés SSH, champs personnalisés, plusieurs
+    adresses) passe par l'aperçu et les colonnes de l'import CSV (`import_csv::preview_of`) ; un
+    export chiffré (`"encrypted": true`) est refusé avec son message. Pourquoi l'aperçu commun :
+    mêmes réglages de colonnes, mêmes doublons, même essai.
+  - **Import Notion** (`cleis_core::import_notion`, clic droit de la Library › Import from
+    Notion…) : l'export « Markdown & CSV » (zip, zips imbriqués de Notion, dossier dézippé ou
+    fichiers) ; une page `.md` devient une page avec ses blocs (titres, listes, cases, blocs
+    repliables, citations, encadrés `<aside>`, code, séparateurs ; un tableau Markdown reste en
+    bloc de code), ses sous-pages sous elle ; une base `.csv` (`_all.csv` de préférence) devient
+    une table, colonnes typées d'après leurs valeurs (case, lien, nombre, date, choix, texte
+    long, texte), chaque ligne une page avec son contenu, sans répéter ses propriétés. Les liens
+    entre pages Notion deviennent leur texte ; les images et fichiers joints ne sont pas repris
+    (lot 4). Lecture des fichiers en tâche de fond.
+  - En suspens : images et fichiers de l'export Notion (avec les fichiers du lot 4) ; choix
+    multiples de Notion (`A, B`) gardés en texte.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

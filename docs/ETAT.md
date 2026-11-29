@@ -28,6 +28,11 @@
   project|workflow|grading|social|new|options|context|emoji|insert|trash|templates]`,
   `--tab calendar --cal detail|detail-task`. Essais : `library_pages_and_tables` (e2e), page
   écrite à deux dans `calendar_shared_with_member` (org).
+- Retouches et imports (D-152, 30/11) : sections de la Library (organisations puis Private),
+  sous-menu du clic droit atteignable, My Tasks agrandi, animations (`ui::Moves`, `move_to`,
+  `panel_in`), import JSON de Bitwarden (`import_json`, essai `import_bitwarden_json`), import
+  Notion « Markdown & CSV » (`import_notion`, clic droit › Import from Notion…, essai
+  `import_notion_export`). Captures ajoutées à `appshots.sh` (`lib-*`, `cal-*`).
 - Lots suivants : 4 fichiers
   (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
   dossiers repliés du Vault, ordre des onglets.

@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-151,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-152,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -68,7 +68,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - `crates/cleis-crypto` — Argon2id, AES-256-GCM, X25519 (enveloppe de clés), Ed25519, empreintes,
   RS256 (jetons Google / Microsoft, `ring`).
 - `crates/cleis-core` — modèle sans E/S : `entry`, `contact`, `column`, `formula`, `money`, `totp`,
-  `import_csv`, `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
+  `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
   en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
   D-151), `inline` (marques du texte d'un bloc), `templates` (modèles de la Library), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
   (correspondance fenêtre ↔ éléments, séquences de remplissage), `edit` / `contact_edit` (saisie dans
