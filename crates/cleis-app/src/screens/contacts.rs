@@ -2629,6 +2629,7 @@ impl CleisApp {
         match r.and_then(|id| Ok((id, s.vault.spaces()?))) {
             Ok((id, spaces)) => {
                 s.spaces = spaces;
+                super::agenda_org::take_calendars(s);
                 s.contacts_ui.filter = ContactFilter::Folder(id);
             }
             Err(e) => s.toast = Some(crate::trf!("Folder not created: {}", e).into()),

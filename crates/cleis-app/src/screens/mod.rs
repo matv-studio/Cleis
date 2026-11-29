@@ -1,5 +1,6 @@
 pub mod account;
 pub mod agenda;
+pub mod agenda_org;
 pub mod calendar;
 pub mod cloud;
 pub mod columns;
@@ -23,6 +24,7 @@ pub mod security;
 pub mod settings;
 pub mod sidebar;
 pub mod sign_in;
+pub mod spin;
 pub mod sync;
 pub mod trash;
 pub mod unlock;

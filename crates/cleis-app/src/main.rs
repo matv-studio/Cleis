@@ -210,7 +210,7 @@ fn main() {
                         if let Some(s) = app.session() {
                             if !no_org {
                                 cleis_app::demo::org(s);
-                                cleis_app::demo::agenda_people(s);
+                                cleis_app::demo::agenda_shared(s);
                             }
                             // Calendar captures: `--cal week|month|day|tasks`.
                             if let Some(c) = cal.clone() {
@@ -225,6 +225,7 @@ fn main() {
                                             .find(|t| !t.subtasks.is_empty())
                                             .map(|t| t.id);
                                     }
+                                    "team" => s.prefs.calendar.view = "team".into(),
                                     "month-weekends" => {
                                         s.prefs.calendar.span = "month".into();
                                         s.prefs.calendar.weekends = true;

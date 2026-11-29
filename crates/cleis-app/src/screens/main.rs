@@ -231,7 +231,9 @@ pub fn render(
         })
         .when_some(super::places::dialog(s, &t, cx), |d, dlg| d.child(dlg))
         .when_some(update_dialog, |d, dlg| d.child(dlg))
-        .when_some(super::agenda::form_dialog(s, &t, cx), |d, dlg| d.child(dlg))
+        .when_some(super::agenda::form_dialog(s, &t, window, cx), |d, dlg| {
+            d.child(dlg)
+        })
         .when_some(super::ctx::outside(s, cx), |d, m| d.child(m))
         .when_some(super::ctx::render(s, &t, window, cx), |d, m| d.child(m))
         // A column's edge let go anywhere (vault, contacts): its width is kept.
@@ -437,6 +439,10 @@ fn topbar(
                 .when(cfg!(target_os = "macos"), |d| d.pr(px(12.)))
                 .children(update)
                 .child(sync_status(s, t, cx))
+                // The calendar's notifications (D-137): in Cleis only.
+                .when(s.prefs.tabs.calendar, |d| {
+                    d.child(super::agenda_org::bell(s, t, cx))
+                })
                 .child(super::profile::top_right(s, t, cx))
                 .child(
                     // Opening with nothing (D-76): the padlock is drawn open (27/11/2026).
@@ -2090,6 +2096,9 @@ impl CleisApp {
                 .map(|o| o.m.key())
         {
             self.activate_org(&k);
+        }
+        if tab == Tab::Calendar {
+            self.agenda_opened(cx);
         }
         if let Some(s) = self.session() {
             s.tab = tab;

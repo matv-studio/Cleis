@@ -4958,6 +4958,19 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.agenda.new_menu = true;
             }
         }
+        // Lot 2 (mockups Notifications, Cal-People): the bell open, the People picker, what
+        // others see of my calendar.
+        "bell" => {
+            if let Some(s) = app.session() {
+                s.agenda.bell = true;
+            }
+        }
+        "people" => app.toggle_picker(window, cx),
+        "share" => {
+            if let Some(s) = app.session() {
+                s.agenda.share_menu = true;
+            }
+        }
         "event-form" | "task-form" => {
             use crate::screens::agenda::FormKind;
             let kind = if m == "event-form" {
@@ -4986,19 +4999,16 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     if kind == FormKind::Event {
                         f.reminder = Some(15);
                     }
-                    let (title, a, b) = if kind == FormKind::Event {
-                        ("Grading review — Example Hotels", "14:00", "15:00")
+                    let title = if kind == FormKind::Event {
+                        f.start = 14 * 60;
+                        f.end = 15 * 60;
+                        "Grading review — Example Hotels"
                     } else {
-                        ("Shoot the lobby — Example Hotels", "", "4h")
+                        f.duration = 240;
+                        "Shoot the lobby — Example Hotels"
                     };
-                    let (t, x, y) = if kind == FormKind::Event {
-                        (f.title.clone(), f.start.clone(), f.end.clone())
-                    } else {
-                        (f.title.clone(), f.time.clone(), f.duration.clone())
-                    };
+                    let t = f.title.clone();
                     t.update(cx, |i, cx| i.set_value(title, window, cx));
-                    x.update(cx, |i, cx| i.set_value(a, window, cx));
-                    y.update(cx, |i, cx| i.set_value(b, window, cx));
                 }
             }
         }

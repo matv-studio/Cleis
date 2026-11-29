@@ -1559,3 +1559,193 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     }
     out
 }
+
+/// The calendar with an organization (D-149, mockups Cal-New, Notifications, Cal-People): Lea,
+/// admin, opens the Calendar and the organization's calendar is made; Hugo, invited, gets it.
+/// Lea invites Hugo to an event and gives him a task; Hugo sees both, answers Yes from the bell;
+/// Lea reads his answer. Lea's own calendar reaches Hugo as she shares it, private event left
+/// out.
+#[gpui_kit::test]
+fn calendar_shared_with_member(cx: &mut TestAppContext) {
+    use cleis_app::screens::agenda::FormKind;
+    use cleis_app::screens::agenda_org::{NoteKind, calendar_of, notes};
+    use cleis_core::work::{Answer, Person};
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    // The Calendar opened by an admin: the organization's calendar is made, everyone's.
+    act(cx, lh, |w, cx| w.click("tab-Calendar", cx));
+    sync(cx, &lea);
+    let okey = session(cx, &lea, |s| s.org.as_ref().unwrap().m.key());
+    let cal = session(cx, &lea, |s| calendar_of(s, &okey).expect("calendar made"));
+    session(cx, &lea, |s| {
+        assert!(
+            !s.spaces.iter().any(|sp| sp.id == cal),
+            "never listed in the Vault"
+        )
+    });
+    // Hugo invited: the calendar goes with the invitation.
+    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    act(cx, lh, |w, cx| w.click("invite", cx));
+    act(cx, lh, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &lea, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, lh, |w, cx| w.click("invite-done", cx));
+    sync(cx, &lea);
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert_eq!(calendar_of(s, &okey), Some(cal), "Hugo has the calendar")
+    });
+    let hugo_id = session(cx, &hugo, |s| s.org.as_ref().unwrap().m.member);
+    let lea_id = session(cx, &lea, |s| s.org.as_ref().unwrap().m.member);
+    sync(cx, &lea);
+
+    // Lea: an event with Hugo, Create invite on; a task for him.
+    act(cx, lh, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, lh, |w, cx| w.click("new-work", cx));
+    act(cx, lh, |w, cx| w.click("new-event", cx));
+    act(cx, lh, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Quarterly budget", cx);
+    });
+    lea.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(f) = s.agenda.form.as_mut()
+        {
+            f.people = vec![Person::Member(hugo_id)];
+        }
+    });
+    act(cx, lh, |w, cx| {
+        w.click("form-invite", cx);
+        w.click("form-save", cx);
+    });
+    let event = session(cx, &lea, |s| {
+        let e = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| e.title == "Quarterly budget")
+            .expect("created");
+        assert_eq!(e.space, cal, "shared: in the organization's calendar");
+        assert_eq!(e.author, Some(lea_id));
+        assert!(e.invite);
+        e.id
+    });
+    act(cx, lh, |w, cx| w.click("new-work", cx));
+    act(cx, lh, |w, cx| w.click("new-task", cx));
+    act(cx, lh, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Navigation and footer", cx);
+    });
+    lea.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(f) = s.agenda.form.as_mut()
+        {
+            assert_eq!(f.kind, FormKind::Task);
+            f.people = vec![Person::Member(hugo_id)];
+        }
+    });
+    act(cx, lh, |w, cx| w.click("form-save", cx));
+    // Lea's own lunch and a private appointment: what Hugo may see of her calendar.
+    lea.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            let home = s.vault.home_space();
+            let day = s.agenda.day;
+            for (title, private) in [("Lunch with Camille", false), ("Dentist", true)] {
+                let e = cleis_core::work::Event {
+                    space: home,
+                    title: title.into(),
+                    day,
+                    end_day: day,
+                    start: Some(12 * 60),
+                    end: Some(13 * 60),
+                    private,
+                    ..Default::default()
+                };
+                s.vault.put_event(&e).unwrap();
+                s.agenda.events.push(e);
+            }
+        }
+        a.publish_mirrors(cx);
+    });
+    sync(cx, &lea);
+    sync(cx, &hugo);
+
+    // Hugo: the event, the task given to him, the invitation in the bell; Lea's calendar.
+    session(cx, &hugo, |s| {
+        assert!(s.agenda.events.iter().any(|e| e.id == event));
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.title == "Navigation and footer")
+            .expect("the task reached him");
+        assert!(cleis_app::screens::agenda_org::my_task(s, k), "his to do");
+        assert!(
+            notes(s)
+                .iter()
+                .any(|n| matches!(n.kind, NoteKind::Invite(e) if e == event))
+        );
+        let m = s
+            .agenda
+            .mirrors
+            .iter()
+            .find(|m| m.member == lea_id)
+            .expect("Lea's calendar published");
+        assert!(m.items.iter().any(|i| i.title == "Lunch with Camille"));
+        assert!(
+            !m.items.iter().any(|i| i.title == "Dentist"),
+            "private stays hidden"
+        );
+    });
+    act(cx, hh, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, hh, |w, cx| w.click("bell", cx));
+    act(cx, hh, |w, cx| w.click(format!("inv-yes-{event}"), cx));
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    session(cx, &lea, |s| {
+        let r = cleis_app::screens::agenda_org::reply_of(s, event, hugo_id).expect("answered");
+        assert_eq!(r.answer, Answer::Yes);
+        assert!(
+            notes(s)
+                .iter()
+                .any(|n| matches!(n.kind, NoteKind::Answered(e, m) if e == event && m == hugo_id))
+        );
+    });
+    // Right-click › Delete on Lea's side: gone for Hugo too.
+    let card = session(cx, &lea, |s| {
+        let e = s.agenda.events.iter().find(|e| e.id == event).unwrap();
+        format!("ev-{}-{}", e.id, e.day)
+    });
+    let shown = window_has(cx, lh, &card);
+    if shown {
+        act(cx, lh, |w, cx| w.right_click(card.clone(), cx));
+        act(cx, lh, |w, cx| w.click("cx-work-delete", cx));
+    } else {
+        lea.update(cx, |a, cx| a.delete_work(Some(event), None, cx));
+    }
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert!(
+            !s.agenda.events.iter().any(|e| e.id == event),
+            "deleted for everyone"
+        )
+    });
+}

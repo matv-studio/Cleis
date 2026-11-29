@@ -2184,13 +2184,22 @@ impl CleisApp {
 
     pub fn org_invite(&mut self, mut req: NewInvite, cx: &mut Context<Self>) {
         let to = req.email.clone();
-        // The organization's "Uncategorized" contacts are everyone's (27/11/2026).
+        // The organization's "Uncategorized" contacts are everyone's (27/11/2026), its
+        // calendar too (D-149).
         if let Some(s) = self.session()
             && let Some(k) = s.org.as_ref().map(|o| o.m.key())
-            && let Some(sp) = crate::screens::contacts::unfiled_of(s, &k)
-            && !req.spaces.contains(&sp)
         {
-            req.spaces.push(sp);
+            for sp in [
+                crate::screens::contacts::unfiled_of(s, &k),
+                crate::screens::agenda_org::calendar_of(s, &k),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if !req.spaces.contains(&sp) {
+                    req.spaces.push(sp);
+                }
+            }
         }
         // Shared folder (D-78): the code is made here and never goes to the folder.
         let folder = self
@@ -2572,12 +2581,19 @@ impl CleisApp {
         reserved: bool,
         cx: &mut Context<Self>,
     ) {
-        self.org_create_space(name, mode, reserved, (false, false), true, cx);
+        self.org_create_space(name, mode, reserved, (false, false, false), true, cx);
     }
 
     /// A space made by an import (D-102): usable at once, the list stays where it is.
     pub fn org_new_space_quiet(&mut self, name: String, cx: &mut Context<Self>) -> Option<SpaceId> {
-        self.org_create_space(name, SpaceMode::Standard, false, (false, false), false, cx)
+        self.org_create_space(
+            name,
+            SpaceMode::Standard,
+            false,
+            (false, false, false),
+            false,
+            cx,
+        )
     }
 
     /// A contacts folder of the organization (27/11/2026), or its "Uncategorized" space
@@ -2588,7 +2604,27 @@ impl CleisApp {
         unfiled: bool,
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
-        self.org_create_space(name, SpaceMode::Standard, false, (true, unfiled), true, cx)
+        self.org_create_space(
+            name,
+            SpaceMode::Standard,
+            false,
+            (true, unfiled, false),
+            true,
+            cx,
+        )
+    }
+
+    /// The organization's calendar (D-149): its shared events, tasks, answers, groups and the
+    /// members' published calendars; everyone's, like "Uncategorized".
+    pub fn org_new_calendar_space(&mut self, cx: &mut Context<Self>) -> Option<SpaceId> {
+        self.org_create_space(
+            "Calendar".into(),
+            SpaceMode::Standard,
+            false,
+            (false, false, true),
+            false,
+            cx,
+        )
     }
 
     fn org_create_space(
@@ -2596,7 +2632,7 @@ impl CleisApp {
         name: String,
         mode: SpaceMode,
         reserved: bool,
-        (for_contacts, unfiled): (bool, bool),
+        (for_contacts, unfiled, calendar): (bool, bool, bool),
         show: bool,
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
@@ -2616,9 +2652,11 @@ impl CleisApp {
             for_contacts,
             unfiled,
             icon: None,
+            calendar,
         };
-        // "Uncategorized" is everyone's: its key wrapped for each member right away.
-        let everyone: Vec<(MemberId, [u8; 32])> = if unfiled {
+        // "Uncategorized" and the calendar are everyone's: the key wrapped for each member
+        // right away.
+        let everyone: Vec<(MemberId, [u8; 32])> = if unfiled || calendar {
             st.members
                 .iter()
                 .filter(|m| !m.revoked && m.id != st.me.id)

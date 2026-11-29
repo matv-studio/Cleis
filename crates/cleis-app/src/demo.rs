@@ -443,24 +443,38 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
     v.put_contacts(&cs)?;
     let camille = cs.iter().find(|c| c.given == "Camille").map(|c| c.id);
     agenda(&v, home, camille)?;
+    // The organization's calendar (D-149): its shared events come with the organization.
+    let cal = v.create_space(
+        "Calendar",
+        SpaceKind::Organization,
+        EncryptionMode::Standard,
+        false,
+    )?;
+    v.mark_calendar(cal)?;
     Ok(())
 }
 
-/// The week of the mockups (Main, Cal-Month, Cal-MyTasks), around today: events, tasks with
-/// subtasks, one late, one done.
+/// The demo's "today": a weekend shows the coming week (weekends hidden), so its Monday.
+fn demo_today() -> i64 {
+    let real = crate::screens::agenda::today();
+    if cleis_core::work::weekday(real) >= 5 {
+        cleis_core::work::week_start(real) + 7
+    } else {
+        real
+    }
+}
+
+/// My own week of the mockups (Main, Cal-Month, Cal-MyTasks), around today: personal events,
+/// tasks with subtasks, one late, one done. The shared ones come with the organization
+/// (`agenda_shared`).
 fn agenda(
     v: &Vault,
     home: cleis_core::SpaceId,
     camille: Option<cleis_core::ContactId>,
 ) -> anyhow::Result<()> {
-    use cleis_core::work::{Colour, Event, Person, Repeat, Subtask, Task};
-    // A weekend shows the coming week (weekends hidden): the demo's "today" is its Monday.
+    use cleis_core::work::{Colour, Event, Person, Subtask, Task};
     let real = crate::screens::agenda::today();
-    let today = if cleis_core::work::weekday(real) >= 5 {
-        cleis_core::work::week_start(real) + 7
-    } else {
-        real
-    };
+    let today = demo_today();
     let mon = cleis_core::work::week_start(today);
     let now = cleis_core::now();
     let ev = |title: &str, day: i64, start: Option<u16>, mins: u16, colour: Colour| Event {
@@ -475,52 +489,22 @@ fn agenda(
         updated: now,
         ..Default::default()
     };
-    let call = Event {
-        people: camille.map(Person::Contact).into_iter().collect(),
-        reminder: Some(15),
-        ..ev(
-            "Call Camille Dubois",
-            mon + 1,
-            Some(11 * 60),
-            30,
-            Colour::None,
-        )
-    };
     let events = vec![
-        ev(
-            "Kick-off — Site redesign",
-            mon,
-            Some(10 * 60),
-            60,
-            Colour::Accent,
-        ),
-        call,
         Event {
-            repeat: Repeat::Monthly,
+            people: camille.map(Person::Contact).into_iter().collect(),
+            reminder: Some(15),
             ..ev(
-                "Monthly all-hands",
-                mon + 2,
-                Some(9 * 60 + 30),
-                60,
+                "Call Camille Dubois",
+                mon + 1,
+                Some(11 * 60),
+                30,
                 Colour::None,
             )
         },
-        ev(
-            "Workshop — Example Print",
-            mon + 2,
-            Some(10 * 60),
-            90,
-            Colour::None,
-        ),
-        ev("Quarterly budget", mon + 3, Some(16 * 60), 60, Colour::None),
-        ev(
-            "Client demo — Example Print",
-            mon + 4,
-            Some(11 * 60),
-            90,
-            Colour::Orange,
-        ),
-        ev("Day off", mon + 3, None, 0, Colour::Purple),
+        Event {
+            private: true,
+            ..ev("Dentist", mon + 3, Some(8 * 60 + 30), 45, Colour::None)
+        },
         ev(
             "Studio Christmas lunch",
             mon + 16,
@@ -528,7 +512,10 @@ fn agenda(
             120,
             Colour::None,
         ),
-        ev("Shoot — Example Hotels", mon + 7, None, 0, Colour::Teal),
+        Event {
+            end_day: mon + 8,
+            ..ev("Shoot — Example Hotels", mon + 7, None, 0, Colour::Teal)
+        },
     ];
     for e in &events {
         v.put_event(e)?;
@@ -579,10 +566,11 @@ fn agenda(
         task("Brand guidelines", Some(mon), Some(120)),
         task("Retouch key visual", Some(mon), Some(60)),
         task("Newsletter December", Some(mon + 1), Some(180)),
-        task("Copy review", Some(today + 1), Some(60)),
-        task("Navigation and footer", Some(mon + 3), Some(180)),
         task("Copy for the homepage", Some(mon + 4), Some(180)),
-        task("Design tokens", Some(mon + 10), Some(240)),
+        Task {
+            end_day: Some(mon + 4),
+            ..task("Edit — Example Hotels", Some(mon + 2), Some(16 * 60))
+        },
         task("Order business cards", None, None),
     ];
     for t in &tasks {
@@ -591,38 +579,217 @@ fn agenda(
     Ok(())
 }
 
-/// The organization's members on some of the demo's events and tasks (shown, not saved).
-pub fn agenda_people(s: &mut crate::app::Session) {
-    use cleis_core::work::Person;
-    let Some(ids) = s.org.as_ref().and_then(|o| o.state.as_ref()).map(|st| {
-        st.members
-            .iter()
-            .filter(|m| m.id != st.me.id)
-            .map(|m| m.id)
-            .collect::<Vec<_>>()
-    }) else {
+/// The organization's side of the demo calendar (mockups Main, Cal-Team, Cal-People,
+/// Notifications): shared events and tasks in its calendar, answers, two groups, what Hugo
+/// and Ines publish of their own calendars, and the people listed under People.
+pub fn agenda_shared(s: &mut crate::app::Session) {
+    use cleis_core::work::{
+        Answer, Colour, Event, Group, Mirror, MirrorItem, Person, Repeat, Reply, Share, Task,
+    };
+    let Some(space) = s.agenda.spaces.first().map(|sp| sp.id) else {
         return;
     };
-    let p = |i: usize| ids.get(i).copied().map(Person::Member);
-    for e in &mut s.agenda.events {
-        let who: Vec<_> = match e.title.as_str() {
-            "Kick-off — Site redesign" => vec![p(0), p(1), p(2)],
-            "Workshop — Example Print" => vec![p(0), p(1)],
-            "Quarterly budget" => vec![p(1), p(2)],
-            "Client demo — Example Print" => vec![p(0), p(1), p(2)],
-            "Day off" => vec![p(1)],
-            _ => continue,
-        };
-        e.people.extend(who.into_iter().flatten());
+    let Some(st) = s.org.as_ref().and_then(|o| o.state.as_ref()) else {
+        return;
+    };
+    let me = st.me.id;
+    let id = |name: &str| {
+        st.members
+            .iter()
+            .find(|m| m.name.starts_with(name))
+            .map(|m| m.id)
+            .unwrap_or(me)
+    };
+    let (hugo, ines, sarah, tom) = (id("Hugo"), id("Ines"), id("Sarah"), id("Tom"));
+    let today = demo_today();
+    let mon = cleis_core::work::week_start(today);
+    let now = cleis_core::now();
+    let ev = |author,
+              title: &str,
+              day: i64,
+              start: Option<u16>,
+              mins: u16,
+              people: &[cleis_core::MemberId]| Event {
+        space,
+        author: Some(author),
+        title: title.into(),
+        day,
+        end_day: day,
+        start,
+        end: start.map(|s| s + mins),
+        people: people.iter().map(|m| Person::Member(*m)).collect(),
+        created: now - 3600,
+        updated: now - 3600,
+        ..Default::default()
+    };
+    let budget = Event {
+        invite: true,
+        ..ev(
+            hugo,
+            "Quarterly budget",
+            mon + 3,
+            Some(16 * 60),
+            60,
+            &[me, ines],
+        )
+    };
+    let review = Event {
+        invite: true,
+        ..ev(ines, "Design review", mon + 4, Some(10 * 60), 60, &[me])
+    };
+    let demo_call = Event {
+        colour: Colour::Orange,
+        invite: true,
+        ..ev(
+            me,
+            "Client demo — Example Print",
+            mon + 4,
+            Some(11 * 60),
+            90,
+            &[hugo, ines],
+        )
+    };
+    let events = vec![
+        Event {
+            colour: Colour::Accent,
+            ..ev(
+                me,
+                "Kick-off — Site redesign",
+                mon,
+                Some(10 * 60),
+                60,
+                &[hugo, ines, sarah],
+            )
+        },
+        Event {
+            team: true,
+            repeat: Repeat::Monthly,
+            ..ev(
+                hugo,
+                "Monthly all-hands",
+                mon + 2,
+                Some(9 * 60 + 30),
+                60,
+                &[],
+            )
+        },
+        ev(
+            me,
+            "Workshop — Example Print",
+            mon + 2,
+            Some(10 * 60),
+            90,
+            &[hugo],
+        ),
+        budget,
+        review,
+        demo_call.clone(),
+        Event {
+            colour: Colour::Purple,
+            end_day: mon + 4,
+            ..ev(ines, "Day off", mon + 3, None, 0, &[])
+        },
+    ];
+    let task = |author, title: &str, day: i64, mins: u32, who: &[cleis_core::MemberId]| Task {
+        space,
+        author: Some(author),
+        title: title.into(),
+        day: Some(day),
+        duration: Some(mins),
+        assignees: who.iter().map(|m| Person::Member(*m)).collect(),
+        created: now - 7200,
+        updated: now - 7200,
+        ..Default::default()
+    };
+    let tasks = vec![
+        task(hugo, "Copy review", today + 1, 60, &[me]),
+        task(me, "Navigation and footer", mon + 3, 180, &[hugo]),
+        task(me, "Design tokens", mon + 1, 240, &[ines]),
+        task(sarah, "Subtitles — Brand film", mon + 2, 180, &[tom]),
+        task(tom, "Export masters", mon + 2, 180, &[tom]),
+    ];
+    let replies = vec![
+        Reply {
+            event: demo_call.id,
+            member: hugo,
+            answer: Answer::Yes,
+            day: None,
+            start: None,
+            note: String::new(),
+            at: now - 1800,
+        },
+        Reply {
+            event: demo_call.id,
+            member: ines,
+            answer: Answer::Other,
+            day: Some(mon + 4),
+            start: Some(14 * 60),
+            note: "The morning is taken by the shoot".into(),
+            at: now - 900,
+        },
+    ];
+    let groups = vec![
+        Group {
+            id: cleis_core::GroupId::new(),
+            space: Some(space),
+            name: "Studio".into(),
+            members: vec![hugo, ines],
+            updated: now,
+        },
+        Group {
+            id: cleis_core::GroupId::new(),
+            space: Some(space),
+            name: "Post-prod".into(),
+            members: vec![sarah, tom],
+            updated: now,
+        },
+    ];
+    let item = |day: i64, start: Option<u16>, end: Option<u16>, title: &str| MirrorItem {
+        day,
+        end_day: day,
+        start,
+        end,
+        title: title.into(),
+        minutes: None,
+    };
+    let mirrors = vec![
+        Mirror {
+            member: hugo,
+            space: Some(space),
+            share: Share::Members,
+            items: vec![
+                item(mon, Some(15 * 60), Some(17 * 60), "Colour grading — teaser"),
+                item(mon + 1, Some(14 * 60), Some(15 * 60), "Newsletter proofs"),
+            ],
+            updated: now,
+        },
+        Mirror {
+            member: ines,
+            space: Some(space),
+            share: Share::Busy,
+            items: vec![item(mon + 1, Some(9 * 60), Some(11 * 60), "")],
+            updated: now,
+        },
+    ];
+    let v = &s.vault;
+    for e in &events {
+        let _ = v.put_event(e);
     }
-    for t in &mut s.agenda.tasks {
-        let who: Vec<_> = match t.title.as_str() {
-            "Brand guidelines" | "Retouch key visual" | "Homepage wireframes" => vec![p(0)],
-            "Copy review" | "Navigation and footer" => vec![p(1)],
-            _ => continue,
-        };
-        t.assignees.extend(who.into_iter().flatten());
+    for t in &tasks {
+        let _ = v.put_task(t);
     }
+    for r in &replies {
+        let _ = v.put_reply(space, r);
+    }
+    for g in &groups {
+        let _ = v.put_group(space, g);
+    }
+    for m in &mirrors {
+        let _ = v.put_mirror(space, m);
+    }
+    s.prefs.calendar.people = vec![hugo, ines];
+    s.prefs.calendar.groups = groups.iter().map(|g| g.id).collect();
+    crate::screens::agenda_org::reload(s);
 }
 
 /// A drawn photo for the demo (mockup 36e): a silhouette on a gradient, no real person.
@@ -733,6 +900,7 @@ pub fn org(s: &mut crate::app::Session) {
         photo: None,
         limits: Default::default(),
     };
+    let calendars: Vec<SpaceId> = s.agenda.spaces.iter().map(|x| x.id).collect();
     let all: Vec<SpaceId> = spaces.iter().map(|x| x.0).collect();
     let today = now - now.rem_euclid(86_400);
     let members = vec![
@@ -783,6 +951,10 @@ pub fn org(s: &mut crate::app::Session) {
         ),
     ];
     let mut members = members;
+    // The calendar is everyone's (D-149).
+    for m in &mut members {
+        m.spaces.extend(calendars.iter().copied());
+    }
     // Mockup 46f: Hugo copies the Design passwords without seeing them.
     members[1].limits.insert(
         sp("Design"),
@@ -1023,6 +1195,7 @@ pub fn org(s: &mut crate::app::Session) {
     let names = spaces
         .iter()
         .map(|x| (x.0, x.1.clone()))
+        .chain(s.agenda.spaces.iter().map(|x| (x.id, x.name.clone())))
         .chain(
             s.spaces
                 .iter()

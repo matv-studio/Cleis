@@ -5245,28 +5245,50 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "new-event"));
     act(cx, h, |w, cx| w.click("new-event", cx));
     assert!(window_has(cx, h, "work-form"));
+    // The time boxes turn like a timer: typed, ↑ ↓, the minutes by 5; a new start moves the
+    // end with it.
     act(cx, h, |w, cx| {
         w.click("form-title", cx);
         w.input("Grading review — Example Hotels", cx);
-        w.click("form-start", cx);
-        w.press("ctrl-a", cx);
-        w.input("25:00", cx);
+        w.click("spin-start-h", cx);
+        w.press("1", cx);
+        w.press("4", cx);
+        w.press("0", cx);
+        w.press("0", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().unwrap();
+        assert_eq!(
+            (f.start, f.end),
+            (14 * 60, 15 * 60),
+            "the hour kept with the start"
+        );
+    });
+    act(cx, h, |w, cx| {
+        w.click("spin-end-m", cx);
+        w.press("down", cx);
+        w.press("down", cx);
+        w.click("spin-end-h", cx);
+        w.press("down", cx);
+        w.press("down", cx);
         w.click("form-save", cx);
     });
-    // A time that cannot be read: said in the form, nothing saved.
+    // An end before the start: said in the form, nothing saved.
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let f = s.agenda.form.as_ref().expect("still open");
+        assert_eq!(f.end, 13 * 60 + 50);
         assert!(f.error.is_some());
         assert_eq!(s.agenda.events.len(), events0);
     });
     act(cx, h, |w, cx| {
-        w.click("form-start", cx);
-        w.press("ctrl-a", cx);
-        w.input("14:00", cx);
-        w.click("form-end", cx);
-        w.press("ctrl-a", cx);
-        w.input("15h30", cx);
+        w.click("spin-end-h", cx);
+        w.press("1", cx);
+        w.press("5", cx);
+        w.click("spin-end-m", cx);
+        w.press("3", cx);
+        w.press("0", cx);
         w.click("colour-Teal", cx);
         w.click("form-reminder", cx);
         w.click("form-invite", cx);
@@ -5332,9 +5354,11 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| {
         w.click("form-title", cx);
         w.input("Shoot the lobby", cx);
-        w.click("form-duration", cx);
-        w.press("ctrl-a", cx);
-        w.input("4h", cx);
+        w.click("spin-duration-h", cx);
+        w.press("up", cx);
+        w.press("up", cx);
+        w.press("up", cx);
+        w.press("up", cx);
         w.click("form-save", cx);
     });
     let task = app.read_with(cx, |a, _| {
@@ -5351,8 +5375,65 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         k.id
     });
 
+    // Its edge dragged two days on: over three days (D-148 follow-up, 29/11/2026).
+    app.update(cx, |a, cx| {
+        let day = match &a.phase {
+            Phase::Main(s) => s
+                .agenda
+                .tasks
+                .iter()
+                .find(|k| k.id == task)
+                .unwrap()
+                .day
+                .unwrap(),
+            _ => unreachable!(),
+        };
+        let d = cleis_app::screens::agenda_org::CardDrag {
+            event: None,
+            task: Some(task),
+            edge: cleis_app::screens::agenda_org::Edge::End,
+            title: "Shoot the lobby".into(),
+        };
+        a.drop_card(&d, day + 2, cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let k = s
+            .vault
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|k| k.id == task)
+            .unwrap();
+        assert_eq!(k.span(), 2);
+    });
+    // Right-click › Delete on an event's card.
+    let (doomed, card) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| e.title == "Monthly all-hands" || e.title == "Kick-off — Site redesign")
+            .or_else(|| s.agenda.events.iter().find(|e| e.start.is_some()))
+            .unwrap();
+        (e.id, format!("ev-{}-{}", e.id, e.day))
+    });
+    if window_has(cx, h, &card) {
+        act(cx, h, |w, cx| {
+            w.right_click(gpui_kit::SharedString::from(card.clone()), cx)
+        });
+        act(cx, h, |w, cx| w.click("cx-work-delete", cx));
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            assert!(!s.agenda.events.iter().any(|e| e.id == doomed));
+            assert!(!s.vault.events().unwrap().iter().any(|e| e.id == doomed));
+        });
+    }
+
     // My Tasks: done, a subtask added and ticked.
     act(cx, h, |w, cx| w.click("view-tasks", cx));
+    act(cx, h, |w, cx| w.click("span-week", cx));
     act(cx, h, |w, cx| {
         w.click(gpui_kit::SharedString::from(format!("task-{task}")), cx)
     });
@@ -5380,6 +5461,15 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         assert_eq!(s.prefs.calendar.view, "tasks");
     });
 
+    // My Tasks keeps its view and its own span between tabs; the grid keeps its span.
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.prefs.calendar.view, "tasks");
+        assert_eq!(s.prefs.calendar.tasks_span, "week");
+        assert_eq!(s.prefs.calendar.span, "week");
+    });
     // The month, the weekends: kept in the preferences.
     act(cx, h, |w, cx| w.click("view-grid", cx));
     act(cx, h, |w, cx| w.click("span-month", cx));
@@ -5391,8 +5481,12 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         let saved = s.vault.saved_preferences().unwrap().unwrap();
         assert!(saved.calendar.weekends);
     });
-    // Esc closes "+ New ▾".
+    // Esc closes "+ New ▾"; so does a click beside it.
     act(cx, h, |w, cx| w.click("new-work", cx));
     act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(!window_has(cx, h, "new-event"));
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    assert!(window_has(cx, h, "new-event"));
+    act(cx, h, |w, cx| w.click("cal-title", cx));
     assert!(!window_has(cx, h, "new-event"));
 }

@@ -1,0 +1,2431 @@
+//! The Calendar with an organization (0.3.0 lot 2, D-149; mockups Main, Cal-People, Cal-Team,
+//! Notifications): the organization's calendar space, what each member's calendar shows, the
+//! People of the sidebar and their picker, groups, the Team view, the bell and the answers to
+//! invitations, and my calendar as others see it.
+
+use super::agenda::{AgendaUi, check, faces, head, hue, short_date, tiny_face, today};
+use crate::app::{CleisApp, Session};
+use crate::i18n::tr;
+use crate::theme::*;
+use crate::ui::*;
+use cleis_core::org::{MemberView, Perm};
+use cleis_core::work::{
+    self, Answer, Event, Group, Mirror, MirrorItem, Person, Reply, Share, Task,
+};
+use cleis_core::{EventId, GroupId, MemberId, SpaceId, TaskId};
+use gpui_kit::TestSupportExt;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Div, Entity, SharedString, Subscription, Window, div, px};
+use std::collections::BTreeSet;
+
+/// The People picker (mockup Cal-People): its search, the groups unfolded, a group being named.
+pub struct Picker {
+    pub search: Entity<InputState>,
+    pub open: BTreeSet<GroupId>,
+    pub naming: Option<(Entity<InputState>, Subscription)>,
+    _sub: Subscription,
+}
+
+/// "Other time" being proposed for an invitation (mockup Notifications).
+pub struct Proposal {
+    pub event: EventId,
+    pub day: i64,
+    pub start: u16,
+    pub note: Entity<InputState>,
+}
+
+// ---------- spaces and people ----------
+
+/// Moves the organizations' calendar spaces out of the vault's spaces (they are never listed in
+/// the Vault) into the calendar's.
+pub fn take_calendars(s: &mut Session) {
+    let (cal, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut s.spaces)
+        .into_iter()
+        .partition(|sp| sp.calendar);
+    s.spaces = rest;
+    s.agenda.spaces = cal;
+}
+
+/// Reads every event, task, answer, group and published calendar this vault can open (the
+/// calendar spaces taken out of `s.spaces` first, where it is filled: `take_calendars`).
+pub fn reload(s: &mut Session) {
+    let v = &s.vault;
+    s.agenda.events = v.events().unwrap_or_default();
+    s.agenda.tasks = v.tasks().unwrap_or_default();
+    s.agenda.replies = v.replies().unwrap_or_default();
+    s.agenda.groups = v.groups().unwrap_or_default();
+    s.agenda.mirrors = v.mirrors().unwrap_or_default();
+}
+
+/// The calendar space of the organization `key`, when this vault has its key.
+pub fn calendar_of(s: &Session, key: &str) -> Option<SpaceId> {
+    s.agenda
+        .spaces
+        .iter()
+        .find(|sp| s.org_of(sp.id).is_some_and(|o| o.m.key() == key))
+        .map(|sp| sp.id)
+}
+
+/// Whether `space` is an organization's calendar.
+pub fn is_calendar(ui: &AgendaUi, space: SpaceId) -> bool {
+    ui.spaces.iter().any(|sp| sp.id == space)
+}
+
+/// Me, in the organization of `space`.
+pub fn me_in(s: &Session, space: SpaceId) -> Option<MemberId> {
+    s.org_of(space).and_then(|o| o.me()).map(|m| m.id)
+}
+
+/// Me, in every organization.
+pub fn my_ids(s: &Session) -> Vec<MemberId> {
+    s.all_orgs().filter_map(|o| o.me().map(|m| m.id)).collect()
+}
+
+/// A member of one of the organizations.
+pub fn member(s: &Session, id: MemberId) -> Option<&MemberView> {
+    s.all_orgs()
+        .filter_map(|o| o.state.as_ref())
+        .find_map(|st| st.members.iter().find(|m| m.id == id))
+}
+
+/// The organization's members, myself left out, by name.
+fn colleagues(s: &Session) -> Vec<&MemberView> {
+    let me = my_ids(s);
+    let mut seen = BTreeSet::new();
+    let mut v: Vec<&MemberView> = s
+        .all_orgs()
+        .filter_map(|o| o.state.as_ref())
+        .flat_map(|st| st.members.iter())
+        .filter(|m| !m.revoked && !me.contains(&m.id) && seen.insert(m.id))
+        .collect();
+    v.sort_by_key(|m| m.name.to_lowercase());
+    v
+}
+
+/// The people whose calendars are shown: those ticked under People, and the members of the
+/// groups ticked.
+pub fn shown_people(s: &Session) -> Vec<MemberId> {
+    let p = &s.prefs.calendar;
+    let mut v: Vec<MemberId> = p
+        .people
+        .iter()
+        .filter(|m| !p.hidden.contains(m))
+        .copied()
+        .collect();
+    for g in s
+        .agenda
+        .groups
+        .iter()
+        .filter(|g| p.groups_on.contains(&g.id))
+    {
+        for m in &g.members {
+            if !v.contains(m) {
+                v.push(*m);
+            }
+        }
+    }
+    let me = my_ids(s);
+    v.retain(|m| !me.contains(m));
+    v
+}
+
+/// Whether the grid shows `e`: mine (personal, or I am its author or one of its people), the
+/// Team calendar's, or a shown person's.
+pub fn shows_event(s: &Session, e: &Event, shown: &[MemberId]) -> bool {
+    if !is_calendar(&s.agenda, e.space) {
+        return true;
+    }
+    let me = me_in(s, e.space);
+    me.is_some_and(|m| e.involves(m))
+        || (e.team && s.prefs.calendar.team)
+        || shown.iter().any(|m| e.involves(*m))
+}
+
+/// Whether the grid shows `t`: one I do (D-131: those I give go to the others' calendars), or
+/// a shown person's.
+pub fn shows_task(s: &Session, t: &Task, shown: &[MemberId]) -> bool {
+    if !is_calendar(&s.agenda, t.space) {
+        return true;
+    }
+    let me = me_in(s, t.space);
+    me.is_some_and(|m| t.done_by(m)) || shown.iter().any(|m| t.done_by(*m))
+}
+
+/// The tasks I do, for My Tasks and the panel (personal ones and those given to me).
+pub fn my_task(s: &Session, t: &Task) -> bool {
+    if !is_calendar(&s.agenda, t.space) {
+        return true;
+    }
+    me_in(s, t.space).is_some_and(|m| t.done_by(m))
+}
+
+/// Who gave me a task or put me in an event, when it is someone else.
+pub fn from_whom(s: &Session, author: Option<MemberId>, space: SpaceId) -> Option<String> {
+    let a = author?;
+    if me_in(s, space) == Some(a) {
+        return None;
+    }
+    member(s, a).map(|m| {
+        m.name
+            .split_whitespace()
+            .next()
+            .unwrap_or(&m.name)
+            .to_owned()
+    })
+}
+
+/// The published calendars of the people shown.
+pub fn shown_mirrors<'a>(s: &'a Session, shown: &[MemberId]) -> Vec<&'a Mirror> {
+    s.agenda
+        .mirrors
+        .iter()
+        .filter(|m| shown.contains(&m.member) && m.share != Share::Nobody)
+        .collect()
+}
+
+/// The answer of `m` to `e`.
+pub fn reply_of(s: &Session, e: EventId, m: MemberId) -> Option<&Reply> {
+    s.agenda
+        .replies
+        .iter()
+        .filter(|r| r.event == e && r.member == m)
+        .max_by_key(|r| r.at)
+}
+
+/// The name of a member's role, as the organization calls it.
+fn role_name(s: &Session, m: &MemberView) -> String {
+    s.all_orgs()
+        .filter_map(|o| o.state.as_ref())
+        .find_map(|st| st.roles.iter().find(|r| r.id == m.role))
+        .map(|r| crate::i18n::tr_owned(&r.name))
+        .unwrap_or_default()
+}
+
+// ---------- the sidebar ----------
+
+fn row_base(id: impl Into<SharedString>, t: &Tokens) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(gpui_kit::ElementId::Name(id.into()))
+        .h(px(28.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(RADIUS_MD)
+        .cursor_pointer()
+        .hover(|d| d.bg(t.surface_hover))
+}
+
+/// Calendars and People (D-131): My calendar (right-click: what others see of it), each
+/// organization's Team calendar, the colleagues listed and the groups.
+pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let p = &s.prefs.calendar;
+    let mut d = div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(head(t, "Calendars"));
+    d = d.child(
+        row_base("cal-mine", t)
+            .child(check(t, true, t.accent_text))
+            .child(div().flex_1().child(tr("My calendar")))
+            .when(s.org.is_some(), |d| {
+                d.child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(share_label(p.share)),
+                )
+            })
+            .tooltip(tip(tr("Right-click: what members see of it")))
+            .on_mouse_down(
+                gpui_kit::MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.session()
+                        && s.org.is_some()
+                    {
+                        s.agenda.share_menu = true;
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(s) = this.session()
+                    && s.org.is_some()
+                {
+                    s.agenda.share_menu = !s.agenda.share_menu;
+                }
+                cx.notify();
+            }))
+            .test_support(),
+    );
+    if s.agenda.share_menu {
+        d = d.child(div().relative().child(share_menu(s, t, cx)));
+    }
+    for o in s.all_orgs() {
+        d = d.child(
+            row_base(format!("cal-team-{}", o.m.key()), t)
+                .child(check(
+                    t,
+                    p.team,
+                    hue(t, cleis_core::work::Colour::Blue).unwrap_or(t.accent_text),
+                ))
+                .child(div().flex_1().child(tr("Team")))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(o.m.name.clone()),
+                )
+                .tooltip(tip(tr("The events of the whole organization")))
+                .on_click(
+                    cx.listener(|this, _, _, cx| this.calendar_prefs(|p| p.team = !p.team, cx)),
+                )
+                .test_support(),
+        );
+    }
+    if s.org.is_none() {
+        return d;
+    }
+    let people_head = div()
+        .relative()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .h(px(28.))
+                .px(px(8.))
+                .mt(px(8.))
+                .text_size(TEXT_XS)
+                .font_weight(W_MEDIUM)
+                .text_color(t.text_muted)
+                .child(div().flex_1().child(tr("People")))
+                .child(
+                    icon_button("people-add", t, "plus", true)
+                        .tooltip(tip(tr("Show colleagues' calendars")))
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle_picker(window, cx)))
+                        .test_support(),
+                ),
+        )
+        .when(s.agenda.picker.is_some(), |d| d.child(picker(s, t, cx)));
+    d = d.child(people_head);
+    for id in &p.people {
+        let Some(m) = member(s, *id) else { continue };
+        let on = !p.hidden.contains(id);
+        let id = *id;
+        d = d.child(
+            row_base(format!("person-{id}"), t)
+                .group(SharedString::from(format!("person-row-{id}")))
+                .child(check(t, on, t.text_muted))
+                .child(tiny_face(s, t, &Person::Member(id)).size(px(18.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_color(if on { t.text } else { t.text_muted })
+                        .child(m.name.clone()),
+                )
+                .child(
+                    div()
+                        .invisible()
+                        .group_hover(SharedString::from(format!("person-row-{id}")), |d| {
+                            d.visible()
+                        })
+                        .child(
+                            icon_button(format!("person-x-{id}"), t, "x", true)
+                                .tooltip(tip(tr("Remove from the list")))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.calendar_prefs_with(
+                                        move |p| {
+                                            p.people.retain(|x| *x != id);
+                                            p.hidden.remove(&id);
+                                        },
+                                        cx,
+                                    )
+                                }))
+                                .test_support(),
+                        ),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.calendar_prefs_with(
+                        move |p| {
+                            if !p.hidden.remove(&id) {
+                                p.hidden.insert(id);
+                            }
+                        },
+                        cx,
+                    )
+                }))
+                .test_support(),
+        );
+    }
+    for gid in &p.groups {
+        let Some(g) = s.agenda.groups.iter().find(|g| g.id == *gid) else {
+            continue;
+        };
+        let on = p.groups_on.contains(gid);
+        let gid = *gid;
+        d = d.child(
+            row_base(format!("group-{gid}"), t)
+                .child(check(t, on, t.text_muted))
+                .child(icon("users", 14., t.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_color(if on { t.text } else { t.text_muted })
+                        .child(g.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(crate::trf!("group · {}", g.members.len())),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.calendar_prefs_with(
+                        move |p| {
+                            if !p.groups_on.remove(&gid) {
+                                p.groups_on.insert(gid);
+                            }
+                        },
+                        cx,
+                    )
+                }))
+                .test_support(),
+        );
+    }
+    d
+}
+
+fn share_label(s: Share) -> &'static str {
+    match s {
+        Share::Members => tr("shared"),
+        Share::Busy => tr("busy only"),
+        Share::Nobody => tr("not shared"),
+    }
+}
+
+/// Mockup Cal-People: what the organization's members see of my calendar.
+fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let org = s.org.as_ref().map(|o| o.m.name.clone()).unwrap_or_default();
+    let now = s.prefs.calendar.share;
+    let option = |id: &'static str, v: Share, title: String, sub: &'static str| {
+        let on = now == v;
+        div()
+            .id(id)
+            .p(px(8.))
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .rounded(RADIUS_MD)
+            .cursor_pointer()
+            .when(on, |d| d.bg(t.accent_soft))
+            .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
+            .child(
+                div()
+                    .mt(px(2.))
+                    .size(px(14.))
+                    .flex_none()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if on { t.accent_text } else { t.line_strong })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(on, |d| {
+                        d.child(div().size(px(6.)).rounded_full().bg(t.accent_text))
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().font_weight(W_MEDIUM).child(title))
+                    .child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_muted)
+                            .child(tr(sub)),
+                    ),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.set_share(v, cx)))
+            .test_support()
+    };
+    gpui_kit::deferred(menu_in(
+        "share-menu",
+        menu_box(t)
+            .left(px(8.))
+            .top(px(0.))
+            .w(px(320.))
+            .p(px(8.))
+            .gap(px(2.))
+            .child(
+                div()
+                    .px(px(4.))
+                    .pb(px(4.))
+                    .font_weight(W_STRONG)
+                    .child(tr("My calendar on other screens")),
+            )
+            .child(option(
+                "share-members",
+                Share::Members,
+                crate::trf!("Members of {}", org),
+                "They can tick you in People and see your events and tasks.",
+            ))
+            .child(option(
+                "share-busy",
+                Share::Busy,
+                tr("Busy times only").into(),
+                "They see “Busy”, never titles or people.",
+            ))
+            .child(option(
+                "share-nobody",
+                Share::Nobody,
+                tr("Nobody").into(),
+                "Your calendar stays on your screen.",
+            ))
+            .child(
+                div()
+                    .px(px(4.))
+                    .pt(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_muted)
+                    .child(icon("lock", 11., t.text_muted))
+                    .child(tr("Private events stay hidden whatever you choose.")),
+            ),
+    ))
+    .with_priority(2)
+}
+
+/// Mockup Cal-People: colleagues found by name, groups to unfold, "Save what is shown as a
+/// group".
+fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let Some(pk) = s.agenda.picker.as_ref() else {
+        return div().into_any_element();
+    };
+    let p = &s.prefs.calendar;
+    let q = cleis_core::text::fold(pk.search.read(cx).value().trim());
+    let all = colleagues(s);
+    let shown = shown_people(s);
+    let person_row = |m: &MemberView, indent: bool, cx: &mut Context<CleisApp>| {
+        let id = m.id;
+        let on = shown.contains(&id);
+        div()
+            .id(SharedString::from(format!(
+                "pick-{id}{}",
+                if indent { "-g" } else { "" }
+            )))
+            .h(px(30.))
+            .pl(px(if indent { 36. } else { 12. }))
+            .pr(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(check(t, on, t.text_muted))
+            .child(tiny_face(s, t, &Person::Member(id)).size(px(18.)))
+            .child(div().flex_1().min_w_0().child(m.name.clone()))
+            .child(
+                div()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(role_name(s, m)),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.pick_person(id, cx)))
+            .test_support()
+    };
+    let mut body = div().flex().flex_col();
+    let matches: Vec<&&MemberView> = all
+        .iter()
+        .filter(|m| {
+            q.is_empty()
+                || cleis_core::text::fold(&m.name).contains(&q)
+                || cleis_core::text::fold(&m.email).contains(&q)
+        })
+        .collect();
+    body = body.child(
+        div()
+            .px(px(12.))
+            .pt(px(8.))
+            .pb(px(4.))
+            .text_size(TEXT_XS)
+            .font_weight(W_MEDIUM)
+            .text_color(t.text_muted)
+            .child(if q.is_empty() {
+                crate::trf!("Members · {}", matches.len())
+            } else {
+                crate::trf!("Matches · {}", matches.len())
+            }),
+    );
+    for m in matches.iter().take(if q.is_empty() { 6 } else { 12 }) {
+        body = body.child(person_row(m, false, cx));
+    }
+    let groups: Vec<&Group> = s.agenda.groups.iter().collect();
+    if !groups.is_empty() {
+        body = body.child(
+            div()
+                .mt(px(4.))
+                .px(px(12.))
+                .pt(px(8.))
+                .pb(px(4.))
+                .border_t_1()
+                .border_color(t.line)
+                .text_size(TEXT_XS)
+                .font_weight(W_MEDIUM)
+                .text_color(t.text_muted)
+                .child(tr("Groups")),
+        );
+    }
+    for g in groups {
+        let gid = g.id;
+        let open = pk.open.contains(&gid);
+        let on = p.groups_on.contains(&gid) && p.groups.contains(&gid);
+        let ppl: Vec<Person> = g.members.iter().map(|m| Person::Member(*m)).collect();
+        body = body.child(
+            div()
+                .id(SharedString::from(format!("pick-group-{gid}")))
+                .h(px(32.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("pick-group-open-{gid}")))
+                        .size(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon(
+                            if open { "chevron" } else { "chevronR" },
+                            12.,
+                            t.text_muted,
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(pk) = this.session().and_then(|s| s.agenda.picker.as_mut())
+                                && !pk.open.remove(&gid)
+                            {
+                                pk.open.insert(gid);
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                )
+                .child(check(t, on, t.text_muted))
+                .child(icon("users", 14., t.text_muted))
+                .child(div().flex_1().font_weight(W_MEDIUM).child(g.name.clone()))
+                .child(faces(s, t, &ppl))
+                .child(
+                    div()
+                        .w(px(20.))
+                        .flex()
+                        .justify_end()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(g.members.len().to_string()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_group(gid, cx)))
+                .test_support(),
+        );
+        if open {
+            for mid in &g.members {
+                if let Some(m) = member(s, *mid) {
+                    body = body.child(person_row(m, true, cx));
+                }
+            }
+        }
+    }
+    let naming = pk.naming.as_ref().map(|(i, _)| i.clone());
+    let foot = div()
+        .px(px(12.))
+        .py(px(8.))
+        .border_t_1()
+        .border_color(t.line)
+        .child(match naming {
+            Some(input) => div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_1().child(Input::new(&input).id("group-name")))
+                .into_any_element(),
+            None => div()
+                .id("group-save")
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .text_size(TEXT_SM)
+                .text_color(if shown.is_empty() {
+                    t.text_faint
+                } else {
+                    t.text_muted
+                })
+                .hover(|d| d.text_color(t.text))
+                .child(icon("plus", 13., t.text_muted))
+                .child(div().flex_1().child(tr("Save what is shown as a group")))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(tr("Esc")),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.start_group_name(window, cx)))
+                .test_support()
+                .into_any_element(),
+        });
+    gpui_kit::deferred(
+        div().absolute().left(px(4.)).top(px(32.)).child(menu_in(
+            "people-picker",
+            div().child(
+                menu_box(t)
+                    .id("people-picker")
+                    .relative()
+                    .w(px(380.))
+                    .p(px(0.))
+                    .max_h(px(560.))
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .px(px(12.))
+                            .pt(px(12.))
+                            .flex()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .font_weight(W_STRONG)
+                                    .child(tr("Show calendars")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_muted)
+                                    .child(crate::trf!("{} members", all.len())),
+                            ),
+                    )
+                    .child(div().px(px(12.)).pt(px(8.)).child(search_box(
+                        &pk.search,
+                        "people-find",
+                        t,
+                        cx,
+                    )))
+                    .child(body)
+                    .child(foot)
+                    .test_support(),
+            ),
+        )),
+    )
+    .with_priority(2)
+    .into_any_element()
+}
+
+// ---------- the Team view ----------
+
+/// Mockup Cal-Team: the Team calendar's events, then me and the people shown, then each group,
+/// a line per person with their week, the hours planned and a bar.
+pub fn team_view(
+    s: &Session,
+    days: &[i64],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    const NAME_W: f32 = 210.;
+    let now = today();
+    let shown = shown_people(s);
+    let mut grid = div()
+        .id("team-view")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col();
+    // Heading: the days.
+    let mut headrow = div()
+        .h(px(34.))
+        .flex_none()
+        .flex()
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            div()
+                .w(px(NAME_W))
+                .flex_none()
+                .border_r_1()
+                .border_color(t.line),
+        );
+    for (i, &day) in days.iter().enumerate() {
+        let (_, _, dd) = work::ymd(day);
+        let is_today = day == now;
+        headrow = headrow.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .when(i + 1 < days.len(), |d| d.border_r_1().border_color(t.line))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_color(t.text_muted)
+                        .child(tr(work::WEEKDAYS[work::weekday(day) as usize])),
+                )
+                .child(
+                    div()
+                        .font_weight(W_MEDIUM)
+                        .text_color(if is_today {
+                            t.accent_text
+                        } else {
+                            t.text_muted
+                        })
+                        .child(dd.to_string()),
+                ),
+        );
+    }
+    grid = grid.child(headrow);
+    // The Team calendar: everyone's events.
+    let team: Vec<&Event> = s.agenda.events.iter().filter(|e| e.team).collect();
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .min_h(px(36.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            div()
+                .w(px(NAME_W))
+                .flex_none()
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_r_1()
+                .border_color(t.line)
+                .child(icon("users", 14., t.text_muted))
+                .child(div().font_weight(W_MEDIUM).child(tr("Team")))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(tr("everyone")),
+                ),
+        );
+    for (i, &day) in days.iter().enumerate() {
+        let mut cell = day_cell(t, i + 1 < days.len());
+        for e in team.iter().filter(|e| e.on(day)) {
+            cell = cell.child(team_card(
+                s,
+                t,
+                &e.title,
+                e.start.map(work::clock),
+                e.colour,
+                Some(e.id),
+                None,
+                day,
+                cx,
+            ));
+        }
+        row = row.child(cell);
+    }
+    grid = grid.child(row);
+    // Me, then the people listed.
+    let mut people: Vec<MemberId> = s
+        .org
+        .as_ref()
+        .and_then(|o| o.me())
+        .map(|m| m.id)
+        .into_iter()
+        .collect();
+    for m in &s.prefs.calendar.people {
+        if !people.contains(m) {
+            people.push(*m);
+        }
+    }
+    for m in &people {
+        grid = grid.child(person_line(s, *m, days, &shown, t, cx));
+    }
+    // Groups, each folded or open (its members' lines).
+    for g in
+        s.agenda.groups.iter().filter(|g| {
+            s.prefs.calendar.groups.contains(&g.id) || s.agenda.team_open.contains(&g.id)
+        })
+    {
+        let gid = g.id;
+        let open = s.agenda.team_open.contains(&gid);
+        let ppl: Vec<Person> = g.members.iter().map(|m| Person::Member(*m)).collect();
+        let hours: u32 = g.members.iter().map(|m| load(s, *m, days)).sum();
+        grid = grid.child(
+            div()
+                .id(SharedString::from(format!("team-group-{gid}")))
+                .h(px(36.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .border_b_1()
+                .border_color(t.line)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon(
+                    if open { "chevron" } else { "chevronR" },
+                    12.,
+                    t.text_muted,
+                ))
+                .child(icon("users", 14., t.text_muted))
+                .child(div().font_weight(W_MEDIUM).child(g.name.clone()))
+                .child(faces(s, t, &ppl))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(crate::trf!(
+                            "{} people · {}",
+                            g.members.len(),
+                            work::duration(hours)
+                        )),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session()
+                        && !s.agenda.team_open.remove(&gid)
+                    {
+                        s.agenda.team_open.insert(gid);
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        );
+        if open {
+            for m in &g.members {
+                grid = grid.child(person_line(s, *m, days, &shown, t, cx));
+            }
+        }
+    }
+    // The other groups of the organization, folded.
+    grid
+}
+
+fn day_cell(t: &Tokens, border: bool) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .p(px(4.))
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .when(border, |d| d.border_r_1().border_color(t.line))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn team_card(
+    s: &Session,
+    t: &Tokens,
+    title: &str,
+    meta: Option<String>,
+    colour: cleis_core::work::Colour,
+    event: Option<EventId>,
+    task: Option<TaskId>,
+    day: i64,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let _ = s;
+    let bar = hue(t, colour);
+    let id = match (event, task) {
+        (Some(e), _) => format!("tm-ev-{e}-{day}"),
+        (_, Some(k)) => format!("tm-tk-{k}-{day}"),
+        _ => format!("tm-busy-{day}-{}", title.len()),
+    };
+    div()
+        .id(SharedString::from(id))
+        .relative()
+        .h(px(24.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .pl(px(if bar.is_some() { 11. } else { 8. }))
+        .pr(px(6.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(t.line)
+        .bg(super::agenda::card_body(t, bar))
+        .text_size(TEXT_SM)
+        .overflow_hidden()
+        .when(event.is_some() || task.is_some(), |d| {
+            d.cursor_pointer().hover(|d| d.border_color(t.line_strong))
+        })
+        .when(event.is_none() && task.is_none(), |d| d.opacity(0.7))
+        .when_some(bar, |d, c| {
+            d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(c))
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .font_weight(W_MEDIUM)
+                .child(if title.is_empty() {
+                    tr("Busy").to_owned()
+                } else {
+                    title.to_owned()
+                }),
+        )
+        .when_some(meta, |d, m| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_muted)
+                    .child(m),
+            )
+        })
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if let Some(e) = event {
+                this.edit_event(e, window, cx);
+            } else if let Some(k) = task {
+                this.edit_task(k, window, cx);
+            }
+        }))
+        .test_support()
+}
+
+/// Minutes planned for `m` over `days`: their events' lengths, their tasks' durations, what
+/// their published calendar holds.
+fn load(s: &Session, m: MemberId, days: &[i64]) -> u32 {
+    let mut total = 0u32;
+    let me = my_ids(s).contains(&m);
+    for &day in days {
+        if me {
+            for e in s
+                .agenda
+                .events
+                .iter()
+                .filter(|e| e.on(day) && !is_calendar(&s.agenda, e.space))
+            {
+                total += e.minutes().unwrap_or(0);
+            }
+            for k in s
+                .agenda
+                .tasks
+                .iter()
+                .filter(|k| k.on(day) && !is_calendar(&s.agenda, k.space))
+            {
+                total += k.duration.unwrap_or(0) / (k.span() as u32 + 1);
+            }
+        }
+        for e in s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.on(day) && e.involves(m))
+        {
+            total += e.minutes().unwrap_or(0);
+        }
+        for k in s.agenda.tasks.iter().filter(|k| k.on(day) && k.done_by(m)) {
+            total += k.duration.unwrap_or(0) / (k.span() as u32 + 1);
+        }
+        for mi in mirror_items(s, m, day) {
+            total += mi.minutes.unwrap_or(match (mi.start, mi.end) {
+                (Some(a), Some(b)) if b > a => u32::from(b - a),
+                _ => 0,
+            });
+        }
+    }
+    total
+}
+
+/// What the published calendar of `m` holds on `day`.
+pub fn mirror_items(s: &Session, m: MemberId, day: i64) -> Vec<&MirrorItem> {
+    s.agenda
+        .mirrors
+        .iter()
+        .filter(|x| x.member == m && x.share != Share::Nobody)
+        .flat_map(|x| x.items.iter())
+        .filter(|i| (i.day..=i.end_day.max(i.day)).contains(&day))
+        .collect()
+}
+
+fn person_line(
+    s: &Session,
+    m: MemberId,
+    days: &[i64],
+    shown: &[MemberId],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    const NAME_W: f32 = 210.;
+    let me = my_ids(s).contains(&m);
+    let name = member(s, m).map(|x| x.name.clone()).unwrap_or_default();
+    let minutes = load(s, m, days);
+    // A working week of 7 hours a day.
+    let room = (days
+        .iter()
+        .filter(|d| work::weekday(**d) < 5)
+        .count()
+        .max(1)
+        * 7
+        * 60) as f32;
+    let fill = (minutes as f32 / room).min(1.);
+    let on = me || shown.contains(&m);
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .min_h(px(64.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            div()
+                .w(px(NAME_W))
+                .flex_none()
+                .px(px(12.))
+                .py(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .border_r_1()
+                .border_color(t.line)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(tiny_face(s, t, &Person::Member(m)).size(px(22.)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .font_weight(W_MEDIUM)
+                                .child(if me {
+                                    crate::trf!("{} (me)", name)
+                                } else {
+                                    name
+                                }),
+                        )
+                        .when(!me, |d| {
+                            d.child(
+                                icon_button(format!("team-eye-{m}"), t, "eye", true)
+                                    .when(!on, |d| d.opacity(0.4))
+                                    .tooltip(tip(if on {
+                                        tr("Shown in the grid")
+                                    } else {
+                                        tr("Show in the grid")
+                                    }))
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| this.pick_person(m, cx)),
+                                    )
+                                    .test_support(),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(px(3.))
+                                .rounded_full()
+                                .bg(t.surface_active)
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(gpui_kit::relative(fill))
+                                        .rounded_full()
+                                        .bg(if fill > 0.9 {
+                                            t.warning_text
+                                        } else {
+                                            t.accent_text
+                                        }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_muted)
+                                .child(format!("{}h", minutes / 60)),
+                        ),
+                ),
+        );
+    for (i, &day) in days.iter().enumerate() {
+        let mut cell = day_cell(t, i + 1 < days.len());
+        for e in s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.on(day) && e.involves(m) && !e.team)
+        {
+            cell = cell.child(team_card(
+                s,
+                t,
+                &e.title,
+                e.start.map(work::clock).or(e.minutes().map(work::duration)),
+                e.colour,
+                Some(e.id),
+                None,
+                day,
+                cx,
+            ));
+        }
+        for k in s.agenda.tasks.iter().filter(|k| k.on(day) && k.done_by(m)) {
+            cell = cell.child(team_card(
+                s,
+                t,
+                &k.title,
+                k.duration.map(work::duration),
+                k.colour,
+                None,
+                Some(k.id),
+                day,
+                cx,
+            ));
+        }
+        // My own personal items count as mine.
+        if me {
+            for e in s
+                .agenda
+                .events
+                .iter()
+                .filter(|e| e.on(day) && !is_calendar(&s.agenda, e.space))
+            {
+                cell = cell.child(team_card(
+                    s,
+                    t,
+                    &e.title,
+                    e.start.map(work::clock),
+                    e.colour,
+                    Some(e.id),
+                    None,
+                    day,
+                    cx,
+                ));
+            }
+            for k in s
+                .agenda
+                .tasks
+                .iter()
+                .filter(|k| k.on(day) && !is_calendar(&s.agenda, k.space))
+            {
+                cell = cell.child(team_card(
+                    s,
+                    t,
+                    &k.title,
+                    k.duration.map(work::duration),
+                    k.colour,
+                    None,
+                    Some(k.id),
+                    day,
+                    cx,
+                ));
+            }
+        } else {
+            for mi in mirror_items(s, m, day) {
+                cell = cell.child(team_card(
+                    s,
+                    t,
+                    &mi.title,
+                    mi.start.map(work::clock),
+                    cleis_core::work::Colour::None,
+                    None,
+                    None,
+                    day,
+                    cx,
+                ));
+            }
+        }
+        row = row.child(cell);
+    }
+    row
+}
+
+// ---------- the bell ----------
+
+/// One line of the bell's panel.
+pub struct Note {
+    pub key: String,
+    pub at: i64,
+    pub kind: NoteKind,
+}
+
+pub enum NoteKind {
+    /// Someone invites me (Create invite): Yes, Maybe, No, Other time.
+    Invite(EventId),
+    /// Someone answered my invitation.
+    Answered(EventId, MemberId),
+    /// Someone put me in an event or gave me a task.
+    Added(Option<EventId>, Option<TaskId>),
+    /// An event of mine is about to start (its reminder).
+    Soon(EventId),
+}
+
+/// Unix seconds of `minutes` after midnight on `day`, here.
+fn local_ts(day: i64, minutes: u16) -> i64 {
+    use chrono::TimeZone;
+    let (y, m, d) = work::ymd(day);
+    chrono::Local
+        .with_ymd_and_hms(
+            y as i32,
+            m,
+            d,
+            u32::from(minutes / 60),
+            u32::from(minutes % 60),
+            0,
+        )
+        .earliest()
+        .map(|t| t.timestamp())
+        .unwrap_or(0)
+}
+
+/// The notifications (D-137: in the app only, never a popup): invitations, answers, what others
+/// gave me, reminders due; the newest first.
+pub fn notes(s: &Session) -> Vec<Note> {
+    let now = cleis_core::now();
+    let today = today();
+    let p = &s.prefs.calendar;
+    let mut out = vec![];
+    for e in &s.agenda.events {
+        let Some(me) = me_in(s, e.space) else {
+            // A personal event: its reminder only.
+            reminder_note(e, today, now, p, &mut out);
+            continue;
+        };
+        let mine = e.author == Some(me);
+        let past = e.end_day.max(e.day) < today && e.repeat == work::Repeat::Never;
+        if !mine && e.involves(me) && !past {
+            if e.invite && reply_of(s, e.id, me).is_none() {
+                out.push(Note {
+                    key: format!("inv:{}", e.id),
+                    at: e.created,
+                    kind: NoteKind::Invite(e.id),
+                });
+            } else {
+                out.push(Note {
+                    key: format!("add:{}", e.id),
+                    at: e.created,
+                    kind: NoteKind::Added(Some(e.id), None),
+                });
+            }
+        }
+        if mine {
+            for r in s
+                .agenda
+                .replies
+                .iter()
+                .filter(|r| r.event == e.id && r.member != me)
+            {
+                out.push(Note {
+                    key: format!("ans:{}:{}:{}", e.id, r.member, r.at),
+                    at: r.at,
+                    kind: NoteKind::Answered(e.id, r.member),
+                });
+            }
+        }
+        if e.involves(me) && reply_of(s, e.id, me).is_none_or(|r| r.answer != Answer::No) {
+            reminder_note(e, today, now, p, &mut out);
+        }
+    }
+    for k in &s.agenda.tasks {
+        let Some(me) = me_in(s, k.space) else {
+            continue;
+        };
+        if k.author != Some(me) && k.done_by(me) && k.done.is_none() {
+            out.push(Note {
+                key: format!("add:{}", k.id),
+                at: k.created,
+                kind: NoteKind::Added(None, Some(k.id)),
+            });
+        }
+    }
+    out.retain(|n| {
+        !p.dismissed.contains(&n.key) && p.snoozed.get(&n.key).is_none_or(|t| *t <= now)
+    });
+    out.sort_by_key(|n| std::cmp::Reverse(n.at));
+    // Answers and additions older than two weeks are no longer news.
+    out.retain(|n| {
+        matches!(n.kind, NoteKind::Invite(_) | NoteKind::Soon(_)) || n.at > now - 14 * 86_400
+    });
+    out
+}
+
+fn reminder_note(
+    e: &Event,
+    today: i64,
+    now: i64,
+    _p: &cleis_core::settings::CalendarPrefs,
+    out: &mut Vec<Note>,
+) {
+    let (Some(before), Some(start)) = (e.reminder, e.start) else {
+        return;
+    };
+    if !e.on(today) {
+        return;
+    }
+    let at = local_ts(today, start);
+    let from = at - i64::from(before) * 60;
+    let until = at + i64::from(e.minutes().unwrap_or(30)) * 60;
+    if (from..until).contains(&now) {
+        out.push(Note {
+            key: format!("rem:{}:{today}", e.id),
+            at: from,
+            kind: NoteKind::Soon(e.id),
+        });
+    }
+}
+
+/// How many notifications are new (after "Mark all read"), reminders due always counted.
+pub fn unread(s: &Session) -> usize {
+    let seen = s.prefs.calendar.seen;
+    notes(s)
+        .iter()
+        .filter(|n| n.at > seen || matches!(n.kind, NoteKind::Soon(_) | NoteKind::Invite(_)))
+        .count()
+}
+
+/// The bell of the top bar, its count, and its panel.
+pub fn bell(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let n = unread(s);
+    let open = s.agenda.bell;
+    div()
+        .relative()
+        .child(
+            icon_button("bell", t, "bell", false)
+                .no_drag()
+                .occlude()
+                .when(open, |d| d.bg(t.surface_hover))
+                .tooltip(tip(tr("Notifications")))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.agenda.bell = !s.agenda.bell;
+                        s.agenda.new_menu = false;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(n > 0, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top(px(1.))
+                    .right(px(0.))
+                    .min_w(px(14.))
+                    .h(px(14.))
+                    .px(px(3.))
+                    .rounded_full()
+                    .bg(t.primary)
+                    .text_color(t.primary_ink)
+                    .text_size(px(9.))
+                    .line_height(px(14.))
+                    .font_weight(W_STRONG)
+                    .flex()
+                    .justify_center()
+                    .child(n.min(99).to_string()),
+            )
+        })
+        .when(open, |d| {
+            d.child(popup_below(bell_panel(s, t, cx), CONTROL_MD))
+        })
+}
+
+fn answer_line(a: Answer, who: &str) -> String {
+    match a {
+        Answer::Yes => crate::trf!("{} accepted", who),
+        Answer::Maybe => crate::trf!("{} answered maybe", who),
+        Answer::No => crate::trf!("{} declined", who),
+        Answer::Other => crate::trf!("{} proposes another time", who),
+    }
+}
+
+fn bell_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let all = notes(s);
+    let now = cleis_core::now();
+    let start_of_day = local_ts(today(), 0);
+    let mut list = div().flex().flex_col();
+    let mut section = None;
+    if all.is_empty() {
+        list = list.child(
+            div()
+                .p(px(16.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(tr("Nothing new")),
+        );
+    }
+    for n in all.iter().take(30) {
+        let sec = if n.at >= start_of_day || matches!(n.kind, NoteKind::Soon(_)) {
+            "Today"
+        } else {
+            "Earlier"
+        };
+        if section != Some(sec) {
+            section = Some(sec);
+            list = list.child(
+                div()
+                    .px(px(14.))
+                    .pt(px(10.))
+                    .pb(px(4.))
+                    .text_size(TEXT_XS)
+                    .font_weight(W_MEDIUM)
+                    .text_color(t.text_muted)
+                    .child(tr(sec)),
+            );
+        }
+        let unread = n.at > s.prefs.calendar.seen;
+        list = list.child(note_row(s, n, unread, now, t, cx));
+    }
+    menu_in(
+        "bell-panel",
+        div().child(
+            menu_box(t)
+                .id("bell-panel")
+                .relative()
+                .w(px(400.))
+                .p(px(0.))
+                .max_h(px(620.))
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .px(px(14.))
+                        .py(px(10.))
+                        .flex()
+                        .items_center()
+                        .border_b_1()
+                        .border_color(t.line)
+                        .child(
+                            div()
+                                .flex_1()
+                                .font_weight(W_STRONG)
+                                .child(tr("Notifications")),
+                        )
+                        .child(
+                            div()
+                                .id("bell-read")
+                                .text_size(TEXT_SM)
+                                .text_color(t.accent_text)
+                                .cursor_pointer()
+                                .hover(|d| d.underline())
+                                .child(tr("Mark all read"))
+                                .on_click(cx.listener(|this, _, _, cx| this.mark_all_read(cx)))
+                                .test_support(),
+                        ),
+                )
+                .child(list)
+                .test_support(),
+        ),
+    )
+}
+
+fn small_btn(id: String, t: &Tokens, label: &'static str, on: bool) -> gpui_kit::Stateful<Div> {
+    button(
+        SharedString::from(id),
+        t,
+        if on {
+            BtnKind::Primary
+        } else {
+            BtnKind::Default
+        },
+        true,
+    )
+    .child(tr(label))
+}
+
+fn note_row(
+    s: &Session,
+    n: &Note,
+    unread: bool,
+    now: i64,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let ev = |id: EventId| s.agenda.events.iter().find(|e| e.id == id);
+    let when = |e: &Event| {
+        let mut v = vec![short_date(e.day)];
+        if let Some(a) = e.start {
+            v.push(match e.end {
+                Some(b) => format!("{} – {}", work::clock(a), work::clock(b)),
+                None => work::clock(a),
+            });
+        }
+        v.join(" · ")
+    };
+    let key = n.key.clone();
+    let (face, title, line, actions): (Div, String, String, Div) = match &n.kind {
+        NoteKind::Invite(id) => {
+            let Some(e) = ev(*id) else {
+                return div().into_any_element();
+            };
+            let who = from_whom(s, e.author, e.space).unwrap_or_default();
+            let id = *id;
+            let proposing = s.agenda.proposal.as_ref().filter(|p| p.event == id);
+            let mut acts =
+                div().flex().flex_col().gap(px(8.)).child(
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .child(
+                            small_btn(format!("inv-yes-{id}"), t, "Yes", false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.answer(id, Answer::Yes, cx)
+                                }))
+                                .test_support(),
+                        )
+                        .child(
+                            small_btn(format!("inv-maybe-{id}"), t, "Maybe", false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.answer(id, Answer::Maybe, cx)
+                                }))
+                                .test_support(),
+                        )
+                        .child(
+                            small_btn(format!("inv-no-{id}"), t, "No", false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.answer(id, Answer::No, cx)
+                                }))
+                                .test_support(),
+                        )
+                        .child(
+                            small_btn(
+                                format!("inv-other-{id}"),
+                                t,
+                                "Other time",
+                                proposing.is_some(),
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.start_proposal(id, window, cx)
+                            }))
+                            .test_support(),
+                        ),
+                );
+            if let Some(p) = proposing {
+                acts = acts.child(
+                    div()
+                        .p(px(10.))
+                        .rounded(RADIUS_MD)
+                        .border_1()
+                        .border_color(t.line)
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(
+                                    icon_button("prop-day-prev", t, "chevronL", true)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.proposal_step(-1, 0, cx)
+                                        }))
+                                        .test_support(),
+                                )
+                                .child(
+                                    div()
+                                        .h(CONTROL_SM)
+                                        .px(px(8.))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .rounded(RADIUS_MD)
+                                        .border_1()
+                                        .border_color(t.line_strong)
+                                        .child(icon("calendar", 13., t.text_muted))
+                                        .child(short_date(p.day)),
+                                )
+                                .child(
+                                    icon_button("prop-day-next", t, "chevronR", true)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.proposal_step(1, 0, cx)
+                                        }))
+                                        .test_support(),
+                                )
+                                .child(
+                                    icon_button("prop-earlier", t, "chevronL", true)
+                                        .tooltip(tip(tr("15 min earlier")))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.proposal_step(0, -15, cx)
+                                        }))
+                                        .test_support(),
+                                )
+                                .child(
+                                    div()
+                                        .h(CONTROL_SM)
+                                        .px(px(8.))
+                                        .flex()
+                                        .items_center()
+                                        .rounded(RADIUS_MD)
+                                        .border_1()
+                                        .border_color(t.line_strong)
+                                        .child(work::clock(p.start)),
+                                )
+                                .child(
+                                    icon_button("prop-later", t, "chevronR", true)
+                                        .tooltip(tip(tr("15 min later")))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.proposal_step(0, 15, cx)
+                                        }))
+                                        .test_support(),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(div().flex_1().child(Input::new(&p.note).id("prop-note")))
+                                .child(
+                                    button("prop-send", t, BtnKind::Primary, true)
+                                        .child(tr("Send"))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.send_proposal(cx)),
+                                        )
+                                        .test_support(),
+                                ),
+                        ),
+                );
+            }
+            (
+                tiny_face(s, t, &Person::Member(e.author.unwrap_or_default())).size(px(26.)),
+                e.title.clone(),
+                crate::trf!("{} invites you · {}", who, when(e)),
+                acts,
+            )
+        }
+        NoteKind::Answered(id, m) => {
+            let Some(e) = ev(*id) else {
+                return div().into_any_element();
+            };
+            let Some(r) = reply_of(s, *id, *m) else {
+                return div().into_any_element();
+            };
+            let name = member(s, *m).map(|x| x.name.clone()).unwrap_or_default();
+            let first = name.split_whitespace().next().unwrap_or(&name).to_owned();
+            let mut line = answer_line(r.answer, &first);
+            if let (Answer::Other, Some(d)) = (r.answer, r.day) {
+                line = format!(
+                    "{line} · {}{}",
+                    short_date(d),
+                    r.start
+                        .map(|x| format!(" {}", work::clock(x)))
+                        .unwrap_or_default()
+                );
+            }
+            if !r.note.is_empty() {
+                line = format!("{line} · “{}”", r.note);
+            }
+            let (id, m) = (*id, *m);
+            let acts = div()
+                .flex()
+                .gap(px(6.))
+                .when(r.answer == Answer::Other, |d| {
+                    d.child(
+                        small_btn(format!("take-time-{id}-{m}"), t, "Take this time", false)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.take_proposal(id, m, cx)),
+                            )
+                            .test_support(),
+                    )
+                });
+            (
+                tiny_face(s, t, &Person::Member(m)).size(px(26.)),
+                e.title.clone(),
+                line,
+                acts,
+            )
+        }
+        NoteKind::Added(e, k) => {
+            if let Some(e) = e.and_then(ev) {
+                let who = from_whom(s, e.author, e.space).unwrap_or_default();
+                let id = e.id;
+                (
+                    tiny_face(s, t, &Person::Member(e.author.unwrap_or_default())).size(px(26.)),
+                    e.title.clone(),
+                    crate::trf!("{} added you · {}", who, when(e)),
+                    div().flex().child(
+                        small_btn(format!("open-ev-{id}"), t, "Open", false)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.edit_event(id, window, cx)
+                            }))
+                            .test_support(),
+                    ),
+                )
+            } else if let Some(k) = k.and_then(|k| s.agenda.tasks.iter().find(|x| x.id == k)) {
+                let who = from_whom(s, k.author, k.space).unwrap_or_default();
+                let mut what = vec![];
+                if let Some(d) = k.day {
+                    what.push(short_date(d));
+                }
+                if let Some(du) = k.duration {
+                    what.push(work::duration(du));
+                }
+                (
+                    tiny_face(s, t, &Person::Member(k.author.unwrap_or_default())).size(px(26.)),
+                    k.title.clone(),
+                    crate::trf!("{} added a task for you · {}", who, what.join(" · ")),
+                    div(),
+                )
+            } else {
+                return div().into_any_element();
+            }
+        }
+        NoteKind::Soon(id) => {
+            let Some(e) = ev(*id) else {
+                return div().into_any_element();
+            };
+            let mins = e
+                .start
+                .map(|st| (local_ts(today(), st) - now) / 60)
+                .unwrap_or(0);
+            let title = if mins > 0 {
+                crate::trf!("{} in {} min", e.title, mins)
+            } else {
+                crate::trf!("{} now", e.title)
+            };
+            let id = *id;
+            let k1 = key.clone();
+            (
+                div()
+                    .size(px(26.))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(t.surface_active)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon("bell", 13., t.text_muted)),
+                title,
+                when(e),
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(
+                        small_btn(format!("soon-open-{id}"), t, "Open", false)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.edit_event(id, window, cx)
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        small_btn(format!("soon-snooze-{id}"), t, "In 5 min", false)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.snooze(k1.clone(), 5, cx)),
+                            )
+                            .test_support(),
+                    ),
+            )
+        }
+    };
+    let k2 = key.clone();
+    div()
+        .id(SharedString::from(format!("note-{}", n.key)))
+        .group(SharedString::from(format!("noterow-{}", n.key)))
+        .px(px(14.))
+        .py(px(10.))
+        .flex()
+        .items_start()
+        .gap(px(10.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            div()
+                .w(px(6.))
+                .pt(px(10.))
+                .child(div().when(unread, |d| d.size(px(6.)).rounded_full().bg(t.accent_text))),
+        )
+        .child(face)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().font_weight(W_STRONG).child(title))
+                .child(
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(line),
+                )
+                .child(div().pt(px(6.)).child(actions)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(crate::format::when(n.at, cleis_core::now())),
+                )
+                .child(
+                    div()
+                        .invisible()
+                        .group_hover(SharedString::from(format!("noterow-{}", n.key)), |d| {
+                            d.visible()
+                        })
+                        .child(
+                            icon_button(format!("note-x-{}", n.key), t, "x", true)
+                                .tooltip(tip(tr("Dismiss")))
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.dismiss(k2.clone(), cx)),
+                                )
+                                .test_support(),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
+// ---------- the drag of a card ----------
+
+/// What a card's drag carries: the card moved, or one of its edges (several days).
+#[derive(Clone)]
+pub struct CardDrag {
+    pub event: Option<EventId>,
+    pub task: Option<TaskId>,
+    pub edge: Edge,
+    pub title: SharedString,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Move,
+    Start,
+    End,
+}
+
+/// What follows the pointer while a card moves.
+pub struct CardGhost(pub SharedString);
+
+impl Render for CardGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = tokens(cx).clone();
+        div()
+            .h(px(26.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .rounded(RADIUS_MD)
+            .shadow_lg()
+            .opacity(0.92)
+            .text_size(TEXT_SM)
+            .font_weight(W_MEDIUM)
+            .text_color(t.text)
+            .child(self.0.clone())
+    }
+}
+
+pub fn card_ghost(
+    d: &CardDrag,
+    _: gpui_kit::Point<gpui_kit::Pixels>,
+    _: &mut Window,
+    cx: &mut gpui_kit::App,
+) -> Entity<CardGhost> {
+    let title = d.title.clone();
+    if d.edge == Edge::Move {
+        cx.new(|_| CardGhost(title))
+    } else {
+        cx.new(|_| CardGhost(SharedString::default()))
+    }
+}
+
+// ---------- actions ----------
+
+impl CleisApp {
+    /// Makes the organization's calendar space when it has none and this member may (D-149):
+    /// given to every member, like the organization's "Uncategorized" contacts.
+    pub fn ensure_calendar(&mut self, key: &str, cx: &mut Context<Self>) -> Option<SpaceId> {
+        if let Some(sp) = self.session().and_then(|s| calendar_of(s, key)) {
+            return Some(sp);
+        }
+        let manage = self
+            .session()?
+            .all_orgs()
+            .find(|o| o.m.key() == key)
+            .is_some_and(|o| o.can(Perm::Manage) && o.state.is_some());
+        if !manage {
+            return None;
+        }
+        self.in_org(key, |app| app.org_new_calendar_space(cx))
+            .flatten()
+    }
+
+    /// Calendar tab opened: an admin makes the organizations' calendars for everyone.
+    pub fn agenda_opened(&mut self, cx: &mut Context<Self>) {
+        for key in self.org_keys() {
+            let _ = self.ensure_calendar(&key, cx);
+        }
+    }
+
+    pub fn toggle_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.session().is_some_and(|s| s.agenda.picker.is_some());
+        if open {
+            if let Some(s) = self.session() {
+                s.agenda.picker = None;
+            }
+            cx.notify();
+            return;
+        }
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Name or e-mail")));
+        search.update(cx, |i, cx| i.focus(window, cx));
+        let sub = cx.subscribe_in(
+            &search,
+            window,
+            |_: &mut CleisApp, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        );
+        if let Some(s) = self.session() {
+            s.agenda.picker = Some(Picker {
+                search,
+                open: BTreeSet::new(),
+                naming: None,
+                _sub: sub,
+            });
+            s.agenda.share_menu = false;
+        }
+        cx.notify();
+    }
+
+    /// A colleague ticked or unticked: listed under People and shown, or no longer shown.
+    pub fn pick_person(&mut self, id: MemberId, cx: &mut Context<Self>) {
+        self.calendar_prefs_with(
+            move |p| {
+                if !p.people.contains(&id) {
+                    p.people.push(id);
+                    p.hidden.remove(&id);
+                } else if p.hidden.contains(&id) {
+                    p.hidden.remove(&id);
+                } else {
+                    p.hidden.insert(id);
+                }
+            },
+            cx,
+        );
+        self.publish_mirrors(cx);
+    }
+
+    fn pick_group(&mut self, id: GroupId, cx: &mut Context<Self>) {
+        self.calendar_prefs_with(
+            move |p| {
+                if !p.groups.contains(&id) {
+                    p.groups.push(id);
+                    p.groups_on.insert(id);
+                } else if !p.groups_on.remove(&id) {
+                    p.groups_on.insert(id);
+                }
+            },
+            cx,
+        )
+    }
+
+    fn start_group_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let empty = self.session().is_none_or(|s| shown_people(s).is_empty());
+        if empty {
+            self.toast(tr("Tick the people of the group first"), cx);
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Name of the group")));
+        input.update(cx, |i, cx| i.focus(window, cx));
+        let sub = cx.subscribe_in(&input, window, |this: &mut CleisApp, st, ev, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                let name = st.read(cx).value().trim().to_string();
+                this.save_group(name, cx);
+            }
+        });
+        if let Some(pk) = self.session().and_then(|s| s.agenda.picker.as_mut()) {
+            pk.naming = Some((input, sub));
+        }
+        cx.notify();
+    }
+
+    /// "Save what is shown as a group": everyone in the organization sees it.
+    fn save_group(&mut self, name: String, cx: &mut Context<Self>) {
+        if name.is_empty() {
+            return;
+        }
+        let Some(key) = self
+            .session()
+            .and_then(|s| s.org.as_ref().map(|o| o.m.key()))
+        else {
+            return;
+        };
+        let Some(space) = self.ensure_calendar(&key, cx) else {
+            self.toast(tr("An admin opens the organization's calendar first"), cx);
+            return;
+        };
+        let Some(s) = self.session() else { return };
+        let g = Group {
+            id: GroupId::new(),
+            space: Some(space),
+            name,
+            members: shown_people(s),
+            updated: cleis_core::now(),
+        };
+        match s.vault.put_group(space, &g) {
+            Ok(()) => {
+                let id = g.id;
+                s.agenda.groups.push(g);
+                s.prefs.calendar.groups.push(id);
+                s.prefs.calendar.groups_on.insert(id);
+                let _ = s.vault.set_preferences(&s.prefs);
+                if let Some(pk) = s.agenda.picker.as_mut() {
+                    pk.naming = None;
+                }
+                s.toast = Some(tr("Group saved").into());
+            }
+            Err(e) => s.toast = Some(crate::trf!("Not saved: {}", e).into()),
+        }
+        cx.notify();
+    }
+
+    fn set_share(&mut self, v: Share, cx: &mut Context<Self>) {
+        self.calendar_prefs_with(move |p| p.share = v, cx);
+        if let Some(s) = self.session() {
+            s.agenda.share_menu = false;
+        }
+        self.publish_mirrors(cx);
+    }
+
+    /// My personal calendar published to each organization's members, as Settings › Calendar
+    /// says (D-131): six weeks back, twelve ahead.
+    pub fn publish_mirrors(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let share = s.prefs.calendar.share;
+        let now = today();
+        let personal_e: Vec<&Event> = s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| !is_calendar(&s.agenda, e.space))
+            .collect();
+        let personal_t: Vec<&Task> = s
+            .agenda
+            .tasks
+            .iter()
+            .filter(|t| !is_calendar(&s.agenda, t.space))
+            .collect();
+        let mut out = vec![];
+        for sp in &s.agenda.spaces {
+            let Some(me) = me_in(s, sp.id) else { continue };
+            let mut m = work::mirror(me, share, &personal_e, &personal_t, now - 42, now + 84);
+            m.space = Some(sp.id);
+            let same = s
+                .agenda
+                .mirrors
+                .iter()
+                .find(|x| x.member == me && x.space == Some(sp.id))
+                .is_some_and(|x| x.share == m.share && x.items == m.items);
+            if !same {
+                out.push((sp.id, m));
+            }
+        }
+        for (sp, m) in out {
+            if s.vault.put_mirror(sp, &m).is_ok() {
+                s.agenda
+                    .mirrors
+                    .retain(|x| !(x.member == m.member && x.space == Some(sp)));
+                s.agenda.mirrors.push(m);
+            }
+        }
+        s.agenda.mirror_dirty = false;
+        cx.notify();
+    }
+
+    /// Mark all read (mockup Notifications).
+    fn mark_all_read(&mut self, cx: &mut Context<Self>) {
+        let now = cleis_core::now();
+        self.calendar_prefs_with(move |p| p.seen = now, cx);
+    }
+
+    fn dismiss(&mut self, key: String, cx: &mut Context<Self>) {
+        self.calendar_prefs_with(
+            move |p| {
+                p.dismissed.insert(key);
+                // Forget what was dismissed long ago (the keys of old items).
+                if p.dismissed.len() > 400 {
+                    let keep: BTreeSet<String> =
+                        p.dismissed.iter().rev().take(300).cloned().collect();
+                    p.dismissed = keep;
+                }
+            },
+            cx,
+        )
+    }
+
+    fn snooze(&mut self, key: String, minutes: i64, cx: &mut Context<Self>) {
+        let until = cleis_core::now() + minutes * 60;
+        self.calendar_prefs_with(
+            move |p| {
+                p.snoozed.retain(|_, t| *t > cleis_core::now());
+                p.snoozed.insert(key, until);
+            },
+            cx,
+        )
+    }
+
+    /// My answer to an invitation: a record of mine, beside the event (conception § 5.1).
+    pub fn answer(&mut self, event: EventId, answer: Answer, cx: &mut Context<Self>) {
+        self.write_reply(event, answer, None, String::new(), cx);
+    }
+
+    fn write_reply(
+        &mut self,
+        event: EventId,
+        answer: Answer,
+        when: Option<(i64, u16)>,
+        note: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let Some(e) = s.agenda.events.iter().find(|e| e.id == event) else {
+            return;
+        };
+        let space = e.space;
+        let Some(me) = me_in(s, space) else { return };
+        let r = Reply {
+            event,
+            member: me,
+            answer,
+            day: when.map(|w| w.0),
+            start: when.map(|w| w.1),
+            note,
+            at: cleis_core::now(),
+        };
+        match s.vault.put_reply(space, &r) {
+            Ok(()) => {
+                s.agenda
+                    .replies
+                    .retain(|x| !(x.event == event && x.member == me));
+                s.agenda.replies.push(r);
+                s.agenda.proposal = None;
+                s.toast = Some(tr("Answer sent").into());
+            }
+            Err(e) => s.toast = Some(crate::trf!("Not saved: {}", e).into()),
+        }
+        cx.notify();
+    }
+
+    fn start_proposal(&mut self, event: EventId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((day, start)) = self.session().and_then(|s| {
+            s.agenda
+                .events
+                .iter()
+                .find(|e| e.id == event)
+                .map(|e| (e.day, e.start.unwrap_or(9 * 60)))
+        }) else {
+            return;
+        };
+        let note = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Add a word…")));
+        if let Some(s) = self.session() {
+            s.agenda.proposal = if s.agenda.proposal.as_ref().is_some_and(|p| p.event == event) {
+                None
+            } else {
+                Some(Proposal {
+                    event,
+                    day,
+                    start,
+                    note,
+                })
+            };
+        }
+        cx.notify();
+    }
+
+    fn proposal_step(&mut self, days: i64, minutes: i32, cx: &mut Context<Self>) {
+        if let Some(p) = self.session().and_then(|s| s.agenda.proposal.as_mut()) {
+            p.day += days;
+            p.start = (i32::from(p.start) + minutes).clamp(0, 23 * 60 + 45) as u16;
+        }
+        cx.notify();
+    }
+
+    fn send_proposal(&mut self, cx: &mut Context<Self>) {
+        let Some((event, day, start, note)) = self.session().and_then(|s| {
+            s.agenda.proposal.as_ref().map(|p| {
+                (
+                    p.event,
+                    p.day,
+                    p.start,
+                    p.note.read(cx).value().trim().to_string(),
+                )
+            })
+        }) else {
+            return;
+        };
+        self.write_reply(event, Answer::Other, Some((day, start)), note, cx);
+    }
+
+    /// The organizer takes the time proposed: the event moves, its length kept; the one who
+    /// proposed it is counted in (their answer becomes Yes when they next look).
+    fn take_proposal(&mut self, event: EventId, m: MemberId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(r) = reply_of(s, event, m).cloned() else {
+            return;
+        };
+        let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == event) else {
+            return;
+        };
+        let span = e.end_day - e.day;
+        if let Some(d) = r.day {
+            e.day = d;
+            e.end_day = d + span;
+        }
+        if let (Some(a), Some(st)) = (e.start, r.start) {
+            let len = e.end.map(|b| b.saturating_sub(a));
+            e.start = Some(st);
+            e.end = len.map(|l| (st + l).min(23 * 60 + 59));
+        }
+        e.updated = cleis_core::now();
+        let e = e.clone();
+        let key = format!("ans:{}:{}:{}", event, m, r.at);
+        match s.vault.put_event(&e) {
+            Ok(()) => s.toast = Some(crate::trf!("Moved to {}", short_date(e.day)).into()),
+            Err(x) => s.toast = Some(crate::trf!("Not saved: {}", x).into()),
+        }
+        self.dismiss(key, cx);
+    }
+
+    /// A card dropped on `day`: moved there, or its first or last day set there.
+    pub fn drop_card(&mut self, d: &CardDrag, day: i64, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let now = cleis_core::now();
+        let result = if let Some(id) = d.event {
+            let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == id) else {
+                return;
+            };
+            let span = (e.end_day - e.day).max(0);
+            match d.edge {
+                Edge::Move => {
+                    e.day = day;
+                    e.end_day = day + span;
+                }
+                Edge::Start => e.day = day.min(e.end_day),
+                Edge::End => e.end_day = day.max(e.day),
+            }
+            e.updated = now;
+            let e = e.clone();
+            s.vault.put_event(&e)
+        } else if let Some(id) = d.task {
+            let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == id) else {
+                return;
+            };
+            let first = k.day.unwrap_or(day);
+            let last = k.last_day().unwrap_or(day);
+            let (a, b) = match d.edge {
+                Edge::Move => (day, day + (last - first)),
+                Edge::Start => (day.min(last), last),
+                Edge::End => (first, day.max(first)),
+            };
+            k.day = Some(a);
+            k.end_day = (b > a).then_some(b);
+            k.updated = now;
+            let k = k.clone();
+            s.vault.put_task(&k)
+        } else {
+            return;
+        };
+        if let Err(e) = result {
+            s.toast = Some(crate::trf!("Not saved: {}", e).into());
+        }
+        s.agenda.mirror_dirty = true;
+        cx.notify();
+    }
+
+    /// Right-click › Private: kept out of what others see of my calendar.
+    pub fn toggle_private(&mut self, id: EventId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == id) {
+            e.private = !e.private;
+            e.updated = cleis_core::now();
+            let e = e.clone();
+            if let Err(x) = s.vault.put_event(&e) {
+                s.toast = Some(crate::trf!("Not saved: {}", x).into());
+            }
+        }
+        self.publish_mirrors(cx);
+    }
+
+    /// Deletes an event or a task (right-click › Delete, the form's Delete).
+    pub fn delete_work(
+        &mut self,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let r = if let Some(id) = event {
+            s.agenda.events.retain(|x| x.id != id);
+            // Its answers go with it.
+            let gone: Vec<MemberId> = s
+                .agenda
+                .replies
+                .iter()
+                .filter(|r| r.event == id)
+                .map(|r| r.member)
+                .collect();
+            for m in gone {
+                let _ = s.vault.purge_reply(id, m);
+            }
+            s.agenda.replies.retain(|r| r.event != id);
+            s.vault.purge_event(id)
+        } else if let Some(id) = task {
+            s.agenda.tasks.retain(|x| x.id != id);
+            if s.agenda.task == Some(id) {
+                s.agenda.task = None;
+            }
+            s.vault.purge_task(id)
+        } else {
+            return;
+        };
+        s.toast = Some(match r {
+            Ok(_) => tr("Deleted").into(),
+            Err(e) => crate::trf!("Not saved: {}", e).into(),
+        });
+        s.agenda.mirror_dirty = true;
+        cx.notify();
+    }
+
+    /// Every second (the app's ticker): my published calendar follows my changes.
+    pub fn agenda_tick(&mut self, cx: &mut Context<Self>) {
+        let due = self
+            .session()
+            .is_some_and(|s| s.agenda.mirror_dirty && !s.agenda.spaces.is_empty());
+        if due {
+            self.publish_mirrors(cx);
+        }
+    }
+}

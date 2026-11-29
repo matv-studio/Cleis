@@ -33,6 +33,8 @@ pub enum CtxTarget {
     PasswordField(EntryId),
     /// The sidebar's Trash (mockup 47e).
     Trash,
+    /// A card of the calendar: an event or a task.
+    Work(Option<cleis_core::EventId>, Option<cleis_core::TaskId>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,8 +223,81 @@ fn off(el: Stateful<Div>, why: &'static str, cx: &mut Context<CleisApp>) -> AnyE
 }
 
 /// Whether a floating menu other than a right-click one is open (audit U-2).
+/// Right-click on a calendar card: open, done, private, delete.
+fn work_menu(
+    s: &Session,
+    event: Option<cleis_core::EventId>,
+    task: Option<cleis_core::TaskId>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<Div> {
+    let mut r = Rows::new(t);
+    if let Some(id) = event {
+        let e = s.agenda.events.iter().find(|e| e.id == id)?;
+        r.row(act(
+            item("cx-work-open", t, "pen", tr("Open"), None, false),
+            cx,
+            move |this, window, cx| this.edit_event(id, window, cx),
+        ));
+        // Private: kept out of my calendar as others see it (personal events only).
+        if !super::agenda_org::is_calendar(&s.agenda, e.space) {
+            r.row(act(
+                item(
+                    "cx-work-private",
+                    t,
+                    "lock",
+                    if e.private {
+                        tr("Not private")
+                    } else {
+                        tr("Private")
+                    },
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| this.toggle_private(id, cx),
+            ));
+        }
+    }
+    if let Some(id) = task {
+        let k = s.agenda.tasks.iter().find(|k| k.id == id)?;
+        r.row(act(
+            item("cx-work-open", t, "pen", tr("Open"), None, false),
+            cx,
+            move |this, window, cx| this.edit_task(id, window, cx),
+        ));
+        r.row(act(
+            item(
+                "cx-work-done",
+                t,
+                "check",
+                if k.done.is_some() {
+                    tr("Mark as not done")
+                } else {
+                    tr("Mark as done")
+                },
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.toggle_task(id, cx),
+        ));
+    }
+    r.sep();
+    r.row(act(
+        item("cx-work-delete", t, "trash", tr("Delete"), None, true),
+        cx,
+        move |this, _, cx| this.delete_work(event, task, cx),
+    ));
+    Some(r.menu)
+}
+
 pub fn menu_open(s: &Session) -> bool {
-    s.filter_menu
+    s.agenda.new_menu
+        || s.agenda.bell
+        || s.agenda.picker.is_some()
+        || s.agenda.share_menu
+        || s.filter_menu
         || s.calendar.is_some()
         || s.wheel.is_some()
         || s.sync_menu
@@ -279,6 +354,7 @@ pub fn render(
         CtxTarget::SidebarVoid => (sidebar_void_menu(s, t, cx), None),
         CtxTarget::ContactsVoid => (contacts_void_menu(s, t, cx), None),
         CtxTarget::PasswordField(id) => (password_field_menu(s, id, t, cx)?, None),
+        CtxTarget::Work(e, k) => (work_menu(s, e, k, t, cx)?, None),
         // Mockup 47e: open it, or empty it (asked first, as from the Trash page).
         CtxTarget::Trash => {
             let mut r = Rows::new(t);
@@ -1454,6 +1530,11 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         s.filter_menu = false;
         s.calendar = None;
+        s.agenda.new_menu = false;
+        s.agenda.bell = false;
+        s.agenda.picker = None;
+        s.agenda.share_menu = false;
+        s.agenda.proposal = None;
         let wheel = s.wheel.take().is_some();
         s.sync_menu = false;
         s.place_menu = None;
@@ -1619,8 +1700,15 @@ impl CleisApp {
         let closed = if s.ctx.is_some() {
             s.ctx = None;
             true
-        } else if s.agenda.new_menu {
+        } else if s.agenda.new_menu
+            || s.agenda.bell
+            || s.agenda.picker.is_some()
+            || s.agenda.share_menu
+        {
             s.agenda.new_menu = false;
+            s.agenda.bell = false;
+            s.agenda.picker = None;
+            s.agenda.share_menu = false;
             true
         } else if s.agenda.form.as_ref().is_some_and(|f| f.menu.is_some()) {
             if let Some(f) = s.agenda.form.as_mut() {

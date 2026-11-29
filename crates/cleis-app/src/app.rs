@@ -812,6 +812,8 @@ impl CleisApp {
                     app.org_idle_check(cx);
                     // D-122: a new day may move renewal dates on.
                     app.roll_renewals(cx);
+                    // My calendar as the organizations' members see it (D-149).
+                    app.agenda_tick(cx);
                     app.idle_lock_due().then_some(app.main_window).flatten()
                 }) else {
                     break;
