@@ -4,7 +4,9 @@
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
   `docs/CONCEPTION-travail.md` (socle commun d'objets scellés reliés par `ObjectRef` /
   `PersonRef`, rétroliens calculés sur l'appareil, fusion champ par champ, pages en CRDT).
-  En attente des choix de l'utilisateur (§ 11), puis maquettes de l'étape 0-1.
+  Maquettes des 9 écrans sur le canevas https://claude.ai/artifact/NnZejvDHRFYBXkP13heQfe
+  (générées par des scripts Python hors dépôt). En attente : validation des maquettes et choix
+  de l'utilisateur (§ 11), puis décisions D-128+ et étape 0 (socle `ObjectRef`).
 
 ## 28/11/2026 soir (0.2.5 en préparation)
 - 0.2.4 publiée par l'utilisateur. Version passée à 0.2.5.

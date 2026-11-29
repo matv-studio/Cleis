@@ -1,7 +1,11 @@
 # Cleis — Calendrier, tâches, réunions, projets, pages : conception
 
-Proposition du 29/11/2026, à valider avant toute maquette (règle « maquette avant code »). Rien
-n'est codé. Les choix encore ouverts sont en fin de document (§ 11).
+Proposition du 29/11/2026. Rien n'est codé. Les choix encore ouverts sont en fin de document (§ 11).
+Maquettes (9 écrans, thème sombre, à valider) : canevas « Cleis — Agenda, tâches, réunions, projets,
+pages » (https://claude.ai/artifact/NnZejvDHRFYBXkP13heQfe) : semaine du calendrier, réunion,
+calendrier d'équipe, mes tâches, tableau d'un projet, tâche ouverte, page de compte rendu, fiche
+contact reliée, saisie rapide (raccourci global proposé : Ctrl+Alt+N, Ctrl+Shift+Space étant
+l'accès rapide).
 
 ## 1. Le principe : un seul socle, des objets reliés
 
