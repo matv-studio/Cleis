@@ -35,6 +35,8 @@ pub enum CtxTarget {
     Trash,
     /// A card of the calendar: an event or a task.
     Work(Option<cleis_core::EventId>, Option<cleis_core::TaskId>),
+    /// A day of the calendar, beside its cards: new event, new task that day.
+    Day(i64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,6 +357,35 @@ pub fn render(
         CtxTarget::ContactsVoid => (contacts_void_menu(s, t, cx), None),
         CtxTarget::PasswordField(id) => (password_field_menu(s, id, t, cx)?, None),
         CtxTarget::Work(e, k) => (work_menu(s, e, k, t, cx)?, None),
+        CtxTarget::Day(day) => {
+            use super::agenda::FormKind;
+            let mut r = Rows::new(t);
+            r.row(act(
+                item(
+                    "cx-day-event",
+                    t,
+                    "calendar",
+                    tr("New event"),
+                    Some("E"),
+                    false,
+                ),
+                cx,
+                move |this, window, cx| this.open_new_on(FormKind::Event, Some(day), window, cx),
+            ));
+            r.row(act(
+                item(
+                    "cx-day-task",
+                    t,
+                    "checkbox",
+                    tr("New task"),
+                    Some("T"),
+                    false,
+                ),
+                cx,
+                move |this, window, cx| this.open_new_on(FormKind::Task, Some(day), window, cx),
+            ));
+            (r.menu, None)
+        }
         // Mockup 47e: open it, or empty it (asked first, as from the Trash page).
         CtxTarget::Trash => {
             let mut r = Rows::new(t);

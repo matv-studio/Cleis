@@ -21,6 +21,8 @@ use gpui_kit::{
 
 pub const SIDE_W: f32 = 240.;
 pub const PANEL_W: f32 = 284.;
+/// My Tasks' side window, wider than the panel.
+const TASKS_W: f32 = 520.;
 const FORM_W: f32 = 500.;
 const LABEL_W: f32 = 100.;
 
@@ -55,6 +57,24 @@ pub struct AgendaUi {
     pub mirror_dirty: bool,
     /// Groups unfolded in the Team view.
     pub team_open: std::collections::BTreeSet<cleis_core::GroupId>,
+    /// A card being dragged: where, and the card as it would be dropped there (drawn instead).
+    pub preview_at: Option<(
+        Option<EventId>,
+        Option<TaskId>,
+        super::agenda_org::Edge,
+        i64,
+    )>,
+    pub preview_event: Option<Event>,
+    pub preview_task: Option<Task>,
+    /// Ctrl+Z: what each change replaced, the last last (29/11/2026).
+    pub undo: Vec<UndoStep>,
+}
+
+/// One change of the calendar to undo: each record as it was before (`None`: it did not exist).
+#[derive(Default)]
+pub struct UndoStep {
+    pub events: Vec<(EventId, Option<Event>)>,
+    pub tasks: Vec<(TaskId, Option<Task>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,17 +374,27 @@ pub(super) struct Shown<'a> {
 pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
     use super::agenda_org::{shown_mirrors, shown_people, shows_event, shows_task};
     let people = shown_people(s);
+    let ui = &s.agenda;
+    // A card being dragged is drawn where it would land.
+    let pe = ui.preview_event.as_ref();
+    let pt = ui.preview_task.as_ref();
     Shown {
-        events: s
-            .agenda
+        events: ui
             .events
             .iter()
+            .map(|e| match pe {
+                Some(p) if p.id == e.id => p,
+                _ => e,
+            })
             .filter(|e| shows_event(s, e, &people))
             .collect(),
-        tasks: s
-            .agenda
+        tasks: ui
             .tasks
             .iter()
+            .map(|k| match pt {
+                Some(p) if p.id == k.id => p,
+                _ => k,
+            })
             .filter(|t| shows_task(s, t, &people))
             .collect(),
         mirrors: shown_mirrors(s, &people)
@@ -435,12 +465,7 @@ fn mark_text(m: &Mark) -> String {
 /// weeks.
 /// The span of the view shown: the grid's, or My Tasks' own.
 pub(super) fn span_of(s: &Session) -> &str {
-    let p = &s.prefs.calendar;
-    if p.view == "tasks" {
-        &p.tasks_span
-    } else {
-        &p.span
-    }
+    &s.prefs.calendar.span
 }
 
 pub(super) fn shown_days(s: &Session) -> Vec<i64> {
@@ -479,54 +504,12 @@ fn week_of(s: &Session) -> i64 {
     }
 }
 
-/// The toolbar's title: `Nov 30 – Dec 4, 2026`, `December 2026`; none for a day (its column
-/// or its list says it, 29/11/2026).
-fn title(s: &Session) -> Option<String> {
-    let ui = &s.agenda;
-    let (y, m, _) = work::ymd(ui.day);
-    Some(match span_of(s) {
-        "month" => format!("{} {}", tr(month_long(m)), y),
-        "day" => return None,
-        _ => {
-            let days = shown_days(s);
-            let (a, b) = (days[0], *days.last().unwrap_or(&days[0]));
-            let (ya, ma, da) = work::ymd(a);
-            let (yb, mb, db) = work::ymd(b);
-            if ya != yb {
-                crate::trf!(
-                    "{} {}, {} – {} {}, {}@@years",
-                    tr(month_short(ma)),
-                    da,
-                    ya,
-                    tr(month_short(mb)),
-                    db,
-                    yb
-                )
-            } else if ma != mb {
-                crate::trf!(
-                    "{} {} – {} {}, {}@@months",
-                    tr(month_short(ma)),
-                    da,
-                    tr(month_short(mb)),
-                    db,
-                    yb
-                )
-            } else {
-                crate::trf!("{} {} – {}, {}@@days", tr(month_short(ma)), da, db, yb)
-            }
-        }
-    })
-}
-
 // ---------- the page ----------
 
 pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
-    let tasks_view = p.view == "tasks";
     let team_view = p.view == "team" && s.org.is_some();
-    let center: AnyElement = if tasks_view {
-        my_tasks(s, t, cx).into_any_element()
-    } else if team_view {
+    let center: AnyElement = if team_view {
         // The month is too wide for a line per person: its weeks one by one.
         let days: Vec<i64> = if p.span == "day" {
             vec![s.agenda.day]
@@ -542,16 +525,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     } else {
         week(s, t, cx).into_any_element()
     };
-    let detail = tasks_view
-        .then(|| {
-            s.agenda
-                .task
-                .and_then(|id| s.agenda.tasks.iter().find(|x| x.id == id))
-        })
-        .flatten();
-    let status = if tasks_view {
-        tr("Calendar — my tasks")
-    } else if team_view {
+    let status = if team_view {
         tr("Calendar — team")
     } else {
         match p.span.as_str() {
@@ -560,11 +534,18 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             _ => tr("Calendar — week"),
         }
     };
+    let main_focus = s.main_focus.clone();
     div()
         .flex_1()
         .min_h_0()
         .flex()
         .flex_col()
+        // A click where nothing types gives the keyboard back to the window (Ctrl+Z, E, T).
+        .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+            if window.focused(cx).is_none() {
+                window.focus(&main_focus, cx);
+            }
+        })
         .child(
             div()
                 .flex_1()
@@ -580,11 +561,11 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .child(toolbar(s, t, cx))
                         .child(center),
                 )
-                .when_some(detail, |d, task| d.child(task_detail(s, task, t, cx)))
-                .when(
-                    detail.is_none() && p.panel && !tasks_view && !team_view,
-                    |d| d.child(panel(s, t, cx)),
-                ),
+                // My Tasks (29/11/2026): a side window, wider than the panel, in its place.
+                .when(p.tasks_panel, |d| d.child(tasks_window(s, t, cx)))
+                .when(!p.tasks_panel && p.panel && !team_view, |d| {
+                    d.child(panel(s, t, cx))
+                }),
         )
         .child(
             div()
@@ -692,6 +673,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(2.))
+                .child(my_tasks_row(s, t, cx))
                 .child(mini_month(s, t, cx))
                 .child(super::agenda_org::sidebar_sections(s, t, cx)),
         )
@@ -745,6 +727,52 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     cx,
                 )),
         )
+}
+
+/// The top of the sidebar: My Tasks, the late ones and today's counted; a click opens its side
+/// window (29/11/2026).
+fn my_tasks_row(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let now = today();
+    let on = s.prefs.calendar.tasks_panel;
+    let due = s
+        .agenda
+        .tasks
+        .iter()
+        .filter(|k| super::agenda_org::my_task(s, k))
+        .filter(|k| k.done.is_none() && (k.overdue(now) || k.on(now)))
+        .count();
+    let fg = if on { t.accent_text } else { t.text };
+    div()
+        .id("side-my-tasks")
+        .h(CONTROL_MD)
+        .mb(px(6.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(RADIUS_MD)
+        .cursor_pointer()
+        .text_color(fg)
+        .font_weight(W_MEDIUM)
+        .when(on, |d| d.bg(t.accent_soft))
+        .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
+        .child(icon("checkboxOn", 16., fg))
+        .child(div().flex_1().child(tr("My Tasks")))
+        .when(due > 0, |d| {
+            d.child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(due.to_string()),
+            )
+        })
+        .tooltip(tip(tr("Today's tasks and the late ones, their subtasks")))
+        .on_click(
+            cx.listener(|this, _, _, cx| {
+                this.calendar_prefs(|p| p.tasks_panel = !p.tasks_panel, cx)
+            }),
+        )
+        .test_support()
 }
 
 /// The month in the sidebar: the week shown lit, today in the accent.
@@ -893,58 +921,41 @@ pub(super) fn seg_box(t: &Tokens) -> Div {
 fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let view = p.view.clone();
-    let tasks_view = view == "tasks";
     let span = span_of(s).to_owned();
-    let spans = [
+    let mut span_box = seg_box(t);
+    for (id, label, key) in [
         ("span-day", "Day", "day"),
         ("span-week", "Week", "week"),
         ("span-month", "Month", "month"),
-    ];
-    let mut span_box = seg_box(t);
-    for (id, label, key) in spans {
+    ] {
         span_box = span_box.child(
             seg_button(id, t, label, span == key)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    // My Tasks keeps its own span; the grid and Team share theirs.
-                    this.calendar_prefs_with(
-                        move |p| {
-                            if p.view == "tasks" {
-                                p.tasks_span = key.into();
-                            } else {
-                                p.span = key.into();
-                            }
-                        },
-                        cx,
-                    )
+                    this.calendar_prefs_with(move |p| p.span = key.into(), cx)
                 }))
                 .test_support(),
         );
     }
-    let mut views = seg_box(t).child(
-        seg_button("view-grid", t, "Grid", view == "grid")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.calendar_prefs_with(|p| p.view = "grid".into(), cx)
-            }))
-            .test_support(),
-    );
-    if s.org.is_some() {
-        views = views.child(
-            seg_button("view-team", t, "Team", view == "team")
-                .tooltip(tip(tr("A line per person, the hours planned")))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.calendar_prefs_with(|p| p.view = "team".into(), cx)
-                }))
-                .test_support(),
-        );
-    }
-    views = views.child(
-        seg_button("view-tasks", t, "My Tasks", tasks_view)
-            .tooltip(tip(tr("The day's tasks, their subtasks")))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.calendar_prefs_with(|p| p.view = "tasks".into(), cx)
-            }))
-            .test_support(),
-    );
+    // Grid or Team (with an organization); My Tasks is in the sidebar (29/11/2026).
+    let views = s.org.is_some().then(|| {
+        seg_box(t)
+            .child(
+                seg_button("view-grid", t, "Grid", view != "team")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.calendar_prefs_with(|p| p.view = "grid".into(), cx)
+                    }))
+                    .test_support(),
+            )
+            .child(
+                seg_button("view-team", t, "Team", view == "team")
+                    .tooltip(tip(tr("A line per person, the hours planned")))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.calendar_prefs_with(|p| p.view = "team".into(), cx)
+                    }))
+                    .test_support(),
+            )
+    });
+    // No date in the bar (29/11/2026): the columns and the small calendar give it.
     div()
         .h(px(48.))
         .flex_none()
@@ -982,38 +993,25 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .on_click(cx.listener(|this, _, _, cx| this.agenda_step(1, cx)))
                 .test_support(),
         )
-        .when_some(title(s), |d, title| {
-            d.child(
-                div()
-                    .id("cal-title")
-                    .text_size(TEXT_LG)
-                    .font_weight(W_STRONG)
-                    .whitespace_nowrap()
-                    .child(title)
-                    .test_support(),
-            )
-        })
         .child(div().flex_1())
-        .when(!tasks_view, |d| {
-            d.child(
-                div()
-                    .id("cal-weekends")
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .cursor_pointer()
-                    .text_color(t.text_muted)
-                    .child(tr("Weekends"))
-                    .child(switch("cal-weekends-switch", t, p.weekends))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.calendar_prefs(|p| p.weekends = !p.weekends, cx)
-                    }))
-                    .test_support(),
-            )
-        })
+        .child(
+            div()
+                .id("cal-weekends")
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .text_color(t.text_muted)
+                .child(tr("Weekends"))
+                .child(switch("cal-weekends-switch", t, p.weekends))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.calendar_prefs(|p| p.weekends = !p.weekends, cx)
+                }))
+                .test_support(),
+        )
         .child(span_box)
-        .child(views)
-        .when(!tasks_view && view != "team", |d| {
+        .children(views)
+        .when(view != "team" && !p.tasks_panel, |d| {
             d.child(
                 icon_button("cal-panel", t, "panelRight", false)
                     .tooltip(tip(tr("Show or hide the panel")))
@@ -1025,6 +1023,86 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .test_support(),
             )
         })
+}
+
+/// My Tasks (29/11/2026): opened from the top of the sidebar, a side window wider than the
+/// panel; its list over its own span, a task's subtasks and notes in its place.
+fn tasks_window(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let p = &s.prefs.calendar;
+    let open = s
+        .agenda
+        .task
+        .and_then(|id| s.agenda.tasks.iter().find(|x| x.id == id));
+    let mut spans = seg_box(t);
+    for (id, label, key) in [
+        ("tasks-span-day", "Day", "day"),
+        ("tasks-span-week", "Week", "week"),
+        ("tasks-span-month", "Month", "month"),
+    ] {
+        spans = spans.child(
+            seg_button(id, t, label, p.tasks_span == key)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.calendar_prefs_with(move |p| p.tasks_span = key.into(), cx)
+                }))
+                .test_support(),
+        );
+    }
+    div()
+        .id("tasks-window")
+        .w(px(TASKS_W))
+        .flex_none()
+        .h_full()
+        .bg(t.surface)
+        .border_l_1()
+        .border_color(t.line)
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .h(px(48.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .border_b_1()
+                .border_color(t.line)
+                .when(open.is_some(), |d| {
+                    d.child(
+                        icon_button("tasks-back", t, "chevronL", false)
+                            .tooltip(tip(tr("Back to the list")))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(s) = this.session() {
+                                    s.agenda.task = None;
+                                    s.agenda.subtask = None;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(TEXT_LG)
+                        .font_weight(W_STRONG)
+                        .child(tr("My Tasks")),
+                )
+                .when(open.is_none(), |d| d.child(spans))
+                .child(
+                    icon_button("tasks-close", t, "x", false)
+                        .tooltip(tip(tr("Close")))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.calendar_prefs(|p| p.tasks_panel = false, cx)
+                        }))
+                        .test_support(),
+                ),
+        )
+        .child(match open {
+            Some(task) => task_detail(s, task, t, cx).into_any_element(),
+            None => my_tasks(s, t, cx).into_any_element(),
+        })
+        .test_support()
 }
 
 // ---------- cards ----------
@@ -1040,7 +1118,7 @@ fn card(
     line: bool,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
-    use super::agenda_org::{CardDrag, Edge, card_ghost, from_whom, member};
+    use super::agenda_org::{CardDrag, Edge, card_ghost, member};
     let (colour, people, done, private): (Colour, Vec<Person>, bool, bool) = match item {
         Item::Event(e) => (e.colour, e.people.clone(), false, e.private),
         Item::Task(k) => (k.colour, k.assignees.clone(), k.done.is_some(), false),
@@ -1048,33 +1126,15 @@ fn card(
     };
     let mirror = matches!(item, Item::Mirror(..));
     let bar = hue(t, colour);
-    let from = match item {
-        Item::Event(e) => from_whom(s, e.author, e.space),
-        Item::Task(k) => from_whom(s, k.author, k.space),
-        Item::Mirror(..) => None,
-    };
     let meta = match item {
         Item::Event(e) if line => e.start.map(work::clock).unwrap_or_default(),
-        Item::Event(e) => {
-            let m = tr_meta(&e.meta());
-            match from {
-                Some(f) if !e.team => crate::trf!("{} · from {}", m, f),
-                _ => m,
-            }
-        }
+        Item::Event(e) => tr_meta(&e.meta()),
         Item::Task(k) if line => k
             .time
             .map(work::clock)
             .or(k.duration.map(work::duration))
             .unwrap_or_default(),
-        Item::Task(k) => {
-            let m = k.meta();
-            match (from, m.is_empty()) {
-                (Some(f), true) => crate::trf!("from {}", f),
-                (Some(f), false) => crate::trf!("{} · from {}", m, f),
-                (None, _) => m,
-            }
-        }
+        Item::Task(k) => k.meta(),
         Item::Mirror(m, _) => match (m.start, m.minutes) {
             (Some(a), _) => work::clock(a),
             (None, Some(d)) => work::duration(d),
@@ -1364,6 +1424,14 @@ fn drop_cell(d: Div, t: &Tokens, day: i64, cx: &mut Context<CleisApp>) -> gpui_k
         .flex_1()
         .min_w_0()
         .drag_over::<super::agenda_org::CardDrag>(move |d, _, _, _| d.bg(lit))
+        .on_drag_move::<super::agenda_org::CardDrag>(cx.listener(
+            move |this, ev: &gpui_kit::DragMoveEvent<super::agenda_org::CardDrag>, _, cx| {
+                if ev.bounds.contains(&ev.event.position) {
+                    let d = ev.drag(cx).clone();
+                    this.drag_hover(&d, day, cx);
+                }
+            },
+        ))
         .on_drop(
             cx.listener(move |this, d: &super::agenda_org::CardDrag, _, cx| {
                 this.drop_card(d, day, cx)
@@ -1437,6 +1505,10 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 ),
         );
         let mut body = drop_cell(div(), t, day, cx)
+            .on_mouse_down(
+                gpui_kit::MouseButton::Right,
+                super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
+            )
             .h_full()
             .overflow_y_scroll()
             .p(px(4.))
@@ -1598,6 +1670,10 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .max(1);
             let shown_n = if total > room { room - 1 } else { room };
             let mut cell = drop_cell(div(), t, day, cx)
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Right,
+                    super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
+                )
                 .overflow_hidden()
                 .px(px(4.))
                 .pb(px(4.))
@@ -1708,12 +1784,18 @@ fn task_groups(s: &Session) -> Vec<(String, Vec<&Task>)> {
         .iter()
         .filter(|t| super::agenda_org::my_task(s, t))
         .collect();
-    let days: Vec<i64> = match span_of(s) {
-        "day" => vec![ui.day],
-        _ => shown_days(s)
-            .into_iter()
-            .filter(|d| span_of(s) != "month" || work::ymd(*d).1 == work::ymd(ui.day).1)
-            .collect(),
+    let days: Vec<i64> = match s.prefs.calendar.tasks_span.as_str() {
+        // The week the grid shows (the coming one on a weekend, weekends hidden).
+        "week" => {
+            let w = week_of(s);
+            (w..w + 7).collect()
+        }
+        "month" => {
+            let (y, m, _) = work::ymd(ui.day.max(now));
+            let first = work::days(y, m, 1);
+            (first..first + i64::from(work::month_len(y, m))).collect()
+        }
+        _ => vec![now],
     };
     let mut out = vec![];
     // A task over several days is listed once, on the first day it shows.
@@ -1830,9 +1912,6 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             let mut sub = vec![];
             if let Some(tm) = task.time {
                 sub.push(work::clock(tm));
-            }
-            if let Some(f) = super::agenda_org::from_whom(s, task.author, task.space) {
-                sub.push(crate::trf!("from {}", f));
             }
             let late = task.overdue(now);
             let notes_line = task.notes.lines().next().unwrap_or("").to_owned();
@@ -2019,12 +2098,8 @@ fn task_detail(
     let adding = s.agenda.subtask.as_ref().map(|(i, _)| i.clone());
     div()
         .id("task-detail")
-        .w(px(380.))
-        .flex_none()
-        .h_full()
-        .bg(t.surface)
-        .border_l_1()
-        .border_color(t.line)
+        .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
         .overflow_y_scroll()
@@ -2081,7 +2156,7 @@ fn task_detail(
                 )
                 .child(
                     icon_button("detail-close", t, "x", true)
-                        .tooltip(tip(tr("Close")))
+                        .tooltip(tip(tr("Back to the list")))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(s) = this.session() {
                                 s.agenda.task = None;
@@ -3332,6 +3407,11 @@ impl CleisApp {
         super::agenda_org::take_calendars(s);
         super::agenda_org::reload(s);
         s.agenda.day = today();
+        // My Tasks was a view of the grid before it had its side window.
+        if s.prefs.calendar.view == "tasks" {
+            s.prefs.calendar.view = "grid".into();
+            s.prefs.calendar.tasks_panel = true;
+        }
         s.agenda.loaded = true;
     }
 
@@ -3693,7 +3773,7 @@ impl CleisApp {
     /// Creates or saves what the form holds (D-149): in the personal vault, or in the
     /// organization's calendar when it concerns members or the whole team. An end before the
     /// start is said under the rows, nothing is saved.
-    pub fn save_form(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn save_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Where it goes: the organization of the members chosen (or the one shown, for Team).
         let (shared_org, need) = {
             let Some(s) = self.session() else { return };
@@ -3743,6 +3823,7 @@ impl CleisApp {
         let fallback = need && shared_space.is_none();
         let space = shared_space.unwrap_or(home);
         let mut moved_from: Option<(Option<EventId>, Option<TaskId>)> = None;
+        let mut step = UndoStep::default();
         let result: Result<(), String> = match f.kind {
             FormKind::Event => (|| {
                 let mut e = f.event.clone().unwrap_or_else(|| Event {
@@ -3753,11 +3834,13 @@ impl CleisApp {
                 });
                 // Moving between the personal vault and a calendar makes a new record (the old
                 // one is erased): no copy is left behind on either side.
+                step.events.push((e.id, f.event.clone()));
                 if e.space != space {
                     moved_from = Some((Some(e.id), None));
                     e.id = EventId::new();
                     e.space = space;
                     e.author = me.or(e.author);
+                    step.events.push((e.id, None));
                 }
                 let span = (e.end_day - e.day).max(0);
                 let day = f.day.unwrap_or_else(today);
@@ -3788,11 +3871,13 @@ impl CleisApp {
                     created: now,
                     ..Default::default()
                 });
+                step.tasks.push((k.id, f.task.clone()));
                 if k.space != space {
                     moved_from = Some((None, Some(k.id)));
                     k.id = TaskId::new();
                     k.space = space;
                     k.author = me.or(k.author);
+                    step.tasks.push((k.id, None));
                 }
                 let span = k.span();
                 k.title = title.clone();
@@ -3827,6 +3912,7 @@ impl CleisApp {
                     }
                 }
                 let editing = f.editing();
+                s.agenda.undo.push(step);
                 s.agenda.form = None;
                 s.calendar = None;
                 s.agenda.mirror_dirty = true;
@@ -3838,6 +3924,9 @@ impl CleisApp {
                 } else {
                     tr("Created").into()
                 });
+                // The keyboard back to the window: Ctrl+Z, the shortcuts.
+                let focus = s.main_focus.clone();
+                window.focus(&focus, cx);
             }
             Err(e) => {
                 if let Some(f) = s.agenda.form.as_mut() {
@@ -3860,6 +3949,7 @@ impl CleisApp {
     }
 
     fn save_task(&mut self, id: TaskId, f: impl FnOnce(&mut Task), cx: &mut Context<Self>) {
+        self.remember(vec![], vec![id]);
         let Some(s) = self.session() else { return };
         let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == id) else {
             return;
@@ -3957,6 +4047,77 @@ impl CleisApp {
             s.agenda.subtask = Some((input, sub));
         }
         cx.notify();
+    }
+
+    /// Keeps what `events` and `tasks` are now, for Ctrl+Z (`None`: not there yet).
+    pub fn remember(&mut self, events: Vec<EventId>, tasks: Vec<TaskId>) {
+        let Some(s) = self.session() else { return };
+        let ui = &mut s.agenda;
+        let step = UndoStep {
+            events: events
+                .into_iter()
+                .map(|id| (id, ui.events.iter().find(|e| e.id == id).cloned()))
+                .collect(),
+            tasks: tasks
+                .into_iter()
+                .map(|id| (id, ui.tasks.iter().find(|k| k.id == id).cloned()))
+                .collect(),
+        };
+        ui.undo.push(step);
+        if ui.undo.len() > 100 {
+            ui.undo.remove(0);
+        }
+    }
+
+    /// Ctrl+Z on the Calendar: the last change undone, each record put back as it was (or
+    /// erased when it had just been made). `false`: nothing to undo.
+    pub fn agenda_undo(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(s) = self.session() else {
+            return false;
+        };
+        let Some(step) = s.agenda.undo.pop() else {
+            return false;
+        };
+        let mut failed = None;
+        for (id, before) in step.events.into_iter().rev() {
+            s.agenda.events.retain(|e| e.id != id);
+            let r = match before {
+                Some(mut e) => {
+                    e.updated = cleis_core::now();
+                    let r = s.vault.put_event(&e);
+                    s.agenda.events.push(e);
+                    r.map(|_| ())
+                }
+                None => s.vault.purge_event(id).map(|_| ()),
+            };
+            failed = failed.or(r.err());
+        }
+        for (id, before) in step.tasks.into_iter().rev() {
+            s.agenda.tasks.retain(|k| k.id != id);
+            let r = match before {
+                Some(mut k) => {
+                    k.updated = cleis_core::now();
+                    let r = s.vault.put_task(&k);
+                    s.agenda.tasks.push(k);
+                    r.map(|_| ())
+                }
+                None => s.vault.purge_task(id).map(|_| ()),
+            };
+            failed = failed.or(r.err());
+        }
+        if s.agenda
+            .task
+            .is_some_and(|id| !s.agenda.tasks.iter().any(|k| k.id == id))
+        {
+            s.agenda.task = None;
+        }
+        s.agenda.mirror_dirty = true;
+        s.toast = Some(match failed {
+            None => tr("Undone").into(),
+            Some(e) => crate::trf!("Not saved: {}", e).into(),
+        });
+        cx.notify();
+        true
     }
 
     /// Keys of the Calendar tab while nothing types: E and T in "+ New ▾".

@@ -1702,5 +1702,9 @@
   "{} accepted": "{} a accepté",
   "{} answered maybe": "{} a répondu peut-être",
   "{} declined": "{} a refusé",
-  "{} proposes another time": "{} propose un autre horaire"
+  "{} proposes another time": "{} propose un autre horaire",
+  "Back to the list": "Retour à la liste",
+  "Today's tasks and the late ones, their subtasks": "Les tâches du jour et celles en retard, leurs sous-tâches",
+  "New event": "Nouvel événement",
+  "Undone": "Annulé"
 }

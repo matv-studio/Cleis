@@ -1925,24 +1925,10 @@ pub enum Edge {
 /// What follows the pointer while a card moves.
 pub struct CardGhost(pub SharedString);
 
+/// Nothing follows the pointer: the card itself moves or stretches as it goes (29/11/2026).
 impl Render for CardGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = tokens(cx).clone();
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .h(px(26.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .bg(t.surface_raised)
-            .border_1()
-            .border_color(t.line_strong)
-            .rounded(RADIUS_MD)
-            .shadow_lg()
-            .opacity(0.92)
-            .text_size(TEXT_SM)
-            .font_weight(W_MEDIUM)
-            .text_color(t.text)
-            .child(self.0.clone())
     }
 }
 
@@ -1953,11 +1939,37 @@ pub fn card_ghost(
     cx: &mut gpui_kit::App,
 ) -> Entity<CardGhost> {
     let title = d.title.clone();
-    if d.edge == Edge::Move {
-        cx.new(|_| CardGhost(title))
-    } else {
-        cx.new(|_| CardGhost(SharedString::default()))
+    cx.new(|_| CardGhost(title))
+}
+
+/// An event as it would be dropped on `day`.
+fn moved_event(e: &Event, edge: Edge, day: i64) -> Event {
+    let mut e = e.clone();
+    let span = (e.end_day - e.day).max(0);
+    match edge {
+        Edge::Move => {
+            e.day = day;
+            e.end_day = day + span;
+        }
+        Edge::Start => e.day = day.min(e.end_day),
+        Edge::End => e.end_day = day.max(e.day),
     }
+    e
+}
+
+/// A task as it would be dropped on `day`.
+fn moved_task(k: &Task, edge: Edge, day: i64) -> Task {
+    let mut k = k.clone();
+    let first = k.day.unwrap_or(day);
+    let last = k.last_day().unwrap_or(day);
+    let (a, b) = match edge {
+        Edge::Move => (day, day + (last - first)),
+        Edge::Start => (day.min(last), last),
+        Edge::End => (first, day.max(first)),
+    };
+    k.day = Some(a);
+    k.end_day = (b > a).then_some(b);
+    k
 }
 
 // ---------- actions ----------
@@ -2292,6 +2304,7 @@ impl CleisApp {
     /// The organizer takes the time proposed: the event moves, its length kept; the one who
     /// proposed it is counted in (their answer becomes Yes when they next look).
     fn take_proposal(&mut self, event: EventId, m: MemberId, cx: &mut Context<Self>) {
+        self.remember(vec![event], vec![]);
         let Some(s) = self.session() else { return };
         let Some(r) = reply_of(s, event, m).cloned() else {
             return;
@@ -2319,23 +2332,39 @@ impl CleisApp {
         self.dismiss(key, cx);
     }
 
+    /// A card dragged over `day`: shown there as it would be dropped.
+    pub fn drag_hover(&mut self, d: &CardDrag, day: i64, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let ui = &mut s.agenda;
+        let key = (d.event, d.task, d.edge, day);
+        if ui.preview_at == Some(key) {
+            return;
+        }
+        ui.preview_at = Some(key);
+        ui.preview_event = d
+            .event
+            .and_then(|id| ui.events.iter().find(|e| e.id == id))
+            .map(|e| moved_event(e, d.edge, day));
+        ui.preview_task = d
+            .task
+            .and_then(|id| ui.tasks.iter().find(|k| k.id == id))
+            .map(|k| moved_task(k, d.edge, day));
+        cx.notify();
+    }
+
     /// A card dropped on `day`: moved there, or its first or last day set there.
     pub fn drop_card(&mut self, d: &CardDrag, day: i64, cx: &mut Context<Self>) {
+        self.remember(d.event.into_iter().collect(), d.task.into_iter().collect());
         let Some(s) = self.session() else { return };
         let now = cleis_core::now();
+        s.agenda.preview_at = None;
+        s.agenda.preview_event = None;
+        s.agenda.preview_task = None;
         let result = if let Some(id) = d.event {
             let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == id) else {
                 return;
             };
-            let span = (e.end_day - e.day).max(0);
-            match d.edge {
-                Edge::Move => {
-                    e.day = day;
-                    e.end_day = day + span;
-                }
-                Edge::Start => e.day = day.min(e.end_day),
-                Edge::End => e.end_day = day.max(e.day),
-            }
+            *e = moved_event(e, d.edge, day);
             e.updated = now;
             let e = e.clone();
             s.vault.put_event(&e)
@@ -2343,15 +2372,7 @@ impl CleisApp {
             let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == id) else {
                 return;
             };
-            let first = k.day.unwrap_or(day);
-            let last = k.last_day().unwrap_or(day);
-            let (a, b) = match d.edge {
-                Edge::Move => (day, day + (last - first)),
-                Edge::Start => (day.min(last), last),
-                Edge::End => (first, day.max(first)),
-            };
-            k.day = Some(a);
-            k.end_day = (b > a).then_some(b);
+            *k = moved_task(k, d.edge, day);
             k.updated = now;
             let k = k.clone();
             s.vault.put_task(&k)
@@ -2367,6 +2388,7 @@ impl CleisApp {
 
     /// Right-click › Private: kept out of what others see of my calendar.
     pub fn toggle_private(&mut self, id: EventId, cx: &mut Context<Self>) {
+        self.remember(vec![id], vec![]);
         let Some(s) = self.session() else { return };
         if let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == id) {
             e.private = !e.private;
@@ -2386,6 +2408,7 @@ impl CleisApp {
         task: Option<TaskId>,
         cx: &mut Context<Self>,
     ) {
+        self.remember(event.into_iter().collect(), task.into_iter().collect());
         let Some(s) = self.session() else { return };
         let r = if let Some(id) = event {
             s.agenda.events.retain(|x| x.id != id);

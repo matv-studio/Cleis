@@ -105,7 +105,7 @@ pub fn step(value: u32, part: Part, up: bool, max_h: u32) -> u32 {
 }
 
 fn max_hours(f: SpinField) -> u32 {
-    if f == SpinField::Duration { 99 } else { 23 }
+    if f == SpinField::Duration { 24 } else { 23 }
 }
 
 /// A box pair: `HH : MM`, or `H h MM` for a duration.
@@ -200,8 +200,18 @@ pub fn spin(
             .on_scroll(
                 cx.listener(move |this, ev: &gpui_kit::ScrollEvent, window, cx| {
                     cx.stop_propagation();
-                    let dy = f32::from(ev.delta.pixel_delta(px(24.)).y);
-                    this.spin_wheel(f, p, dy, window, cx)
+                    // A mouse wheel's notch is one step, however many lines the system scrolls
+                    // for it; a trackpad's pixels add up to a step every 24.
+                    match ev.delta {
+                        gpui_kit::ScrollDelta::Lines(l) => {
+                            if l.y != 0. {
+                                this.spin_step(f, p, l.y > 0., window, cx)
+                            }
+                        }
+                        gpui_kit::ScrollDelta::Pixels(d) => {
+                            this.spin_wheel(f, p, f32::from(d.y), window, cx)
+                        }
+                    }
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.spin_focus(f, p, window, cx)));
@@ -249,7 +259,8 @@ impl CleisApp {
             }
             SpinField::End => w.end = v as u16,
             SpinField::Time => w.time = Some(v as u16),
-            SpinField::Duration => w.duration = v,
+            // At most a day.
+            SpinField::Duration => w.duration = v.min(24 * 60),
         }
         w.error = None;
         cx.notify();
@@ -291,9 +302,9 @@ impl CleisApp {
             return;
         }
         w.spins.wheel -= n * 24.;
-        // The wheel turned towards oneself shows the next value, as on a timer.
-        let up = n < 0.;
-        for _ in 0..(n.abs() as u32).min(6) {
+        // Fingers moving up show the next value, as a mouse wheel turned away from oneself.
+        let up = n > 0.;
+        for _ in 0..(n.abs() as u32).min(3) {
             self.spin_step(f, p, up, window, cx);
         }
     }
@@ -386,6 +397,6 @@ mod tests {
         assert_eq!(step(14 * 60, Part::M, false, 23), 14 * 60 + 55);
         assert_eq!(step(23 * 60 + 30, Part::H, true, 23), 30);
         assert_eq!(step(30, Part::H, false, 23), 23 * 60 + 30);
-        assert_eq!(step(0, Part::H, false, 99), 99 * 60);
+        assert_eq!(step(0, Part::H, false, 24), 24 * 60);
     }
 }

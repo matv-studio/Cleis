@@ -37,8 +37,15 @@ pub fn render(
         app.ax_needed,
         on_autofill && app.ax_needed && (app.ax_allowed)(),
     );
+    let dragging = cx.has_active_drag();
     if let Phase::Main(s) = &mut app.phase {
         crate::nav::track(s);
+        // A card's drag ended away from any day: its preview goes.
+        if !dragging && s.agenda.preview_at.is_some() {
+            s.agenda.preview_at = None;
+            s.agenda.preview_event = None;
+            s.agenda.preview_task = None;
+        }
         s.ax_state = ax;
     }
     let Phase::Main(s) = &app.phase else {
@@ -94,6 +101,27 @@ pub fn render(
                     cx.stop_propagation();
                     this.cancel_confirm(cx);
                     return;
+                }
+                // Ctrl+Z (⌘Z) on the Calendar: the last change undone (29/11/2026).
+                {
+                    let m = &k.modifiers;
+                    let cmd = if cfg!(target_os = "macos") {
+                        m.platform
+                    } else {
+                        m.control
+                    };
+                    if k.key == "z"
+                        && cmd
+                        && !m.shift
+                        && !m.alt
+                        && this.session().is_some_and(|s| {
+                            s.tab == crate::app::Tab::Calendar && s.agenda.form.is_none()
+                        })
+                        && this.agenda_undo(cx)
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                 }
                 // "+ New ▾" open: E for an event, T for a task.
                 if this

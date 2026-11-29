@@ -216,8 +216,7 @@ fn main() {
                             if let Some(c) = cal.clone() {
                                 match c.as_str() {
                                     "tasks" => {
-                                        s.prefs.calendar.view = "tasks".into();
-                                        s.prefs.calendar.span = "day".into();
+                                        s.prefs.calendar.tasks_panel = true;
                                         s.agenda.task = s
                                             .agenda
                                             .tasks

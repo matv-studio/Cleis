@@ -5414,26 +5414,53 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
             .agenda
             .events
             .iter()
-            .find(|e| e.title == "Monthly all-hands" || e.title == "Kick-off — Site redesign")
-            .or_else(|| s.agenda.events.iter().find(|e| e.start.is_some()))
+            .find(|e| e.title == "Call Camille Dubois")
             .unwrap();
         (e.id, format!("ev-{}-{}", e.id, e.day))
     });
-    if window_has(cx, h, &card) {
-        act(cx, h, |w, cx| {
-            w.right_click(gpui_kit::SharedString::from(card.clone()), cx)
-        });
-        act(cx, h, |w, cx| w.click("cx-work-delete", cx));
-        app.read_with(cx, |a, _| {
-            let Phase::Main(s) = &a.phase else { panic!() };
-            assert!(!s.agenda.events.iter().any(|e| e.id == doomed));
-            assert!(!s.vault.events().unwrap().iter().any(|e| e.id == doomed));
-        });
-    }
+    act(cx, h, |w, cx| {
+        w.right_click(gpui_kit::SharedString::from(card.clone()), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-work-delete", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.agenda.events.iter().any(|e| e.id == doomed));
+        assert!(!s.vault.events().unwrap().iter().any(|e| e.id == doomed));
+    });
+    // Ctrl+Z puts it back; again, the task's three days go back to one.
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.vault.events().unwrap().iter().any(|e| e.id == doomed));
+        let k = s
+            .vault
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|k| k.id == task)
+            .unwrap();
+        assert_eq!(k.span(), 0);
+    });
+    // Right-click beside the cards of a day: a new task that day.
+    let day = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda.events.iter().find(|e| e.id == doomed).unwrap().day
+    });
+    act(cx, h, |w, cx| {
+        w.right_click(gpui_kit::SharedString::from(format!("drop-{day}")), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-day-task", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().expect("the form");
+        assert_eq!(f.day, Some(day));
+    });
+    act(cx, h, |w, cx| w.click("form-cancel", cx));
 
-    // My Tasks: done, a subtask added and ticked.
-    act(cx, h, |w, cx| w.click("view-tasks", cx));
-    act(cx, h, |w, cx| w.click("span-week", cx));
+    // My Tasks (the top of the sidebar, its side window): done, a subtask added and ticked.
+    act(cx, h, |w, cx| w.click("side-my-tasks", cx));
+    act(cx, h, |w, cx| w.click("tasks-span-week", cx));
     act(cx, h, |w, cx| {
         w.click(gpui_kit::SharedString::from(format!("task-{task}")), cx)
     });
@@ -5458,7 +5485,7 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         assert_eq!(k.subtasks.len(), 1);
         assert!(k.subtasks[0].done);
         assert!(k.done.is_some());
-        assert_eq!(s.prefs.calendar.view, "tasks");
+        assert!(s.prefs.calendar.tasks_panel);
     });
 
     // My Tasks keeps its view and its own span between tabs; the grid keeps its span.
@@ -5466,12 +5493,11 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert_eq!(s.prefs.calendar.view, "tasks");
+        assert!(s.prefs.calendar.tasks_panel);
         assert_eq!(s.prefs.calendar.tasks_span, "week");
         assert_eq!(s.prefs.calendar.span, "week");
     });
     // The month, the weekends: kept in the preferences.
-    act(cx, h, |w, cx| w.click("view-grid", cx));
     act(cx, h, |w, cx| w.click("span-month", cx));
     act(cx, h, |w, cx| w.click("cal-weekends", cx));
     app.read_with(cx, |a, _| {
@@ -5487,6 +5513,6 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, "new-event"));
     act(cx, h, |w, cx| w.click("new-work", cx));
     assert!(window_has(cx, h, "new-event"));
-    act(cx, h, |w, cx| w.click("cal-title", cx));
+    act(cx, h, |w, cx| w.click("cal-weekends", cx));
     assert!(!window_has(cx, h, "new-event"));
 }
