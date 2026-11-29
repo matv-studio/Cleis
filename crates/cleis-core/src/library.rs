@@ -1,0 +1,1561 @@
+//! The Library (0.3.0, D-128 to D-146, D-151): pages, folders and tables, edited by several
+//! people at once.
+//!
+//! A page is a CRDT document (Loro, MIT): its title, icon and place in the tree, its blocks, and
+//! for a table its fields and views; a row of a table is a page whose parent is the table, with
+//! a value per field. Two copies edited apart merge without losing a word (§ 7.2 of the design),
+//! where events and tasks keep the copy changed last. The vault stores the document's snapshot
+//! sealed like any record (`page`); the app keeps the document open and saves it after each
+//! change.
+//!
+//! Block text keeps light marks ([`crate::inline`]); a field value is a small JSON value
+//! (last writer wins per field), which merges field by field (§ 9.1).
+
+use crate::money::Money;
+use crate::{ContactId, MemberId, PageId, TaskId};
+use loro::{
+    Container, ContainerTrait, ExportMode, LoroDoc, LoroMap, LoroMovableList, LoroText, LoroValue,
+    UndoManager, UpdateOptions, ValueOrContainer,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// What a node of the Library's tree is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKind {
+    Page,
+    Folder,
+    /// A table of rows (Project Table, Social media planning…); its rows are pages under it.
+    Table,
+}
+
+impl NodeKind {
+    fn key(self) -> &'static str {
+        match self {
+            NodeKind::Page => "page",
+            NodeKind::Folder => "folder",
+            NodeKind::Table => "table",
+        }
+    }
+    fn from_key(k: &str) -> Self {
+        match k {
+            "folder" => NodeKind::Folder,
+            "table" => NodeKind::Table,
+            _ => NodeKind::Page,
+        }
+    }
+}
+
+/// Kinds of block (the "/" menu, D-132, mockup Lib-Insert).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BlockKind {
+    Text,
+    H1,
+    H2,
+    H3,
+    Bullet,
+    Number,
+    /// A box to tick; may be tied to a task of the calendar (`target`).
+    Task,
+    /// A line that folds what it holds (`children`).
+    Toggle,
+    Quote,
+    /// Framed text with an icon.
+    Callout,
+    Code,
+    Divider,
+    /// Tabs, each holding blocks (Workflow template).
+    Tabs,
+    /// A view of a table shown in the page (`target` = table, `view` = its view).
+    TableView,
+    /// A link to a page, task, event or contact (`target` = `page:<id>`…).
+    Link,
+    /// The tasks of the calendar that belong to this page (a project's tasks).
+    Tasks,
+    /// The pages under this one (a project's notes).
+    Pages,
+}
+
+impl BlockKind {
+    pub const ALL: [BlockKind; 17] = [
+        BlockKind::Text,
+        BlockKind::H1,
+        BlockKind::H2,
+        BlockKind::H3,
+        BlockKind::Bullet,
+        BlockKind::Number,
+        BlockKind::Task,
+        BlockKind::Toggle,
+        BlockKind::Quote,
+        BlockKind::Callout,
+        BlockKind::Code,
+        BlockKind::Divider,
+        BlockKind::Tabs,
+        BlockKind::TableView,
+        BlockKind::Link,
+        BlockKind::Tasks,
+        BlockKind::Pages,
+    ];
+    pub fn key(self) -> &'static str {
+        match self {
+            BlockKind::Text => "text",
+            BlockKind::H1 => "h1",
+            BlockKind::H2 => "h2",
+            BlockKind::H3 => "h3",
+            BlockKind::Bullet => "bullet",
+            BlockKind::Number => "number",
+            BlockKind::Task => "task",
+            BlockKind::Toggle => "toggle",
+            BlockKind::Quote => "quote",
+            BlockKind::Callout => "callout",
+            BlockKind::Code => "code",
+            BlockKind::Divider => "divider",
+            BlockKind::Tabs => "tabs",
+            BlockKind::TableView => "table_view",
+            BlockKind::Link => "link",
+            BlockKind::Tasks => "tasks",
+            BlockKind::Pages => "pages",
+        }
+    }
+    pub fn from_key(k: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|b| b.key() == k)
+            .unwrap_or(BlockKind::Text)
+    }
+    /// Whether the block has text one types in.
+    pub fn has_text(self) -> bool {
+        !matches!(
+            self,
+            BlockKind::Divider
+                | BlockKind::Tabs
+                | BlockKind::TableView
+                | BlockKind::Link
+                | BlockKind::Tasks
+                | BlockKind::Pages
+        )
+    }
+    /// Enter at the end of such a block makes another of the same kind (a list goes on).
+    pub fn continues(self) -> bool {
+        matches!(
+            self,
+            BlockKind::Bullet | BlockKind::Number | BlockKind::Task | BlockKind::Toggle
+        )
+    }
+}
+
+/// A block as read from the document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub id: String,
+    pub kind: BlockKind,
+    pub text: String,
+    pub checked: bool,
+    /// A toggle folded.
+    pub collapsed: bool,
+    /// Tone of a callout or of the text (`accent`, `ok`, `warn`, `danger`, `set`).
+    pub color: Option<String>,
+    /// Emoji of a callout.
+    pub icon: Option<String>,
+    /// What a link, a task box or a table view points at.
+    pub target: Option<String>,
+    pub view: Option<String>,
+    pub children: Vec<Block>,
+    pub tabs: Vec<BlockTab>,
+}
+
+impl Block {
+    pub fn new(kind: BlockKind, text: &str) -> Self {
+        Self {
+            id: new_id(),
+            kind,
+            text: text.to_owned(),
+            checked: false,
+            collapsed: false,
+            color: None,
+            icon: None,
+            target: None,
+            view: None,
+            children: vec![],
+            tabs: vec![],
+        }
+    }
+    pub fn with_children(mut self, children: Vec<Block>) -> Self {
+        self.children = children;
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockTab {
+    pub id: String,
+    pub title: String,
+    pub children: Vec<Block>,
+}
+
+/// Where a new block goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// After this block, in the same list.
+    After(String),
+    /// Before this block.
+    Before(String),
+    /// First in a toggle's content.
+    FirstIn(String),
+    /// Last in a tab's content (`tab id`).
+    InTab(String),
+    /// At the end of the page.
+    End,
+}
+
+/// A field of a table (a column).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Field {
+    pub id: String,
+    pub name: String,
+    pub kind: FieldKind,
+    #[serde(default)]
+    pub width: Option<u16>,
+}
+
+/// The title of a row: every table has it, under its own name ("Project", "Subject").
+pub const TITLE: &str = "title";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FieldKind {
+    Title,
+    Text,
+    /// Long text: two lines in the table, all of it in the row's page.
+    LongText,
+    Number {
+        decimals: u8,
+    },
+    Money {
+        currency: String,
+    },
+    Date,
+    Choice {
+        options: Vec<Choice>,
+    },
+    /// Members of the organization (or oneself).
+    People,
+    Contact,
+    Checkbox,
+    Url,
+    Formula {
+        expr: String,
+    },
+    /// The row's tasks done out of all ("8/14").
+    Tasks,
+}
+
+impl FieldKind {
+    pub fn key(&self) -> &'static str {
+        match self {
+            FieldKind::Title => "title",
+            FieldKind::Text => "text",
+            FieldKind::LongText => "long_text",
+            FieldKind::Number { .. } => "number",
+            FieldKind::Money { .. } => "money",
+            FieldKind::Date => "date",
+            FieldKind::Choice { .. } => "choice",
+            FieldKind::People => "people",
+            FieldKind::Contact => "contact",
+            FieldKind::Checkbox => "checkbox",
+            FieldKind::Url => "url",
+            FieldKind::Formula { .. } => "formula",
+            FieldKind::Tasks => "tasks",
+        }
+    }
+    /// Whether a value is typed in the cell (the others are picked or computed).
+    pub fn typed(&self) -> bool {
+        matches!(
+            self,
+            FieldKind::Text
+                | FieldKind::LongText
+                | FieldKind::Number { .. }
+                | FieldKind::Money { .. }
+                | FieldKind::Url
+                | FieldKind::Title
+        )
+    }
+}
+
+/// An option of a choice field, with its tone (`ok`, `warn`, `danger`, `set`, `auto`, none).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub tone: Option<String>,
+}
+
+impl Choice {
+    pub fn new(label: &str, tone: Option<&str>) -> Self {
+        Self {
+            id: new_id(),
+            label: label.to_owned(),
+            tone: tone.map(str::to_owned),
+        }
+    }
+}
+
+/// A value of a row.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", content = "v", rename_all = "snake_case")]
+pub enum Cell {
+    Text(String),
+    Number(f64),
+    Money(Money),
+    /// Days since 1970.
+    Date(i64),
+    Choice(String),
+    People(Vec<MemberId>),
+    Contact(ContactId),
+    Bool(bool),
+}
+
+impl Cell {
+    /// Text shown for the value (choices by label; dates and people are drawn by the app).
+    pub fn display(&self, kind: &FieldKind) -> String {
+        match (self, kind) {
+            (Cell::Choice(id), FieldKind::Choice { options }) => options
+                .iter()
+                .find(|o| &o.id == id)
+                .map(|o| o.label.clone())
+                .unwrap_or_default(),
+            (Cell::Text(s), _) => s.clone(),
+            (Cell::Number(n), FieldKind::Number { decimals }) => {
+                format!("{n:.*}", usize::from(*decimals))
+            }
+            (Cell::Number(n), _) => n.to_string(),
+            (Cell::Money(m), _) => crate::edit::price_text(m),
+            (Cell::Date(d), _) => crate::work::iso(*d),
+            (Cell::Bool(b), _) => if *b { "Yes" } else { "No" }.into(),
+            (Cell::People(p), _) => p.len().to_string(),
+            (Cell::Contact(_), _) | (Cell::Choice(_), _) => String::new(),
+        }
+    }
+
+    /// Reads a value typed in a cell; empty text clears it.
+    pub fn parse(kind: &FieldKind, text: &str) -> Result<Option<Cell>, BadCell> {
+        let v = text.trim();
+        if v.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(match kind {
+            FieldKind::Text | FieldKind::LongText | FieldKind::Url | FieldKind::Title => {
+                Cell::Text(text.trim_end().to_owned())
+            }
+            FieldKind::Number { .. } => Cell::Number(
+                v.replace(',', ".")
+                    .replace([' ', '\u{a0}', '\u{202f}'], "")
+                    .parse::<f64>()
+                    .map_err(|_| BadCell)?,
+            ),
+            FieldKind::Money { currency } => {
+                Cell::Money(Money::parse(v, currency, None).ok_or(BadCell)?)
+            }
+            FieldKind::Date => Cell::Date(
+                crate::import_csv::parse_date(v)
+                    .and_then(|d| crate::work::parse_iso(&d))
+                    .ok_or(BadCell)?,
+            ),
+            FieldKind::Choice { options } => {
+                let f = crate::text::fold(v);
+                Cell::Choice(
+                    options
+                        .iter()
+                        .find(|o| crate::text::fold(&o.label) == f)
+                        .ok_or(BadCell)?
+                        .id
+                        .clone(),
+                )
+            }
+            FieldKind::Checkbox => Cell::Bool(matches!(
+                crate::text::fold(v).as_str(),
+                "yes" | "oui" | "true" | "vrai" | "1" | "x"
+            )),
+            _ => return Err(BadCell),
+        }))
+    }
+
+    /// Order of two values of the same field (sorting a view).
+    pub fn cmp_for(&self, other: &Cell, kind: &FieldKind) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (self, other) {
+            (Cell::Number(a), Cell::Number(b)) => a.partial_cmp(b).unwrap_or(Ordering::Equal),
+            (Cell::Money(a), Cell::Money(b)) => a.cents.cmp(&b.cents),
+            (Cell::Date(a), Cell::Date(b)) => a.cmp(b),
+            (Cell::Bool(a), Cell::Bool(b)) => a.cmp(b),
+            (Cell::Choice(a), Cell::Choice(b)) => {
+                if let FieldKind::Choice { options } = kind {
+                    let at = |x: &String| options.iter().position(|o| &o.id == x);
+                    at(a).cmp(&at(b))
+                } else {
+                    a.cmp(b)
+                }
+            }
+            _ => {
+                crate::text::fold(&self.display(kind)).cmp(&crate::text::fold(&other.display(kind)))
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct BadCell;
+
+/// How a view shows its table (mockup Lib-Projects: All projects, By person, By status, Calendar).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewKind {
+    /// Rows; grouped by a field when `group` is set (By person).
+    Table,
+    /// Columns of cards by a choice field (By status).
+    Board,
+    /// Rows on the month by a date field.
+    Calendar,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    pub id: String,
+    pub name: String,
+    pub kind: ViewKind,
+    /// Field grouping the rows (table) or making the columns (board).
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Date field of a calendar.
+    #[serde(default)]
+    pub date: Option<String>,
+    /// Field and direction (true: ascending).
+    #[serde(default)]
+    pub sort: Option<(String, bool)>,
+    #[serde(default)]
+    pub filters: Vec<Filter>,
+    /// Fields not shown in this view.
+    #[serde(default)]
+    pub hidden: Vec<String>,
+}
+
+impl View {
+    pub fn new(name: &str, kind: ViewKind) -> Self {
+        Self {
+            id: new_id(),
+            name: name.to_owned(),
+            kind,
+            group: None,
+            date: None,
+            sort: None,
+            filters: vec![],
+            hidden: vec![],
+        }
+    }
+}
+
+/// A filter of a view: rows whose field matches.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Filter {
+    pub field: String,
+    pub op: FilterOp,
+    /// Choice id, member id, or text, by the field's kind.
+    #[serde(default)]
+    pub value: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterOp {
+    Is,
+    IsNot,
+    Contains,
+    Empty,
+    NotEmpty,
+}
+
+impl Filter {
+    pub fn matches(&self, cell: Option<&Cell>, kind: &FieldKind) -> bool {
+        let empty = match cell {
+            None => true,
+            Some(Cell::Text(s)) => s.trim().is_empty(),
+            Some(Cell::People(p)) => p.is_empty(),
+            _ => false,
+        };
+        let is = |c: &Cell| match c {
+            Cell::Choice(id) => id == &self.value,
+            Cell::People(p) => p.iter().any(|m| m.to_string() == self.value),
+            Cell::Contact(id) => id.to_string() == self.value,
+            Cell::Bool(b) => (self.value == "true") == *b,
+            other => crate::text::fold(&other.display(kind)) == crate::text::fold(&self.value),
+        };
+        match self.op {
+            FilterOp::Empty => empty,
+            FilterOp::NotEmpty => !empty,
+            FilterOp::Is => cell.is_some_and(is),
+            FilterOp::IsNot => !cell.is_some_and(is),
+            FilterOp::Contains => cell.is_some_and(|c| {
+                crate::text::fold(&c.display(kind)).contains(&crate::text::fold(&self.value))
+            }),
+        }
+    }
+}
+
+/// Fresh short id for blocks, fields, options and views (unique within a page).
+pub fn new_id() -> String {
+    let u = uuid::Uuid::now_v7();
+    data_encoding::BASE32_NOPAD
+        .encode(&u.as_bytes()[6..])
+        .to_ascii_lowercase()
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PageError {
+    #[error("page document: {0}")]
+    Doc(String),
+    #[error("no such block")]
+    NoBlock,
+}
+
+impl From<loro::LoroError> for PageError {
+    fn from(e: loro::LoroError) -> Self {
+        PageError::Doc(e.to_string())
+    }
+}
+
+type R<T> = Result<T, PageError>;
+
+/// A page of the Library and its document.
+pub struct PageDoc {
+    pub id: PageId,
+    doc: LoroDoc,
+}
+
+impl Clone for PageDoc {
+    fn clone(&self) -> Self {
+        let doc = LoroDoc::new();
+        if let Ok(b) = self.doc.export(ExportMode::Snapshot) {
+            let _ = doc.import(&b);
+        }
+        Self { id: self.id, doc }
+    }
+}
+
+impl std::fmt::Debug for PageDoc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PageDoc")
+            .field("id", &self.id)
+            .field("title", &self.title())
+            .finish()
+    }
+}
+
+fn str_of(v: &LoroValue) -> Option<String> {
+    match v {
+        LoroValue::String(s) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+fn get_value(m: &LoroMap, k: &str) -> Option<LoroValue> {
+    match m.get(k)? {
+        ValueOrContainer::Value(v) => Some(v),
+        _ => None,
+    }
+}
+
+fn get_str(m: &LoroMap, k: &str) -> Option<String> {
+    get_value(m, k)
+        .as_ref()
+        .and_then(str_of)
+        .filter(|s| !s.is_empty())
+}
+
+fn get_bool(m: &LoroMap, k: &str) -> bool {
+    matches!(get_value(m, k), Some(LoroValue::Bool(true)))
+}
+
+fn get_i64(m: &LoroMap, k: &str) -> Option<i64> {
+    match get_value(m, k)? {
+        LoroValue::I64(n) => Some(n),
+        LoroValue::Double(d) => Some(d as i64),
+        _ => None,
+    }
+}
+
+fn get_f64(m: &LoroMap, k: &str) -> Option<f64> {
+    match get_value(m, k)? {
+        LoroValue::I64(n) => Some(n as f64),
+        LoroValue::Double(d) => Some(d),
+        _ => None,
+    }
+}
+
+fn text_in(m: &LoroMap, k: &str) -> R<LoroText> {
+    Ok(m.ensure_mergeable_text(k)?)
+}
+
+fn list_in(m: &LoroMap, k: &str) -> R<LoroMovableList> {
+    Ok(m.ensure_mergeable_movable_list(k)?)
+}
+
+fn read_text(m: &LoroMap, k: &str) -> String {
+    match m.get(k) {
+        Some(ValueOrContainer::Container(Container::Text(t))) => t.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn map_at(list: &LoroMovableList, i: usize) -> Option<LoroMap> {
+    match list.get(i)? {
+        ValueOrContainer::Container(Container::Map(m)) => Some(m),
+        _ => None,
+    }
+}
+
+fn list_of(m: &LoroMap, k: &str) -> Option<LoroMovableList> {
+    match m.get(k)? {
+        ValueOrContainer::Container(Container::MovableList(l)) => Some(l),
+        _ => None,
+    }
+}
+
+fn read_blocks(list: &LoroMovableList) -> Vec<Block> {
+    (0..list.len())
+        .filter_map(|i| map_at(list, i))
+        .map(|m| read_block(&m))
+        .collect()
+}
+
+fn read_block(m: &LoroMap) -> Block {
+    let tabs = list_of(m, "tabs")
+        .map(|l| {
+            (0..l.len())
+                .filter_map(|i| map_at(&l, i))
+                .map(|t| BlockTab {
+                    id: get_str(&t, "id").unwrap_or_default(),
+                    title: read_text(&t, "title"),
+                    children: list_of(&t, "children")
+                        .map(|c| read_blocks(&c))
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Block {
+        id: get_str(m, "id").unwrap_or_default(),
+        kind: BlockKind::from_key(&get_str(m, "type").unwrap_or_default()),
+        text: read_text(m, "text"),
+        checked: get_bool(m, "checked"),
+        collapsed: get_bool(m, "collapsed"),
+        color: get_str(m, "color"),
+        icon: get_str(m, "icon"),
+        target: get_str(m, "target"),
+        view: get_str(m, "view"),
+        children: list_of(m, "children")
+            .map(|c| read_blocks(&c))
+            .unwrap_or_default(),
+        tabs,
+    }
+}
+
+fn write_block(list: &LoroMovableList, at: usize, b: &Block) -> R<LoroMap> {
+    let m = list.insert_container(at.min(list.len()), LoroMap::new())?;
+    m.insert("id", b.id.as_str())?;
+    m.insert("type", b.kind.key())?;
+    if b.kind.has_text() {
+        let t = m.ensure_mergeable_text("text")?;
+        if !b.text.is_empty() {
+            t.insert(0, &b.text)?;
+        }
+    }
+    if b.checked {
+        m.insert("checked", true)?;
+    }
+    if b.collapsed {
+        m.insert("collapsed", true)?;
+    }
+    for (k, v) in [
+        ("color", &b.color),
+        ("icon", &b.icon),
+        ("target", &b.target),
+        ("view", &b.view),
+    ] {
+        if let Some(v) = v {
+            m.insert(k, v.as_str())?;
+        }
+    }
+    if matches!(b.kind, BlockKind::Toggle) || !b.children.is_empty() {
+        let c = m.ensure_mergeable_movable_list("children")?;
+        for (i, ch) in b.children.iter().enumerate() {
+            write_block(&c, i, ch)?;
+        }
+    }
+    if matches!(b.kind, BlockKind::Tabs) {
+        let tabs = m.ensure_mergeable_movable_list("tabs")?;
+        for (i, tab) in b.tabs.iter().enumerate() {
+            let tm = tabs.insert_container(i, LoroMap::new())?;
+            tm.insert("id", tab.id.as_str())?;
+            tm.ensure_mergeable_text("title")?.insert(0, &tab.title)?;
+            let c = tm.ensure_mergeable_movable_list("children")?;
+            for (j, ch) in tab.children.iter().enumerate() {
+                write_block(&c, j, ch)?;
+            }
+        }
+    }
+    Ok(m)
+}
+
+/// Finds a block: the list holding it, its index, and its map.
+fn find_in(list: &LoroMovableList, id: &str) -> Option<(LoroMovableList, usize, LoroMap)> {
+    for i in 0..list.len() {
+        let Some(m) = map_at(list, i) else { continue };
+        if get_str(&m, "id").as_deref() == Some(id) {
+            return Some((list.clone(), i, m));
+        }
+        if let Some(c) = list_of(&m, "children")
+            && let Some(f) = find_in(&c, id)
+        {
+            return Some(f);
+        }
+        if let Some(tabs) = list_of(&m, "tabs") {
+            for j in 0..tabs.len() {
+                if let Some(t) = map_at(&tabs, j)
+                    && let Some(c) = list_of(&t, "children")
+                    && let Some(f) = find_in(&c, id)
+                {
+                    return Some(f);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Finds a tab of a tabs block: its map.
+fn find_tab(list: &LoroMovableList, id: &str) -> Option<(LoroMovableList, usize, LoroMap)> {
+    for i in 0..list.len() {
+        let Some(m) = map_at(list, i) else { continue };
+        if let Some(tabs) = list_of(&m, "tabs") {
+            for j in 0..tabs.len() {
+                let Some(t) = map_at(&tabs, j) else { continue };
+                if get_str(&t, "id").as_deref() == Some(id) {
+                    return Some((tabs.clone(), j, t));
+                }
+                if let Some(c) = list_of(&t, "children")
+                    && let Some(f) = find_tab(&c, id)
+                {
+                    return Some(f);
+                }
+            }
+        }
+        if let Some(c) = list_of(&m, "children")
+            && let Some(f) = find_tab(&c, id)
+        {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// Everything a page says about itself, read in one go for the tree and the lists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meta {
+    pub kind: NodeKind,
+    pub title: String,
+    /// `emoji:🧰`, `cleis:folder`, or none.
+    pub icon: Option<String>,
+    pub parent: Option<PageId>,
+    pub order: f64,
+    pub trashed: Option<i64>,
+    pub created: i64,
+    pub updated: i64,
+    pub author: Option<MemberId>,
+    pub editor: Option<MemberId>,
+    /// A template (Manage templates).
+    pub template: bool,
+    /// A table nobody edits by mistake (the lock of mockup Lib-Table).
+    pub locked: bool,
+}
+
+impl PageDoc {
+    /// A new page.
+    pub fn new(id: PageId, kind: NodeKind, title: &str, parent: Option<PageId>) -> Self {
+        let p = Self {
+            id,
+            doc: LoroDoc::new(),
+        };
+        let m = p.meta();
+        let now = crate::now();
+        let _ = m.insert("kind", kind.key());
+        if let Ok(t) = m.ensure_mergeable_text("title") {
+            let _ = t.insert(0, title);
+        }
+        let _ = m.insert(
+            "parent",
+            parent.map(|p| p.to_string()).unwrap_or_default().as_str(),
+        );
+        let _ = m.insert("created", now);
+        let _ = m.insert("updated", now);
+        p.doc.commit();
+        p
+    }
+
+    pub fn from_bytes(id: PageId, bytes: &[u8]) -> R<Self> {
+        let doc = LoroDoc::new();
+        doc.import(bytes)?;
+        Ok(Self { id, doc })
+    }
+
+    /// The whole document (history included, so that copies merge).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.doc.commit();
+        self.doc.export(ExportMode::Snapshot).unwrap_or_default()
+    }
+
+    /// Takes in another copy of the same page. Returns `(changed here, other copy lacks
+    /// something of ours)`: the first redraws, the second saves and sends.
+    pub fn merge(&mut self, bytes: &[u8]) -> R<(bool, bool)> {
+        let before = self.doc.oplog_vv();
+        let theirs = LoroDoc::new();
+        theirs.import(bytes)?;
+        self.doc.import(bytes)?;
+        let after = self.doc.oplog_vv();
+        Ok((after != before, after != theirs.oplog_vv()))
+    }
+
+    /// Ctrl+Z on this page: the changes made here, typing grouped.
+    pub fn undo_manager(&self) -> UndoManager {
+        let mut u = UndoManager::new(&self.doc);
+        u.set_merge_interval(900);
+        u.set_max_undo_steps(200);
+        u
+    }
+
+    fn meta(&self) -> LoroMap {
+        self.doc.get_map("meta")
+    }
+
+    fn blocks_list(&self) -> LoroMovableList {
+        self.doc.get_movable_list("blocks")
+    }
+
+    /// Records who changed the page and when (the "Edited 5 min ago" of the page's bar).
+    pub fn touch(&self, by: Option<MemberId>) {
+        let m = self.meta();
+        let _ = m.insert("updated", crate::now());
+        if let Some(by) = by {
+            let _ = m.insert("editor", by.to_string().as_str());
+        }
+        self.doc.commit();
+    }
+
+    pub fn meta_info(&self) -> Meta {
+        let m = self.meta();
+        let member = |k: &str| get_str(&m, k).and_then(|s| s.parse().ok()).map(MemberId);
+        Meta {
+            kind: NodeKind::from_key(&get_str(&m, "kind").unwrap_or_default()),
+            title: read_text(&m, "title"),
+            icon: get_str(&m, "icon"),
+            parent: get_str(&m, "parent")
+                .and_then(|s| s.parse().ok())
+                .map(PageId),
+            order: get_f64(&m, "order").unwrap_or(0.),
+            trashed: get_i64(&m, "trashed"),
+            created: get_i64(&m, "created").unwrap_or(0),
+            updated: get_i64(&m, "updated").unwrap_or(0),
+            author: member("author"),
+            editor: member("editor"),
+            template: get_bool(&m, "template"),
+            locked: get_bool(&m, "locked"),
+        }
+    }
+
+    pub fn title(&self) -> String {
+        read_text(&self.meta(), "title")
+    }
+    pub fn kind(&self) -> NodeKind {
+        NodeKind::from_key(&get_str(&self.meta(), "kind").unwrap_or_default())
+    }
+
+    pub fn set_title(&self, title: &str) -> R<()> {
+        let t = text_in(&self.meta(), "title")?;
+        t.update(title, UpdateOptions::default())
+            .map_err(|e| PageError::Doc(format!("{e:?}")))?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    fn set_meta(&self, k: &str, v: impl Into<LoroValue>) -> R<()> {
+        self.meta().insert(k, v)?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    pub fn set_icon(&self, icon: Option<&str>) -> R<()> {
+        self.set_meta("icon", icon.unwrap_or(""))
+    }
+    pub fn set_parent(&self, parent: Option<PageId>) -> R<()> {
+        self.set_meta(
+            "parent",
+            parent.map(|p| p.to_string()).unwrap_or_default().as_str(),
+        )
+    }
+    pub fn set_order(&self, order: f64) -> R<()> {
+        self.set_meta("order", order)
+    }
+    pub fn set_trashed(&self, at: Option<i64>) -> R<()> {
+        match at {
+            Some(t) => self.set_meta("trashed", t),
+            None => self.set_meta("trashed", LoroValue::Null),
+        }
+    }
+    pub fn set_author(&self, by: MemberId) -> R<()> {
+        self.set_meta("author", by.to_string().as_str())
+    }
+    pub fn set_template(&self, on: bool) -> R<()> {
+        self.set_meta("template", on)
+    }
+    pub fn set_locked(&self, on: bool) -> R<()> {
+        self.set_meta("locked", on)
+    }
+
+    // ---- Blocks ----
+
+    pub fn blocks(&self) -> Vec<Block> {
+        read_blocks(&self.blocks_list())
+    }
+
+    pub fn block(&self, id: &str) -> Option<Block> {
+        find_in(&self.blocks_list(), id).map(|(_, _, m)| read_block(&m))
+    }
+
+    /// Adds a block; returns its id.
+    pub fn insert(&self, place: Place, block: &Block) -> R<String> {
+        let root = self.blocks_list();
+        let (list, at) = match &place {
+            Place::After(id) => {
+                let (l, i, _) = find_in(&root, id).ok_or(PageError::NoBlock)?;
+                (l, i + 1)
+            }
+            Place::Before(id) => {
+                let (l, i, _) = find_in(&root, id).ok_or(PageError::NoBlock)?;
+                (l, i)
+            }
+            Place::FirstIn(id) => {
+                let (_, _, m) = find_in(&root, id).ok_or(PageError::NoBlock)?;
+                (list_in(&m, "children")?, 0)
+            }
+            Place::InTab(id) => {
+                let (_, _, t) = find_tab(&root, id).ok_or(PageError::NoBlock)?;
+                let l = list_in(&t, "children")?;
+                let n = l.len();
+                (l, n)
+            }
+            Place::End => {
+                let n = root.len();
+                (root, n)
+            }
+        };
+        write_block(&list, at, block)?;
+        self.doc.commit();
+        Ok(block.id.clone())
+    }
+
+    /// The block's text as typed (`LoroText::update`: a minimal change, so that what someone
+    /// else typed meanwhile stays).
+    pub fn set_text(&self, id: &str, text: &str) -> R<()> {
+        let (_, _, m) = find_in(&self.blocks_list(), id).ok_or(PageError::NoBlock)?;
+        let t = text_in(&m, "text")?;
+        if t.to_string() != text {
+            t.update(text, UpdateOptions::default())
+                .map_err(|e| PageError::Doc(format!("{e:?}")))?;
+            self.doc.commit();
+        }
+        Ok(())
+    }
+
+    fn block_map(&self, id: &str) -> R<LoroMap> {
+        find_in(&self.blocks_list(), id)
+            .map(|(_, _, m)| m)
+            .ok_or(PageError::NoBlock)
+    }
+
+    pub fn set_kind(&self, id: &str, kind: BlockKind) -> R<()> {
+        let m = self.block_map(id)?;
+        m.insert("type", kind.key())?;
+        if kind.has_text() {
+            text_in(&m, "text")?;
+        }
+        if kind == BlockKind::Toggle {
+            list_in(&m, "children")?;
+        }
+        if kind == BlockKind::Tabs {
+            let tabs = list_in(&m, "tabs")?;
+            if tabs.is_empty() {
+                for (i, name) in ["Step 1", "Step 2"].iter().enumerate() {
+                    let tm = tabs.insert_container(i, LoroMap::new())?;
+                    tm.insert("id", new_id().as_str())?;
+                    tm.ensure_mergeable_text("title")?.insert(0, name)?;
+                    tm.ensure_mergeable_movable_list("children")?;
+                }
+            }
+        }
+        self.doc.commit();
+        Ok(())
+    }
+
+    pub fn set_checked(&self, id: &str, on: bool) -> R<()> {
+        self.block_map(id)?.insert("checked", on)?;
+        self.doc.commit();
+        Ok(())
+    }
+    pub fn set_collapsed(&self, id: &str, on: bool) -> R<()> {
+        self.block_map(id)?.insert("collapsed", on)?;
+        self.doc.commit();
+        Ok(())
+    }
+    fn set_block_str(&self, id: &str, k: &str, v: Option<&str>) -> R<()> {
+        self.block_map(id)?.insert(k, v.unwrap_or(""))?;
+        self.doc.commit();
+        Ok(())
+    }
+    pub fn set_color(&self, id: &str, tone: Option<&str>) -> R<()> {
+        self.set_block_str(id, "color", tone)
+    }
+    pub fn set_block_icon(&self, id: &str, icon: Option<&str>) -> R<()> {
+        self.set_block_str(id, "icon", icon)
+    }
+    pub fn set_target(&self, id: &str, target: Option<&str>) -> R<()> {
+        self.set_block_str(id, "target", target)
+    }
+    pub fn set_view(&self, id: &str, view: Option<&str>) -> R<()> {
+        self.set_block_str(id, "view", view)
+    }
+
+    pub fn remove(&self, id: &str) -> R<()> {
+        let (l, i, _) = find_in(&self.blocks_list(), id).ok_or(PageError::NoBlock)?;
+        l.delete(i, 1)?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    /// Moves a block one place up or down in its list (Alt+Shift+↑↓).
+    pub fn nudge(&self, id: &str, down: bool) -> R<bool> {
+        let (l, i, _) = find_in(&self.blocks_list(), id).ok_or(PageError::NoBlock)?;
+        let to = if down { i + 1 } else { i.wrapping_sub(1) };
+        if to >= l.len() {
+            return Ok(false);
+        }
+        l.mov(i, to)?;
+        self.doc.commit();
+        Ok(true)
+    }
+
+    /// Moves a block next to another (dragged by its handle), into another list if need be.
+    pub fn move_to(&self, id: &str, place: Place) -> R<()> {
+        if matches!(&place, Place::After(t) | Place::Before(t) if t == id) {
+            return Ok(());
+        }
+        let root = self.blocks_list();
+        let (from, i, m) = find_in(&root, id).ok_or(PageError::NoBlock)?;
+        // Same list: a real move (keeps concurrent edits of the text).
+        if let Place::After(t) | Place::Before(t) = &place
+            && let Some((to, j, _)) = find_in(&root, t)
+            && to.id() == from.id()
+        {
+            let after = matches!(place, Place::After(_));
+            let mut dest = if after { j + 1 } else { j };
+            if dest > i {
+                dest -= 1;
+            }
+            if dest != i {
+                from.mov(i, dest.min(from.len() - 1))?;
+                self.doc.commit();
+            }
+            return Ok(());
+        }
+        // Elsewhere: copied there, then taken away here.
+        let b = read_block(&m);
+        if Self::contains(&b, &place) {
+            return Ok(());
+        }
+        from.delete(i, 1)?;
+        self.doc.commit();
+        self.insert(place, &b)?;
+        Ok(())
+    }
+
+    fn contains(b: &Block, place: &Place) -> bool {
+        let target = match place {
+            Place::After(t) | Place::Before(t) | Place::FirstIn(t) | Place::InTab(t) => t,
+            Place::End => return false,
+        };
+        fn walk(b: &Block, t: &str) -> bool {
+            b.children.iter().any(|c| c.id == t || walk(c, t))
+                || b.tabs
+                    .iter()
+                    .any(|tab| tab.id == t || tab.children.iter().any(|c| c.id == t || walk(c, t)))
+        }
+        b.id == *target || walk(b, target)
+    }
+
+    /// Puts a block into the toggle just before it (Tab), or out of its toggle (Shift+Tab).
+    pub fn indent(&self, id: &str, out: bool) -> R<bool> {
+        let root = self.blocks_list();
+        let (l, i, m) = find_in(&root, id).ok_or(PageError::NoBlock)?;
+        let b = read_block(&m);
+        if out {
+            // The list's owner: a toggle somewhere above.
+            let owner = self.owner_of(&root, &l);
+            let Some(owner) = owner else { return Ok(false) };
+            l.delete(i, 1)?;
+            self.doc.commit();
+            self.insert(Place::After(owner), &b)?;
+            return Ok(true);
+        }
+        if i == 0 {
+            return Ok(false);
+        }
+        let Some(prev) = map_at(&l, i - 1) else {
+            return Ok(false);
+        };
+        if BlockKind::from_key(&get_str(&prev, "type").unwrap_or_default()) != BlockKind::Toggle {
+            return Ok(false);
+        }
+        let c = list_in(&prev, "children")?;
+        l.delete(i, 1)?;
+        write_block(&c, c.len(), &b)?;
+        prev.insert("collapsed", false)?;
+        self.doc.commit();
+        Ok(true)
+    }
+
+    fn owner_of(&self, root: &LoroMovableList, list: &LoroMovableList) -> Option<String> {
+        fn walk(l: &LoroMovableList, target: &loro::ContainerID) -> Option<String> {
+            for i in 0..l.len() {
+                let m = map_at(l, i)?;
+                if let Some(c) = list_of(&m, "children") {
+                    if &c.id() == target {
+                        return get_str(&m, "id");
+                    }
+                    if let Some(f) = walk(&c, target) {
+                        return Some(f);
+                    }
+                }
+            }
+            None
+        }
+        walk(root, &list.id())
+    }
+
+    pub fn add_tab(&self, tabs_block: &str, title: &str) -> R<String> {
+        let m = self.block_map(tabs_block)?;
+        let tabs = list_in(&m, "tabs")?;
+        let id = new_id();
+        let tm = tabs.insert_container(tabs.len(), LoroMap::new())?;
+        tm.insert("id", id.as_str())?;
+        tm.ensure_mergeable_text("title")?.insert(0, title)?;
+        tm.ensure_mergeable_movable_list("children")?;
+        self.doc.commit();
+        Ok(id)
+    }
+    pub fn rename_tab(&self, tab: &str, title: &str) -> R<()> {
+        let (_, _, t) = find_tab(&self.blocks_list(), tab).ok_or(PageError::NoBlock)?;
+        text_in(&t, "title")?
+            .update(title, UpdateOptions::default())
+            .map_err(|e| PageError::Doc(format!("{e:?}")))?;
+        self.doc.commit();
+        Ok(())
+    }
+    pub fn remove_tab(&self, tab: &str) -> R<()> {
+        let (l, i, _) = find_tab(&self.blocks_list(), tab).ok_or(PageError::NoBlock)?;
+        l.delete(i, 1)?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    // ---- Tables ----
+
+    fn ordered<T: for<'de> Deserialize<'de>>(&self, map: &str, order: &str) -> Vec<T> {
+        let m = self.doc.get_map(map);
+        let o = self.doc.get_movable_list(order);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut ids: Vec<String> = (0..o.len())
+            .filter_map(|i| match o.get(i)? {
+                ValueOrContainer::Value(v) => str_of(&v),
+                _ => None,
+            })
+            .filter(|id| seen.insert(id.clone()))
+            .collect();
+        // Added elsewhere while the order was being changed: at the end.
+        let mut extra: Vec<String> = m.keys().map(|k| k.to_string()).collect();
+        extra.sort();
+        for k in extra {
+            if !seen.contains(&k) {
+                ids.push(k);
+            }
+        }
+        ids.iter()
+            .filter_map(|id| get_str(&m, id))
+            .filter_map(|j| serde_json::from_str(&j).ok())
+            .collect()
+    }
+
+    fn put_ordered<T: Serialize>(&self, map: &str, order: &str, id: &str, v: &T) -> R<()> {
+        let m = self.doc.get_map(map);
+        let o = self.doc.get_movable_list(order);
+        let known = (0..o.len()).any(|i| {
+            matches!(o.get(i), Some(ValueOrContainer::Value(v)) if str_of(&v).as_deref() == Some(id))
+        });
+        if !known {
+            o.insert(o.len(), id)?;
+        }
+        m.insert(
+            id,
+            serde_json::to_string(v)
+                .map_err(|e| PageError::Doc(e.to_string()))?
+                .as_str(),
+        )?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    fn remove_ordered(&self, map: &str, order: &str, id: &str) -> R<()> {
+        let o = self.doc.get_movable_list(order);
+        for i in (0..o.len()).rev() {
+            if matches!(o.get(i), Some(ValueOrContainer::Value(v)) if str_of(&v).as_deref() == Some(id))
+            {
+                o.delete(i, 1)?;
+            }
+        }
+        self.doc.get_map(map).delete(id)?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    fn move_ordered(&self, order: &str, id: &str, to: usize) -> R<()> {
+        let o = self.doc.get_movable_list(order);
+        let at = (0..o.len()).find(|i| {
+            matches!(o.get(*i), Some(ValueOrContainer::Value(v)) if str_of(&v).as_deref() == Some(id))
+        });
+        if let Some(i) = at {
+            let to = to.min(o.len().saturating_sub(1));
+            if i != to {
+                o.mov(i, to)?;
+                self.doc.commit();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn fields(&self) -> Vec<Field> {
+        self.ordered("fields", "field_order")
+    }
+    pub fn put_field(&self, f: &Field) -> R<()> {
+        self.put_ordered("fields", "field_order", &f.id, f)
+    }
+    pub fn remove_field(&self, id: &str) -> R<()> {
+        self.remove_ordered("fields", "field_order", id)
+    }
+    pub fn move_field(&self, id: &str, to: usize) -> R<()> {
+        self.move_ordered("field_order", id, to)
+    }
+
+    pub fn views(&self) -> Vec<View> {
+        self.ordered("views", "view_order")
+    }
+    pub fn put_view(&self, v: &View) -> R<()> {
+        self.put_ordered("views", "view_order", &v.id, v)
+    }
+    pub fn remove_view(&self, id: &str) -> R<()> {
+        self.remove_ordered("views", "view_order", id)
+    }
+    pub fn move_view(&self, id: &str, to: usize) -> R<()> {
+        self.move_ordered("view_order", id, to)
+    }
+
+    /// What a new row's page holds (the template's "Each project page holds").
+    pub fn row_blocks(&self) -> Vec<BlockKind> {
+        get_str(&self.meta(), "row_blocks")
+            .map(|s| s.split(',').map(BlockKind::from_key).collect())
+            .unwrap_or_default()
+    }
+    pub fn set_row_blocks(&self, kinds: &[BlockKind]) -> R<()> {
+        let s: Vec<&str> = kinds.iter().map(|k| k.key()).collect();
+        self.set_meta("row_blocks", s.join(",").as_str())
+    }
+
+    /// A row's values.
+    pub fn cells(&self) -> BTreeMap<String, Cell> {
+        let m = self.doc.get_map("cells");
+        m.keys()
+            .filter_map(|k| {
+                let j = get_str(&m, &k)?;
+                Some((k.to_string(), serde_json::from_str(&j).ok()?))
+            })
+            .collect()
+    }
+    pub fn cell(&self, field: &str) -> Option<Cell> {
+        let j = get_str(&self.doc.get_map("cells"), field)?;
+        serde_json::from_str(&j).ok()
+    }
+    pub fn set_cell(&self, field: &str, v: Option<&Cell>) -> R<()> {
+        let m = self.doc.get_map("cells");
+        match v {
+            Some(c) => m.insert(
+                field,
+                serde_json::to_string(c)
+                    .map_err(|e| PageError::Doc(e.to_string()))?
+                    .as_str(),
+            )?,
+            None => m.delete(field)?,
+        }
+        self.doc.commit();
+        Ok(())
+    }
+
+    // ---- Copies ----
+
+    /// A copy of the page under a new id (Duplicate, a template used): its content, fields,
+    /// views and values, without the history.
+    pub fn copy_as(&self, id: PageId, title: &str, parent: Option<PageId>) -> R<PageDoc> {
+        let src = self.meta_info();
+        let p = PageDoc::new(id, src.kind, title, parent);
+        if let Some(i) = &src.icon {
+            p.set_icon(Some(i))?;
+        }
+        if src.locked {
+            p.set_locked(true)?;
+        }
+        let rb = self.row_blocks();
+        if !rb.is_empty() {
+            p.set_row_blocks(&rb)?;
+        }
+        let list = p.blocks_list();
+        for (i, b) in self.blocks().iter().enumerate() {
+            write_block(&list, i, b)?;
+        }
+        for f in self.fields() {
+            p.put_field(&f)?;
+        }
+        for v in self.views() {
+            p.put_view(&v)?;
+        }
+        for (k, c) in self.cells() {
+            p.set_cell(&k, Some(&c))?;
+        }
+        p.doc.commit();
+        Ok(p)
+    }
+}
+
+/// Ctrl+Z on a page: the changes made on this device, typing grouped (Loro's undo manager;
+/// what others wrote is never undone here).
+pub struct UndoKeeper(UndoManager);
+
+impl UndoKeeper {
+    pub fn new(doc: &PageDoc) -> Self {
+        Self(doc.undo_manager())
+    }
+    pub fn undo(&mut self) -> bool {
+        self.0.undo().unwrap_or(false)
+    }
+    pub fn redo(&mut self) -> bool {
+        self.0.redo().unwrap_or(false)
+    }
+}
+
+/// The task a task box stands for (`target` of a [`BlockKind::Task`]: `task:<id>`).
+pub fn task_target(b: &Block) -> Option<TaskId> {
+    b.target
+        .as_deref()?
+        .strip_prefix("task:")?
+        .parse()
+        .ok()
+        .map(TaskId)
+}
+
+/// What a link block points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Page(PageId),
+    Task(TaskId),
+    Event(crate::EventId),
+    Contact(ContactId),
+}
+
+impl Target {
+    pub fn parse(s: &str) -> Option<Self> {
+        let (k, id) = s.split_once(':')?;
+        let u: uuid::Uuid = id.parse().ok()?;
+        Some(match k {
+            "page" => Target::Page(PageId(u)),
+            "task" => Target::Task(TaskId(u)),
+            "event" => Target::Event(crate::EventId(u)),
+            "contact" => Target::Contact(ContactId(u)),
+            _ => return None,
+        })
+    }
+    pub fn key(&self) -> String {
+        match self {
+            Target::Page(i) => format!("page:{i}"),
+            Target::Task(i) => format!("task:{i}"),
+            Target::Event(i) => format!("event:{i}"),
+            Target::Contact(i) => format!("contact:{i}"),
+        }
+    }
+}
+
+/// Position between two neighbours of the tree (pages dragged or added).
+pub fn order_between(before: Option<f64>, after: Option<f64>) -> f64 {
+    match (before, after) {
+        (Some(a), Some(b)) => (a + b) / 2.,
+        (Some(a), None) => a + 1.,
+        (None, Some(b)) => b - 1.,
+        (None, None) => 0.,
+    }
+}
+
+/// Supplies a row's numbers to a formula field (`[Budget] * 1.2`).
+pub struct FormulaRow<'a> {
+    pub fields: &'a [Field],
+    pub cells: &'a BTreeMap<String, Cell>,
+}
+
+impl crate::formula::Row for FormulaRow<'_> {
+    fn get(
+        &self,
+        column: &str,
+    ) -> Result<Option<crate::formula::Num>, crate::formula::FormulaError> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| crate::text::fold(&f.name) == crate::text::fold(column))
+            .ok_or_else(|| crate::formula::FormulaError::UnknownColumn(column.to_owned()))?;
+        Ok(match self.cells.get(&f.id) {
+            Some(Cell::Number(n)) => Some(crate::formula::Num::plain(*n)),
+            Some(Cell::Money(m)) => Some(crate::formula::Num {
+                value: m.cents as f64 / 100.,
+                currency: Some(m.currency.clone()),
+                per_year: None,
+            }),
+            Some(Cell::Date(d)) => Some(crate::formula::Num::plain(*d as f64)),
+            Some(Cell::Bool(b)) => Some(crate::formula::Num::plain(if *b { 1. } else { 0. })),
+            _ => None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_copies_merge_without_losing_words() {
+        let id = PageId::new();
+        let a = PageDoc::new(id, NodeKind::Page, "Workflow", None);
+        let b1 = a
+            .insert(Place::End, &Block::new(BlockKind::Text, "Hello world"))
+            .unwrap();
+        let mut b = PageDoc::from_bytes(id, &a.to_bytes()).unwrap();
+        // Typed apart: one at the start, one at the end; a block added on each side.
+        a.set_text(&b1, "Oh Hello world").unwrap();
+        b.set_text(&b1, "Hello world!").unwrap();
+        a.insert(Place::End, &Block::new(BlockKind::Task, "Check the export"))
+            .unwrap();
+        b.set_title("Workflows").unwrap();
+        let (changed, send) = b.merge(&a.to_bytes()).unwrap();
+        assert!(changed && send);
+        let blocks = b.blocks();
+        assert_eq!(blocks[0].text, "Oh Hello world!");
+        assert_eq!(blocks[1].kind, BlockKind::Task);
+        assert_eq!(b.title(), "Workflows");
+        // Merging again changes nothing.
+        let (changed, _) = b.merge(&a.to_bytes()).unwrap();
+        assert!(!changed);
+        let mut a2 = PageDoc::from_bytes(id, &a.to_bytes()).unwrap();
+        let (_, send) = a2.merge(&b.to_bytes()).unwrap();
+        assert!(!send, "a now holds all of b");
+    }
+
+    #[test]
+    fn toggles_tabs_and_moves() {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, "Colmap", None);
+        let t = p
+            .insert(Place::End, &Block::new(BlockKind::Toggle, "Steps"))
+            .unwrap();
+        let x = p
+            .insert(Place::End, &Block::new(BlockKind::Text, "Inside"))
+            .unwrap();
+        assert!(p.indent(&x, false).unwrap());
+        assert_eq!(p.blocks()[0].children[0].text, "Inside");
+        assert!(p.indent(&x, true).unwrap());
+        assert_eq!(p.blocks().len(), 2);
+        assert_eq!(p.blocks()[1].id, x);
+        let tabs = p
+            .insert(Place::End, &Block::new(BlockKind::Text, ""))
+            .unwrap();
+        p.set_kind(&tabs, BlockKind::Tabs).unwrap();
+        let tab = p.blocks()[2].tabs[1].id.clone();
+        p.move_to(&x, Place::InTab(tab.clone())).unwrap();
+        let b = p.blocks();
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[1].tabs[1].children[0].text, "Inside");
+        p.rename_tab(&tab, "Export").unwrap();
+        assert_eq!(p.blocks()[1].tabs[1].title, "Export");
+        p.move_to(&x, Place::Before(t.clone())).unwrap();
+        assert_eq!(p.blocks()[0].id, x);
+        assert!(p.nudge(&x, true).unwrap());
+        assert_eq!(p.blocks()[1].id, x);
+    }
+
+    #[test]
+    fn fields_views_and_cells() {
+        let t = PageDoc::new(PageId::new(), NodeKind::Table, "Projects", None);
+        let status = Field {
+            id: "status".into(),
+            name: "Status".into(),
+            kind: FieldKind::Choice {
+                options: vec![Choice::new("To do", None), Choice::new("Done", Some("ok"))],
+            },
+            width: None,
+        };
+        t.put_field(&Field {
+            id: TITLE.into(),
+            name: "Project".into(),
+            kind: FieldKind::Title,
+            width: None,
+        })
+        .unwrap();
+        t.put_field(&status).unwrap();
+        t.move_field("status", 0).unwrap();
+        assert_eq!(t.fields()[0].id, "status");
+        let mut v = View::new("By status", ViewKind::Board);
+        v.group = Some("status".into());
+        t.put_view(&v).unwrap();
+        assert_eq!(t.views()[0].group.as_deref(), Some("status"));
+
+        let row = PageDoc::new(PageId::new(), NodeKind::Page, "Site redesign", Some(t.id));
+        let FieldKind::Choice { options } = &status.kind else {
+            unreachable!()
+        };
+        row.set_cell("status", Some(&Cell::Choice(options[1].id.clone())))
+            .unwrap();
+        let f = Filter {
+            field: "status".into(),
+            op: FilterOp::Is,
+            value: options[1].id.clone(),
+        };
+        assert!(f.matches(row.cell("status").as_ref(), &status.kind));
+        assert_eq!(
+            Cell::parse(&status.kind, "done").unwrap(),
+            Some(Cell::Choice(options[1].id.clone()))
+        );
+        let copy = t.copy_as(PageId::new(), "Projects 2", None).unwrap();
+        assert_eq!(copy.fields().len(), 2);
+        assert_eq!(copy.views().len(), 1);
+    }
+}

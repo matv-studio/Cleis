@@ -10,6 +10,8 @@ license = "LicenseRef-Proprietary"
 publish = false
 
 [workspace.dependencies]
+# Pages edited by several people at once (D-137, D-151): CRDT, MIT.
+loro = "1.19"
 cleis-crypto = { path = "crates/cleis-crypto" }
 cleis-core = { path = "crates/cleis-core" }
 cleis-store = { path = "crates/cleis-store" }

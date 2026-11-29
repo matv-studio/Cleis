@@ -55,6 +55,8 @@ pub enum AccentScope {
 pub struct Tabs {
     /// Calendar and tasks (0.3.0, D-138): after Vault by default.
     pub calendar: bool,
+    /// Pages and tables (0.3.0, D-133): after Calendar.
+    pub library: bool,
     pub contacts: bool,
     pub health: bool,
     pub activity: bool,
@@ -64,6 +66,7 @@ impl Default for Tabs {
     fn default() -> Self {
         Self {
             calendar: true,
+            library: true,
             contacts: true,
             health: true,
             activity: true,
@@ -337,6 +340,26 @@ pub struct Preferences {
     pub open_groups: std::collections::BTreeSet<String>,
     /// Calendar tab and Settings › Calendar (0.3.0).
     pub calendar: CalendarPrefs,
+    /// Library tab (0.3.0, D-151).
+    pub library: LibraryPrefs,
+}
+
+/// What the Library keeps between sessions.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryPrefs {
+    /// Pages pinned at the top of the sidebar.
+    pub favorites: Vec<String>,
+    /// Pages and sections unfolded in the sidebar.
+    pub open: std::collections::BTreeSet<String>,
+    /// The page last shown.
+    pub last: Option<String>,
+    /// Sidebar closed (Ctrl+\\).
+    pub no_sidebar: bool,
+    /// Emoji used lately (the picker's Recent).
+    pub recent_emoji: Vec<String>,
+    /// The view last shown of each table (`table id` → `view id`).
+    pub views: std::collections::BTreeMap<String, String>,
 }
 
 /// What the calendar shows (Settings › Calendar, the Calendar tab's sidebar).
@@ -434,6 +457,7 @@ impl Default for Preferences {
             group_names: true,
             open_groups: Default::default(),
             calendar: Default::default(),
+            library: Default::default(),
         }
     }
 }

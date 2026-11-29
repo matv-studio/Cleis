@@ -257,6 +257,8 @@ pub struct Task {
     pub done: Option<Timestamp>,
     pub created: Timestamp,
     pub updated: Timestamp,
+    /// The Library page it belongs to: a project's tasks (D-151).
+    pub page: Option<crate::PageId>,
 }
 
 impl Default for Task {
@@ -280,6 +282,7 @@ impl Default for Task {
             done: None,
             created: t,
             updated: t,
+            page: None,
         }
     }
 }
@@ -312,6 +315,21 @@ pub fn days(y: i64, m: u32, d: u32) -> i64 {
 }
 
 /// 0 for Monday … 6 for Sunday.
+/// `YYYY-MM-DD` of a day.
+pub fn iso(day: i64) -> String {
+    let (y, m, d) = ymd(day);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The day of a `YYYY-MM-DD` date.
+pub fn parse_iso(s: &str) -> Option<i64> {
+    let mut it = s.trim().splitn(3, '-');
+    let y: i64 = it.next()?.parse().ok()?;
+    let m: u32 = it.next()?.parse().ok()?;
+    let d: u32 = it.next()?.get(..2)?.parse().ok()?;
+    ((1..=12).contains(&m) && d >= 1 && d <= month_len(y, m)).then(|| days(y, m, d))
+}
+
 pub fn weekday(days: i64) -> u32 {
     // 1970-01-01 was a Thursday.
     (days + 3).rem_euclid(7) as u32

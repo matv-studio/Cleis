@@ -16,12 +16,15 @@ pub mod health;
 pub mod ids;
 pub mod import_contacts;
 pub mod import_csv;
+pub mod inline;
 pub mod journal;
+pub mod library;
 pub mod money;
 pub mod open_code;
 pub mod org;
 pub mod phone;
 pub mod settings;
+pub mod templates;
 pub mod text;
 pub mod totp;
 pub mod vcard;
@@ -30,12 +33,14 @@ pub mod work;
 /// The kinds of sealed records an organization's server keeps and its members exchange (D-148:
 /// events, tasks, the answers, groups and published calendars since 0.3.0).
 pub const RECORD_KINDS: &[&str] = &[
-    "entry", "contact", "event", "task", "reply", "group", "mirror",
+    "entry", "contact", "event", "task", "reply", "group", "mirror", "page",
 ];
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};
 pub use contact::{Address, Contact, Labeled, PartialDate};
 pub use entry::{Entry, LinkedApp, SignIn, Subscription};
-pub use ids::{ColumnId, ContactId, EntryId, EventId, GroupId, MemberId, SpaceId, TaskId, now};
+pub use ids::{
+    ColumnId, ContactId, EntryId, EventId, GroupId, MemberId, PageId, SpaceId, TaskId, now,
+};
 pub use money::{Money, Period};
 pub use work::{Event, Task};
