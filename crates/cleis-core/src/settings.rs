@@ -53,6 +53,8 @@ pub enum AccentScope {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tabs {
+    /// Calendar and tasks (0.3.0, D-138): after Vault by default.
+    pub calendar: bool,
     pub contacts: bool,
     pub health: bool,
     pub activity: bool,
@@ -61,6 +63,7 @@ pub struct Tabs {
 impl Default for Tabs {
     fn default() -> Self {
         Self {
+            calendar: true,
             contacts: true,
             health: true,
             activity: true,
@@ -332,6 +335,43 @@ pub struct Preferences {
     pub group_names: bool,
     /// The groups left open (`<space>/<folded name>`), kept between sessions.
     pub open_groups: std::collections::BTreeSet<String>,
+    /// Calendar tab and Settings › Calendar (0.3.0).
+    pub calendar: CalendarPrefs,
+}
+
+/// What the calendar shows (Settings › Calendar, the Calendar tab's sidebar).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CalendarPrefs {
+    /// Saturday and Sunday in the week and month grids (the switch above them).
+    pub weekends: bool,
+    /// `week`, `month` or `day`.
+    pub span: String,
+    /// `grid` or `tasks` (My Tasks); `team` with an organization.
+    pub view: String,
+    /// Duration of a new task, in minutes.
+    pub task_minutes: u32,
+    /// From Cleis (D-133): dates the app already knows, drawn as thin lines in the grid.
+    pub renewals: bool,
+    pub birthdays: bool,
+    /// The sidebar and the right panel shown.
+    pub sidebar: bool,
+    pub panel: bool,
+}
+
+impl Default for CalendarPrefs {
+    fn default() -> Self {
+        Self {
+            weekends: false,
+            span: "week".into(),
+            view: "grid".into(),
+            task_minutes: 60,
+            renewals: true,
+            birthdays: false,
+            sidebar: true,
+            panel: true,
+        }
+    }
 }
 
 impl Default for Preferences {
@@ -367,6 +407,7 @@ impl Default for Preferences {
             total_monthly: false,
             group_names: true,
             open_groups: Default::default(),
+            calendar: Default::default(),
         }
     }
 }

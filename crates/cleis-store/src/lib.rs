@@ -16,7 +16,7 @@
 
 use cleis_core::column::{ColumnDef, default_contact_columns, default_vault_columns};
 use cleis_core::settings::Preferences;
-use cleis_core::{Contact, ContactId, Entry, EntryId, SpaceId};
+use cleis_core::{Contact, ContactId, Entry, EntryId, Event, EventId, SpaceId, Task, TaskId};
 use cleis_crypto::{
     CryptoError, KdfParams, KeyPair, SigningKeyPair, SymmetricKey, derive_master_key, open,
     random_bytes, seal, unwrap_key, wrap_key,
@@ -146,7 +146,7 @@ CREATE TABLE spaces (
     rev INTEGER NOT NULL DEFAULT 1
 ) STRICT;
 CREATE TABLE records (
-    kind TEXT NOT NULL CHECK (kind IN ('entry','contact')),
+    kind TEXT NOT NULL,
     id TEXT NOT NULL,
     space TEXT NOT NULL REFERENCES spaces(id),
     sealed BLOB NOT NULL,
@@ -191,6 +191,39 @@ fn migrate(conn: &Connection) -> Result<()> {
         if !has(t, col)? {
             conn.execute_batch(&format!("ALTER TABLE {t} ADD COLUMN {col} {def}"))?;
         }
+    }
+    // Events and tasks (0.3.0, D-148): vaults made before kept records to entries and contacts
+    // with a CHECK, which SQLite cannot drop: the table is rebuilt without it, in one
+    // transaction, rows, revisions and sync columns kept.
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'records'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if sql.is_some_and(|s| s.contains("CHECK")) {
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE records_v3 (
+                 kind TEXT NOT NULL,
+                 id TEXT NOT NULL,
+                 space TEXT NOT NULL REFERENCES spaces(id),
+                 sealed BLOB NOT NULL,
+                 rev INTEGER NOT NULL,
+                 updated INTEGER NOT NULL,
+                 deleted INTEGER,
+                 changed INTEGER NOT NULL DEFAULT 0,
+                 pushed INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY (kind, id)
+             ) STRICT;
+             INSERT INTO records_v3(kind, id, space, sealed, rev, updated, deleted, changed, pushed)
+               SELECT kind, id, space, sealed, rev, updated, deleted, changed, pushed FROM records;
+             DROP TABLE records;
+             ALTER TABLE records_v3 RENAME TO records;
+             CREATE INDEX records_space ON records(space, kind);
+             COMMIT;",
+        )?;
     }
     Ok(())
 }
@@ -603,6 +636,27 @@ impl Vault {
         self.restore("contact", &id.to_string())
     }
 
+    pub fn put_event(&self, e: &Event) -> Result<()> {
+        self.put("event", &e.id.to_string(), e.space, e.updated, e)
+    }
+    pub fn events(&self) -> Result<Vec<Event>> {
+        self.load_all("event", false)
+    }
+    /// Erases an event for good (deleting it from the calendar: no trash for events).
+    pub fn purge_event(&self, id: EventId) -> Result<bool> {
+        self.purge("event", &id.to_string())
+    }
+
+    pub fn put_task(&self, t: &Task) -> Result<()> {
+        self.put("task", &t.id.to_string(), t.space, t.updated, t)
+    }
+    pub fn tasks(&self) -> Result<Vec<Task>> {
+        self.load_all("task", false)
+    }
+    pub fn purge_task(&self, id: TaskId) -> Result<bool> {
+        self.purge("task", &id.to_string())
+    }
+
     /// Writes many records in one transaction (imports).
     pub fn put_entries(&mut self, es: &[Entry]) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
@@ -841,6 +895,71 @@ mod tests {
         )
         .unwrap();
         (dir, path, v)
+    }
+
+    #[test]
+    fn events_and_tasks_in_a_vault_made_before_them() {
+        let (_d, path, v) = fresh();
+        let mut e = Entry::new(v.home_space(), "Figma");
+        e.password = "s3cret-Figma!".into();
+        v.put_entry(&e).unwrap();
+        drop(v);
+        // The records table of a 0.2 vault: kinds held to entries and contacts.
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE old (kind TEXT NOT NULL CHECK (kind IN ('entry','contact')),
+                   id TEXT NOT NULL, space TEXT NOT NULL REFERENCES spaces(id), sealed BLOB NOT NULL,
+                   rev INTEGER NOT NULL, updated INTEGER NOT NULL, deleted INTEGER,
+                   changed INTEGER NOT NULL DEFAULT 0, pushed INTEGER NOT NULL DEFAULT 0,
+                   PRIMARY KEY (kind, id)) STRICT;
+                 INSERT INTO old SELECT kind, id, space, sealed, rev, updated, deleted, changed, pushed FROM records;
+                 DROP TABLE records; ALTER TABLE old RENAME TO records;
+                 CREATE INDEX records_space ON records(space, kind);",
+            )
+            .unwrap();
+            assert!(
+                c.execute("UPDATE records SET kind = 'event'", []).is_err(),
+                "the old table refuses other kinds"
+            );
+        }
+        let v = LockedVault::open(&path)
+            .unwrap()
+            .unlock("correct horse battery")
+            .unwrap();
+        assert_eq!(v.entries().unwrap()[0].password, "s3cret-Figma!");
+        let ev = Event {
+            space: v.home_space(),
+            title: "Design review".into(),
+            start: Some(600),
+            end: Some(660),
+            ..Default::default()
+        };
+        v.put_event(&ev).unwrap();
+        let mut t = Task {
+            space: v.home_space(),
+            title: "Send the brief".into(),
+            subtasks: vec![cleis_core::work::Subtask {
+                title: "Draft".into(),
+                done: true,
+            }],
+            ..Default::default()
+        };
+        v.put_task(&t).unwrap();
+        t.done = Some(1);
+        v.put_task(&t).unwrap();
+        assert_eq!(v.events().unwrap(), vec![ev.clone()]);
+        assert_eq!(v.tasks().unwrap(), vec![t.clone()]);
+        // Opened again: the migration does not run twice, the rows are there.
+        drop(v);
+        let v = LockedVault::open(&path)
+            .unwrap()
+            .unlock("correct horse battery")
+            .unwrap();
+        assert_eq!(v.tasks().unwrap()[0].subtasks_done(), 1);
+        assert!(v.purge_event(ev.id).unwrap());
+        assert!(v.events().unwrap().is_empty());
+        assert_eq!(v.entries().unwrap().len(), 1);
     }
 
     #[test]

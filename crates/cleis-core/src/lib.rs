@@ -25,9 +25,11 @@ pub mod settings;
 pub mod text;
 pub mod totp;
 pub mod vcard;
+pub mod work;
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};
 pub use contact::{Address, Contact, Labeled, PartialDate};
 pub use entry::{Entry, LinkedApp, SignIn, Subscription};
-pub use ids::{ColumnId, ContactId, EntryId, MemberId, SpaceId, now};
+pub use ids::{ColumnId, ContactId, EntryId, EventId, MemberId, SpaceId, TaskId, now};
 pub use money::{Money, Period};
+pub use work::{Event, Task};
