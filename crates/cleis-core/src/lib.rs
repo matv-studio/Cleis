@@ -16,6 +16,8 @@ pub mod health;
 pub mod ids;
 pub mod import_contacts;
 pub mod import_csv;
+pub mod import_json;
+pub mod import_notion;
 pub mod inline;
 pub mod journal;
 pub mod library;

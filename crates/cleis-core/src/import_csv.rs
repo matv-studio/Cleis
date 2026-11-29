@@ -39,6 +39,12 @@ pub enum ImportError {
     Csv(#[from] csv::Error),
     #[error("the file has no header row")]
     NoHeader,
+    #[error("the file could not be read as JSON: {0}")]
+    Json(String),
+    #[error("this export is encrypted: export the vault again as .json (not encrypted)")]
+    Encrypted,
+    #[error("no item found in this file")]
+    Empty,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -351,6 +357,11 @@ pub fn preview(data: &str) -> Result<Preview, ImportError> {
         .map(|r| r.iter().map(|c| c.trim().to_owned()).collect::<Vec<_>>())
         .filter(|r| r.iter().any(|c| !c.is_empty()))
         .collect();
+    Ok(preview_of(headers, rows, delimiter))
+}
+
+/// The mapping guessed for a table read from any file (CSV, Bitwarden's JSON…).
+pub fn preview_of(headers: Vec<String>, rows: Vec<Vec<String>>, delimiter: u8) -> Preview {
     let mut used: Vec<Target> = vec![];
     let mappings = headers
         .iter()
@@ -386,12 +397,12 @@ pub fn preview(data: &str) -> Result<Preview, ImportError> {
             }
         })
         .collect();
-    Ok(Preview {
+    Preview {
         headers,
         rows,
         mappings,
         delimiter,
-    })
+    }
 }
 
 fn subscription(v: &str) -> Subscription {
@@ -547,7 +558,13 @@ pub fn build(
                 Target::Name => e.name = v.to_owned(),
                 Target::Username => e.username = v.to_owned(),
                 Target::Password => e.password = v.to_owned(),
-                Target::Website => e.urls.push(v.to_owned()),
+                // Several addresses, one per line (Bitwarden's JSON).
+                Target::Website => e.urls.extend(
+                    v.lines()
+                        .map(str::trim)
+                        .filter(|u| !u.is_empty())
+                        .map(str::to_owned),
+                ),
                 // A column that is not a notes column keeps its name (D-102).
                 Target::Notes if guess(&m.header) != Some(Target::Notes) => {
                     extras.push(if m.header.is_empty() {
