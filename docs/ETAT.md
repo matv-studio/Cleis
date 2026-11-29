@@ -30,7 +30,11 @@
 - 29/11 : Mac relié à la session (dossiers Applications, Téléchargements, Documents/Cleis,
   ~/Library/Logs/Cleis). Le journal (D-126) a donné la cause : Brave ne montrait pas son arbre
   d'Accessibilité (D-127, corrigé). Build Mac Intel d'essai dans Documents/Cleis.
-- Prochaine étape : build d'essai (Windows + macOS) dans `D:\.PRJCT_Perso\Dev\Cleis\builds\`,
+- 29/11 : remplissage Mac validé par l'utilisateur (journal propre sur g2a.com : une page, un seul
+  envoi). Étiquette `v0.2.5` posée sur 2e4e9d4 par `tag.yml` ; brouillon construit (setup Windows +
+  .sha256, deux .dmg, archive serveur, SHA256SUMS). Reste : publication par l'utilisateur, essai
+  rapide sur Windows (mode Paste), essai de la connexion en deux pages sur Mac avec ce build.
+- (ancien) Prochaine étape : build d'essai (Windows + macOS) dans `D:\.PRJCT_Perso\Dev\Cleis\builds\`,
   puis étiquette v0.2.5 après validation de l'utilisateur.
 
 ## 28/11/2026 (retours sur la 0.2.4, avant brouillon)
