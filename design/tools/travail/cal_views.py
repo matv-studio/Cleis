@@ -75,15 +75,13 @@ def team():
         return f'<div class="row" style="grid-column:1/-1;height:34px;padding:0 12px;gap:8px;background:{SURF};border-bottom:1px solid {LINE}">{car}{i("users",14,MUTED)}<span style="font-weight:600">{name}</span>{phs(keys,18)}{cnt}<span style="flex:1"></span></div>'
     everyone = f'<div class="row" style="height:34px;padding:0 12px;gap:8px;border-bottom:1px solid {LINE}">{i("users",14,BLUE)}<span style="font-weight:530">Team</span><span style="font-size:11px;color:{FAINT}">everyone</span></div>' + "".join(cell(card(*{2: ("Monthly all-hands","9:30",BLUE)}[k], line=True) if k == 2 else "", k, "5px 4px") for k in range(5))
     body = everyone
-    shown = f'<div class="row" style="grid-column:1/-1;height:30px;padding:0 12px;gap:8px;border-bottom:1px solid {LINE}"><span class="lbl" style="flex:1">Shown · ticked in People</span></div>'
-    body += shown
     body += detail("lea", 27, {0: [("Kick-off — Site redesign","10:00"),("Brand guidelines","2h")], 1: [("Call Camille Martin","11:00"),("Homepage wireframes","2h")], 2: [("Copy review","1h")], 3: [("Quarterly budget","16:00")], 4: [("Client demo","11:00"),("Copy for the homepage","3h")]})
     body += detail("hugo", 33, {0: [("Retouch key visual","1h"),("Kick-off — Site redesign","10:00")], 1: [("Newsletter December","3h")], 3: [("Navigation and footer","3h"),("Quarterly budget","16:00")], 4: [("Edit — Example Hotels","4h")]})
     body += detail("ines", 14, {1: [("Design tokens","4h")], 2: [("Workshop — Example Print","10:00")]}, off=(3, 4))
     body += team_head("Post-prod", ("noe","maxime","lucas"), 96, True, 3)
-    body += summary("noe", 34, [7, 7, 6, 7, 7])
-    body += summary("maxime", 38, [8, 8, 7, 8, 7])
-    body += summary("lucas", 24, [6, 4, 6, 4, 4])
+    body += detail("noe", 34, {0: [("Edit — Example Hotels","7h")], 1: [("Edit — Example Hotels","7h")], 2: [("Subtitles — Brand film","3h"),("Export masters","3h")], 3: [("Edit — Recruitment videos","7h")], 4: [("Edit — Recruitment videos","7h")]})
+    body += detail("maxime", 38, {0: [("Grading — Brand film","8h")], 1: [("Grading — Brand film","8h")], 2: [("Grading review — Example Hotels","14:00"),("Grading — teaser","5h")], 3: [("Shoot the lobby — Example Hotels","4h"),("Grading — teaser","4h")], 4: [("Deliveries","7h")]})
+    body += detail("lucas", 24, {0: [("Sound mix — Brand film","6h")], 1: [("Voice-over session","10:00")], 2: [("Sound mix — teaser","6h")], 4: [("Sound mix — Recruitment","4h")]})
     body += team_head("Studio", ("lea","hugo","ines","julie"), 96, False, 6)
     body += team_head("Strategy", ("julie","sarah"), 61, False, 4)
     grid = f'<div style="flex:1;min-height:0;overflow:hidden;display:grid;grid-template-columns:{cols};grid-auto-rows:min-content;align-content:start">{heads}{body}</div>'

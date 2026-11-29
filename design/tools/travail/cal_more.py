@@ -85,6 +85,7 @@ def new_form(kind, title, when, repeat, cal, people, project, rem_on, rem_when, 
 {field("Project", boxed(project, icon="folder") if project else f'<span style="color:{FAINT}">None</span>')}
 {field("Colour", colour_row())}
 {field("Reminder", reminder(rem_on, rem_when))}
+{field("Create invite", f'<span title="Also put it in the assignees\' calendars as an invitation">{switch(False)}</span>') if kind == "Task" else ""}
 </div>
 <div class="row" style="height:46px;padding:0 14px;border-top:1px solid {LINE};gap:8px"><span style="flex:1"></span><button class="btn" style="background:{RAISED}">Cancel</button><button class="btn" style="background:{ACC};color:#000">{foot}</button></div>'''
 
@@ -92,15 +93,14 @@ def new_event():
     ev = new_form("Event", "Grading review — Example Hotels",
                   boxed("Wed, Dec 2", icon="calendar") + boxed("14:00") + f'<span style="color:{FAINT}">–</span>' + boxed("15:00"),
                   "Never", "Selected people", pchip("lea") + pchip("hugo") + pchip("maxime"), "Example Hotels — film", True, "15 min before", True, "Create and invite")
-    edit = f'<span title="Assignees can edit the task" class="row" style="gap:4px;font-size:11px;color:{FAINT}">{i("users",12)}can edit</span>'
     tk = new_form("Task", "Shoot the lobby — Example Hotels",
                   boxed("Thu, Dec 3", icon="calendar") + boxed("Anytime") + boxed("4h", icon="clock"),
-                  "Never", None, pchip("hugo") + pchip("maxime") + edit, "Example Hotels — film", False, "", False, "Create", "Assignees")
+                  "Never", None, pchip("hugo") + pchip("maxime"), "Example Hotels — film", False, "", False, "Create", "Assignees")
     return popover(ev, 250, 110, 500) + popover(tk, 790, 110, 500)
 
 def new_menu():
     item = lambda ic, t, k, sel=False: f'<div class="row" style="height:34px;padding:0 10px;border-radius:6px;gap:10px;{"background:"+ACTIVE+";" if sel else ""}">{i(ic,15,MUTED)}<span style="flex:1">{t}</span><span style="font-size:11px;color:{FAINT}">{k}</span></div>'
-    inner = f'''<div style="padding:4px">{item("calendar","Event","E",True)}{item("box","Task","T")}<div style="height:1px;background:{LINE};margin:4px 6px"></div>{item("spark","Quick capture","Ctrl Alt N")}</div>'''
+    inner = f'''<div style="padding:4px">{item("calendar","Event","E",True)}{item("box","Task","T")}</div>'''
     return popover(inner, 0, 2, 230, "left:auto;right:8px;top:2px")
 
 # ---------- Meeting, opened from a card ----------

@@ -1318,6 +1318,16 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Clic droit dans la barre latérale de la Library : New page, New Project Table, New folder, From a
   template ›, Upload files…, Change icon…, Rename, Protection ›, Move to trash.
 
+- **D-146 Cinquième tour** (29/11/2026, retouches de l'utilisateur sur le canevas). « + New ▾ » est
+  un seul bouton : un clic n'importe où ouvre le menu (Event, Task ; Quick capture retiré du menu,
+  il reste sur son raccourci). Fenêtre Task : interrupteur **Create invite** sous Reminder,
+  désactivé par défaut (met aussi la tâche dans le calendrier des assignés, en invitation) ;
+  mention « can edit » retirée. Vue Team : plus de ligne « Shown » ; un groupe déplié montre les
+  cartes de ses membres comme les personnes cochées. Library, clic droit : « New page » crée une
+  page vide, son survol ouvre les modèles (Blank page, Project Table, Project page, Meeting
+  notes, Social media planning, Workflow, Manage templates…) ; « New Project Table » et « From a
+  template » retirés. Les maquettes 54 du Vault restent dans le dépôt, hors du canevas.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

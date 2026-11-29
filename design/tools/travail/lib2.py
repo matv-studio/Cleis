@@ -166,9 +166,9 @@ def lib_context():
     mi = lambda ic, t, k="", sub=False, hov=False: f'<div class="row" style="height:30px;padding:0 10px;border-radius:5px;gap:9px;{"background:"+ACTIVE+";" if hov else ""}">{ico(ic,14,MUTED)}<span style="flex:1">{t}</span><span style="font-size:11px;color:{FAINT}">{k}</span>{i("chevR",11,FAINT) if sub else ""}</div>'
     sep = f'<div style="height:1px;background:{LINE};margin:4px 6px"></div>'
     menu = f'''<div style="position:absolute;left:150px;top:418px;width:240px;border-radius:9px;background:{SURF};border:1px solid {LINE2};box-shadow:0 14px 40px rgba(0,0,0,.55);padding:4px;z-index:6">
-{mi("doc","New page","Ctrl N")}{mi("table","New Project Table")}{mi("folder","New folder")}{mi("e:📄","From a template","",True,True)}{mi("upload","Upload files…")}{sep}{mi("smile","Change icon…")}{mi("pen","Rename","F2")}{mi("lock","Protection","",True)}{sep}{mi("x","Move to trash","Del")}</div>'''
-    sub = f'''<div style="position:absolute;left:394px;top:500px;width:220px;border-radius:9px;background:{SURF};border:1px solid {LINE2};box-shadow:0 14px 40px rgba(0,0,0,.55);padding:4px;z-index:6">
-{mi("users","Meeting notes")}{mi("e:📁","Project page")}{mi("e:📣","Social media planning")}{mi("e:🧰","Workflow")}{sep}{mi("gear","Manage templates…")}</div>'''
+{mi("doc","New page","Ctrl N",True,True)}{mi("folder","New folder")}{mi("upload","Upload files…")}{sep}{mi("smile","Change icon…")}{mi("pen","Rename","F2")}{mi("lock","Protection","",True)}{sep}{mi("x","Move to trash","Del")}</div>'''
+    sub = f'''<div style="position:absolute;left:394px;top:414px;width:220px;border-radius:9px;background:{SURF};border:1px solid {LINE2};box-shadow:0 14px 40px rgba(0,0,0,.55);padding:4px;z-index:6">
+{mi("doc","Blank page")}{sep}{mi("table","Project Table")}{mi("e:📁","Project page")}{mi("users","Meeting notes")}{mi("e:📣","Social media planning")}{mi("e:🧰","Workflow")}{sep}{mi("gear","Manage templates…")}</div>'''
     return menu + sub
 
 # ---------- Side panels: closed sidebar, right panel resized ----------

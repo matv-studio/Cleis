@@ -130,10 +130,8 @@ def shell2(title, active, body, primary="New event", h=900, footer=None, bell=2,
         else:
             tabs += f'<a href="#" style="height:32px;padding:0 16px;display:flex;align-items:center;color:{MUTED};font-weight:530;text-decoration:none">{t}</a>'
     # 29/11 (third feedback): one split button everywhere, "+ New | v"; the arrow lists what can be made.
-    prim = (f'<span class="row" style="gap:0;height:28px;border-radius:6px;background:{ACC};color:#000;font-weight:600;overflow:hidden">'
-            f'<button class="btn" style="background:transparent;color:#000;height:28px;padding:0 8px 0 10px">{i("plus",13,"#000")}New</button>'
-            f'<span style="width:1px;height:16px;background:rgba(0,0,0,.35)"></span>'
-            f'<button class="btn" aria-label="Choose what to create" style="background:{"rgba(0,0,0,.18)" if new_open else "transparent"};color:#000;height:28px;padding:0 7px">{i("chevD",13,"#000")}</button></span>') if primary else ""
+    prim = (f'<button class="btn" aria-label="New" aria-haspopup="menu" style="background:{ACC};color:#000;height:28px;padding:0 8px 0 10px;gap:7px;{"box-shadow:inset 0 0 0 999px rgba(0,0,0,.12);" if new_open else ""}">'
+            f'{i("plus",13,"#000")}New<span style="width:1px;height:16px;background:rgba(0,0,0,.35)"></span>{i("chevD",13,"#000")}</button>') if primary else ""
     top = f'''<header style="height:44px;flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;padding:0 8px 0 12px;background:#2a2a2a;border-bottom:1px solid {ACC}">
 <div class="row" style="height:44px"><span style="width:22px;height:22px;border-radius:6px;background:{ACC};display:inline-flex;align-items:center;justify-content:center;color:#000">{i("key",13,"#000")}</span><span style="font-weight:530">Example Studio</span>{i("chev",12,MUTED)}</div>
 <nav style="display:flex;align-items:flex-end;height:44px" aria-label="Main">{tabs}</nav>
