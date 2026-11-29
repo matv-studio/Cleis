@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-148,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-149,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -22,7 +22,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
-   `--tab calendar [--cal week|day|month|month-weekends|tasks] [--menu new-work|event-form|task-form]`,
+   `--tab calendar [--cal week|day|month|month-weekends|tasks|team] [--menu new-work|event-form|task-form|bell|people|share]`,
    `--tab settings --page calendar`). Serveur : `cargo run -p cleis-server -- init --data DIR
    --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` (code du premier admin affiché) ;
    `install [--print]`, `backup`, `restore`, `invite`, `status` ; configuration `cleis-server.toml`,
@@ -104,6 +104,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   tiré de la maquette 51d par `design/tools/dmg_background.py`, D-109, D-116),
   `i18n.rs` + `i18n/fr.json` (traduction, D-73 : `tr`, `trf!`, `tr_owned`, `tr_dynamic`),
   `screens/agenda.rs` (onglet Calendar, formulaire Event / Task, Paramètres › Calendar, D-148),
+  `screens/agenda_org.rs` (calendrier de l'organisation, People, groupes, Team, cloche, réponses,
+  glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
   `screens/` (un fichier par écran ; `org.rs` : Members, Security policy, Encryption,
   Server, Activity, dialogues), `demo.rs` (données fictives, organisation de démo), `tests/e2e.rs`,
   `tests/org.rs` (deux fenêtres contre un vrai serveur).
@@ -227,9 +229,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `remove_window` 200 ms après), sinon AppKit plante sur un Mac à Touch Bar (D-117).
 - Essais de l'Accessibilité (D-117) : `app.ax_needed` / `app.ax_allowed` remplacés ; Windows Hello
   par `opening::set_hello_stand_in` (D-118), remis à `None` en fin d'essai.
-- Sortes d'enregistrements (D-148) : `records.kind` libre depuis la 0.3.0 (`entry`, `contact`,
-  `event`, `task`) ; la synchronisation par dossier les fusionne toutes, celle d'organisation et le
-  serveur ne prennent encore que `entry` / `contact` (`org.rs`, `api.rs`).
+- Sortes d'enregistrements (D-148, D-149) : `records.kind` libre depuis la 0.3.0 ; celles qu'un
+  serveur accepte et que l'appli reçoit : `cleis_core::RECORD_KINDS` (ajouter là une sorte
+  nouvelle). Calendrier de l'organisation : `SpaceInfo::calendar`, sorti de `s.spaces` par
+  `agenda_org::take_calendars` partout où `s.spaces` est rempli (sinon il apparaît dans le Vault).
 - Calendrier : `screens::agenda::today()` (heure locale, chrono), jamais `entry::today_days()`
   (UTC) pour un jour affiché. Un samedi ou un dimanche, week-ends masqués : la semaine montrée est
   la suivante (`week_of`), et un nouvel élément va au premier jour montré.

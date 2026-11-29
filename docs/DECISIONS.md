@@ -1365,6 +1365,48 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - **Reportés :** déplacer une carte à la souris, menus du clic droit, événements sur plusieurs
     jours depuis le formulaire (le modèle les connaît), rappels affichés à l'heure (la cloche, lot 2).
 
+- **D-149 Lot 2 : le calendrier avec l'organisation, retouches du lot 1** (29/11/2026).
+  - **Retouches demandées sur le premier build** : poignées sur les bords d'une carte (glissées
+    sur un autre jour, la carte couvre plusieurs jours ; la carte elle-même se déplace) ; une carte
+    sur plusieurs jours est une barre au-dessus des colonnes (semaine, chaque semaine du mois) ;
+    clic ailleurs qui ferme « + New ▾ » ; clic droit sur une carte (Open, Mark as done, Private,
+    Delete) ; vue Grid / Team / My Tasks gardée, My Tasks avec sa propre période ; réglage
+    « Default duration of a task » retiré ; heures et durées en deux cases qui tournent comme un
+    minuteur (molette, flèches au survol, ↑ ↓, chiffres ; minutes de 5 en 5 ; changer le début
+    déplace la fin) ; plus de date dans la barre pour un jour (sa colonne ou sa liste la donne).
+    Une tâche a maintenant un dernier jour (`Task::end_day`).
+  - **Calendrier de l'organisation** : un espace par organisation (`SpaceInfo::calendar`),
+    fait par un admin à la première ouverture de l'onglet Calendar (ou au premier événement
+    partagé), donné à chaque membre et à chaque invité comme « Uncategorized » ; jamais listé
+    dans le Vault (`take_calendars`). Un événement avec des membres ou l'équipe, une tâche
+    donnée à un membre y vont ; sinon le coffre personnel. Passer de l'un à l'autre fait un
+    nouvel enregistrement et efface l'ancien (aucune copie ne reste d'un côté).
+    *Pourquoi un espace partagé plutôt qu'une copie par participant (conception § 5.1) :* les
+    droits, le rechiffrement, la synchronisation existent déjà pour un espace ; D-131 dit que la
+    visibilité entre membres est une règle d'affichage, pas un secret (un sujet confidentiel va
+    dans un espace restreint).
+  - **Qui voit quoi** : mon calendrier montre mes événements personnels, ceux dont je suis
+    l'auteur ou une des personnes, les tâches que je fais (celles que je donne vont chez les
+    assignés, D-131), le calendrier Team si coché, et ce qui concerne les personnes cochées sous
+    People ou les membres des groupes cochés.
+  - **Nouvelles sortes** : `reply` (réponse d'un membre, son propre enregistrement : aucune
+    réponse perdue à la fusion), `group` (groupes de l'organisation, faits par « Save what is
+    shown as a group »), `mirror` (mon calendrier personnel publié pour les membres, selon
+    « My calendar on other screens » : Members, Busy times only, Nobody ; événements privés
+    toujours exclus ; recalculé par l'appli, six semaines en arrière, douze en avant). Liste
+    commune au serveur et à l'appli : `cleis_core::RECORD_KINDS`. **Un serveur d'organisation
+    doit passer en 0.3.0** : un serveur 0.2 refuse ces sortes (l'appli les garde, elles ne
+    partent pas).
+  - **Vue Team** (maquette Cal-Team) : ligne Team (tout le monde), moi, les personnes de People,
+    puis les groupes repliables ; heures prévues et barre de charge (7 h par jour ouvré) ; l'œil
+    affiche la personne dans la grille.
+  - **Cloche** (D-137, maquette Notifications) : invitations (Yes, Maybe, No, Other time avec jour
+    et heure proposés et un mot), réponses reçues (« Take this time » déplace l'événement),
+    ce que d'autres m'ont ajouté, rappels dus (Open, In 5 min) ; « Mark all read », retirer une
+    ligne ; jamais de fenêtre ni de notification du système. Compteur sur la cloche.
+  - **Reportés** : invitations aux contacts hors de Cleis (iMIP), créneaux libres dans la fenêtre
+    Event, calendriers Outlook / Teams (En suspens 17).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

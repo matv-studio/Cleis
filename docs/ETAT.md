@@ -11,8 +11,13 @@
   de bout en bout `calendar_events_and_tasks`.
 - Retouches de l'utilisateur sur le build : « Weekends » avant son interrupteur ; menu de
   « + New ▾ » resserré contre le bouton.
-- Lots suivants : 2 organisation (calendriers des personnes, Team, cloche, invitations, sortes
-  acceptées par le serveur), 3 Library (pages, tables, modèles, emoji, clic droit), 4 fichiers
+- Lot 2 codé (D-149, même soir) : retouches demandées sur le premier build (poignées
+  multi-jours, déplacement des cartes, clic droit, minuteurs, vues gardées), calendrier de
+  l'organisation (espace partagé, sortes `reply` / `group` / `mirror`), People et groupes,
+  vue Team, cloche et réponses aux invitations, mon calendrier chez les autres. Essais :
+  `calendar_events_and_tasks` (e2e), `calendar_shared_with_member` (`tests/org.rs`, vrai
+  serveur). Le serveur d'organisation doit passer en 0.3.0.
+- Lots suivants : 3 Library (pages, tables, modèles, emoji, clic droit), 4 fichiers
   (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
   dossiers repliés du Vault, ordre des onglets.
 
