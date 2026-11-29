@@ -1425,6 +1425,56 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     durée va jusqu'à 24 h.
   - **« from Hugo » retiré** des cartes et de My Tasks ; la cloche dit toujours qui a ajouté.
 
+
+- **D-151 Lot 3 de la 0.3.0 : la Library ; retouches du calendrier** (29/11/2026).
+  - **Pages en CRDT** (D-137) : chaque page, dossier ou table est un document Loro (MIT,
+    `cleis_core::library::PageDoc`) : titre, icône, parent, ordre, corbeille, blocs (texte, titres,
+    listes, cases, blocs repliables, citations, encadrés, code, séparateurs, onglets, vue d'une
+    table, lien, tâches de la page, pages dessous) ; pour une table ses champs et ses vues, pour une
+    ligne ses valeurs (une valeur JSON par champ : fusion champ par champ). Sorte d'enregistrement
+    `page` (instantané scellé, historique compris) ; `RECORD_KINDS` l'accepte, le serveur aussi.
+    Pourquoi : deux personnes qui écrivent dans la même page ne perdent rien (§ 7.2) ; Loro est en
+    Rust, MIT, avec texte, listes déplaçables et annulation. Contrepartie : l'instantané grossit
+    avec l'historique (à compacter plus tard si besoin).
+  - **Fusion** : la synchronisation garde toujours la copie changée en dernier ; pour une `page`,
+    la copie écartée est mise de côté scellée (table `merges`, par `sync_with` et `org_apply`)
+    puis fusionnée par l'appli (`library::reload`, `take_merges`) et renvoyée si l'autre copie n'a
+    pas tout. Essais : `pages_edited_on_two_devices_merge` (store), fin de
+    `calendar_shared_with_member` (deux membres, vrai serveur).
+  - **Édition** : un bloc à la fois dans une boîte (`TextareaState`), les autres dessinés avec
+    leurs marques (`**gras**`, `*italique*`, `~~barré~~`, `` `code` ``, liens ; `cleis_core::inline`) ;
+    clic au bon caractère, Entrée coupe le bloc, Retour arrière au début le joint, ↑ ↓ passent
+    d'un bloc à l'autre, Tab / Maj+Tab entrent ou sortent d'un bloc repliable, Ctrl+B / I / E,
+    raccourcis Markdown (`# `, `- `, `[] `, `> `, ```` ``` ````, `---`), menu « / » filtré au
+    clavier, poignée (menu : Transformer en, Couleur, Dupliquer, Mettre dans le calendrier,
+    Monter / Descendre, Supprimer ; glisser pour déplacer), Ctrl+Z / Ctrl+Maj+Z (annulation de
+    Loro, propre à l'appareil).
+  - **Arbre** : une section par espace (ceux de l'organisation, puis le coffre personnel
+    « Private »), Favoris en tête, Modèles et Corbeille en bas ; plier, glisser une page dans une
+    autre, renommer (double clic, F2), recherche. Clic droit (D-145, D-146) : New page ▸ modèles,
+    New folder, favori, icône, renommer, dupliquer, enregistrer comme modèle, corbeille ;
+    « Upload files » et « Protection » viendront avec les fichiers (lot 4).
+  - **Modèles** : Blank page, Project Table et Social media planning (options : colonnes, vues,
+    ce que contient chaque page de ligne), Project page, Meeting notes, Workflow ; modèles faits
+    par l'équipe (Save as template) ; une page vide propose les modèles. Les noms écrits par un
+    modèle sont dans la langue de l'utilisateur.
+  - **Tables** : vues Table (groupée par personne ou par choix), Cartes (par statut, glisser une
+    carte change sa valeur), Calendrier (le mois par date, glisser change la date) ; valeurs
+    éditées sur place (texte, nombre, montant, date, choix avec création d'option, personnes,
+    contact, case, lien, formule, tâches faites) ; filtres, recherche, tri, colonnes masquées,
+    largeur tirée, verrou des colonnes et des vues ; « No. » suivant ; page de ligne avec ses
+    valeurs en haut (maquette Lib-Project). Les tâches d'une page sont de vraies tâches du
+    calendrier (`Task::page`), dans le calendrier de l'organisation pour une page d'organisation.
+  - **Icônes** : emoji (liste choisie, mots anglais et français, récents) ou icônes de Cleis.
+  - **Calendrier (retours sur le build D-150)** : My Tasks sous le petit calendrier ; dans la
+    fenêtre My Tasks, une tâche cliquée élargit la fenêtre et montre ses sous-tâches dans un second
+    volet, la liste restant visible ; un clic gauche sur une carte (ou une ligne du panneau) montre
+    l'événement ou la tâche à droite (maquettes Cal-Meeting, Lib-Task : personnes et réponses,
+    heures, répétition, rappel, projet, ajoutée par, sous-tâches) ; l'édition seulement par clic
+    droit › Edit.
+  - En suspens : commentaires et historique d'une page (maquette Lib-Task) ; mentions « @ » dans
+    le texte ; fichiers, protection par dossier (lot 4).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

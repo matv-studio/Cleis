@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-150,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-151,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -24,7 +24,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
    `--tab calendar [--cal week|day|month|month-weekends|tasks|team] [--menu new-work|event-form|
    task-form|bell|people|share]` (`tasks` : fenêtre My Tasks ouverte),
-   `--tab settings --page calendar`). Serveur : `cargo run -p cleis-server -- init --data DIR
+   `--tab settings --page calendar`, `--cal detail|detail-task` ; Library : `--tab library
+   [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
+   emoji|insert|trash|templates]`). Serveur : `cargo run -p cleis-server -- init --data DIR
    --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` (code du premier admin affiché) ;
    `install [--print]`, `backup`, `restore`, `invite`, `status` ; configuration `cleis-server.toml`,
    Docker et guide dans `deploy/`. Captures de l'appli : `design/tools/appshots.sh` (`UI_LANG=fr` :
@@ -67,7 +69,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   RS256 (jetons Google / Microsoft, `ring`).
 - `crates/cleis-core` — modèle sans E/S : `entry`, `contact`, `column`, `formula`, `money`, `totp`,
   `import_csv`, `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
-  en jours, « From Cleis », D-148), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
+  en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
+  D-151), `inline` (marques du texte d'un bloc), `templates` (modèles de la Library), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
   (correspondance fenêtre ↔ éléments, séquences de remplissage), `edit` / `contact_edit` (saisie dans
   les inspecteurs), `open_code` (code à l'ouverture).
 - `crates/cleis-autofill` — système : raccourcis globaux (`hotkeys.rs`), fenêtre au premier plan, adresse
@@ -107,6 +110,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `screens/agenda.rs` (onglet Calendar, formulaire Event / Task, Paramètres › Calendar, D-148),
   `screens/agenda_org.rs` (calendrier de l'organisation, People, groupes, Team, cloche, réponses,
   glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
+  `screens/library.rs` (onglet Library : arbre, New page, options des modèles, icônes, corbeille,
+  D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_table.rs`
+  (tables, vues, valeurs, page de ligne), `screens/emoji.rs`,
   `screens/` (un fichier par écran ; `org.rs` : Members, Security policy, Encryption,
   Server, Activity, dialogues), `demo.rs` (données fictives, organisation de démo), `tests/e2e.rs`,
   `tests/org.rs` (deux fenêtres contre un vrai serveur).
@@ -241,3 +247,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `remember(events, tasks)` (ou bâtit son `UndoStep`, comme `save_form`) ; sinon elle ne s'annule pas.
 - Dossier partagé supprimé (D-98) : seule `deleted.json` reste ; le registre `folder_org` a pour clé le
   chemin de la copie (`replica_dir(...).display()`), pas la clé de l'organisation.
+- Pages de la Library (D-151) : documents Loro ; tout changement passe par `app.lib_change(page,
+  |doc| …)` (auteur, date, cache `Node::refresh`, enregistrement). Ne jamais remplacer une page
+  par une copie reçue : `doc.merge(bytes)` ; la copie écartée par une synchronisation attend dans
+  la table `merges` (`Vault::take_merges`). `map.ensure_mergeable_*` pour un conteneur sous une
+  clé (jamais `insert_container` sur une clé de map).
+- Essais de l'éditeur de blocs : après Entrée (bloc coupé, nouvelle boîte), taper dans un `act`
+  suivant ; une table plus large que la fenêtre d'essai : cliquer ses valeurs sur la page de la
+  ligne. `.test_support()` sur les menus (`lib-slash`, `lib-options`, colonnes de cartes).

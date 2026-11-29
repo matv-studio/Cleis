@@ -20,7 +20,15 @@
 - Retouches sur le build du lot 2 (D-150) : My Tasks en fenêtre de côté depuis la barre latérale,
   aperçu vivant des cartes glissées, clic droit dans un jour, Ctrl+Z, molette des minuteurs, plus
   de date dans la barre, « from Hugo » retiré.
-- Lots suivants : 3 Library (pages, tables, modèles, emoji, clic droit), 4 fichiers
+- Lot 3 codé (D-151) : Library (pages CRDT Loro, arbre par espace, clic droit, New page et
+  options des modèles, blocs et « / », emoji, tables et vues, page de ligne, tâches d'une page,
+  corbeille, modèles de l'équipe), fusion des pages à la synchronisation (table `merges`) ;
+  calendrier : My Tasks sous le petit calendrier, sous-tâches dans un second volet, clic gauche =
+  fiche, édition par clic droit. Démo : `--tab library [--lib projects|person|board|calendar|
+  project|workflow|grading|social|new|options|context|emoji|insert|trash|templates]`,
+  `--tab calendar --cal detail|detail-task`. Essais : `library_pages_and_tables` (e2e), page
+  écrite à deux dans `calendar_shared_with_member` (org).
+- Lots suivants : 4 fichiers
   (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
   dossiers repliés du Vault, ordre des onglets.
 
