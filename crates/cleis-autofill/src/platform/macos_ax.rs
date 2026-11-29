@@ -253,7 +253,7 @@ impl Drop for OpenedTree {
     }
 }
 
-/// D-127: asks a Chromium browser for its accessibility tree and waits until it answers.
+/// D-127: asks a Chromium browser for its accessibility tree.
 /// Chromium (Chrome, Brave, Edge…) builds it when a screen reader sets
 /// `AXEnhancedUserInterface` on the application; `AXManualAccessibility` is Electron's own
 /// flag, which Brave ignored (D-117 used it alone: no focused element, no page, on the user's
@@ -266,20 +266,12 @@ pub fn open_tree(pid: i32) -> Option<OpenedTree> {
         .map(bool::from);
     let manual = app.set_bool("AXManualAccessibility", true);
     let enhanced = app.set_bool("AXEnhancedUserInterface", true);
-    let start = Instant::now();
-    let mut ready = false;
-    while start.elapsed() < Duration::from_millis(1500) {
-        let (err, v) = app.raw("AXFocusedUIElement");
-        if err == AX_SUCCESS && v.map(Elem).is_some_and(|e| !e.role().is_empty()) {
-            ready = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    // Not waited for (29/11/2026: waiting for the focused element cost 1.5 s twice per fill, and
+    // the page only shows it once the keyboard moves): the username is typed meanwhile, and the
+    // password step waits for its field as it does anyway. The set calls report a failure even
+    // when Brave builds its tree.
     crate::log(&format!(
-        "mac: tree asked (manual {manual}, enhanced {enhanced}, was {before:?}), ready {ready} \
-         after {} ms",
-        start.elapsed().as_millis()
+        "mac: tree asked (manual {manual}, enhanced {enhanced}, was {before:?})"
     ));
     Some(OpenedTree { pid, before })
 }

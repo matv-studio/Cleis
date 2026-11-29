@@ -1206,8 +1206,10 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   connexion en deux pages (Maj+Tab, Entrée : g2a.com répondait « mot de passe non valide »), puis
   attendait 10 s un champ qu'il ne pouvait pas voir. Cause : `AXManualAccessibility` est le drapeau
   d'Electron ; Chromium (Chrome, Brave, Edge…) construit son arbre quand un lecteur d'écran met
-  `AXEnhancedUserInterface` sur l'application. Cleis met les deux, attend que l'élément focalisé
-  réponde (1,5 s au plus, la première fois), et remet `AXEnhancedUserInterface` à sa valeur d'avant
+  `AXEnhancedUserInterface` sur l'application. Cleis met les deux sans attendre (une première
+  version attendait l'élément focalisé, 1,5 s deux fois par remplissage : la page ne le montre
+  qu'une fois le clavier déplacé ; l'identifiant se tape pendant que l'arbre se construit, et
+  l'étape du mot de passe attend son champ de toute façon), et remet `AXEnhancedUserInterface` à sa valeur d'avant
   à la fin du remplissage (laissé allumé, il ralentit les gestionnaires de fenêtres). Le même
   journal montre un mot de passe tapé dans le champ de Brave, Secure Input allumé, et arrivé : le
   collage de D-125 n'était pas la cause et il est retiré (les valeurs restent tapées) ; le
