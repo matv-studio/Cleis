@@ -1,25 +1,30 @@
 from kit2 import *
 
+def ico(icon, size=14, color=None):
+    if icon.startswith("e:"):
+        return f'<span style="font-size:{size-1}px;line-height:1;width:{size}px;display:inline-flex;justify-content:center;font-family:Noto Color Emoji,Apple Color Emoji,Segoe UI Emoji,sans-serif">{icon[2:]}</span>'
+    return i(icon, size, color) if color else i(icon, size)
+
 def node(depth, icon, t, active=False, open_=None, n=None, muted=False):
     bg = f"background:{ACC_SOFT};color:{ACC_TEXT};" if active else ""
     car = (i("chevD", 11, FAINT) if open_ else i("chevR", 11, FAINT)) if open_ is not None else '<span style="width:11px;flex:none"></span>'
     col = f"color:{MUTED};" if muted and not active else ""
     cnt = f'<span style="font-size:11px;color:{FAINT}">{n}</span>' if n is not None else ""
-    return f'<div class="row" style="height:28px;padding:0 8px 0 {6+depth*14}px;border-radius:6px;gap:6px;{bg}{col}">{car}{i(icon,14)}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{t}</span>{cnt}</div>'
+    return f'<div class="row" style="height:28px;padding:0 8px 0 {6+depth*14}px;border-radius:6px;gap:6px;{bg}{col}">{car}{ico(icon)}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{t}</span>{cnt}</div>'
 
 def lib_side(active="projects"):
     a = lambda k: active == k
-    return f'''<aside style="width:248px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px;overflow:hidden">
+    return f'''<aside style="width:248px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px;overflow:hidden;position:relative">{edge("right")}
 <div class="row" style="height:30px;padding:0 9px;border-radius:7px;background:{BG};border:1px solid {LINE2};color:{FAINT};margin-bottom:6px">{i("search",13)}<span style="flex:1">Search</span><span style="font-size:11px">Ctrl K</span></div>
 {lbl("Favorites")}
-{node(0,"table","Projects",a("projects"))}{node(0,"table","Social media planning",a("edito"))}
+{node(0,"table","Projects",a("projects"))}{node(0,"e:📣","Social media planning",a("edito"))}
 {lbl("Example Studio")}
 {node(0,"table","Projects",False,False,14)}
-{node(0,"doc","Workflows",a("wiki"),True)}{node(1,"doc","Colmap tracking",False,None,None,True)}{node(1,"doc","Colour grading",False,None,None,True)}
-{node(0,"folder","Clients",a("files"),True)}{node(1,"folder","Example Hotels",a("hotels"),False)}{node(1,"folder","Example Print",False,False)}
-{node(0,"table","Gear and tools")}
+{node(0,"e:🧰","Workflows",a("wiki"),True)}{node(1,"doc","Colmap tracking",False,None,None,True)}{node(1,"e:🎨","Colour grading",False,None,None,True)}
+{node(0,"folder","Clients",a("files"),True)}{node(1,"e:🏨","Example Hotels",a("hotels"),False)}{node(1,"folder","Example Print",False,False)}
+{node(0,"e:🎥","Gear and tools")}
 {lbl("Strategy")}
-{node(0,"table","Projects — Strategy",False,None,19)}{node(0,"table","Billing")}{node(0,"table","Social media planning",False)}
+{node(0,"e:🧠","Projects — Strategy",False,None,19)}{node(0,"e:🧾","Billing")}{node(0,"e:📣","Social media planning",False)}
 {lbl("Private")}
 {node(0,"doc","Notes",False,False)}{node(0,"doc","Reading list")}
 <span style="flex:1"></span>
@@ -42,7 +47,7 @@ def views(items, active, right=""):
     return f'<div class="row" style="gap:2px">{v}<span style="flex:1"></span>{right}</div>'
 
 def page_head(icon, title, crumbs, right=""):
-    return f'''<div class="row" style="height:40px;padding:0 20px;border-bottom:1px solid {LINE};color:{MUTED};font-size:12px;gap:6px;flex:none">{crumbs}<span style="flex:1"></span>{right}</div>'''
+    return f'''<div class="row" style="height:40px;padding:0 20px 0 8px;border-bottom:1px solid {LINE};color:{MUTED};font-size:12px;gap:6px;flex:none">{panel_btn("L", "Show or hide the sidebar")}{crumbs}<span style="flex:1"></span>{right}</div>'''
 
 # ---------- L1 Projects table ----------
 def projects():
@@ -63,7 +68,7 @@ def projects():
     for k, (no, cl, ty, pr, st, bi, ppl, due, tk) in enumerate(rows):
         sel = f"background:{ACC_SOFT};" if k == 0 else ""
         bil = f'<span style="font-size:12px;color:{ORANGE if bi=="To bill" else (MUTED if bi=="Billed" else FAINT)}">{bi}</span>'
-        body += f'''<div style="display:grid;grid-template-columns:{cols};align-items:center;gap:10px;height:38px;padding:0 20px;border-bottom:1px solid {LINE};{sel}"><span style="color:{FAINT};font-variant-numeric:tabular-nums">{no}</span><span>{tag(cl)}</span><span style="color:{MUTED};font-size:12px">{ty}</span><span class="row" style="gap:7px;font-weight:530">{i("doc",13,MUTED)}{pr}</span>{status(st)}{bil}{phs(ppl,20)}<span style="color:{MUTED};font-size:12px">{due}</span><span style="color:{FAINT};font-size:12px">{tk}</span></div>'''
+        body += f'''<div style="display:grid;grid-template-columns:{cols};align-items:center;gap:10px;height:38px;padding:0 20px;border-bottom:1px solid {LINE};{sel}"><span style="color:{FAINT};font-variant-numeric:tabular-nums">{no}</span><span>{tag(cl)}</span><span style="color:{MUTED};font-size:12px">{ty}</span><span class="row" style="gap:7px;font-weight:530;min-width:0">{i("doc",13,MUTED)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{pr}</span></span>{status(st)}{bil}{phs(ppl,20)}<span style="color:{MUTED};font-size:12px">{due}</span><span style="color:{FAINT};font-size:12px">{tk}</span></div>'''
     right = f'<span class="row" style="gap:4px">{"".join(f"<button class=ic aria-label={a}>{i(ic,14)}</button>" for ic, a in (("filter","Filter"),("search","Search"),("gear","Options")))}</span><button class="btn" style="background:{ACC};color:#000;margin-left:6px">{i("plus",13,"#000")}New</button>'
     center = f'''<section style="flex:1;min-width:0;display:flex;flex-direction:column">
 {page_head("table","Projects", f'{i("folder",13)}Example Studio<span>/</span><span style="color:{TEXT}">Projects</span>', f'{phs(("lea","hugo","ines"),20)}<button class="ic" aria-label="Share">{i("users")}</button>')}
@@ -116,9 +121,17 @@ def wiki():
     model = f'''<div style="margin:6px 0 0 21px;border-radius:8px;border:1px solid {LINE};overflow:hidden;width:560px;background:radial-gradient(circle at 50% 40%,#2d2d2d,#1c1c1c)"><div style="height:170px;position:relative;display:flex;align-items:center;justify-content:center">
 <svg width="170" height="140" viewBox="0 0 170 140"><g fill="none" stroke="#8a8a8a" stroke-width="1"><path d="M85 10 150 45 85 80 20 45Z" fill="#3a3a3a"/><path d="M20 45v50l65 35V80Z" fill="#2c2c2c"/><path d="M150 45v50l-65 35V80Z" fill="#333"/><path d="M52 27l65 35M118 27 53 62M85 80v50" stroke="#555"/></g></svg>
 <span class="row" style="position:absolute;left:10px;bottom:8px;font-size:11px;color:{FAINT};gap:5px">{i("cube",12)}scan_room.glb · drag to turn</span><button class="ic" style="position:absolute;right:6px;top:6px" aria-label="Full screen">{i("expand",13)}</button></div></div>'''
-    center = f'''<section style="flex:1;min-width:0;display:flex;flex-direction:column">
+    grid = "".join(f'<span style="width:34px;height:34px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;font-family:Noto Color Emoji,sans-serif;{"background:"+ACTIVE if e=="🧰" else ""}">{e}</span>' for e in ["🧰","🛠️","🎬","🎥","🎨","📣","🧠","🧾","📁","📊","📅","✅","🏨","🖨️","⚖️","🥐","🚀","💡","📌","🔒","📝","🎧","📦","🌐"])
+    icons = "".join(f'<span style="width:34px;height:34px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center">{i(n,17,MUTED)}</span>' for n in ("doc","table","folder","calendar","users","key","board","flag"))
+    picker = f'''<div style="position:absolute;left:209px;top:100px;width:330px;border-radius:10px;background:{SURF};border:1px solid {LINE2};box-shadow:0 18px 48px rgba(0,0,0,.55);z-index:5;padding:10px;display:flex;flex-direction:column;gap:8px">
+<div class="row" style="gap:2px">{seg(["Emoji","Cleis icons","Image"],"Emoji",12)}<span style="flex:1"></span><a href="#" style="font-size:12px">Remove</a></div>
+<div class="row" style="height:30px;padding:0 9px;border-radius:7px;background:{BG};border:1px solid {LINE2};color:{FAINT}">{i("search",13)}Search</div>
+<div class="lbl">Recent</div><div style="display:flex;flex-wrap:wrap;gap:2px">{grid}</div>
+<div class="lbl">Cleis icons</div><div style="display:flex;flex-wrap:wrap;gap:2px">{icons}</div></div>'''
+    center = f'''<section style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">{picker}
 {page_head("doc","", f'{i("folder",13)}Example Studio<span>/</span><span style="color:{TEXT}">Workflows</span>', f'<span style="color:{FAINT}">Edited May 4</span>{phs(("noe","maxime"),20)}<button class="ic" aria-label="Share">{i("users")}</button>')}
 <div style="flex:1;min-height:0;overflow:hidden;padding:28px 0 0"><div style="width:760px;margin:0 auto;display:flex;flex-direction:column;gap:10px;line-height:1.6">
+<div style="position:relative;width:56px;height:56px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:{ACTIVE};outline:1px solid {LINE2}"><span style="font-size:40px;line-height:1;font-family:Noto Color Emoji,sans-serif">🧰</span></div>
 <div style="font-size:30px;font-weight:650">Workflows</div>
 <div class="row" style="gap:10px;padding:10px 14px;border-radius:8px;background:{SURF};border:1px solid {LINE};border-left:3px solid {ACC_TEXT}">{i("callout",15,ACC_TEXT)}<span>Hub of our workflows. Add one with a new tab, or duplicate an existing one.</span></div>
 <div style="border-radius:10px;border:1px solid {LINE};padding:10px 14px 14px;display:flex;flex-direction:column;gap:8px">

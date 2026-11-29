@@ -60,9 +60,10 @@ def capture():
         s = f'<span style="color:{FAINT};font-weight:400">{sub}</span>' if sub else ""
         return f'<span class="row" style="gap:6px;height:28px;padding:0 10px 0 6px;border-radius:7px;background:{RAISED};border:1px solid {LINE2}">{lead}<span style="font-weight:530">{t}</span>{s}</span>'
     def win(mode, text, chips, extra, foot):
-        segs = seg(["Task", "Event", "Note"], mode)
+        from cal_more import todo_toggle
+        segs = todo_toggle(mode == "Task")
         return f'''<div style="width:680px;border-radius:12px;background:{SURF};border:1px solid {LINE2};box-shadow:0 24px 64px rgba(0,0,0,.55);overflow:hidden">
-<div class="row" style="padding:12px 14px 0;gap:10px">{segs}<span style="flex:1"></span><span style="font-size:12px;color:{FAINT}">Example Studio</span></div>
+<div class="row" style="padding:12px 14px 0;gap:10px">{segs}<span style="font-size:12px;color:{MUTED}">{"To do" if mode == "Task" else "Event"}</span><span style="flex:1"></span><span style="font-size:12px;color:{FAINT}">Example Studio</span></div>
 <div style="padding:14px 16px 10px;font-size:19px;line-height:1.55">{text}<span style="display:inline-block;width:1.5px;height:20px;background:{ACC_TEXT};vertical-align:-4px;margin-left:2px"></span></div>
 <div class="row" style="padding:0 16px 12px;flex-wrap:wrap;gap:6px">{chips}</div>{extra}
 <div class="row" style="height:42px;padding:0 14px;border-top:1px solid {LINE};background:{BG};font-size:12px;color:{FAINT};gap:12px">{foot}<span style="flex:1"></span><span>Tab next field</span><span>Esc close</span><button class="btn" style="background:{ACC};color:#000;height:26px">Create ↵</button></div></div>'''
@@ -75,28 +76,54 @@ def capture():
     return HEAD.replace('{title}', 'Quick capture') + f'''<div style="width:100%;height:900px;position:relative;overflow:hidden;background:radial-gradient(1200px 700px at 30% 20%,#2a2620,#141414);font-family:Geist,system-ui,sans-serif;font-size:13px;color:{TEXT};line-height:1.45">
 <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px">{cap("Ctrl + Alt + N from any app")}{w1}<div style="height:12px"></div>{cap("Same window: an event, choosing who “@No” is")}{w2}</div></div>''' + TAIL.format(h=900)
 
-# ---------- Health creates a task ----------
+# ---------- Health: personal or organisation, Change opens the vault ----------
 def health():
-    side = f'''<aside style="width:220px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px">
+    side = f'''<aside style="width:220px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px;position:relative">{edge("right")}
+<div style="padding:2px 0 8px">{seg(["Personal","Example Studio"],"Example Studio",12)}</div>
 {"".join(f'<div class="row" style="height:30px;padding:0 8px;border-radius:6px;gap:8px;{"background:"+ACC_SOFT+";color:"+ACC_TEXT if a else ""}">{i(ic,14)}<span style="flex:1">{t}</span><span style="font-size:12px;color:{FAINT}">{n}</span></div>' for ic, t, n, a in [("shield","Overview","",False),("key","Weak",3,True),("refresh","Reused",2,False),("clock","Old",5,False),("lock","Without 2FA",4,False)])}</aside>'''
-    rows = [("Office router","admin","Example Studio · Network","hugo",True),("Example Print — FTP","studio","Clients","lea",False),("Old newsletter tool","contact@","Private","lea",False)]
+    rows = [("Office router","admin","Network","hugo",True),("Example Print — FTP","studio","Clients","lea",False),("Old newsletter tool","contact@","Studio","lea",False)]
     body = ""
-    for n, u, sp, own, sel in rows:
-        bg = f"background:{ACC_SOFT};" if sel else ""
-        body += f'<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 160px 150px;align-items:center;height:44px;padding:0 18px;border-bottom:1px solid {LINE};{bg}"><span class="row" style="gap:9px">{i("key",14,MUTED)}<span style="font-weight:530">{n}</span><span style="font-size:12px;color:{FAINT}">{u}</span></span><span style="color:{MUTED};font-size:12px">{sp}</span><span class="row" style="gap:7px">{ph(own,20)}<span style="font-size:12px;color:{MUTED}">{PEOPLE[own][0]}</span></span><span style="font-size:12px;color:{ORANGE}">Weak · 6 characters</span></div>'
+    for n, u, sp, own, hov in rows:
+        bg = f"background:{HOVER};" if hov else ""
+        btn = f'<button class="btn" style="height:28px;background:{ACC};color:#000">{i("key",12,"#000")}Change</button>' if hov else f'<button class="btn" style="height:28px;background:{RAISED}">Change</button>'
+        body += f'<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 160px 150px 100px;align-items:center;height:46px;padding:0 18px;border-bottom:1px solid {LINE};{bg}"><span class="row" style="gap:9px">{i("key",14,MUTED)}<span style="font-weight:530">{n}</span><span style="font-size:12px;color:{FAINT}">{u}</span></span><span style="color:{MUTED};font-size:12px">{sp}</span><span class="row" style="gap:7px">{ph(own,20)}<span style="font-size:12px;color:{MUTED}">{PEOPLE[own][0]}</span></span><span style="font-size:12px;color:{ORANGE}">Weak · 6 characters</span><span style="text-align:right">{btn}</span></div>'
     center = f'''<section style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
-<div class="row" style="height:56px;padding:0 18px;border-bottom:1px solid {LINE}"><span style="font-size:17px;font-weight:600;flex:1">Weak passwords</span><button class="btn" style="background:{RAISED}">{i("box",13)}Make tasks for all</button></div>
-<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 160px 150px;align-items:center;height:30px;padding:0 18px;border-bottom:1px solid {LINE}" class="lbl"><span>Item</span><span>Space</span><span>Owner</span><span>Problem</span></div>{body}
-{popover(f"""<div style="padding:12px 14px;display:flex;flex-direction:column;gap:6px"><div style="font-weight:600">Task: change the password of Office router</div>
-{field("Assignee", ph("hugo",20) + "Hugo Bernard <span style='font-size:11px;color:" + FAINT + "'>owner</span>")}
-{field("Due", boxed("Fri, Dec 4", icon="calendar") + boxed("15 min"))}
-{field("Project", f'<span style="color:{FAINT}">None</span>')}
-<div class="row" style="gap:6px;font-size:11px;color:{FAINT}">{i("check",12,GREEN)}Done by itself when the password changes.</div></div>
-<div class="row" style="height:44px;padding:0 14px;border-top:1px solid {LINE};gap:8px"><span style="flex:1"></span><button class="btn" style="background:{RAISED}">Cancel</button><button class="btn" style="background:{ACC};color:#000">Create the task</button></div>""", 360, 150, 420)}</section>'''
+<div class="row" style="height:56px;padding:0 18px 0 8px;border-bottom:1px solid {LINE};gap:8px">{panel_btn("L","Show or hide the sidebar")}<span style="font-size:17px;font-weight:600;flex:1">Weak passwords</span><span style="font-size:12px;color:{FAINT}">Example Studio · 3 of 214 items</span></div>
+<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 160px 150px 100px;align-items:center;height:30px;padding:0 18px;border-bottom:1px solid {LINE}" class="lbl"><span>Item</span><span>Folder</span><span>Owner</span><span>Problem</span><span></span></div>{body}</section>'''
     return side + center
+
+def health_change():
+    vs = [("key","Office router","admin",True),("key","Office printer","admin",False),("key","NAS — studio","admin",False),("key","Wi-Fi guests","",False),("key","Example Print — FTP","studio",False)]
+    lst = ""
+    for ic, n, u, sel in vs:
+        bg = f"background:{ACC_SOFT};" if sel else ""
+        lst += f'<div class="row" style="height:44px;padding:0 14px;gap:10px;border-bottom:1px solid {LINE};{bg}"><span style="width:26px;height:26px;border-radius:7px;background:{RAISED};display:inline-flex;align-items:center;justify-content:center">{i(ic,14,MUTED)}</span><div style="flex:1"><div style="font-weight:530">{n}</div><div style="font-size:11.5px;color:{FAINT}">{u}</div></div></div>'
+    side = f'''<aside style="width:220px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px;position:relative">{edge("right")}
+{"".join(f'<div class="row" style="height:30px;padding:0 8px;border-radius:6px;gap:8px;{"background:"+ACC_SOFT+";color:"+ACC_TEXT if a else ""}">{i(ic,14)}<span style="flex:1">{t}</span><span style="font-size:12px;color:{FAINT}">{n}</span></div>' for ic, t, n, a in [("key","All items",214,False),("star","Favorites",9,False),("folder","Network",5,True),("folder","Clients",31,False),("folder","Studio",48,False)])}</aside>'''
+    center = f'''<section style="width:420px;flex:none;display:flex;flex-direction:column;border-right:1px solid {LINE}">
+<div class="row" style="height:48px;padding:0 10px 0 8px;border-bottom:1px solid {LINE};gap:8px">{panel_btn("L","Show or hide the sidebar")}<div class="row" style="flex:1;height:30px;padding:0 10px;border-radius:7px;background:{SURF};border:1px solid {LINE2};color:{FAINT}">{i("search",13)}Search</div></div>{lst}</section>'''
+    sl = lambda pct: f'<div style="flex:1;height:4px;border-radius:9px;background:{ACTIVE};position:relative"><div style="width:{pct}%;height:4px;border-radius:9px;background:{ACC_TEXT}"></div><span style="position:absolute;left:calc({pct}% - 7px);top:-5px;width:14px;height:14px;border-radius:9px;background:{TEXT}"></span></div>'
+    opt = lambda t, on: f'<span class="row" style="gap:6px;font-size:12px">{check(on,"#d4d4d4")}{t}</span>'
+    gen = f'''<div style="margin-top:6px;border-radius:10px;background:{SURF};border:1px solid {ACC};box-shadow:0 16px 40px rgba(0,0,0,.5);padding:12px;display:flex;flex-direction:column;gap:10px">
+<div class="row"><span style="font-weight:600;flex:1">Generator</span>{seg(["Random","Words","PIN"],"Random",11)}<button class="ic" aria-label="Close">{i("x",13)}</button></div>
+<div class="row" style="height:40px;padding:0 10px;border-radius:7px;background:{BG};border:1px solid {LINE2};font-family:Geist Mono,monospace;font-size:14px;gap:8px"><span style="flex:1;letter-spacing:.02em">q7<span style="color:{BLUE}">#</span>Lr2v<span style="color:{BLUE}">!</span>Kp9wZ<span style="color:{BLUE}">%</span>m4Tx8sJ</span><button class="ic" aria-label="Another">{i("dice",14)}</button><button class="ic" aria-label="Copy">{i("copy",14)}</button></div>
+<div class="row" style="gap:10px;font-size:12px;color:{MUTED}"><span style="width:60px">Length</span>{sl(55)}<span style="width:24px;text-align:right;color:{TEXT}">22</span></div>
+<div class="row" style="gap:14px;flex-wrap:wrap">{opt("A–Z",True)}{opt("a–z",True)}{opt("0–9",True)}{opt("Symbols",True)}{opt("No look-alikes",False)}</div>
+<div class="row" style="gap:6px"><span class="row" style="gap:6px;font-size:11px;color:{GREEN};flex:1">{i("shield",12,GREEN)}Very strong</span><button class="btn" style="background:{RAISED}">Cancel</button><button class="btn" style="background:{ACC};color:#000">Use this password</button></div></div>'''
+    fieldv = lambda k, v, extra="": f'<div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">{k}</span><div class="row" style="min-height:34px;padding:0 10px;border-radius:7px;background:{BG};border:1px solid {LINE2};gap:8px">{v}{extra}</div></div>'
+    insp = f'''<aside style="flex:1;min-width:0;background:{SURF};display:flex;flex-direction:column;position:relative">{edge("left")}
+<div class="row" style="padding:14px 16px 10px;gap:12px"><span style="width:40px;height:40px;border-radius:10px;background:{RAISED};display:inline-flex;align-items:center;justify-content:center">{i("key",18,MUTED)}</span><div style="flex:1"><div style="font-size:16px;font-weight:600">Office router</div><div style="font-size:12px;color:{MUTED}">Network · Example Studio</div></div><span class="row" style="gap:5px;font-size:12px;color:{ORANGE}">{i("shield",13,ORANGE)}Weak</span><button class="ic" aria-label="Close">{i("x")}</button></div>
+<div style="padding:4px 16px;display:flex;flex-direction:column;gap:12px">
+{fieldv("Username","admin", f'<span style="flex:1"></span>{i("copy",13,FAINT)}')}
+<div>{fieldv("Password", f'<span style="font-family:Geist Mono,monospace;flex:1">r0uter</span>', f'<span class="row" style="gap:4px">{i("eye",14,TEXT)}<button class="ic" style="width:24px;height:24px;background:{ACTIVE}" aria-label="Generate">{i("dice",14,ACC_TEXT)}</button>{i("copy",13,FAINT)}</span>').replace("border:1px solid "+LINE2, "border:1px solid "+ACC,1)}
+{gen}</div>
+{fieldv("Website", f'<span style="flex:1;color:{BLUE}">http://192.168.0.1</span>', f'<button class="btn" style="height:26px;background:{RAISED}">{i("globe",12)}Open</button>')}
+</div></aside>'''
+    return side + center + insp
 
 if __name__ == "__main__":
     write("Contact", shell2("Contacts — Camille Martin", "Contacts", contact(), primary="New contact"))
     write("Search", shell2("Search", "Calendar", cal2.sidebar() + cal2.center(cal2.week_grid()) + cal2.right_panel() + search()))
     open("project/Capture.dc.html", "w").write(capture())
     write("Health-Task", shell2("Health — weak passwords", "Health", health(), primary=None))
+    write("Health-Change", shell2("Vault — change a weak password", "Vault", health_change(), primary="New item"))

@@ -4,7 +4,7 @@ from main import minical
 def person_row(key, on=True, sub=None):
     name = PEOPLE[key][0]
     s = f'<span style="font-size:11px;color:{FAINT}">{sub}</span>' if sub else ""
-    return f'<div class="row" style="height:30px;padding:0 8px;border-radius:6px;gap:8px">{check(on, CAL.get(key, MUTED))}{ph(key,20)}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;{"" if on else "color:"+MUTED}">{name}</span>{s}</div>'
+    return f'<div class="row" style="height:30px;padding:0 8px;border-radius:6px;gap:8px">{check(on, "#d4d4d4")}{ph(key,20)}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;{"" if on else "color:"+MUTED}">{name}</span>{s}</div>'
 
 def cal_row(color, label, on=True, extra=""):
     return f'<div class="row" style="height:30px;padding:0 8px;border-radius:6px;gap:8px">{check(on, color)}<span style="flex:1">{label}</span>{extra}</div>'
@@ -13,7 +13,7 @@ def from_row(icon, label, on=True):
     return f'<div class="row" style="height:28px;padding:0 8px;border-radius:6px;gap:8px">{check(on, FROM)}{i(icon,13,MUTED)}<span style="flex:1;{"" if on else "color:"+MUTED}">{label}</span></div>'
 
 def sidebar(people_extra=""):
-    return f'''<aside style="width:236px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px;overflow:hidden;position:relative">
+    return f'''<aside style="width:236px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px;overflow:hidden;position:relative">{edge("right")}
 {minical}
 {lbl("Calendars")}
 {cal_row(ACC_TEXT,"My calendar")}
@@ -28,14 +28,15 @@ def sidebar(people_extra=""):
 {from_row("calendar","Task due dates")}{from_row("flag","Milestones")}{from_row("key","Renewals")}{from_row("gift","Birthdays", False)}
 </div></aside>'''
 
-def toolbar(rng="Week", layout="Grid", title="Nov 30 – Dec 4, 2026", weekends=False):
-    return f'''<div class="row" style="height:48px;flex:none;padding:0 14px;border-bottom:1px solid {LINE};gap:8px">
-<button class="btn" style="background:{RAISED}">Today</button><button class="ic" aria-label="Previous">{i("chevL")}</button><button class="ic" aria-label="Next">{i("chevR")}</button>
+def toolbar(rng="Week", layout="Grid", title="Nov 30 – Dec 4, 2026", weekends=False, right=True):
+    rp = panel_btn("R", "Show or hide the right panel") if right else ""
+    return f'''<div class="row" style="height:48px;flex:none;padding:0 10px;border-bottom:1px solid {LINE};gap:8px">
+{panel_btn("L", "Show or hide the sidebar")}<button class="btn" style="background:{RAISED}">Today</button><button class="ic" aria-label="Previous">{i("chevL")}</button><button class="ic" aria-label="Next">{i("chevR")}</button>
 <span style="font-size:15px;font-weight:600;margin-left:4px;white-space:nowrap">{title}</span><span style="flex:1"></span>
 <button class="ic" aria-label="Filter">{i("filter")}</button>
 <span title="Show weekends" style="margin:0 6px">{switch(weekends,"Weekends")}</span>
 {seg(["Day","Week","Month"], rng)}
-{seg(["Grid","Agenda","Team"], layout)}
+{seg(["Grid","Team","My Tasks"], layout)}{rp}
 </div>'''
 
 def task_line(title, meta, bar, done=False):
@@ -43,7 +44,7 @@ def task_line(title, meta, bar, done=False):
     return f'''<div class="row" style="align-items:flex-start;padding:7px 6px;border-radius:6px;gap:9px">{i("boxck" if done else "box",15,FAINT if done else MUTED)}<div style="flex:1;min-width:0"><div style="{t}">{title}</div><div style="font-size:11px;color:{FAINT};margin-top:1px" class="row"><span style="width:6px;height:6px;border-radius:9px;background:{bar}"></span>{meta}</div></div></div>'''
 
 def right_panel():
-    return f'''<aside style="width:284px;flex:none;border-left:1px solid {LINE};background:{SURF};display:flex;flex-direction:column">
+    return f'''<aside style="width:284px;flex:none;border-left:1px solid {LINE};background:{SURF};display:flex;flex-direction:column;position:relative">{edge("left")}
 <div style="padding:14px 16px 6px"><div class="lbl">Today</div><div style="font-size:15px;font-weight:600">Tuesday, December 1</div></div>
 <div style="margin:6px 12px 10px;padding:10px 12px;border-radius:8px;background:{RAISED};border:1px solid {LINE}">
 <div class="row"><span class="lbl" style="flex:1">Next · in 25 min</span><span style="font-size:11px;color:{FAINT}">11:00 – 11:30</span></div>
@@ -112,8 +113,8 @@ def week_grid(cards=CARDS, fromc=FROMC, spans=SPANS, weekends=False, sel=None):
     return f'''<div style="display:grid;grid-template-columns:{cols};border-bottom:1px solid {LINE};flex:none">{heads}</div>
 <div style="flex:1;min-height:0;display:grid;grid-template-columns:{cols};grid-template-rows:auto auto 1fr;align-content:start;overflow:hidden">{body}{spanrow}</div>'''
 
-def center(inner, rng="Week", layout="Grid", title="Nov 30 – Dec 4, 2026", weekends=False):
-    return f'<section style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">{toolbar(rng, layout, title, weekends)}{inner}</section>'
+def center(inner, rng="Week", layout="Grid", title="Nov 30 – Dec 4, 2026", weekends=False, right=True):
+    return f'<section style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">{toolbar(rng, layout, title, weekends, right)}{inner}</section>'
 
 if __name__ == "__main__":
     write("Cal-Week", shell2("Calendar — week", "Calendar", sidebar() + center(week_grid()) + right_panel()))

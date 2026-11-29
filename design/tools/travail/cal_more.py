@@ -15,10 +15,10 @@ def pchip(key, extra=""):
 def picker():
     def grp(name, n, keys, on=False, open_=False, members=""):
         car = i("chevD" if open_ else "chevR", 12, FAINT)
-        body = f'<div class="row" style="height:34px;padding:0 10px;gap:8px">{car}{check(on, BLUE)}{i("users",14,MUTED)}<span style="flex:1;font-weight:530">{name}</span>{phs(keys,18)}<span style="font-size:11px;color:{FAINT};width:22px;text-align:right">{n}</span></div>'
+        body = f'<div class="row" style="height:34px;padding:0 10px;gap:8px">{car}{check(on, "#d4d4d4")}{i("users",14,MUTED)}<span style="flex:1;font-weight:530">{name}</span>{phs(keys,18)}<span style="font-size:11px;color:{FAINT};width:22px;text-align:right">{n}</span></div>'
         return body + members
     def mem(key, on, role, col):
-        return f'<div class="row" style="height:32px;padding:0 10px 0 48px;gap:8px">{check(on, col)}{ph(key,20)}<span style="flex:1">{PEOPLE[key][0]}</span><span style="font-size:11px;color:{FAINT}">{role}</span></div>'
+        return f'<div class="row" style="height:32px;padding:0 10px 0 48px;gap:8px">{check(on, "#d4d4d4")}{ph(key,20)}<span style="flex:1">{PEOPLE[key][0]}</span><span style="font-size:11px;color:{FAINT}">{role}</span></div>'
     inner = f'''<div style="padding:12px 12px 8px;display:flex;flex-direction:column;gap:8px">
 <div class="row"><span style="font-weight:600;flex:1">Show calendars</span><span style="font-size:11px;color:{FAINT}">48 members</span></div>
 <div class="row" style="height:32px;padding:0 10px;border-radius:7px;background:{BG};border:1px solid {ACC};color:{TEXT}">{i("search",13,MUTED)}<span>No</span><span style="width:1.5px;height:16px;background:{ACC_TEXT}"></span></div></div>
@@ -46,29 +46,49 @@ def sharing_pop():
 <div class="row" style="padding:8px 2px 0;font-size:11px;color:{FAINT};gap:6px">{i("lock",12)}Private events stay hidden whatever you choose.</div></div>'''
     return popover(f'<div class="row" style="padding:10px 14px 0;font-size:11px;color:{FAINT};gap:6px">{i("calendar",12)}Right-click on My calendar</div>' + inner, 628, 230, 340)
 
-# ---------- New event / task ----------
-def new_event():
+# ---------- New: one form for events and tasks ----------
+def todo_toggle(on):
+    tip = "To do: has a checkbox, goes to My Tasks. Click to change."
+    if on:
+        return f'<span title="{tip}" style="width:22px;height:22px;border-radius:7px;border:1.5px solid {ACC_TEXT};background:{ACC_SOFT};display:inline-flex;align-items:center;justify-content:center;flex:none">{i("check",13,ACC_TEXT)}</span>'
+    return f'<span title="{tip}" style="width:22px;height:22px;border-radius:7px;border:1.5px dashed {LINE2};display:inline-flex;align-items:center;justify-content:center;flex:none"></span>'
+
+def plus_pill():
+    return f'<button class="ic" aria-label="Add people" style="width:26px;height:26px;border-radius:999px;border:1px dashed {LINE2};background:transparent">{i("plus",13,MUTED)}</button>'
+
+def reminder(on, when="15 min before"):
+    sel = boxed(when, icon="bell") if on else ""
+    return switch(on) + sel
+
+def new_form(title, todo, when, repeat, cal, people, project, rem_on, rem_when, free=True, foot="Create"):
     busy = ""
-    for who, blocks in (("lea", [(0, 18), (62, 14)]), ("hugo", [(10, 30), (70, 20)]), ("maxime", [(30, 22)])):
-        bl = "".join(f'<span style="position:absolute;left:{a}%;width:{w}%;top:4px;bottom:4px;border-radius:3px;background:{ACTIVE}"></span>' for a, w in blocks)
-        busy += f'<div class="row" style="gap:8px;height:24px">{ph(who,18)}<div style="flex:1;position:relative;height:24px;border-radius:4px;background:{BG}">{bl}<span style="position:absolute;left:55.5%;width:11.1%;top:2px;bottom:2px;border-radius:3px;border:1.5px solid {ACC_TEXT}"></span></div></div>'
-    hours = "".join(f'<span style="position:absolute;left:{(h-9)/9*100:.1f}%;transform:translateX(-50%);font-size:10px;color:{FAINT}">{h}</span>' for h in (9,11,13,15,17))
-    inner = f'''<div style="padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px">
-<div class="row">{seg(["Event","Task"], "Event")}<span style="flex:1"></span><button class="ic" aria-label="Open in full">{i("expand",13)}</button><button class="ic" aria-label="Close">{i("x",13)}</button></div>
-<div style="font-size:17px;font-weight:600;padding:2px 0 4px">Grading review — Example Hotels</div>
-{field("When", boxed("Wed, Dec 2", icon="calendar") + boxed("14:00") + f'<span style="color:{FAINT}">–</span>' + boxed("15:00") + f'<span style="font-size:11px;color:{FAINT}">1h</span>')}
-{field("Repeat", boxed("Never", icon="repeat"))}
-{field("Calendar", seg(["Mine","Team","Selected people"], "Selected people", 11))}
-{field("People", pchip("lea") + pchip("hugo") + pchip("maxime") + f'<span class="row" style="gap:5px;height:26px;padding:0 9px;border-radius:999px;background:{RAISED};border:1px dashed {LINE2};font-size:12px">{i("mail",12,MUTED)}sarah@example-hotels.com</span>', 34)}
-<div class="row" style="gap:6px;font-size:11px;color:{FAINT};padding-left:100px;margin-top:-4px">{i("eye",12)}Seen by these 3 members, and by anyone who shows their calendar.</div>
-<div class="row" style="gap:6px;font-size:11px;color:{ORANGE};padding-left:100px">{i("lockopen",12,ORANGE)}The invitation to sarah@ goes by email, outside end-to-end encryption.</div>
-<div style="margin:4px 0 0 100px;padding:8px 10px;border-radius:8px;background:{RAISED};border:1px solid {LINE};display:flex;flex-direction:column;gap:3px">
-<div class="row" style="font-size:11px;color:{MUTED}"><span style="flex:1">Free for all three</span><span style="color:{ACC_TEXT}">14:00 ✓</span></div>{busy}<div style="margin-left:26px;position:relative;height:14px">{hours}</div></div>
-{field("Project", boxed("Example Hotels — film", icon="folder"))}
-{field("Notes", f'<span class="row" style="gap:6px;color:{MUTED};font-size:12px">{i("doc",13)}A notes page is created from the “Client review” template</span>')}
+    if free:
+        for who, blocks in (("lea", [(0, 18), (72, 14)]), ("hugo", [(10, 30), (70, 20)]), ("maxime", [(30, 22)])):
+            bl = "".join(f'<span style="position:absolute;left:{a}%;width:{w}%;top:4px;bottom:4px;border-radius:3px;background:{ACTIVE}"></span>' for a, w in blocks)
+            busy += f'<div class="row" style="gap:8px;height:24px">{ph(who,18)}<div style="flex:1;position:relative;height:24px;border-radius:4px;background:{BG}">{bl}<span style="position:absolute;left:55.5%;width:11.1%;top:2px;bottom:2px;border-radius:3px;border:1.5px solid {ACC_TEXT}"></span></div></div>'
+        hours = "".join(f'<span style="position:absolute;left:{(h-9)/9*100:.1f}%;transform:translateX(-50%);font-size:10px;color:{FAINT}">{h}</span>' for h in (9,11,13,15,17))
+        busy = f'<div style="margin:0 0 0 100px;padding:8px 10px;border-radius:8px;background:{RAISED};border:1px solid {LINE};display:flex;flex-direction:column;gap:3px">{busy}<div style="margin-left:26px;position:relative;height:14px">{hours}</div></div>'
+    return f'''<div style="padding:14px 14px 10px;display:flex;flex-direction:column;gap:8px">
+<div class="row" style="gap:10px">{todo_toggle(todo)}<span style="flex:1;font-size:17px;font-weight:600">{title}</span><button class="ic" aria-label="Open in full">{i("expand",13)}</button><button class="ic" aria-label="Close">{i("x",13)}</button></div>
+{field("When", when)}
+{field("Repeat", boxed(repeat, icon="repeat"))}
+{field("Calendar", seg(["Mine","Team","Selected people"], cal, 11))}
+{field("People", people + plus_pill(), 34)}
+{busy}
+{field("Project", boxed(project, icon="folder") if project else f'<span style="color:{FAINT}">None</span>')}
+{field("Reminder", reminder(rem_on, rem_when))}
 </div>
-<div class="row" style="height:46px;padding:0 14px;border-top:1px solid {LINE};gap:8px"><span style="font-size:11px;color:{FAINT}" class="row">{i("bell",12)}Reminder 15 min before</span><span style="flex:1"></span><button class="btn" style="background:{RAISED}">Cancel</button><button class="btn" style="background:{ACC};color:#000">Create and invite</button></div>'''
-    return popover(inner, 560, 120, 520)
+<div class="row" style="height:46px;padding:0 14px;border-top:1px solid {LINE};gap:8px"><span style="flex:1"></span><button class="btn" style="background:{RAISED}">Cancel</button><button class="btn" style="background:{ACC};color:#000">{foot}</button></div>'''
+
+def new_event():
+    ev = new_form("Grading review — Example Hotels", False,
+                  boxed("Wed, Dec 2", icon="calendar") + boxed("14:00") + f'<span style="color:{FAINT}">–</span>' + boxed("15:00"),
+                  "Never", "Selected people", pchip("lea") + pchip("hugo") + pchip("maxime"), "Example Hotels — film", True, "15 min before", True, "Create and invite")
+    tk = new_form("Send the revised quote", True,
+                  boxed("Tue, Dec 1", icon="calendar") + boxed("Anytime") + boxed("30 min", icon="clock"),
+                  "Never", "Mine", pchip("hugo"), "Site redesign", False, "", False, "Create")
+    cap = lambda x, y, t: f'<div style="position:absolute;left:{x}px;top:{y}px;z-index:6;font-size:12px;color:{MUTED}" class="row">{t}</div>'
+    return popover(ev, 250, 110, 500) + popover(tk, 790, 110, 500)
 
 # ---------- Meeting, opened from a card ----------
 def meeting_panel():
@@ -117,32 +137,34 @@ def settings_cal():
 {sec("My calendar on other screens", row("Who can show it", boxed("Members of Example Studio", icon="chev")) + row("Private events", f'<span style="font-size:12px;color:{FAINT}">Always hidden</span>', last=True))}
 {sec(f'Organisation events <span style="font-weight:400;font-size:11px;color:{FAINT}">· admins</span>', row("Name of the calendar", boxed("Team", 160)) + row("Colour", swatches(3), last=True))}
 {sec("From Cleis", row(f'<span class="row" style="gap:8px">{i("calendar",14,MUTED)}Task due dates</span>', swatches(0)) + row(f'<span class="row" style="gap:8px">{i("flag",14,MUTED)}Milestones</span>', swatches(0)) + row(f'<span class="row" style="gap:8px">{i("key",14,MUTED)}Renewals</span>', swatches(0)) + row(f'<span class="row" style="gap:8px">{i("gift",14,MUTED)}Birthdays</span>', swatches(1), last=True))}
-{sec("Other calendars", ext("calendar","Public holidays — France","Subscription to an .ics address · read only","Updated 2 h ago") + ext("cloud","iCloud — Personal","CalDAV · both ways","Synced") + f'<div class="row" style="height:44px;padding:0 14px;gap:8px;color:{MUTED}">{i("plus",13)}Add a calendar<span style="flex:1"></span><span style="font-size:11px;color:{ORANGE}" class="row">{i("lockopen",12,ORANGE)}Leaves end-to-end encryption</span></div>')}
+{sec("Other calendars", ext("calendar","Public holidays — France","Subscription to an .ics address · read only","Updated 2 h ago") + ext("cloud","Microsoft 365 — Outlook and Teams","lea@example-studio.com · read only · Teams meetings with their Join link","Synced 4 min ago") + ext("cloud","iCloud — Personal","CalDAV · read only","Synced") + f'<div class="row" style="height:44px;padding:0 14px;gap:8px;color:{MUTED}">{i("plus",13)}Add a calendar<span style="flex:1"></span><span style="font-size:11px;color:{FAINT}">Outlook, Google, iCloud, .ics address</span></div>')}
 </div></div>'''
     side = f'<aside style="width:220px;flex:none;border-right:1px solid {LINE};background:{SURF};padding:10px 8px;display:flex;flex-direction:column;gap:1px">{nav}</aside>'
     return side + content
 
-# ---------- Notifications ----------
-def notifications():
-    def toast(top, title, body, btns, icon="calendar"):
-        b = "".join(f'<button class="btn" style="flex:1;justify-content:center;background:{ACTIVE if k else ACC};color:{TEXT if k else "#000"}">{t}</button>' for k, t in enumerate(btns))
-        return f'''<div style="position:absolute;right:24px;top:{top}px;width:380px;border-radius:10px;background:#242424;border:1px solid {LINE2};box-shadow:0 16px 40px rgba(0,0,0,.5);padding:12px 14px;display:flex;flex-direction:column;gap:8px">
-<div class="row" style="gap:8px;font-size:11px;color:{FAINT}"><span style="width:16px;height:16px;border-radius:4px;background:{ACC};display:inline-flex;align-items:center;justify-content:center">{i("key",10,"#000")}</span>Cleis<span style="flex:1"></span>now</div>
-<div class="row" style="gap:10px;align-items:flex-start">{i(icon,16,MUTED)}<div style="flex:1"><div style="font-weight:600">{title}</div><div style="font-size:12px;color:{MUTED}">{body}</div></div></div><div class="row" style="gap:6px">{b}</div></div>'''
-    bg = f'<div style="position:absolute;inset:0;background:radial-gradient(1200px 700px at 30% 20%,#2a2620,#141414)"></div><div style="position:absolute;left:60px;top:60px;width:900px;height:740px;border-radius:10px;background:#202020;border:1px solid #2a2a2a;opacity:.5"></div>'
-    t1 = toast(24, "Hugo Bernard invites you", "Quarterly budget · Thu, Dec 3 · 16:00 – 17:00 · Team, 2 people", ["Yes", "Maybe", "No", "Other time"], "users")
-    t2 = toast(196, "Call Camille Martin in 10 min", "11:00 · Example Print · +33 6 99 00 12 35", ["Open", "Snooze 5 min"], "bell")
-    t3 = toast(340, "3 reminders while this computer was off", "Notion renewed · Homepage copy due · Brand guidelines (Mon)", ["Show", "Dismiss"], "clock")
-    prop = f'''<div style="position:absolute;right:420px;top:24px;width:300px;border-radius:10px;background:{SURF};border:1px solid {LINE2};box-shadow:0 16px 40px rgba(0,0,0,.5);padding:12px;display:flex;flex-direction:column;gap:8px">
-<div style="font-weight:600">Propose another time</div>
-<div class="row" style="gap:6px">{boxed("Thu, Dec 3", icon="calendar")}{boxed("17:00")}</div>
-<div class="row" style="gap:6px;font-size:11px;color:{FAINT}">{i("check",12,GREEN)}Free for you and Hugo</div>
-<div style="height:46px;border:1px solid {LINE};border-radius:6px;padding:6px 8px;color:{FAINT};font-size:12px">Budget files arrive at 16:30.</div>
-<button class="btn" style="background:{ACC};color:#000;justify-content:center">Send to Hugo</button></div>'''
-    cap = lambda x, y, t: f'<div style="position:absolute;left:{x}px;top:{y}px;font-size:12px;color:{MUTED}">{t}</div>'
-    return HEAD.replace('{title}', 'Notifications') + f'''<div style="width:100%;height:900px;position:relative;overflow:hidden;font-family:Geist,system-ui,sans-serif;font-size:13px;color:{TEXT};line-height:1.45">{bg}{t1}{t2}{t3}{prop}
-{cap(720, 500, "System notifications: Cleis computes and fires reminders itself, the server never reads events.")}
-{cap(720, 522, "“Other time” opens the proposal on the left; the organiser gets it as a reply.")}</div>''' + TAIL.format(h=900)
+# ---------- Notifications: the bell, nothing outside the app ----------
+def bell_panel():
+    def quick(sel=None):
+        out = ""
+        for t in ("Yes", "Maybe", "No", "Other time"):
+            on = t == sel
+            out += f'<button class="btn" style="height:26px;padding:0 10px;font-size:12px;background:{ACC if on else RAISED};color:{"#000" if on else TEXT}">{t}</button>'
+        return f'<div class="row" style="gap:5px;margin-top:6px">{out}</div>'
+    def item(lead, title, sub, extra="", unread=True, when=""):
+        dot = f'<span style="width:6px;height:6px;border-radius:9px;background:{ACC_TEXT};flex:none;margin-top:8px"></span>' if unread else '<span style="width:6px;flex:none"></span>'
+        return f'<div style="display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid {LINE}">{dot}{lead}<div style="flex:1;min-width:0"><div class="row"><span style="flex:1;font-weight:530">{title}</span><span style="font-size:11px;color:{FAINT}">{when}</span></div><div style="font-size:12px;color:{MUTED}">{sub}</div>{extra}</div></div>'
+    other = f'''<div style="margin-top:8px;padding:8px;border-radius:8px;background:{BG};border:1px solid {LINE};display:flex;flex-direction:column;gap:6px">
+<div class="row" style="gap:6px">{boxed("Thu, Dec 3", icon="calendar")}{boxed("17:00")}<span class="row" style="gap:4px;font-size:11px;color:{GREEN}">{i("check",12,GREEN)}free</span></div>
+<div class="row" style="gap:6px"><span style="flex:1;font-size:12px;color:{FAINT}">Add a word…</span><button class="btn" style="height:26px;background:{ACC};color:#000">Send</button></div></div>'''
+    inner = f'''<div class="row" style="height:44px;padding:0 14px;border-bottom:1px solid {LINE}"><span style="font-weight:600;flex:1">Notifications</span><a href="#" style="font-size:12px">Mark all read</a></div>
+<div class="lbl" style="padding:8px 14px 2px">Today</div>
+{item(ph("hugo",28), "Quarterly budget", "Hugo invites you · Thu, Dec 3 · 16:00 – 17:00", quick() , True, "9:12")}
+{item(ph("ines",28), "Design review", "Inès invites you · Fri, Dec 4 · 10:00", quick("Other time") + other, True, "8:40")}
+{item(f'<span style="width:28px;height:28px;border-radius:8px;background:{RAISED};display:inline-flex;align-items:center;justify-content:center;flex:none">{i("bell",14,MUTED)}</span>', "Call Camille Martin in 10 min", "11:00 · Example Print", f'<div class="row" style="gap:5px;margin-top:6px"><button class="btn" style="height:26px;font-size:12px;background:{RAISED}">Open</button><button class="btn" style="height:26px;font-size:12px;background:{RAISED}">In 5 min</button></div>', True, "10:50")}
+<div class="lbl" style="padding:8px 14px 2px">Earlier</div>
+{item(ph("hugo",28), "Copy review", "Hugo added a task for you · Wed · 1h", "", False, "Mon")}
+{item(ph("ines",28), "Inès mentioned you", "Kick-off — notes · “@Léa can you check the sitemap?”", "", False, "Mon")}'''
+    return popover(inner, 0, 50, 400, "left:auto;right:150px")
 
 if __name__ == "__main__":
     import cal_views
@@ -151,4 +173,4 @@ if __name__ == "__main__":
     write("Cal-New", shell2("Calendar — new event", "Calendar", sidebar() + center(week_grid()) + right_panel() + scrim() + new_event()))
     write("Cal-Meeting", shell2("Calendar — meeting", "Calendar", sidebar() + center(week_grid()) + meeting_panel()))
     write("Settings-Calendar", shell2("Settings — Calendar", "Settings", settings_cal(), primary=None, h=1180))
-    open("project/Notifications.dc.html", "w").write(notifications())
+    write("Notifications", shell2("Calendar — notifications", "Calendar", sidebar() + center(week_grid()) + right_panel() + bell_panel(), bell=3, bell_open=True))
