@@ -351,6 +351,8 @@ pub struct CalendarPrefs {
     pub view: String,
     /// The span of My Tasks (`day`, `week` or `month`), its own: the grid keeps `span`.
     pub tasks_span: String,
+    /// My Tasks' side window open (29/11/2026: from the sidebar, no longer a view).
+    pub tasks_panel: bool,
     /// Colleagues listed under People (D-131), and those of them unticked (listed, not shown).
     pub people: Vec<crate::MemberId>,
     pub hidden: std::collections::BTreeSet<crate::MemberId>,
@@ -380,6 +382,7 @@ impl Default for CalendarPrefs {
             span: "week".into(),
             view: "grid".into(),
             tasks_span: "day".into(),
+            tasks_panel: false,
             people: Vec::new(),
             hidden: Default::default(),
             groups: Vec::new(),

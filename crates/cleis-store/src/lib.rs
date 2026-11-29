@@ -550,6 +550,11 @@ impl Vault {
                rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed",
             params![kind, id, space.to_string(), sealed, updated, now_ms()],
         )?;
+        // Written again after being erased (Ctrl+Z in the calendar): no longer erased.
+        self.conn.execute(
+            "DELETE FROM purged WHERE kind = ?1 AND id = ?2",
+            params![kind, id],
+        )?;
         Ok(())
     }
 
