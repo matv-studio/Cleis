@@ -7370,10 +7370,10 @@ fn calendar_layers_from_settings_and_tables(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, &format!("set-table-{table}")));
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     assert!(!window_has(cx, h, "layer-birthdays"));
-    assert!(
-        !kinds(cx).contains(&MarkKind::Row),
-        "listed, not ticked yet"
-    );
+    // Ticked in the demo: its posts are shown; the layer hides them.
+    assert!(kinds(cx).contains(&MarkKind::Row), "ticked in the demo");
+    act(cx, h, |w, cx| w.click(format!("layer-table-{table}"), cx));
+    assert!(!kinds(cx).contains(&MarkKind::Row));
     act(cx, h, |w, cx| w.click(format!("layer-table-{table}"), cx));
     assert!(kinds(cx).contains(&MarkKind::Row));
     // Turned off in Settings: out of the list and the calendar.

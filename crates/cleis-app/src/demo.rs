@@ -1812,7 +1812,10 @@ pub fn library(s: &mut crate::app::Session) {
     }
     let social_id = social.id;
     // Its posts on the calendar (a layer From Cleis, ticked in the demo).
-    s.prefs.calendar.tables.insert(format!("table:{}", social.id));
+    s.prefs
+        .calendar
+        .tables
+        .insert(format!("table:{}", social.id));
     docs.push((design, social));
 
     // Private notes.
