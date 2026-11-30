@@ -82,12 +82,27 @@ jobs:
           Copy-Item deploy/README.md "$files/SERVER.md"
           # D-75: NSIS (not on the windows-2025 image: installed from Chocolatey); per-user
           # installer, no administrator.
+          # Chocolatey's feed fails at times while saying it succeeded (30/11/2026): each way is
+          # checked by the file itself, then the next is tried (winget, then the zip of NSIS).
           $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
-          if (-not $nsis) {
+          $known = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          for ($i = 0; -not $nsis -and $i -lt 2; $i++) {
             choco install nsis --no-progress -y
-            if ($LASTEXITCODE -ne 0) { throw "NSIS not installed" }
-            $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+            if (Test-Path $known) { $nsis = $known } else { Start-Sleep -Seconds 20 }
           }
+          if (-not $nsis -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+            winget install --id NSIS.NSIS -e --silent --accept-package-agreements --accept-source-agreements
+            if (Test-Path $known) { $nsis = $known }
+          }
+          if (-not $nsis) {
+            $zip = Join-Path $env:RUNNER_TEMP "nsis.zip"
+            Invoke-WebRequest -UseBasicParsing -MaximumRetryCount 5 -RetryIntervalSec 10 `
+              -Uri "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip" `
+              -OutFile $zip
+            Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP -Force
+            $nsis = Join-Path $env:RUNNER_TEMP "nsis-3.11\makensis.exe"
+          }
+          if (-not (Test-Path $nsis)) { throw "NSIS not installed" }
           $src = (Resolve-Path $files).Path
           $out = Join-Path (Resolve-Path dist).Path "$name.exe"
           & $nsis /V2 "/DVERSION=$ver" "/DSRC=$src" "/DOUT=$out" packaging/windows/cleis.nsi
