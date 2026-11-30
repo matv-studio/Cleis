@@ -1560,6 +1560,44 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : largeur réglable des colonnes d'un tableau simple ; images des exports Notion
     (lot 4) ; collage de Markdown en blocs.
 
+- **D-154 Library comme le Vault, aperçus du glisser, tableaux réglables, tâches placées**
+  (30/11/2026, retours sur le build 4a5ec72).
+  - **Barre latérale** de la Library dessinée comme celle du Vault : sections (icône, nom,
+    nombre de pages, « + »), lignes de 28 px, Import et Trash en bas ; le bouton Templates est
+    retiré (Manage templates… reste dans New page ›). Clic droit sur Trash : Ouvrir, Vider la
+    corbeille (confirmé). Import : export Notion, Markdown, CSV.
+  - **Replier une section** (Vault : My vault, chaque organisation ; Library : chaque section,
+    Favoris) : au survol, son icône devient la flèche des groupes de mots de passe (« Click to
+    fold ») ; état gardé dans `Preferences::folded_sections`.
+  - **Poignée d'un bloc** : centrée sur sa première ligne pour chaque sorte de bloc (marges de
+    l'encadré, du code, du tableau, des blocs Tasks / Notes / vue de table) ; clic gauche :
+    glisser seulement ; clic droit : le menu.
+  - **Glisser** : l'élément suit le pointeur tel qu'il est (bloc : `BlockGhost` ; carte du
+    calendrier : sa carte) et sa place d'arrivée est dessinée (bloc et page de la barre latérale :
+    sa copie en pointillé au-dessus ou au-dessous ; carte : déjà montrée au jour visé) ; l'original
+    reste pâle à sa place.
+  - **Modèles** : clic droit › New page › un modèle le crée tout de suite, avec ses options
+    habituelles, sans dialogue ni réglages ; « / » › Project table aussi. Le modèle Project page
+    contient un tableau de projets (créé sous la page, montré dedans : `make_missing_tables`).
+  - **Tables** : traits entre les colonnes, en-tête sur fond ; tables plus larges que la page :
+    défilement horizontal avec sa barre (`scroll::hbar`), dans la page comme sur la page de la
+    table ; largeur des colonnes réglable aussi dans une page. Réglages (roue) : un champ s'ouvre
+    pour être renommé, ses étiquettes ajoutées, renommées, supprimées, colorées (7 teintes), la
+    colonne supprimée. Client : un nom tapé qui n'est pas un contact (une marque) est gardé
+    (`Cell::Text` dans un champ Contact).
+  - **Tableau simple** : largeur des colonnes réglable en tirant leur bord (gardée dans le
+    `view` du bloc, 180 px par défaut), défilement horizontal.
+  - **Menu « / »** : un clic ailleurs le ferme. **Clic droit dans une page** (hors des blocs) :
+    le menu de la page (New page, Import…). **Glisser des fichiers ou dossiers** depuis
+    l'ordinateur sur la barre latérale ou une page : importés (Notion, Markdown, CSV ; les autres
+    fichiers viendront avec le lot 4).
+  - **Tâches depuis la Library** : le « + » du bloc Tasks et « Add to the calendar » d'une case
+    ouvrent le formulaire Task du calendrier, qui exige le jour et la durée (`require_when`) pour
+    la placer ; la tâche appartient à la page (et va au calendrier de l'organisation pour une page
+    d'organisation). Le bouton lien du bloc Tasks cherche une tâche existante du calendrier et la
+    rattache à la page. Toute création depuis la Library vers le calendrier suit cette règle.
+  - En suspens : fichiers et lecteurs (lot 4).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

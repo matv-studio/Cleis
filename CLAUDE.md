@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-153,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-154,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -257,6 +257,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   les positions passées à `edit_block` sont dans le texte affiché. Tout changement de style passe
   par `apply_mark` (décorations + `to_source`). Emoji : `design/tools/emoji_words.py` régénère
   `emoji_words.rs` (CLDR) ; catalogue par le crate `emojis`.
+- Formulaire Task ouvert depuis la Library (D-154) : `page_task_form` (jour et durée exigés,
+  `WorkForm::page`, `link_block`) ; dans les essais, régler `f.day` / `f.duration` puis
+  `form-save`. Sections repliées : `Preferences::folded_sections` (clés `sp-…`, `org-…`,
+  `lib-sec-…`).
 - Essais de l'éditeur de blocs : après Entrée (bloc coupé, nouvelle boîte), taper dans un `act`
   suivant ; une table plus large que la fenêtre d'essai : cliquer ses valeurs sur la page de la
   ligne. `.test_support()` sur les menus (`lib-slash`, `lib-options`, colonnes de cartes).

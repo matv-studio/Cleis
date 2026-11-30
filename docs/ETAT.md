@@ -38,6 +38,10 @@
   arrière sur les pages, glisser (ordre, lien), Ctrl+A, tous les emoji de Windows, My Tasks dans
   le panneau du calendrier. Essai `library_rich_text_and_tables` ; captures `lib-rich`,
   `lib-textbar`, `lib-grid-menu`, `lib-emoji`.
+- Retours du build 4a5ec72 (D-154, 30/11) : barre latérale comme le Vault, sections repliables
+  (Vault et Library), poignées alignées, aperçus du glisser, modèles créés directement, tables
+  (traits, défilement, réglages des champs, clients libres), tableaux simples redimensionnables,
+  dépôt de fichiers, tâches avec jour et durée. Essai `library_templates_trash_and_folds`.
 - Lots suivants : 4 fichiers
   (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
   dossiers repliés du Vault, ordre des onglets.
