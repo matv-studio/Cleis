@@ -71,6 +71,10 @@
   `design/tools/travail/lib3.py` (Lib-Media, Contact-Types, Contact-AddField).
 - Lots suivants : Media folder et types de contact (après validation), panneaux
   redimensionnables, dossiers repliés du Vault, ordre des onglets.
+- Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
+  étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
+  it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support
+  102445). En attente du choix de l'utilisateur, puis `design/tools/dmg_background.py`.
 
 ## 29/11/2026 (après le brouillon 0.2.5)
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
