@@ -5469,8 +5469,13 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.click("form-cancel", cx));
 
-    // My Tasks (the top of the sidebar, its side window): done, a subtask added and ticked.
-    act(cx, h, |w, cx| w.click("side-my-tasks", cx));
+    // My Tasks (the panel on the right, 30/11/2026): a task clicked widens it, its subtasks
+    // beside the list; done, a subtask added and ticked.
+    assert!(
+        !window_has(cx, h, "side-my-tasks"),
+        "no button in the sidebar"
+    );
+    assert!(window_has(cx, h, "panel-my-tasks"));
     act(cx, h, |w, cx| w.click("tasks-span-week", cx));
     act(cx, h, |w, cx| {
         w.click(gpui_kit::SharedString::from(format!("task-{task}")), cx)
@@ -5500,7 +5505,7 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         assert_eq!(k.subtasks.len(), 1);
         assert!(k.subtasks[0].done);
         assert!(k.done.is_some());
-        assert!(s.prefs.calendar.tasks_panel);
+        assert!(s.prefs.calendar.panel);
     });
 
     // My Tasks keeps its view and its own span between tabs; the grid keeps its span.
@@ -5508,7 +5513,7 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(s.prefs.calendar.tasks_panel);
+        assert!(s.prefs.calendar.panel);
         assert_eq!(s.prefs.calendar.tasks_span, "week");
         assert_eq!(s.prefs.calendar.span, "week");
     });
@@ -5571,14 +5576,16 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         })
     };
 
-    // Right-click the section: New page (a blank one), named, made.
+    // Right-click the section › New page: a blank page at once (D-153), its title typed, Enter
+    // goes to its first line.
     act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
     act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
-    assert!(window_has(cx, h, "lib-new-dialog"));
-    act(cx, h, |w, cx| {
-        w.input("Kick-off", cx);
-        w.click("lib-new-go", cx);
-    });
+    assert!(
+        !window_has(cx, h, "lib-new-dialog"),
+        "no dialog for a blank page"
+    );
+    act(cx, h, |w, cx| w.input("Kick-off", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
     let page = lib(cx)
         .into_iter()
         .find(|x| x.1 == "Kick-off")
@@ -5662,10 +5669,11 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         assert!(s.prefs.library.favorites.contains(&page.to_string()));
     });
 
-    // A Project Table: the options, the Budget column ticked.
-    act(cx, h, |w, cx| w.click("lib-new", cx));
-    act(cx, h, |w, cx| w.click("lib-new-project_table", cx));
-    act(cx, h, |w, cx| w.click("lib-new-go", cx));
+    // A Project Table, an element of the page ("/", D-153): its options, the Budget column
+    // ticked; shown in the page, under it in the tree.
+    act(cx, h, |w, cx| w.click("lib-page-end", cx));
+    act(cx, h, |w, cx| w.input("/project", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
     assert!(window_has(cx, h, "lib-options"));
     act(cx, h, |w, cx| w.click("lib-opt-field-budget", cx));
     act(cx, h, |w, cx| w.click("lib-opt-create", cx));
@@ -5678,8 +5686,16 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         let n = &s.library.nodes[&table];
         assert!(n.fields.iter().any(|f| f.id == "budget"));
-        assert_eq!(s.library.open, Some(table));
+        assert_eq!(n.meta.parent, Some(page));
+        assert_eq!(s.library.open, Some(page), "the page stays open");
+        assert!(s.library.nodes[&page].blocks.iter().any(|b| {
+            b.kind == BlockKind::TableView
+                && b.target.as_deref()
+                    == Some(cleis_core::library::Target::Page(table).key().as_str())
+        }));
     });
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.click(format!("lib-node-{table}"), cx));
     // A row: its title typed, a status picked, a due date, an amount.
     act(cx, h, |w, cx| w.click("lib-row-new", cx));
     act(cx, h, |w, cx| {
@@ -5762,7 +5778,8 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.library.nodes.contains_key(&page));
         assert!(!s.vault.pages().unwrap().iter().any(|x| x.0 == page));
-        assert!(s.vault.pages().unwrap().iter().any(|x| x.0 == row));
+        // The table was under the page: gone with it.
+        assert!(!s.vault.pages().unwrap().iter().any(|x| x.0 == row));
     });
 }
 
@@ -5934,4 +5951,169 @@ fn import_notion_export(cx: &mut TestAppContext) {
             })
         )
     ));
+}
+
+/// Scenario (D-153): text typed is shown as it will look — `**hi**` becomes bold as it closes,
+/// Ctrl+B and the bar over a selection, a colour; a simple table from "/"; Ctrl+A twice and
+/// Delete; a page dragged into another makes a link; the mouse's back button returns to the
+/// page before; the emoji picker's categories and skin tones.
+#[gpui_kit::test]
+fn library_rich_text_and_tables(cx: &mut TestAppContext) {
+    use cleis_core::library::BlockKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Bike", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let blocks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page].blocks.clone()
+        })
+    };
+    let typed = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, cx| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .editing
+                .as_ref()
+                .map(|e| e.input.read(cx).value().to_string())
+                .unwrap_or_default()
+        })
+    };
+    // Markdown typed: the marks go as the bold closes; the box never shows them.
+    act(cx, h, |w, cx| w.input("say **hi**", cx));
+    assert_eq!(typed(cx), "say hi");
+    assert_eq!(blocks(cx)[0].text, "say **hi**");
+    // Typing on after the bold goes on in bold, as in Notion.
+    act(cx, h, |w, cx| w.input("!", cx));
+    assert_eq!(blocks(cx)[0].text, "say **hi!**");
+    // Ctrl+B on a selection; the bar over it, its italic, a colour.
+    act(cx, h, |w, cx| {
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.input("make this bold", cx));
+    let input = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.editing.as_ref().unwrap().input.clone()
+    });
+    cx.update(|cx| input.update(cx, |i, cx| i.set_selected_range(5..9, cx)));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.press("ctrl-b", cx));
+    assert_eq!(blocks(cx)[1].text, "make **this** bold");
+    assert_eq!(typed(cx), "make this bold");
+    assert!(
+        window_has(cx, h, "lib-text-bar"),
+        "the bar over a selection"
+    );
+    act(cx, h, |w, cx| w.click("tb-italic", cx));
+    assert_eq!(blocks(cx)[1].text, "make ***this*** bold");
+    act(cx, h, |w, cx| w.click("tb-color", cx));
+    act(cx, h, |w, cx| w.click("tb-color-9", cx));
+    assert_eq!(blocks(cx)[1].text, "make ***<c:red>this</c>*** bold");
+    // "/table": a simple table, typed cell after cell with Tab; a row from its menu.
+    act(cx, h, |w, cx| w.press("end", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("/table", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let grid = blocks(cx)
+        .into_iter()
+        .find(|b| b.kind == BlockKind::Grid)
+        .expect("a table");
+    assert_eq!(grid.children.len(), 3);
+    act(cx, h, |w, cx| w.input("Model", cx));
+    act(cx, h, |w, cx| w.press("tab", cx));
+    act(cx, h, |w, cx| w.input("Giant", cx));
+    let grid = blocks(cx)
+        .into_iter()
+        .find(|b| b.kind == BlockKind::Grid)
+        .unwrap();
+    assert_eq!(grid.children[0].children[0].text, "Model");
+    assert_eq!(grid.children[0].children[1].text, "Giant");
+    act(cx, h, |w, cx| {
+        w.right_click(format!("grid-cell-{}-0-0", grid.id), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-grid-row-below", cx));
+    let grid = blocks(cx)
+        .into_iter()
+        .find(|b| b.kind == BlockKind::Grid)
+        .unwrap();
+    assert_eq!(grid.children.len(), 4);
+    assert_eq!(grid.children[0].children[0].text, "Model");
+    // Ctrl+A in a cell selects its text; again: every block; Delete takes them away.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("ctrl-a", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.library.blocks_selected);
+    });
+    act(cx, h, |w, cx| w.press("backspace", cx));
+    assert!(blocks(cx).is_empty());
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert!(!blocks(cx).is_empty(), "Ctrl+Z brings them back");
+
+    // Another page; dragged into the first one (its drop): a link to it.
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Parts", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    let other = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    assert_ne!(other, page);
+    // Back with the mouse's side button: the page before.
+    act(cx, h, |w, cx| w.press("alt-left", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.open, Some(page), "back to the page before");
+    });
+    app.update(cx, |a, cx| a.drop_page_link(page, None, other, cx));
+    assert!(blocks(cx).iter().any(|b| b.kind == BlockKind::Link
+        && b.target.as_deref() == Some(cleis_core::library::Target::Page(other).key().as_str())));
+    // Dragged above the first one in the sidebar: before it.
+    app.update(cx, |a, cx| a.move_page_beside(other, page, false, cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let kids = cleis_app::screens::library::children(&s.library, space, None);
+        let (i, j) = (
+            kids.iter().position(|x| *x == other).unwrap(),
+            kids.iter().position(|x| *x == page).unwrap(),
+        );
+        assert!(i < j, "dragged above");
+    });
+
+    // The emoji picker: Windows' categories, a skin tone for people.
+    act(cx, h, |w, cx| w.click("lib-page-icon", cx));
+    assert!(window_has(cx, h, "lib-emoji-cat-1"));
+    act(cx, h, |w, cx| w.click("lib-emoji-tone", cx));
+    act(cx, h, |w, cx| w.click("lib-emoji-tone-3", cx));
+    act(cx, h, |w, cx| w.input("wave", cx));
+    act(cx, h, |w, cx| w.click("lib-emoji-0", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.prefs.library.skin_tone, 3);
+        assert_eq!(
+            s.library.nodes[&page].meta.icon.as_deref(),
+            Some("emoji:👋🏽")
+        );
+    });
 }

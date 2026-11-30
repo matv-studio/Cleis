@@ -16,6 +16,7 @@ archive carries `THIRD_PARTY_LICENSES.txt` (the licence files of each crate buil
 | `zip` (zip-rs) | a NAS's server read from the version's server archive | MIT |
 | psl (crate, Mozilla's Public Suffix List) | the site of an address for Fill best match (0.2.4) | MIT / Apache-2.0 (list: MPL-2.0) |
 | Geist, Geist Mono (Vercel, `geist` npm 1.9.2) | interface typeface, embedded TTF (`crates/cleis-app/assets/fonts`, licence in `OFL.txt`) | SIL Open Font License 1.1 |
+| Unicode CLDR annotations (English, French) | words to find an emoji, generated into `crates/cleis-app/src/emoji_words.rs` by `design/tools/emoji_words.py` | Unicode License v3 |
 | GPUI (`gpui-pre`, Zed Industries), gpui-kit / gpui-component / gpui-base (Longbridge) | desktop interface | Apache-2.0 |
 | AccessKit (through GPUI) | accessibility (UI Automation, NSAccessibility) | MIT OR Apache-2.0 |
 | `directories` | standard data folder | MIT OR Apache-2.0 |

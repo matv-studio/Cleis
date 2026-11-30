@@ -178,6 +178,11 @@ for theme in ${THEMES:-dark}; do
   shot "cal-detail-$theme" --demo --unlocked --tab calendar --cal detail --theme $theme
   shot "cal-detail-task-$theme" --demo --unlocked --tab calendar --cal detail-task --theme $theme
   shot "cal-tasks-$theme" --demo --unlocked --tab calendar --cal tasks --theme $theme
+  # 30/11/2026 (D-153): text shown as it looks, its bar, a simple table, the emoji picker.
+  shot "lib-rich-$theme" --demo --unlocked --tab library --lib rich --theme $theme
+  shot "lib-textbar-$theme" --demo --unlocked --tab library --lib textbar --theme $theme
+  shot "lib-grid-menu-$theme" --demo --unlocked --tab library --lib grid-menu --theme $theme
+  shot "lib-emoji-$theme" --demo --unlocked --tab library --lib emoji --theme $theme
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme
   shot "ctx-member-$theme" --demo --unlocked --tab settings --page members --menu ctx-member --theme $theme
   shot "confirm-transfer-$theme" --demo --unlocked --tab settings --page members --menu confirm-transfer --theme $theme

@@ -9,6 +9,8 @@ pub mod cloud;
 pub mod contact_editor;
 pub mod demo;
 pub mod editor;
+#[rustfmt::skip]
+mod emoji_words;
 pub mod folder_org;
 pub mod folder_store;
 pub mod format;

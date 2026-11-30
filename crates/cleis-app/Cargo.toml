@@ -48,6 +48,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 semver = "1"
 # D-108: a NAS's server read from the version's server archive (deflate through flate2, already
 # in the tree).
+emojis = "0.9.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

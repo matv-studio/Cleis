@@ -351,7 +351,7 @@ fn lib_menu(
         Sub::NewPage,
         sub == Some(Sub::NewPage),
         cx,
-        move |this, window, cx| this.open_new_page(space, parent, Template::Blank, window, cx),
+        move |this, window, cx| this.create_blank_page(space, parent, window, cx),
     ));
     r.row(act(
         item(
@@ -459,7 +459,13 @@ fn lib_menu(
                     .relative()
                 }),
                 cx,
-                move |this, window, cx| this.open_new_page(space, parent, tpl, window, cx),
+                move |this, window, cx| {
+                    if tpl == Template::Blank {
+                        this.create_blank_page(space, parent, window, cx)
+                    } else {
+                        this.open_new_page(space, parent, tpl, window, cx)
+                    }
+                },
             ));
             if tpl == Template::Blank {
                 m.sep();
@@ -543,6 +549,29 @@ fn parent_row(
 }
 
 /// A block's menu (its handle in the margin).
+fn act_row(
+    id: &'static str,
+    ico: &'static str,
+    label: &'static str,
+    a: super::page_blocks::GridAct,
+    page: cleis_core::PageId,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    act(
+        item(
+            id,
+            t,
+            ico,
+            tr(label),
+            None,
+            a == super::page_blocks::GridAct::DelTable,
+        ),
+        cx,
+        move |this, window, cx| this.grid_action(page, a, window, cx),
+    )
+}
+
 fn block_menu(
     s: &Session,
     page: cleis_core::PageId,
@@ -552,7 +581,69 @@ fn block_menu(
 ) -> Option<Built> {
     use cleis_core::library::BlockKind;
     let bid = s.library.block_menu.clone()?;
-    let b = s.library.nodes.get(&page)?.doc.block(&bid)?;
+    let n = s.library.nodes.get(&page)?;
+    let b = n.doc.block(&bid)?;
+    if let Some((g, _, _)) = super::page_blocks::grid_pos(&n.blocks, &bid) {
+        use super::page_blocks::GridAct;
+        let mut r = Rows::new(t);
+        for (id, ico, label, act) in [
+            (
+                "cx-grid-row-above",
+                "plus",
+                "Insert a row above",
+                GridAct::RowAbove,
+            ),
+            (
+                "cx-grid-row-below",
+                "plus",
+                "Insert a row below",
+                GridAct::RowBelow,
+            ),
+            (
+                "cx-grid-col-left",
+                "plus",
+                "Insert a column left",
+                GridAct::ColLeft,
+            ),
+            (
+                "cx-grid-col-right",
+                "plus",
+                "Insert a column right",
+                GridAct::ColRight,
+            ),
+        ] {
+            r.row(act_row(id, ico, label, act, page, t, cx));
+        }
+        r.row(act(
+            check_item("cx-grid-header", t, "Header row", g.checked),
+            cx,
+            move |this, window, cx| this.grid_action(page, GridAct::Header, window, cx),
+        ));
+        r.sep();
+        for (id, ico, label, act) in [
+            (
+                "cx-grid-del-row",
+                "minus",
+                "Delete the row",
+                GridAct::DelRow,
+            ),
+            (
+                "cx-grid-del-col",
+                "minus",
+                "Delete the column",
+                GridAct::DelCol,
+            ),
+            (
+                "cx-grid-del",
+                "trash",
+                "Delete the table",
+                GridAct::DelTable,
+            ),
+        ] {
+            r.row(act_row(id, ico, label, act, page, t, cx));
+        }
+        return Some((r.menu, None));
+    }
     let mut r = Rows::new(t);
     let mut turn_y = r.y;
     if b.kind.has_text() {

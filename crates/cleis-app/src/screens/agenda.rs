@@ -22,7 +22,6 @@ use gpui_kit::{
 pub const SIDE_W: f32 = 240.;
 pub const PANEL_W: f32 = 284.;
 /// My Tasks' side window, wider than the panel.
-const TASKS_W: f32 = 520.;
 const FORM_W: f32 = 500.;
 const LABEL_W: f32 = 100.;
 
@@ -570,6 +569,8 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     div()
                         .flex_1()
                         .min_w_0()
+                        // Narrow (the panel widened): the toolbar is cut, not drawn under it.
+                        .overflow_hidden()
                         .flex()
                         .flex_col()
                         .child(toolbar(s, t, cx))
@@ -588,36 +589,26 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             div().flex_1().min_h_0().flex().flex_col().child(center),
                         )),
                 )
-                // My Tasks (29/11/2026): a side window, wider than the panel, in its place.
+                // The panel on the right (30/11/2026): Today, the next event, My tasks; a task
+                // clicked widens it, its subtasks beside the list. A card clicked shows its
+                // detail in its place.
                 .map(|d| match detail_panel(s, t, cx) {
                     Some(dp) => d.child(dp),
-                    None => d
-                        .when(p.tasks_panel, |d| {
-                            // Opened: it slides in; a task opened: it widens.
-                            let open = s.agenda.task.is_some();
-                            let w = if open {
-                                TASKS_W - 60. + DETAIL_W - 20.
-                            } else {
-                                TASKS_W
-                            };
-                            let way = s.agenda.moves.track("tasks-window", [w, 0.]);
-                            d.child(crate::ui::panel_in(
-                                "tasks-window-in",
-                                div().h_full().flex_none().child(crate::ui::move_to(
-                                    "tasks-window",
-                                    div()
-                                        .h_full()
-                                        .flex_none()
-                                        .overflow_hidden()
-                                        .child(tasks_window(s, t, cx)),
-                                    way,
-                                    |d, w, _| d.w(px(w)),
-                                )),
-                            ))
-                        })
-                        .when(!p.tasks_panel && p.panel && !team_view, |d| {
-                            d.child(panel(s, t, cx))
-                        }),
+                    None => d.when(p.panel && !team_view, |d| {
+                        let open = s.agenda.task.is_some();
+                        let w = if open { PANEL_W + DETAIL_W } else { PANEL_W };
+                        let way = s.agenda.moves.track("cal-panel", [w, 0.]);
+                        d.child(crate::ui::move_to(
+                            "cal-panel",
+                            div()
+                                .h_full()
+                                .flex_none()
+                                .overflow_hidden()
+                                .child(panel(s, t, cx)),
+                            way,
+                            |d, w, _| d.w(px(w)),
+                        ))
+                    }),
                 }),
         )
         .child(
@@ -728,7 +719,6 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(2.))
                 .child(mini_month(s, t, cx))
                 .child(div().h(px(6.)))
-                .child(my_tasks_row(s, t, cx))
                 .child(super::agenda_org::sidebar_sections(s, t, cx)),
         )
         .child(div().flex_1())
@@ -781,70 +771,6 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     cx,
                 )),
         )
-}
-
-/// The top of the sidebar: My Tasks, the late ones and today's counted; a click opens its side
-/// window (29/11/2026).
-fn my_tasks_row(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
-    let now = today();
-    let on = s.prefs.calendar.tasks_panel;
-    let due = s
-        .agenda
-        .tasks
-        .iter()
-        .filter(|k| super::agenda_org::my_task(s, k))
-        .filter(|k| k.done.is_none() && (k.overdue(now) || k.on(now)))
-        .count();
-    let fg = if on { t.accent_text } else { t.text };
-    // 30/11/2026: larger than the rows around it, framed, so it reads as the place to go.
-    div()
-        .id("side-my-tasks")
-        .h(px(44.))
-        .mb(px(6.))
-        .px(px(12.))
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .rounded(RADIUS_LG)
-        .border_1()
-        .border_color(if on {
-            t.accent_text.opacity(0.5)
-        } else {
-            t.line_strong
-        })
-        .cursor_pointer()
-        .text_color(fg)
-        .text_size(TEXT_LG)
-        .font_weight(W_STRONG)
-        .when(on, |d| d.bg(t.accent_soft))
-        .when(!on, |d| {
-            d.bg(t.surface_raised).hover(|d| d.bg(t.surface_hover))
-        })
-        .child(icon("checkboxOn", 20., fg))
-        .child(div().flex_1().child(tr("My Tasks")))
-        .when(due > 0, |d| {
-            d.child(
-                div()
-                    .min_w(px(22.))
-                    .h(px(22.))
-                    .px(px(6.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(if on { t.accent_text } else { t.surface_active })
-                    .text_size(TEXT_SM)
-                    .text_color(if on { t.bg } else { t.text })
-                    .child(due.to_string()),
-            )
-        })
-        .tooltip(tip(tr("Today's tasks and the late ones, their subtasks")))
-        .on_click(
-            cx.listener(|this, _, _, cx| {
-                this.calendar_prefs(|p| p.tasks_panel = !p.tasks_panel, cx)
-            }),
-        )
-        .test_support()
 }
 
 /// The month in the sidebar: the week shown lit, today in the accent.
@@ -1083,7 +1009,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(span_box)
         .children(views)
-        .when(view != "team" && !p.tasks_panel, |d| {
+        .when(view != "team", |d| {
             d.child(
                 icon_button("cal-panel", t, "panelRight", false)
                     .tooltip(tip(tr("Show or hide the panel")))
@@ -1095,103 +1021,6 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .test_support(),
             )
         })
-}
-
-/// My Tasks (29/11/2026): opened from the top of the sidebar, a side window wider than the
-/// panel; its list over its own span, a task's subtasks and notes in its place.
-fn tasks_window(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
-    let p = &s.prefs.calendar;
-    let open = s
-        .agenda
-        .task
-        .and_then(|id| s.agenda.tasks.iter().find(|x| x.id == id));
-    let mut spans = seg_box(t);
-    for (id, label, key) in [
-        ("tasks-span-day", "Day", "day"),
-        ("tasks-span-week", "Week", "week"),
-        ("tasks-span-month", "Month", "month"),
-    ] {
-        spans = spans.child(
-            seg_button(id, t, label, p.tasks_span == key)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.calendar_prefs_with(move |p| p.tasks_span = key.into(), cx)
-                }))
-                .test_support(),
-        );
-    }
-    div()
-        .id("tasks-window")
-        .w(px(if open.is_some() {
-            TASKS_W - 60. + DETAIL_W - 20.
-        } else {
-            TASKS_W
-        }))
-        .flex_none()
-        .h_full()
-        .bg(t.surface)
-        .border_l_1()
-        .border_color(t.line)
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .h(px(48.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(12.))
-                .border_b_1()
-                .border_color(t.line)
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(TEXT_LG)
-                        .font_weight(W_STRONG)
-                        .child(tr("My Tasks")),
-                )
-                .child(spans)
-                .child(
-                    icon_button("tasks-close", t, "x", false)
-                        .tooltip(tip(tr("Close")))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.calendar_prefs(|p| p.tasks_panel = false, cx)
-                        }))
-                        .test_support(),
-                ),
-        )
-        // A task clicked: the window widens, its subtasks beside the list (29/11/2026).
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .child(
-                    div()
-                        .w(px(if open.is_some() {
-                            TASKS_W - 60.
-                        } else {
-                            TASKS_W
-                        }))
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .child(my_tasks(s, t, cx)),
-                )
-                .when_some(open, |d, task| {
-                    d.child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .border_l_1()
-                            .border_color(t.line)
-                            .child(task_detail(s, task, false, t, cx)),
-                    )
-                }),
-        )
-        .test_support()
 }
 
 // ---------- cards ----------
@@ -2666,99 +2495,30 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         .filter(|e| super::agenda_org::shows_event(s, e, &[]))
         .filter(|e| e.end.or(e.start).is_some_and(|x| x >= mins))
         .min_by_key(|e| e.start);
-    let week_end = work::week_start(now) + 6;
-    let mut mine: Vec<&Task> = ui
-        .tasks
-        .iter()
-        .filter(|k| super::agenda_org::my_task(s, k))
-        .filter(|k| {
-            k.overdue(now)
-                || (now..=week_end).any(|day| k.on(day))
-                || (k.done.is_some_and(|x| x >= cleis_core::now() - 86_400) && k.day == Some(now))
-        })
-        .collect();
-    mine.sort_by_key(|k| (k.done.is_some(), k.day, k.time));
     let reminders = marks(s, now, now + 7);
-    let mut tasks = div().flex().flex_col();
-    for k in mine.iter().take(12) {
-        let id = k.id;
-        let done = k.done.is_some();
-        let late = k.overdue(now);
-        let when = match k.day {
-            Some(x) if x == now => tr("Today").to_owned(),
-            Some(x) => short_date(x),
-            None => String::new(),
-        };
-        let mut sub = vec![when];
-        if let Some(du) = k.duration {
-            sub.push(work::duration(du));
-        }
-        tasks = tasks.child(
-            div()
-                .id(SharedString::from(format!("ptask-{id}")))
-                .py(px(6.))
-                .px(px(4.))
-                .flex()
-                .items_start()
-                .gap(px(10.))
-                .rounded(RADIUS_MD)
-                .cursor_pointer()
-                .hover(|d| d.bg(t.surface_hover))
-                .child(div().pt(px(1.)).child(task_check(
-                    format!("ptask-done-{id}").into(),
-                    t,
-                    done,
-                    16.,
-                    id,
-                    cx,
-                )))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .when(done, |d| d.line_through().text_color(t.text_muted))
-                                .child(k.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .text_size(TEXT_XS)
-                                .text_color(t.text_muted)
-                                .child(div().size(px(5.)).rounded_full().bg(if late {
-                                    t.danger_text
-                                } else {
-                                    t.text_faint
-                                }))
-                                .when(late, |d| {
-                                    d.child(div().text_color(t.danger_text).child(tr("Overdue")))
-                                })
-                                .child(if done {
-                                    tr("Done").to_owned()
-                                } else {
-                                    sub.into_iter()
-                                        .filter(|x| !x.is_empty())
-                                        .collect::<Vec<_>>()
-                                        .join(" · ")
-                                }),
-                        ),
-                )
-                .on_mouse_down(
-                    gpui_kit::MouseButton::Right,
-                    super::ctx::on_right(super::ctx::CtxTarget::Work(None, Some(id)), cx),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.show_work(None, Some(id), cx)))
+    let open = s
+        .agenda
+        .task
+        .and_then(|id| s.agenda.tasks.iter().find(|x| x.id == id));
+    let p = &s.prefs.calendar;
+    let mut spans = seg_box(t);
+    for (id, label, key) in [
+        ("tasks-span-day", "Day", "day"),
+        ("tasks-span-week", "Week", "week"),
+        ("tasks-span-month", "Month", "month"),
+    ] {
+        spans = spans.child(
+            seg_button(id, t, label, p.tasks_span == key)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.calendar_prefs_with(move |p| p.tasks_span = key.into(), cx)
+                }))
                 .test_support(),
         );
     }
+    let left_to_do: usize = task_groups(s)
+        .iter()
+        .map(|(_, v)| v.iter().filter(|k| k.done.is_none()).count())
+        .sum();
     let mut rem = div().flex().flex_col().gap(px(2.));
     for r in reminders.iter().take(6) {
         let colour = from_cleis(t);
@@ -2814,13 +2574,10 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .test_support(),
         );
     }
-    div()
+    let column = div()
         .w(px(PANEL_W))
         .flex_none()
         .h_full()
-        .bg(t.surface)
-        .border_l_1()
-        .border_color(t.line)
         .flex()
         .flex_col()
         .child(
@@ -2908,38 +2665,53 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     .test_support(),
             )
         })
+        // My Tasks (30/11/2026): its span, its list grouped; a task clicked opens beside it.
         .child(
             div()
+                .id("panel-my-tasks")
                 .flex()
                 .items_center()
-                .h(px(28.))
+                .gap(px(8.))
+                .h(px(40.))
                 .px(px(14.))
-                .text_size(TEXT_XS)
-                .font_weight(W_MEDIUM)
-                .text_color(t.text_muted)
-                .child(div().flex_1().child(crate::trf!(
-                    "My tasks · {}",
-                    mine.iter().filter(|k| k.done.is_none()).count()
-                )))
-                .child(div().font_weight(W_REGULAR).child(tr("this week"))),
+                .border_t_1()
+                .border_color(t.line)
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(TEXT_LG)
+                        .font_weight(W_STRONG)
+                        .child(tr("My Tasks"))
+                        .when(left_to_do > 0, |d| {
+                            d.child(
+                                div()
+                                    .px(px(6.))
+                                    .h(px(18.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded_full()
+                                    .bg(t.surface_active)
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_muted)
+                                    .child(left_to_do.to_string()),
+                            )
+                        }),
+                )
+                .child(spans)
+                .test_support(),
         )
         .child(
             div()
-                .id("panel-tasks")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .px(px(10.))
-                .child(if mine.is_empty() {
-                    div()
-                        .px(px(4.))
-                        .py(px(6.))
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_faint)
-                        .child(tr("Nothing to do this week"))
-                } else {
-                    tasks
-                }),
+                .flex()
+                .flex_col()
+                .border_t_1()
+                .border_color(t.line)
+                .child(my_tasks(s, t, cx)),
         )
         .when(!reminders.is_empty(), |d| {
             d.child(
@@ -2964,7 +2736,29 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     )
                     .child(rem),
             )
+        });
+    div()
+        .id("cal-panel-box")
+        .h_full()
+        .flex()
+        .bg(t.surface)
+        .border_l_1()
+        .border_color(t.line)
+        .child(column)
+        .when_some(open, |d, task| {
+            d.child(
+                div()
+                    .w(px(DETAIL_W))
+                    .flex_none()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .border_l_1()
+                    .border_color(t.line)
+                    .child(task_detail(s, task, false, t, cx)),
+            )
         })
+        .test_support()
 }
 
 // ---------- "+ New ▾" ----------
@@ -3817,7 +3611,7 @@ impl CleisApp {
         // My Tasks was a view of the grid before it had its side window.
         if s.prefs.calendar.view == "tasks" {
             s.prefs.calendar.view = "grid".into();
-            s.prefs.calendar.tasks_panel = true;
+            s.prefs.calendar.panel = true;
         }
         s.agenda.loaded = true;
     }
@@ -4415,15 +4209,6 @@ impl CleisApp {
         cx: &mut Context<Self>,
     ) {
         let Some(s) = self.session() else { return };
-        if let Some(k) = task
-            && s.prefs.calendar.tasks_panel
-            && s.agenda.detail.is_none()
-        {
-            s.agenda.task = Some(k);
-            s.agenda.subtask = None;
-            cx.notify();
-            return;
-        }
         let want = event.map(Detail::Event).or(task.map(Detail::Task));
         s.agenda.detail = if s.agenda.detail == want { None } else { want };
         s.agenda.subtask = None;

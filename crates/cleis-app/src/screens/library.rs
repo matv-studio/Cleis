@@ -64,6 +64,14 @@ impl Node {
     }
 }
 
+/// Where a page dragged in the sidebar goes, against the page under the pointer (D-153).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropAt {
+    Before,
+    Into,
+    After,
+}
+
 /// What the main area shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LibMode {
@@ -78,6 +86,12 @@ pub struct Editing {
     pub page: PageId,
     pub block: String,
     pub input: Entity<TextareaState>,
+    /// The text typed in, its styles beside it (the box holds the shown text, D-153).
+    pub rich: cleis_core::inline::Rich,
+    /// Ctrl+B… with nothing selected: what the next letters get.
+    pub pending: Option<cleis_core::inline::Style>,
+    /// The selection at the last look (the bar over a selection follows it).
+    pub sel: std::ops::Range<usize>,
     pub _subs: Vec<Subscription>,
 }
 
@@ -93,7 +107,72 @@ pub struct IconPicker {
     pub target: IconFor,
     pub cleis: bool,
     pub query: Entity<InputState>,
+    /// The emoji grid (thousands of them: only the lines in sight are drawn).
+    pub scroll: gpui_kit::UniformListScrollHandle,
+    /// The skin tones offered (the hand next to the search).
+    pub tones_open: bool,
     pub _sub: Subscription,
+}
+
+/// A line of the emoji grid: a category's name or up to `PER_LINE` emoji.
+#[derive(Clone)]
+pub enum EmojiLine {
+    Head(SharedString),
+    Row(Vec<&'static str>),
+}
+
+const PER_LINE: usize = 10;
+
+/// The lines of the emoji grid for what is typed: Recent then each category, or what is found.
+pub fn emoji_lines(s: &Session, q: &str) -> (Vec<EmojiLine>, Vec<(usize, usize)>) {
+    let tone = s.prefs.library.skin_tone;
+    let mut lines = vec![];
+    let mut heads = vec![];
+    let rows = |lines: &mut Vec<EmojiLine>, v: Vec<&'static str>| {
+        for c in v.chunks(PER_LINE) {
+            lines.push(EmojiLine::Row(c.to_vec()));
+        }
+    };
+    if !q.trim().is_empty() {
+        rows(
+            &mut lines,
+            super::emoji::find(q)
+                .iter()
+                .map(|i| i.shown(tone))
+                .collect(),
+        );
+        return (lines, heads);
+    }
+    let recent: Vec<&'static str> = s
+        .prefs
+        .library
+        .recent_emoji
+        .iter()
+        .take(PER_LINE * 2)
+        .filter_map(|r| {
+            super::emoji::catalog()
+                .iter()
+                .find(|i| i.emoji.as_str() == r || i.shown(tone) == r)
+                .map(|i| i.shown(tone))
+        })
+        .collect();
+    if !recent.is_empty() {
+        lines.push(EmojiLine::Head(tr("Recently used").into()));
+        rows(&mut lines, recent);
+    }
+    for (k, (name, _)) in super::emoji::CATEGORIES.iter().enumerate() {
+        heads.push((k, lines.len()));
+        lines.push(EmojiLine::Head(tr(name).into()));
+        rows(
+            &mut lines,
+            super::emoji::catalog()
+                .iter()
+                .filter(|i| i.category == k)
+                .map(|i| i.shown(tone))
+                .collect(),
+        );
+    }
+    (lines, heads)
 }
 
 /// "New page" (mockup Lib-New), then a table template's options (mockup Lib-Templates).
@@ -107,6 +186,8 @@ pub struct NewPage {
     pub icon: Option<String>,
     pub folder: bool,
     pub options: Option<TableOptions>,
+    /// "/" › Project table: the block of a page that shows the table made (D-153).
+    pub embed: Option<(PageId, String)>,
     pub _sub: Subscription,
 }
 
@@ -156,12 +237,23 @@ pub struct LibraryUi {
     pub resync: bool,
     /// The "+ New" menu of the top bar.
     pub new_menu: bool,
-    /// A page dragged in the sidebar, and where it would go.
-    pub drop_on: Option<PageId>,
+    /// A page dragged in the sidebar, and where it would go: above, into or below a page.
+    pub drop_on: Option<(PageId, DropAt)>,
     /// Organizations whose section was asked for (made once by an admin).
     pub asked_sections: BTreeSet<String>,
     /// A tab of a tabs block being renamed.
     pub tab_rename: Option<(PageId, String, Entity<InputState>, Subscription)>,
+    /// What the bar over a selection has open (D-153).
+    pub text_menu: Option<super::page_blocks::TextMenu>,
+    /// The address typed for a link of the selection.
+    pub link_input: Option<(Entity<InputState>, Subscription)>,
+    /// Ctrl+A twice: every block of the page is selected.
+    pub blocks_selected: bool,
+    /// A new blank page: its title takes the keyboard at the next frame.
+    pub focus_title: bool,
+    /// The "/" menu scrolls to the line chosen with the arrows.
+    pub slash_scroll: gpui_kit::ScrollHandle,
+    pub slash_scrolled: std::cell::Cell<Option<usize>>,
 }
 
 // ---------- the tree ----------
@@ -797,7 +889,8 @@ fn node_row(
             )
             .into_any_element();
     }
-    let drop_here = ui.drop_on == Some(id);
+    let drop_here = ui.drop_on.filter(|(p, _)| *p == id).map(|(_, at)| at);
+    let can_hold = n.meta.kind != NodeKind::Table;
     let title = title_of(ui, id);
     div()
         .id(SharedString::from(key))
@@ -812,7 +905,27 @@ fn node_row(
         .cursor_pointer()
         .when(selected, |d| d.bg(t.accent_soft).text_color(t.accent_text))
         .when(!selected, |d| d.hover(|d| d.bg(t.surface_hover)))
-        .when(drop_here, |d| d.border_1().border_color(t.focus))
+        .relative()
+        .when(drop_here == Some(DropAt::Into), |d| {
+            d.border_1().border_color(t.focus)
+        })
+        .when(
+            matches!(drop_here, Some(DropAt::Before | DropAt::After)),
+            |d| {
+                let before = drop_here == Some(DropAt::Before);
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(4. + depth as f32 * 14.))
+                        .right(px(4.))
+                        .h(px(2.))
+                        .rounded_full()
+                        .bg(t.focus)
+                        .when(before, |d| d.top(px(-1.)))
+                        .when(!before, |d| d.bottom(px(-1.))),
+                )
+            },
+        )
         .child(
             div()
                 .id(SharedString::from(format!("lib-fold-{id}")))
@@ -878,19 +991,44 @@ fn node_row(
             move |this, ev: &gpui_kit::DragMoveEvent<PageDrag>, _, cx| {
                 if ev.bounds.contains(&ev.event.position) {
                     let d = ev.drag(cx).id;
+                    // The top quarter: above; the bottom quarter: below; between: into.
+                    let y = f32::from(ev.event.position.y - ev.bounds.top())
+                        / f32::from(ev.bounds.size.height).max(1.);
+                    let at = if can_hold {
+                        if y < 0.28 {
+                            DropAt::Before
+                        } else if y > 0.72 {
+                            DropAt::After
+                        } else {
+                            DropAt::Into
+                        }
+                    } else if y < 0.5 {
+                        DropAt::Before
+                    } else {
+                        DropAt::After
+                    };
                     if let Some(s) = this.session()
                         && d != id
-                        && s.library.drop_on != Some(id)
+                        && s.library.drop_on != Some((id, at))
                     {
-                        s.library.drop_on = Some(id);
+                        s.library.drop_on = Some((id, at));
                         cx.notify();
                     }
                 }
             },
         ))
-        .on_drop(
-            cx.listener(move |this, d: &PageDrag, _, cx| this.move_page_into(d.id, Some(id), cx)),
-        )
+        .on_drop(cx.listener(move |this, d: &PageDrag, _, cx| {
+            let at = this
+                .session()
+                .and_then(|s| s.library.drop_on)
+                .filter(|(p, _)| *p == id)
+                .map_or(DropAt::Into, |(_, a)| a);
+            match at {
+                DropAt::Into => this.move_page_into(d.id, Some(id), cx),
+                DropAt::Before => this.move_page_beside(d.id, id, false, cx),
+                DropAt::After => this.move_page_beside(d.id, id, true, cx),
+            }
+        }))
         .test_support()
         .into_any_element()
 }
@@ -1967,45 +2105,178 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                     .test_support(),
             );
         }
-    } else {
-        let mut shown: Vec<&str> = vec![];
-        if q.trim().is_empty() {
-            for r in s.prefs.library.recent_emoji.iter().take(18) {
-                if let Some((e, _)) = super::emoji::EMOJI.iter().find(|(e, _)| e == r) {
-                    shown.push(e);
-                }
-            }
-        }
-        let recent = shown.len();
-        for e in super::emoji::find(&q) {
-            if !shown[..recent].contains(&e) {
-                shown.push(e);
-            }
-        }
-        for (i, e) in shown.into_iter().enumerate() {
-            if i == recent && recent > 0 {
-                body = body.child(div().w_full().h(px(6.)));
-            }
-            let key = format!("emoji:{e}");
-            body = body.child(
-                div()
-                    .id(SharedString::from(format!("lib-emoji-{i}")))
-                    .size(px(34.))
-                    .rounded(RADIUS_SM)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .text_size(px(20.))
-                    .hover(|d| d.bg(t.surface_hover))
-                    .child(e)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.pick_icon(Some(key.clone()), cx)),
-                    )
-                    .test_support(),
-            );
-        }
     }
+    let (lines, heads) = if p.cleis {
+        (vec![], vec![])
+    } else {
+        emoji_lines(s, &q)
+    };
+    let tone = s.prefs.library.skin_tone;
+    let n = lines.len();
+    let grid = gpui_kit::uniform_list(
+        "lib-emoji-grid",
+        n,
+        cx.processor(
+            move |this: &mut CleisApp, range: std::ops::Range<usize>, _window, cx| {
+                let t = this.tokens(cx).clone();
+                let Some(s) = this.session() else {
+                    return vec![];
+                };
+                let q = s
+                    .library
+                    .picker
+                    .as_ref()
+                    .map(|p| p.query.read(cx).value().to_string())
+                    .unwrap_or_default();
+                let (lines, _) = emoji_lines(s, &q);
+                range
+                    .filter_map(|r| {
+                        let line = lines.get(r)?.clone();
+                        Some(match line {
+                            EmojiLine::Head(name) => div()
+                                .w_full()
+                                .h(px(34.))
+                                .flex()
+                                .items_end()
+                                .pb(px(4.))
+                                .px(px(4.))
+                                .text_size(TEXT_XS)
+                                .font_weight(W_STRONG)
+                                .text_color(t.text_muted)
+                                .child(name)
+                                .into_any_element(),
+                            EmojiLine::Row(v) => {
+                                let mut row = div().w_full().h(px(34.)).flex();
+                                for (j, e) in v.into_iter().enumerate() {
+                                    let key = format!("emoji:{e}");
+                                    row = row.child(
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "lib-emoji-{}",
+                                                r * PER_LINE + j
+                                            )))
+                                            .size(px(34.))
+                                            .rounded(RADIUS_SM)
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .cursor_pointer()
+                                            .text_size(px(20.))
+                                            .hover(|d| d.bg(t.surface_hover))
+                                            .child(e)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.pick_icon(Some(key.clone()), cx)
+                                            }))
+                                            .test_support(),
+                                    );
+                                }
+                                row.into_any_element()
+                            }
+                        })
+                    })
+                    .collect()
+            },
+        ),
+    )
+    .track_scroll(&p.scroll)
+    .h(px(320.))
+    .w_full();
+    // The categories, as in Windows' emoji panel: a click goes to one.
+    let mut cats = div().flex().items_center().gap(px(2.));
+    for (k, line) in heads {
+        let (name, e) = super::emoji::CATEGORIES[k];
+        let handle = p.scroll.clone();
+        cats = cats.child(
+            div()
+                .id(SharedString::from(format!("lib-emoji-cat-{k}")))
+                .size(px(30.))
+                .rounded(RADIUS_SM)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_size(px(17.))
+                .hover(|d| d.bg(t.surface_hover))
+                .child(e)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tr(name)).build(window, cx)
+                })
+                .on_click(move |_, _, _| {
+                    handle.scroll_to_item_strict(line, gpui_kit::ScrollStrategy::Top)
+                })
+                .test_support(),
+        );
+    }
+    // Skin tones: the hand shows the one chosen; a click offers the six.
+    const HANDS: [&str; 6] = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
+    let tones = div()
+        .relative()
+        .child(
+            div()
+                .id("lib-emoji-tone")
+                .size(px(30.))
+                .rounded(RADIUS_SM)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_size(px(17.))
+                .hover(|d| d.bg(t.surface_hover))
+                .child(HANDS[(tone as usize).min(5)])
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tr("Skin tone")).build(window, cx)
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(p) = this.session().and_then(|s| s.library.picker.as_mut()) {
+                        p.tones_open = !p.tones_open;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(p.tones_open, |d| {
+            let mut m = div()
+                .absolute()
+                .top(px(34.))
+                .right_0()
+                .occlude()
+                .p(px(4.))
+                .flex()
+                .gap(px(2.))
+                .bg(t.surface_raised)
+                .border_1()
+                .border_color(t.line_strong)
+                .rounded(RADIUS_MD)
+                .shadow_lg();
+            for (i, h) in HANDS.iter().enumerate() {
+                m = m.child(
+                    div()
+                        .id(SharedString::from(format!("lib-emoji-tone-{i}")))
+                        .size(px(30.))
+                        .rounded(RADIUS_SM)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .text_size(px(17.))
+                        .when(i == tone as usize, |d| d.bg(t.accent_soft))
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(*h)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.prefs.library.skin_tone = i as u8;
+                                if let Some(p) = s.library.picker.as_mut() {
+                                    p.tones_open = false;
+                                }
+                                let _ = s.vault.set_preferences(&s.prefs);
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                );
+            }
+            d.child(m)
+        });
     let seg = segmented(
         "lib-ico-kind",
         t,
@@ -2013,7 +2284,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
         usize::from(p.cleis),
     );
     let panel = menu_box(t)
-        .w(px(380.))
+        .w(px(372.))
         .p(px(10.))
         .gap(px(8.))
         .id("lib-icon-picker")
@@ -2041,15 +2312,36 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                 ),
         )
         .when(!p.cleis, |d| {
-            d.child(search_box(&p.query, "lib-ico-search", t, cx))
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(search_box(&p.query, "lib-ico-search", t, cx)),
+                    )
+                    .child(tones),
+            )
+            .child(grid)
+            .child(
+                div()
+                    .pt(px(4.))
+                    .border_t_1()
+                    .border_color(t.line)
+                    .child(cats),
+            )
         })
-        .child(
-            div()
-                .id("lib-ico-grid")
-                .max_h(px(300.))
-                .overflow_y_scroll()
-                .child(body),
-        );
+        .when(p.cleis, |d| {
+            d.child(
+                div()
+                    .id("lib-ico-grid")
+                    .max_h(px(300.))
+                    .overflow_y_scroll()
+                    .child(body),
+            )
+        });
     Some(
         deferred(
             div()
@@ -2182,7 +2474,17 @@ impl CleisApp {
                     s.library.title = Some((id, st, sub));
                 }
             }
-        } else if let Some((id, input, _)) = &s.library.title {
+        }
+        if let Some(s) = self.session()
+            && s.library.focus_title
+            && let Some((_, input, _)) = &s.library.title
+        {
+            let input = input.clone();
+            s.library.focus_title = false;
+            input.update(cx, |i, cx| i.focus(window, cx));
+        }
+        let Some(s) = self.session() else { return };
+        if let Some((id, input, _)) = &s.library.title {
             // Renamed elsewhere (a sync, the sidebar) while the box is not being typed in.
             let id = *id;
             let input = input.clone();
@@ -2203,33 +2505,42 @@ impl CleisApp {
                 .nodes
                 .get(&e.page)
                 .and_then(|n| n.doc.block(&e.block))
+            && e.rich.to_source() != b.text
         {
+            // Changed elsewhere (another device, Ctrl+Z): the box shows it, the cursor keeps its
+            // place in the words around it.
             let input = e.input.clone();
+            let rich = cleis_core::inline::Rich::from_source(&b.text);
+            let new = rich.text();
             let (old, cur) = {
                 let st = input.read(cx);
                 (st.value().to_string(), st.cursor())
             };
-            if old != b.text {
-                // The cursor keeps its place in the words around it.
-                let common = old
-                    .bytes()
-                    .zip(b.text.bytes())
-                    .take_while(|(a, b)| a == b)
-                    .count();
-                let at = if cur <= common {
-                    cur
-                } else {
-                    (cur as isize + b.text.len() as isize - old.len() as isize).max(0) as usize
-                };
-                let mut at = at.min(b.text.len());
-                while !b.text.is_char_boundary(at) {
-                    at -= 1;
-                }
-                input.update(cx, |i, cx| {
-                    i.set_value(b.text.clone(), window, cx);
-                    i.set_selected_range(at..at, cx);
-                });
+            let common = old
+                .bytes()
+                .zip(new.bytes())
+                .take_while(|(a, b)| a == b)
+                .count();
+            let at = if cur <= common {
+                cur
+            } else {
+                (cur as isize + new.len() as isize - old.len() as isize).max(0) as usize
+            };
+            let mut at = at.min(new.len());
+            while !new.is_char_boundary(at) {
+                at -= 1;
             }
+            if let Some(e) = s.library.editing.as_mut() {
+                e.rich = rich.clone();
+            }
+            let t = crate::theme::tokens(cx).clone();
+            input.update(cx, |i, cx| {
+                if old != new {
+                    i.set_value(new.clone(), window, cx);
+                    i.set_selected_range(at..at, cx);
+                }
+                i.set_decorations(super::page_blocks::decorations(&rich, &t), cx);
+            });
         }
         super::page_blocks::ensure_inputs(self, window, cx);
         super::lib_table::ensure_inputs(self, window, cx);
@@ -2284,6 +2595,7 @@ impl CleisApp {
         s.library.editing = None;
         s.library.slash = None;
         s.library.table.cell = None;
+        s.library.blocks_selected = false;
         // The pages above it unfold, so it shows in the tree.
         for p in path_of(&s.library, id) {
             s.prefs.library.open.insert(p.to_string());
@@ -2407,9 +2719,48 @@ impl CleisApp {
             icon: None,
             folder,
             options: None,
+            embed: None,
             _sub: sub,
         });
         cx.notify();
+    }
+
+    /// Right-click › New page (or its Blank page): a blank page at once, its title to type.
+    pub fn create_blank_page(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new(space, parent, Template::Blank, false, window, cx);
+        self.create_new_page(window, cx);
+        if let Some(s) = self.session() {
+            s.library.editing = None;
+            s.library.focus_title = true;
+        }
+    }
+
+    /// "/" › Project table: its options, then the table made under the page and shown in it.
+    pub fn new_embedded_table(
+        &mut self,
+        page: PageId,
+        block: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(space) = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .map(|n| n.space)
+        else {
+            return;
+        };
+        self.open_new(space, Some(page), Template::ProjectTable, false, window, cx);
+        if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
+            np.embed = Some((page, block.to_owned()));
+        }
+        self.new_page_options(cx);
     }
 
     pub fn pick_template(&mut self, tpl: Template, own: Option<PageId>, cx: &mut Context<Self>) {
@@ -2537,6 +2888,34 @@ impl CleisApp {
             s.prefs.library.open.insert(p.to_string());
         }
         save(s, id);
+        if let Some((host, block)) = np.embed.clone() {
+            // Shown in the page it was made from, which stays open.
+            let view = s
+                .library
+                .nodes
+                .get(&id)
+                .and_then(|n| n.views.first().map(|v| v.id.clone()));
+            let key = cleis_core::library::Target::Page(id).key();
+            self.lib_change(
+                host,
+                |d| {
+                    d.set_text(&block, "")?;
+                    d.set_kind(&block, cleis_core::library::BlockKind::TableView)?;
+                    d.set_target(&block, Some(&key))?;
+                    d.set_view(&block, view.as_deref())
+                },
+                cx,
+            );
+            self.add_block_after(
+                host,
+                &block,
+                cleis_core::library::BlockKind::Text,
+                true,
+                window,
+                cx,
+            );
+            return;
+        }
         self.open_page(id, window, cx);
         // A blank page starts with a line to type in.
         let blank = self
@@ -2728,6 +3107,53 @@ impl CleisApp {
         );
     }
 
+    /// A page dragged above or below another in the sidebar: beside it, in its folder.
+    pub fn move_page_beside(
+        &mut self,
+        id: PageId,
+        target: PageId,
+        after: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        s.library.drop_on = None;
+        let (Some(me), Some(tg)) = (s.library.nodes.get(&id), s.library.nodes.get(&target)) else {
+            cx.notify();
+            return;
+        };
+        let parent = tg.meta.parent;
+        if id == target
+            || me.space != tg.space
+            || parent.is_some_and(|p| p == id || path_of(&s.library, p).contains(&id))
+        {
+            cx.notify();
+            return;
+        }
+        let sibs: Vec<PageId> = children(&s.library, tg.space, parent)
+            .into_iter()
+            .filter(|x| *x != id)
+            .collect();
+        let order =
+            |p: Option<&PageId>| p.and_then(|p| s.library.nodes.get(p)).map(|n| n.meta.order);
+        let i = sibs.iter().position(|x| *x == target).unwrap_or(0);
+        let o = if after {
+            cleis_core::library::order_between(order(sibs.get(i)), order(sibs.get(i + 1)))
+        } else {
+            cleis_core::library::order_between(
+                i.checked_sub(1).and_then(|j| order(sibs.get(j))),
+                order(sibs.get(i)),
+            )
+        };
+        self.lib_change(
+            id,
+            |d| {
+                d.set_parent(parent)?;
+                d.set_order(o)
+            },
+            cx,
+        );
+    }
+
     pub fn open_icon_picker(
         &mut self,
         target: IconFor,
@@ -2743,6 +3169,8 @@ impl CleisApp {
                 target,
                 cleis: false,
                 query: st,
+                scroll: gpui_kit::UniformListScrollHandle::new(),
+                tones_open: false,
                 _sub: sub,
             });
         }
@@ -2851,7 +3279,18 @@ impl CleisApp {
             m.control
         };
         let open = s.library.open;
+        if self.selected_blocks_key(k, cx) {
+            return true;
+        }
+        let Some(s) = self.session() else {
+            return false;
+        };
+        let page_open = s.library.mode == LibMode::Page && open.is_some();
         match (k.key.as_str(), cmd) {
+            ("a", true) if page_open => {
+                self.select_all_blocks(window, cx);
+                true
+            }
             ("\\", true) => {
                 self.toggle_lib_sidebar(cx);
                 true

@@ -1,255 +1,103 @@
-//! Emoji offered for the icon of a page, a folder or a callout (D-138, D-142; mockup
-//! Lib-Wiki): a short list chosen for work, each with English and French words to find it.
+//! Emoji offered for the icon of a page, a folder or a callout (D-138, D-142, D-153): every emoji
+//! Windows 11 draws (Emoji 16.0, without flags, which Windows does not draw), in the categories of
+//! its emoji panel, people in the skin tone chosen, found by an English or a French word
+//! (Unicode CLDR, `emoji_words.rs`).
 
-pub const EMOJI: &[(&str, &str)] = &[
-    // Work and tools
-    ("📁", "folder dossier"),
-    ("📂", "open folder dossier ouvert"),
-    ("🗂️", "dividers index classeur"),
-    ("📄", "page document"),
-    ("📝", "memo note écrire"),
-    ("📋", "clipboard presse-papiers liste"),
-    ("📌", "pin épingle"),
-    ("📎", "paperclip trombone"),
-    ("🧾", "receipt reçu facture billing facturation"),
-    ("📊", "chart bar graphique"),
-    ("📈", "chart up hausse croissance"),
-    ("📉", "chart down baisse"),
-    ("📅", "calendar calendrier date"),
-    ("🗓️", "calendar spiral planning calendrier"),
-    ("⏰", "alarm clock réveil"),
-    ("⏳", "hourglass sablier attente"),
-    ("✅", "check done fait coche"),
-    ("☑️", "checkbox case cochée"),
-    ("❗", "important exclamation"),
-    ("❓", "question"),
-    ("💡", "idea bulb idée ampoule"),
-    ("🔑", "key clé"),
-    ("🔒", "lock locked cadenas verrouillé"),
-    ("🔓", "unlock ouvert"),
-    ("🛡️", "shield bouclier sécurité"),
-    ("🧰", "toolbox boîte à outils workflow"),
-    ("🛠️", "tools outils"),
-    ("🔧", "wrench clé à molette"),
-    ("🔨", "hammer marteau"),
-    ("⚙️", "gear settings réglages"),
-    ("🧪", "test tube essai"),
-    ("🔬", "microscope recherche"),
-    ("🧲", "magnet aimant"),
-    ("🧭", "compass boussole"),
-    ("🗺️", "map carte"),
-    ("📦", "package box colis carton"),
-    ("🏷️", "label tag étiquette"),
-    ("💼", "briefcase mallette travail"),
-    ("🏢", "office building bureau entreprise"),
-    ("🏨", "hotel hôtel"),
-    ("🏬", "store magasin"),
-    ("🏭", "factory usine"),
-    ("🏠", "home house maison"),
-    ("🏦", "bank banque"),
-    ("⚖️", "law balance legal juridique justice"),
-    ("🖨️", "printer imprimante print"),
-    ("💻", "laptop ordinateur portable"),
-    ("🖥️", "desktop computer écran ordinateur"),
-    ("⌨️", "keyboard clavier"),
-    ("🖱️", "mouse souris"),
-    ("📱", "phone mobile téléphone"),
-    ("☎️", "telephone téléphone"),
-    ("📞", "call appel"),
-    ("📧", "email e-mail courriel"),
-    ("✉️", "envelope enveloppe lettre"),
-    ("📮", "postbox boîte aux lettres"),
-    ("💬", "chat message discussion"),
-    ("🗨️", "speech bulle"),
-    ("📣", "megaphone mégaphone social media réseaux"),
-    ("📢", "loudspeaker haut-parleur annonce"),
-    ("🔔", "bell cloche notification"),
-    ("🔗", "link lien chaîne"),
-    ("🌐", "globe web site internet"),
-    ("☁️", "cloud nuage"),
-    ("💾", "save disk disquette"),
-    ("💿", "disc disque"),
-    ("🗄️", "file cabinet archives"),
-    ("🗃️", "card box fiches"),
-    ("🗑️", "trash bin corbeille"),
-    ("📚", "books livres bibliothèque library"),
-    ("📖", "book open livre"),
-    ("📕", "book red livre"),
-    ("📗", "book green livre"),
-    ("📘", "book blue livre"),
-    ("📙", "book orange livre"),
-    ("📓", "notebook cahier"),
-    ("📒", "ledger registre"),
-    ("📰", "newspaper journal presse"),
-    ("🔖", "bookmark signet marque-page"),
-    ("✏️", "pencil crayon"),
-    ("🖊️", "pen stylo"),
-    ("🖋️", "fountain pen plume"),
-    ("🖌️", "brush pinceau"),
-    ("🖍️", "crayon"),
-    ("📐", "ruler triangle équerre"),
-    ("📏", "ruler règle"),
-    ("✂️", "scissors ciseaux"),
-    ("💰", "money bag argent"),
-    ("💶", "euro billet"),
-    ("💵", "dollar billet"),
-    ("💳", "card carte bancaire"),
-    ("🪙", "coin pièce"),
-    ("🧮", "abacus boulier calcul compta"),
-    ("🎯", "target cible objectif"),
-    ("🏆", "trophy trophée"),
-    ("🥇", "medal médaille"),
-    ("🚀", "rocket fusée lancement launch"),
-    ("✈️", "plane avion voyage"),
-    ("🚗", "car voiture"),
-    ("🚚", "truck camion livraison"),
-    ("🚲", "bike vélo"),
-    ("⛵", "boat bateau"),
-    ("🧳", "luggage valise"),
-    // Media and creation
-    ("🎬", "clapper film cinéma vidéo"),
-    ("🎥", "camera movie caméra tournage"),
-    ("📹", "video camera caméscope"),
-    ("📷", "camera photo appareil"),
-    ("📸", "flash photo"),
-    ("🎞️", "film frames pellicule"),
-    ("🎨", "palette art couleur colour grading étalonnage"),
-    ("🖼️", "picture frame image tableau"),
-    ("🎧", "headphones casque son"),
-    ("🎤", "microphone micro"),
-    ("🎵", "music note musique"),
-    ("🎹", "piano clavier"),
-    ("🎸", "guitar guitare"),
-    ("🎭", "theatre théâtre"),
-    ("🎮", "game manette jeu"),
-    ("🕹️", "joystick"),
-    ("🧩", "puzzle"),
-    ("🎲", "dice dé"),
-    ("✨", "sparkles étincelles nouveau"),
-    ("⭐", "star étoile favori"),
-    ("🌟", "glowing star étoile brillante"),
-    ("🔥", "fire feu urgent"),
-    ("💎", "gem diamant"),
-    ("🎁", "gift cadeau"),
-    ("🎉", "party fête"),
-    ("🎈", "balloon ballon"),
-    ("🧠", "brain cerveau stratégie strategy"),
-    ("👁️", "eye œil"),
-    ("👀", "eyes yeux regarder"),
-    // People
-    ("👤", "person personne"),
-    ("👥", "people team équipe personnes"),
-    ("🤝", "handshake accord poignée de main client"),
-    ("👋", "wave bonjour"),
-    ("👍", "thumbs up pouce ok"),
-    ("👎", "thumbs down"),
-    ("🙌", "hands bravo"),
-    ("💪", "strong fort"),
-    ("🧑‍💻", "developer développeur"),
-    ("🧑‍🎨", "artist artiste"),
-    ("🧑‍💼", "office worker employé"),
-    ("🧑‍🏫", "teacher formateur"),
-    ("🧑‍🔧", "mechanic technicien"),
-    ("🧑‍🍳", "cook cuisinier"),
-    ("😀", "smile sourire"),
-    ("😊", "happy content"),
-    ("😎", "cool lunettes"),
-    ("🤔", "thinking réfléchir"),
-    ("😅", "sweat oups"),
-    ("😴", "sleep dormir"),
-    ("🥳", "party fête"),
-    ("❤️", "heart cœur"),
-    ("💙", "blue heart cœur bleu"),
-    ("💚", "green heart cœur vert"),
-    ("💛", "yellow heart cœur jaune"),
-    ("🧡", "orange heart"),
-    ("💜", "purple heart violet"),
-    // Nature and food
-    ("🌱", "seedling pousse"),
-    ("🌿", "herb plante"),
-    ("🌳", "tree arbre"),
-    ("🌲", "evergreen sapin"),
-    ("🌸", "blossom fleur"),
-    ("🌻", "sunflower tournesol"),
-    ("🍀", "clover trèfle chance"),
-    ("🍁", "maple leaf feuille érable automne"),
-    ("☀️", "sun soleil"),
-    ("🌙", "moon lune"),
-    ("⛅", "cloud sun nuage"),
-    ("🌧️", "rain pluie"),
-    ("❄️", "snow neige hiver"),
-    ("🌊", "wave vague mer"),
-    ("⛰️", "mountain montagne"),
-    ("🏔️", "snow mountain montagne"),
-    ("🏖️", "beach plage"),
-    ("🐶", "dog chien"),
-    ("🐱", "cat chat"),
-    ("🦊", "fox renard"),
-    ("🐻", "bear ours"),
-    ("🐼", "panda"),
-    ("🦁", "lion"),
-    ("🐝", "bee abeille"),
-    ("🦋", "butterfly papillon"),
-    ("🐢", "turtle tortue"),
-    ("🐙", "octopus pieuvre"),
-    ("☕", "coffee café"),
-    ("🍵", "tea thé"),
-    ("🍷", "wine vin"),
-    ("🍺", "beer bière"),
-    ("🥐", "croissant boulangerie bakery"),
-    ("🍞", "bread pain"),
-    ("🍕", "pizza"),
-    ("🍔", "burger"),
-    ("🍣", "sushi"),
-    ("🍎", "apple pomme"),
-    ("🍋", "lemon citron"),
-    ("🍓", "strawberry fraise"),
-    ("🍰", "cake gâteau"),
-    ("🍫", "chocolate chocolat"),
-    // Symbols
-    ("🔴", "red circle rouge"),
-    ("🟠", "orange circle"),
-    ("🟡", "yellow circle jaune"),
-    ("🟢", "green circle vert"),
-    ("🔵", "blue circle bleu"),
-    ("🟣", "purple circle violet"),
-    ("⚫", "black circle noir"),
-    ("⚪", "white circle blanc"),
-    ("🟥", "red square carré rouge"),
-    ("🟩", "green square carré vert"),
-    ("🟦", "blue square carré bleu"),
-    ("⬛", "black square carré noir"),
-    ("🔺", "triangle"),
-    ("🔶", "diamond losange"),
-    ("➕", "plus"),
-    ("➖", "minus moins"),
-    ("✖️", "times multiplier"),
-    ("➡️", "arrow right flèche droite"),
-    ("⬅️", "arrow left flèche gauche"),
-    ("⬆️", "arrow up flèche haut"),
-    ("⬇️", "arrow down flèche bas"),
-    ("🔄", "refresh sync synchro"),
-    ("🔁", "repeat répéter"),
-    ("⏯️", "play pause lecture"),
-    ("⚠️", "warning attention"),
-    ("🚫", "forbidden interdit"),
-    ("⛔", "no entry stop"),
-    ("💯", "hundred cent"),
-    ("🆕", "new nouveau"),
-    ("🆗", "ok"),
-    ("ℹ️", "info information"),
-    ("#️⃣", "hash dièse numéro"),
-    ("1️⃣", "one un"),
-    ("2️⃣", "two deux"),
-    ("3️⃣", "three trois"),
-    ("🏁", "finish flag arrivée"),
-    ("🚩", "flag drapeau"),
-    ("🏳️", "white flag drapeau blanc"),
-    ("🇫🇷", "france drapeau français"),
-    ("🇪🇺", "europe drapeau"),
-    ("🇬🇧", "united kingdom royaume-uni"),
-    ("🇺🇸", "united states états-unis"),
+use std::sync::OnceLock;
+
+/// The categories of Windows 11's emoji panel, in its order.
+pub const CATEGORIES: [(&str, &str); 6] = [
+    ("Smileys and animals", "😀"),
+    ("People", "👋"),
+    ("Celebrations and objects", "🎉"),
+    ("Food and plants", "🍕"),
+    ("Transportation and places", "🚗"),
+    ("Symbols", "❤️"),
 ];
+
+/// One emoji of the picker.
+pub struct Item {
+    pub emoji: &'static emojis::Emoji,
+    pub category: usize,
+    /// Words to find it, folded: its name, shortcodes, CLDR words in English and French.
+    words: String,
+}
+
+impl Item {
+    /// The emoji in the skin tone chosen (0: none), when it has tones.
+    pub fn shown(&self, tone: u8) -> &'static str {
+        let t = match tone {
+            1 => emojis::SkinTone::Light,
+            2 => emojis::SkinTone::MediumLight,
+            3 => emojis::SkinTone::Medium,
+            4 => emojis::SkinTone::MediumDark,
+            5 => emojis::SkinTone::Dark,
+            _ => return self.emoji.as_str(),
+        };
+        self.emoji
+            .with_skin_tone(t)
+            .map_or(self.emoji.as_str(), |e| e.as_str())
+    }
+}
+
+fn words_of(e: &str) -> &'static str {
+    let k: String = e.chars().filter(|c| *c != '\u{fe0f}').collect();
+    crate::emoji_words::WORDS
+        .binary_search_by(|(x, _)| (*x).cmp(k.as_str()))
+        .map_or("", |i| crate::emoji_words::WORDS[i].1)
+}
+
+/// Every emoji offered, by category.
+pub fn catalog() -> &'static [Item] {
+    static C: OnceLock<Vec<Item>> = OnceLock::new();
+    C.get_or_init(|| {
+        use emojis::Group;
+        let mut plants = false;
+        let mut hearts = false;
+        let mut v: Vec<Item> = emojis::iter()
+            .filter(|e| e.skin_tone().is_none_or(|t| t == emojis::SkinTone::Default))
+            .filter(|e| e.unicode_version() <= emojis::UnicodeVersion::new(16, 0))
+            .filter_map(|e| {
+                // Animals and plants are one group in Unicode, two places in Windows: the plants
+                // start with the bouquet.
+                if e.as_str() == "💐" {
+                    plants = true;
+                }
+                // Hearts and the signs of emotion (💯, 💤…) are Windows' symbols: they start
+                // with the love letter.
+                if e.as_str() == "💌" {
+                    hearts = true;
+                }
+                let category = match e.group() {
+                    Group::SmileysAndEmotion if hearts => 5,
+                    Group::SmileysAndEmotion => 0,
+                    Group::AnimalsAndNature if !plants => 0,
+                    Group::PeopleAndBody => 1,
+                    Group::Activities | Group::Objects => 2,
+                    Group::AnimalsAndNature | Group::FoodAndDrink => 3,
+                    Group::TravelAndPlaces => 4,
+                    Group::Symbols => 5,
+                    Group::Flags => return None,
+                };
+                let mut words = cleis_core::text::fold(e.name());
+                for sc in e.shortcodes() {
+                    words.push(' ');
+                    words.push_str(&sc.replace('_', " "));
+                }
+                words.push(' ');
+                words.push_str(words_of(e.as_str()));
+                Some(Item {
+                    emoji: e,
+                    category,
+                    words,
+                })
+            })
+            .collect();
+        // Windows shows its categories in its own order; Unicode's order stays inside each one.
+        v.sort_by_key(|i| i.category);
+        v
+    })
+}
 
 /// Cleis' own icons offered for a page (the "Cleis icons" tab).
 pub const CLEIS_ICONS: &[&str] = &[
@@ -300,21 +148,21 @@ pub const CLEIS_ICONS: &[&str] = &[
     "checkbox",
 ];
 
-/// Emoji whose words start with `query` (any word, accents ignored).
-pub fn find(query: &str) -> Vec<&'static str> {
+/// Emoji found by `query`: one of their words starts with it (accents ignored); with nothing
+/// typed, all of them.
+pub fn find(query: &str) -> Vec<&'static Item> {
     let q = cleis_core::text::fold(query.trim());
+    let all = catalog();
     if q.is_empty() {
-        return EMOJI.iter().map(|(e, _)| *e).collect();
+        return all.iter().collect();
     }
-    EMOJI
-        .iter()
-        .filter(|(_, words)| {
-            cleis_core::text::fold(words)
-                .split(' ')
-                .any(|w| w.starts_with(&q))
-                || cleis_core::text::fold(words).contains(&q)
+    let parts: Vec<&str> = q.split_whitespace().collect();
+    all.iter()
+        .filter(|i| {
+            parts
+                .iter()
+                .all(|p| i.words.split([' ', ':', '-']).any(|w| w.starts_with(p)))
         })
-        .map(|(e, _)| *e)
         .collect()
 }
 
@@ -322,9 +170,30 @@ pub fn find(query: &str) -> Vec<&'static str> {
 mod tests {
     #[test]
     fn finds_in_both_languages() {
-        assert!(super::find("dossier").contains(&"📁"));
-        assert!(super::find("folder").contains(&"📁"));
-        assert!(super::find("equipe").contains(&"👥"));
-        assert!(super::find("").len() > 200);
+        let has = |q: &str, e: &str| super::find(q).iter().any(|i| i.emoji.as_str() == e);
+        assert!(has("dossier", "📁"));
+        assert!(has("folder", "📁"));
+        assert!(has("velo", "🚲"));
+        assert!(has("fusee", "🚀"));
+        assert!(super::find("").len() > 1500);
+    }
+
+    #[test]
+    fn windows_categories() {
+        let c = super::catalog();
+        let cat = |e: &str| c.iter().find(|i| i.emoji.as_str() == e).map(|i| i.category);
+        assert_eq!(cat("😀"), Some(0));
+        assert_eq!(cat("🐶"), Some(0));
+        assert_eq!(cat("👋"), Some(1));
+        assert_eq!(cat("🎉"), Some(2));
+        assert_eq!(cat("🌷"), Some(3));
+        assert_eq!(cat("🍕"), Some(3));
+        assert_eq!(cat("🚗"), Some(4));
+        assert_eq!(cat("❤️"), Some(5));
+        // No flags, no skin-toned copies.
+        assert!(!c.iter().any(|i| i.emoji.as_str() == "🇫🇷"));
+        assert!(!c.iter().any(|i| i.emoji.as_str() == "👋🏽"));
+        let wave = c.iter().find(|i| i.emoji.as_str() == "👋").unwrap();
+        assert_eq!(wave.shown(3), "👋🏽");
     }
 }

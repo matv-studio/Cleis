@@ -33,6 +33,10 @@ pub fn load_fonts(cx: &mut App) {
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-Regular.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-Medium.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-SemiBold.ttf")),
+        // Italics for the Library's text (D-153), same `geist` npm release.
+        Cow::Borrowed(include_bytes!("../assets/fonts/Geist-Italic.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Geist-MediumItalic.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Geist-SemiBoldItalic.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Regular.ttf")),
     ];
     if let Err(e) = cx.text_system().add_fonts(fonts) {

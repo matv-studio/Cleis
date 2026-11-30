@@ -20,6 +20,9 @@ pub struct View {
     scope: Scope,
     selected: Option<EntryId>,
     contact: Option<ContactId>,
+    /// The Library's page open, and what it shows (D-153).
+    page: Option<cleis_core::PageId>,
+    lib_mode: crate::screens::library::LibMode,
 }
 
 impl View {
@@ -31,6 +34,8 @@ impl View {
             scope: s.scope.clone(),
             selected: s.selected,
             contact: s.selected_contact,
+            page: s.library.open,
+            lib_mode: s.library.mode,
         }
     }
 
@@ -125,6 +130,18 @@ impl CleisApp {
         }
         s.selected = v.selected;
         s.selected_contact = v.contact;
+        if v.page.is_none_or(|p| s.library.nodes.contains_key(&p)) {
+            if s.library.open != v.page {
+                s.library.editing = None;
+                s.library.slash = None;
+                s.library.blocks_selected = false;
+            }
+            s.library.open = v.page;
+            s.library.mode = v.lib_mode;
+            if let Some(p) = v.page {
+                s.prefs.library.last = Some(p.to_string());
+            }
+        }
         s.ctx = None;
         s.history.seen = Some(v);
         s.history.changed = None;

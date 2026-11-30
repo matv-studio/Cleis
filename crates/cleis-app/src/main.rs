@@ -218,7 +218,7 @@ fn main() {
                             if let Some(c) = cal.clone() {
                                 match c.as_str() {
                                     "tasks" => {
-                                        s.prefs.calendar.tasks_panel = true;
+                                        s.prefs.calendar.panel = true;
                                         // The week: the task chosen is in the list.
                                         s.prefs.calendar.tasks_span = "week".into();
                                         s.agenda.task = s

@@ -1821,6 +1821,50 @@ pub fn library(s: &mut crate::app::Session) {
         ),
     );
     docs.push((home, notes));
+    // A page of gear: its text styled, a simple table (D-153).
+    let (_, kit) = page(
+        home,
+        NodeKind::Page,
+        &tr("Camera kit"),
+        Some("emoji:📷"),
+        None,
+    );
+    let _ = kit.insert(
+        Place::End,
+        &Block::new(
+            BlockKind::Text,
+            &tr("Kit for the **brand film** shoot: check the <c:red>batteries</c> the day before, *not* on the morning."),
+        ),
+    );
+    let _ = kit.insert(
+        Place::End,
+        &Block::new(BlockKind::H2, &tr("Bodies and lenses")),
+    );
+    let mut g = PageDoc::new_grid(0, 0);
+    let rows = [
+        [tr("Item"), tr("Detail"), tr("Value")],
+        [tr("Body"), tr("Full frame, 24 MP"), "1 800 €".to_owned()],
+        [tr("Lens"), tr("24-70 mm f/2.8"), "1 200 €".to_owned()],
+        [tr("Lens"), tr("85 mm f/1.8"), "500 €".to_owned()],
+        [
+            tr("Batteries"),
+            tr("4, charged the day before"),
+            "240 €".to_owned(),
+        ],
+    ];
+    g.children = rows
+        .iter()
+        .map(|r| {
+            Block::new(BlockKind::Row, "")
+                .with_children(r.iter().map(|c| Block::new(BlockKind::Text, c)).collect())
+        })
+        .collect();
+    let _ = kit.insert(Place::End, &g);
+    let _ = kit.insert(
+        Place::End,
+        &Block::new(BlockKind::Text, &tr("Insurance renewed until `2027-06`.")),
+    );
+    docs.push((home, kit));
     docs.push(page(
         home,
         NodeKind::Page,
@@ -1942,6 +1986,42 @@ pub fn library_shot(
                 );
                 if let Some(m) = app.session().and_then(|s| s.ctx.as_mut()) {
                     m.sub = Some(crate::screens::ctx::Sub::NewPage);
+                }
+            }
+        }
+        "rich" | "textbar" | "grid-menu" => {
+            if let Some(p) = find(app, "Camera kit") {
+                app.open_page(p, window, cx);
+                let first = app.session().and_then(|s| {
+                    let n = s.library.nodes.get(&p)?;
+                    Some((
+                        n.blocks.first()?.id.clone(),
+                        n.blocks
+                            .iter()
+                            .find(|b| b.kind == cleis_core::library::BlockKind::Grid)?
+                            .clone(),
+                    ))
+                });
+                if let Some((b, g)) = first {
+                    if what == "textbar" {
+                        app.edit_block(p, &b, Some(0), window, cx);
+                        let e = app
+                            .session()
+                            .and_then(|s| s.library.editing.as_ref().map(|e| e.input.clone()));
+                        if let Some(input) = e {
+                            input.update(cx, |i, cx| i.set_selected_range(23..33, cx));
+                        }
+                    }
+                    if what == "grid-menu" {
+                        let cell = g.children[1].children[1].id.clone();
+                        app.open_block_menu(
+                            p,
+                            &cell,
+                            gpui_kit::point(gpui_kit::px(760.), gpui_kit::px(330.)),
+                            window,
+                            cx,
+                        );
+                    }
                 }
             }
         }

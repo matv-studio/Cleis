@@ -753,8 +753,17 @@ fn grid(
                 })
                 .when(!locked && !embedded, |d| {
                     let fid2 = fid.clone();
+                    let fid3 = fid.clone();
                     d.on_click(
                         cx.listener(move |this, _, _, cx| this.open_field_menu(id, &fid2, cx)),
+                    )
+                    // Right-click: the same menu (D-153).
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.open_field_menu(id, &fid3, cx)
+                        }),
                     )
                     // The edge to drag for the width.
                     .child(
