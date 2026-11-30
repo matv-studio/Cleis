@@ -33,6 +33,11 @@
   `panel_in`), import JSON de Bitwarden (`import_json`, essai `import_bitwarden_json`), import
   Notion « Markdown & CSV » (`import_notion`, clic droit › Import from Notion…, essai
   `import_notion_export`). Captures ajoutées à `appshots.sh` (`lib-*`, `cal-*`).
+- Retours du build 775f7a7 (D-153, 30/11) : texte rendu en saisie (`inline::Rich`), barre sur une
+  sélection, tableau simple (`Grid`), Project table en élément de page, New page direct, retour
+  arrière sur les pages, glisser (ordre, lien), Ctrl+A, tous les emoji de Windows, My Tasks dans
+  le panneau du calendrier. Essai `library_rich_text_and_tables` ; captures `lib-rich`,
+  `lib-textbar`, `lib-grid-menu`, `lib-emoji`.
 - Lots suivants : 4 fichiers
   (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
   dossiers repliés du Vault, ordre des onglets.

@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-152,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-153,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -70,7 +70,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - `crates/cleis-core` — modèle sans E/S : `entry`, `contact`, `column`, `formula`, `money`, `totp`,
   `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
   en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
-  D-151), `inline` (marques du texte d'un bloc), `templates` (modèles de la Library), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
+  D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
   (correspondance fenêtre ↔ éléments, séquences de remplissage), `edit` / `contact_edit` (saisie dans
   les inspecteurs), `open_code` (code à l'ouverture).
 - `crates/cleis-autofill` — système : raccourcis globaux (`hotkeys.rs`), fenêtre au premier plan, adresse
@@ -252,6 +252,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   par une copie reçue : `doc.merge(bytes)` ; la copie écartée par une synchronisation attend dans
   la table `merges` (`Vault::take_merges`). `map.ensure_mergeable_*` pour un conteneur sous une
   clé (jamais `insert_container` sur une clé de map).
+- Éditeur de blocs (D-153) : la boîte tient le texte affiché, `Editing::rich` ses styles ; ne
+  jamais y mettre `b.text` (le texte avec ses marques) : `Rich::from_source`, puis `rich.text()` ;
+  les positions passées à `edit_block` sont dans le texte affiché. Tout changement de style passe
+  par `apply_mark` (décorations + `to_source`). Emoji : `design/tools/emoji_words.py` régénère
+  `emoji_words.rs` (CLDR) ; catalogue par le crate `emojis`.
 - Essais de l'éditeur de blocs : après Entrée (bloc coupé, nouvelle boîte), taper dans un `act`
   suivant ; une table plus large que la fenêtre d'essai : cliquer ses valeurs sur la page de la
   ligne. `.test_support()` sur les menus (`lib-slash`, `lib-options`, colonnes de cartes).

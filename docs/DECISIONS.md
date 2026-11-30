@@ -1511,6 +1511,55 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : images et fichiers de l'export Notion (avec les fichiers du lot 4) ; choix
     multiples de Notion (`A, B`) gardés en texte.
 
+- **D-153 Library : texte rendu pendant la saisie, tableaux, glisser ; My Tasks dans le panneau**
+  (30/11/2026, retours de l'utilisateur sur le build 775f7a7).
+  - **Texte rendu en saisie** : la boîte d'un bloc tient le texte tel qu'il s'affiche, ses styles
+    à côté (`cleis_core::inline::Rich`, décorations de `TextareaState`) ; plus aucune marque
+    Markdown visible. Le texte enregistré garde les marques (`**`, `*`, `~~`, `` ` ``, liens,
+    `<u>`, `<c:couleur>`, `<bg:couleur>`) ; quand une écriture serait ambiguë, `Rich::to_source`
+    passe aux balises `<b>`, `<i>`, `<s>`, `<code>` et aux échappements `\`, vérifié par une
+    relecture (essai aléatoire de 300 × 5 textes, 30 000 sans échec en local). Taper `**gras**`,
+    `*it*`, `_it_`, `~barré~`, `` `code` `` applique le style à la fermeture, comme Notion ; la
+    frappe après un gras continue en gras (pas après un code ni un lien). Pourquoi pas un éditeur
+    maison : la boîte de GPUI garde IME, sélection, annulation ; seules les décorations changent.
+    Le titre en saisie garde sa taille (le `Textarea` reçoit taille, interligne, graisse).
+  - **Barre sur une sélection** (Notion) : Turn into, lien (Ctrl+K), gras, italique, souligné,
+    barré, code, couleur du texte et du fond (9 teintes de Notion, gardées lisibles par
+    `fit_contrast`). Ctrl+B/I/U/E, Ctrl+Maj+S ; sans sélection, le style s'applique à la suite.
+    Italiques de Geist ajoutées (même version npm).
+  - **Tableau simple** (`BlockKind::Grid` → `Row` → cellules texte, ligne d'en-tête) : « / » ›
+    Table en crée un de 3 × 3 ; Tab / Maj+Tab, Entrée (ligne suivante, créée au besoin), ↑ ↓ ;
+    « + » à droite et en bas ; clic droit sur une cellule : insérer, supprimer ligne ou colonne,
+    en-tête, supprimer le tableau. Les tableaux Markdown importés (Notion) en deviennent un. Le
+    Ctrl+C de blocs écrit du Markdown (`blocks_markdown`).
+  - **Project table** n'est plus un modèle de page : « / » › Project table ouvre ses options, crée
+    la table sous la page et l'affiche dedans (bloc `TableView`) ; « Linked table » montre une
+    table existante.
+  - **Clic droit › New page** (et Blank page) crée une page vierge tout de suite, son titre à
+    taper ; les autres modèles gardent le dialogue.
+  - **Retour arrière** (boutons de la souris, Alt+←) : la page de la Library ouverte fait partie de
+    la vue mémorisée.
+  - **Menu « / »** : les flèches tournent et la liste suit la ligne choisie.
+  - **« + » et poignée** : la ligne s'étend dans la marge (le survol ne se perd plus en allant
+    vers eux), centrés sur la première ligne de texte quel que soit le bloc.
+  - **Clic droit** sur un bloc (en saisie aussi) : son menu ; sur l'en-tête d'une colonne de table :
+    le menu du champ.
+  - **Emoji** : tous ceux que Windows 11 dessine (Emoji 16.0, sans drapeaux), dans les catégories
+    de son panneau (Smileys et animaux, Personnes, Fêtes et objets, Nourriture et plantes,
+    Transports et lieux, Symboles — cœurs compris), teint au choix, recherche en anglais et en
+    français (CLDR, `emoji_words.rs` par `design/tools/emoji_words.py`), liste virtuelle.
+    Crate `emojis` 0.9.1 (MIT/Apache, données Unicode).
+  - **Glisser** dans la barre latérale : au-dessus, dans ou sous une page (repère tracé) ; une page
+    glissée dans une autre y fait un lien.
+  - **Ctrl+A** : dans un bloc, son texte ; une seconde fois (ou hors saisie), tous les blocs ;
+    Suppr, Ctrl+C, Ctrl+X agissent sur eux, Ctrl+Z les rend.
+  - **Calendrier** : le bouton My Tasks de la barre latérale est retiré ; le panneau de droite
+    (Today) porte My Tasks avec ses périodes Day / Week / Month et sa liste groupée ; une tâche
+    cliquée élargit le panneau (animé), ses sous-tâches à côté. Un clic sur une carte montre
+    toujours sa fiche à la place du panneau.
+  - En suspens : largeur réglable des colonnes d'un tableau simple ; images des exports Notion
+    (lot 4) ; collage de Markdown en blocs.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
