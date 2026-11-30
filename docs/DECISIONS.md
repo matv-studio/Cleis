@@ -1690,6 +1690,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     Vidéo, son, présentations, HTML : application du système (« Open with… ») ; 3D : Obview 3D
     s'il est installé. La copie confiée au système va dans un dossier temporaire propre au
     processus, effacé au verrouillage, en quittant, et au lancement suivant après un arrêt brutal.
+  - **Synchronisation** : envoi limité à 16 Mio de morceaux par requête ; réponse de `/v1/pull`
+    bornée à `PULL_BYTES` (24 Mio, au moins une ligne) : le flux reprend à son numéro, un espace
+    demandé entier à son curseur (`full_after`, `full_rest`) ; l'appli s'arrête à 72 Mio par
+    synchronisation et reprend aussitôt (`more`) ; les espaces demandés entiers restent demandés
+    tant que le serveur n'a pas répondu (avant : perdus sur une erreur). Un serveur 0.3.0 refuse
+    la sorte `blob` : serveur à passer en 0.3.1.
   - **Protection** : Readable / Encrypted par dossier ou page (clic droit › Protection, Settings ›
     Library files), héritée en dessous ; défaut des nouveaux dossiers de premier niveau dans les
     préférences (`encrypt_new`, Readable par défaut, D-138).

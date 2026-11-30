@@ -380,6 +380,8 @@ pub enum Outcome {
     Done {
         conn: Box<Conn>,
         changes: Changes,
+        /// The pull stopped at its memory bound: more waits on the server (D-157).
+        more: bool,
         state: Box<State>,
         /// Changes the server refused (`(kind, id)`): the server's version comes back.
         refused: Vec<(String, String)>,
@@ -418,7 +420,12 @@ pub enum Outcome {
 }
 
 /// Rows to send, pulled from `since`, then the state.
-pub fn sync_job(mut conn: Conn, push: Changes, since: u64, full: Vec<SpaceId>) -> Outcome {
+pub fn sync_job(
+    mut conn: Conn,
+    push: Changes,
+    since: u64,
+    full: (Vec<SpaceId>, Option<(String, String)>),
+) -> Outcome {
     let run = |conn: &mut Conn| -> Result<Outcome, NetError> {
         if conn.client.token.is_none() {
             conn.sign_in()?;
@@ -439,20 +446,35 @@ pub fn sync_job(mut conn: Conn, push: Changes, since: u64, full: Vec<SpaceId>) -
             seq: since,
             ..Default::default()
         };
-        let mut full = full.clone();
+        let (mut full, mut full_after) = full.clone();
+        // D-157: files make big answers; past PULL_BYTES × 3 what is left comes at the next sync
+        // (`changes.full_rest`, the cursor kept), so memory stays bounded.
+        let mut bytes = 0usize;
+        let mut more = false;
         for _ in 0..100 {
             let ch: Changes = conn.call(
                 "/v1/pull",
                 &Pull {
                     since: changes.seq,
                     full: std::mem::take(&mut full),
+                    full_after: full_after.take(),
                 },
             )?;
-            let done = ch.seq == changes.seq || ch.rows.is_empty() && ch.purged.is_empty();
+            let done = ch.full_rest.is_empty()
+                && (ch.seq == changes.seq || ch.rows.is_empty() && ch.purged.is_empty());
+            bytes += ch.rows.iter().map(|r| r.sealed.len()).sum::<usize>();
             changes.rows.extend(ch.rows);
             changes.purged.extend(ch.purged);
             changes.seq = ch.seq;
+            full = ch.full_rest;
+            full_after = ch.full_after;
             if done {
+                break;
+            }
+            if bytes > 3 * cleis_core::org::PULL_BYTES {
+                changes.full_rest = std::mem::take(&mut full);
+                changes.full_after = full_after.take();
+                more = true;
                 break;
             }
         }
@@ -460,6 +482,7 @@ pub fn sync_job(mut conn: Conn, push: Changes, since: u64, full: Vec<SpaceId>) -
         Ok(Outcome::Done {
             conn: Box::new(conn.clone()),
             changes,
+            more,
             state: Box::new(state),
             refused,
         })
@@ -679,6 +702,8 @@ pub struct OrgSession {
     pub super_key: Option<KeyPair>,
     /// Spaces to pull whole at the next sync.
     pub full: Vec<SpaceId>,
+    /// Where the first of `full` resumes (a pull cut short, D-157).
+    pub full_after: Option<(String, String)>,
     pub code: Option<CodePrompt>,
     /// The organization's PIN is asked (D-79): its spaces stay closed until it is given.
     pub pin: Option<PinPrompt>,
@@ -855,6 +880,7 @@ impl CleisApp {
                 org_key: None,
                 super_key: None,
                 full: vec![],
+                full_after: None,
                 code: None,
                 pin,
                 names: BTreeMap::new(),
@@ -1400,9 +1426,12 @@ impl CleisApp {
             rows: s.vault.org_dirty(&key).unwrap_or_default(),
             purged: s.vault.org_unsent_purges(&key).unwrap_or_default(),
             seq: 0,
+            ..Default::default()
         };
         let since = s.vault.org_cursor(&key).unwrap_or(0);
-        let full = std::mem::take(&mut o.full);
+        // Kept until the server has answered: a failed sync asks them again.
+        let full = (o.full.clone(), o.full_after.clone());
+        let sent_full = full.0.clone();
         o.busy = true;
         o.again = false;
         o.last_attempt = Some(cleis_core::now());
@@ -1412,14 +1441,20 @@ impl CleisApp {
         cx.spawn(async move |this, cx| {
             let out = task.await;
             this.update(cx, |app, cx| {
-                app.in_org(&key, |app| app.org_done(out, sent, cx));
+                app.in_org(&key, |app| app.org_done(out, sent, sent_full, cx));
             })
             .ok();
         })
         .detach();
     }
 
-    fn org_done(&mut self, out: Outcome, sent: Changes, cx: &mut Context<Self>) {
+    fn org_done(
+        &mut self,
+        out: Outcome,
+        sent: Changes,
+        sent_full: Vec<SpaceId>,
+        cx: &mut Context<Self>,
+    ) {
         let path = self.path.clone();
         let Some(s) = self.session() else { return };
         let Some(o) = s.org.as_mut() else { return };
@@ -1429,10 +1464,18 @@ impl CleisApp {
             Outcome::Done {
                 conn,
                 changes,
+                more,
                 state,
                 refused,
             } => {
                 o.token = conn.client.token.clone();
+                // The spaces sent whole are done (or resumed below from `full_rest`).
+                o.full.retain(|x| !sent_full.contains(x));
+                o.full_after = None;
+                // D-157: the rest of a pull cut at its memory bound, at once.
+                if more {
+                    o.again = true;
+                }
                 if conn.new_remembered.is_some() {
                     o.local.remembered = conn.new_remembered.clone();
                 }
@@ -3560,6 +3603,14 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
         changed = true;
     }
     let _ = s.vault.set_org_cursor(&key, changes.seq);
+    // A pull cut short (D-157): the spaces still to come whole first, resumed where it stopped.
+    if !changes.full_rest.is_empty() {
+        let mut full = changes.full_rest.clone();
+        full.extend(o.full.iter().filter(|x| !changes.full_rest.contains(x)));
+        o.full = full;
+        o.full_after = changes.full_after.clone();
+        o.again = true;
+    }
     if o.org_key.is_none()
         && let Some(w) = &st.org_key
     {

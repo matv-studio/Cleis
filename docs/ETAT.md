@@ -62,8 +62,9 @@
   `--tab settings --page files`. Essais `library_files_upload_view_and_protect` (e2e),
   `file_pieces_sealed_bound_and_purged` (store). Reste (D-157 « En suspens ») : copie lisible
   côté serveur, vignettes 3D, vidéo intégrée.
-- La 0.3.0 en brouillon a été construite sur 33410d7 : sans D-156 ni D-157 (à reconstruire ou
-  à sortir en 0.3.1, au choix de l'utilisateur).
+- La 0.3.0 est publiée (construite sur 33410d7) : D-156 et D-157 vont dans la 0.3.1
+  (`docs/notes/v0.3.1.md`) ; synchronisation par parts (`PULL_BYTES`, essai
+  `big_pulls_come_in_parts`) ; le serveur doit passer en 0.3.1 pour les fichiers.
 - Lots suivants : 5 panneaux redimensionnables, dossiers repliés du Vault, ordre des onglets.
 
 ## 29/11/2026 (après le brouillon 0.2.5)
