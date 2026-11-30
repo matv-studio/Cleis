@@ -1913,6 +1913,9 @@ pub struct CardDrag {
     pub task: Option<TaskId>,
     pub edge: Edge,
     pub title: SharedString,
+    /// What the card shows under its title (its hour, its length) and its colour.
+    pub sub: SharedString,
+    pub colour: Option<gpui_kit::Hsla>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1923,12 +1926,48 @@ pub enum Edge {
 }
 
 /// What follows the pointer while a card moves.
-pub struct CardGhost(pub SharedString);
+pub struct CardGhost(pub CardDrag);
 
-/// Nothing follows the pointer: the card itself moves or stretches as it goes (29/11/2026).
+/// The card follows the pointer (D-154), while the grid shows it where it would land; a card's
+/// edge dragged stretches the card itself, nothing follows.
 impl Render for CardGhost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let d = &self.0;
+        if d.edge != Edge::Move {
+            return div();
+        }
+        let t = crate::theme::tokens(cx);
         div()
+            .w(px(150.))
+            .px(px(8.))
+            .py(px(5.))
+            .flex()
+            .flex_col()
+            .rounded(RADIUS_MD)
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
+            .opacity(0.92)
+            .when_some(d.colour, |x, c| x.border_l_2().border_color(c))
+            .child(
+                div()
+                    .text_size(TEXT_SM)
+                    .font_weight(W_STRONG)
+                    .text_color(t.text)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(d.title.clone()),
+            )
+            .when(!d.sub.is_empty(), |x| {
+                x.child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_muted)
+                        .child(d.sub.clone()),
+                )
+            })
     }
 }
 
@@ -1938,8 +1977,8 @@ pub fn card_ghost(
     _: &mut Window,
     cx: &mut gpui_kit::App,
 ) -> Entity<CardGhost> {
-    let title = d.title.clone();
-    cx.new(|_| CardGhost(title))
+    let d = d.clone();
+    cx.new(|_| CardGhost(d))
 }
 
 /// An event as it would be dropped on `day`.

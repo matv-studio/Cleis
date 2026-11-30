@@ -41,6 +41,8 @@ pub enum CtxTarget {
     Lib(Option<cleis_core::PageId>, Option<SpaceId>),
     /// A block of a Library page (its handle); the block is `library.block_menu`.
     Block(cleis_core::PageId),
+    /// The Library's Trash (D-154): open it, empty it.
+    LibTrash,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -463,7 +465,7 @@ fn lib_menu(
                     if tpl == Template::Blank {
                         this.create_blank_page(space, parent, window, cx)
                     } else {
-                        this.open_new_page(space, parent, tpl, window, cx)
+                        this.create_from_template(space, parent, tpl, window, cx)
                     }
                 },
             ));
@@ -490,8 +492,10 @@ fn lib_menu(
                 ),
                 cx,
                 move |this, window, cx| {
+                    // A template of the team: copied at once (D-154).
                     this.open_new_page(space, parent, Template::Blank, window, cx);
                     this.pick_template(Template::Blank, Some(id), cx);
+                    this.create_new_page(window, cx);
                 },
             ));
         }
@@ -853,6 +857,28 @@ pub fn render(
             (r.menu, None)
         }
         // Mockup 47e: open it, or empty it (asked first, as from the Trash page).
+        CtxTarget::LibTrash => {
+            let mut r = Rows::new(t);
+            r.row(act(
+                item("cx-libtrash-open", t, "trash", tr("Open"), None, false),
+                cx,
+                |this, _, cx| this.lib_mode(super::library::LibMode::Trash, cx),
+            ));
+            r.sep();
+            r.row(act(
+                item(
+                    "cx-libtrash-empty",
+                    t,
+                    "trash",
+                    tr("Empty trash…"),
+                    None,
+                    true,
+                ),
+                cx,
+                |this, _, cx| this.ask_empty_lib_trash(cx),
+            ));
+            (r.menu, None)
+        }
         CtxTarget::Trash => {
             let mut r = Rows::new(t);
             r.row(act(

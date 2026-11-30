@@ -48,6 +48,10 @@ pub struct TableUi {
     pub folded: BTreeSet<String>,
     /// A column's edge being dragged: table, field, x where it started, width then.
     pub resize: Option<(PageId, String, f32, f32)>,
+    /// The sideways scroll of each table shown in a page (its block), for its bar.
+    pub embed_scroll: std::cell::RefCell<BTreeMap<String, gpui_kit::ScrollHandle>>,
+    /// The field opened in the panel of a table's fields (its name, kind, labels).
+    pub set_open: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -267,14 +271,41 @@ pub fn table_page(
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(
+                .child({
+                    let h = s.scrolls.handle("lib-table");
                     div()
-                        .id("lib-table-scroll")
                         .flex_1()
                         .min_w_0()
-                        .overflow_scroll()
-                        .child(view_body(s, id, n, v, false, t, cx)),
-                )
+                        .relative()
+                        .flex()
+                        .child(
+                            div()
+                                .id("lib-table-scroll")
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_scroll()
+                                .track_scroll(&h)
+                                .child(view_body(s, id, n, v, false, t, cx)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .h(px(10.))
+                                .child(crate::scroll::hbar(&h, t)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .right_0()
+                                .bottom_0()
+                                .w(px(10.))
+                                .child(crate::scroll::bar(&h, t)),
+                        )
+                })
                 .when(s.library.table.settings == Some(id), |d| {
                     d.child(settings_panel(s, id, n, v, t, cx))
                 }),
@@ -340,15 +371,41 @@ pub fn embedded(
                 .on_click(cx.listener(move |this, _, window, cx| this.open_page(table, window, cx)))
                 .test_support(),
         )
-        .child(
+        .child({
+            // Wider than the page: it scrolls sideways, its bar under it (D-154).
+            let h = s
+                .library
+                .table
+                .embed_scroll
+                .borrow_mut()
+                .entry(b.id.clone())
+                .or_default()
+                .clone();
             div()
-                .id(SharedString::from(format!("lib-embed-scroll-{}", b.id)))
+                .relative()
                 .w_full()
-                .overflow_x_scroll()
-                .border_t_1()
-                .border_color(t.line)
-                .child(view_body(s, table, n, v, true, t, cx)),
-        )
+                .pb(px(10.))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("lib-embed-scroll-{}", b.id)))
+                        .w_full()
+                        .overflow_x_scroll()
+                        .track_scroll(&h)
+                        .border_1()
+                        .border_color(t.line)
+                        .rounded(RADIUS_SM)
+                        .child(view_body(s, table, n, v, true, t, cx)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(10.))
+                        .child(crate::scroll::hbar(&h, t)),
+                )
+        })
 }
 
 fn toolbar(
@@ -718,16 +775,19 @@ fn grid(
         .flex()
         .items_center()
         .pl(px(20.))
+        .bg(t.surface)
         .border_b_1()
         .border_color(t.line);
     for f in &fields {
         let w = width_of(ui, id, f);
         let fid = f.id.clone();
         let menu_open = ui.field_menu.as_ref() == Some(&(id, f.id.clone()));
+        // Renamed in the panel of the fields when it is open: the box is shown there only.
         let renaming = ui
             .rename
             .as_ref()
             .filter(|(r, _, _)| *r == Renaming::Field(id, f.id.clone()))
+            .filter(|_| ui.settings != Some(id) || embedded)
             .map(|(_, i, _)| i.clone());
         head = head.child(
             div()
@@ -737,6 +797,9 @@ fn grid(
                 .flex_none()
                 .h_full()
                 .px(px(6.))
+                // Lines between the columns (D-154).
+                .border_r_1()
+                .border_color(t.line)
                 .flex()
                 .items_center()
                 .gap(px(6.))
@@ -765,8 +828,10 @@ fn grid(
                             this.open_field_menu(id, &fid3, cx)
                         }),
                     )
-                    // The edge to drag for the width.
-                    .child(
+                })
+                // The edge to drag for the width, in a page too (D-154).
+                .when(!locked, |d| {
+                    d.child(
                         div()
                             .id(SharedString::from(format!("lib-edge-{}", f.id)))
                             .absolute()
@@ -810,7 +875,8 @@ fn grid(
                         )
                         .test_support(),
                 )
-                .when(ui.add_field == Some(id), |d| {
+                // The panel of the fields open: its own menu adds the column.
+                .when(ui.add_field == Some(id) && ui.settings != Some(id), |d| {
                     let mut m = menu_box(t).w(px(200.)).id("lib-add-field-menu");
                     for (k, label) in KINDS {
                         let k = *k;
@@ -1062,6 +1128,8 @@ fn row(
                 .flex_none()
                 .h_full()
                 .px(px(6.))
+                .border_r_1()
+                .border_color(t.line)
                 .flex()
                 .items_center()
                 .overflow_hidden()
@@ -1155,6 +1223,10 @@ pub fn cell_view(
                     .map(|x| x.display_name())
                     .unwrap_or_else(|| tr("Contact removed").into());
                 chip(t, Tone::Neutral, name, false).into_any_element()
+            }
+            // A client who is not a contact (a brand…): its name as typed (D-154).
+            Some(Cell::Text(name)) if !name.is_empty() => {
+                chip(t, Tone::Neutral, name.clone(), false).into_any_element()
             }
             _ => div().into_any_element(),
         },
@@ -1535,6 +1607,20 @@ fn picker(
         }
         FieldKind::Contact => {
             m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
+            // Not in the contacts: the name typed is the value (a brand, a company…).
+            let typed = p.query.read(cx).value().trim().to_owned();
+            if !typed.is_empty() {
+                let fid = fid.clone();
+                let label = crate::trf!("Use “{}”", typed);
+                m = m.child(
+                    menu_item("lib-pick-contact-typed", t, Some("plus"), label, false)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_cell(r, &fid, Some(Cell::Text(typed.clone())), cx);
+                            this.close_pick(cx);
+                        }))
+                        .test_support(),
+                );
+            }
             let mut shown = 0;
             for c in &s.contacts {
                 let name = c.display_name();
@@ -1784,6 +1870,195 @@ fn field_menu(
     m.into_any_element()
 }
 
+/// A field opened in the panel of a table's fields (D-154): its name, its labels and their
+/// colours (a choice), the column taken away.
+fn field_editor(
+    s: &Session,
+    table: PageId,
+    f: &Field,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let fid = f.id.clone();
+    let renaming = s
+        .library
+        .table
+        .rename
+        .as_ref()
+        .filter(|(r, _, _)| *r == Renaming::Field(table, f.id.clone()))
+        .map(|(_, i, _)| i.clone());
+    let mut d = div()
+        .px(px(10.))
+        .py(px(8.))
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .border_t_1()
+        .border_color(t.line)
+        .bg(t.surface);
+    // The name.
+    d = d.child(match renaming {
+        Some(input) => div()
+            .child(Input::new(&input).id("set-field-rename"))
+            .into_any_element(),
+        None => {
+            let fid = fid.clone();
+            div()
+                .id(SharedString::from(format!("lib-set-rename-{}", f.id)))
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(RADIUS_SM)
+                .border_1()
+                .border_color(t.line)
+                .cursor_text()
+                .child(div().flex_1().truncate().child(f.name.clone()))
+                .child(icon("pen", 12., t.text_faint))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.start_lib_rename(Renaming::Field(table, fid.clone()), window, cx)
+                }))
+                .test_support()
+                .into_any_element()
+        }
+    });
+    if let FieldKind::Choice { options } = &f.kind {
+        d = d.child(
+            div()
+                .pt(px(4.))
+                .text_size(TEXT_XS)
+                .font_weight(W_STRONG)
+                .text_color(t.text_muted)
+                .child(tr("Labels")),
+        );
+        const TONES: [Option<&str>; 7] = [
+            None,
+            Some("accent"),
+            Some("set"),
+            Some("ok"),
+            Some("warn"),
+            Some("danger"),
+            Some("auto"),
+        ];
+        for o in options {
+            let renaming = s
+                .library
+                .table
+                .rename
+                .as_ref()
+                .filter(|(r, _, _)| *r == Renaming::Option(table, f.id.clone(), o.id.clone()))
+                .map(|(_, i, _)| i.clone());
+            let mut swatches = div().flex().items_center().gap(px(3.));
+            for tone in TONES {
+                let on = o.tone.as_deref() == tone;
+                let (fid, oid) = (fid.clone(), o.id.clone());
+                swatches = swatches.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "lib-set-tone-{}-{}",
+                            o.id,
+                            tone.unwrap_or("none")
+                        )))
+                        .size(px(14.))
+                        .rounded_full()
+                        .cursor_pointer()
+                        .bg(match tone {
+                            Some(x) => super::page_blocks::tone_color(t, x),
+                            None => t.text_faint,
+                        })
+                        .when(on, |d| d.border_2().border_color(t.text))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.tone_option(table, &fid, &oid, tone, cx)
+                        }))
+                        .test_support(),
+                );
+            }
+            let (fid2, oid) = (fid.clone(), o.id.clone());
+            d = d.child(
+                div()
+                    .min_h(px(30.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .map(|d| match renaming {
+                        Some(input) => d.child(
+                            div()
+                                .flex_1()
+                                .child(Input::new(&input).id("set-option-rename")),
+                        ),
+                        None => {
+                            let (fid, oid) = (fid2.clone(), oid.clone());
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("lib-set-opt-{}", o.id)))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .cursor_text()
+                                    .child(choice_chip(t, o))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.start_lib_rename(
+                                            Renaming::Option(table, fid.clone(), oid.clone()),
+                                            window,
+                                            cx,
+                                        )
+                                    }))
+                                    .test_support(),
+                            )
+                        }
+                    })
+                    .child(swatches)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("lib-set-opt-del-{}", o.id)))
+                            .cursor_pointer()
+                            .child(icon("x", 12., t.text_faint))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.remove_option(table, &fid2, &oid, cx)
+                            }))
+                            .test_support(),
+                    ),
+            );
+        }
+        let fid = fid.clone();
+        d =
+            d.child(
+                div()
+                    .id(SharedString::from(format!("lib-set-opt-add-{}", f.id)))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .text_color(t.text_muted)
+                    .hover(|d| d.text_color(t.text))
+                    .child(icon("plus", 12., t.text_muted))
+                    .child(tr("Add a label"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.add_option(table, &fid, window, cx)
+                    }))
+                    .test_support(),
+            );
+    }
+    if f.id != TITLE {
+        d = d.child(
+            div()
+                .id(SharedString::from(format!("lib-set-del-{}", f.id)))
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .cursor_pointer()
+                .text_color(t.danger_text)
+                .child(icon("trash", 12., t.danger_text))
+                .child(tr("Delete the column"))
+                .on_click(cx.listener(move |this, _, _, cx| this.remove_field(table, &fid, cx)))
+                .test_support(),
+        );
+    }
+    d
+}
+
 fn settings_panel(
     s: &Session,
     id: PageId,
@@ -1812,7 +2087,41 @@ fn settings_panel(
                 .gap(px(8.))
                 .when(i > 0, |d| d.border_t_1().border_color(t.line))
                 .child(icon(field_icon(&f.kind), 13., t.text_muted))
-                .child(div().flex_1().truncate().child(f.name.clone()))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("lib-set-open-{}", f.id)))
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .cursor_pointer()
+                        .child(div().flex_1().truncate().child(f.name.clone()))
+                        .child(icon(
+                            if s.library.table.set_open.as_deref() == Some(f.id.as_str()) {
+                                "chevron"
+                            } else {
+                                "chevronR"
+                            },
+                            11.,
+                            t.text_faint,
+                        ))
+                        .on_click({
+                            let fid = fid.clone();
+                            cx.listener(move |this, _, _, cx| {
+                                if let Some(s) = this.session() {
+                                    let ui = &mut s.library.table;
+                                    ui.set_open = if ui.set_open.as_deref() == Some(fid.as_str()) {
+                                        None
+                                    } else {
+                                        Some(fid.clone())
+                                    };
+                                }
+                                cx.notify();
+                            })
+                        })
+                        .test_support(),
+                )
                 .child(
                     icon_button(
                         SharedString::from(format!("lib-set-up-{}", f.id)),
@@ -1857,6 +2166,9 @@ fn settings_panel(
                     )
                 }),
         );
+        if s.library.table.set_open.as_deref() == Some(f.id.as_str()) && !n.meta.locked {
+            list = list.child(field_editor(s, id, f, t, cx));
+        }
     }
     div()
         .id("lib-table-settings-panel")
@@ -2934,6 +3246,10 @@ impl CleisApp {
         self.lib_change(table, |d| d.put_field(&f), cx);
         if let Some(s) = self.session() {
             s.library.table.add_field = None;
+            // Named in the panel of the fields when it is open (its box is there).
+            if s.library.table.settings == Some(table) {
+                s.library.table.set_open = Some(fid.clone());
+            }
         }
         self.start_lib_rename(Renaming::Field(table, fid), window, cx);
     }

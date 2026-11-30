@@ -233,12 +233,14 @@ pub struct LibraryUi {
     pub table: super::lib_table::TableUi,
     /// The box adding a task to a page (Tasks block).
     pub task_input: Option<(PageId, Entity<InputState>, Subscription)>,
+    /// A task of the calendar searched to be tied to a page (Tasks block, D-154).
+    pub task_pick: Option<(PageId, Entity<InputState>, Subscription)>,
     /// The text of the block being typed changed elsewhere: the box takes it at the next frame.
     pub resync: bool,
     /// The "+ New" menu of the top bar.
     pub new_menu: bool,
     /// A page dragged in the sidebar, and where it would go: above, into or below a page.
-    pub drop_on: Option<(PageId, DropAt)>,
+    pub drop_on: Option<(PageId, DropAt, PageId)>,
     /// Organizations whose section was asked for (made once by an admin).
     pub asked_sections: BTreeSet<String>,
     /// A tab of a tabs block being renamed.
@@ -251,6 +253,11 @@ pub struct LibraryUi {
     pub blocks_selected: bool,
     /// A new blank page: its title takes the keyboard at the next frame.
     pub focus_title: bool,
+    /// A block dragged by its handle: over which block, which one, above it, its copy.
+    pub block_drop: Option<(String, String, bool, cleis_core::library::Block)>,
+    /// A column of a simple table being widened: page, table, column, x at the start, the
+    /// widths then, the width now.
+    pub grid_resize: Option<(PageId, String, usize, f32, Vec<f32>, f32)>,
     /// The "/" menu scrolls to the line chosen with the arrows.
     pub slash_scroll: gpui_kit::ScrollHandle,
     pub slash_scrolled: std::cell::Cell<Option<usize>>,
@@ -529,7 +536,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         },
     };
     let main_focus = s.main_focus.clone();
-    let resizing = ui.table.resize.is_some();
+    let resizing = ui.table.resize.is_some() || ui.grid_resize.is_some();
     div()
         .flex_1()
         .min_h_0()
@@ -543,11 +550,15 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .when(resizing, |d| {
             d.cursor_col_resize()
                 .on_mouse_move(cx.listener(|this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
-                    this.resize_move(f32::from(ev.position.x), cx)
+                    this.resize_move(f32::from(ev.position.x), cx);
+                    this.grid_resize_move(f32::from(ev.position.x), cx);
                 }))
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| this.resize_end(cx)),
+                    cx.listener(|this, _, _, cx| {
+                        this.resize_end(cx);
+                        this.grid_resize_end(cx);
+                    }),
                 )
         })
         .child(
@@ -637,19 +648,55 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
             .filter(|id| ui.nodes.contains_key(id) && !trashed(ui, *id))
             .collect();
         if !favs.is_empty() {
-            list = list.child(section_head("lib-sec-fav", t, tr("Favorites"), None, cx));
-            for id in favs {
-                list = list.child(node_row(s, id, 0, true, t, cx));
-            }
-        }
-        for (space, name) in sections(s) {
+            let n = favs.len();
             list = list.child(section_head(
-                &format!("lib-sec-{space}"),
+                s,
+                "lib-sec-fav",
                 t,
-                &name,
-                Some(space),
+                "star",
+                tr("Favorites"),
+                None,
+                n,
                 cx,
             ));
+            if !s.prefs.folded_sections.contains("lib-sec-fav") {
+                for id in favs {
+                    list = list.child(node_row(s, id, 0, true, t, cx));
+                }
+            }
+        }
+        let home = s.vault.home_space();
+        for (space, name) in sections(s) {
+            let n = ui
+                .nodes
+                .iter()
+                .filter(|(id, x)| {
+                    x.space == space
+                        && !x.meta.template
+                        && x.meta.kind != NodeKind::Folder
+                        && !trashed(ui, **id)
+                        && x.meta
+                            .parent
+                            .and_then(|p| ui.nodes.get(&p))
+                            .is_none_or(|p| p.meta.kind != NodeKind::Table)
+                })
+                .count();
+            list = list.child(section_head(
+                s,
+                &format!("lib-sec-{space}"),
+                t,
+                if space == home { "user" } else { "users" },
+                &name,
+                Some(space),
+                n,
+                cx,
+            ));
+            if s.prefs
+                .folded_sections
+                .contains(&format!("lib-sec-{space}"))
+            {
+                continue;
+            }
             let roots = children(ui, space, None);
             if roots.is_empty() {
                 list = list.child(
@@ -667,7 +714,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                         .child(icon("plus", 14., t.text_faint))
                         .child(tr("New page"))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_new_page(space, None, Template::Blank, window, cx)
+                            this.create_blank_page(space, None, window, cx)
                         }))
                         .test_support(),
                 );
@@ -676,21 +723,40 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
         }
     }
     let search = ui.search.as_ref().map(|(st, _)| st.clone());
+    let in_trash = ui
+        .nodes
+        .iter()
+        .filter(|(id, n)| n.meta.trashed.is_some() && !trashed_above(ui, **id))
+        .count();
     div()
         .id("lib-sidebar")
-        .w(px(SIDE_W))
+        .w(SIDEBAR_W)
         .flex_none()
         .flex()
         .flex_col()
         .border_r_1()
         .border_color(t.line)
-        .bg(t.chrome)
+        .bg(t.surface)
         .on_mouse_down(
             MouseButton::Right,
             super::ctx::on_right(super::ctx::CtxTarget::Lib(None, None), cx),
         )
+        // Files or folders dropped from the computer: imported (D-154).
+        .drag_over::<gpui_kit::ExternalPaths>(|d, _, _, cx| {
+            d.bg(crate::theme::tokens(cx).accent_soft)
+        })
+        .on_drop(cx.listener(|this, p: &gpui_kit::ExternalPaths, _, cx| {
+            let Some(s) = this.session() else { return };
+            let (space, parent) = import_place(s);
+            this.import_paths(space, parent, p.paths().to_vec(), cx)
+        }))
         .when_some(search, |d, st| {
-            d.child(div().p(px(8.)).child(search_box(&st, "lib-search", t, cx)))
+            d.child(
+                div()
+                    .p(px(8.))
+                    .pb(px(0.))
+                    .child(search_box(&st, "lib-search", t, cx)),
+            )
         })
         .child(
             div()
@@ -700,107 +766,193 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                 .overflow_y_scroll()
                 .child(list),
         )
+        // As the Vault (D-154): Import, then Trash (right-click: empty it).
         .child(
             div()
                 .flex_none()
-                .border_t_1()
-                .border_color(t.line)
                 .p(px(8.))
                 .flex()
                 .flex_col()
-                .child(bottom_row(
-                    "lib-templates",
-                    "file",
-                    tr("Templates"),
-                    ui.mode == LibMode::Templates,
-                    t,
-                    cx,
-                    |this, cx| this.lib_mode(LibMode::Templates, cx),
-                ))
-                .child(bottom_row(
-                    "lib-trash",
-                    "trash",
-                    tr("Trash"),
-                    ui.mode == LibMode::Trash,
-                    t,
-                    cx,
-                    |this, cx| this.lib_mode(LibMode::Trash, cx),
-                )),
+                .gap(px(2.))
+                .child(
+                    bottom_row(
+                        "lib-import",
+                        "upload",
+                        tr("Import"),
+                        None,
+                        false,
+                        t,
+                        cx,
+                        |this, cx| {
+                            let Some(s) = this.session() else { return };
+                            let (space, parent) = import_place(s);
+                            this.import_notion_prompt(space, parent, cx)
+                        },
+                    )
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tr(
+                            "Notion export (zip), Markdown or CSV files",
+                        ))
+                        .build(window, cx)
+                    })
+                    .test_support(),
+                )
+                .child(
+                    bottom_row(
+                        "lib-trash",
+                        "trash",
+                        tr("Trash"),
+                        (in_trash > 0).then_some(in_trash),
+                        ui.mode == LibMode::Trash,
+                        t,
+                        cx,
+                        |this, cx| this.lib_mode(LibMode::Trash, cx),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_ctx(super::ctx::CtxTarget::LibTrash, ev.position, window, cx)
+                        }),
+                    )
+                    .test_support(),
+                ),
         )
 }
 
+/// Where an import goes: the page open (a table: beside it), or the first section.
+pub fn import_place(s: &Session) -> (SpaceId, Option<PageId>) {
+    let open = s
+        .library
+        .open
+        .filter(|_| s.library.mode == LibMode::Page)
+        .and_then(|o| s.library.nodes.get(&o).map(|n| (o, n)));
+    match open {
+        Some((o, n)) => (n.space, Some(o)),
+        None => (
+            sections(s)
+                .first()
+                .map(|x| x.0)
+                .unwrap_or_else(|| s.vault.home_space()),
+            None,
+        ),
+    }
+}
+
+/// Whether a page above this one is in the trash too (it is counted with it).
+fn trashed_above(ui: &LibraryUi, id: PageId) -> bool {
+    ui.nodes
+        .get(&id)
+        .and_then(|n| n.meta.parent)
+        .is_some_and(|p| trashed(ui, p))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn bottom_row(
     id: &'static str,
     icon_name: &'static str,
     label: &str,
+    count: Option<usize>,
     on: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
     f: fn(&mut CleisApp, &mut Context<CleisApp>),
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<Div> {
     div()
         .id(id)
-        .h(px(28.))
+        .h(CONTROL_MD)
         .px(px(8.))
         .flex()
         .items_center()
         .gap(px(8.))
-        .rounded(RADIUS_SM)
+        .rounded(RADIUS_MD)
         .cursor_pointer()
-        .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+        .text_color(if on { t.accent_text } else { t.text_muted })
+        .when(on, |d| d.bg(t.accent_soft))
         .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
-        .child(icon(icon_name, 14., t.text_muted))
-        .child(label.to_owned())
+        .child(icon(
+            icon_name,
+            16.,
+            if on { t.accent_text } else { t.text_muted },
+        ))
+        .child(div().flex_1().child(label.to_owned()))
+        .when_some(count, |d, n| {
+            d.child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(n.to_string()),
+            )
+        })
         .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
-        .test_support()
 }
 
+/// A section of the sidebar, as the Vault draws its own (D-154): its icon, its name, how many
+/// pages it holds, "+" for a new page.
+#[allow(clippy::too_many_arguments)]
 fn section_head(
+    s: &Session,
     id: &str,
     t: &Tokens,
+    ico: &str,
     name: &str,
     space: Option<SpaceId>,
+    count: usize,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
-    let group: SharedString = format!("{id}-g").into();
+    let folded = s.prefs.folded_sections.contains(id);
     div()
         .id(SharedString::from(id.to_owned()))
-        .group(group.clone())
-        .mt(px(12.))
-        .h(px(24.))
-        .px(px(8.))
+        .relative()
+        .mt(px(10.))
+        .h(CONTROL_MD)
+        .pl(px(8.))
+        .pr(px(4.))
         .flex()
         .items_center()
-        .text_size(TEXT_XS)
-        .font_weight(W_STRONG)
-        .text_color(t.text_muted)
-        .child(div().flex_1().truncate().child(name.to_owned()))
+        .gap(px(8.))
+        .rounded(RADIUS_MD)
+        .font_weight(W_MEDIUM)
+        .text_color(t.text)
+        .child(icon(ico, 16., t.text_muted))
+        // On hover, its icon becomes the arrow that folds it (D-154), as in the Vault.
+        .child(super::sidebar::fold_icon(id, ico, folded, false, t, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(name.to_owned()),
+        )
+        .child(
+            div()
+                .text_size(TEXT_SM)
+                .font_weight(W_REGULAR)
+                .text_color(t.text_faint)
+                .child(count.to_string()),
+        )
         .when_some(space, |d, space| {
             d.on_mouse_down(
                 MouseButton::Right,
                 super::ctx::on_right(super::ctx::CtxTarget::Lib(None, Some(space)), cx),
             )
             .child(
-                div()
-                    .id(SharedString::from(format!("lib-add-{space}")))
-                    .invisible()
-                    .group_hover(group.clone(), |d| d.visible())
-                    .size(px(20.))
-                    .rounded(RADIUS_SM)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(t.surface_hover))
-                    .child(icon("plus", 12., t.text_muted))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("New page")).build(window, cx)
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.open_new_page(space, None, Template::Blank, window, cx)
-                    }))
-                    .test_support(),
+                icon_button(
+                    SharedString::from(format!("lib-add-{space}")),
+                    t,
+                    "plus",
+                    true,
+                )
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tr("New page")).build(window, cx)
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.create_blank_page(space, None, window, cx)
+                }))
+                .test_support(),
             )
         })
         .test_support()
@@ -889,43 +1041,29 @@ fn node_row(
             )
             .into_any_element();
     }
-    let drop_here = ui.drop_on.filter(|(p, _)| *p == id).map(|(_, at)| at);
+    let drop_here = ui.drop_on.filter(|(p, _, _)| *p == id).map(|(_, at, _)| at);
+    let dragged = ui.drop_on.map(|(_, _, d)| d);
     let can_hold = n.meta.kind != NodeKind::Table;
     let title = title_of(ui, id);
-    div()
+    let row = div()
         .id(SharedString::from(key))
         .group(group.clone())
-        .h(px(28.))
+        .h(CONTROL_MD)
         .pl(px(4. + depth as f32 * 14.))
         .pr(px(8.))
         .flex()
         .items_center()
         .gap(px(4.))
-        .rounded(RADIUS_SM)
+        .rounded(RADIUS_MD)
         .cursor_pointer()
+        .text_color(t.text_muted)
         .when(selected, |d| d.bg(t.accent_soft).text_color(t.accent_text))
         .when(!selected, |d| d.hover(|d| d.bg(t.surface_hover)))
         .relative()
         .when(drop_here == Some(DropAt::Into), |d| {
             d.border_1().border_color(t.focus)
         })
-        .when(
-            matches!(drop_here, Some(DropAt::Before | DropAt::After)),
-            |d| {
-                let before = drop_here == Some(DropAt::Before);
-                d.child(
-                    div()
-                        .absolute()
-                        .left(px(4. + depth as f32 * 14.))
-                        .right(px(4.))
-                        .h(px(2.))
-                        .rounded_full()
-                        .bg(t.focus)
-                        .when(before, |d| d.top(px(-1.)))
-                        .when(!before, |d| d.bottom(px(-1.))),
-                )
-            },
-        )
+        .when(dragged == Some(id), |d| d.opacity(0.4))
         .child(
             div()
                 .id(SharedString::from(format!("lib-fold-{id}")))
@@ -949,7 +1087,7 @@ fn node_row(
                 }))
                 .test_support(),
         )
-        .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+        .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 16.))
         .child(
             div()
                 .flex_1()
@@ -1009,9 +1147,9 @@ fn node_row(
                     };
                     if let Some(s) = this.session()
                         && d != id
-                        && s.library.drop_on != Some((id, at))
+                        && s.library.drop_on != Some((id, at, d))
                     {
-                        s.library.drop_on = Some((id, at));
+                        s.library.drop_on = Some((id, at, d));
                         cx.notify();
                     }
                 }
@@ -1021,16 +1159,62 @@ fn node_row(
             let at = this
                 .session()
                 .and_then(|s| s.library.drop_on)
-                .filter(|(p, _)| *p == id)
-                .map_or(DropAt::Into, |(_, a)| a);
+                .filter(|(p, _, _)| *p == id)
+                .map_or(DropAt::Into, |(_, a, _)| a);
             match at {
                 DropAt::Into => this.move_page_into(d.id, Some(id), cx),
                 DropAt::Before => this.move_page_beside(d.id, id, false, cx),
                 DropAt::After => this.move_page_beside(d.id, id, true, cx),
             }
         }))
-        .test_support()
-        .into_any_element()
+        .test_support();
+    // Above or below: the page dragged is drawn where it would land (D-154).
+    let ghost = |p: PageId| {
+        let n = ui.nodes.get(&p);
+        div()
+            .h(CONTROL_MD)
+            .ml(px(4. + depth as f32 * 14. + 22.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_dashed()
+            .border_color(t.focus)
+            .bg(t.focus.opacity(0.06))
+            .opacity(0.75)
+            .text_color(t.text_muted)
+            .child(page_icon(
+                t,
+                n.and_then(|n| n.meta.icon.as_deref()),
+                n.map_or(NodeKind::Page, |n| n.meta.kind),
+                16.,
+            ))
+            .child(div().truncate().child(title_of(ui, p)))
+            .id(SharedString::from(format!("lib-ghost-{id}")))
+            .on_drop(
+                cx.listener(move |this, d: &PageDrag, _, cx| match drop_here {
+                    Some(DropAt::Before) => this.move_page_beside(d.id, id, false, cx),
+                    _ => this.move_page_beside(d.id, id, true, cx),
+                }),
+            )
+    };
+    match (drop_here, dragged) {
+        (Some(DropAt::Before), Some(p)) => div()
+            .flex()
+            .flex_col()
+            .child(ghost(p))
+            .child(row)
+            .into_any_element(),
+        (Some(DropAt::After), Some(p)) => div()
+            .flex()
+            .flex_col()
+            .child(row)
+            .child(ghost(p))
+            .into_any_element(),
+        _ => row.into_any_element(),
+    }
 }
 
 // ---------- the main area ----------
@@ -1210,12 +1394,26 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
         } else {
             col = col.child(super::page_blocks::blocks(s, id, n, t, cx));
         }
+        let space = n.space;
         div()
             .id("lib-page-scroll")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .pt(px(28.))
+            // Right-click beside the blocks: the page's menu (new page, import…) (D-154).
+            .on_mouse_down(
+                MouseButton::Right,
+                super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(id), Some(space)), cx),
+            )
+            .drag_over::<gpui_kit::ExternalPaths>(|d, _, _, cx| {
+                d.bg(crate::theme::tokens(cx).accent_soft.opacity(0.4))
+            })
+            .on_drop(
+                cx.listener(move |this, p: &gpui_kit::ExternalPaths, _, cx| {
+                    this.import_paths(space, Some(id), p.paths().to_vec(), cx)
+                }),
+            )
             .child(col)
             .into_any_element()
     };
@@ -2741,6 +2939,66 @@ impl CleisApp {
         }
     }
 
+    /// A template's table views with no table yet (the Project page's): a Project Table is
+    /// made under the page for each, with its usual columns, and shown there (D-154).
+    pub fn make_missing_tables(&mut self, page: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&page) else {
+            return;
+        };
+        let space = n.space;
+        let empty: Vec<String> = super::page_blocks::flatten(&n.blocks)
+            .into_iter()
+            .filter(|b| b.kind == cleis_core::library::BlockKind::TableView && b.target.is_none())
+            .map(|b| b.id.clone())
+            .collect();
+        for block in empty {
+            let Some(s) = self.session() else { return };
+            let cur = s.prefs.currency.clone();
+            let opts = templates::options(Template::ProjectTable, &cur, &|x| tr_dyn(x));
+            let id = PageId::new();
+            let d = templates::build(
+                Template::ProjectTable,
+                id,
+                &tr_dyn("Projects"),
+                Some(page),
+                opts.as_ref(),
+                &|x| tr_dyn(x),
+            );
+            if let Some(m) = me(s, space) {
+                let _ = d.set_author(m);
+                d.touch(Some(m));
+            }
+            let view = d.views().first().map(|v| v.id.clone());
+            s.library.nodes.insert(id, Node::new(space, d));
+            save(s, id);
+            let key = cleis_core::library::Target::Page(id).key();
+            self.lib_change(
+                page,
+                |d| {
+                    d.set_target(&block, Some(&key))?;
+                    d.set_view(&block, view.as_deref())
+                },
+                cx,
+            );
+        }
+    }
+
+    /// Right-click › New page › a template (D-154): made at once with its usual options; its
+    /// columns, labels and views are changed later in the table's settings.
+    pub fn create_from_template(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        tpl: Template,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new(space, parent, tpl, false, window, cx);
+        self.new_page_options(cx);
+        self.create_new_page(window, cx);
+    }
+
     /// "/" › Project table: its options, then the table made under the page and shown in it.
     pub fn new_embedded_table(
         &mut self,
@@ -2760,7 +3018,9 @@ impl CleisApp {
         if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
             np.embed = Some((page, block.to_owned()));
         }
+        // Made at once (D-154): its columns are changed afterwards in its settings.
         self.new_page_options(cx);
+        self.create_new_page(window, cx);
     }
 
     pub fn pick_template(&mut self, tpl: Template, own: Option<PageId>, cx: &mut Context<Self>) {
@@ -2888,6 +3148,9 @@ impl CleisApp {
             s.prefs.library.open.insert(p.to_string());
         }
         save(s, id);
+        self.make_missing_tables(id, cx);
+        let Some(s) = self.session() else { return };
+        let _ = &s;
         if let Some((host, block)) = np.embed.clone() {
             // Shown in the page it was made from, which stays open.
             let view = s
@@ -2984,6 +3247,56 @@ impl CleisApp {
     }
 
     /// Erases a page for good, with the pages under it.
+    /// Right-click on the Library's Trash › Empty: asked first (it cannot be undone).
+    pub fn ask_empty_lib_trash(&mut self, cx: &mut Context<Self>) {
+        let n = self
+            .session()
+            .map(|s| {
+                s.library
+                    .nodes
+                    .iter()
+                    .filter(|(id, n)| n.meta.trashed.is_some() && !trashed_above(&s.library, **id))
+                    .count()
+            })
+            .unwrap_or(0);
+        if n == 0 {
+            return;
+        }
+        self.ask(
+            crate::app::Confirm {
+                title: crate::trf!(
+                    "Delete {} page{} for good?",
+                    n,
+                    if n == 1 { "" } else { "s" }
+                )
+                .into(),
+                body: "They are erased from this computer and cannot be restored.".into(),
+                button: tr("Empty trash").into(),
+                action: crate::app::ConfirmAction::EmptyLibTrash,
+                alt: None,
+            },
+            cx,
+        )
+    }
+
+    pub fn empty_lib_trash(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let ids: Vec<PageId> = s
+            .library
+            .nodes
+            .iter()
+            .filter(|(id, n)| n.meta.trashed.is_some() && !trashed_above(&s.library, **id))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            self.erase_page(id, cx);
+        }
+        if let Some(s) = self.session() {
+            s.toast = Some(tr("Trash emptied").into());
+        }
+        cx.notify();
+    }
+
     pub fn erase_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let mut all = vec![id];
@@ -3413,11 +3726,35 @@ impl CleisApp {
             let Ok(Ok(Some(paths))) = rx.await else {
                 return;
             };
+            this.update(cx, |this, cx| this.import_paths(space, parent, paths, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Files or folders dropped on the Library (or chosen): read in the background, then made
+    /// pages (D-154).
+    pub fn import_paths(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        paths: Vec<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
             let read = cx
                 .background_spawn(async move { notion_files(&paths) })
                 .await;
             this.update(cx, |this, cx| match read {
-                Ok(files) => this.import_notion(space, parent, &files, cx),
+                Ok(files) if !files.is_empty() => this.import_notion(space, parent, &files, cx),
+                Ok(_) => {
+                    if let Some(s) = this.session() {
+                        s.toast = Some(
+                            tr("Nothing to import: a Notion export, Markdown or CSV files").into(),
+                        );
+                    }
+                    cx.notify();
+                }
                 Err(e) => {
                     if let Some(s) = this.session() {
                         s.toast = Some(crate::trf!("Not imported: {}", e).into());

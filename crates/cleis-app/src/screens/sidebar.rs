@@ -199,7 +199,8 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .iter()
                 .filter(|sp| !sp.for_contacts && sp.kind == SpaceKind::Personal && sp.id != home),
         );
-        for sp in folders {
+        let folded = s.prefs.folded_sections.contains(&format!("sp-{home}"));
+        for sp in folders.into_iter().filter(|_| !folded) {
             d = match &s.folder {
                 Some(FolderDialog::Rename(id, input)) if *id == sp.id => {
                     d.child(super::folders::edit_row(input, t, cx))
@@ -256,7 +257,8 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     && o.names.contains_key(&sp.id)
             }),
         );
-        for sp in spaces {
+        let folded = s.prefs.folded_sections.contains(&format!("org-{okey}"));
+        for sp in spaces.into_iter().filter(|_| !folded) {
             d = d.child(folder_row(s, t, sp, false, cx));
         }
     }
@@ -442,7 +444,10 @@ fn section(
 ) -> impl IntoElement {
     let org_key = id.strip_prefix("org-").map(str::to_owned);
     let active = s.filter == filter;
+    let folded = s.prefs.folded_sections.contains(id);
     row(s, t, id, ico, label, Some(n), filter, 0., cx)
+        .relative()
+        .child(fold_icon(id, ico, folded, active, t, cx))
         .font_weight(W_MEDIUM)
         .when(!active, |d| d.text_color(t.text))
         .when_some(add, |d, (add_id, tipt)| {
@@ -462,6 +467,68 @@ fn section(
                     .test_support(),
             )
         })
+        .test_support()
+}
+
+/// A section's icon (D-154): on hover, the arrow that folds or unfolds its folders, as the
+/// groups of the list do.
+pub fn fold_icon(
+    key: &str,
+    ico: &str,
+    folded: bool,
+    active: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let _ = (ico, active);
+    let k = key.to_owned();
+    let g: SharedString = format!("{key}-fold").into();
+    let arrow = |name: &str| {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(20.))
+            .rounded(px(5.))
+            .bg(t.surface_active)
+            .child(icon(name, 14., t.text))
+    };
+    div()
+        .id(SharedString::from(format!("{key}-fold")))
+        .group(g.clone())
+        .absolute()
+        .left(px(6.))
+        .top(px(4.))
+        .size(px(20.))
+        .flex()
+        .items_center()
+        .justify_center()
+        // The row's own icon shows through; the arrow covers it on hover.
+        .child(
+            arrow(if folded { "chevronR" } else { "chevron" })
+                .absolute()
+                .top_0()
+                .left_0()
+                .invisible()
+                .group_hover(g.clone(), |d| d.visible()),
+        )
+        .tooltip(tip(if folded {
+            tr("Click to unfold")
+        } else {
+            tr("Click to fold")
+        }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            let k = k.clone();
+            this.update_prefs(
+                |p| {
+                    if !p.folded_sections.remove(&k) {
+                        p.folded_sections.insert(k);
+                    }
+                },
+                cx,
+            );
+        }))
         .test_support()
 }
 

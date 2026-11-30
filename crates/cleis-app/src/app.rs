@@ -75,6 +75,8 @@ pub struct Confirm {
 pub enum ConfirmAction {
     PurgeEntry(EntryId),
     EmptyTrash,
+    /// The Library's trash (D-154).
+    EmptyLibTrash,
     DeleteContact(cleis_core::ContactId),
     // Audit U-1: the organization's actions that cannot be undone from this window.
     RemoveMember(cleis_core::MemberId),

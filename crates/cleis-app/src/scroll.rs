@@ -78,6 +78,26 @@ pub fn bar<H: gpui_kit::base::ScrollbarHandle + Clone>(handle: &H, t: &Tokens) -
         })
 }
 
+/// The bar under a sideways area (a table wider than its page).
+pub fn hbar<H: gpui_kit::base::ScrollbarHandle + Clone>(handle: &H, t: &Tokens) -> Scrollbar {
+    let (faint, muted, line) = (t.text_faint, t.text_muted, t.range_track_bg);
+    Scrollbar::horizontal(handle)
+        .mode(ScrollbarMode::Always)
+        .styles(move |s| {
+            s.track(|t| t.bg(gpui_kit::transparent_black()).width(px(10.)))
+                .track_hover(|t| t.bg(line.opacity(0.5)).width(px(10.)))
+                .thumb(|th| {
+                    th.bg(faint)
+                        .width(px(4.))
+                        .inset(px(3.))
+                        .radius(px(2.))
+                        .min_length(px(24.))
+                })
+                .thumb_hover(|th| th.bg(muted).width(px(4.)).inset(px(3.)).radius(px(2.)))
+                .thumb_active(|th| th.bg(muted).width(px(4.)).inset(px(3.)).radius(px(2.)))
+        })
+}
+
 /// `el` (an `overflow_y_scroll` area, `key` naming its position) with its bar and the middle
 /// click. The returned box takes `el`'s place: it grows as a column child (`flex_1`).
 pub fn area(

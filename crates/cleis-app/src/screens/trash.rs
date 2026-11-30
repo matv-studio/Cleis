@@ -416,6 +416,7 @@ impl CleisApp {
             ConfirmAction::RevokeCloud => self.revoke_cloud(cx),
             ConfirmAction::RemovePassword => self.remove_password(cx),
             ConfirmAction::DeleteBackups => self.delete_backups(cx),
+            ConfirmAction::EmptyLibTrash => self.empty_lib_trash(cx),
             ConfirmAction::EmptyTrash => {
                 let ids: Vec<_> = s.trash.iter().map(|e| e.id).collect();
                 let mut failed = 0;

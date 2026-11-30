@@ -1940,5 +1940,17 @@
   "85 mm f/1.8": "85 mm f/1,8",
   "Batteries": "Batteries",
   "4, charged the day before": "4, chargées la veille",
-  "Insurance renewed until `2027-06`.": "Assurance renouvelée jusqu'à `2027-06`."
+  "Insurance renewed until `2027-06`.": "Assurance renouvelée jusqu'à `2027-06`.",
+  "Drag to move · right-click for the menu": "Glisser pour déplacer · clic droit pour le menu",
+  "Use “{}”": "Utiliser « {} »",
+  "Add a label": "Ajouter une étiquette",
+  "Notion export (zip), Markdown or CSV files": "Export Notion (zip), fichiers Markdown ou CSV",
+  "Nothing to import: a Notion export, Markdown or CSV files": "Rien à importer : un export Notion, des fichiers Markdown ou CSV",
+  "Delete {} page{} for good?": "Supprimer définitivement {} page{} ?",
+  "Choose its day, to place it in the calendar": "Choisissez son jour, pour la placer dans le calendrier",
+  "Choose how long it takes": "Choisissez sa durée",
+  "Add a task of the calendar": "Ajouter une tâche du calendrier",
+  "Search the calendar": "Chercher dans le calendrier",
+  "No task of the calendar found": "Aucune tâche du calendrier trouvée",
+  "Projects, tasks and notes": "Projets, tâches et notes"
 }

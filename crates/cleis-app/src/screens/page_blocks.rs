@@ -343,6 +343,77 @@ pub struct BlockDrag {
     pub page: PageId,
     pub block: String,
     pub label: String,
+    /// The block itself, drawn under the pointer and where it would land (D-154).
+    pub copy: Block,
+}
+
+/// A block as it is dragged: its look, smaller, under the pointer.
+pub struct BlockGhost(pub Block);
+
+impl gpui_kit::Render for BlockGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = crate::theme::tokens(cx).clone();
+        div()
+            .w(px(460.))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(RADIUS_MD)
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
+            .opacity(0.92)
+            .child(block_look(&self.0, &t))
+    }
+}
+
+/// A block drawn without its controls (a drag, the place it would land).
+pub fn block_look(b: &Block, t: &Tokens) -> Div {
+    let (size, weight) = match b.kind {
+        BlockKind::H1 => (22., W_STRONG),
+        BlockKind::H2 => (18., W_STRONG),
+        BlockKind::H3 => (16., W_STRONG),
+        _ => (14., FontWeight(400.)),
+    };
+    let text = cleis_core::inline::parse(&b.text).text;
+    let prefix: Option<String> = match b.kind {
+        BlockKind::Bullet => Some("•".into()),
+        BlockKind::Number => Some("1.".into()),
+        BlockKind::Task => Some(if b.checked { "☑" } else { "☐" }.into()),
+        BlockKind::Toggle => Some("▸".into()),
+        BlockKind::Callout => Some(b.icon.clone().unwrap_or_else(|| "💡".into())),
+        _ => None,
+    };
+    let label = match b.kind {
+        BlockKind::Grid => tr("Table").to_owned(),
+        BlockKind::TableView => tr("Table").to_owned(),
+        BlockKind::Divider => "———".into(),
+        BlockKind::Tasks => tr("Tasks").to_owned(),
+        BlockKind::Pages => tr("Notes").to_owned(),
+        BlockKind::Link => tr("Link").to_owned(),
+        _ if text.is_empty() => " ".into(),
+        _ => text.chars().take(160).collect(),
+    };
+    div()
+        .flex()
+        .items_start()
+        .gap(px(8.))
+        .text_size(px(size))
+        .font_weight(weight)
+        .text_color(t.text)
+        .when(b.kind == BlockKind::Code, |d| d.font_family(FONT_MONO))
+        .when_some(prefix, |d, p| {
+            d.child(div().text_color(t.text_muted).child(p))
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label),
+        )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -557,11 +628,16 @@ fn block_row(
         .filter(|sl| sl.page == page && sl.block == id);
     // The handle and "+" sit in the margin, centred on the first line of text; the row reaches
     // into the margin so that the pointer going to them stays over it (D-153).
+    // (space above the first line, its height), as each kind draws it.
     let (pad, first) = match b.kind {
         BlockKind::Callout => (13., LINE),
         BlockKind::Code => (11., 20.),
-        BlockKind::Divider | BlockKind::Grid => (0., LINE),
-        BlockKind::TableView | BlockKind::Link | BlockKind::Tasks | BlockKind::Pages => (4., 28.),
+        BlockKind::Grid => (5., LINE),
+        BlockKind::Divider => (0., LINE),
+        BlockKind::Link => (0., LINE + 4.),
+        BlockKind::TableView => (6., 32.),
+        BlockKind::Tasks | BlockKind::Pages => (16., 32.),
+        BlockKind::Tabs => (0., 32.),
         _ => (0., line),
     };
     let row = div()
@@ -617,7 +693,15 @@ fn block_row(
                         .cursor_grab()
                         .hover(|d| d.bg(t.surface_hover))
                         .child(icon("grip", 14., t.text_faint))
-                        .on_mouse_down(MouseButton::Left, {
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tr(
+                                "Drag to move · right-click for the menu",
+                            ))
+                            .build(window, cx)
+                        })
+                        // Left button: drag only; the menu is on the right button (D-154).
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Right, {
                             let bid = bid.clone();
                             cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
                                 cx.stop_propagation();
@@ -629,26 +713,57 @@ fn block_row(
                                 page,
                                 block: bid.clone(),
                                 label: label.clone(),
+                                copy: b.clone(),
                             },
-                            |d, _, _, cx| cx.new(|_| super::library::PageGhost(d.label.clone())),
+                            |d, _, _, cx| cx.new(|_| BlockGhost(d.copy.clone())),
                         )
                         .test_support(),
                 ),
         )
         .when_some(prefix, |d, p| d.child(p))
         .child(content)
-        .drag_over::<BlockDrag>(|d, _, _, _| {
-            d.border_b_2()
-                .border_color(gpui_kit::hsla(0.11, 0.6, 0.5, 1.))
+        // A block dragged over this one: where it would land is drawn (D-154).
+        .on_drag_move::<BlockDrag>({
+            let bid = bid.clone();
+            cx.listener(
+                move |this, ev: &gpui_kit::DragMoveEvent<BlockDrag>, _, cx| {
+                    if !ev.bounds.contains(&ev.event.position) {
+                        return;
+                    }
+                    let d = ev.drag(cx);
+                    if d.page != page {
+                        return;
+                    }
+                    let above = ev.event.position.y < ev.bounds.center().y;
+                    let want = Some((bid.clone(), d.block.clone(), above, d.copy.clone()));
+                    if let Some(s) = this.session()
+                        && s.library.block_drop.as_ref().map(|x| (&x.0, x.2))
+                            != want.as_ref().map(|x| (&x.0, x.2))
+                    {
+                        s.library.block_drop = want;
+                        cx.notify();
+                    }
+                },
+            )
         })
         .on_drop({
             let bid = bid.clone();
             cx.listener(move |this, d: &BlockDrag, _, cx| {
-                if d.page == page {
+                let above = this
+                    .session()
+                    .and_then(|s| s.library.block_drop.take())
+                    .is_some_and(|x| x.0 == bid && x.2);
+                if d.page == page && d.block != bid {
                     let from = d.block.clone();
                     let to = bid.clone();
-                    this.lib_change(page, |doc| doc.move_to(&from, Place::After(to)), cx);
+                    let place = if above {
+                        Place::Before(to)
+                    } else {
+                        Place::After(to)
+                    };
+                    this.lib_change(page, |doc| doc.move_to(&from, place), cx);
                 }
+                cx.notify();
             })
         })
         // A page dragged from the sidebar: a link to it under this block (D-153).
@@ -668,6 +783,57 @@ fn block_row(
                 px(line + top),
             ))
         });
+    // The block being dragged stays faint in its place; where it would land, its look.
+    let drop = s.library.block_drop.as_ref();
+    let dragged_here = drop.is_some_and(|x| x.1 == id);
+    let row = row.when(dragged_here, |d| d.opacity(0.35));
+    let slot = drop.filter(|x| x.0 == id && x.1 != id).map(|x| {
+        (
+            x.2,
+            div()
+                .ml(px(0.))
+                .my(px(2.))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(RADIUS_SM)
+                .border_1()
+                .border_dashed()
+                .border_color(t.focus)
+                .bg(t.focus.opacity(0.06))
+                .opacity(0.7)
+                .child(block_look(&x.3, t))
+                .id(SharedString::from(format!("blk-slot-{id}")))
+                .on_drop({
+                    let (to, above) = (id.clone(), x.2);
+                    cx.listener(move |this, d: &BlockDrag, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.library.block_drop = None;
+                        }
+                        if d.page == page && d.block != to {
+                            let place = if above {
+                                Place::Before(to.clone())
+                            } else {
+                                Place::After(to.clone())
+                            };
+                            let from = d.block.clone();
+                            this.lib_change(page, |doc| doc.move_to(&from, place), cx);
+                        }
+                        cx.notify();
+                    })
+                }),
+        )
+    });
+    let row: AnyElement = match slot {
+        Some((above, ghost)) => {
+            let d = div().flex().flex_col();
+            if above {
+                d.child(ghost).child(row).into_any_element()
+            } else {
+                d.child(row).child(ghost).into_any_element()
+            }
+        }
+        None => row.into_any_element(),
+    };
     // A toggle's content, indented; hidden when folded.
     if b.kind == BlockKind::Toggle && !b.collapsed {
         return div()
@@ -1152,6 +1318,82 @@ fn link_block(
         .into_any_element()
 }
 
+/// Tasks of the calendar not yet tied to this page, found by their words: one picked is tied
+/// to it (D-154).
+fn task_pick(
+    s: &Session,
+    page: PageId,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<AnyElement> {
+    let (p, input, _) = s.library.task_pick.as_ref()?;
+    if *p != page {
+        return None;
+    }
+    let q = cleis_core::text::fold(input.read(cx).value().trim());
+    let mut found: Vec<&cleis_core::Task> = s
+        .agenda
+        .tasks
+        .iter()
+        .filter(|k| k.page != Some(page) && k.done.is_none())
+        .filter(|k| q.is_empty() || cleis_core::text::fold(&k.title).contains(&q))
+        .collect();
+    found.sort_by_key(|k| (k.day.unwrap_or(i64::MAX), k.title.clone()));
+    let mut m = menu_box(t)
+        .relative()
+        .w(px(420.))
+        .max_h(px(320.))
+        .id("lib-task-pick")
+        .overflow_y_scroll()
+        .child(search_box(input, "lib-task-pick-search", t, cx));
+    if found.is_empty() {
+        m = m.child(
+            div()
+                .px(px(8.))
+                .py(px(6.))
+                .text_color(t.text_faint)
+                .child(tr("No task of the calendar found")),
+        );
+    }
+    for k in found.into_iter().take(40) {
+        let kid = k.id;
+        let when = k.day.map(super::agenda::short_date).unwrap_or_default();
+        m = m.child(
+            div()
+                .id(SharedString::from(format!("lib-task-pick-{kid}")))
+                .h(px(30.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon("checkbox", 13., t.text_muted))
+                .child(div().flex_1().min_w_0().truncate().child(k.title.clone()))
+                .child(
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(when),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.tie_task(page, kid, cx)))
+                .test_support(),
+        );
+    }
+    Some(
+        div()
+            .pt(px(4.))
+            .child(m.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                if let Some(s) = this.session() {
+                    s.library.task_pick = None;
+                }
+                cx.notify();
+            })))
+            .into_any_element(),
+    )
+}
+
 /// The page's tasks, from the calendar (mockup Lib-Project).
 fn tasks_block(s: &Session, page: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let mut tasks: Vec<&cleis_core::Task> = s
@@ -1294,17 +1536,37 @@ fn tasks_block(s: &Session, page: PageId, t: &Tokens, cx: &mut Context<CleisApp>
                 )
                 .child(
                     icon_button(
+                        SharedString::from(format!("lib-task-link-{page}")),
+                        t,
+                        "chain",
+                        true,
+                    )
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tr("Add a task of the calendar"))
+                            .build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_task_pick(page, window, cx)
+                    }))
+                    .test_support(),
+                )
+                .child(
+                    icon_button(
                         SharedString::from(format!("lib-task-add-{page}")),
                         t,
                         "plus",
                         true,
                     )
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tr("New task")).build(window, cx)
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_page_task(page, window, cx)
                     }))
                     .test_support(),
                 ),
         )
+        .when_some(task_pick(s, page, t, cx), |d, p| d.child(p))
         .child(
             div()
                 .border_t_1()
@@ -1526,7 +1788,16 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
         s.library.slash_scrolled.set(Some(c));
         s.library.slash_scroll.scroll_to_item(c);
     }
-    m.test_support()
+    // A click anywhere else closes it (D-154).
+    m.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+        if let Some(s) = this.session()
+            && s.library.slash.take().is_some()
+        {
+            s.library.slash_scrolled.set(None);
+            cx.notify();
+        }
+    }))
+    .test_support()
 }
 
 /// How many lines the "/" menu shows now.
@@ -2647,16 +2918,9 @@ impl CleisApp {
         else {
             return;
         };
+        // Its day and its length asked first (D-154), then the box points at the task.
         let title = cleis_core::inline::parse(&b.text).text;
-        let Some(k) = self.new_page_task(page, &title, cx) else {
-            return;
-        };
-        let key = format!("task:{k}");
-        self.lib_change(page, |d| d.set_target(&id, Some(&key)), cx);
-        if let Some(s) = self.session() {
-            s.ctx = None;
-        }
-        self.edit_task(k, window, cx);
+        self.page_task_form(page, &title, Some(id), window, cx);
     }
 
     /// A task of the calendar belonging to `page`: in the organization's calendar for a page of
@@ -2698,38 +2962,36 @@ impl CleisApp {
         Some(id)
     }
 
-    pub fn start_page_task(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
-        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("New task")));
+    /// The Tasks block's link: a task of the calendar searched, to be tied to the page.
+    pub fn start_task_pick(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search the calendar")));
         st.update(cx, |i, cx| i.focus(window, cx));
-        let sub = cx.subscribe_in(
-            &st,
-            window,
-            move |this, input, ev: &InputEvent, window, cx| match ev {
-                InputEvent::PressEnter { .. } => {
-                    let v = input.read(cx).value().trim().to_string();
-                    if !v.is_empty() {
-                        this.new_page_task(page, &v, cx);
-                        input.update(cx, |i, cx| i.set_value("", window, cx));
-                    } else if let Some(s) = this.session() {
-                        s.library.task_input = None;
-                    }
-                    cx.notify();
-                }
-                InputEvent::Blur => {
-                    if input.read(cx).value().trim().is_empty()
-                        && let Some(s) = this.session()
-                    {
-                        s.library.task_input = None;
-                        cx.notify();
-                    }
-                }
-                _ => {}
-            },
-        );
+        let sub = cx.subscribe_in(&st, window, |_, _, _: &InputEvent, _, cx| cx.notify());
         if let Some(s) = self.session() {
-            s.library.task_input = Some((page, st, sub));
+            s.library.task_pick = Some((page, st, sub));
         }
         cx.notify();
+    }
+
+    /// A task of the calendar tied to a page (it shows in its Tasks block).
+    pub fn tie_task(&mut self, page: PageId, task: TaskId, cx: &mut Context<Self>) {
+        self.remember(vec![], vec![task]);
+        let Some(s) = self.session() else { return };
+        s.library.task_pick = None;
+        if let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == task) {
+            k.page = Some(page);
+            k.updated = cleis_core::now();
+            let k = k.clone();
+            if let Err(e) = s.vault.put_task(&k) {
+                s.toast = Some(crate::trf!("Not saved: {}", e).into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// The Tasks block's "+": the task form, its day and length asked for (D-154).
+    pub fn start_page_task(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.page_task_form(page, "", None, window, cx);
     }
 
     /// An empty page filled from a template.
@@ -2785,6 +3047,7 @@ impl CleisApp {
             },
             cx,
         );
+        self.make_missing_tables(page, cx);
         self.focus_first_block(page, window, cx);
     }
 }
@@ -2900,7 +3163,38 @@ impl CleisApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.lib_change(page, |d| d.grid_add_col(grid, at), cx);
+        // The widths follow: a new column at its place, the default width.
+        let widths = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| n.doc.block(grid))
+            .map(|g| {
+                let cols = g
+                    .children
+                    .iter()
+                    .map(|r| r.children.len())
+                    .max()
+                    .unwrap_or(1);
+                let mut w = grid_widths(&g, cols);
+                w.insert(at.min(w.len()), GRID_COL);
+                w
+            });
+        self.lib_change(
+            page,
+            |d| {
+                d.grid_add_col(grid, at)?;
+                if let Some(w) = &widths {
+                    let v = w
+                        .iter()
+                        .map(|w| (w.round() as i64).to_string())
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    d.set_view(grid, Some(&v))?;
+                }
+                Ok(())
+            },
+            cx,
+        );
         if let Some(s) = self.session() {
             s.ctx = None;
         }
@@ -2938,7 +3232,29 @@ impl CleisApp {
                 }
             }
             GridAct::DelCol => {
-                self.lib_change(page, |d| d.grid_remove_col(&g.id, c), cx);
+                let cols = g
+                    .children
+                    .iter()
+                    .map(|r| r.children.len())
+                    .max()
+                    .unwrap_or(1);
+                let mut w = grid_widths(&g, cols);
+                if c < w.len() && w.len() > 1 {
+                    w.remove(c);
+                }
+                let v = w
+                    .iter()
+                    .map(|w| (w.round() as i64).to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                self.lib_change(
+                    page,
+                    |d| {
+                        d.grid_remove_col(&g.id, c)?;
+                        d.set_view(&g.id, Some(&v))
+                    },
+                    cx,
+                );
             }
             GridAct::Header => {
                 let on = !g.checked;
@@ -2995,7 +3311,29 @@ pub fn grid_pos(items: &[Block], cell: &str) -> Option<(Block, usize, usize)> {
 
 /// A simple table (D-153): its cells typed in like any text, a header row, "+" to add a row
 /// or a column, right-click for the rest.
-fn grid_block(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+/// Widths of a simple table's columns (kept in its `view`, D-154), 180 px each by default.
+pub fn grid_widths(b: &Block, cols: usize) -> Vec<f32> {
+    let saved: Vec<f32> = b
+        .view
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .filter_map(|x| x.trim().parse().ok())
+        .collect();
+    (0..cols)
+        .map(|i| saved.get(i).copied().unwrap_or(GRID_COL).clamp(60., 900.))
+        .collect()
+}
+
+const GRID_COL: f32 = 180.;
+
+fn grid_block(
+    s: &Session,
+    page: PageId,
+    b: &Block,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
     let gid = b.id.clone();
     let cols = b
         .children
@@ -3003,23 +3341,30 @@ fn grid_block(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context
         .map(|r| r.children.len())
         .max()
         .unwrap_or(1);
+    let mut widths = grid_widths(b, cols);
+    // A column being widened: its width as dragged.
+    if let Some((p, g, c, _, _, w)) = &s.library.grid_resize
+        && *p == page
+        && *g == gid
+        && let Some(x) = widths.get_mut(*c)
+    {
+        *x = *w;
+    }
     let group: SharedString = format!("grid-{gid}-g").into();
     let mut table = div()
         .flex()
         .flex_col()
-        .w_full()
+        .flex_none()
         .border_1()
         .border_color(t.line_strong)
-        .rounded(RADIUS_SM)
-        .overflow_hidden();
+        .rounded(RADIUS_SM);
     for (ri, row) in b.children.iter().enumerate() {
         let header = b.checked && ri == 0;
         let mut line = div()
             .flex()
-            .w_full()
             .when(ri > 0, |d| d.border_t_1().border_color(t.line_strong))
             .when(header, |d| d.bg(t.surface));
-        for ci in 0..cols {
+        for (ci, w) in widths.iter().enumerate() {
             let cell = row.children.get(ci);
             let editing = cell.is_some_and(|c| {
                 s.library
@@ -3042,11 +3387,14 @@ fn grid_block(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context
                 None => div().into_any_element(),
             };
             let cid = cell.map(|c| c.id.clone()).unwrap_or_default();
+            let (w, all) = (*w, widths.clone());
+            let gid2 = gid.clone();
             line = line.child(
                 div()
                     .id(SharedString::from(format!("grid-cell-{gid}-{ri}-{ci}")))
-                    .flex_1()
-                    .min_w(px(80.))
+                    .relative()
+                    .w(px(w))
+                    .flex_none()
                     .px(px(8.))
                     .py(px(4.))
                     .when(ci > 0, |d| d.border_l_1().border_color(t.line_strong))
@@ -3059,6 +3407,34 @@ fn grid_block(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context
                             this.open_block_menu(page, &cid, ev.position, window, cx)
                         })
                     })
+                    // Its right edge, dragged: the column's width (D-154).
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("grid-edge-{gid}-{ri}-{ci}")))
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right(px(-3.))
+                            .w(px(6.))
+                            .cursor_col_resize()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(s) = this.session() {
+                                        s.library.grid_resize = Some((
+                                            page,
+                                            gid2.clone(),
+                                            ci,
+                                            f32::from(ev.position.x),
+                                            all.clone(),
+                                            w,
+                                        ));
+                                    }
+                                    cx.notify();
+                                }),
+                            ),
+                    )
                     .test_support(),
             );
         }
@@ -3069,6 +3445,7 @@ fn grid_block(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context
         div()
             .id(SharedString::from(id))
             .flex()
+            .flex_none()
             .items_center()
             .justify_center()
             .rounded(RADIUS_SM)
@@ -3090,9 +3467,12 @@ fn grid_block(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context
             }))
             .test_support()
     };
+    let total: f32 = widths.iter().sum::<f32>() + 2.;
     div()
+        .id(SharedString::from(format!("grid-scroll-{}", b.id)))
         .group(group.clone())
         .w_full()
+        .overflow_x_scroll()
         .flex()
         .flex_col()
         .gap(px(2.))
@@ -3100,14 +3480,15 @@ fn grid_block(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context
             div()
                 .flex()
                 .gap(px(2.))
-                .child(div().flex_1().min_w_0().child(table))
+                .child(table)
                 .child(add(format!("grid-add-col-{}", b.id), "Add a column", true, cx).w(px(16.))),
         )
         .child(
             add(format!("grid-add-row-{}", b.id), "Add a row", false, cx)
                 .h(px(16.))
-                .mr(px(18.)),
+                .w(px(total)),
         )
+        .into_any_element()
 }
 
 pub fn flatten(items: &[Block]) -> Vec<&Block> {
@@ -3501,6 +3882,33 @@ impl TrPipe for &'static str {
 }
 
 impl CleisApp {
+    pub fn grid_resize_move(&mut self, x: f32, cx: &mut Context<Self>) {
+        let Some(r) = self.session().and_then(|s| s.library.grid_resize.as_mut()) else {
+            return;
+        };
+        let base = r.4.get(r.2).copied().unwrap_or(GRID_COL);
+        r.5 = (base + x - r.3).clamp(60., 900.);
+        cx.notify();
+    }
+
+    /// The edge let go: the widths are kept with the table.
+    pub fn grid_resize_end(&mut self, cx: &mut Context<Self>) {
+        let Some((page, grid, c, _, mut widths, w)) =
+            self.session().and_then(|s| s.library.grid_resize.take())
+        else {
+            return;
+        };
+        if let Some(x) = widths.get_mut(c) {
+            *x = w;
+        }
+        let v = widths
+            .iter()
+            .map(|w| (w.round() as i64).to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        self.lib_change(page, |d| d.set_view(&grid, Some(&v)), cx);
+    }
+
     /// A page dropped in another: a link block to it, under `after` (or last).
     pub fn drop_page_link(
         &mut self,

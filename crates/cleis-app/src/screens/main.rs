@@ -44,6 +44,7 @@ pub fn render(
         // A card's drag ended away from any day: its preview goes.
         if !dragging {
             s.library.drop_on = None;
+            s.library.block_drop = None;
         }
         if !dragging && s.agenda.preview_at.is_some() {
             s.agenda.preview_at = None;

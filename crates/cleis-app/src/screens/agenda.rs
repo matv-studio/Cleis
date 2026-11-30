@@ -133,6 +133,11 @@ pub struct WorkForm {
     /// Shown larger, with its notes (⤢).
     pub wide: bool,
     pub error: Option<SharedString>,
+    /// Made from a page of the Library (D-154): the page it belongs to, the block that shows
+    /// it, and the day and the duration asked for (to place it in the calendar).
+    pub page: Option<cleis_core::PageId>,
+    pub link_block: Option<String>,
+    pub require_when: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -1163,6 +1168,8 @@ fn card(
         task,
         edge,
         title: SharedString::from(title.clone()),
+        sub: SharedString::from(meta.clone()),
+        colour: bar,
     };
     let handle = |edge: Edge| {
         let left = edge == Edge::Start;
@@ -3831,6 +3838,9 @@ impl CleisApp {
                 menu: None,
                 wide,
                 error: None,
+                page: None,
+                link_block: None,
+                require_when: false,
                 _subs: subs,
             },
             (_, Some(k)) => WorkForm {
@@ -3856,6 +3866,9 @@ impl CleisApp {
                 menu: None,
                 wide,
                 error: None,
+                page: None,
+                link_block: None,
+                require_when: false,
                 _subs: subs,
             },
             _ => WorkForm {
@@ -3881,6 +3894,9 @@ impl CleisApp {
                 menu: None,
                 wide: false,
                 error: None,
+                page: None,
+                link_block: None,
+                require_when: false,
                 _subs: subs,
             },
         };
@@ -3993,8 +4009,15 @@ impl CleisApp {
                 Person::Contact(_) => None,
             });
             let team = f.team && f.kind == FormKind::Event;
-            let org =
-                member_org.or_else(|| team.then(|| s.org.as_ref().map(|o| o.m.key())).flatten());
+            // A task of a page of an organization goes to its calendar.
+            let page_org = f
+                .page
+                .and_then(|p| s.library.nodes.get(&p))
+                .and_then(|n| s.org_of(n.space))
+                .map(|o| o.m.key());
+            let org = member_org
+                .or(page_org)
+                .or_else(|| team.then(|| s.org.as_ref().map(|o| o.m.key())).flatten());
             (org.clone(), org.is_some())
         };
         let shared_space = match (&shared_org, need) {
@@ -4017,6 +4040,20 @@ impl CleisApp {
             cx.notify();
             return;
         }
+        // From a page of the Library: its day and its length, to place it (D-154).
+        if f.require_when && f.kind == FormKind::Task {
+            if f.day.is_none() {
+                f.error = Some(tr("Choose its day, to place it in the calendar").into());
+                cx.notify();
+                return;
+            }
+            if f.duration == 0 {
+                f.error = Some(tr("Choose how long it takes").into());
+                cx.notify();
+                return;
+            }
+        }
+        let (page, link_block) = (f.page, f.link_block.clone());
         let notes = f.notes.read(cx).value().to_string();
         let home = s.vault.home_space();
         let now = cleis_core::now();
@@ -4024,6 +4061,8 @@ impl CleisApp {
         let fallback = need && shared_space.is_none();
         let space = shared_space.unwrap_or(home);
         let mut moved_from: Option<(Option<EventId>, Option<TaskId>)> = None;
+        let mut saved_task: Option<TaskId> = None;
+        let mut pending_link: Option<(cleis_core::PageId, String, TaskId)> = None;
         let mut step = UndoStep::default();
         let result: Result<(), String> = match f.kind {
             FormKind::Event => (|| {
@@ -4091,8 +4130,12 @@ impl CleisApp {
                 k.assignees = f.people.clone();
                 k.colour = f.colour;
                 k.reminder = f.reminder;
+                if page.is_some() {
+                    k.page = page;
+                }
                 k.updated = now;
                 s.vault.put_task(&k).map_err(|x| x.to_string())?;
+                saved_task = Some(k.id);
                 match s.agenda.tasks.iter_mut().find(|x| x.id == k.id) {
                     Some(x) => *x = k,
                     None => s.agenda.tasks.push(k),
@@ -4114,6 +4157,9 @@ impl CleisApp {
                 }
                 let editing = f.editing();
                 s.agenda.undo.push(step);
+                if let (Some(p), Some(b), Some(k)) = (page, link_block.clone(), saved_task) {
+                    pending_link = Some((p, b, k));
+                }
                 s.agenda.form = None;
                 s.calendar = None;
                 s.agenda.mirror_dirty = true;
@@ -4134,6 +4180,39 @@ impl CleisApp {
                     f.error = Some(crate::i18n::tr_dynamic(&e).into());
                 }
             }
+        }
+        // A task box of a page made a task of the calendar: the box points at it.
+        if let Some((p, b, k)) = pending_link {
+            let key = format!("task:{k}");
+            self.lib_change(p, |d| d.set_target(&b, Some(&key)), cx);
+        }
+        cx.notify();
+    }
+
+    /// From a page of the Library (D-154): the task form, its day and its length asked for, the
+    /// task belonging to the page (and shown by `block`, a task box of it).
+    pub fn page_task_form(
+        &mut self,
+        page: cleis_core::PageId,
+        title: &str,
+        block: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_form(FormKind::Task, None, None, None, window, cx);
+        let t = title.to_owned();
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            f.page = Some(page);
+            f.link_block = block;
+            f.require_when = true;
+            f.day = None;
+            let input = f.title.clone();
+            if !t.is_empty() {
+                input.update(cx, |i, cx| i.set_value(t, window, cx));
+            }
+        }
+        if let Some(s) = self.session() {
+            s.ctx = None;
         }
         cx.notify();
     }

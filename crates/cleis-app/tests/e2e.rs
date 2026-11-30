@@ -5404,6 +5404,8 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
             task: Some(task),
             edge: cleis_app::screens::agenda_org::Edge::End,
             title: "Shoot the lobby".into(),
+            sub: "".into(),
+            colour: None,
         };
         a.drop_card(&d, day + 2, cx);
     });
@@ -5669,14 +5671,12 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         assert!(s.prefs.library.favorites.contains(&page.to_string()));
     });
 
-    // A Project Table, an element of the page ("/", D-153): its options, the Budget column
-    // ticked; shown in the page, under it in the tree.
+    // A Project Table, an element of the page ("/", D-153): made at once with its usual columns
+    // (D-154), shown in the page, under it in the tree.
     act(cx, h, |w, cx| w.click("lib-page-end", cx));
     act(cx, h, |w, cx| w.input("/project", cx));
     act(cx, h, |w, cx| w.press("enter", cx));
-    assert!(window_has(cx, h, "lib-options"));
-    act(cx, h, |w, cx| w.click("lib-opt-field-budget", cx));
-    act(cx, h, |w, cx| w.click("lib-opt-create", cx));
+    assert!(!window_has(cx, h, "lib-options"), "no options asked");
     let table = lib(cx)
         .into_iter()
         .find(|x| x.2 == NodeKind::Table)
@@ -5685,7 +5685,6 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let n = &s.library.nodes[&table];
-        assert!(n.fields.iter().any(|f| f.id == "budget"));
         assert_eq!(n.meta.parent, Some(page));
         assert_eq!(s.library.open, Some(page), "the page stays open");
         assert!(s.library.nodes[&page].blocks.iter().any(|b| {
@@ -5696,6 +5695,55 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.press("escape", cx));
     act(cx, h, |w, cx| w.click(format!("lib-node-{table}"), cx));
+    // Its settings: an Amount column added, named Budget; a label of Status coloured.
+    act(cx, h, |w, cx| w.click("lib-table-settings", cx));
+    act(cx, h, |w, cx| w.click("lib-set-add", cx));
+    act(cx, h, |w, cx| w.click("lib-add-field-money", cx));
+    act(cx, h, |w, cx| {
+        w.input("Budget", cx);
+        w.press("enter", cx);
+    });
+    let budget = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&table]
+            .fields
+            .iter()
+            .find(|f| f.name == "Budget")
+            .expect("Budget added")
+            .id
+            .clone()
+    });
+    act(cx, h, |w, cx| w.click("lib-set-open-status", cx));
+    let (todo, tone_id) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.library.nodes[&table]
+            .fields
+            .iter()
+            .find(|f| f.id == "status")
+            .unwrap();
+        let cleis_core::library::FieldKind::Choice { options } = &f.kind else {
+            panic!()
+        };
+        (
+            options[0].id.clone(),
+            format!("lib-set-tone-{}-danger", options[0].id),
+        )
+    });
+    act(cx, h, |w, cx| w.click(tone_id, cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.library.nodes[&table]
+            .fields
+            .iter()
+            .find(|f| f.id == "status")
+            .unwrap();
+        let cleis_core::library::FieldKind::Choice { options } = &f.kind else {
+            panic!()
+        };
+        let o = options.iter().find(|o| o.id == todo).unwrap();
+        assert_eq!(o.tone.as_deref(), Some("danger"));
+    });
+    act(cx, h, |w, cx| w.click("lib-set-close", cx));
     // A row: its title typed, a status picked, a due date, an amount.
     act(cx, h, |w, cx| w.click("lib-row-new", cx));
     act(cx, h, |w, cx| {
@@ -5731,11 +5779,25 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, &format!("lib-card-{row}")));
     // The row's page: its values at the top, a task of the calendar added to it.
     act(cx, h, |w, cx| w.click(format!("lib-card-{row}"), cx));
+    // A task from the page (D-154): its day and its length are asked, to place it.
     act(cx, h, |w, cx| w.click(format!("lib-task-add-{row}"), cx));
-    act(cx, h, |w, cx| {
-        w.input("Wireframes of the home", cx);
-        w.press("enter", cx);
+    act(cx, h, |w, cx| w.input("Wireframes of the home", cx));
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().expect("still open: no day yet");
+        assert!(f.error.is_some());
     });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(f) = s.agenda.form.as_mut()
+        {
+            f.day = Some(cleis_app::screens::agenda::today());
+            f.duration = 90;
+        }
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.click("form-save", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.library.open, Some(row));
@@ -5746,13 +5808,17 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
             .find(|k| k.title == "Wireframes of the home")
             .expect("in the calendar");
         assert_eq!(k.page, Some(row));
+        assert_eq!(k.duration, Some(90));
+        assert!(k.day.is_some());
     });
     assert!(
         window_has(cx, h, &format!("lib-cell-{row}-status")),
         "values on its page"
     );
     // An amount typed on the row's page (the table is wider than the test's window).
-    act(cx, h, |w, cx| w.click(format!("lib-cell-{row}-budget"), cx));
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-cell-{row}-{budget}"), cx)
+    });
     act(cx, h, |w, cx| {
         w.input("1200", cx);
         w.press("enter", cx);
@@ -5760,7 +5826,7 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let r = &s.library.nodes[&row];
-        assert!(matches!(r.cells.get("budget"), Some(Cell::Money(m)) if m.cents == 120_000));
+        assert!(matches!(r.cells.get(&budget), Some(Cell::Money(m)) if m.cents == 120_000));
     });
 
     // The trash: moved there, restored, then erased for good.
@@ -6115,5 +6181,138 @@ fn library_rich_text_and_tables(cx: &mut TestAppContext) {
             s.library.nodes[&page].meta.icon.as_deref(),
             Some("emoji:👋🏽")
         );
+    });
+}
+
+/// Scenario (D-154): a template from the right-click is made at once (the Project page with its
+/// table of projects); a task of the calendar tied to a page; the Library's trash emptied from
+/// its right-click; a simple table's column widened; the Vault's and the Library's sections
+/// folded from their icon.
+#[gpui_kit::test]
+fn library_templates_trash_and_folds(cx: &mut TestAppContext) {
+    use cleis_core::library::{BlockKind, NodeKind};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    // The Vault: My vault folded from its icon, its folders gone; unfolded again.
+    let home = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.click(format!("sp-{home}-fold"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.folded_sections.contains(&format!("sp-{home}")));
+    });
+    act(cx, h, |w, cx| w.click(format!("sp-{home}-fold"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.folded_sections.is_empty());
+    });
+
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let lib = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .map(|(id, n)| (*id, n.meta.title.clone(), n.meta.kind, n.meta.parent))
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = lib(cx).len();
+    // Right-click › New page › Project page: made at once, its table under it, shown in it.
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{home}"), cx));
+    act(cx, h, |w, cx| w.hover("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.click("cx-lib-tpl-project_page", cx));
+    assert!(!window_has(cx, h, "lib-new-dialog"));
+    assert!(!window_has(cx, h, "lib-options"));
+    let all = lib(cx);
+    assert_eq!(all.len(), before + 2, "the page and its table");
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let table = all
+        .iter()
+        .find(|x| x.2 == NodeKind::Table && x.3 == Some(page))
+        .expect("its table")
+        .0;
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .any(|b| b.kind == BlockKind::TableView
+                    && b.target.as_deref()
+                        == Some(cleis_core::library::Target::Page(table).key().as_str()))
+        );
+    });
+    // A task of the calendar tied to the page from its Tasks block.
+    let task = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .tasks
+            .iter()
+            .find(|k| k.page.is_none() && k.done.is_none())
+            .map(|k| (k.id, k.title.clone()))
+            .unwrap()
+    });
+    act(cx, h, |w, cx| w.click(format!("lib-task-link-{page}"), cx));
+    act(cx, h, |w, cx| w.input(&task.1, cx));
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-task-pick-{}", task.0), cx)
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let k = s.agenda.tasks.iter().find(|k| k.id == task.0).unwrap();
+        assert_eq!(k.page, Some(page));
+    });
+    assert!(window_has(cx, h, &format!("lib-task-{}", task.0)));
+    // A simple table: its first column widened by dragging its edge.
+    app.update(cx, |a, cx| {
+        let g = cleis_core::library::PageDoc::new_grid(2, 2);
+        let gid = g.id.clone();
+        a.lib_change(page, |d| d.insert(cleis_core::library::Place::End, &g), cx);
+        if let Phase::Main(s) = &mut a.phase {
+            s.library.grid_resize = Some((page, gid, 0, 100., vec![180., 180.], 180.));
+        }
+        a.grid_resize_move(160., cx);
+        a.grid_resize_end(cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let g = s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Grid)
+            .unwrap();
+        assert_eq!(g.view.as_deref(), Some("240,180"));
+    });
+    // The page to the trash, then the trash emptied from its right-click.
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-trash", cx));
+    act(cx, h, |w, cx| w.right_click("lib-trash", cx));
+    act(cx, h, |w, cx| w.click("cx-libtrash-empty", cx));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.library.nodes.contains_key(&page));
+        assert!(!s.library.nodes.contains_key(&table), "its table with it");
+    });
+    // A Library section folded from its icon.
+    act(cx, h, |w, cx| w.click(format!("lib-sec-{home}-fold"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.folded_sections.contains(&format!("lib-sec-{home}")));
     });
 }
