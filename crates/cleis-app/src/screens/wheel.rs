@@ -229,7 +229,7 @@ pub fn render_left(w: &Wheel, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                 .attach(target, gpui_kit::Anchor::TopLeft)
                 .offset(gpui_kit::point(px(-12.), px(-150.)))
                 .snap_to_window_with_margin(px(8.))
-                .child(panel(w, t, cx)),
+                .child(crate::ui::drop_in(div().child(panel(w, t, cx)))),
         )
         .with_priority(2),
     )

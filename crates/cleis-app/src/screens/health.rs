@@ -43,7 +43,17 @@ pub struct HealthUi {
     )>,
     /// The password typed shown in clear.
     pub find_shown: bool,
+    /// Passwords of the report shown in clear (30/11/2026: which one is reused), one by one or
+    /// all; masked again when Health is left.
+    pub revealed: std::collections::BTreeSet<EntryId>,
+    pub reveal_all: bool,
 }
+
+/// Width of the Password column.
+const PW_W: f32 = 170.;
+/// Widths of the Item and Last changed columns (the Issues column takes the rest).
+const ITEM_W: f32 = 210.;
+const CHANGED_W: f32 = 120.;
 
 fn matches(i: &Issue, k: IssueKind) -> bool {
     matches!(
@@ -147,7 +157,12 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             .test_support()
     };
     let head_cell = |w: f32, label: &str| {
-        let d = div().px(px(12.)).child(crate::i18n::tr_owned(label));
+        let d = div()
+            .px(px(12.))
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .child(crate::i18n::tr_owned(label));
         if w > 0. {
             d.w(px(w)).flex_none()
         } else {
@@ -164,10 +179,11 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             .text_size(TEXT_XS)
             .font_weight(W_MEDIUM)
             .text_color(t.text_muted)
-            .child(head_cell(260., "Item"))
+            .child(head_cell(ITEM_W, "Item"))
+            .child(password_head(&s.health, t, cx))
             .child(head_cell(0., "Issues"))
             .child(head_cell(140., "Space"))
-            .child(head_cell(160., "Last changed"))
+            .child(head_cell(CHANGED_W, "Last changed"))
             .child(head_cell(100., "")),
     );
     let shown: Vec<_> = findings
@@ -184,6 +200,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             space_name(e.space),
             140.,
             ui.change.as_ref(),
+            shown_pw(s, e),
             t,
             cx,
         ));
@@ -300,7 +317,9 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                     }))
                     .test_support(),
             )
-            .when(ui.vault_menu, |d| d.child(deferred(vmenu)))
+            .when(ui.vault_menu, |d| {
+                d.child(deferred(crate::ui::drop_in(vmenu)))
+            })
     });
     crate::scroll::area(
         "health",
@@ -313,7 +332,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             .py(px(24.))
             .child(
                 div()
-                    .max_w(px(1100.))
+                    .max_w(px(1280.))
                     .mx_auto()
                     .flex()
                     .flex_col()
@@ -360,7 +379,9 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                                             }))
                                             .test_support(),
                                     )
-                                    .when(ui.space_menu, |d| d.child(deferred(menu))),
+                                    .when(ui.space_menu, |d| {
+                                        d.child(deferred(crate::ui::drop_in(menu)))
+                                    }),
                             )
                             .child(
                                 button("health-scan", t, BtnKind::Default, false)
@@ -536,9 +557,9 @@ impl CleisApp {
     }
 }
 
-/// Mockup 43a: under "Change", its right edge on the list's card; the password proposed (edit it
+/// Mockup 43a, D-140: in the Vault, under the item's password box; the password proposed (edit it
 /// by hand if wanted), ↻ for another, Cancel and Apply.
-fn change_card(
+pub fn change_card(
     e: &cleis_core::Entry,
     field: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
     t: &Tokens,
@@ -546,12 +567,12 @@ fn change_card(
 ) -> impl IntoElement {
     use crate::ui::Input;
     let len = field.read(cx).value().chars().count();
-    gpui_kit::deferred(
+    gpui_kit::deferred(crate::ui::drop_in(
         menu_box(t)
             .id("health-change")
-            .top(px(34.))
+            .top(px(62.))
+            .left_0()
             .right_0()
-            .w(px(380.))
             .p(px(12.))
             .flex()
             .flex_col()
@@ -610,7 +631,7 @@ fn change_card(
                     ),
             )
             .test_support(),
-    )
+    ))
     .with_priority(2)
 }
 
@@ -621,12 +642,110 @@ type ChangeBox = (
 
 /// A line of the report: the item, its issues, where it is, when its password changed, and
 /// "Change" (or "Add 2FA").
+/// Whether a line shows its password: `None` when the member may not see it.
+fn shown_pw(s: &Session, e: &cleis_core::Entry) -> Option<bool> {
+    s.may_see(e)
+        .then(|| s.health.reveal_all || s.health.revealed.contains(&e.id))
+}
+
+/// The Password column's heading: its eye shows or masks every password of the report.
+fn password_head(ui: &HealthUi, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    div()
+        .w(px(PW_W))
+        .flex_none()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .child(tr("Password"))
+        .child(
+            icon_button("health-eye-all", t, "eye", true)
+                .tooltip(crate::ui::tip(if ui.reveal_all {
+                    tr("Hide the passwords")
+                } else {
+                    tr("Show the passwords")
+                }))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.health.reveal_all = !s.health.reveal_all;
+                        s.health.revealed.clear();
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+}
+
+/// A line's password: masked, or in clear when asked (its eye); nothing when it may not be seen.
+fn password_cell(
+    e: &cleis_core::Entry,
+    shown: Option<bool>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let id = e.id;
+    let cell = div()
+        .w(px(PW_W))
+        .flex_none()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(4.));
+    let Some(on) = shown else {
+        return cell.child(div().text_color(t.text_faint).child("—"));
+    };
+    cell.child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .font_family(FONT_MONO)
+            .text_color(if on { t.text } else { t.text_muted })
+            .child(if on {
+                e.password.clone()
+            } else {
+                "••••••••••".to_owned()
+            }),
+    )
+    .child(
+        icon_button(
+            SharedString::from(format!("health-eye-{id}")),
+            t,
+            "eye",
+            true,
+        )
+        .tooltip(crate::ui::tip(if on { tr("Hide") } else { tr("Show") }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(s) = this.session() {
+                if s.health.reveal_all {
+                    // From all shown: this one masked, the others stay.
+                    s.health.reveal_all = false;
+                    s.health.revealed = s
+                        .entries
+                        .iter()
+                        .map(|x| x.id)
+                        .filter(|x| *x != id)
+                        .collect();
+                } else if !s.health.revealed.remove(&id) {
+                    s.health.revealed.insert(id);
+                }
+            }
+            cx.notify();
+        }))
+        .test_support(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn item_row(
     e: &cleis_core::Entry,
     issues: &[Issue],
     place: String,
     place_w: f32,
     change: Option<&ChangeBox>,
+    shown: Option<bool>,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> gpui_kit::Div {
@@ -652,7 +771,7 @@ fn item_row(
         .border_color(t.line)
         .child(
             div()
-                .w(px(260.))
+                .w(px(ITEM_W))
                 .flex_none()
                 .px(px(12.))
                 .flex()
@@ -667,7 +786,16 @@ fn item_row(
                         .child(e.name.clone()),
                 ),
         )
-        .child(div().flex_1().px(px(12.)).child(chips))
+        .child(password_cell(e, shown, t, cx))
+        // The issues give way first on a narrow window: never the button.
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .px(px(12.))
+                .child(chips),
+        )
         .child(
             div()
                 .w(px(place_w))
@@ -681,43 +809,36 @@ fn item_row(
         )
         .child(
             div()
-                .w(px(160.))
+                .w(px(CHANGED_W))
                 .flex_none()
                 .px(px(12.))
                 .text_color(t.text_muted)
                 .child(crate::format::date(e.password_changed)),
         )
         .child(
-            div()
-                .w(px(100.))
-                .flex_none()
-                .px(px(12.))
-                .relative()
-                .child(
-                    button(
-                        SharedString::from(format!("fix-{id}")),
-                        t,
-                        BtnKind::Default,
-                        true,
-                    )
-                    .when(open_here == Some(id), |b| b.border_color(t.focus))
-                    .child(if needs_password {
-                        tr("Change")
-                    } else {
-                        tr("Add 2FA")
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if needs_password {
-                            this.open_health_change(id, window, cx)
-                        } else {
-                            this.fix_from_health(id, false, window, cx)
-                        }
-                    }))
-                    .test_support(),
+            div().w(px(100.)).flex_none().px(px(12.)).relative().child(
+                button(
+                    SharedString::from(format!("fix-{id}")),
+                    t,
+                    BtnKind::Default,
+                    true,
                 )
-                .when_some(change.filter(|(x, _)| *x == id), |d, (_, field)| {
-                    d.child(change_card(e, field, t, cx))
-                }),
+                .when(open_here == Some(id), |b| b.border_color(t.focus))
+                .child(if needs_password {
+                    tr("Change")
+                } else {
+                    tr("Add 2FA")
+                })
+                // The item opens in the Vault (D-140, 30/11/2026): the new password is
+                // proposed there, under its box.
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.fix_from_health(id, false, window, cx);
+                    if needs_password {
+                        this.open_health_change(id, window, cx)
+                    }
+                }))
+                .test_support(),
+            ),
         )
 }
 
@@ -786,7 +907,12 @@ fn found_card(
     }
     let n = users.len();
     let head_cell = |w: f32, label: &str| {
-        let d = div().px(px(12.)).child(crate::i18n::tr_owned(label));
+        let d = div()
+            .px(px(12.))
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .child(crate::i18n::tr_owned(label));
         if w > 0. {
             d.w(px(w)).flex_none()
         } else {
@@ -825,10 +951,11 @@ fn found_card(
                 .text_size(TEXT_XS)
                 .font_weight(W_MEDIUM)
                 .text_color(t.text_muted)
-                .child(head_cell(260., "Item"))
+                .child(head_cell(ITEM_W, "Item"))
+                .child(password_head(&s.health, t, cx))
                 .child(head_cell(0., "Issues"))
                 .child(head_cell(200., "Vault › Folder"))
-                .child(head_cell(160., "Last changed"))
+                .child(head_cell(CHANGED_W, "Last changed"))
                 .child(head_cell(100., "")),
         );
     for e in users {
@@ -849,6 +976,7 @@ fn found_card(
             place,
             200.,
             s.health.change.as_ref(),
+            shown_pw(s, e),
             t,
             cx,
         ));

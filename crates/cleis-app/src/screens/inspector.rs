@@ -183,7 +183,9 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::More, cx)))
                         .test_support(),
                 )
-                .when(more_open, |d| d.child(gpui_kit::deferred(more_menu))),
+                .when(more_open, |d| {
+                    d.child(gpui_kit::deferred(crate::ui::drop_in(more_menu)))
+                }),
         )
         .child(
             icon_button("close-inspector", t, "x", false)
@@ -337,14 +339,26 @@ fn details(
                 this.open_ctx(target, ev.position, window, cx);
             }
         });
+        // Health's "Change" (D-140, 30/11/2026): the item opens here, a new password proposed
+        // under its box; nothing changes before Apply.
+        let change = s
+            .health
+            .change
+            .as_ref()
+            .filter(|(x, _)| *x == id)
+            .map(|(_, f)| f.clone());
         d = d.child(
             div()
                 .id("password-box")
+                .relative()
                 .capture_any_mouse_down(open)
                 .child(
                     field(t, tr("Password"), boxed(t, ed, Field::Password, inp))
                         .child(strength(t, &e.password)),
                 )
+                .when_some(change, |d, f| {
+                    d.child(super::health::change_card(e, &f, t, cx))
+                })
                 .test_support(),
         );
         d = d.child(super::sign_in::sign_field(s, ed, e, t, cx));
@@ -702,7 +716,9 @@ fn plan_block(
                                 }))
                                 .test_support(),
                         )
-                        .when(sub_open, |d| d.child(gpui_kit::deferred(sub_menu))),
+                        .when(sub_open, |d| {
+                            d.child(gpui_kit::deferred(crate::ui::drop_in(sub_menu)))
+                        }),
                 )
                 .when(several && edit, |d| {
                     d.child(
@@ -822,7 +838,10 @@ fn add_field(ed: &EntryEditor, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>
                 .test_support(),
         )
         .when(open, |d| {
-            d.child(popup_below_left(menu.occlude(), CONTROL_SM))
+            d.child(popup_below_left(
+                crate::ui::drop_in(menu.occlude()),
+                CONTROL_SM,
+            ))
         })
 }
 

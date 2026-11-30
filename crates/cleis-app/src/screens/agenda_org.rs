@@ -693,7 +693,7 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
                 .test_support()
                 .into_any_element(),
         });
-    gpui_kit::deferred(
+    gpui_kit::deferred(crate::ui::drop_in(
         div().absolute().left(px(4.)).top(px(32.)).child(menu_in(
             "people-picker",
             div().child(
@@ -734,7 +734,7 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
                     .test_support(),
             ),
         )),
-    )
+    ))
     .with_priority(2)
     .into_any_element()
 }

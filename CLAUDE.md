@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-155,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-156,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -269,6 +269,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `box_focused` (la boîte de lien de la barre est dans son sous-arbre). Sélection de blocs :
   `blocks_selected` (ids), `selected_in` ; mentions : `SlashMode::Mention`, `Slash::from`,
   liens `cleis:<cible>`.
+- Animations (D-156) : un menu flottant passe par `ui::drop_in` (élément `Styled` ; pas
+  autour d'un `anchored` ni d'un enfant `absolute` enveloppé dans un autre `div`, qui
+  mesurerait 0 px) ; une chose qui change de place glisse par `Flip::item(clé, place, el)` dans
+  une `Flip::area`. Calendrier sur petit écran : `agenda::fit` (barre latérale, panneau posé
+  sur les jours) ; `Session::win_w` donne la largeur de la fenêtre au rendu.
 - Essais de l'éditeur de blocs : après Entrée (bloc coupé, nouvelle boîte), taper dans un `act`
   suivant ; une table plus large que la fenêtre d'essai : cliquer ses valeurs sur la page de la
   ligne. `.test_support()` sur les menus (`lib-slash`, `lib-options`, colonnes de cartes).

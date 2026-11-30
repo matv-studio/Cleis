@@ -660,7 +660,9 @@ fn folder_row(
             )
         })
         .when(menu_open, |d| {
-            d.child(gpui_kit::deferred(super::folders::menu(s, id, t, cx)))
+            d.child(gpui_kit::deferred(crate::ui::drop_in(
+                super::folders::menu(s, id, t, cx),
+            )))
         })
         .test_support()
 }

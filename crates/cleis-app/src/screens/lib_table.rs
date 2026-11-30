@@ -2517,8 +2517,13 @@ fn board(
                             .child(members.len().to_string()),
                     ),
             );
-        for r in &members {
-            col = col.child(card(s, id, n, v, *r, t, cx));
+        // A card dropped in another column glides there (30/11/2026).
+        for (rank, r) in members.iter().enumerate() {
+            col = col.child(s.library.flip.item(
+                format!("card-{r}"),
+                format!("{key}-{rank}"),
+                card(s, id, n, v, *r, t, cx),
+            ));
         }
         let gid = gf.id.clone();
         col = col.child(
@@ -2548,7 +2553,7 @@ fn board(
         );
         cols = cols.child(col.test_support());
     }
-    cols
+    s.library.flip.area(cols)
 }
 
 fn month(

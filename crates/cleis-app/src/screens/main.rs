@@ -53,6 +53,7 @@ pub fn render(
             s.agenda.preview_task = None;
         }
         s.ax_state = ax;
+        s.win_w = f32::from(window.viewport_size().width);
     }
     let Phase::Main(s) = &app.phase else {
         unreachable!()
@@ -464,9 +465,12 @@ fn topbar(
         .h_full()
         .flex()
         .items_end()
+        // Small screens (30/11/2026): the name gives way first (cut), never the window's buttons.
         .child(
             div()
                 .flex_1()
+                .min_w_0()
+                .overflow_hidden()
                 .h(TOPBAR_H)
                 .flex()
                 .items_center()
@@ -474,12 +478,16 @@ fn topbar(
                 .child(logo(t, 22.))
                 .child(
                     div()
+                        .min_w_0()
                         .h(CONTROL_MD)
                         .px(px(8.))
                         .flex()
                         .items_center()
                         .gap(px(6.))
                         .font_weight(W_MEDIUM)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
                         .child(if s.vault_tabs() {
                             s.org
                                 .as_ref()
@@ -539,11 +547,15 @@ fn topbar(
                     d.child(super::agenda::new_button(s, t, cx))
                 })
                 .when_some(primary, |d, (id, label)| {
+                    // A small window: "+" alone, its name in a tooltip.
+                    let short = s.win_w < 1280.;
+                    let name = crate::i18n::tr_owned(label);
                     d.child(
                         button(id, t, BtnKind::Primary, false)
                             .no_drag()
                             .child(icon("plus", 16., t.primary_ink))
-                            .child(crate::i18n::tr_owned(label))
+                            .when(!short, |b| b.child(name.clone()))
+                            .when(short, |b| b.tooltip(tip(name.clone())))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if id == "new-item" {
                                     this.new_entry(window, cx);
@@ -1903,7 +1915,9 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                                     .test_support(),
                             )
                             .when(s.filter_menu, |d| {
-                                d.child(gpui_kit::deferred(filter_menu(s, t, cx)))
+                                d.child(gpui_kit::deferred(crate::ui::drop_in(filter_menu(
+                                    s, t, cx,
+                                ))))
                             }),
                     )
                     .child(
@@ -1927,7 +1941,9 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                                     .as_ref()
                                     .filter(|m| m.table == cleis_core::column::Table::Vault),
                                 |d, m| {
-                                    d.child(gpui_kit::deferred(super::columns::menu(s, m, t, cx)))
+                                    d.child(gpui_kit::deferred(crate::ui::drop_in(
+                                        super::columns::menu(s, m, t, cx),
+                                    )))
                                 },
                             ),
                     )
@@ -2149,6 +2165,13 @@ impl CleisApp {
     pub fn open_tab(&mut self, tab: Tab, scope: Option<crate::app::Scope>, cx: &mut Context<Self>) {
         use crate::app::Scope;
         self.flush_edits(cx);
+        // Passwords shown in Health are masked again once it is left.
+        if let Some(s) = self.session()
+            && tab != Tab::Health
+        {
+            s.health.revealed.clear();
+            s.health.reveal_all = false;
+        }
         if let Some(Scope::Org(k)) = &scope {
             self.activate_org(k);
         }

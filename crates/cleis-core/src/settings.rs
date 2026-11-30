@@ -68,7 +68,8 @@ impl Default for Tabs {
             calendar: true,
             library: true,
             contacts: true,
-            health: true,
+            // Off until asked for (30/11/2026): Settings › Preferences shows it.
+            health: false,
             activity: true,
         }
     }

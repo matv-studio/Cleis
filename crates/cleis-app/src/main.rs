@@ -140,6 +140,10 @@ fn main() {
     // U-9 captures: `--lang fr`.
     let lang = value("--lang");
     let org_welcome = flag("--org-welcome");
+    let win_size = value("--size").and_then(|v| {
+        let (w, h) = v.split_once('x')?;
+        Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
+    });
     gpui_kit::platform::application()
         .with_assets(cleis_app::assets::Assets)
         .run(move |cx| {
@@ -155,7 +159,9 @@ fn main() {
                 appearance.mode = m;
             }
             theme::apply(&appearance, cx);
-            let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+            // `--size 1100x700`: a smaller window, for the captures of small screens.
+            let (w, h) = win_size.unwrap_or((1440., 900.));
+            let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
             let opts = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 // Cleis draws its title bar (gpui-component `TitleBar`): the top bar of the

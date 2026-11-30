@@ -221,6 +221,27 @@ pub fn mention_query(text: &str, from: usize) -> String {
     text.get(from + 1..).unwrap_or("").to_owned()
 }
 
+/// The lines of the menu opened by "@" (anything) or "#" (a project, D-156) at `sl.from` in
+/// `text`.
+pub fn mention_list(s: &Session, sl: &Slash, text: &str) -> Vec<Mention> {
+    let q = mention_query(text, sl.from);
+    if text.get(sl.from..sl.from + 1) == Some("#") {
+        return projects(s, &q)
+            .into_iter()
+            .filter(|(id, _, _)| *id != sl.page)
+            .take(20)
+            .map(|(id, name, table)| Mention {
+                target: Target::Page(id),
+                label: name,
+                icon: "file",
+                sub: table,
+                group: "Projects",
+            })
+            .collect();
+    }
+    mention_targets(s, sl.page, &q)
+}
+
 /// What "@" can name on `page`, for `query` (D-155): people, pages and projects, tasks, items
 /// of the vault. A page of an organization only names the vault's items of that organization,
 /// so that no private name goes into a shared page.
@@ -307,6 +328,254 @@ pub fn mention_targets(s: &Session, page: PageId, query: &str) -> Vec<Mention> {
         .collect();
     items.sort_by_key(|m| cleis_core::text::fold(&m.label));
     v.extend(items.into_iter().take(per));
+    v
+}
+
+/// What a mention shows under the pointer (D-156): its icon, its name, a line about it, then a
+/// few of its values. A vault item shows its name, account and site, never a secret.
+#[derive(Clone)]
+pub struct MentionCard {
+    pub icon: &'static str,
+    pub title: String,
+    pub kicker: String,
+    pub lines: Vec<(&'static str, String)>,
+}
+
+impl gpui_kit::Render for MentionCard {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = crate::theme::tokens(cx).clone();
+        let mut d = div()
+            .w(px(300.))
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .rounded(RADIUS_LG)
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
+            .text_size(TEXT_SM)
+            .text_color(t.text)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(self.icon, 16., t.text_muted))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_weight(W_STRONG)
+                            .text_size(TEXT_MD)
+                            .truncate()
+                            .child(self.title.clone()),
+                    ),
+            );
+        if !self.kicker.is_empty() {
+            d = d.child(
+                div()
+                    .text_color(t.text_muted)
+                    .truncate()
+                    .child(self.kicker.clone()),
+            );
+        }
+        for (label, value) in &self.lines {
+            d = d.child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .w(px(80.))
+                            .flex_none()
+                            .text_color(t.text_faint)
+                            .child(tr(label)),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(value.clone())),
+            );
+        }
+        d
+    }
+}
+
+/// The card of what a mention names; `None` when it is gone.
+pub fn mention_card(s: &Session, tg: Target) -> Option<MentionCard> {
+    match tg {
+        Target::Contact(c) => {
+            let c = s.contacts.iter().find(|x| x.id == c)?;
+            let kicker = [c.job_title.as_str(), c.company.as_str()]
+                .iter()
+                .filter(|x| !x.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let mut lines = vec![];
+            if let Some(e) = c.emails.first() {
+                lines.push(("Email", e.value.clone()));
+            }
+            if let Some(p) = c.phones.first() {
+                lines.push(("Phone", p.value.clone()));
+            }
+            if !c.labels.is_empty() {
+                lines.push((
+                    "Labels",
+                    c.labels.iter().cloned().collect::<Vec<_>>().join(", "),
+                ));
+            }
+            Some(MentionCard {
+                icon: "user",
+                title: c.display_name(),
+                kicker,
+                lines,
+            })
+        }
+        Target::Page(p) => {
+            let n = s.library.nodes.get(&p)?;
+            let parent = n.meta.parent.and_then(|x| s.library.nodes.get(&x));
+            let in_table = parent.filter(|x| x.meta.kind == NodeKind::Table);
+            let kicker = match (n.meta.kind, in_table) {
+                (_, Some(_)) => tr("Project").to_owned(),
+                (NodeKind::Table, _) => tr("Table").to_owned(),
+                (NodeKind::Folder, _) => tr("Folder").to_owned(),
+                _ => tr("Page").to_owned(),
+            };
+            let mut lines = vec![];
+            if let Some(par) = n.meta.parent {
+                lines.push(("In", title_of(&s.library, par)));
+            }
+            // A project: its first values (status, people, dates…).
+            if let Some(tb) = in_table {
+                for f in tb
+                    .fields
+                    .iter()
+                    .filter(|f| f.id != cleis_core::library::TITLE)
+                    .take(4)
+                {
+                    if let Some(c) = n.cells.get(&f.id) {
+                        let v = c.display(&f.kind);
+                        if !v.is_empty() {
+                            lines.push((leak_label(&f.name), v));
+                        }
+                    }
+                }
+            }
+            lines.push(("Edited", crate::format::date(n.meta.updated)));
+            Some(MentionCard {
+                icon: match n.meta.kind {
+                    NodeKind::Table => "table",
+                    NodeKind::Folder => "folder",
+                    _ => "file",
+                },
+                title: title_of(&s.library, p),
+                kicker,
+                lines,
+            })
+        }
+        Target::Task(k) => {
+            let k = s.agenda.tasks.iter().find(|x| x.id == k)?;
+            let mut lines = vec![];
+            let when = match (k.day, k.duration) {
+                (Some(d), Some(m)) => format!(
+                    "{} · {}",
+                    super::agenda::short_date(d),
+                    cleis_core::work::duration(m)
+                ),
+                (Some(d), None) => super::agenda::short_date(d),
+                (None, Some(m)) => cleis_core::work::duration(m),
+                (None, None) => tr("No date").to_owned(),
+            };
+            lines.push(("When", when));
+            if let Some(p) = k.page {
+                lines.push(("Project", title_of(&s.library, p)));
+            }
+            if !k.subtasks.is_empty() {
+                let done = k.subtasks.iter().filter(|x| x.done).count();
+                lines.push(("Subtasks", format!("{done} / {}", k.subtasks.len())));
+            }
+            Some(MentionCard {
+                icon: "checkbox",
+                title: k.title.clone(),
+                kicker: if k.done.is_some() {
+                    tr("Done").to_owned()
+                } else {
+                    tr("To do").to_owned()
+                },
+                lines,
+            })
+        }
+        Target::Entry(e) => {
+            let e = s.entries.iter().find(|x| x.id == e)?;
+            let (vault, folder) = s.folder_label(e.space, true);
+            let mut lines = vec![];
+            if !e.username.is_empty() {
+                lines.push(("Username", e.username.clone()));
+            }
+            if let Some(u) = e.urls.first() {
+                lines.push(("Website", u.clone()));
+            }
+            Some(MentionCard {
+                icon: "key",
+                title: e.name.clone(),
+                kicker: if vault.is_empty() {
+                    folder
+                } else {
+                    format!("{vault} › {folder}")
+                },
+                lines,
+            })
+        }
+        Target::Event(e) => {
+            let e = s.agenda.events.iter().find(|x| x.id == e)?;
+            Some(MentionCard {
+                icon: "calendar",
+                title: e.title.clone(),
+                kicker: super::agenda::short_date(e.day),
+                lines: vec![],
+            })
+        }
+    }
+}
+
+/// A field's name as a card's label (names are few and live as long as Cleis).
+fn leak_label(name: &str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let mut m = NAMES
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(x) = m.get(name) {
+        return x;
+    }
+    let x: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    m.insert(name.to_owned(), x);
+    x
+}
+
+/// The projects for `query`: the rows of the Library's tables (pages under a table), with their
+/// table's name; by name (D-156: "#", the Project of an event or a task).
+pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String)> {
+    let q = cleis_core::text::fold(query.trim());
+    let mut v: Vec<(PageId, String, String)> = s
+        .library
+        .nodes
+        .iter()
+        .filter(|(_, n)| !n.meta.template && n.meta.trashed.is_none())
+        .filter_map(|(id, n)| {
+            let parent = n.meta.parent?;
+            let table = s.library.nodes.get(&parent)?;
+            if table.meta.kind != NodeKind::Table || table.meta.trashed.is_some() {
+                return None;
+            }
+            let name = title_of(&s.library, *id);
+            (q.is_empty() || cleis_core::text::fold(&name).contains(&q))
+                .then(|| (*id, name, title_of(&s.library, parent)))
+        })
+        .collect();
+    v.sort_by_key(|(_, n, _)| cleis_core::text::fold(n));
     v
 }
 
@@ -398,7 +667,7 @@ pub fn blocks(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cl
             );
         return col;
     }
-    col = col.child(list(s, id, space, &n.blocks, 0, t, cx));
+    col = col.child(s.library.flip.area(list(s, id, space, &n.blocks, 0, t, cx)));
     // A click below the last block types at the end of the page.
     col.child(
         div()
@@ -430,13 +699,20 @@ fn list(
 ) -> Div {
     let mut d = div().flex().flex_col().gap(px(2.));
     let mut number = 0;
-    for b in items {
+    // A block that changes places glides there (30/11/2026): its slot is its rank under the
+    // block above it.
+    let parent = items.first().map(|b| b.id.as_str()).unwrap_or("");
+    for (rank, b) in items.iter().enumerate() {
         number = if b.kind == BlockKind::Number {
             number + 1
         } else {
             0
         };
-        d = d.child(block_row(s, page, space, b, number, depth, t, cx));
+        d = d.child(s.library.flip.item(
+            b.id.clone(),
+            format!("{depth}-{parent}-{rank}"),
+            block_row(s, page, space, b, number, depth, t, cx),
+        ));
     }
     d
 }
@@ -1306,21 +1582,39 @@ fn text_view(
         .iter()
         .filter_map(|r| r.link.clone().map(|l| (r.range.clone(), l)))
         .collect();
-    // Links: the hand over them, their address in a tooltip (D-155); opened on a click below.
+    // Links: the hand over them, their address in a tooltip (D-155); a mention, its card
+    // (D-156); opened on a click below.
     let ranges: Vec<std::ops::Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
-    let tips = links.clone();
+    let tips: Vec<(std::ops::Range<usize>, String, Option<MentionCard>)> = links
+        .iter()
+        .map(|(r, url)| {
+            let card = url
+                .strip_prefix("cleis:")
+                .and_then(Target::parse)
+                .and_then(|tg| mention_card(s, tg));
+            (r.clone(), url.clone(), card)
+        })
+        .collect();
     let text_el =
         gpui_kit::InteractiveText::new(SharedString::from(format!("blk-rt-{id}")), styled)
             .on_click(ranges, |_, _, _| {})
             .tooltip(move |ix, window, cx| {
-                tips.iter().find(|(r, _)| r.contains(&ix)).map(|(_, url)| {
-                    let tip: String = if url.starts_with("cleis:") {
-                        tr("Open").into()
-                    } else {
-                        url.clone()
-                    };
-                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                })
+                tips.iter()
+                    .find(|(r, _, _)| r.contains(&ix))
+                    .map(|(_, url, card)| match card {
+                        Some(c) => {
+                            let c = c.clone();
+                            cx.new(|_| c).into()
+                        }
+                        None => {
+                            let tip: String = if url.starts_with("cleis:") {
+                                tr("Removed").into()
+                            } else {
+                                url.clone()
+                            };
+                            gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                        }
+                    })
             });
     div()
         .id(SharedString::from(format!("blk-text-{id}")))
@@ -2008,8 +2302,7 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
             }
         }
         SlashMode::Mention => {
-            let q = mention_query(&query, sl.from);
-            let found = mention_targets(s, sl.page, &q);
+            let found = mention_list(s, sl, &query);
             if found.is_empty() {
                 m = m.child(
                     div()
@@ -2141,7 +2434,7 @@ fn slash_count(s: &Session, sl: &Slash, query: &str) -> usize {
         SlashMode::Kinds => slash_kinds(query.strip_prefix('/').unwrap_or(query)).len(),
         SlashMode::Link => link_targets(s, query).len(),
         SlashMode::Table => table_targets(s, query).len(),
-        SlashMode::Mention => mention_targets(s, sl.page, &mention_query(query, sl.from)).len(),
+        SlashMode::Mention => mention_list(s, sl, query).len(),
     }
 }
 
@@ -2360,7 +2653,8 @@ impl CleisApp {
             Some(sl) if sl.mode == SlashMode::Mention && sl.page == page && sl.block == block => {
                 let q = text.get(sl.from + 1..cursor.max(sl.from + 1)).unwrap_or("");
                 let gone = cursor <= sl.from
-                    || text.get(sl.from..sl.from + 1) != Some("@")
+                    || !matches!(text.get(sl.from..sl.from + 1), Some("@" | "#"))
+                    || q.starts_with(' ')
                     || q.contains('\n')
                     || q.split_whitespace().count() > 4
                     || q.ends_with("  ");
@@ -2373,7 +2667,11 @@ impl CleisApp {
             }
             None => {
                 let before = text.get(..cursor).unwrap_or("");
-                if let Some(head) = before.strip_suffix('@')
+                if let Some(head) = before
+                    .strip_suffix('@')
+                    // "#" at the start of a line is a heading's shortcut ("# "): a project
+                    // only after a word (D-156).
+                    .or_else(|| before.strip_suffix('#').filter(|h| !h.is_empty()))
                     && head
                         .chars()
                         .last()
@@ -2609,10 +2907,9 @@ impl CleisApp {
                     return;
                 }
                 SlashMode::Mention => {
-                    let q = mention_query(&query, sl.from);
                     let hit = self
                         .session()
-                        .map(|s| mention_targets(s, page, &q))
+                        .map(|s| mention_list(s, &sl, &query))
                         .and_then(|v| v.into_iter().nth(sl.sel));
                     if let Some(m) = hit {
                         self.choose_mention(m.target, &m.label, window, cx);
@@ -4741,7 +5038,7 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
                         .flex_col()
                         .gap(px(4.))
                         .child(menu_in("lib-text-bar-in", div().child(bar.test_support())))
-                        .when_some(under, |d, u| d.child(u)),
+                        .when_some(under, |d, u| d.child(crate::ui::drop_in(div().child(u)))),
                 ),
         )
         .with_priority(2)

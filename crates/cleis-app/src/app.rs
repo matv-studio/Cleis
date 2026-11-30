@@ -219,6 +219,8 @@ pub struct Session {
     /// Whether filling needs Accessibility here, and whether it works (set at each render of
     /// Settings › Autofill).
     pub ax_state: (bool, bool),
+    /// The window's width at the last frame: bars too wide for it fold (small screens).
+    pub win_w: f32,
     /// Sync & backups: every backup listed, not only the 5 latest (mockup 49i).
     pub backups_all: bool,
     /// Columns menu of the vault (screen 02).
@@ -1483,6 +1485,7 @@ impl CleisApp {
             ax_attention: false,
             ax_watch: None,
             ax_state: (false, false),
+            win_w: 1440.,
             backups_all: false,
             columns_menu: None,
             import: Default::default(),

@@ -81,6 +81,8 @@ pub struct AgendaUi {
     pub undo: Vec<UndoStep>,
     /// Cards stretched or moved, the side windows widening: animated (30/11/2026).
     pub moves: crate::ui::Moves,
+    /// Cards that change days or ranks glide to their new place (30/11/2026).
+    pub flip: crate::ui::Flip,
 }
 
 /// One change of the calendar to undo: each record as it was before (`None`: it did not exist).
@@ -101,6 +103,8 @@ pub enum FormMenu {
     Repeat,
     Reminder,
     People,
+    /// The project it belongs to (D-156): a row of a project table of the Library.
+    Project,
 }
 
 /// The Event or Task form (mockup Cal-New): one dialog, its kind switched at the top while new.
@@ -524,9 +528,66 @@ fn week_of(s: &Session) -> i64 {
 
 // ---------- the page ----------
 
+/// The narrowest the days may be beside the sidebar and the panel.
+const DAYS_MIN: f32 = 560.;
+
+/// How the calendar fits its window (small screens, 30/11/2026).
+pub struct Fit {
+    /// The sidebar is drawn (asked for, and room for it).
+    pub sidebar: bool,
+    /// The panel on the right lies over the days instead of beside them.
+    pub overlay: bool,
+    /// The width of the days and their bar.
+    pub room: f32,
+}
+
+pub fn fit(s: &Session) -> Fit {
+    let p = &s.prefs.calendar;
+    let team = p.view == "team";
+    let detail = s.agenda.detail.is_some();
+    let panel = if detail {
+        DETAIL_W
+    } else if p.panel && !team {
+        PANEL_W
+            + if s.agenda.task.is_some() {
+                DETAIL_W
+            } else {
+                0.
+            }
+    } else {
+        0.
+    };
+    // The sidebar gives way first (it comes back by itself when the window widens), then the
+    // panel goes over the days.
+    let sidebar = p.sidebar && s.win_w - SIDE_W - panel >= DAYS_MIN;
+    let beside = s.win_w - if sidebar { SIDE_W } else { 0. };
+    let overlay = panel > 0. && beside - panel < DAYS_MIN;
+    Fit {
+        sidebar,
+        overlay,
+        room: if overlay { beside } else { beside - panel },
+    }
+}
+
+/// The panel over the days (its shadow on them).
+fn over(panel: AnyElement, t: &Tokens) -> AnyElement {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .flex()
+        .shadow_lg()
+        .border_l_1()
+        .border_color(t.line_strong)
+        .occlude()
+        .child(panel)
+        .into_any_element()
+}
+
 pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
-    let team_view = p.view == "team" && s.org.is_some();
+    let team_view = p.view == "team";
     let center: AnyElement = if team_view {
         // The month is too wide for a line per person: its weeks one by one.
         let days: Vec<i64> = if p.span == "day" {
@@ -553,6 +614,35 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         }
     };
     let main_focus = s.main_focus.clone();
+    let fit = fit(s);
+    // The panel on the right (30/11/2026): Today, the next event, My tasks; a task clicked
+    // widens it, its subtasks beside the list. A card clicked shows its detail in its place.
+    let side: Option<AnyElement> = match detail_panel(s, t, cx) {
+        Some(dp) => Some(dp),
+        None => (p.panel && !team_view).then(|| {
+            let open = s.agenda.task.is_some();
+            let w = if open { PANEL_W + DETAIL_W } else { PANEL_W };
+            let way = s.agenda.moves.track("cal-panel", [w, 0.]);
+            crate::ui::move_to(
+                "cal-panel",
+                div()
+                    .h_full()
+                    .flex_none()
+                    .overflow_hidden()
+                    .child(panel(s, t, cx)),
+                way,
+                |d, w, _| d.w(px(w)),
+            )
+            .into_any_element()
+        }),
+    };
+    // Too narrow for the days and the panel side by side (small screens): the panel lies over
+    // the days, under their bar, its shadow on them, rather than crushing them.
+    let (beside, above) = if fit.overlay {
+        (None, side)
+    } else {
+        (side, None)
+    };
     div()
         .flex_1()
         .min_h_0()
@@ -569,7 +659,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .when(p.sidebar, |d| d.child(sidebar(s, t, cx)))
+                .when(fit.sidebar, |d| d.child(sidebar(s, t, cx)))
                 .child(
                     div()
                         .flex_1()
@@ -579,42 +669,31 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .flex()
                         .flex_col()
                         .child(toolbar(s, t, cx))
-                        // Another period or view: it fades in (30/11/2026).
-                        .child(crate::ui::page_in(
-                            format!(
-                                "cal-{}-{}-{}",
-                                p.span,
-                                p.view,
-                                if p.span == "month" {
-                                    work::ymd(s.agenda.day).1 as i64
-                                } else {
-                                    week_of(s)
-                                }
-                            ),
-                            div().flex_1().min_h_0().flex().flex_col().child(center),
-                        )),
-                )
-                // The panel on the right (30/11/2026): Today, the next event, My tasks; a task
-                // clicked widens it, its subtasks beside the list. A card clicked shows its
-                // detail in its place.
-                .map(|d| match detail_panel(s, t, cx) {
-                    Some(dp) => d.child(dp),
-                    None => d.when(p.panel && !team_view, |d| {
-                        let open = s.agenda.task.is_some();
-                        let w = if open { PANEL_W + DETAIL_W } else { PANEL_W };
-                        let way = s.agenda.moves.track("cal-panel", [w, 0.]);
-                        d.child(crate::ui::move_to(
-                            "cal-panel",
+                        .child(
                             div()
-                                .h_full()
-                                .flex_none()
-                                .overflow_hidden()
-                                .child(panel(s, t, cx)),
-                            way,
-                            |d, w, _| d.w(px(w)),
-                        ))
-                    }),
-                }),
+                                .flex_1()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .relative()
+                                // Another period or view: it fades in (30/11/2026).
+                                .child(crate::ui::page_in(
+                                    format!(
+                                        "cal-{}-{}-{}",
+                                        p.span,
+                                        p.view,
+                                        if p.span == "month" {
+                                            work::ymd(s.agenda.day).1 as i64
+                                        } else {
+                                            week_of(s)
+                                        }
+                                    ),
+                                    div().flex_1().min_h_0().flex().flex_col().child(center),
+                                ))
+                                .children(above.map(|a| over(a, t))),
+                        ),
+                )
+                .children(beside),
         )
         .child(
             div()
@@ -939,8 +1018,9 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .test_support(),
         );
     }
-    // Grid or Team (with an organization); My Tasks is in the sidebar (29/11/2026).
-    let views = s.org.is_some().then(|| {
+    // Grid or Team, in its own box right of the span (30/11/2026: always shown; without an
+    // organization, Team shows me and the people shown).
+    let views = Some({
         seg_box(t)
             .child(
                 seg_button("view-grid", t, "Grid", view != "team")
@@ -958,14 +1038,19 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .test_support(),
             )
     });
+    // The room left between the sidebar and the panel: narrow, the bar folds (small screens,
+    // 30/11/2026): Weekends keeps its switch only, then the bar takes two lines, never cut.
+    let compact = fit(s).room < 760.;
     // No date in the bar (29/11/2026): the columns and the small calendar give it.
     div()
-        .h(px(48.))
+        .min_h(px(48.))
         .flex_none()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(px(8.))
         .px(px(12.))
+        .py(px(8.))
         .border_b_1()
         .border_color(t.line)
         .child(
@@ -1005,7 +1090,8 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(8.))
                 .cursor_pointer()
                 .text_color(t.text_muted)
-                .child(tr("Weekends"))
+                .when(!compact, |d| d.child(tr("Weekends")))
+                .when(compact, |d| d.tooltip(tip(tr("Weekends"))))
                 .child(switch("cal-weekends-switch", t, p.weekends))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.calendar_prefs(|p| p.weekends = !p.weekends, cx)
@@ -1455,9 +1541,22 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         for m in all.iter().filter(|m| m.day == day) {
             body = body.child(mark_line(t, m, false, cx));
         }
-        for it in on_day(&sh, day).into_iter().filter(|i| !i.long()) {
+        for (rank, it) in on_day(&sh, day)
+            .into_iter()
+            .filter(|i| !i.long())
+            .enumerate()
+        {
             let whole = matches!(it, Item::Event(e) if e.start.is_none());
-            body = body.child(card(s, t, it, day, whole, cx));
+            let key = match it {
+                Item::Event(e) => format!("e{}", e.id),
+                Item::Task(k) => format!("k{}", k.id),
+                Item::Mirror(m, who) => format!("m{who}-{}", m.title),
+            };
+            body = body.child(s.agenda.flip.item(
+                key,
+                format!("{day}-{rank}"),
+                card(s, t, it, day, whole, cx),
+            ));
         }
         bodies = bodies.child(body.test_support());
     }
@@ -1469,7 +1568,11 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         .child(heads)
         .children(lanes_area(s, t, long, &days, cx))
         .child(bodies);
-    let mut row = div().flex_1().min_h_0().flex().child(main);
+    let mut row = div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .child(s.agenda.flip.area(main));
     if weekend_after {
         let sat = week_of(s) + 5;
         let (_, _, a) = work::ymd(sat);
@@ -2375,6 +2478,37 @@ fn event_detail(
                         .test_support(),
                 ),
         )
+        // Its project (D-156): opens its page.
+        .when_some(
+            e.page.filter(|p| s.library.nodes.contains_key(p)),
+            |d, page| {
+                d.child(
+                    div()
+                        .px(px(14.))
+                        .py(px(8.))
+                        .border_b_1()
+                        .border_color(t.line)
+                        .child(prop_row(
+                            t,
+                            tr("Project"),
+                            div()
+                                .id("detail-page")
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .cursor_pointer()
+                                .text_color(t.accent_text)
+                                .hover(|d| d.underline())
+                                .child(icon("file", 13., t.accent_text))
+                                .child(super::library::title_of(&s.library, page))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_page(page, window, cx)
+                                }))
+                                .test_support(),
+                        )),
+                )
+            },
+        )
         .when(!all.is_empty(), |d| {
             d.child(
                 div()
@@ -2516,6 +2650,8 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
     ] {
         spans = spans.child(
             seg_button(id, t, label, p.tasks_span == key)
+                .flex_1()
+                .justify_center()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.calendar_prefs_with(move |p| p.tasks_span = key.into(), cx)
                 }))
@@ -2673,14 +2809,16 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             )
         })
         // My Tasks (30/11/2026): its span, its list grouped; a task clicked opens beside it.
+        // Its title, then the span on a line of its own: it never runs out of the panel (the
+        // French words are longer; small screens, 30/11/2026).
         .child(
             div()
                 .id("panel-my-tasks")
                 .flex()
-                .items_center()
+                .flex_col()
                 .gap(px(8.))
-                .h(px(40.))
                 .px(px(14.))
+                .py(px(10.))
                 .border_t_1()
                 .border_color(t.line)
                 .child(
@@ -2707,7 +2845,7 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                             )
                         }),
                 )
-                .child(spans)
+                .child(spans.w_full())
                 .test_support(),
         )
         .child(
@@ -2999,7 +3137,7 @@ pub fn form_dialog(
         )
         .when_some(s.calendar.as_ref().filter(|_| cal_open), |d, c| {
             d.child(crate::ui::popup_below_left(
-                super::calendar::render(s, c, t, cx),
+                crate::ui::drop_in(super::calendar::render(s, c, t, cx)),
                 CONTROL_MD,
             ))
         });
@@ -3127,6 +3265,103 @@ pub fn form_dialog(
                 CONTROL_MD,
             ))
         });
+    // The project (D-156): the rows of the Library's project tables, searched by their names.
+    let project = {
+        let chosen = f.page.map(|p| super::library::title_of(&s.library, p));
+        div()
+            .relative()
+            .child(
+                button("form-project", t, BtnKind::Default, false)
+                    .child(icon("table", 14., t.text_muted))
+                    .child(match chosen {
+                        Some(name) => name,
+                        None => tr("None").to_owned(),
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.form_menu(FormMenu::Project, cx);
+                        if let Some(f) = this.session().and_then(|s| s.agenda.form.as_ref()) {
+                            let search = f.search.clone();
+                            search.update(cx, |i, cx| {
+                                i.set_value("", window, cx);
+                                i.focus(window, cx);
+                            });
+                        }
+                    }))
+                    .test_support(),
+            )
+            .when(menu_open == Some(FormMenu::Project), |d| {
+                let q = f.search.read(cx).value().to_string();
+                let mut m = menu_box(t).relative().w(px(300.));
+                let mut list = div()
+                    .id("project-menu-list")
+                    .max_h(px(280.))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col();
+                m = m.child(
+                    div()
+                        .p(px(4.))
+                        .child(crate::ui::Input::new(&f.search).id("project-search")),
+                );
+                list = list.child(
+                    menu_item(
+                        "project-none",
+                        t,
+                        f.page.is_none().then_some("check"),
+                        tr("None"),
+                        false,
+                    )
+                    .when(f.page.is_some(), |d| d.pl(px(30.)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                            f.page = None;
+                            f.menu = None;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+                );
+                for (i, (pid, name, table)) in super::page_blocks::projects(s, &q)
+                    .into_iter()
+                    .take(40)
+                    .enumerate()
+                {
+                    let on = f.page == Some(pid);
+                    list = list.child(
+                        menu_item(
+                            format!("project-{i}"),
+                            t,
+                            on.then_some("check"),
+                            name,
+                            false,
+                        )
+                        .when(!on, |d| d.pl(px(30.)))
+                        .child(
+                            div()
+                                .ml_auto()
+                                .pl(px(8.))
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .child(table),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                                f.page = Some(pid);
+                                f.menu = None;
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                    );
+                }
+                m = m.child(list);
+                d.child(crate::ui::popup_below_left(
+                    menu_in("project-menu", m),
+                    CONTROL_MD,
+                ))
+            })
+    };
     let mut people = div().flex().flex_wrap().items_center().gap(px(6.));
     if f.team {
         people = people.child(
@@ -3509,6 +3744,7 @@ pub fn form_dialog(
                     if event { "People" } else { "Assignees" },
                     people,
                 ))
+                .child(form_row(t, "Project", project))
                 .child(form_row(t, "Colour", swatches))
                 .child(form_row(t, "Reminder", reminder))
                 .when(event, |d| d.child(form_row(t, "Create invite", invite)))
@@ -3757,6 +3993,21 @@ impl CleisApp {
                     // Enter takes the first one found.
                     InputEvent::PressEnter { .. } => {
                         let q = st.read(cx).value().to_string();
+                        // The Project menu: its first project.
+                        if let Some(s) = this.session()
+                            && s.agenda.form.as_ref().and_then(|f| f.menu)
+                                == Some(FormMenu::Project)
+                        {
+                            let first = super::page_blocks::projects(s, &q).first().map(|x| x.0);
+                            if let Some(f) = s.agenda.form.as_mut() {
+                                if first.is_some() {
+                                    f.page = first;
+                                }
+                                f.menu = None;
+                            }
+                            cx.notify();
+                            return;
+                        }
                         if let Some(s) = this.session() {
                             let taken = s
                                 .agenda
@@ -3838,7 +4089,7 @@ impl CleisApp {
                 menu: None,
                 wide,
                 error: None,
-                page: None,
+                page: e.page,
                 link_block: None,
                 require_when: false,
                 _subs: subs,
@@ -3866,7 +4117,7 @@ impl CleisApp {
                 menu: None,
                 wide,
                 error: None,
-                page: None,
+                page: k.page,
                 link_block: None,
                 require_when: false,
                 _subs: subs,
@@ -4096,6 +4347,7 @@ impl CleisApp {
                 e.colour = f.colour;
                 e.reminder = f.reminder;
                 e.invite = f.invite;
+                e.page = page;
                 e.updated = now;
                 s.vault.put_event(&e).map_err(|x| x.to_string())?;
                 match s.agenda.events.iter_mut().find(|x| x.id == e.id) {
@@ -4130,9 +4382,7 @@ impl CleisApp {
                 k.assignees = f.people.clone();
                 k.colour = f.colour;
                 k.reminder = f.reminder;
-                if page.is_some() {
-                    k.page = page;
-                }
+                k.page = page;
                 k.updated = now;
                 s.vault.put_task(&k).map_err(|x| x.to_string())?;
                 saved_task = Some(k.id);

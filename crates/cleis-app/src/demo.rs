@@ -451,6 +451,10 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
         false,
     )?;
     v.mark_calendar(cal)?;
+    // The demo shows Health (off by default since 30/11/2026): its screens and captures.
+    let mut prefs = v.preferences()?;
+    prefs.tabs.health = true;
+    v.set_preferences(&prefs)?;
     Ok(())
 }
 

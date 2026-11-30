@@ -416,7 +416,9 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
                             }))
                             .test_support(),
                     )
-                    .when(st.space_menu, |d| d.child(deferred(space_list))),
+                    .when(st.space_menu, |d| {
+                        d.child(deferred(crate::ui::drop_in(space_list)))
+                    }),
             )),
         )
         .child(
@@ -516,7 +518,9 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
                                 }))
                                 .test_support(),
                         )
-                        .when(st.menu == Some(i), |d| d.child(deferred(list))),
+                        .when(st.menu == Some(i), |d| {
+                            d.child(deferred(crate::ui::drop_in(list)))
+                        }),
                 )
                 .child(
                     cell()

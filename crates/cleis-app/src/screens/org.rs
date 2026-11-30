@@ -368,7 +368,7 @@ fn select(
                 }))
                 .test_support(),
         )
-        .when(open, |d| d.child(deferred(m)))
+        .when(open, |d| d.child(deferred(crate::ui::drop_in(m))))
 }
 
 pub fn org_mut(app: &mut CleisApp) -> Option<&mut OrgSession> {
@@ -591,7 +591,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .test_support(),
             )
             .when(o.ui.menu == Some(OrgMenu::Spaces(id)), |d| {
-                d.child(deferred(sm))
+                d.child(deferred(crate::ui::drop_in(sm)))
             });
         let two_fa = if m.pin_locked {
             // D-79: too many wrong PINs; "Unlock PIN" in the member's menu.
@@ -704,7 +704,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             )
                         })
                         .when(o.ui.menu == Some(OrgMenu::More(id)), |d| {
-                            d.child(deferred(more_menu))
+                            d.child(deferred(crate::ui::drop_in(more_menu)))
                         }),
                 )
                 .test_support(),
@@ -5511,9 +5511,8 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     .map(|f| f.entry)
             });
             if let Some(id) = id {
-                if let Some(s) = app.session() {
-                    s.tab = crate::app::Tab::Health;
-                }
+                // The item opens in the Vault, the new password proposed there (D-140).
+                app.fix_from_health(id, false, window, cx);
                 app.open_health_change(id, window, cx);
             }
         }

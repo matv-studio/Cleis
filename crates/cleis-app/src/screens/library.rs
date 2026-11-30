@@ -264,6 +264,10 @@ pub struct LibraryUi {
     pub focus_title: bool,
     /// Blocks dragged by a handle: over which block, the handle's, above it, the blocks moved.
     pub block_drop: Option<(String, String, bool, Vec<cleis_core::library::Block>)>,
+    /// Blocks and cards that change places glide there (30/11/2026).
+    pub flip: crate::ui::Flip,
+    /// The sidebar's pages, the same.
+    pub flip_tree: crate::ui::Flip,
     /// A column of a simple table being widened: page, table, column, x at the start, the
     /// widths then, the width now.
     pub grid_resize: Option<(PageId, String, usize, f32, Vec<f32>, f32)>,
@@ -773,7 +777,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .child(list),
+                .child(s.library.flip_tree.area(list)),
         )
         // As the Vault (D-154): Import, then Trash (right-click: empty it).
         .child(
@@ -976,8 +980,17 @@ fn tree(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
-    for id in children(&s.library, space, parent) {
-        list = list.child(node_row(s, id, depth, false, t, cx));
+    // A page dragged to another place glides there (30/11/2026).
+    for (rank, id) in children(&s.library, space, parent).into_iter().enumerate() {
+        let slot = format!(
+            "{space}-{}-{rank}",
+            parent.map(|p| p.to_string()).unwrap_or_default()
+        );
+        list = list.child(s.library.flip_tree.item(
+            format!("tree-{id}"),
+            slot,
+            node_row(s, id, depth, false, t, cx),
+        ));
         if s.prefs.library.open.contains(&id.to_string()) && depth < 12 {
             list = tree(s, space, Some(id), depth + 1, list, t, cx);
         }
@@ -2075,7 +2088,7 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
                 ),
         );
     Some(
-        deferred(
+        deferred(crate::ui::drop_in(
             scrim(t)
                 .id("lib-new-scrim")
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -2083,7 +2096,7 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
                     "lib-new-dialog-in",
                     div().child(dialog.test_support()),
                 )),
-        )
+        ))
         .with_priority(1)
         .into_any_element(),
     )
@@ -2568,7 +2581,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
             )
         });
     Some(
-        deferred(
+        deferred(crate::ui::drop_in(
             div()
                 .id("lib-ico-layer")
                 .absolute()
@@ -2595,7 +2608,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                             .test_support(),
                     ),
                 )),
-        )
+        ))
         .with_priority(3)
         .into_any_element(),
     )

@@ -180,7 +180,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                 }))
                 .test_support(),
             )
-            .when(shown, |d| d.child(deferred(menu)))
+            .when(shown, |d| d.child(deferred(crate::ui::drop_in(menu))))
     };
     // "Add a place" and its menu (mockup 49g).
     let add = |first: bool, cx: &mut Context<CleisApp>| {
@@ -246,7 +246,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                     }))
                     .test_support(),
             )
-            .when(shown, |d| d.child(deferred(menu)))
+            .when(shown, |d| d.child(deferred(crate::ui::drop_in(menu))))
     };
     match &c.place {
         Some(p) => {
@@ -532,7 +532,9 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                                 }))
                                 .test_support(),
                         )
-                        .when(keep_open, |d| d.child(deferred(keep_menu))),
+                        .when(keep_open, |d| {
+                            d.child(deferred(crate::ui::drop_in(keep_menu)))
+                        }),
                 )
                 .child(
                     button("backup-now", t, BtnKind::Default, true)

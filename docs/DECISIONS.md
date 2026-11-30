@@ -1637,6 +1637,39 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     bords éclaircis : les traits de séparation et la case survolée restent distincts.
   - En suspens : fichiers et lecteurs (lot 4).
 
+- **D-156 Petits écrans, Team visible, mentions enrichies, Health, transitions** (30/11/2026,
+  retours sur la 0.3.0 en brouillon).
+  - **Calendrier sur un petit écran** : Grid · Team dans son propre cadre à droite de
+    Day · Week · Month, toujours affiché (sans organisation, Team montre l'utilisateur et les
+    personnes cochées) ; la barre passe sur deux lignes au lieu d'être coupée, Weekends garde son
+    seul interrupteur quand la place manque. Le panneau de droite (Today, My Tasks, détail) se pose
+    **sur** les jours, sous leur barre, quand jours et panneau ne tiennent pas côte à côte (jours
+    au moins 560 px) ; la barre latérale du calendrier s'efface d'abord d'elle-même et revient
+    quand la fenêtre s'élargit (`agenda::fit`). En-tête de My Tasks : titre, puis Day · Week ·
+    Month sur sa propre ligne. Barre du haut : le nom s'efface (coupé) avant les boutons de la
+    fenêtre ; « + Nouveau … » devient « + » (info-bulle) sous 1 280 px. `--size LxH` pour les
+    captures (`SIZE=1100x680` dans `appshots.sh`). Les colonnes du Vault gardent la règle de la
+    0.2.4 (rétrécies en proportion).
+  - **Mentions** : survoler une mention montre sa fiche (`MentionCard` : contact — poste,
+    société, e-mail, téléphone, étiquettes ; page ou projet — dossier, valeurs du projet, date ;
+    tâche — jour, durée, projet, sous-tâches ; élément du Vault — dossier, identifiant, site,
+    jamais de secret) ; un clic l'ouvre. **« # »** après un mot liste les projets (lignes des
+    tables de projets) et en fait un lien ; « # » en début de ligne reste le raccourci de titre.
+  - **Projet d'un événement ou d'une tâche** : ligne Project du formulaire, choisi parmi les mêmes
+    projets (recherche, Entrée prend le premier, None) ; `Event::page` ajouté ; le détail d'un
+    événement montre son projet.
+  - **Onglets** : Library désactivable dans Settings › Preferences comme Calendar ; **Health
+    masqué par défaut** (une préférence déjà enregistrée est gardée).
+  - **Health** : « Change » ouvre l'élément dans le Vault, le nouveau mot de passe proposé sous
+    sa case (Apply / Cancel, D-140) ; colonne **Password** masquée, un œil par ligne et un dans
+    l'en-tête pour voir quel mot de passe est répété ; masquée de nouveau en quittant Health.
+  - **Transitions** : tout menu ou carte flottante apparaît en fondu avec une légère descente
+    (`drop_in`, y compris les menus des listes et les calendriers des dates) ; les cartes du
+    calendrier changées de jour, les blocs d'une page déplacés, les cartes d'un tableau et les
+    pages de la barre latérale **glissent** de leur ancienne place à la nouvelle (`ui::Flip` :
+    seul un changement de place logique glisse, pas un défilement), sans mouvement quand le
+    système le demande.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

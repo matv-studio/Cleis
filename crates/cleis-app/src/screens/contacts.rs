@@ -1044,7 +1044,11 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         s.columns_menu
                             .as_ref()
                             .filter(|m| m.table == Table::Contacts),
-                        |d, m| d.child(deferred(super::columns::menu(s, m, t, cx))),
+                        |d, m| {
+                            d.child(deferred(crate::ui::drop_in(super::columns::menu(
+                                s, m, t, cx,
+                            ))))
+                        },
                     ),
             )
             .child(div().flex_1())
@@ -1385,7 +1389,7 @@ fn inspector(
                         }))
                         .test_support(),
                 )
-                .when(more_open, |d| d.child(deferred(more))),
+                .when(more_open, |d| d.child(deferred(crate::ui::drop_in(more)))),
         )
         .child(
             icon_button("close-contact", t, "x", false)
@@ -1674,7 +1678,7 @@ fn kind_button(
                     .test_support(),
             );
         }
-        crate::ui::popup_below_left(m, CONTROL_MD)
+        crate::ui::popup_below_left(crate::ui::drop_in(m), CONTROL_MD)
     });
     div()
         .relative()
@@ -1787,7 +1791,9 @@ fn details(
                     }))
                     .test_support(),
             )
-            .when(label_open, |d| d.child(deferred(label_menu))),
+            .when(label_open, |d| {
+                d.child(deferred(crate::ui::drop_in(label_menu)))
+            }),
     );
     let input = |f: Field| ed.inputs.get(&f).cloned();
     div()
@@ -1992,7 +1998,7 @@ fn linked(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> D
                         }))
                         .test_support(),
                 )
-                .when(open, |d| d.child(deferred(pick))),
+                .when(open, |d| d.child(deferred(crate::ui::drop_in(pick)))),
         )
 }
 

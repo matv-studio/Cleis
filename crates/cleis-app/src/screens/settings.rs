@@ -312,6 +312,14 @@ fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context
             cx,
         ))
         .child(tab_row(
+            "tab-library",
+            "book",
+            "Library tab",
+            p.tabs.library,
+            |p| p.tabs.library = !p.tabs.library,
+            cx,
+        ))
+        .child(tab_row(
             "tab-contacts",
             "users",
             "Contacts tab",
@@ -854,7 +862,9 @@ fn pref_select<V: Into<SharedString>, L: Into<SharedString>>(
                 .test_support(),
         )
         // Below the box, or above it near the window's bottom (26/11/2026).
-        .when(open, |d| d.child(popup_below(menu, px(28.))))
+        .when(open, |d| {
+            d.child(popup_below(crate::ui::drop_in(menu), px(28.)))
+        })
 }
 
 /// Accent swatches (`.swatches`): "None" then the palette; the ring marks the current one.

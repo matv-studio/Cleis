@@ -1957,5 +1957,10 @@
   "{} more": "{} de plus",
   "Item removed": "Élément supprimé",
   "Nothing of that name": "Rien de ce nom",
-  "Pages and projects": "Pages et projets"
+  "Pages and projects": "Pages et projets",
+  "Library tab": "Onglet Bibliothèque",
+  "Hide the passwords": "Masquer les mots de passe",
+  "Show the passwords": "Afficher les mots de passe",
+  "Page": "Page",
+  "Removed": "Supprimé"
 }

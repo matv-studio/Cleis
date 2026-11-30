@@ -3,18 +3,19 @@
 # 25/11/2026; pass THEMES="dark light" for both).
 # Needs: Xvfb, ImageMagick `import`, mesa-vulkan-drivers (llvmpipe). Output: target/app-captures/.
 # ONLY="vault-dark members-dark" takes only those. UI_LANG=fr: French interface, into
-# target/app-captures/fr/. A capture waits until the window is drawn
+# target/app-captures/fr/. SIZE=1100x700: a small screen and window, into
+# target/app-captures/1100x700/. A capture waits until the window is drawn
 # (not a fixed time); an app that stops or never draws fails the run (audit X-5).
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cargo build -q -p cleis-app --manifest-path "$root/Cargo.toml"
-out="$root/target/app-captures${UI_LANG:+/$UI_LANG}"; mkdir -p "$out"
-lang=${UI_LANG:+--lang $UI_LANG}
+out="$root/target/app-captures${UI_LANG:+/$UI_LANG}${SIZE:+/$SIZE}"; mkdir -p "$out"
+lang="${UI_LANG:+--lang $UI_LANG} ${SIZE:+--size $SIZE}"
 failed=()
 shot() { # name, args...
   local name=$1; shift
   if [ -n "$ONLY" ] && [[ " $ONLY " != *" $name "* ]]; then return; fi
-  if ! xvfb-run -a -s "-screen 0 1440x900x24" bash -c "
+  if ! xvfb-run -a -s "-screen 0 ${SIZE:-1440x900}x24" bash -c "
       '$root/target/debug/cleis' $* $lang >/dev/null 2>&1 & pid=\$!
       drawn=0
       for i in \$(seq 1 60); do

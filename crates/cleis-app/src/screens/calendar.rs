@@ -354,8 +354,11 @@ pub fn render(
 }
 
 /// Below its box, right edges aligned; above it when the window has no room below.
-pub fn popup(cal: impl IntoElement, box_h: gpui_kit::Pixels) -> impl IntoElement {
-    crate::ui::popup_below(cal, box_h)
+pub fn popup<E: gpui_kit::Styled + IntoElement + 'static>(
+    cal: E,
+    box_h: gpui_kit::Pixels,
+) -> impl IntoElement {
+    crate::ui::popup_below(crate::ui::drop_in(cal), box_h)
 }
 
 impl CleisApp {

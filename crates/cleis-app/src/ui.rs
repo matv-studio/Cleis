@@ -722,6 +722,105 @@ pub fn move_to(
     )
 }
 
+/// Things that change places (a card dropped on another day, a block moved, a card of a board):
+/// each glides from where it was to where it lands, in `MOVE_MS` (30/11/2026: the in-between of
+/// a move). Only a change of slot (another day, another place in the list) glides: a scroll or a
+/// window resized moves nothing.
+#[derive(Clone, Default)]
+pub struct Flip(std::rc::Rc<std::cell::RefCell<FlipState>>);
+
+#[derive(Default)]
+pub struct FlipState {
+    /// Where each item lay in its area, and its slot, at the last frame.
+    at: std::collections::HashMap<String, (gpui_kit::Point<gpui_kit::Pixels>, String)>,
+    /// Items gliding: the distance left at the start, and when it started.
+    gliding:
+        std::collections::HashMap<String, (gpui_kit::Point<gpui_kit::Pixels>, std::time::Instant)>,
+    /// Places (and slots) read this frame, before the area's own.
+    seen: Vec<(String, gpui_kit::Point<gpui_kit::Pixels>, String)>,
+}
+
+impl Flip {
+    /// How far `key` still is from its place.
+    fn offset(&self, key: &str) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let st = self.0.borrow();
+        match st.gliding.get(key) {
+            Some((from, t0)) => {
+                let p = (t0.elapsed().as_secs_f32() * 1000. / MOVE_MS as f32).min(1.);
+                // ease-out quint, as the other moves.
+                let left = (1. - p).powi(5);
+                gpui_kit::point(from.x * left, from.y * left)
+            }
+            None => gpui_kit::point(px(0.), px(0.)),
+        }
+    }
+
+    /// `el`, gliding to its place when it moved. `key`: the item (the same across frames);
+    /// `slot`: where it belongs (its day and rank, its place in a list…).
+    pub fn item(&self, key: impl Into<String>, slot: String, el: impl IntoElement) -> Div {
+        let key = key.into();
+        let off = self.offset(&key);
+        let me = self.clone();
+        div()
+            .w_full()
+            .child(div().relative().left(off.x).top(off.y).child(el))
+            .on_children_prepainted(move |b, _, _| {
+                if let Some(b) = b.first() {
+                    let natural = gpui_kit::point(b.origin.x - off.x, b.origin.y - off.y);
+                    me.0.borrow_mut()
+                        .seen
+                        .push((key.clone(), natural, slot.clone()));
+                }
+            })
+    }
+
+    /// The area the items' places are read in (its children prepainted after the items).
+    pub fn area(&self, el: impl IntoElement) -> Div {
+        let me = self.clone();
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(el)
+            .on_children_prepainted(move |b, window, cx| {
+                let Some(origin) = b.first().map(|b| b.origin) else {
+                    return;
+                };
+                // The system asks for less motion: things simply are in their new place.
+                let still = cx.reduce_motion();
+                let now = std::time::Instant::now();
+                let mut moving = false;
+                let seen: Vec<_> = std::mem::take(&mut me.0.borrow_mut().seen);
+                for (k, abs, slot) in seen {
+                    let rel = gpui_kit::point(abs.x - origin.x, abs.y - origin.y);
+                    let was = me.0.borrow().at.get(&k).cloned();
+                    if let Some((old, old_slot)) = was
+                        && !still
+                        && old_slot != slot
+                        && (old.x - rel.x).abs() + (old.y - rel.y).abs() > px(1.)
+                    {
+                        // From where it showed (perhaps already gliding) to its new place.
+                        let shown = me.offset(&k);
+                        let from =
+                            gpui_kit::point(old.x + shown.x - rel.x, old.y + shown.y - rel.y);
+                        me.0.borrow_mut().gliding.insert(k.clone(), (from, now));
+                    }
+                    me.0.borrow_mut().at.insert(k, (rel, slot));
+                }
+                let mut st = me.0.borrow_mut();
+                st.gliding
+                    .retain(|_, (_, t0)| t0.elapsed().as_millis() < u128::from(MOVE_MS));
+                moving |= !st.gliding.is_empty();
+                drop(st);
+                if moving {
+                    window.request_animation_frame();
+                }
+            })
+    }
+}
+
 /// A side panel opened: fades in and slides from the right edge, 150 ms.
 pub fn panel_in(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationElement<Div> {
     use gpui_kit::AnimationExt;
@@ -730,6 +829,18 @@ pub fn panel_in(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationEle
         gpui_kit::Animation::new(std::time::Duration::from_millis(PAGE_MS))
             .with_easing(gpui_kit::ease_out_quint()),
         |d, v| d.opacity(v).left(px((1. - v) * 16.)),
+    )
+}
+
+/// Any floating menu or card opened (30/11/2026: every one, not only some): fades in and drops
+/// 4 px into place, as `menu_in`, for an element of any kind.
+pub fn drop_in<E: Styled + IntoElement + 'static>(el: E) -> gpui_kit::AnimationElement<E> {
+    use gpui_kit::AnimationExt;
+    el.with_animation(
+        ElementId::Name("drop-in".into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(MENU_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        |d, v| d.opacity(v).mt(px((v - 1.) * 4.)),
     )
 }
 

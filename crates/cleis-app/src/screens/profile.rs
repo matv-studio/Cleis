@@ -137,7 +137,7 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
                     ),
             );
         let lock_keys = super::ctx::keys(&s.prefs.app_key("lock"));
-        gpui_kit::deferred(
+        gpui_kit::deferred(crate::ui::drop_in(
             menu_box(t)
                 .id("account-menu")
                 .top(px(32.))
@@ -217,7 +217,7 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
                         .test_support()
                 })
                 .test_support(),
-        )
+        ))
         .with_priority(2)
     });
     let card = s.profile_edit.as_ref().map(|e| edit_card(s, e, t, cx));
@@ -386,7 +386,7 @@ fn edit_card(s: &Session, e: &ProfileEdit, t: &Tokens, cx: &mut Context<CleisApp
                         .test_support(),
                 ),
         );
-    gpui_kit::deferred(
+    gpui_kit::deferred(crate::ui::drop_in(
         menu_box(t)
             .id("profile-card")
             .p_0()
@@ -394,7 +394,7 @@ fn edit_card(s: &Session, e: &ProfileEdit, t: &Tokens, cx: &mut Context<CleisApp
             .right_0()
             .child(card)
             .test_support(),
-    )
+    ))
     .with_priority(2)
     .into_any_element()
 }

@@ -180,7 +180,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                                 .test_support(),
                         )
                         .when(ui.menu == Some(SecMenu::Lock), |d| {
-                            d.child(deferred(lock_menu))
+                            d.child(deferred(crate::ui::drop_in(lock_menu)))
                         }),
                 ),
         );
@@ -217,7 +217,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                             .test_support(),
                     )
                     .when(ui.menu == Some(SecMenu::Clipboard), |d| {
-                        d.child(deferred(clip_menu))
+                        d.child(deferred(crate::ui::drop_in(clip_menu)))
                     }),
             )
             .child(
@@ -487,7 +487,9 @@ fn pin_rows(
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_sec_menu(SecMenu::PinTries, cx)))
                 .test_support(),
         )
-        .when(open, |d| d.child(popup_below(menu, px(28.))));
+        .when(open, |d| {
+            d.child(popup_below(crate::ui::drop_in(menu), px(28.)))
+        });
     vec![
         row(t, true)
             .child(div().flex_1().child(tr("Length")))

@@ -1376,9 +1376,32 @@ fn health_change_weak_password(cx: &mut TestAppContext) {
         let e = s.entries.iter().find(|e| e.id == f.entry).unwrap();
         (e.id, e.password.clone())
     });
-    // Mockup 43a: "Change" proposes; nothing changes before Apply. Cancel leaves it as it was.
+    // Its password in the report, masked; its eye shows it, the heading's eye all of them.
+    let revealed = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            (s.health.revealed.contains(&id), s.health.reveal_all)
+        })
+    };
+    act(cx, h, |w, cx| w.click(format!("health-eye-{id}"), cx));
+    assert_eq!(revealed(cx), (true, false));
+    act(cx, h, |w, cx| w.click("health-eye-all", cx));
+    assert_eq!(revealed(cx), (false, true));
+    act(cx, h, |w, cx| w.click("health-eye-all", cx));
+    assert_eq!(revealed(cx), (false, false));
+    // Mockup 43a, D-140: "Change" opens the item in the Vault, a new password proposed under its
+    // box; nothing changes before Apply. Cancel leaves it as it was.
     let fix: &'static str = format!("fix-{id}").leak();
     act(cx, h, |w, cx| w.click(fix, cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, Tab::Vault);
+        assert_eq!(s.selected, Some(id));
+    });
+    assert!(
+        window_has(cx, h, "health-change"),
+        "the card under the password"
+    );
     let proposed = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             app.update(cx, |a, cx| {
@@ -1407,8 +1430,8 @@ fn health_change_weak_password(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("health-change-cancel", cx));
     assert!(proposed(cx).is_none());
     assert_eq!(unchanged(cx), old);
-    // Again, edited by hand, then applied: the item has it, the old one in its history, and
-    // the report stays on screen.
+    // Again, edited by hand, then applied: the item has it, the old one in its history.
+    act(cx, h, |w, cx| w.click("tab-Health", cx));
     act(cx, h, |w, cx| w.click(fix, cx));
     act(cx, h, |w, cx| {
         w.click("health-new-password", cx);
@@ -1418,7 +1441,7 @@ fn health_change_weak_password(cx: &mut TestAppContext) {
     });
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert_eq!(s.tab, Tab::Health);
+        assert_eq!(s.tab, Tab::Vault);
         assert!(s.health.change.is_none());
         let e = s.entries.iter().find(|e| e.id == id).unwrap();
         assert_eq!(e.password, "my-own-Long-passphrase-2026");
@@ -2817,6 +2840,7 @@ fn renewal_calendar(cx: &mut TestAppContext) {
     };
     // It opens on the month of the renewal; the next one is shown after a click.
     let (y, m) = month(cx).unwrap();
+
     act(cx, h, |w, cx| w.click("cal-next", cx));
     let shown = chrono::NaiveDate::from_ymd_opt(y, m, 1).unwrap() + Months::new(1);
     assert_eq!(month(cx), Some((shown.year(), shown.month())));
@@ -3221,6 +3245,9 @@ fn split_shortcuts_start_in_and_password_menu(cx: &mut TestAppContext) {
     // Start in: with vault tabs, the organization's tab is offered and used at the next unlock.
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    // The tabs' rows (Library since 30/11/2026) put the switch lower: down to it.
+    settings_down(cx, h, "settings-body", -4000.);
+    settings_down(cx, h, "settings-body", 300.);
     act(cx, h, |w, cx| w.click("vault-tabs", cx));
     // Startup is the second card (mockup 49d): back to the top.
     settings_down(cx, h, "vault-tabs", -4000.);
@@ -5001,6 +5028,7 @@ fn health_find_a_password(cx: &mut TestAppContext) {
     // "Change" works from here too.
     act(cx, h, |w, cx| w.click(fix(1), cx));
     act(cx, h, |w, cx| w.click("health-change-apply", cx));
+    act(cx, h, |w, cx| w.click("tab-Health", cx));
     act(cx, h, |w, cx| w.click("health-find-clear", cx));
     assert!(window_has(cx, h, "st-weak"));
     act(cx, h, |w, cx| {
@@ -6483,6 +6511,117 @@ fn library_blocks_selection_mentions_and_links(cx: &mut TestAppContext) {
     let after = views(cx);
     assert_eq!(after.len(), before.len());
     assert_eq!(after[0], last, "{before:?} → {after:?}");
+}
+
+/// Scenario (D-156): "#" names a project (a row of a project table) in a page; the Project of a
+/// task is chosen among the same projects; a mention's card shows under the pointer.
+#[gpui_kit::test]
+fn projects_by_hash_and_in_the_task_form(cx: &mut TestAppContext) {
+    use cleis_core::library::NodeKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let home = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    // A project page with its table of projects; a project in it.
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{home}"), cx));
+    act(cx, h, |w, cx| w.hover("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.click("cx-lib-tpl-project_page", cx));
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.kind == NodeKind::Table)
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let row = app
+        .update(cx, |a, cx| {
+            let r = a.new_row(table, vec![], cx)?;
+            a.lib_change(r, |d| d.set_title("Rebrand"), cx);
+            Some(r)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // A page: "#reb" lists it; Enter names it.
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{home}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Plan", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    act(cx, h, |w, cx| w.input("See #", cx));
+    act(cx, h, |w, cx| w.input("reb", cx));
+    assert!(window_has(cx, h, "mention-0"));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let text = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page].blocks[0].text.clone()
+    });
+    assert!(text.starts_with("See [Rebrand]("), "{text}");
+    assert!(text.contains(&format!("page:{row})")), "{text}");
+    // "# " at the start of a line stays a heading's shortcut.
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("#", cx));
+    assert!(!window_has(cx, h, "lib-slash"));
+    act(cx, h, |w, cx| w.input(" Part", cx));
+    let kinds: Vec<_> = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page]
+            .blocks
+            .iter()
+            .map(|b| b.kind)
+            .collect()
+    });
+    assert_eq!(kinds[1], cleis_core::library::BlockKind::H1);
+    // Its card: the project, its table.
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::page_blocks::mention_card(s, cleis_core::library::Target::Page(row))
+            .map(|c| (c.title, c.lines))
+    });
+    let (title, lines) = card.expect("a card");
+    assert_eq!(title, "Rebrand");
+    assert!(lines.iter().any(|(k, _)| *k == "In"));
+
+    // The Calendar: a new task, its Project chosen among the same projects.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    cx.update_window(h.into(), |_, w, cx| {
+        app.update(cx, |a, cx| {
+            a.open_new_on(cleis_app::screens::agenda::FormKind::Task, None, w, cx)
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.input("Brief the team", cx));
+    act(cx, h, |w, cx| w.click("form-project", cx));
+    act(cx, h, |w, cx| w.input("rebr", cx));
+    act(cx, h, |w, cx| w.click("project-0", cx));
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.title == "Brief the team")
+            .expect("saved");
+        assert_eq!(k.page, Some(row));
+    });
 }
 
 /// Scenario (D-154): a template from the right-click is made at once (the Project page with its

@@ -193,6 +193,9 @@ pub struct Event {
     pub team: bool,
     /// Never shown to others, whatever my calendar's sharing (right-click › Private).
     pub private: bool,
+    /// The project (a page of the Library, a row of a project table) it belongs to (D-156).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<crate::PageId>,
     pub created: Timestamp,
     pub updated: Timestamp,
 }
@@ -218,6 +221,7 @@ impl Default for Event {
             invite: false,
             team: false,
             private: false,
+            page: None,
             created: t,
             updated: t,
         }
