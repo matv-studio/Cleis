@@ -202,10 +202,13 @@ pub enum BlockKind {
     /// A file of the Library shown in the page (D-157): `target` = `page:<file>`; `view`:
     /// `link` for one line, else its preview.
     File,
+    /// A folder of the Library shown in the page (D-159): `target` = `page:<folder>`; its files
+    /// as tiles when the folder is a media folder (`Meta::media`), else as lines.
+    Folder,
 }
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 20] = [
+    pub const ALL: [BlockKind; 21] = [
         BlockKind::Text,
         BlockKind::H1,
         BlockKind::H2,
@@ -226,6 +229,7 @@ impl BlockKind {
         BlockKind::Grid,
         BlockKind::Row,
         BlockKind::File,
+        BlockKind::Folder,
     ];
     pub fn key(self) -> &'static str {
         match self {
@@ -249,6 +253,7 @@ impl BlockKind {
             BlockKind::Grid => "grid",
             BlockKind::Row => "row",
             BlockKind::File => "file",
+            BlockKind::Folder => "folder",
         }
     }
     pub fn from_key(k: &str) -> Self {
@@ -270,6 +275,7 @@ impl BlockKind {
                 | BlockKind::Grid
                 | BlockKind::Row
                 | BlockKind::File
+                | BlockKind::Folder
         )
     }
     /// Enter at the end of such a block makes another of the same kind (a list goes on).
@@ -985,6 +991,10 @@ pub struct Meta {
     pub file: Option<FileInfo>,
     /// Protection set here (D-138); `None`: as the folder above.
     pub protection: Option<Protection>,
+    /// A media folder (D-159): files and media folders only, as in a file browser.
+    pub media: bool,
+    /// A media folder shown as a list rather than as tiles.
+    pub as_list: bool,
 }
 
 impl PageDoc {
@@ -1079,6 +1089,8 @@ impl PageDoc {
             locked: get_bool(&m, "locked"),
             file: read_file(&m),
             protection: get_str(&m, "protection").and_then(|k| Protection::from_key(&k)),
+            media: get_bool(&m, "media"),
+            as_list: get_str(&m, "view").is_some_and(|v| v == "list"),
         }
     }
 
@@ -1129,6 +1141,14 @@ impl PageDoc {
     }
     pub fn set_locked(&self, on: bool) -> R<()> {
         self.set_meta("locked", on)
+    }
+    /// A media folder, or a collection (D-159).
+    pub fn set_media(&self, on: bool) -> R<()> {
+        self.set_meta("media", on)
+    }
+    /// A media folder shown as a list, or as tiles.
+    pub fn set_as_list(&self, on: bool) -> R<()> {
+        self.set_meta("view", if on { "list" } else { "" })
     }
 
     /// A new file of the Library (D-157).
@@ -1631,6 +1651,12 @@ impl PageDoc {
         }
         if src.locked {
             p.set_locked(true)?;
+        }
+        if src.media {
+            p.set_media(true)?;
+        }
+        if src.as_list {
+            p.set_as_list(true)?;
         }
         let rb = self.row_blocks();
         if !rb.is_empty() {

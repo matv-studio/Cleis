@@ -22,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const ROW: f32 = 39.;
 const HEAD: f32 = 34.;
+/// The margin left of the values, where a row's box is (30/11/2026).
+const GUTTER: f32 = 20.;
 
 /// What a table being worked on keeps.
 #[derive(Default)]
@@ -56,6 +58,39 @@ pub struct TableUi {
     pub set_open: Option<String>,
     /// A view's tab dragged over another: table, that view, before it (D-155).
     pub view_drop: Option<(PageId, String, bool)>,
+    /// Rows ticked by their box on the left (30/11/2026): their table, the rows, the last one
+    /// clicked (Shift extends from it).
+    pub ticked: Option<(PageId, BTreeSet<PageId>, Option<PageId>)>,
+}
+
+/// The rows of `table` ticked.
+fn ticked_in(ui: &TableUi, table: PageId) -> Option<&BTreeSet<PageId>> {
+    ui.ticked
+        .as_ref()
+        .filter(|(t, set, _)| *t == table && !set.is_empty())
+        .map(|(_, set, _)| set)
+}
+
+/// The box that ticks a row (or, in the head, all of them).
+fn tick_box(t: &Tokens, on: bool, some: bool) -> Div {
+    div()
+        .size(px(14.))
+        .flex_none()
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if on || some {
+            t.accent_text
+        } else {
+            t.line_strong
+        })
+        .when(on, |d| d.bg(t.accent_text))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(on, |d| d.child(icon("check", 11., t.bg)))
+        .when(some && !on, |d| {
+            d.child(div().w(px(7.)).h(px(2.)).rounded_full().bg(t.accent_text))
+        })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -832,15 +867,47 @@ fn grid(
     let fields = shown_fields(n, v);
     let ui = &s.library.table;
     let locked = n.meta.locked;
-    let total: f32 = fields.iter().map(|f| width_of(ui, id, f)).sum::<f32>() + 40. + 20.;
+    let total: f32 = fields.iter().map(|f| width_of(ui, id, f)).sum::<f32>() + 40. + GUTTER;
+    let ticked = ticked_in(ui, id);
+    let all_on = ticked.is_some_and(|set| !rows.is_empty() && rows.iter().all(|r| set.contains(r)));
+    let all_rows: Vec<PageId> = rows.to_vec();
     let mut head = div()
+        .id(SharedString::from(format!("lib-head-row-{id}")))
+        .group(SharedString::from(format!("lhead-{id}")))
         .h(px(HEAD))
         .flex()
         .items_center()
-        .pl(px(20.))
         .bg(t.surface)
         .border_b_1()
-        .border_color(t.line);
+        .border_color(t.line)
+        // Ticks every row shown, or none (30/11/2026).
+        .child(
+            div()
+                .id(SharedString::from(format!("lib-tick-all-{id}")))
+                .w(px(GUTTER))
+                .h_full()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(ticked.is_none(), |d| {
+                    d.child(
+                        div()
+                            .invisible()
+                            .group_hover(SharedString::from(format!("lhead-{id}")), |d| d.visible())
+                            .child(tick_box(t, false, false)),
+                    )
+                })
+                .when(ticked.is_some(), |d| d.child(tick_box(t, all_on, true)))
+                .tooltip(tip(tr("Select all")))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.tick_all_rows(id, &all_rows, !all_on, cx)
+                    }),
+                )
+                .test_support(),
+        );
     for f in &fields {
         let w = width_of(ui, id, f);
         let fid = f.id.clone();
@@ -957,7 +1024,7 @@ fn grid(
                     div()
                         .id(SharedString::from(format!("lib-group-{key}")))
                         .h(px(36.))
-                        .pl(px(20.))
+                        .pl(px(GUTTER))
                         .flex()
                         .items_center()
                         .gap(px(8.))
@@ -982,14 +1049,14 @@ fn grid(
                 );
                 if !folded {
                     for r in members {
-                        body = body.child(row(s, id, n, &fields, r, embedded, t, cx));
+                        body = body.child(row(s, id, n, &fields, rows, r, embedded, t, cx));
                     }
                 }
             }
         }
         None => {
             for r in rows {
-                body = body.child(row(s, id, n, &fields, *r, embedded, t, cx));
+                body = body.child(row(s, id, n, &fields, rows, *r, embedded, t, cx));
             }
         }
     }
@@ -1017,50 +1084,101 @@ fn grid(
         }
     }
     let count = crate::trf!("{} rows", rows.len());
+    let n_ticked = ticked.map_or(0, |set| set.len());
     div()
         .min_w(px(total))
         .flex()
         .flex_col()
         .child(head)
         .child(body)
+        .when(n_ticked > 0, |d| {
+            d.child(tick_bar(id, n_ticked, locked, t, cx))
+        })
+        .when(n_ticked == 0, |d| {
+            d.child(
+                div()
+                    .h(px(36.))
+                    .pl(px(GUTTER))
+                    .pr(px(20.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(t.text_muted)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("lib-row-add-{id}")))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .cursor_pointer()
+                            .hover(|d| d.text_color(t.text))
+                            .child(icon("plus", 13., t.text_muted))
+                            .child(tr("New row"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some(r) = this.new_row(id, vec![], cx) {
+                                    this.edit_cell(r, TITLE, window, cx);
+                                }
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        div()
+                            .pl(px(16.))
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .child(
+                                std::iter::once(count)
+                                    .chain(sums)
+                                    .collect::<Vec<_>>()
+                                    .join(" · "),
+                            ),
+                    ),
+            )
+        })
+}
+
+/// Under the rows ticked: how many, Duplicate, Delete, and the cross that unticks them.
+fn tick_bar(table: PageId, n: usize, locked: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    div()
+        .h(px(36.))
+        .pl(px(GUTTER))
+        .pr(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .bg(t.accent_soft.opacity(0.5))
+        .border_b_1()
+        .border_color(t.line)
         .child(
             div()
-                .h(px(36.))
-                .pl(px(20.))
-                .pr(px(20.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_color(t.text_muted)
-                .child(
-                    div()
-                        .id(SharedString::from(format!("lib-row-add-{id}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .cursor_pointer()
-                        .hover(|d| d.text_color(t.text))
-                        .child(icon("plus", 13., t.text_muted))
-                        .child(tr("New row"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if let Some(r) = this.new_row(id, vec![], cx) {
-                                this.edit_cell(r, TITLE, window, cx);
-                            }
-                        }))
-                        .test_support(),
-                )
-                .child(
-                    div()
-                        .pl(px(16.))
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_faint)
-                        .child(
-                            std::iter::once(count)
-                                .chain(sums)
-                                .collect::<Vec<_>>()
-                                .join(" · "),
-                        ),
-                ),
+                .font_weight(W_MEDIUM)
+                .text_color(t.accent_text)
+                .child(crate::trf!("{} selected", n)),
+        )
+        .child(div().w(px(8.)))
+        .when(!locked, |d| {
+            d.child(
+                button("lib-ticked-dup", t, BtnKind::Ghost, true)
+                    .child(icon("copy", 13., t.text_muted))
+                    .child(tr("Duplicate"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.duplicate_ticked(table, cx)))
+                    .test_support(),
+            )
+            .child(
+                button("lib-ticked-delete", t, BtnKind::Ghost, true)
+                    .text_color(t.danger_text)
+                    .child(icon("trash", 13., t.danger_text))
+                    .child(tr("Delete"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.trash_ticked(table, cx)))
+                    .test_support(),
+            )
+        })
+        .child(div().flex_1())
+        .child(
+            icon_button("lib-ticked-clear", t, "x", true)
+                .tooltip(tip(tr("Clear the selection")))
+                .on_click(cx.listener(move |this, _, _, cx| this.untick_rows(cx)))
+                .test_support(),
         )
 }
 
@@ -1140,6 +1258,7 @@ fn row(
     table: PageId,
     n: &Node,
     fields: &[&Field],
+    shown: &[PageId],
     r: PageId,
     embedded: bool,
     t: &Tokens,
@@ -1148,18 +1267,45 @@ fn row(
     let Some(rn) = s.library.nodes.get(&r) else {
         return div().into_any_element();
     };
-    let selected = s.library.open == Some(r);
+    let ticked = ticked_in(&s.library.table, table);
+    let on = ticked.is_some_and(|set| set.contains(&r));
+    let selected = s.library.open == Some(r) || on;
+    let group = SharedString::from(format!("lrow-{r}"));
+    let order: Vec<PageId> = shown.to_vec();
     let mut d = div()
         .id(SharedString::from(format!("lib-row-{r}")))
-        .group(SharedString::from(format!("lrow-{r}")))
+        .group(group.clone())
         .w_full()
         .h(px(ROW))
-        .pl(px(20.))
         .flex()
         .items_center()
         .border_b_1()
         .border_color(t.line)
         .when(selected, |d| d.bg(t.accent_soft))
+        // Its box (30/11/2026): seen on hover, always once a row is ticked; Shift extends.
+        .child(
+            div()
+                .id(SharedString::from(format!("lib-tick-{r}")))
+                .w(px(GUTTER))
+                .h_full()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .child(
+                    div()
+                        .when(ticked.is_none(), |d| {
+                            d.invisible().group_hover(group.clone(), |d| d.visible())
+                        })
+                        .child(tick_box(t, on, false)),
+                )
+                .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.tick_row(table, r, ev.modifiers().shift, &order, cx)
+                }))
+                .test_support(),
+        )
         // The row under the pointer lightly, the value under it as strongly as before, its
         // edges brighter than the lines: lines and the value stay apart (D-155).
         .hover(|d| d.bg(t.surface_hover.opacity(ROW_HOVER)))
@@ -2458,6 +2604,111 @@ impl gpui_kit::Render for ViewDrag {
 }
 
 impl CleisApp {
+    /// A row's box clicked: ticked or unticked; with Shift, every row from the last one
+    /// clicked to this one (in the order shown).
+    pub fn tick_row(
+        &mut self,
+        table: PageId,
+        r: PageId,
+        shift: bool,
+        order: &[PageId],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let ui = &mut s.library.table;
+        if ui.ticked.as_ref().is_none_or(|(t, _, _)| *t != table) {
+            ui.ticked = Some((table, BTreeSet::new(), None));
+        }
+        if let Some((_, set, last)) = ui.ticked.as_mut() {
+            let from = last.and_then(|l| order.iter().position(|x| *x == l));
+            let to = order.iter().position(|x| *x == r);
+            match (shift, from, to) {
+                (true, Some(a), Some(b)) => {
+                    let (a, b) = (a.min(b), a.max(b));
+                    set.extend(order[a..=b].iter().copied());
+                }
+                _ => {
+                    if !set.remove(&r) {
+                        set.insert(r);
+                    }
+                }
+            }
+            *last = Some(r);
+        }
+        cx.notify();
+    }
+
+    /// The head's box: every row shown ticked, or none.
+    pub fn tick_all_rows(
+        &mut self,
+        table: PageId,
+        rows: &[PageId],
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(s) = self.session() {
+            s.library.table.ticked =
+                on.then(|| (table, rows.iter().copied().collect(), rows.last().copied()));
+        }
+        cx.notify();
+    }
+
+    pub fn untick_rows(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.table.ticked = None;
+        }
+        cx.notify();
+    }
+
+    fn ticked_rows(&mut self, table: PageId) -> Vec<PageId> {
+        self.session()
+            .and_then(|s| s.library.table.ticked.take())
+            .filter(|(t, _, _)| *t == table)
+            .map(|(_, set, _)| set.into_iter().collect())
+            .unwrap_or_default()
+    }
+
+    /// The rows ticked, to the trash (one message for all).
+    pub fn trash_ticked(&mut self, table: PageId, cx: &mut Context<Self>) {
+        let rows = self.ticked_rows(table);
+        let n = rows.len();
+        for r in rows {
+            self.trash_page(r, cx);
+        }
+        if let Some(s) = self.session() {
+            s.toast = Some(crate::trf!("{} rows moved to the trash", n).into());
+        }
+        cx.notify();
+    }
+
+    /// The rows ticked, copied under their table, next to each one.
+    pub fn duplicate_ticked(&mut self, table: PageId, cx: &mut Context<Self>) {
+        let rows = self.ticked_rows(table);
+        let Some(s) = self.session() else { return };
+        let mut made = vec![];
+        for r in rows {
+            let Some(n) = s.library.nodes.get(&r) else {
+                continue;
+            };
+            let title = crate::trf!("{} (copy)", n.meta.title);
+            let (space, order) = (n.space, n.meta.order);
+            if let Ok(doc) = n.doc.copy_as(PageId::new(), &title, n.meta.parent) {
+                let _ = doc.set_order(order + 0.5);
+                made.push((space, doc));
+            }
+        }
+        let n = made.len();
+        for (space, d) in made {
+            let id = d.id;
+            s.library
+                .nodes
+                .insert(id, super::library::Node::new(space, d));
+            super::library::save(s, id);
+        }
+        s.toast = Some(crate::trf!("{} rows duplicated", n).into());
+        cx.notify();
+    }
+
     /// A view's tab dropped on another: it takes its place, before or after it.
     pub fn drop_view(&mut self, d: &ViewDrag, onto: &str, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };

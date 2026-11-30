@@ -69,8 +69,14 @@
   /page /folder, titres de lignes en valeur + bouton Page, Tab entre les cases, menu « + »,
   couches From Cleis et tables à dates, dossiers de contacts. Maquettes à valider :
   `design/tools/travail/lib3.py` (Lib-Media, Contact-Types, Contact-AddField).
-- Lots suivants : Media folder et types de contact (après validation), panneaux
-  redimensionnables, dossiers repliés du Vault, ordre des onglets.
+- Lots suivants : retouches D-159 après validation, panneaux redimensionnables, dossiers
+  repliés du Vault, ordre des onglets.
+- D-159 (30/11, soir) : maquettes en code réel à valider sur les captures 1440 × 900 : dossier
+  médias (navigateur de fichiers, bloc déplié dans une page ou lien), Collection (ancien Folder),
+  types de contact (barre Type, Add a field, Types de la barre latérale), cases de sélection des
+  lignes de table, clic dans le vide du calendrier. Essais `media_folder_in_a_page_browsed_and_opened`,
+  `contact_types_fields_and_type_bar`, `table_rows_ticked_duplicated_deleted`,
+  `calendar_click_in_the_void_closes_the_card`.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

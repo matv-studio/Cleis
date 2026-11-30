@@ -188,6 +188,8 @@ pub struct NewPage {
     pub options: Option<TableOptions>,
     /// "/" › Project table: the block of a page that shows the table made (D-153).
     pub embed: Option<(PageId, String)>,
+    /// "/" › Media folder: a folder shown as tiles, in the page (D-159).
+    pub media: bool,
     pub _sub: Subscription,
 }
 
@@ -1751,6 +1753,15 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                 .test_support(),
         );
     }
+    // A media folder (D-159): its files and folders as in a file browser, Grid or List.
+    let media = n.meta.media;
+    let body: AnyElement = if media && !n.meta.as_list {
+        super::lib_files::media_grid(s, id, super::lib_files::TileIn::Folder, t, cx)
+            .mt(px(4.))
+            .into_any_element()
+    } else {
+        list.into_any_element()
+    };
     div()
         .flex()
         .flex_col()
@@ -1758,24 +1769,55 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
         .child(
             div()
                 .flex()
+                .items_center()
                 .gap(px(8.))
+                .when(!media, |d| {
+                    d.child(
+                        button("lib-folder-new-page", t, BtnKind::Primary, true)
+                            .child(icon("plus", 14., t.primary_ink))
+                            .child(tr("New page"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_new_page(space, Some(id), Template::Blank, window, cx)
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        button("lib-folder-new-folder", t, BtnKind::Default, true)
+                            .child(icon("folder", 14., t.text))
+                            .child(tr("New collection"))
+                            .tooltip(tip(tr("Pages, tables and folders")))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.new_folder(space, Some(id), window, cx)
+                            }))
+                            .test_support(),
+                    )
+                })
                 .child(
-                    button("lib-folder-new-page", t, BtnKind::Primary, true)
-                        .child(icon("plus", 14., t.primary_ink))
-                        .child(tr("New page"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_new_page(space, Some(id), Template::Blank, window, cx)
-                        }))
-                        .test_support(),
-                )
-                .child(
-                    button("lib-folder-new-folder", t, BtnKind::Default, true)
-                        .child(icon("folder", 14., t.text))
-                        .child(tr("New folder"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.new_folder(space, Some(id), window, cx)
-                        }))
-                        .test_support(),
+                    button(
+                        "lib-folder-new-media",
+                        t,
+                        if media {
+                            BtnKind::Primary
+                        } else {
+                            BtnKind::Default
+                        },
+                        true,
+                    )
+                    .child(icon(
+                        if media { "plus" } else { "image" },
+                        14.,
+                        if media { t.primary_ink } else { t.text },
+                    ))
+                    .child(if media {
+                        tr("New folder")
+                    } else {
+                        tr("New media folder")
+                    })
+                    .tooltip(tip(tr("Pictures, PDF, video, 3D")))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.new_media_folder(space, Some(id), window, cx)
+                    }))
+                    .test_support(),
                 )
                 // Files of the computer (D-157), or a drop anywhere on the folder.
                 .child(
@@ -1810,39 +1852,58 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                             )
                         }))
                         .test_support(),
-                ),
-        )
-        .child(list)
-        .child(
-            div()
-                .id("lib-folder-drop")
-                .mt(px(16.))
-                .h(px(70.))
-                .rounded(RADIUS_LG)
-                .border_1()
-                .border_dashed()
-                .border_color(t.line_strong)
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .text_color(t.text_faint)
-                .cursor_pointer()
-                .hover(|d| d.text_color(t.text_muted))
-                .child(icon("upload", 15., t.text_faint))
-                .child(tr("Drop files or folders here"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.upload_prompt(
-                        super::lib_files::UploadTo {
-                            space,
-                            parent: Some(id),
-                            blocks: None,
-                        },
-                        cx,
+                )
+                .when(media, |d| {
+                    d.child(div().flex_1()).child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(super::lib_files::media_summary(s, id)),
                     )
-                }))
-                .test_support(),
+                })
+                .when(media, |d| {
+                    d.child(super::lib_files::media_toggle(
+                        "lib-folder-view",
+                        id,
+                        !n.meta.as_list,
+                        t,
+                        cx,
+                    ))
+                }),
         )
+        .child(body)
+        .when(!media, |d| {
+            d.child(
+                div()
+                    .id("lib-folder-drop")
+                    .mt(px(16.))
+                    .h(px(70.))
+                    .rounded(RADIUS_LG)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(t.line_strong)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.))
+                    .text_color(t.text_faint)
+                    .cursor_pointer()
+                    .hover(|d| d.text_color(t.text_muted))
+                    .child(icon("upload", 15., t.text_faint))
+                    .child(tr("Drop files or folders here"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.upload_prompt(
+                            super::lib_files::UploadTo {
+                                space,
+                                parent: Some(id),
+                                blocks: None,
+                            },
+                            cx,
+                        )
+                    }))
+                    .test_support(),
+            )
+        })
 }
 
 fn trash_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
@@ -2171,8 +2232,10 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
                         .flex_1()
                         .text_size(TEXT_LG)
                         .font_weight(W_STRONG)
-                        .child(if np.folder {
-                            tr("New folder")
+                        .child(if np.media {
+                            tr("New media folder")
+                        } else if np.folder {
+                            tr("New collection")
                         } else {
                             tr("New page")
                         }),
@@ -3119,6 +3182,7 @@ impl CleisApp {
         self.open_new(space, parent, template, false, window, cx);
     }
 
+    /// A collection (pages, tables, folders); in a media folder, another media folder.
     pub fn new_folder(
         &mut self,
         space: SpaceId,
@@ -3126,7 +3190,30 @@ impl CleisApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let in_media = self
+            .session()
+            .and_then(|s| parent.and_then(|p| s.library.nodes.get(&p)))
+            .is_some_and(|n| n.meta.media);
+        if in_media {
+            return self.new_media_folder(space, parent, window, cx);
+        }
         self.open_new(space, parent, Template::Blank, true, window, cx);
+    }
+
+    /// A media folder (D-159): files only, shown as tiles.
+    pub fn new_media_folder(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new(space, parent, Template::Blank, true, window, cx);
+        if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
+            np.media = true;
+            np.icon = Some("cleis:image".into());
+        }
+        cx.notify();
     }
 
     fn open_new(
@@ -3152,7 +3239,7 @@ impl CleisApp {
         };
         let name = cx.new(|cx| {
             InputState::new(window, cx).placeholder(if folder {
-                tr("Folder name")
+                tr("Name")
             } else {
                 tr("Untitled")
             })
@@ -3187,6 +3274,7 @@ impl CleisApp {
             folder,
             options: None,
             embed: None,
+            media: false,
             _sub: sub,
         });
         cx.notify();
@@ -3289,6 +3377,28 @@ impl CleisApp {
         if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
             np.embed = Some((page, block.to_owned()));
         }
+    }
+
+    /// "/" › Media folder (D-159): its name, then the folder made under the page and its files
+    /// shown in it as tiles.
+    pub fn new_embedded_media(
+        &mut self,
+        page: PageId,
+        block: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.new_embedded_page(page, block, true, window, cx);
+        if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
+            np.media = true;
+            np.icon = Some("cleis:image".into());
+        }
+        cx.notify();
+    }
+
+    /// A media folder shown as tiles or as a list (D-159).
+    pub fn set_folder_list(&mut self, folder: PageId, list: bool, cx: &mut Context<Self>) {
+        self.lib_change(folder, |d| d.set_as_list(list), cx);
     }
 
     /// "/" › Project table: its options, then the table made under the page and shown in it.
@@ -3395,6 +3505,9 @@ impl CleisApp {
             if let Some(i) = &np.icon {
                 let _ = d.set_icon(Some(i));
             }
+            if np.media {
+                let _ = d.set_media(true);
+            }
             d
         } else if let Some(src) = np.own.and_then(|o| s.library.nodes.get(&o)) {
             let title = if title.is_empty() {
@@ -3472,11 +3585,17 @@ impl CleisApp {
             // page or a folder as its link.
             let key = cleis_core::library::Target::Page(id).key();
             if made_kind != Some(NodeKind::Table) {
+                // A media folder shows its files there (D-159); a page or a folder, its link.
+                let kind = if np.media {
+                    BlockKind::Folder
+                } else {
+                    BlockKind::Link
+                };
                 self.lib_change(
                     host,
                     |d| {
                         d.set_text(&block, "")?;
-                        d.set_kind(&block, BlockKind::Link)?;
+                        d.set_kind(&block, kind)?;
                         d.set_target(&block, Some(&key))
                     },
                     cx,

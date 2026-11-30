@@ -1737,9 +1737,40 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - **Synchronisation personnelle** : vérifié, aucun contenu d'organisation (mots de passe,
     calendrier, Library, contacts, fichiers) dans les copies Google / Microsoft / GitHub / SFTP
     (`Vault::copy_to`, `sync_with`) ; seuls les réglages d'adhésion (adresse, connexion) y sont.
-  - En suspens (maquettes du 30/11 à valider) : dossier Media dans une page (`/media`, grille de
-    vignettes, dépôt), types de contact (Default, Company, Actor, Voice actor…, ligne Type en bas
-    de la fiche, champs propres, « Add a field », filtres par type). Lecteur vidéo dans une page.
+  - En suspens : lecteur vidéo dans une page. Dossier médias et types de contact : D-159.
+
+- **D-159 Maquettes en code réel : dossiers médias, types de contact, cases des tables**
+  (30/11/2026). À la demande de l'utilisateur (« les maquettes HTML sont trop loin du résultat
+  réel »), les maquettes du 30/11 sont faites dans l'appli même, derrière des options de démo, et
+  soumises à validation sur les captures (1440 × 900) avant d'être déclarées finies.
+  - **Dossier médias** (`Meta::media`, `Meta::as_list`) : un dossier de fichiers seulement, vu
+    comme un navigateur de fichiers (ses dossiers médias d'abord, en vignettes qui montrent leurs
+    premières images, puis ses fichiers ; Grid / List gardé par le dossier). Dans une page :
+    bloc `BlockKind::Folder` déplié (défilement, aperçu dans le lecteur, sous-dossiers parcourus
+    sur place avec un chemin, dépôt de fichiers dans le dossier montré) ou en lien qui ouvre sa
+    page (clic droit › Show as a link). « / » › Media folder ; un dossier fait dans un dossier
+    médias en est un aussi. Démo : `--lib media|media-sub|media-folder`.
+  - **Collection** : l'ancien « Folder » de la Library (pages, tables, dossiers) s'appelle
+    Collection dans l'interface (le type interne reste `NodeKind::Folder`). « Group », proposé
+    par l'utilisateur, aurait doublé « Groups » (groupes de personnes du calendrier, D-149).
+  - **Types de contact** (`cleis_core::contact_type`, `Contact::ctype`, réglage `contact_types`
+    du coffre) : nom, icône, champs (colonnes personnalisées des contacts, partagées entre types :
+    « Languages » est le même champ pour l'acteur et le comédien de doublage). Modèles : Actor,
+    Voice actor, Crew, Company (champs de départ, suggestions de « Add a field »). Une colonne
+    personnalisée faite avant les types (VAT number) reste un champ de tous les contacts. Barre
+    « Type » en bas de la fiche (Default, types, nouveau type d'après un modèle ou vierge),
+    section du type avec « Add a field » (suggérés, champs d'autres types, nouveau champ de tout
+    genre), « Types » dans la barre latérale (la liste d'un type montre ses champs en colonnes).
+    Les types rejoignent les étiquettes sans les remplacer : Client, Supplier restent des
+    étiquettes. Démo : `--menu contact-types|contact-type|contact-field`.
+  - **Tables de la Library** : case à gauche de chaque ligne (au survol, toujours dès qu'une
+    ligne est cochée), Maj pour une plage, case de l'en-tête pour toutes ; barre « N selected »
+    (Duplicate, Delete, ✕). Démo : `--lib select-rows`.
+  - **Calendrier** : un clic dans le vide d'un jour ferme la carte affichée.
+  - En suspens : validation des captures ; partage des types avec l'organisation (aujourd'hui
+    propres au coffre, comme les colonnes des contacts) ; renommer / supprimer un type (clic
+    droit dans la barre latérale) ; déplacer des vignettes d'un dossier médias à l'autre en les
+    glissant ; durée d'une vidéo sur sa vignette.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

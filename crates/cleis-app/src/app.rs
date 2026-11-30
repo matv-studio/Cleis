@@ -183,6 +183,8 @@ pub struct Session {
     pub contacts: Vec<Contact>,
     pub spaces: Vec<SpaceInfo>,
     pub columns: Vec<ColumnDef>,
+    /// The contacts' types (D-159).
+    pub contact_types: Vec<cleis_core::contact_type::ContactType>,
     pub prefs: Preferences,
     pub tab: Tab,
     pub filter: Filter,
@@ -1460,6 +1462,7 @@ impl CleisApp {
                     }
                 }),
             ];
+        let contact_types = vault.contact_types().unwrap_or_default();
         let mut s = Session {
             vault,
             entries,
@@ -1467,6 +1470,7 @@ impl CleisApp {
             contacts,
             spaces,
             columns,
+            contact_types,
             prefs,
             tab: Tab::Vault,
             filter: Filter::All,

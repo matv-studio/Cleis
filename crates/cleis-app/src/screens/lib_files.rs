@@ -91,6 +91,9 @@ pub struct Files {
     pub selected: Option<PageId>,
     pub thumbs: std::cell::RefCell<HashMap<(PageId, String), Thumb>>,
     pub temp: Vec<PathBuf>,
+    /// A media folder shown in a page (D-159): the folder under it being browsed there (block
+    /// id → folder), without leaving the page.
+    pub browsing: HashMap<String, PageId>,
 }
 
 // ---------- reading and writing ----------
@@ -2220,6 +2223,678 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
             .test_support()
             .into_any_element(),
     }
+}
+
+// ---------- media folders (D-159) ----------
+
+/// What a media folder holds: its media folders first, then its files, as in a file browser.
+pub fn media_items(s: &Session, folder: PageId) -> Vec<PageId> {
+    let Some(n) = s.library.nodes.get(&folder) else {
+        return vec![];
+    };
+    let mut kids = children(&s.library, n.space, Some(folder));
+    kids.retain(|k| {
+        s.library
+            .nodes
+            .get(k)
+            .is_some_and(|c| c.meta.kind == NodeKind::File || c.meta.kind == NodeKind::Folder)
+    });
+    kids.sort_by_key(|k| {
+        s.library
+            .nodes
+            .get(k)
+            .is_none_or(|c| c.meta.kind != NodeKind::Folder)
+    });
+    kids
+}
+
+/// "6 files · 486 MB" (and its folders), everything under the folder counted.
+pub fn media_summary(s: &Session, folder: PageId) -> String {
+    let (mut files, mut bytes, mut folders) = (0usize, 0u64, 0usize);
+    let mut todo = vec![folder];
+    while let Some(f) = todo.pop() {
+        for (id, n) in &s.library.nodes {
+            if n.meta.parent != Some(f) || n.meta.trashed.is_some() {
+                continue;
+            }
+            match n.meta.kind {
+                NodeKind::File => {
+                    files += 1;
+                    bytes += n.meta.file.as_ref().map_or(0, |i| i.size);
+                }
+                NodeKind::Folder => {
+                    if f == folder {
+                        folders += 1;
+                    }
+                    todo.push(*id);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = if files == 1 {
+        tr("1 file").to_owned()
+    } else {
+        crate::trf!("{} files", files)
+    };
+    if folders > 0 {
+        out = format!(
+            "{} · {}",
+            if folders == 1 {
+                tr("1 folder").to_owned()
+            } else {
+                crate::trf!("{} folders", folders)
+            },
+            out
+        );
+    }
+    if bytes > 0 {
+        out = format!("{out} · {}", size_text(bytes));
+    }
+    out
+}
+
+/// Where a tile is drawn: a media folder's own page (a click chooses, two open), or a page
+/// that shows it (a click previews; a folder is browsed in place).
+#[derive(Clone)]
+pub enum TileIn {
+    Folder,
+    Block { block: String },
+}
+
+/// One tile of a media folder: its picture (or the sign of its kind), its name, its size.
+pub fn media_tile(
+    s: &Session,
+    id: PageId,
+    at: TileIn,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let Some(n) = s.library.nodes.get(&id) else {
+        return div().into_any_element();
+    };
+    let folder = n.meta.kind == NodeKind::Folder;
+    let selected = matches!(at, TileIn::Folder) && s.library.files.selected == Some(id);
+    let (ty, meta) = match &n.meta.file {
+        Some(info) => (FileType::of(&info.ext), size_text(info.size)),
+        None => (FileType::Other, media_summary(s, id)),
+    };
+    let pic: Option<Arc<gpui_kit::Image>> = if folder { None } else { thumb(s, id, cx) };
+    // A folder shows its first pictures, as an album does.
+    let peeks: Vec<Arc<gpui_kit::Image>> = if folder {
+        media_items(s, id)
+            .into_iter()
+            .filter(|k| {
+                s.library
+                    .nodes
+                    .get(k)
+                    .is_some_and(|c| c.meta.kind == NodeKind::File)
+            })
+            .filter_map(|k| thumb(s, k, cx))
+            .take(4)
+            .collect()
+    } else {
+        vec![]
+    };
+    let ext = n
+        .meta
+        .file
+        .as_ref()
+        .map(|i| i.ext.to_ascii_uppercase())
+        .unwrap_or_default();
+    let group = SharedString::from(format!("tile-{id}"));
+    let face = div()
+        .relative()
+        .h(px(112.))
+        .w_full()
+        .rounded(RADIUS_MD)
+        .overflow_hidden()
+        .border_1()
+        .border_color(if selected { t.accent_text } else { t.line })
+        .group_hover(group.clone(), |d| {
+            if selected {
+                d
+            } else {
+                d.border_color(t.line_strong)
+            }
+        })
+        .bg(t.surface_raised)
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|d| match (&pic, folder, ty) {
+            // A PDF's first page whole, on the tile's ground; a picture fills the tile.
+            (Some(img), _, FileType::Pdf) => d.p(px(8.)).child(
+                gpui_kit::img(img.clone())
+                    .size_full()
+                    .object_fit(gpui_kit::ObjectFit::Contain),
+            ),
+            (Some(img), _, _) => d.child(
+                gpui_kit::img(img.clone())
+                    .size_full()
+                    .object_fit(gpui_kit::ObjectFit::Cover),
+            ),
+            (None, true, _) if !peeks.is_empty() => {
+                // One or two pictures side by side; three or four in two columns.
+                let cols: Vec<Vec<Arc<gpui_kit::Image>>> = match peeks.len() {
+                    1 | 2 => peeks.iter().map(|p| vec![p.clone()]).collect(),
+                    3 => vec![vec![peeks[0].clone()], peeks[1..].to_vec()],
+                    _ => vec![peeks[..2].to_vec(), peeks[2..].to_vec()],
+                };
+                d.items_stretch()
+                    .child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .gap(px(2.))
+                            .children(cols.into_iter().map(|col| {
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .children(col.into_iter().map(|img| {
+                                        div().flex_1().min_h_0().overflow_hidden().child(
+                                            gpui_kit::img(img)
+                                                .size_full()
+                                                .object_fit(gpui_kit::ObjectFit::Cover),
+                                        )
+                                    }))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(6.))
+                            .bottom(px(6.))
+                            .size(px(24.))
+                            .rounded(RADIUS_SM)
+                            .bg(gpui_kit::black().opacity(0.55))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon("folder", 14., gpui_kit::white())),
+                    )
+            }
+            (None, true, _) => d.child(icon("folder", 30., t.text_muted)),
+            (None, false, FileType::Video) => d.child(icon("play", 34., t.text_muted)),
+            (None, false, ty) => d.child(icon(ty.icon(), 28., t.text_muted)),
+        })
+        .when(!folder && !ext.is_empty() && pic.is_none(), |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .right(px(6.))
+                    .bottom(px(6.))
+                    .px(px(5.))
+                    .rounded(RADIUS_SM)
+                    .bg(gpui_kit::black().opacity(0.55))
+                    .text_size(TEXT_XS)
+                    .text_color(gpui_kit::white())
+                    .child(ext),
+            )
+        });
+    let space = n.space;
+    let tile = div()
+        .id(SharedString::from(format!("lib-tile-{id}")))
+        .group(group)
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .cursor_pointer()
+        .child(face)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .child(
+                    div()
+                        .text_size(TEXT_MD)
+                        .font_weight(W_MEDIUM)
+                        .truncate()
+                        .child(n.meta.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .truncate()
+                        .child(meta),
+                ),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(id), Some(space)), cx),
+        );
+    let tile = match at {
+        TileIn::Folder => tile.on_click(cx.listener(
+            move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                if ev.click_count() >= 2 {
+                    if folder {
+                        this.open_page(id, window, cx);
+                    } else {
+                        this.open_file(id, cx);
+                    }
+                } else if let Some(s) = this.session() {
+                    s.library.files.selected = (!folder).then_some(id);
+                    cx.notify();
+                }
+            },
+        )),
+        TileIn::Block { block, .. } => tile.on_click(cx.listener(move |this, _, _, cx| {
+            if folder {
+                if let Some(s) = this.session() {
+                    s.library.files.browsing.insert(block.clone(), id);
+                }
+                cx.notify();
+            } else {
+                this.open_file(id, cx);
+            }
+        })),
+    };
+    tile.test_support().into_any_element()
+}
+
+/// The tiles of a media folder, four (three on a small window) by line, the drop box last.
+pub fn media_grid(
+    s: &Session,
+    folder: PageId,
+    at: TileIn,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Div {
+    let space = s.library.nodes.get(&folder).map(|n| n.space);
+    let cols = if s.win_w > 0. && s.win_w < 1180. {
+        3
+    } else {
+        4
+    };
+    let mut grid = div().grid().grid_cols(cols).gap(px(12.));
+    for k in media_items(s, folder) {
+        grid = grid.child(media_tile(s, k, at.clone(), t, cx));
+    }
+    let drop_id = match &at {
+        TileIn::Folder => "lib-media-drop".to_owned(),
+        TileIn::Block { block, .. } => format!("lib-media-drop-{block}"),
+    };
+    grid.when_some(space, |g, space| {
+        g.child(
+            div()
+                .id(SharedString::from(drop_id))
+                .h(px(112.))
+                .rounded(RADIUS_MD)
+                .border_1()
+                .border_dashed()
+                .border_color(t.line_strong)
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .cursor_pointer()
+                .hover(|d| d.text_color(t.text_muted).bg(t.surface_hover))
+                .child(icon("upload", 15., t.text_faint))
+                .child(tr("Drop files here"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.upload_prompt(
+                        UploadTo {
+                            space,
+                            parent: Some(folder),
+                            blocks: None,
+                        },
+                        cx,
+                    )
+                }))
+                .test_support(),
+        )
+    })
+}
+
+/// Grid or List, side by side (a media folder's view).
+pub fn media_toggle(
+    id: &str,
+    folder: PageId,
+    tiles: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Div {
+    div()
+        .flex()
+        .flex_none()
+        .p(px(2.))
+        .gap(px(2.))
+        .bg(t.bg)
+        .border_1()
+        .border_color(t.line_strong)
+        .rounded(RADIUS_MD)
+        .children(
+            [(true, "grid", "Grid"), (false, "list", "List")].map(|(as_tiles, ico, name)| {
+                let on = tiles == as_tiles;
+                div()
+                    .id(SharedString::from(format!("{id}-{name}")))
+                    .h(px(22.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .rounded(RADIUS_SM)
+                    .cursor_pointer()
+                    .text_size(TEXT_SM)
+                    .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                    .when(!on, |d| {
+                        d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
+                    })
+                    .child(icon(
+                        ico,
+                        13.,
+                        if on { t.accent_text } else { t.text_muted },
+                    ))
+                    .child(tr(name))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_folder_list(folder, !as_tiles, cx)
+                    }))
+                    .test_support()
+            }),
+        )
+}
+
+/// A media folder shown in a page (D-159): its head (name, what it holds, Grid or List,
+/// Upload), then its files, browsed in place; or, as a link, one line that opens it.
+pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    let bid = b.id.clone();
+    let Some(root) = b
+        .target
+        .as_deref()
+        .and_then(Target::parse)
+        .and_then(|tg| match tg {
+            Target::Page(p) => Some(p),
+            _ => None,
+        })
+        .filter(|p| {
+            s.library
+                .nodes
+                .get(p)
+                .is_some_and(|n| n.meta.trashed.is_none())
+        })
+    else {
+        return div()
+            .id(SharedString::from(format!("blk-folder-{bid}")))
+            .h(px(36.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(t.line)
+            .text_color(t.text_faint)
+            .child(icon("folder", 15., t.text_faint))
+            .child(tr("Folder removed"))
+            .into_any_element();
+    };
+    // The folder browsed in the block: the one chosen there, if still under the root.
+    let under_root = |f: PageId| {
+        let mut cur = Some(f);
+        while let Some(c) = cur {
+            if c == root {
+                return true;
+            }
+            cur = s.library.nodes.get(&c).and_then(|n| n.meta.parent);
+        }
+        false
+    };
+    let at = s
+        .library
+        .files
+        .browsing
+        .get(&bid)
+        .copied()
+        .filter(|f| under_root(*f) && s.library.nodes.contains_key(f))
+        .unwrap_or(root);
+    let Some(n) = s.library.nodes.get(&at) else {
+        return div().into_any_element();
+    };
+    let space = n.space;
+    let tiles = s.library.nodes.get(&root).is_some_and(|r| !r.meta.as_list);
+    let open = cx.listener(move |this, _, window, cx| this.open_page(at, window, cx));
+    if b.view.as_deref() == Some("link") {
+        return div()
+            .id(SharedString::from(format!("blk-folder-{bid}")))
+            .h(px(32.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_SM)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(super::library::page_icon(
+                t,
+                n.meta.icon.as_deref(),
+                NodeKind::Folder,
+                15.,
+            ))
+            .child(
+                div()
+                    .text_color(t.accent_text)
+                    .child(title_of(&s.library, root)),
+            )
+            .child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(media_summary(s, root)),
+            )
+            .on_click(open)
+            .test_support()
+            .into_any_element();
+    }
+    // The path from the root to the folder browsed: each step goes back there.
+    let mut path = vec![];
+    let mut cur = Some(at);
+    while let Some(c) = cur {
+        path.push(c);
+        if c == root {
+            break;
+        }
+        cur = s.library.nodes.get(&c).and_then(|n| n.meta.parent);
+    }
+    path.reverse();
+    let mut crumbs = div().flex().items_center().gap(px(4.)).min_w_0();
+    for (i, f) in path.iter().copied().enumerate() {
+        let last = i + 1 == path.len();
+        if i > 0 {
+            crumbs = crumbs.child(div().text_color(t.text_faint).child("/"));
+        }
+        let b2 = bid.clone();
+        crumbs = crumbs.child(
+            div()
+                .id(SharedString::from(format!("blk-folder-crumb-{bid}-{i}")))
+                .px(px(4.))
+                .rounded(RADIUS_SM)
+                .truncate()
+                .font_weight(if last { W_STRONG } else { W_MEDIUM })
+                .text_color(if last { t.text } else { t.text_muted })
+                .when(!last, |d| {
+                    d.cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover).text_color(t.text))
+                })
+                .child(title_of(&s.library, f))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        if f == root {
+                            s.library.files.browsing.remove(&b2);
+                        } else {
+                            s.library.files.browsing.insert(b2.clone(), f);
+                        }
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        );
+    }
+    let head = div()
+        .h(px(42.))
+        .pl(px(12.))
+        .pr(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(icon("folder", 15., t.text_muted))
+        .child(crumbs)
+        .child(
+            div()
+                .flex_none()
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(media_summary(s, at)),
+        )
+        .child(div().flex_1())
+        .child(media_toggle(
+            &format!("blk-folder-view-{bid}"),
+            root,
+            tiles,
+            t,
+            cx,
+        ))
+        .child(
+            button(
+                SharedString::from(format!("blk-folder-upload-{bid}")),
+                t,
+                BtnKind::Default,
+                true,
+            )
+            .child(icon("upload", 14., t.text))
+            .child(tr("Upload"))
+            .tooltip(tip(tr("Files of this computer")))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.upload_prompt(
+                    UploadTo {
+                        space,
+                        parent: Some(at),
+                        blocks: None,
+                    },
+                    cx,
+                )
+            }))
+            .test_support(),
+        )
+        .child(
+            icon_button(
+                SharedString::from(format!("blk-folder-open-{bid}")),
+                t,
+                "expand",
+                true,
+            )
+            .tooltip(tip(tr("Open in its page")))
+            .on_click(open)
+            .test_support(),
+        );
+    let body: AnyElement = if tiles {
+        media_grid(s, at, TileIn::Block { block: bid.clone() }, t, cx).into_any_element()
+    } else {
+        let mut list = div().flex().flex_col();
+        for k in media_items(s, at) {
+            list = list.child(media_line(s, k, &bid, t, cx));
+        }
+        list.into_any_element()
+    };
+    let accent = t.accent_soft;
+    div()
+        .id(SharedString::from(format!("blk-folder-{bid}")))
+        .w_full()
+        .rounded(RADIUS_LG)
+        .border_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .flex()
+        .flex_col()
+        .child(head)
+        .child(
+            div()
+                .id(SharedString::from(format!("blk-folder-body-{bid}")))
+                .max_h(px(380.))
+                .overflow_y_scroll()
+                .p(px(12.))
+                .child(body),
+        )
+        // Files dropped on it go into the folder browsed.
+        .drag_over::<gpui_kit::ExternalPaths>(move |d, _, _, _| d.bg(accent))
+        .on_drop(
+            cx.listener(move |this, p: &gpui_kit::ExternalPaths, _, cx| {
+                cx.stop_propagation();
+                if let Some(s) = this.session() {
+                    s.library.files.drop_at = None;
+                }
+                this.import_paths(space, Some(at), p.paths().to_vec(), cx)
+            }),
+        )
+        .test_support()
+        .into_any_element()
+}
+
+/// A line of a media folder shown as a list in a page.
+fn media_line(
+    s: &Session,
+    id: PageId,
+    block: &str,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let Some(n) = s.library.nodes.get(&id) else {
+        return div().into_any_element();
+    };
+    let folder = n.meta.kind == NodeKind::Folder;
+    let (ico, meta) = match &n.meta.file {
+        Some(i) => (FileType::of(&i.ext).icon(), size_text(i.size)),
+        None => ("folder", media_summary(s, id)),
+    };
+    let block = block.to_owned();
+    div()
+        .id(SharedString::from(format!("lib-mline-{id}")))
+        .h(px(34.))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .rounded(RADIUS_SM)
+        .cursor_pointer()
+        .hover(|d| d.bg(t.surface_hover))
+        .child(icon(ico, 15., t.text_muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(W_MEDIUM)
+                .child(n.meta.title.clone()),
+        )
+        .child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(meta),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if folder {
+                if let Some(s) = this.session() {
+                    s.library.files.browsing.insert(block.clone(), id);
+                }
+                cx.notify();
+            } else {
+                this.open_file(id, cx);
+            }
+        }))
+        .test_support()
+        .into_any_element()
 }
 
 // ---------- Settings › Library files (mockup Settings-Files) ----------

@@ -232,6 +232,9 @@ pub struct Contact {
     pub notes: String,
     pub linked_entries: Vec<EntryId>,
     pub fields: BTreeMap<ColumnId, Value>,
+    /// Its type (D-159: `ContactType::id`); `None`: Default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctype: Option<String>,
     /// Photo as a `data:image/…;base64,…` URL (vCard 4 `PHOTO`), scaled down by the app
     /// (mockup 36e, 26/11/2026).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -287,6 +290,7 @@ impl Contact {
             notes: String::new(),
             linked_entries: vec![],
             fields: BTreeMap::new(),
+            ctype: None,
             photo: None,
             created: t,
             updated: t,

@@ -198,6 +198,14 @@ for theme in ${THEMES:-dark}; do
   for f in social-add social-columns; do
     shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
   done
+  # 30/11/2026 (D-159): a media folder in a page, browsed there, opened; contact types.
+  for f in media media-sub media-folder; do
+    shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
+  done
+  shot "lib-select-rows-$theme" --demo --unlocked --tab library --lib select-rows --theme $theme
+  for m in contact-types contact-type contact-field; do
+    shot "$m-$theme" --demo --unlocked --menu $m --theme $theme
+  done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme
   shot "ctx-member-$theme" --demo --unlocked --tab settings --page members --menu ctx-member --theme $theme
   shot "confirm-transfer-$theme" --demo --unlocked --tab settings --page members --menu confirm-transfer --theme $theme

@@ -4,6 +4,7 @@ pub mod agenda_org;
 pub mod calendar;
 pub mod cloud;
 pub mod columns;
+pub mod contact_types;
 pub mod contacts;
 pub mod ctx;
 pub mod dnd;

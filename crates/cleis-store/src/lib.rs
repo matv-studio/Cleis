@@ -960,6 +960,13 @@ impl Vault {
     pub fn set_contact_columns(&self, c: &[ColumnDef]) -> Result<()> {
         self.set_setting("contact_columns", &c)
     }
+    /// The types of the contacts (D-159).
+    pub fn contact_types(&self) -> Result<Vec<cleis_core::contact_type::ContactType>> {
+        Ok(self.setting("contact_types")?.unwrap_or_default())
+    }
+    pub fn set_contact_types(&self, t: &[cleis_core::contact_type::ContactType]) -> Result<()> {
+        self.set_setting("contact_types", &t)
+    }
     pub fn preferences(&self) -> Result<Preferences> {
         Ok(self
             .setting::<Preferences>("preferences")?

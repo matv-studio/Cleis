@@ -7633,3 +7633,361 @@ fn subpages_and_folders_shown_in_their_page(cx: &mut TestAppContext) {
     assert_eq!(parent, Some(page));
     assert!(linked(cx, id), "linked at the end of its page");
 }
+
+/// Unlocks the demo vault, its Library made (`--demo` does it at start).
+fn demo_open(cx: &mut TestAppContext) -> (tempfile::TempDir, WindowHandle<Root>, Entity<CleisApp>) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    (dir, h, app)
+}
+
+fn open_lib_page(
+    cx: &mut TestAppContext,
+    h: WindowHandle<Root>,
+    app: &Entity<CleisApp>,
+    page: cleis_core::PageId,
+) {
+    let app = app.clone();
+    cx.update_window(h.into(), move |_, w, cx| {
+        app.update(cx, |a, cx| a.open_page(page, w, cx))
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+fn page_named(cx: &mut TestAppContext, app: &Entity<CleisApp>, title: &str) -> cleis_core::PageId {
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == title)
+            .map(|(id, _)| *id)
+            .unwrap_or_else(|| panic!("{title}"))
+    })
+}
+
+/// A media folder (D-159): shown in its page as tiles, its folder browsed there and back, a
+/// file previewed without leaving the page, List and Grid; opened, a folder made in it is a
+/// media folder too; a collection keeps its pages and folders.
+#[gpui_kit::test]
+fn media_folder_in_a_page_browsed_and_opened(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let (shoot, rushes, selects, rooftop) = (
+        page_named(cx, &app, "Shoot day"),
+        page_named(cx, &app, "Rushes"),
+        page_named(cx, &app, "Selects"),
+        page_named(cx, &app, "Rooftop.jpg"),
+    );
+    open_lib_page(cx, h, &app, shoot);
+    let block = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&shoot]
+            .blocks
+            .iter()
+            .find(|b| b.kind == cleis_core::library::BlockKind::Folder)
+            .unwrap()
+            .id
+            .clone()
+    });
+    assert!(window_has(cx, h, &format!("blk-folder-{block}")));
+    assert!(window_has(cx, h, &format!("lib-tile-{selects}")));
+    assert!(!window_has(cx, h, &format!("lib-tile-{rooftop}")));
+    // Its folder browsed in place, then back by the path.
+    act(cx, h, |w, cx| w.click(format!("lib-tile-{selects}"), cx));
+    assert!(window_has(cx, h, &format!("lib-tile-{rooftop}")));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.open, Some(shoot), "the page stays open");
+    });
+    // A picture previewed without leaving the page.
+    act(cx, h, |w, cx| w.click(format!("lib-tile-{rooftop}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.library.files.viewer.as_ref().map(|v| v.file),
+            Some(rooftop)
+        );
+    });
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| {
+        w.click(format!("blk-folder-crumb-{block}-0"), cx)
+    });
+    assert!(window_has(cx, h, &format!("lib-tile-{selects}")));
+    // List, then Grid again: kept by the folder.
+    act(cx, h, |w, cx| {
+        w.click(format!("blk-folder-view-{block}-List"), cx)
+    });
+    assert!(window_has(cx, h, &format!("lib-mline-{selects}")));
+    let as_list = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&rushes].meta.as_list
+        })
+    };
+    assert!(as_list(cx));
+    act(cx, h, |w, cx| {
+        w.click(format!("blk-folder-view-{block}-Grid"), cx)
+    });
+    assert!(!as_list(cx));
+    // Opened in its page: a folder made there is a media folder.
+    act(cx, h, |w, cx| {
+        w.click(format!("blk-folder-open-{block}"), cx)
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.open, Some(rushes));
+    });
+    assert!(window_has(cx, h, "lib-media-drop"));
+    assert!(!window_has(cx, h, "lib-folder-new-page"), "files only");
+    act(cx, h, |w, cx| w.click("lib-folder-new-media", cx));
+    act(cx, h, |w, cx| {
+        w.input("B-roll", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = s
+            .library
+            .nodes
+            .values()
+            .find(|n| n.meta.title == "B-roll")
+            .unwrap();
+        assert_eq!(n.meta.parent, Some(rushes));
+        assert!(n.meta.media);
+    });
+    // A collection: pages and folders, as before.
+    let brand = page_named(cx, &app, "Brand assets");
+    open_lib_page(cx, h, &app, brand);
+    assert!(window_has(cx, h, "lib-folder-new-page"));
+    assert!(window_has(cx, h, "lib-folder-new-folder"));
+}
+
+/// Contact types (D-159): a type from a model gives its fields; Add a field suggests, makes a
+/// field of any kind; the sidebar lists the type and shows its contacts; Default again; a type
+/// made from the sidebar.
+#[gpui_kit::test]
+fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
+    use cleis_app::screens::contacts::ContactFilter;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let camille = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contacts.iter().find(|c| c.given == "Camille").unwrap().id
+    });
+    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| w.click("ct-type", cx));
+    act(cx, h, |w, cx| w.click("ct-model-actor", cx));
+    let (ty, n_fields) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.contacts.iter().find(|c| c.id == camille).unwrap();
+        let ty = s
+            .contact_types
+            .iter()
+            .find(|t| Some(&t.id) == c.ctype.as_ref())
+            .unwrap();
+        (ty.id.clone(), ty.fields.len())
+    });
+    assert_eq!(n_fields, 8);
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "ct-add-field"));
+    // A suggested field, then one of any kind, named (the inspector scrolled to its end).
+    let down = |cx: &mut TestAppContext| {
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "contact-body",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-3000.),
+                )),
+                cx,
+            )
+        })
+    };
+    down(cx);
+    act(cx, h, |w, cx| w.click("ct-add-field", cx));
+    act(cx, h, |w, cx| w.click("ct-sug-Accents", cx));
+    down(cx);
+    act(cx, h, |w, cx| w.click("ct-add-field", cx));
+    act(cx, h, |w, cx| w.click("ct-kind-Number", cx));
+    act(cx, h, |w, cx| {
+        w.input("Shoe size", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let t = s.contact_types.iter().find(|t| t.id == ty).unwrap();
+        assert_eq!(t.fields.len(), 10);
+        let names: Vec<_> = t
+            .fields
+            .iter()
+            .filter_map(|id| s.columns.iter().find(|c| &c.id == id))
+            .map(|c| c.name.clone())
+            .collect();
+        assert!(names.contains(&"Accents".to_owned()));
+        assert!(names.contains(&"Shoe size".to_owned()));
+        // Kept in the vault.
+        assert_eq!(s.vault.contact_types().unwrap().len(), 1);
+    });
+    // The sidebar shows the type; its contacts listed.
+    act(cx, h, |w, cx| w.click(format!("ct-type-{ty}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.contacts_ui.filter, ContactFilter::Type(ty.clone()));
+        let l = cleis_app::screens::contacts::listed(s);
+        assert_eq!(l.len(), 1);
+    });
+    // Default again (Camille still shown).
+    act(cx, h, |w, cx| w.click("ct-type", cx));
+    act(cx, h, |w, cx| w.click("ct-pick-default", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.contacts
+                .iter()
+                .find(|c| c.id == camille)
+                .unwrap()
+                .ctype
+                .is_none()
+        );
+    });
+    // A type named in the sidebar.
+    act(cx, h, |w, cx| w.click("ct-new-type", cx));
+    act(cx, h, |w, cx| {
+        w.input("Dancer", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.contact_types.iter().any(|t| t.name == "Dancer"));
+    });
+}
+
+/// Rows ticked by their boxes (30/11/2026): one by one, with Shift, all; duplicated, deleted.
+#[gpui_kit::test]
+fn table_rows_ticked_duplicated_deleted(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let projects = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.title == "Projects" && n.meta.kind == cleis_core::library::NodeKind::Table
+            })
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    open_lib_page(cx, h, &app, projects);
+    let rows = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&projects];
+        cleis_app::screens::lib_table::view_rows(
+            s,
+            projects,
+            n,
+            cleis_app::screens::lib_table::current_view(s, projects, n),
+        )
+    });
+    let ticked = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .table
+                .ticked
+                .as_ref()
+                .map_or(0, |(_, set, _)| set.len())
+        })
+    };
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[0]), cx));
+    assert_eq!(ticked(cx), 1);
+    act(cx, h, |w, cx| {
+        w.click_with_modifiers(
+            format!("lib-tick-{}", rows[2]),
+            gpui_kit::Modifiers::shift(),
+            cx,
+        )
+    });
+    assert_eq!(ticked(cx), 3, "Shift: the rows between too");
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[1]), cx));
+    assert_eq!(ticked(cx), 2);
+    let count = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .values()
+                .filter(|n| n.meta.parent == Some(projects) && n.meta.trashed.is_none())
+                .count()
+        })
+    };
+    let before = count(cx);
+    act(cx, h, |w, cx| w.click("lib-ticked-dup", cx));
+    assert_eq!(count(cx), before + 2);
+    assert_eq!(ticked(cx), 0);
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-tick-all-{projects}"), cx)
+    });
+    assert_eq!(ticked(cx), before + 2);
+    act(cx, h, |w, cx| w.click("lib-ticked-clear", cx));
+    assert_eq!(ticked(cx), 0);
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[0]), cx));
+    act(cx, h, |w, cx| w.click("lib-ticked-delete", cx));
+    assert_eq!(count(cx), before + 1);
+}
+
+/// A card shown in the calendar closes on a click in the void of a day (30/11/2026).
+#[gpui_kit::test]
+fn calendar_click_in_the_void_closes_the_card(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let (event, day) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s.agenda.events.first().unwrap();
+        (e.id, e.day)
+    });
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.day = day;
+        s.prefs.calendar.span = "week".into();
+        s.prefs.calendar.weekends = true;
+        cx.notify();
+        a.show_work(Some(event), None, cx);
+    });
+    cx.run_until_parked();
+    let open = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda.detail.is_some()
+        })
+    };
+    assert!(open(cx));
+    // Near the bottom of the day, below its cards.
+    act(cx, h, |w, cx| {
+        let b = w.find(format!("drop-{day}")).bounds();
+        w.click_at(
+            format!("drop-{day}"),
+            gpui_kit::point(gpui_kit::px(10.), b.size.height - gpui_kit::px(12.)),
+            cx,
+        )
+    });
+    assert!(!open(cx));
+}

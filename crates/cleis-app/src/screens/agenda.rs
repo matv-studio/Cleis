@@ -1655,9 +1655,12 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             .when(edge, |d| d.border_r_1().border_color(t.line))
             .on_click(
                 cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
-                    // A double click on an empty spot: a new event that day.
+                    // A double click on an empty spot: a new event that day; one click there
+                    // closes the card shown (30/11/2026).
                     if ev.click_count() >= 2 {
                         this.open_new_on(FormKind::Event, Some(day), window, cx);
+                    } else {
+                        this.close_work_detail(cx);
                     }
                 }),
             );
@@ -1879,6 +1882,8 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                         if ev.click_count() >= 2 {
                             this.open_new_on(FormKind::Event, Some(day), window, cx);
+                        } else {
+                            this.close_work_detail(cx);
                         }
                     }),
                 );
@@ -4713,6 +4718,16 @@ impl CleisApp {
         s.agenda.detail = if s.agenda.detail == want { None } else { want };
         s.agenda.subtask = None;
         cx.notify();
+    }
+
+    /// A click in the void of the calendar: the card shown closes (30/11/2026).
+    pub fn close_work_detail(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.agenda.detail.is_some() {
+            s.agenda.detail = None;
+            s.agenda.subtask = None;
+            cx.notify();
+        }
     }
 
     fn select_task(&mut self, id: TaskId, _window: &mut Window, cx: &mut Context<Self>) {

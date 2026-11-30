@@ -204,6 +204,9 @@ pub fn merge(keep: &mut Contact, other: &Contact) {
     });
     merge_list(&mut keep.urls, &other.urls, |a, b| fold(a) == fold(b));
     keep.birthday = keep.birthday.or(other.birthday);
+    if keep.ctype.is_none() {
+        keep.ctype.clone_from(&other.ctype);
+    }
     keep.anniversary = keep.anniversary.or(other.anniversary);
     keep.labels.extend(other.labels.iter().cloned());
     keep.favorite |= other.favorite;

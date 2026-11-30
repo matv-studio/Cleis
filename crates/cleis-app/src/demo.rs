@@ -2054,6 +2054,44 @@ pub fn library_shot(
                 }
             }
         }
+        // Media folders (D-159): shown in a page, or opened.
+        "media" | "media-folder" | "media-sub" => {
+            if let Some(p) = find(app, "Shoot day") {
+                app.open_page(p, window, cx);
+            }
+            if what != "media"
+                && let Some(f) = find(app, "Rushes")
+            {
+                if what == "media-folder" {
+                    app.open_page(f, window, cx);
+                    let pdf = app.session().and_then(|s| {
+                        s.library
+                            .nodes
+                            .iter()
+                            .find(|(_, n)| {
+                                n.meta.parent == Some(f)
+                                    && n.meta.file.as_ref().is_some_and(|i| i.ext == "pdf")
+                            })
+                            .map(|(id, _)| *id)
+                    });
+                    if let Some(s) = app.session() {
+                        s.library.files.selected = pdf;
+                    }
+                } else if let Some(sel) = find(app, "Selects")
+                    && let Some(s) = app.session()
+                {
+                    let block = s.library.nodes.values().find_map(|n| {
+                        n.blocks
+                            .iter()
+                            .find(|b| b.kind == cleis_core::library::BlockKind::Folder)
+                            .map(|b| b.id.clone())
+                    });
+                    if let Some(b) = block {
+                        s.library.files.browsing.insert(b, sel);
+                    }
+                }
+            }
+        }
         // Files (D-157).
         "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "protection" | "uploading" => {
             let folder = find(
@@ -2222,6 +2260,23 @@ pub fn library_shot(
                             ));
                         }
                         "social-columns" => s.library.table.settings = Some(p),
+                        // 30/11/2026: three rows ticked by their boxes.
+                        "select-rows" => {
+                            let rows: std::collections::BTreeSet<_> = s
+                                .library
+                                .nodes
+                                .iter()
+                                .filter(|(_, n)| n.meta.parent == Some(p))
+                                .map(|(id, n)| (n.meta.order as i64, *id))
+                                .collect::<std::collections::BTreeSet<_>>()
+                                .into_iter()
+                                .skip(1)
+                                .take(3)
+                                .map(|(_, id)| id)
+                                .collect();
+                            let last = rows.iter().next_back().copied();
+                            s.library.table.ticked = Some((p, rows, last));
+                        }
                         _ => {}
                     }
                 }
@@ -2492,5 +2547,191 @@ fn library_files(
         }
         docs.push((space, d));
     }
+    media_demo(s, docs, team);
     brief_id.map(|b| (brand_id, b))
+}
+
+/// A picture made here (D-159): a gradient and two discs, as a JPEG.
+fn sample_shot(
+    w: u32,
+    h: u32,
+    sky: [f32; 3],
+    ground: [f32; 3],
+    discs: [(f32, f32, f32, [u8; 3]); 2],
+) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(w, h, |x, y| {
+        let fy = y as f32 / h as f32;
+        let mut c = [0u8; 3];
+        for i in 0..3 {
+            c[i] = (sky[i] + (ground[i] - sky[i]) * fy) as u8;
+        }
+        for (cx, cy, r, col) in discs {
+            let (dx, dy) = (x as f32 - cx * w as f32, y as f32 - cy * h as f32);
+            if dx * dx + dy * dy < (r * h as f32).powi(2) {
+                c = col;
+            }
+        }
+        image::Rgb(c)
+    });
+    let mut jpg = vec![];
+    let _ = img.write_to(
+        &mut std::io::Cursor::new(&mut jpg),
+        image::ImageFormat::Jpeg,
+    );
+    jpg
+}
+
+/// The "Shoot day" page (D-159): a media folder shown in it, with a folder of selects.
+fn media_demo(
+    s: &crate::app::Session,
+    docs: &mut Vec<(cleis_core::SpaceId, cleis_core::library::PageDoc)>,
+    team: cleis_core::SpaceId,
+) {
+    use cleis_core::PageId;
+    use cleis_core::library::{Block, BlockKind, FileType, NodeKind, PageDoc, Place, Target};
+    let tr = |x: &str| crate::i18n::tr_dynamic(x);
+    let me = crate::screens::library::me(s, team);
+    let page = PageDoc::new(PageId::new(), NodeKind::Page, &tr("Shoot day"), None);
+    let _ = page.set_icon(Some("emoji:🎬"));
+    let _ = page.set_order(39.);
+    let rushes = PageDoc::new(
+        PageId::new(),
+        NodeKind::Folder,
+        &tr("Rushes"),
+        Some(page.id),
+    );
+    let _ = rushes.set_media(true);
+    let _ = rushes.set_icon(Some("cleis:image"));
+    let selects = PageDoc::new(
+        PageId::new(),
+        NodeKind::Folder,
+        &tr("Selects"),
+        Some(rushes.id),
+    );
+    let _ = selects.set_media(true);
+    let _ = selects.set_icon(Some("cleis:image"));
+    let _ = selects.set_order(0.);
+    for d in [&page, &rushes, &selects] {
+        if let Some(m) = me {
+            let _ = d.set_author(m);
+            d.touch(Some(m));
+        }
+    }
+    let _ = page.insert(
+        Place::End,
+        &Block::new(
+            BlockKind::Text,
+            &tr("Lobby and rooftop, from 8 am. Rushes below, sorted by the team at the end of the day."),
+        ),
+    );
+    let mut fb = Block::new(BlockKind::Folder, "");
+    fb.target = Some(Target::Page(rushes.id).key());
+    let _ = page.insert(Place::End, &fb);
+    let _ = page.insert(
+        Place::End,
+        &Block::new(BlockKind::Text, &tr("Selects go to the client on Friday.")),
+    );
+    let warm = |a: f32| [40. + a, 52. + a, 96. + a];
+    let mut noise = Vec::with_capacity(1 << 20);
+    let mut x: u32 = 0x2545_f491;
+    for _ in 0..(1u32 << 20) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        noise.push(x as u8);
+    }
+    let shot_list = sample_pdf(
+        "Example Hotels - Shoot day",
+        &[(
+            "Shot list",
+            &[
+                "08:00 Lobby wide, morning light.",
+                "10:30 Rooms 301 and 302.",
+                "14:00 Rooftop, drone if the wind allows.",
+            ],
+        )],
+    );
+    let files: Vec<(PageId, &str, Vec<u8>)> = vec![
+        (
+            rushes.id,
+            "Lobby wide.jpg",
+            sample_shot(
+                960,
+                640,
+                warm(0.),
+                [24., 30., 58.],
+                [
+                    (0.3, 0.42, 0.22, [201, 172, 110]),
+                    (0.68, 0.58, 0.16, [229, 138, 122]),
+                ],
+            ),
+        ),
+        (
+            rushes.id,
+            "Lobby close.jpg",
+            sample_shot(
+                960,
+                640,
+                [92., 70., 48.],
+                [30., 26., 24.],
+                [
+                    (0.55, 0.5, 0.28, [176, 132, 86]),
+                    (0.2, 0.75, 0.1, [236, 214, 170]),
+                ],
+            ),
+        ),
+        (rushes.id, "Walkthrough.mp4", noise.clone()),
+        (rushes.id, "Shot list.pdf", shot_list),
+        (rushes.id, "Lobby scan.glb", noise[..(64 << 10)].to_vec()),
+        (
+            rushes.id,
+            "Gear.csv",
+            b"Item,Qty\nCamera body,2\nLens 24-70,1\nDrone,1\nLights,4\n".to_vec(),
+        ),
+        (
+            selects.id,
+            "Rooftop.jpg",
+            sample_shot(
+                960,
+                640,
+                [120., 160., 210.],
+                [60., 70., 90.],
+                [
+                    (0.75, 0.3, 0.12, [250, 226, 160]),
+                    (0.3, 0.9, 0.3, [70, 80, 100]),
+                ],
+            ),
+        ),
+        (
+            selects.id,
+            "Room 301.jpg",
+            sample_shot(
+                960,
+                640,
+                [210., 196., 176.],
+                [120., 100., 86.],
+                [
+                    (0.4, 0.62, 0.2, [96, 120, 150]),
+                    (0.8, 0.4, 0.08, [250, 240, 220]),
+                ],
+            ),
+        ),
+    ];
+    for (i, (parent, name, bytes)) in files.into_iter().enumerate() {
+        let id = PageId::new();
+        let Ok(info) = crate::screens::lib_files::store_file(s, team, id, name, &bytes) else {
+            continue;
+        };
+        let d = PageDoc::new_file(id, name, Some(parent), &info);
+        let _ = d.set_icon(Some(&format!("cleis:{}", FileType::of(&info.ext).icon())));
+        if let Some(m) = me {
+            let _ = d.set_author(m);
+            d.touch(Some(m));
+        }
+        let _ = d.set_order(i as f64 + 1.);
+        docs.push((team, d));
+    }
+    docs.push((team, page));
+    docs.push((team, rushes));
+    docs.push((team, selects));
 }

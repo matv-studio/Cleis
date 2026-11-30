@@ -357,17 +357,37 @@ fn lib_menu(
         cx,
         move |this, window, cx| this.create_blank_page(space, parent, window, cx),
     ));
+    // D-159: a collection holds pages, tables and folders; a media folder, files only.
+    let in_media = node.is_some_and(|n| n.meta.media);
+    if !in_media {
+        r.row(act(
+            item(
+                "cx-lib-new-folder",
+                t,
+                "folder",
+                tr("New collection"),
+                None,
+                false,
+            ),
+            cx,
+            move |this, window, cx| this.new_folder(space, parent, window, cx),
+        ));
+    }
     r.row(act(
         item(
-            "cx-lib-new-folder",
+            "cx-lib-new-media",
             t,
-            "folder",
-            tr("New folder"),
+            "image",
+            if in_media {
+                tr("New folder")
+            } else {
+                tr("New media folder")
+            },
             None,
             false,
         ),
         cx,
-        move |this, window, cx| this.new_folder(space, parent, window, cx),
+        move |this, window, cx| this.new_media_folder(space, parent, window, cx),
     ));
     // Files of the computer (D-157): into the folder, or shown in the page right-clicked.
     let is_file = node.is_some_and(|n| n.meta.kind == NodeKind::File);
@@ -877,6 +897,82 @@ fn block_menu(
             cx,
             move |this, _, cx| this.save_file_copy(f, cx),
         ));
+        r.sep();
+    }
+    // A folder shown in the page (D-159): open it, tiles or lines, files of the computer.
+    if b.kind == BlockKind::Folder
+        && let Some(cleis_core::library::Target::Page(f)) = b
+            .target
+            .as_deref()
+            .and_then(cleis_core::library::Target::parse)
+    {
+        let (tiles, space) = s
+            .library
+            .nodes
+            .get(&f)
+            .map_or((true, None), |n| (!n.meta.as_list, Some(n.space)));
+        r.row(act(
+            item("cx-blk-folder-open", t, "expand", tr("Open"), None, false),
+            cx,
+            move |this, window, cx| this.open_page(f, window, cx),
+        ));
+        let line = b.view.as_deref() == Some("link");
+        let bid3 = bid.clone();
+        r.row(act(
+            item(
+                "cx-blk-folder-line",
+                t,
+                if line { "expand" } else { "chain" },
+                if line {
+                    tr("Expand in the page")
+                } else {
+                    tr("Show as a link")
+                },
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.file_block_view(page, &bid3, !line, cx),
+        ));
+        r.row(act(
+            item(
+                "cx-blk-folder-view",
+                t,
+                if tiles { "list" } else { "grid" },
+                if tiles {
+                    tr("Show as a list")
+                } else {
+                    tr("Show as tiles")
+                },
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.set_folder_list(f, tiles, cx),
+        ));
+        if let Some(space) = space {
+            r.row(act(
+                item(
+                    "cx-blk-folder-upload",
+                    t,
+                    "upload",
+                    tr("Upload"),
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| {
+                    this.upload_prompt(
+                        super::lib_files::UploadTo {
+                            space,
+                            parent: Some(f),
+                            blocks: None,
+                        },
+                        cx,
+                    )
+                },
+            ));
+        }
         r.sep();
     }
     r.row(act(
@@ -2313,6 +2409,10 @@ impl CleisApp {
         s.folder_menu = None;
         s.security.menu = None;
         s.contacts_ui.menu = None;
+        s.contacts_ui.new_field = None;
+        if s.contacts_ui.new_type_for.take().is_some() {
+            s.contacts_ui.new_type = None;
+        }
         s.import.menu = None;
         s.import.space_menu = false;
         s.health.vault_menu = false;

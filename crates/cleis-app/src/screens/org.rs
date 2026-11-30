@@ -5521,6 +5521,17 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.wheel = Some(super::wheel::Wheel::new(crate::theme::parse_hex("#e06b9a")));
             }
         }
+        // D-159: contact types, the type of a contact, Add a field.
+        "contact-types" | "contact-type" | "contact-field" => {
+            if let Some(s) = app.session() {
+                super::contact_types::demo(s);
+                s.contacts_ui.menu = match m {
+                    "contact-type" => Some(super::contacts::ContactMenu::Type),
+                    "contact-field" => Some(super::contacts::ContactMenu::AddField),
+                    _ => None,
+                };
+            }
+        }
         // Mockups 48e, 48f: a contact's type menu, its birthday's calendar.
         "kind-menu" | "birthday-cal" => {
             if let Some(s) = app.session() {

@@ -1,5 +1,9 @@
 // Icônes dessinées pour l'application : 16 × 16, trait 1,5, extrémités arrondies (charte §4).
 const P = {
+  mask: '<path d="M2.5 3.5c1.9.8 3.6 1 5.5 1s3.6-.2 5.5-1v4c0 3.2-2.5 5.5-5.5 5.5S2.5 10.7 2.5 7.5Z"/><path d="M5.2 7.2c.5-.4 1.1-.4 1.6 0M9.2 7.2c.5-.4 1.1-.4 1.6 0M6.2 10c1.1.7 2.5.7 3.6 0"/>',
+  mic: '<rect x="5.75" y="1.5" width="4.5" height="8" rx="2.25"/><path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25"/>',
+  ruler: '<path d="m2 11 9-9 3 3-9 9Z"/><path d="m5 8 1.5 1.5M7 6l1 1M9 4l1.5 1.5"/>',
+  grid: '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
   image: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><circle cx="5.5" cy="6" r="1.2"/><path d="m14.5 10.5-3.5-3.5-7.5 6.5"/>',
   play: '<circle cx="8" cy="8" r="6.5"/><path d="M6.5 5.5v5l4-2.5Z"/>',
   cube: '<path d="M8 1.5 14 4.75v6.5L8 14.5 2 11.25v-6.5Z"/><path d="M2 4.75 8 8l6-3.25M8 8v6.5"/>',

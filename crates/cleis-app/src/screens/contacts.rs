@@ -38,6 +38,8 @@ pub enum ContactFilter {
     /// Contacts outside any folder: the personal ones not in a folder of their own, and each
     /// organization's "Uncategorized" (a shortcut, with All contacts).
     Uncategorized,
+    /// The contacts of a type (D-159), its fields as columns.
+    Type(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +51,10 @@ pub enum ContactMenu {
     Link,
     /// The type of an email, phone, address or website row (mockup 48e).
     Kind(List, usize),
+    /// "Add a field" (D-159).
+    AddField,
+    /// The contact's type, at the bottom of the inspector (D-159).
+    Type,
 }
 
 #[derive(Default)]
@@ -69,6 +75,11 @@ pub struct ContactsUi {
     pub review: Option<(Vec<ContactId>, ContactId)>,
     pub focus_next: Option<Field>,
     pub subs: Vec<Subscription>,
+    /// The name box of a new type (D-159), and the contact it goes to (`None`: the sidebar).
+    pub new_type: Option<Entity<InputState>>,
+    pub new_type_for: Option<ContactId>,
+    /// A field being made from "Add a field".
+    pub new_field: Option<super::contact_types::NewField>,
 }
 
 fn label_tone(l: &str) -> Tone {
@@ -120,6 +131,7 @@ pub fn listed(s: &Session) -> Vec<&Contact> {
             ContactFilter::Mine => s.org_of(c.space).is_none() && is_personal(s, c.space),
             ContactFilter::Org(k) => s.org_of(c.space).is_some_and(|o| o.m.key() == *k),
             ContactFilter::Uncategorized => is_uncategorized(s, c.space),
+            ContactFilter::Type(t) => c.ctype.as_deref() == Some(t.as_str()),
         })
         .filter(|c| q.is_empty() || matches(&c.search_text(), q))
         .collect();
@@ -356,6 +368,10 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .on_click(cx.listener(set(ContactFilter::Uncategorized)))
             .test_support(),
         );
+    }
+    // D-159: the types, each with its contacts.
+    if let Some(types) = super::contact_types::sidebar_types(s, t, cx) {
+        side = side.child(types);
     }
     let count = |sp: SpaceId| s.contacts.iter().filter(|c| c.space == sp).count();
     let new_folder_row = |side: gpui_kit::Stateful<Div>, org: Option<&str>| match &ui.new_folder {
@@ -833,11 +849,32 @@ fn table(
         ContactFilter::Folder(f) => Some(f),
         _ => None,
     };
-    let cols: Vec<ColumnDef> =
+    let mut cols: Vec<ColumnDef> =
         cleis_core::column::visible_columns(&s.columns, Table::Contacts, folder)
             .into_iter()
             .cloned()
             .collect();
+    // The contacts of a type (D-159): their name, the type's fields, how to reach them.
+    if let ContactFilter::Type(tid) = &s.contacts_ui.filter
+        && let Some(ty) = s.contact_types.iter().find(|x| &x.id == tid)
+    {
+        let keep =
+            |c: &ColumnDef| c.builtin && ["name", "email", "phone"].contains(&c.id.0.as_str());
+        let (first, rest): (Vec<_>, Vec<_>) = cols
+            .into_iter()
+            .filter(|c| keep(c))
+            .partition(|c| c.id.0 == "name");
+        cols = first;
+        cols.extend(
+            ty.fields
+                .iter()
+                .filter_map(|id| s.columns.iter().find(|c| &c.id == id))
+                // As many as the width allows beside the inspector.
+                .take(if sel.is_some() { 3 } else { 5 })
+                .cloned(),
+        );
+        cols.extend(rest);
+    }
     let mut head = div()
         .w_full()
         .h(px(30.))
@@ -1567,6 +1604,8 @@ fn inspector(
             t,
             cx,
         ))
+        // D-159: the contact's type, always in sight.
+        .child(super::contact_types::type_bar(s, c, t, cx))
 }
 
 fn multi(
@@ -1892,56 +1931,77 @@ fn details(
                     })
             }))
         })
-        .children(ed.custom.iter().map(|(col, st)| {
-            let err = ed.custom_errors.get(&col.id).cloned();
-            field(
-                t,
-                &col.name,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .rounded(RADIUS_MD)
-                            .when(err.is_some(), |d| d.border_1().border_color(t.danger_text))
-                            .relative()
-                            .child({
-                                let mut inp = Input::new(st)
-                                    .id(SharedString::from(format!("ccustom-{}", col.id.0)));
-                                if matches!(col.kind, cleis_core::column::ColumnKind::Date) {
-                                    inp = inp.suffix(super::calendar::open_button(
-                                        format!("cal-open-c-{}", col.id.0),
-                                        super::calendar::CalTarget::ContactCustom(col.id.clone()),
-                                        t,
-                                        cx,
-                                    ));
-                                }
-                                inp
-                            })
-                            .when_some(
-                                s.calendar.as_ref().filter(|x| {
-                                    x.target
-                                        == super::calendar::CalTarget::ContactCustom(col.id.clone())
-                                }),
-                                |d, x| {
-                                    d.child(super::calendar::popup(
-                                        super::calendar::render(s, x, t, cx),
-                                        CONTROL_MD,
-                                    ))
-                                },
-                            ),
-                    )
-                    .when_some(err, |d, e| {
-                        d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
-                    }),
-            )
-        }))
+        .children(
+            ed.custom[..ed.typed_from.min(ed.custom.len())]
+                .iter()
+                .map(|(col, st)| custom_field(s, ed, col, st, t, cx)),
+        )
+        .child({
+            // D-159: the fields of its type, under its name, then "Add a field".
+            let typed: Vec<AnyElement> = ed.custom[ed.typed_from.min(ed.custom.len())..]
+                .iter()
+                .map(|(col, st)| custom_field(s, ed, col, st, t, cx).into_any_element())
+                .collect();
+            super::contact_types::type_fields(s, c, typed, t, cx)
+        })
         .child(field(t, tr("Labels"), labels))
         .when(!c.linked_entries.is_empty(), |d| {
             d.child(field(t, tr("Linked items"), linked_list(s, c, t, cx)))
         })
         .child(field(t, tr("Notes"), Textarea::new(&ed.notes)))
+}
+
+/// A custom field of the inspector, its calendar for a date.
+fn custom_field(
+    s: &Session,
+    ed: &ContactEditor,
+    col: &ColumnDef,
+    st: &Entity<InputState>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let err = ed.custom_errors.get(&col.id).cloned();
+    field(
+        t,
+        &col.name,
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .rounded(RADIUS_MD)
+                    .when(err.is_some(), |d| d.border_1().border_color(t.danger_text))
+                    .relative()
+                    .child({
+                        let mut inp =
+                            Input::new(st).id(SharedString::from(format!("ccustom-{}", col.id.0)));
+                        if matches!(col.kind, cleis_core::column::ColumnKind::Date) {
+                            inp = inp.suffix(super::calendar::open_button(
+                                format!("cal-open-c-{}", col.id.0),
+                                super::calendar::CalTarget::ContactCustom(col.id.clone()),
+                                t,
+                                cx,
+                            ));
+                        }
+                        inp
+                    })
+                    .when_some(
+                        s.calendar.as_ref().filter(|x| {
+                            x.target == super::calendar::CalTarget::ContactCustom(col.id.clone())
+                        }),
+                        |d, x| {
+                            d.child(super::calendar::popup(
+                                super::calendar::render(s, x, t, cx),
+                                CONTROL_MD,
+                            ))
+                        },
+                    ),
+            )
+            .when_some(err, |d, e| {
+                d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
+            }),
+    )
 }
 
 fn linked_list(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {

@@ -18,8 +18,10 @@ pub struct ContactEditor {
     /// New label typed in the inspector (Labels › +).
     pub label: Entity<InputState>,
     pub errors: HashMap<Field, SharedString>,
-    /// Boxes of the custom contact columns of the contact's folder.
+    /// Boxes of the custom contact columns of the contact's folder: those of every contact,
+    /// then, from `typed_from`, the fields of its type (D-159).
     pub custom: Vec<(cleis_core::column::ColumnDef, Entity<InputState>)>,
+    pub typed_from: usize,
     pub custom_errors: HashMap<cleis_core::ColumnId, SharedString>,
     /// Boxes typed in since their last save (saved when left, Enter, or the editing ends).
     pub dirty: std::collections::HashSet<Field>,
@@ -133,12 +135,26 @@ impl CleisApp {
             .map(|f| (f, contact_edit::text(c, f)))
             .collect();
         let notes_text = c.notes.clone();
-        let custom_cols: Vec<(cleis_core::column::ColumnDef, String)> =
-            crate::editor::editable_custom(
-                &s.columns,
-                cleis_core::column::Table::Contacts,
-                c.space,
-            )
+        // D-159: the fields of every contact (of no type), then those of its type, in order.
+        let all = crate::editor::editable_custom(
+            &s.columns,
+            cleis_core::column::Table::Contacts,
+            c.space,
+        );
+        let mut cols: Vec<cleis_core::column::ColumnDef> = all
+            .iter()
+            .filter(|col| !cleis_core::contact_type::typed(&s.contact_types, &col.id))
+            .cloned()
+            .collect();
+        let typed_from = cols.len();
+        if let Some(ty) = crate::screens::contact_types::type_of(s, c) {
+            for id in &ty.fields {
+                if let Some(col) = all.iter().find(|x| &x.id == id) {
+                    cols.push(col.clone());
+                }
+            }
+        }
+        let custom_cols: Vec<(cleis_core::column::ColumnDef, String)> = cols
             .into_iter()
             .map(|col| {
                 let v = c
@@ -212,6 +228,7 @@ impl CleisApp {
                 label,
                 errors: HashMap::new(),
                 custom,
+                typed_from,
                 custom_errors: HashMap::new(),
                 dirty: Default::default(),
                 refresh: vec![],

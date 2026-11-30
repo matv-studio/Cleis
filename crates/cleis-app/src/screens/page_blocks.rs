@@ -123,9 +123,9 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
     ),
     (
         Pick::SubFolder,
-        "Folder",
+        "Collection",
         "folder",
-        "folder dossier media médias files fichiers",
+        "collection folder dossier groupe group pages",
     ),
     (
         Pick::ProjectTable,
@@ -163,6 +163,12 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "upload",
         "file fichier upload image photo pdf video document envoyer",
     ),
+    (
+        Pick::MediaFolder,
+        "Media folder",
+        "image",
+        "media médias folder dossier gallery galerie images photos video vidéos rushes 3d",
+    ),
 ];
 
 /// What a line of the "/" menu makes.
@@ -174,6 +180,8 @@ pub enum Pick {
     /// A new page or folder under this one, its link where "/" was typed (30/11/2026).
     SubPage,
     SubFolder,
+    /// A folder under this page, its files shown here as tiles (D-159).
+    MediaFolder,
 }
 
 impl Pick {
@@ -183,6 +191,7 @@ impl Pick {
             Pick::ProjectTable => "project_table",
             Pick::SubPage => "sub_page",
             Pick::SubFolder => "sub_folder",
+            Pick::MediaFolder => "media_folder",
         }
     }
 }
@@ -461,7 +470,8 @@ pub fn mention_card(s: &Session, tg: Target) -> Option<MentionCard> {
             let kicker = match (n.meta.kind, in_table) {
                 (_, Some(_)) => tr("Project").to_owned(),
                 (NodeKind::Table, _) => tr("Table").to_owned(),
-                (NodeKind::Folder, _) => tr("Folder").to_owned(),
+                (NodeKind::Folder, _) if n.meta.media => tr("Media folder").to_owned(),
+                (NodeKind::Folder, _) => tr("Collection").to_owned(),
                 _ => tr("Page").to_owned(),
             };
             let mut lines = vec![];
@@ -823,6 +833,7 @@ pub fn block_look(b: &Block, t: &Tokens) -> Div {
         BlockKind::Pages => tr("Notes").to_owned(),
         BlockKind::Link => tr("Link").to_owned(),
         BlockKind::File => tr("File").to_owned(),
+        BlockKind::Folder => tr("Media folder").to_owned(),
         _ if text.is_empty() => " ".into(),
         _ => text.chars().take(160).collect(),
     };
@@ -971,6 +982,18 @@ fn block_row(
             })
             .child(super::lib_files::file_block(s, b, t, cx))
             .into_any_element(),
+        // A folder's files in the page (D-159): tiles or lines, a drop puts files in it.
+        BlockKind::Folder => div()
+            .w_full()
+            .on_mouse_down(MouseButton::Right, {
+                let id = b.id.clone();
+                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_block_menu(page, &id, ev.position, window, cx);
+                })
+            })
+            .child(super::lib_files::folder_block(s, b, t, cx))
+            .into_any_element(),
         BlockKind::Tasks => tasks_block(s, page, t, cx).into_any_element(),
         BlockKind::Pages => pages_block(s, page, space, t, cx).into_any_element(),
         BlockKind::Grid => grid_block(s, page, b, t, cx).into_any_element(),
@@ -1098,6 +1121,7 @@ fn block_row(
             },
         ),
         BlockKind::TableView => (6., 32.),
+        BlockKind::Folder => (0., 40.),
         BlockKind::Tasks | BlockKind::Pages => (16., 32.),
         BlockKind::Tabs => (0., 32.),
         _ => (0., line),
@@ -1250,13 +1274,15 @@ fn block_row(
         // the pointer says (a line shows where).
         .on_drag_move::<gpui_kit::ExternalPaths>({
             let bid = bid.clone();
+            // Over a folder's files (D-159), they go into the folder: no line.
+            let into_folder = b.kind == BlockKind::Folder;
             cx.listener(
                 move |this, ev: &gpui_kit::DragMoveEvent<gpui_kit::ExternalPaths>, _, cx| {
                     if !ev.bounds.contains(&ev.event.position) {
                         return;
                     }
                     let above = ev.event.position.y < ev.bounds.center().y;
-                    let want = Some((page, bid.clone(), above));
+                    let want = (!into_folder).then(|| (page, bid.clone(), above));
                     if let Some(s) = this.session()
                         && s.library.files.drop_at != want
                     {
@@ -2329,7 +2355,7 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
                         | BlockKind::Pages,
                     ) => tr("Tables and views"),
                     Pick::Kind(BlockKind::Link) => tr("Links"),
-                    Pick::Kind(BlockKind::File) => tr("Files"),
+                    Pick::Kind(BlockKind::File) | Pick::MediaFolder => tr("Files"),
                     _ => tr("Text"),
                 };
                 if g != group {
@@ -3551,6 +3577,13 @@ impl CleisApp {
                     s.library.editing = None;
                 }
                 self.new_embedded_page(page, block, p == Pick::SubFolder, window, cx)
+            }
+            Pick::MediaFolder => {
+                if let Some(s) = self.session() {
+                    s.library.slash = None;
+                    s.library.editing = None;
+                }
+                self.new_embedded_media(page, block, window, cx)
             }
             Pick::Kind(k) => self.choose_kind(page, block, k, window, cx),
         }
