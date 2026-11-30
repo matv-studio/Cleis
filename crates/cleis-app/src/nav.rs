@@ -134,7 +134,7 @@ impl CleisApp {
             if s.library.open != v.page {
                 s.library.editing = None;
                 s.library.slash = None;
-                s.library.blocks_selected = false;
+                s.library.blocks_selected.clear();
             }
             s.library.open = v.page;
             s.library.mode = v.lib_mode;

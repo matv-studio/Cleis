@@ -198,6 +198,10 @@ pub struct Slash {
     pub block: String,
     pub mode: SlashMode,
     pub sel: usize,
+    /// Opened by the margin's "+": the "/" it typed goes when the menu closes unused.
+    pub plus: bool,
+    /// Mentions: where the "@" is in the text shown (bytes).
+    pub from: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +211,8 @@ pub enum SlashMode {
     Link,
     /// Picking the table a table view shows.
     Table,
+    /// "@": a contact, a page, a task or an item of the vault named in the text (D-155).
+    Mention,
 }
 
 #[derive(Default)]
@@ -249,12 +255,15 @@ pub struct LibraryUi {
     pub text_menu: Option<super::page_blocks::TextMenu>,
     /// The address typed for a link of the selection.
     pub link_input: Option<(Entity<InputState>, Subscription)>,
-    /// Ctrl+A twice: every block of the page is selected.
-    pub blocks_selected: bool,
+    /// Blocks of the open page selected (Ctrl+A twice, a click on handles, Shift / Ctrl
+    /// with it): Delete, Ctrl+C, Ctrl+X and a drag act on them all (D-155).
+    pub blocks_selected: Vec<String>,
+    /// The handle clicked last: Shift+click selects from it.
+    pub select_anchor: Option<String>,
     /// A new blank page: its title takes the keyboard at the next frame.
     pub focus_title: bool,
-    /// A block dragged by its handle: over which block, which one, above it, its copy.
-    pub block_drop: Option<(String, String, bool, cleis_core::library::Block)>,
+    /// Blocks dragged by a handle: over which block, the handle's, above it, the blocks moved.
+    pub block_drop: Option<(String, String, bool, Vec<cleis_core::library::Block>)>,
     /// A column of a simple table being widened: page, table, column, x at the start, the
     /// widths then, the width now.
     pub grid_resize: Option<(PageId, String, usize, f32, Vec<f32>, f32)>,
@@ -1401,6 +1410,23 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
             .min_h_0()
             .overflow_y_scroll()
             .pt(px(28.))
+            // A click on nothing ends the typing and the selection of blocks, as in Notion
+            // (what is clicked inside a block stops the click before it gets here) (D-155).
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    let busy = this.session().is_some_and(|s| {
+                        s.library.editing.is_some() || !s.library.blocks_selected.is_empty()
+                    });
+                    if busy {
+                        if let Some(s) = this.session() {
+                            s.library.blocks_selected.clear();
+                            s.library.text_menu = None;
+                        }
+                        this.stop_editing(cx);
+                    }
+                }),
+            )
             // Right-click beside the blocks: the page's menu (new page, import…) (D-154).
             .on_mouse_down(
                 MouseButton::Right,
@@ -1415,6 +1441,7 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
                 }),
             )
             .child(col)
+            .test_support()
             .into_any_element()
     };
     div()
@@ -2745,9 +2772,30 @@ impl CleisApp {
     }
 
     /// Runs a change on a page, then keeps it: who and when, the cache, the vault.
+    /// A change of a page, a step of its own for Ctrl+Z (D-155).
     pub fn lib_change<T>(
         &mut self,
         id: PageId,
+        f: impl FnOnce(&PageDoc) -> Result<T, cleis_core::library::PageError>,
+        cx: &mut Context<Self>,
+    ) -> Option<T> {
+        self.lib_edit(id, true, f, cx)
+    }
+
+    /// Text typed in a page: grouped with the typing around it for Ctrl+Z.
+    pub fn lib_type<T>(
+        &mut self,
+        id: PageId,
+        f: impl FnOnce(&PageDoc) -> Result<T, cleis_core::library::PageError>,
+        cx: &mut Context<Self>,
+    ) -> Option<T> {
+        self.lib_edit(id, false, f, cx)
+    }
+
+    fn lib_edit<T>(
+        &mut self,
+        id: PageId,
+        step: bool,
         f: impl FnOnce(&PageDoc) -> Result<T, cleis_core::library::PageError>,
         cx: &mut Context<Self>,
     ) -> Option<T> {
@@ -2757,12 +2805,21 @@ impl CleisApp {
         {
             let lib = &mut s.library;
             let doc = &lib.nodes.get(&id)?.doc;
-            lib.undo
+            let u = lib
+                .undo
                 .entry(id)
                 .or_insert_with(|| cleis_core::library::UndoKeeper::new(doc));
+            u.begin(step);
         }
         let n = s.library.nodes.get_mut(&id)?;
-        let out = match f(&n.doc) {
+        let out = f(&n.doc);
+        if out.is_ok() {
+            n.doc.touch(by);
+        }
+        if let Some(u) = s.library.undo.get_mut(&id) {
+            u.end();
+        }
+        let out = match out {
             Ok(v) => v,
             Err(e) => {
                 s.toast = Some(crate::trf!("Not saved: {}", e).into());
@@ -2770,7 +2827,7 @@ impl CleisApp {
                 return None;
             }
         };
-        n.doc.touch(by);
+        let n = s.library.nodes.get_mut(&id)?;
         n.refresh();
         save(s, id);
         cx.notify();
@@ -2793,7 +2850,7 @@ impl CleisApp {
         s.library.editing = None;
         s.library.slash = None;
         s.library.table.cell = None;
-        s.library.blocks_selected = false;
+        s.library.blocks_selected.clear();
         // The pages above it unfold, so it shows in the tree.
         for p in path_of(&s.library, id) {
             s.prefs.library.open.insert(p.to_string());
@@ -3592,7 +3649,7 @@ impl CleisApp {
             m.control
         };
         let open = s.library.open;
-        if self.selected_blocks_key(k, cx) {
+        if self.selected_blocks_key(k, window, cx) {
             return true;
         }
         let Some(s) = self.session() else {

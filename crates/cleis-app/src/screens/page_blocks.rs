@@ -206,6 +206,110 @@ pub fn link_targets(s: &Session, query: &str) -> Vec<(Target, String, &'static s
     v
 }
 
+/// A line of the "@" menu.
+pub struct Mention {
+    pub target: Target,
+    pub label: String,
+    pub icon: &'static str,
+    /// Where it is (its table, its day, its address…).
+    pub sub: String,
+    pub group: &'static str,
+}
+
+/// The words typed after the "@" at `from`, up to the cursor (the end of `text`).
+pub fn mention_query(text: &str, from: usize) -> String {
+    text.get(from + 1..).unwrap_or("").to_owned()
+}
+
+/// What "@" can name on `page`, for `query` (D-155): people, pages and projects, tasks, items
+/// of the vault. A page of an organization only names the vault's items of that organization,
+/// so that no private name goes into a shared page.
+pub fn mention_targets(s: &Session, page: PageId, query: &str) -> Vec<Mention> {
+    let q = cleis_core::text::fold(query.trim());
+    let hit = |t: &str| q.is_empty() || cleis_core::text::fold(t).contains(&q);
+    let per = if q.is_empty() { 4 } else { 8 };
+    let space = s.library.nodes.get(&page).map(|n| n.space);
+    let org = space.and_then(|sp| s.org_of(sp)).map(|o| o.m.key());
+    let mut v = vec![];
+    let mut people: Vec<Mention> = s
+        .contacts
+        .iter()
+        .filter(|c| hit(&c.display_name()))
+        .map(|c| Mention {
+            target: Target::Contact(c.id),
+            label: c.display_name(),
+            icon: "user",
+            sub: c.company.clone(),
+            group: "People",
+        })
+        .collect();
+    people.sort_by_key(|m| cleis_core::text::fold(&m.label));
+    v.extend(people.into_iter().take(per));
+    let mut pages: Vec<Mention> = s
+        .library
+        .nodes
+        .iter()
+        .filter(|(id, n)| {
+            **id != page
+                && !n.meta.template
+                && n.meta.trashed.is_none()
+                && n.meta.kind != NodeKind::Folder
+                && hit(&n.meta.title)
+        })
+        .map(|(id, n)| Mention {
+            target: Target::Page(*id),
+            label: title_of(&s.library, *id),
+            icon: if n.meta.kind == NodeKind::Table {
+                "table"
+            } else {
+                "file"
+            },
+            sub: n
+                .meta
+                .parent
+                .map(|p| title_of(&s.library, p))
+                .unwrap_or_default(),
+            group: "Pages and projects",
+        })
+        .collect();
+    pages.sort_by_key(|m| cleis_core::text::fold(&m.label));
+    v.extend(pages.into_iter().take(per));
+    let mut tasks: Vec<Mention> = s
+        .agenda
+        .tasks
+        .iter()
+        .filter(|k| k.done.is_none() && hit(&k.title))
+        .map(|k| Mention {
+            target: Target::Task(k.id),
+            label: k.title.clone(),
+            icon: "checkbox",
+            sub: String::new(),
+            group: "Tasks",
+        })
+        .collect();
+    tasks.sort_by_key(|m| cleis_core::text::fold(&m.label));
+    v.extend(tasks.into_iter().take(per));
+    let mut items: Vec<Mention> = s
+        .entries
+        .iter()
+        .filter(|e| match &org {
+            Some(k) => s.org_of(e.space).is_some_and(|o| &o.m.key() == k),
+            None => true,
+        })
+        .filter(|e| hit(&e.name))
+        .map(|e| Mention {
+            target: Target::Entry(e.id),
+            label: e.name.clone(),
+            icon: "key",
+            sub: e.username.clone(),
+            group: "Passwords",
+        })
+        .collect();
+    items.sort_by_key(|m| cleis_core::text::fold(&m.label));
+    v.extend(items.into_iter().take(per));
+    v
+}
+
 /// The tables one can show in a page.
 pub fn table_targets(s: &Session, query: &str) -> Vec<(PageId, String)> {
     let q = cleis_core::text::fold(query.trim());
@@ -345,10 +449,38 @@ pub struct BlockDrag {
     pub label: String,
     /// The block itself, drawn under the pointer and where it would land (D-154).
     pub copy: Block,
+    /// Every block moved: the selection when the handle is one of it, else this one (D-155).
+    pub all: Vec<Block>,
 }
 
-/// A block as it is dragged: its look, smaller, under the pointer.
-pub struct BlockGhost(pub Block);
+impl BlockDrag {
+    pub fn moves(&self, id: &str) -> bool {
+        self.all.iter().any(|b| b.id == id)
+    }
+}
+
+/// Blocks as they are dragged: their look, smaller, under the pointer.
+pub struct BlockGhost(pub Vec<Block>);
+
+/// How many dragged blocks are drawn; a line counts the others.
+const GHOST_SHOWN: usize = 6;
+
+/// The look of dragged blocks, one under the other.
+pub fn blocks_look(all: &[Block], t: &Tokens) -> Div {
+    let mut d = div().flex().flex_col().gap(px(2.));
+    for b in all.iter().take(GHOST_SHOWN) {
+        d = d.child(block_look(b, t));
+    }
+    if all.len() > GHOST_SHOWN {
+        d = d.child(
+            div()
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .child(crate::trf!("{} more", all.len() - GHOST_SHOWN)),
+        );
+    }
+    d
+}
 
 impl gpui_kit::Render for BlockGhost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -363,7 +495,7 @@ impl gpui_kit::Render for BlockGhost {
             .border_color(t.line_strong)
             .shadow_lg()
             .opacity(0.92)
-            .child(block_look(&self.0, &t))
+            .child(blocks_look(&self.0, &t))
     }
 }
 
@@ -621,6 +753,16 @@ fn block_row(
     };
     let bid = id.clone();
     let label = b.text.chars().take(40).collect::<String>();
+    // Its handle dragged: the whole selection when it is part of it (D-155).
+    let moved = if s.library.blocks_selected.len() > 1 && s.library.blocks_selected.contains(&id) {
+        s.library
+            .nodes
+            .get(&page)
+            .map(|n| selected_in(&n.blocks, &s.library.blocks_selected))
+            .unwrap_or_default()
+    } else {
+        vec![b.clone()]
+    };
     let slash_here = s
         .library
         .slash
@@ -649,8 +791,18 @@ fn block_row(
         .pt(px(top))
         .flex()
         .items_start()
-        .when(s.library.blocks_selected && depth == 0, |d| {
-            d.bg(t.text_selection.opacity(0.35)).rounded(RADIUS_SM)
+        // Selected: the block itself is tinted, not the margin of its handle (as in Notion).
+        .when(s.library.blocks_selected.contains(&id), |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left(px(GUTTER - 4.))
+                    .right_0()
+                    .top(px(top))
+                    .bottom_0()
+                    .rounded(RADIUS_SM)
+                    .bg(t.text_selection.opacity(0.35)),
+            )
         })
         .child(
             div()
@@ -674,10 +826,18 @@ fn block_row(
                         .cursor_pointer()
                         .hover(|d| d.bg(t.surface_hover))
                         .child(icon("plus", 14., t.text_faint))
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tr(
+                                "Click to add below · Alt-click to add above",
+                            ))
+                            .build(window, cx)
+                        })
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click({
                             let bid = bid.clone();
-                            cx.listener(move |this, _, window, cx| {
-                                this.add_block_after(page, &bid, BlockKind::Text, true, window, cx)
+                            cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                                let above = ev.modifiers().alt;
+                                this.plus_block(page, &bid, above, window, cx)
                             })
                         })
                         .test_support(),
@@ -708,14 +868,21 @@ fn block_row(
                                 this.open_block_menu(page, &bid, ev.position, window, cx)
                             })
                         })
+                        .on_click({
+                            let bid = bid.clone();
+                            cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                                this.click_handle(page, &bid, ev.modifiers(), window, cx)
+                            })
+                        })
                         .on_drag(
                             BlockDrag {
                                 page,
                                 block: bid.clone(),
                                 label: label.clone(),
                                 copy: b.clone(),
+                                all: moved,
                             },
-                            |d, _, _, cx| cx.new(|_| BlockGhost(d.copy.clone())),
+                            |d, _, _, cx| cx.new(|_| BlockGhost(d.all.clone())),
                         )
                         .test_support(),
                 ),
@@ -735,7 +902,10 @@ fn block_row(
                         return;
                     }
                     let above = ev.event.position.y < ev.bounds.center().y;
-                    let want = Some((bid.clone(), d.block.clone(), above, d.copy.clone()));
+                    if d.moves(&bid) {
+                        return;
+                    }
+                    let want = Some((bid.clone(), d.block.clone(), above, d.all.clone()));
                     if let Some(s) = this.session()
                         && s.library.block_drop.as_ref().map(|x| (&x.0, x.2))
                             != want.as_ref().map(|x| (&x.0, x.2))
@@ -753,17 +923,7 @@ fn block_row(
                     .session()
                     .and_then(|s| s.library.block_drop.take())
                     .is_some_and(|x| x.0 == bid && x.2);
-                if d.page == page && d.block != bid {
-                    let from = d.block.clone();
-                    let to = bid.clone();
-                    let place = if above {
-                        Place::Before(to)
-                    } else {
-                        Place::After(to)
-                    };
-                    this.lib_change(page, |doc| doc.move_to(&from, place), cx);
-                }
-                cx.notify();
+                this.drop_blocks(page, d, &bid, above, cx);
             })
         })
         // A page dragged from the sidebar: a link to it under this block (D-153).
@@ -785,44 +945,37 @@ fn block_row(
         });
     // The block being dragged stays faint in its place; where it would land, its look.
     let drop = s.library.block_drop.as_ref();
-    let dragged_here = drop.is_some_and(|x| x.1 == id);
+    let dragged_here = drop.is_some_and(|x| x.3.iter().any(|m| m.id == id));
     let row = row.when(dragged_here, |d| d.opacity(0.35));
-    let slot = drop.filter(|x| x.0 == id && x.1 != id).map(|x| {
-        (
-            x.2,
-            div()
-                .ml(px(0.))
-                .my(px(2.))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(RADIUS_SM)
-                .border_1()
-                .border_dashed()
-                .border_color(t.focus)
-                .bg(t.focus.opacity(0.06))
-                .opacity(0.7)
-                .child(block_look(&x.3, t))
-                .id(SharedString::from(format!("blk-slot-{id}")))
-                .on_drop({
-                    let (to, above) = (id.clone(), x.2);
-                    cx.listener(move |this, d: &BlockDrag, _, cx| {
-                        if let Some(s) = this.session() {
-                            s.library.block_drop = None;
-                        }
-                        if d.page == page && d.block != to {
-                            let place = if above {
-                                Place::Before(to.clone())
-                            } else {
-                                Place::After(to.clone())
-                            };
-                            let from = d.block.clone();
-                            this.lib_change(page, |doc| doc.move_to(&from, place), cx);
-                        }
-                        cx.notify();
-                    })
-                }),
-        )
-    });
+    let slot = drop
+        .filter(|x| x.0 == id && !x.3.iter().any(|m| m.id == id))
+        .map(|x| {
+            (
+                x.2,
+                div()
+                    .ml(px(0.))
+                    .my(px(2.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(RADIUS_SM)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(t.focus)
+                    .bg(t.focus.opacity(0.06))
+                    .opacity(0.7)
+                    .child(blocks_look(&x.3, t))
+                    .id(SharedString::from(format!("blk-slot-{id}")))
+                    .on_drop({
+                        let (to, above) = (id.clone(), x.2);
+                        cx.listener(move |this, d: &BlockDrag, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.library.block_drop = None;
+                            }
+                            this.drop_blocks(page, d, &to, above, cx);
+                        })
+                    }),
+            )
+        });
     let row: AnyElement = match slot {
         Some((above, ghost)) => {
             let d = div().flex().flex_col();
@@ -920,13 +1073,21 @@ pub fn highlight(r: &cleis_core::inline::Run, t: &Tokens) -> HighlightStyle {
     if r.style.bg > 0 {
         h.background_color = Some(back_tone(t, r.style.bg));
     }
-    if r.link.is_some() {
-        h.color = Some(t.accent_text);
-        h.underline = Some(gpui_kit::UnderlineStyle {
-            thickness: px(1.),
-            color: None,
-            wavy: false,
-        });
+    match r.link.as_deref() {
+        // A mention: its name in the accent, without the line of a web address (D-155).
+        Some(l) if l.starts_with("cleis:") => {
+            h.color = Some(t.accent_text);
+            h.font_weight = Some(W_MEDIUM);
+        }
+        Some(_) => {
+            h.color = Some(t.accent_text);
+            h.underline = Some(gpui_kit::UnderlineStyle {
+                thickness: px(1.),
+                color: None,
+                wavy: false,
+            });
+        }
+        None => {}
     }
     h
 }
@@ -942,6 +1103,9 @@ pub fn decorations(
         .map(|r| gpui_kit::component::input::TextDecoration::new(r.range.clone(), highlight(r, t)))
         .collect()
 }
+
+/// Inner side margin of the smallest text box (`Size::XSmall`).
+const EDIT_INSET: f32 = 4.;
 
 /// A block's text: the box when typed in, the text with its marks otherwise.
 #[allow(clippy::too_many_arguments)]
@@ -968,61 +1132,107 @@ fn text_view(
             .font_weight(weight)
             .when_some(color, |d, c| d.text_color(c))
             .capture_action(cx.listener(|this, _: &Backspace, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 if this.block_backspace(window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 if this.block_arrow(false, window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 if this.block_arrow(true, window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &Indent, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 cx.stop_propagation();
                 this.block_indent(false, window, cx);
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 cx.stop_propagation();
                 this.block_indent(false, window, cx);
             }))
             .capture_action(cx.listener(|this, _: &Outdent, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 cx.stop_propagation();
                 this.block_indent(true, window, cx);
             }))
             .capture_action(cx.listener(|this, _: &OutdentInline, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 cx.stop_propagation();
                 this.block_indent(true, window, cx);
             }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 cx.stop_propagation();
+                if !this.box_focused(window, cx) {
+                    // In the bar's link box: the bar's list closes, the text takes the keys.
+                    if let Some(s) = this.session() {
+                        s.library.text_menu = None;
+                        s.library.link_input = None;
+                    }
+                    if let Some((_, _, input)) = this.editing_of() {
+                        input.update(cx, |i, cx| i.focus(window, cx));
+                    }
+                    cx.notify();
+                    return;
+                }
                 this.block_escape(window, cx);
             }))
             .capture_action(cx.listener(|this, _: &SelectAll, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 // Ctrl+A once: the block's text; again (or in an empty block): every block.
                 if this.select_all_blocks_if_whole(window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &Undo, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 cx.stop_propagation();
                 this.block_undo(false, window, cx);
             }))
             .capture_action(cx.listener(|this, _: &Redo, window, cx| {
+                if !this.box_focused(window, cx) {
+                    return;
+                }
                 cx.stop_propagation();
                 this.block_undo(true, window, cx);
             }))
             .on_key_down(
                 cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
-                    if this.block_shortcut(&ev.keystroke, window, cx) {
+                    if this.box_focused(window, cx)
+                        && this.block_shortcut(&ev.keystroke, window, cx)
+                    {
                         cx.stop_propagation();
                     }
                 }),
             )
+            // A click in the box stays there (the page behind ends the typing).
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             // Right-click: the block's menu (the box keeps its selection for the bar).
             .capture_any_mouse_down({
                 let bid = b.id.clone();
@@ -1034,13 +1244,24 @@ fn text_view(
                 })
             })
             .children(text_bar(s, t, cx))
+            // The smallest box keeps 4 px each side inside its editor and none above:
+            // pulled out by as much, its text sits exactly where the shown text was.
             .child(
-                Textarea::new(&e.input)
-                    .appearance(false)
-                    .text_size(px(size))
-                    .line_height(px(line))
-                    .font_weight(weight)
-                    .p_0(),
+                div().mx(px(-EDIT_INSET)).child(
+                    gpui_kit::component::Sizable::xsmall(Textarea::new(&e.input))
+                        .on_paste({
+                            let app = cx.entity().downgrade();
+                            move |item, window, cx| {
+                                app.update(cx, |this, cx| this.paste_in_block(item, window, cx))
+                                    .unwrap_or(false)
+                            }
+                        })
+                        .appearance(false)
+                        .text_size(px(size))
+                        .line_height(px(line))
+                        .font_weight(weight)
+                        .p_0(),
+                ),
             )
             .into_any_element();
     }
@@ -1085,6 +1306,22 @@ fn text_view(
         .iter()
         .filter_map(|r| r.link.clone().map(|l| (r.range.clone(), l)))
         .collect();
+    // Links: the hand over them, their address in a tooltip (D-155); opened on a click below.
+    let ranges: Vec<std::ops::Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
+    let tips = links.clone();
+    let text_el =
+        gpui_kit::InteractiveText::new(SharedString::from(format!("blk-rt-{id}")), styled)
+            .on_click(ranges, |_, _, _| {})
+            .tooltip(move |ix, window, cx| {
+                tips.iter().find(|(r, _)| r.contains(&ix)).map(|(_, url)| {
+                    let tip: String = if url.starts_with("cleis:") {
+                        tr("Open").into()
+                    } else {
+                        url.clone()
+                    };
+                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                })
+            });
     div()
         .id(SharedString::from(format!("blk-text-{id}")))
         .w_full()
@@ -1094,7 +1331,7 @@ fn text_view(
         .font_weight(weight)
         .when_some(color, |d, c| d.text_color(c))
         .cursor_text()
-        .child(styled)
+        .child(text_el)
         .on_mouse_down(MouseButton::Right, {
             let id = id.clone();
             cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
@@ -1110,7 +1347,11 @@ fn text_view(
                     .iter()
                     .find(|(r, _)| r.start <= shown && shown < r.end)
                 {
-                    cx.open_url(url);
+                    cx.stop_propagation();
+                    match url.strip_prefix("cleis:").and_then(Target::parse) {
+                        Some(tg) => this.follow(tg, window, cx),
+                        None => cx.open_url(url),
+                    }
                     return;
                 }
                 cx.stop_propagation();
@@ -1277,6 +1518,14 @@ fn link_block(
                 .unwrap_or_else(|| tr("Contact removed").into()),
             "user",
         ),
+        Some(Target::Entry(e)) => (
+            s.entries
+                .iter()
+                .find(|x| x.id == e)
+                .map(|x| x.name.clone())
+                .unwrap_or_else(|| tr("Item removed").into()),
+            "key",
+        ),
         None => (tr("Choose what to link…").into(), "chain"),
     };
     let bid = b.id.clone();
@@ -1309,6 +1558,8 @@ fn link_block(
                         block: bid.clone(),
                         mode: SlashMode::Link,
                         sel: 0,
+                        plus: false,
+                        from: 0,
                     });
                 }
                 this.edit_block(page, &bid, None, window, cx);
@@ -1756,6 +2007,61 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
                 );
             }
         }
+        SlashMode::Mention => {
+            let q = mention_query(&query, sl.from);
+            let found = mention_targets(s, sl.page, &q);
+            if found.is_empty() {
+                m = m.child(
+                    div()
+                        .px(px(8.))
+                        .py(px(6.))
+                        .text_color(t.text_faint)
+                        .child(tr("Nothing of that name")),
+                );
+            }
+            let mut group = "";
+            for (i, x) in found.into_iter().enumerate() {
+                if x.group != group {
+                    group = x.group;
+                    children += 1;
+                    m = m.child(
+                        div()
+                            .px(px(8.))
+                            .pt(px(6.))
+                            .pb(px(2.))
+                            .text_size(TEXT_XS)
+                            .font_weight(W_STRONG)
+                            .text_color(t.text_muted)
+                            .child(tr(x.group)),
+                    );
+                }
+                if i == sl.sel {
+                    chosen_child = Some(children);
+                }
+                children += 1;
+                let (tg, label) = (x.target, x.label.clone());
+                m = m.child(
+                    menu_item(format!("mention-{i}"), t, Some(x.icon), x.label, false)
+                        .when(!x.sub.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .ml_auto()
+                                    .pl(px(8.))
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_faint)
+                                    .truncate()
+                                    .child(x.sub),
+                            )
+                        })
+                        .when(i == sl.sel, |d| d.bg(t.surface_hover))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.choose_mention(tg, &label, window, cx)
+                        }))
+                        .test_support(),
+                );
+            }
+        }
         SlashMode::Table => {
             let found = table_targets(s, &query);
             if found.is_empty() {
@@ -1789,15 +2095,44 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
         s.library.slash_scroll.scroll_to_item(c);
     }
     // A click anywhere else closes it (D-154).
-    m.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-        if let Some(s) = this.session()
-            && s.library.slash.take().is_some()
-        {
-            s.library.slash_scrolled.set(None);
+    m.on_mouse_down_out(cx.listener(|this, _, window, cx| {
+        if this.close_slash(window, cx) {
             cx.notify();
         }
     }))
     .test_support()
+}
+
+/// An address as typed, made whole ("example.com" → "https://example.com"); none when empty.
+pub fn link_address(typed: &str) -> Option<String> {
+    let url = typed.trim();
+    if url.is_empty() {
+        return None;
+    }
+    let whole = url.contains("://")
+        || url.starts_with("mailto:")
+        || url.starts_with("tel:")
+        || url.starts_with("cleis:");
+    Some(if whole {
+        url.to_owned()
+    } else if url.contains('@') && !url.contains('/') {
+        format!("mailto:{url}")
+    } else {
+        format!("https://{url}")
+    })
+}
+
+/// Text pasted that is only an address: it links the selection rather than replacing it.
+pub fn pasted_address(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) {
+        return None;
+    }
+    let looks = t.starts_with("http://")
+        || t.starts_with("https://")
+        || t.starts_with("mailto:")
+        || t.starts_with("www.");
+    looks.then(|| link_address(t)).flatten()
 }
 
 /// How many lines the "/" menu shows now.
@@ -1806,6 +2141,7 @@ fn slash_count(s: &Session, sl: &Slash, query: &str) -> usize {
         SlashMode::Kinds => slash_kinds(query.strip_prefix('/').unwrap_or(query)).len(),
         SlashMode::Link => link_targets(s, query).len(),
         SlashMode::Table => table_targets(s, query).len(),
+        SlashMode::Mention => mention_targets(s, sl.page, &mention_query(query, sl.from)).len(),
     }
 }
 
@@ -1845,11 +2181,18 @@ impl CleisApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let elsewhere = self
+            .session()
+            .and_then(|s| s.library.slash.as_ref())
+            .is_some_and(|sl| sl.page != page || sl.block != block);
+        if elsewhere {
+            self.close_slash(window, cx);
+        }
         let Some(s) = self.session() else { return };
         let Some(b) = s.library.nodes.get(&page).and_then(|n| n.doc.block(block)) else {
             return;
         };
-        s.library.blocks_selected = false;
+        s.library.blocks_selected.clear();
         if let Some(e) = s
             .library
             .editing
@@ -1987,15 +2330,153 @@ impl CleisApp {
         let decos = decorations(&rich, &t);
         e.input.update(cx, |i, cx| i.set_decorations(decos, cx));
         let src = if code { now.clone() } else { rich.to_source() };
-        self.block_typed(page, block, now, src, window, cx);
+        let cur = e.input.read(cx).cursor();
+        self.block_typed(page, block, now.clone(), src, window, cx);
+        if !code {
+            self.mention_follow(page, block, &now, cur, cx);
+        }
+    }
+
+    /// "@" typed at the start of a word opens the menu of mentions; what follows filters it,
+    /// a line, a cursor moved before it or too many words close it (D-155).
+    fn mention_follow(
+        &mut self,
+        page: PageId,
+        block: &str,
+        text: &str,
+        cursor: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let still = s
+            .library
+            .editing
+            .as_ref()
+            .is_some_and(|e| e.page == page && e.block == block);
+        if !still {
+            return;
+        }
+        match s.library.slash.as_mut() {
+            Some(sl) if sl.mode == SlashMode::Mention && sl.page == page && sl.block == block => {
+                let q = text.get(sl.from + 1..cursor.max(sl.from + 1)).unwrap_or("");
+                let gone = cursor <= sl.from
+                    || text.get(sl.from..sl.from + 1) != Some("@")
+                    || q.contains('\n')
+                    || q.split_whitespace().count() > 4
+                    || q.ends_with("  ");
+                if gone {
+                    s.library.slash = None;
+                } else {
+                    sl.sel = 0;
+                }
+                cx.notify();
+            }
+            None => {
+                let before = text.get(..cursor).unwrap_or("");
+                if let Some(head) = before.strip_suffix('@')
+                    && head
+                        .chars()
+                        .last()
+                        .is_none_or(|c| c.is_whitespace() || "([{\"'".contains(c))
+                {
+                    s.library.slash = Some(Slash {
+                        page,
+                        block: block.to_owned(),
+                        mode: SlashMode::Mention,
+                        sel: 0,
+                        plus: false,
+                        from: cursor - 1,
+                    });
+                    s.library.slash_scrolled.set(None);
+                    cx.notify();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A line of the "@" menu picked: the "@words" become its name, linked to it.
+    pub fn choose_mention(
+        &mut self,
+        target: Target,
+        label: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let t = crate::theme::tokens(cx).clone();
+        let Some(sl) = self.session().and_then(|s| s.library.slash.take()) else {
+            return;
+        };
+        let Some(e) = self
+            .session()
+            .and_then(|s| s.library.editing.as_mut())
+            .filter(|e| e.page == sl.page && e.block == sl.block)
+        else {
+            return;
+        };
+        let input = e.input.clone();
+        let (text, cursor) = {
+            let st = input.read(cx);
+            (st.value().to_string(), st.cursor())
+        };
+        let end = cursor.max(sl.from + 1).min(text.len());
+        let new = format!("{}{label} {}", &text[..sl.from], &text[end..]);
+        let at = sl.from + label.len() + 1;
+        e.rich.follow(&new, at, None);
+        let url = format!("cleis:{}", target.key());
+        e.rich.set(
+            sl.from..sl.from + label.len(),
+            &cleis_core::inline::Mark::Link(Some(url)),
+            true,
+        );
+        // The space after it is plain text.
+        e.rich.set(
+            sl.from + label.len()..at,
+            &cleis_core::inline::Mark::Link(None),
+            true,
+        );
+        let rich = e.rich.clone();
+        let decos = decorations(&rich, &t);
+        input.update(cx, |i, cx| {
+            i.set_value(new, window, cx);
+            i.set_decorations(decos, cx);
+            i.set_selected_range(at..at, cx);
+            i.focus(window, cx);
+        });
+        let src = rich.to_source();
+        let (page, block) = (sl.page, sl.block.clone());
+        self.lib_change(page, |d| d.set_text(&block, &src), cx);
+        cx.notify();
     }
 
     pub fn stop_editing(&mut self, cx: &mut Context<Self>) {
+        let mut plus = None;
         if let Some(s) = self.session() {
             s.library.editing = None;
-            s.library.slash = None;
+            s.library.text_menu = None;
+            s.library.link_input = None;
+            plus = s.library.slash.take().filter(|sl| sl.plus);
+        }
+        // The "/" typed by a "+" goes with its menu.
+        if let Some(sl) = plus {
+            let only_slash = self
+                .session()
+                .and_then(|s| s.library.nodes.get(&sl.page))
+                .and_then(|n| n.doc.block(&sl.block))
+                .is_some_and(|b| b.text == "/");
+            if only_slash {
+                let bid = sl.block.clone();
+                self.lib_change(sl.page, |d| d.set_text(&bid, ""), cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Whether the keys go to the block's box (not to the link's box of the bar over it).
+    fn box_focused(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        self.editing_of().is_some_and(|(_, _, i)| {
+            gpui_kit::Focusable::focus_handle(i.read(cx), cx).is_focused(window)
+        })
     }
 
     fn editing_of(&mut self) -> Option<(PageId, String, gpui_kit::Entity<TextareaState>)> {
@@ -2036,6 +2517,8 @@ impl CleisApp {
                         block: block.to_owned(),
                         mode: SlashMode::Kinds,
                         sel: 0,
+                        plus: false,
+                        from: 0,
                     });
                 }
                 Some(_) => {
@@ -2079,13 +2562,13 @@ impl CleisApp {
         let in_slash = self
             .session()
             .and_then(|s| s.library.slash.as_ref())
-            .is_some_and(|x| x.mode != SlashMode::Kinds);
+            .is_some_and(|x| !matches!(x.mode, SlashMode::Kinds | SlashMode::Mention));
         if in_slash {
             // Picking a link or a table: the line is the search, not the text.
             cx.notify();
             return;
         }
-        self.lib_change(page, |d| d.set_text(block, &source), cx);
+        self.lib_type(page, |d| d.set_text(block, &source), cx);
     }
 
     /// Enter: picks in the "/" menu, or cuts the block at the cursor.
@@ -2124,6 +2607,19 @@ impl CleisApp {
                         self.choose_table(page, &block, tb, window, cx);
                     }
                     return;
+                }
+                SlashMode::Mention => {
+                    let q = mention_query(&query, sl.from);
+                    let hit = self
+                        .session()
+                        .map(|s| mention_targets(s, page, &q))
+                        .and_then(|v| v.into_iter().nth(sl.sel));
+                    if let Some(m) = hit {
+                        self.choose_mention(m.target, &m.label, window, cx);
+                        return;
+                    }
+                    // Nothing found: Enter is Enter again.
+                    self.close_slash(window, cx);
                 }
             }
         }
@@ -2370,13 +2866,18 @@ impl CleisApp {
         }
     }
 
+    /// Escape: closes a menu; else the typing ends and the block is selected, as in Notion
+    /// (Delete, Ctrl+D, the arrows then act on it) (D-155).
     fn block_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let had_menu = self
-            .session()
-            .is_some_and(|s| s.library.slash.take().is_some());
+        let had_menu = self.close_slash(window, cx);
         if !had_menu {
+            let was = self.editing_of().map(|(_, b, _)| b);
             self.stop_editing(cx);
             if let Some(s) = self.session() {
+                if let Some(b) = was {
+                    s.library.select_anchor = Some(b.clone());
+                    s.library.blocks_selected = vec![b];
+                }
                 let f = s.main_focus.clone();
                 window.focus(&f, cx);
             }
@@ -2429,6 +2930,25 @@ impl CleisApp {
                 self.open_text_menu(TextMenu::Link, window, cx);
                 return true;
             }
+            // The block itself, as in Notion: duplicated, moved up or down (D-155).
+            ("d", false) | ("up", true) | ("down", true) => {
+                let Some((page, block, input)) = self.editing_of() else {
+                    return false;
+                };
+                let at = input.read(cx).cursor();
+                if let Some(s) = self.session() {
+                    s.library.block_menu = Some(block.clone());
+                }
+                match k.key.as_str() {
+                    "d" => self.block_duplicate(page, cx),
+                    key => self.block_nudge(page, key == "down", cx),
+                }
+                if let Some(s) = self.session() {
+                    s.library.editing = None;
+                }
+                self.edit_block(page, &block, Some(at), window, cx);
+                return true;
+            }
             _ => return false,
         };
         self.apply_mark(mark, window, cx)
@@ -2439,6 +2959,133 @@ impl CleisApp {
     pub fn apply_mark(
         &mut self,
         mark: cleis_core::inline::Mark,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.mark_selection(mark, true, window, cx)
+    }
+
+    /// An address pasted over selected text links it, as in Notion (D-155); true: handled.
+    pub fn paste_in_block(
+        &mut self,
+        item: &gpui_kit::ClipboardItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(text) = item.text() else {
+            return false;
+        };
+        if text.trim_end_matches(['\n', '\r']).contains('\n') {
+            return self.paste_lines(&text, window, cx);
+        }
+        let Some(url) = pasted_address(&text) else {
+            return false;
+        };
+        let Some((_, _, input)) = self.editing_of() else {
+            return false;
+        };
+        if input.read(cx).selected_range().is_empty() {
+            return false;
+        }
+        self.mark_selection(cleis_core::inline::Mark::Link(Some(url)), true, window, cx);
+        cx.notify();
+        true
+    }
+
+    /// Several lines pasted in a block, as in Notion (D-155): the first joins the text at the
+    /// cursor, the others become blocks after it (Markdown read), what followed the cursor
+    /// comes last. Not in code nor in a table's cell (there the lines stay as they are).
+    fn paste_lines(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((page, block, input)) = self.editing_of() else {
+            return false;
+        };
+        let Some((b, in_grid)) = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| Some((n.doc.block(&block)?, grid_pos(&n.blocks, &block).is_some())))
+        else {
+            return false;
+        };
+        if b.kind == BlockKind::Code || in_grid {
+            return false;
+        }
+        let mut blocks = cleis_core::import_notion::pasted_blocks(text);
+        if blocks.is_empty() {
+            return false;
+        }
+        let Some(rich) = self
+            .session()
+            .and_then(|s| s.library.editing.as_ref())
+            .map(|e| e.rich.clone())
+        else {
+            return false;
+        };
+        let r = input.read(cx).selected_range();
+        let mut head = rich.slice(0..r.start);
+        let tail = rich.slice(r.end..rich.len());
+        if blocks[0].kind == BlockKind::Text {
+            // The first line as it was (its spaces kept), joined to the text at the cursor.
+            blocks.remove(0);
+            let raw = text.lines().next().unwrap_or("");
+            head.append(&cleis_core::inline::Rich::from_source(raw));
+        }
+        let head_src = head.to_source();
+        let mut ids: Vec<String> = blocks.iter().map(|x| x.id.clone()).collect();
+        if !tail.is_empty() {
+            let rest = Block::new(BlockKind::Text, &tail.to_source());
+            ids.push(rest.id.clone());
+            blocks.push(rest);
+        }
+        let drop_empty = head.is_empty() && !blocks.is_empty();
+        self.lib_change(
+            page,
+            |d| {
+                d.set_text(&block, &head_src)?;
+                let mut after = block.clone();
+                for x in &blocks {
+                    d.insert(Place::After(after.clone()), x)?;
+                    after = x.id.clone();
+                }
+                if drop_empty {
+                    d.remove(&block)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
+        // The cursor: at the end of what was pasted.
+        let (target, at) = if tail.is_empty() {
+            (ids.last().cloned().unwrap_or(block.clone()), None)
+        } else if ids.len() >= 2 {
+            (ids[ids.len() - 2].clone(), None)
+        } else {
+            (block.clone(), Some(head.text().len()))
+        };
+        if let Some(s) = self.session() {
+            s.library.editing = None;
+        }
+        let target = if drop_empty && target == block {
+            ids.first().cloned().unwrap_or(target)
+        } else {
+            target
+        };
+        let has_text = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| n.doc.block(&target))
+            .is_some_and(|x| x.kind.has_text());
+        if has_text {
+            self.edit_block(page, &target, at, window, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// A style on the selection of the box; `focus`: the box takes the keyboard back.
+    pub fn mark_selection(
+        &mut self,
+        mark: cleis_core::inline::Mark,
+        focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -2473,10 +3120,17 @@ impl CleisApp {
         input.update(cx, |i, cx| {
             i.set_decorations(decos, cx);
             i.set_selected_range(r, cx);
-            i.focus(window, cx);
+            if focus {
+                i.focus(window, cx);
+            }
         });
         let src = rich.to_source();
-        self.lib_change(page, |d| d.set_text(&block, &src), cx);
+        // An address typed in the bar's box: one step for Ctrl+Z, not one per letter.
+        if focus {
+            self.lib_change(page, |d| d.set_text(&block, &src), cx);
+        } else {
+            self.lib_type(page, |d| d.set_text(&block, &src), cx);
+        }
         true
     }
 
@@ -2550,6 +3204,8 @@ impl CleisApp {
                             SlashMode::Table
                         },
                         sel: 0,
+                        plus: false,
+                        from: 0,
                     });
                 }
                 if let Some((_, _, input)) = self.editing_of() {
@@ -2653,6 +3309,17 @@ impl CleisApp {
                 }
                 cx.notify();
             }
+            Target::Entry(e) => {
+                self.open_tab(crate::app::Tab::Vault, None, cx);
+                if let Some(s) = self.session() {
+                    s.filter = crate::app::Filter::All;
+                    s.selected = Some(e);
+                    s.history_tab = false;
+                    s.refilter();
+                }
+                self.ensure_editor(window, cx);
+                cx.notify();
+            }
         }
     }
 
@@ -2679,6 +3346,144 @@ impl CleisApp {
             }
             self.edit_block(page, &id, Some(0), window, cx);
         }
+    }
+
+    /// Blocks dropped beside `to`: moved there in their order (D-155).
+    pub fn drop_blocks(
+        &mut self,
+        page: PageId,
+        d: &BlockDrag,
+        to: &str,
+        above: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(s) = self.session() {
+            s.library.block_drop = None;
+        }
+        // Not onto one of them, nor into one of them.
+        let inside = d
+            .all
+            .iter()
+            .any(|b| b.id == to || flatten(&b.children).iter().any(|c| c.id == to));
+        if d.page != page || inside {
+            cx.notify();
+            return;
+        }
+        let ids: Vec<String> = d.all.iter().map(|b| b.id.clone()).collect();
+        let to = to.to_owned();
+        self.lib_change(
+            page,
+            |doc| {
+                let mut place = if above {
+                    Place::Before(to.clone())
+                } else {
+                    Place::After(to.clone())
+                };
+                for id in &ids {
+                    doc.move_to(id, place)?;
+                    place = Place::After(id.clone());
+                }
+                Ok(())
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// The margin's "+", as in Notion: an empty line below (above with Alt) — or the hovered
+    /// line itself when it is an empty paragraph — with "/" typed in it, the menu open.
+    pub fn plus_block(
+        &mut self,
+        page: PageId,
+        at: &str,
+        above: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let reuse = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| n.doc.block(at))
+            .is_some_and(|b| b.kind == BlockKind::Text && b.text.is_empty());
+        let id = if reuse {
+            at.to_owned()
+        } else {
+            let b = Block::new(BlockKind::Text, "");
+            let id = b.id.clone();
+            let place = if above {
+                Place::Before(at.to_owned())
+            } else {
+                Place::After(at.to_owned())
+            };
+            if self.lib_change(page, |d| d.insert(place, &b), cx).is_none() {
+                return;
+            }
+            if let Some(s) = self.session() {
+                s.library.editing = None;
+            }
+            id
+        };
+        self.edit_block(page, &id, Some(0), window, cx);
+        let Some(input) = self
+            .session()
+            .and_then(|s| s.library.editing.as_ref())
+            .filter(|e| e.page == page && e.block == id)
+            .map(|e| e.input.clone())
+        else {
+            return;
+        };
+        input.update(cx, |i, cx| {
+            i.set_value("/", window, cx);
+            i.set_selected_range(1..1, cx);
+        });
+        self.box_changed(page, &id, "/".into(), 1, false, window, cx);
+        if let Some(sl) = self.session().and_then(|s| s.library.slash.as_mut()) {
+            sl.plus = true;
+        }
+        cx.notify();
+    }
+
+    /// Closes the "/" menu; the "/" a "+" typed goes with it when nothing followed it.
+    /// Whether a menu was open.
+    pub fn close_slash(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(s) = self.session() else {
+            return false;
+        };
+        let Some(sl) = s.library.slash.take() else {
+            return false;
+        };
+        s.library.slash_scrolled.set(None);
+        if !sl.plus {
+            return true;
+        }
+        let editing = s
+            .library
+            .editing
+            .as_ref()
+            .filter(|e| e.page == sl.page && e.block == sl.block)
+            .map(|e| e.input.clone());
+        match editing {
+            Some(input) if input.read(cx).value().as_ref() == "/" => {
+                input.update(cx, |i, cx| {
+                    i.set_value("", window, cx);
+                    i.set_selected_range(0..0, cx);
+                });
+                self.box_changed(sl.page, &sl.block, String::new(), 0, false, window, cx);
+            }
+            None => {
+                let only_slash = self
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&sl.page))
+                    .and_then(|n| n.doc.block(&sl.block))
+                    .is_some_and(|b| b.text == "/");
+                if only_slash {
+                    let bid = sl.block.clone();
+                    self.lib_change(sl.page, |d| d.set_text(&bid, ""), cx);
+                }
+            }
+            _ => {}
+        }
+        true
     }
 
     pub fn add_block_in(
@@ -2854,16 +3659,34 @@ impl CleisApp {
         }
     }
 
-    pub fn block_duplicate(&mut self, page: PageId, cx: &mut Context<Self>) {
+    /// The blocks a block's menu acts on: the selection when the block is one of it (D-155).
+    fn menu_blocks(&mut self, page: PageId) -> Vec<String> {
         let Some(id) = self.session().and_then(|s| s.library.block_menu.clone()) else {
+            return vec![];
+        };
+        let in_sel = self.session().is_some_and(|s| {
+            s.library.blocks_selected.len() > 1 && s.library.blocks_selected.contains(&id)
+        });
+        if in_sel {
+            self.selected_blocks(page)
+                .into_iter()
+                .map(|b| b.id)
+                .collect()
+        } else {
+            vec![id]
+        }
+    }
+
+    /// Copies of the blocks, after the last of them, the copies selected.
+    pub fn block_duplicate(&mut self, page: PageId, cx: &mut Context<Self>) {
+        let ids = self.menu_blocks(page);
+        let Some(last) = ids.last().cloned() else {
             return;
         };
+        let mut made = vec![];
         self.lib_change(
             page,
             |d| {
-                let Some(mut b) = d.block(&id) else {
-                    return Ok(());
-                };
                 fn fresh(b: &mut Block) {
                     b.id = cleis_core::library::new_id();
                     for c in &mut b.children {
@@ -2876,31 +3699,62 @@ impl CleisApp {
                         }
                     }
                 }
-                fresh(&mut b);
-                d.insert(Place::After(id.clone()), &b).map(|_| ())
+                let mut after = last.clone();
+                for id in &ids {
+                    let Some(mut b) = d.block(id) else { continue };
+                    fresh(&mut b);
+                    let new = b.id.clone();
+                    d.insert(Place::After(after.clone()), &b)?;
+                    made.push(new.clone());
+                    after = new;
+                }
+                Ok(())
             },
             cx,
         );
         if let Some(s) = self.session() {
             s.ctx = None;
+            if ids.len() > 1 {
+                s.library.blocks_selected = made;
+            }
         }
+        cx.notify();
     }
 
     pub fn block_remove(&mut self, page: PageId, cx: &mut Context<Self>) {
-        let Some(id) = self.session().and_then(|s| s.library.block_menu.take()) else {
-            return;
-        };
-        self.lib_change(page, |d| d.remove(&id), cx);
+        let ids = self.menu_blocks(page);
+        self.lib_change(
+            page,
+            |d| {
+                for id in &ids {
+                    d.remove(id)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
         if let Some(s) = self.session() {
+            s.library.block_menu = None;
+            s.library.blocks_selected.retain(|x| !ids.contains(x));
             s.ctx = None;
         }
     }
 
     pub fn block_nudge(&mut self, page: PageId, down: bool, cx: &mut Context<Self>) {
-        let Some(id) = self.session().and_then(|s| s.library.block_menu.clone()) else {
-            return;
-        };
-        self.lib_change(page, |d| d.nudge(&id, down), cx);
+        let mut ids = self.menu_blocks(page);
+        if down {
+            ids.reverse();
+        }
+        self.lib_change(
+            page,
+            |d| {
+                for id in &ids {
+                    d.nudge(id, down)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
         if let Some(s) = self.session() {
             s.ctx = None;
         }
@@ -3361,9 +4215,13 @@ fn grid_block(
     for (ri, row) in b.children.iter().enumerate() {
         let header = b.checked && ri == 0;
         let mut line = div()
+            .id(SharedString::from(format!("grid-line-{gid}-{ri}")))
             .flex()
             .when(ri > 0, |d| d.border_t_1().border_color(t.line_strong))
-            .when(header, |d| d.bg(t.surface));
+            .when(header, |d| d.bg(t.surface))
+            .when(!header, |d| {
+                d.hover(|d| d.bg(t.surface_hover.opacity(super::lib_table::ROW_HOVER)))
+            });
         for (ci, w) in widths.iter().enumerate() {
             let cell = row.children.get(ci);
             let editing = cell.is_some_and(|c| {
@@ -3399,6 +4257,7 @@ fn grid_block(
                     .py(px(4.))
                     .when(ci > 0, |d| d.border_l_1().border_color(t.line_strong))
                     .when(editing, |d| d.bg(t.surface_hover))
+                    .when(!editing, |d| d.hover(|d| d.bg(t.surface_hover)))
                     .child(body)
                     .on_mouse_down(MouseButton::Right, {
                         let cid = cid.clone();
@@ -3489,6 +4348,25 @@ fn grid_block(
                 .w(px(total)),
         )
         .into_any_element()
+}
+
+/// The blocks of `sel`, in their order, without those inside another of them.
+pub fn selected_in(items: &[Block], sel: &[String]) -> Vec<Block> {
+    fn walk(items: &[Block], sel: &[String], out: &mut Vec<Block>) {
+        for b in items {
+            if sel.contains(&b.id) {
+                out.push(b.clone());
+            } else {
+                walk(&b.children, sel, out);
+                for t in &b.tabs {
+                    walk(&t.children, sel, out);
+                }
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(items, sel, &mut out);
+    out
 }
 
 pub fn flatten(items: &[Block]) -> Vec<&Block> {
@@ -3948,27 +4826,103 @@ impl CleisApp {
         false
     }
 
-    /// Every block of the open page selected (Ctrl+A twice): Delete, Ctrl+C, Ctrl+X act on them.
+    /// Every block of the open page selected (Ctrl+A twice): Delete, Ctrl+C, Ctrl+X and a drag
+    /// act on them.
     pub fn select_all_blocks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        if s.library.open.is_none() {
+        let Some(page) = s.library.open else {
             return;
-        }
-        s.library.editing = None;
-        s.library.slash = None;
+        };
+        let all: Vec<String> = s
+            .library
+            .nodes
+            .get(&page)
+            .map(|n| n.blocks.iter().map(|b| b.id.clone()).collect())
+            .unwrap_or_default();
+        self.stop_editing(cx);
+        let Some(s) = self.session() else { return };
         s.library.text_menu = None;
-        s.library.blocks_selected = true;
+        s.library.select_anchor = all.first().cloned();
+        s.library.blocks_selected = all;
         let f = s.main_focus.clone();
         window.focus(&f, cx);
         cx.notify();
     }
 
+    /// A click on a block's handle, as in Notion: that block selected; with Shift, every block
+    /// from the one clicked before; with Ctrl (Cmd), it is added or taken away (D-155).
+    pub fn click_handle(
+        &mut self,
+        page: PageId,
+        block: &str,
+        m: gpui_kit::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_editing(cx);
+        let Some(s) = self.session() else { return };
+        s.library.text_menu = None;
+        let toggle = if cfg!(target_os = "macos") {
+            m.platform
+        } else {
+            m.control
+        };
+        let order: Vec<String> = s
+            .library
+            .nodes
+            .get(&page)
+            .map(|n| flatten(&n.blocks).iter().map(|b| b.id.clone()).collect())
+            .unwrap_or_default();
+        let sel = &mut s.library.blocks_selected;
+        let anchor = s.library.select_anchor.clone();
+        if m.shift
+            && let Some(a) = anchor.filter(|a| order.contains(a))
+        {
+            let i = order.iter().position(|x| x == &a).unwrap_or(0);
+            let j = order.iter().position(|x| x == block).unwrap_or(i);
+            let (lo, hi) = (i.min(j), i.max(j));
+            *sel = order[lo..=hi].to_vec();
+        } else if toggle {
+            if let Some(i) = sel.iter().position(|x| x == block) {
+                sel.remove(i);
+            } else {
+                sel.push(block.to_owned());
+            }
+            s.library.select_anchor = Some(block.to_owned());
+        } else {
+            *sel = vec![block.to_owned()];
+            s.library.select_anchor = Some(block.to_owned());
+        }
+        let f = s.main_focus.clone();
+        window.focus(&f, cx);
+        cx.notify();
+    }
+
+    /// The blocks selected on a page, in their order, without those inside another selected.
+    pub fn selected_blocks(&mut self, page: PageId) -> Vec<Block> {
+        self.session()
+            .and_then(|s| {
+                let n = s.library.nodes.get(&page)?;
+                Some(selected_in(&n.blocks, &s.library.blocks_selected))
+            })
+            .unwrap_or_default()
+    }
+
     /// Keys on the blocks selected; false when none are.
-    pub fn selected_blocks_key(&mut self, k: &gpui_kit::Keystroke, cx: &mut Context<Self>) -> bool {
+    pub fn selected_blocks_key(
+        &mut self,
+        k: &gpui_kit::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(s) = self.session() else {
             return false;
         };
-        let Some(page) = s.library.open.filter(|_| s.library.blocks_selected) else {
+        let Some(page) = s
+            .library
+            .open
+            .filter(|_| !s.library.blocks_selected.is_empty())
+        else {
             return false;
         };
         let m = &k.modifiers;
@@ -3977,12 +4931,10 @@ impl CleisApp {
         } else {
             m.control
         };
-        let blocks = s
-            .library
-            .nodes
-            .get(&page)
-            .map(|n| n.blocks.clone())
-            .unwrap_or_default();
+        let blocks = self.selected_blocks(page);
+        let Some(s) = self.session() else {
+            return false;
+        };
         match (k.key.as_str(), cmd) {
             ("c" | "x", true) => {
                 let md = cleis_core::library::blocks_markdown(&blocks);
@@ -3997,15 +4949,72 @@ impl CleisApp {
                 true
             }
             ("escape", false) => {
-                s.library.blocks_selected = false;
+                s.library.blocks_selected.clear();
                 cx.notify();
                 true
             }
-            ("a", true) => true,
+            // As in Notion (D-155): Ctrl+D duplicates, Ctrl+Shift+arrows move them, the
+            // arrows go to the block beside (Shift: the selection grows), Enter types in it.
+            ("d", true) | ("up" | "down", true) if k.key == "d" || m.shift => {
+                if let Some(first) = blocks.first() {
+                    s.library.block_menu = Some(first.id.clone());
+                }
+                if k.key == "d" {
+                    self.block_duplicate(page, cx);
+                } else {
+                    self.block_nudge(page, k.key == "down", cx);
+                }
+                if let Some(s) = self.session() {
+                    s.library.block_menu = None;
+                }
+                cx.notify();
+                true
+            }
+            ("up" | "down", false) => {
+                let down = k.key == "down";
+                let order: Vec<String> = s
+                    .library
+                    .nodes
+                    .get(&page)
+                    .map(|n| flatten(&n.blocks).iter().map(|b| b.id.clone()).collect())
+                    .unwrap_or_default();
+                let edge = if down { blocks.last() } else { blocks.first() };
+                let Some(i) = edge.and_then(|b| order.iter().position(|x| *x == b.id)) else {
+                    return true;
+                };
+                let j = if down {
+                    (i + 1).min(order.len().saturating_sub(1))
+                } else {
+                    i.saturating_sub(1)
+                };
+                let next = order[j].clone();
+                if m.shift {
+                    if !s.library.blocks_selected.contains(&next) {
+                        s.library.blocks_selected.push(next);
+                    }
+                } else {
+                    s.library.blocks_selected = vec![next.clone()];
+                    s.library.select_anchor = Some(next);
+                }
+                cx.notify();
+                true
+            }
+            ("enter", false) => {
+                let Some(first) = blocks.first().map(|b| b.id.clone()) else {
+                    return false;
+                };
+                s.library.blocks_selected.clear();
+                let has_text = blocks.first().is_some_and(|b| b.kind.has_text());
+                if has_text {
+                    self.edit_block(page, &first, None, window, cx);
+                }
+                true
+            }
+            ("a", true) => false,
             _ => {
                 // Anything else ends the selection.
                 if !m.shift || cmd {
-                    s.library.blocks_selected = false;
+                    s.library.blocks_selected.clear();
                     cx.notify();
                 }
                 false
@@ -4026,7 +5035,7 @@ impl CleisApp {
             cx,
         );
         if let Some(s) = self.session() {
-            s.library.blocks_selected = false;
+            s.library.blocks_selected.clear();
         }
         cx.notify();
     }
@@ -4066,20 +5075,23 @@ impl CleisApp {
             let sub = cx.subscribe_in(
                 &input,
                 window,
-                |this, input, ev: &InputEvent, window, cx| {
-                    if let InputEvent::PressEnter { .. } = ev {
-                        let mut url = input.read(cx).value().trim().to_owned();
-                        if !url.is_empty() && !url.contains("://") && !url.starts_with("mailto:") {
-                            url = format!("https://{url}");
-                        }
-                        let mark = cleis_core::inline::Mark::Link((!url.is_empty()).then_some(url));
-                        this.apply_mark(mark, window, cx);
+                |this, input, ev: &InputEvent, window, cx| match ev {
+                    // Each address typed applies at once; Enter only closes (D-155).
+                    InputEvent::Change => {
+                        let url = link_address(input.read(cx).value().as_ref());
+                        this.mark_selection(cleis_core::inline::Mark::Link(url), false, window, cx);
+                    }
+                    InputEvent::PressEnter { .. } => {
                         if let Some(s) = this.session() {
                             s.library.text_menu = None;
                             s.library.link_input = None;
                         }
+                        if let Some((_, _, input)) = this.editing_of() {
+                            input.update(cx, |i, cx| i.focus(window, cx));
+                        }
                         cx.notify();
                     }
+                    _ => {}
                 },
             );
             s.library.link_input = Some((input, sub));

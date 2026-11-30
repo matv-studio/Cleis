@@ -1488,17 +1488,39 @@ impl PageDoc {
 
 /// Ctrl+Z on a page: the changes made on this device, typing grouped (Loro's undo manager;
 /// what others wrote is never undone here).
-pub struct UndoKeeper(UndoManager);
+pub struct UndoKeeper {
+    undo: UndoManager,
+    /// The last change was a step of its own: typing after it starts a new one.
+    last_step: bool,
+}
+
+/// Typing within this many milliseconds is one step for Ctrl+Z.
+const TYPING_MS: i64 = 900;
 
 impl UndoKeeper {
     pub fn new(doc: &PageDoc) -> Self {
-        Self(doc.undo_manager())
+        Self {
+            undo: doc.undo_manager(),
+            last_step: false,
+        }
     }
     pub fn undo(&mut self) -> bool {
-        self.0.undo().unwrap_or(false)
+        self.undo.undo().unwrap_or(false)
     }
     pub fn redo(&mut self) -> bool {
-        self.0.redo().unwrap_or(false)
+        self.undo.redo().unwrap_or(false)
+    }
+    /// A change begins: `step`, one of its own (a block moved, copied, taken away…), never
+    /// merged with the typing before or after it; else typing, grouped with the typing just
+    /// before (D-155). Every commit until [`Self::end`] is one step.
+    pub fn begin(&mut self, step: bool) {
+        let merge = if step || self.last_step { 0 } else { TYPING_MS };
+        self.undo.set_merge_interval(merge);
+        let _ = self.undo.group_start();
+        self.last_step = step;
+    }
+    pub fn end(&mut self) {
+        self.undo.group_end();
     }
 }
 
@@ -1519,6 +1541,8 @@ pub enum Target {
     Task(TaskId),
     Event(crate::EventId),
     Contact(ContactId),
+    /// An item of the vault (its name only shows; D-155).
+    Entry(crate::EntryId),
 }
 
 impl Target {
@@ -1530,6 +1554,7 @@ impl Target {
             "task" => Target::Task(TaskId(u)),
             "event" => Target::Event(crate::EventId(u)),
             "contact" => Target::Contact(ContactId(u)),
+            "entry" => Target::Entry(crate::EntryId(u)),
             _ => return None,
         })
     }
@@ -1539,6 +1564,7 @@ impl Target {
             Target::Task(i) => format!("task:{i}"),
             Target::Event(i) => format!("event:{i}"),
             Target::Contact(i) => format!("contact:{i}"),
+            Target::Entry(i) => format!("entry:{i}"),
         }
     }
 }

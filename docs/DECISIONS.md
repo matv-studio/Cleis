@@ -1598,6 +1598,45 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     rattache à la page. Toute création depuis la Library vers le calendrier suit cette règle.
   - En suspens : fichiers et lecteurs (lot 4).
 
+- **D-155 Library : interactions de Notion (sélection, mentions, liens), vues ordonnées**
+  (30/11/2026, retours sur le build 16e866b ; comparé aux interactions de Notion).
+  - **Texte en saisie à sa place** : la boîte de saisie d'un bloc est la plus petite de
+    gpui-component (`Size::XSmall` : 4 px de chaque côté, rien au-dessus) tirée de 4 px de chaque
+    côté (`EDIT_INSET`) ; le texte, la poignée et le « + » ne bougent plus quand on clique.
+  - **« + » de la marge** (comme Notion) : une ligne vide dessous (Alt : dessus), « / » tapé
+    dedans, le menu ouvert ; une ligne vide survolée est reprise. Le « / » part si le menu se ferme
+    sans choix (Échap, clic ailleurs, autre bloc) : `Slash::plus`, `close_slash`.
+  - **Clic dans le vide** d'une page : fin de la saisie et de la sélection de blocs (la page
+    reçoit le clic ; ce qui est cliqué dans un bloc l'arrête). Clic sur un autre bloc : sa saisie.
+  - **Sélection de blocs** (`blocks_selected` : liste d'ids) : clic sur une poignée = ce bloc ;
+    Maj+clic = de la poignée cliquée avant jusqu'à celle-ci ; Ctrl (Cmd)+clic = ajouté ou ôté ;
+    Ctrl+A deux fois = tous ; Échap en saisie = le bloc sélectionné. Sur la sélection : glisser
+    une de ses poignées les déplace tous dans leur ordre (aperçu de tous sous le pointeur et à
+    l'arrivée), Suppr, Ctrl+C / X, Ctrl+D (copies après elles), Ctrl+Maj+↑/↓ (déplacées), ↑/↓
+    (bloc voisin ; Maj : la sélection s'étend), Entrée (saisie). Le menu d'une poignée agit sur
+    toute la sélection quand le bloc en fait partie. En saisie : Ctrl+D, Ctrl+Maj+↑/↓ sur le bloc.
+  - **Ctrl+Z** : chaque action sur les blocs (déplacer, copier, supprimer, coller, mention…) est
+    un pas à elle ; seule la frappe se groupe (900 ms) — `lib_change` (pas) / `lib_type`
+    (frappe), groupes du gestionnaire d'annulation de Loro (`UndoKeeper::begin` / `end`).
+  - **Liens** : une adresse collée sur du texte sélectionné en fait un lien ; la boîte de lien
+    de la barre s'applique à chaque lettre (Entrée ferme, Échap revient au texte) ; au survol
+    d'un lien, la main et l'adresse en info-bulle ; clic : ouvert. Les touches de la boîte de lien
+    ne vont plus au bloc (`box_focused`).
+  - **Lignes collées** : la première rejoint le texte au curseur, les suivantes deviennent des
+    blocs (Markdown lu : listes, titres, cases, citations, code, tableaux), la fin du texte vient
+    après (`import_notion::pasted_blocks`). Pas dans le code ni dans une case de tableau.
+  - **Mentions « @ »** (comme Notion) : « @ » en début de mot ouvre la liste People, Pages and
+    projects, Tasks, Passwords, filtrée par ce qui suit ; le choix devient le nom lié
+    (`cleis:contact:…`, `cleis:page:…`, `cleis:task:…`, `cleis:entry:…`, `Target::Entry`), en
+    couleur d'accent sans soulignement ; un clic ouvre le contact, la page, la tâche ou l'élément
+    du Vault. Une page d'organisation ne nomme que les éléments du coffre de cette organisation
+    (aucun nom privé dans une page partagée) ; seul le nom est écrit, jamais un secret.
+  - **Vues d'une table** : leurs onglets se réordonnent en les glissant (repère d'insertion,
+    `ViewDrag`, `move_view`).
+  - **Survol des tables** : la ligne à 40 % de l'intensité d'avant, la case à 100 % avec ses
+    bords éclaircis : les traits de séparation et la case survolée restent distincts.
+  - En suspens : fichiers et lecteurs (lot 4).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

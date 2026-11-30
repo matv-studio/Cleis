@@ -1952,5 +1952,10 @@
   "Add a task of the calendar": "Ajouter une tâche du calendrier",
   "Search the calendar": "Chercher dans le calendrier",
   "No task of the calendar found": "Aucune tâche du calendrier trouvée",
-  "Projects, tasks and notes": "Projets, tâches et notes"
+  "Projects, tasks and notes": "Projets, tâches et notes",
+  "Click to add below · Alt-click to add above": "Clic : ajouter dessous · Alt+clic : ajouter dessus",
+  "{} more": "{} de plus",
+  "Item removed": "Élément supprimé",
+  "Nothing of that name": "Rien de ce nom",
+  "Pages and projects": "Pages et projets"
 }

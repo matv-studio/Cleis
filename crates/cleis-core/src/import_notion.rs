@@ -471,6 +471,18 @@ fn indent_of(l: &str) -> usize {
 }
 
 fn parse_blocks(lines: &[&str]) -> Vec<Block> {
+    parse_blocks_with(lines, false)
+}
+
+/// Text pasted in a page (D-155): Markdown becomes its blocks, each plain line a paragraph of
+/// its own (as Notion does).
+pub fn pasted_blocks(text: &str) -> Vec<Block> {
+    let lines: Vec<&str> = text.lines().collect();
+    parse_blocks_with(&lines, true)
+}
+
+/// `apart`: each line of plain text its own paragraph.
+fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
     let mut out: Vec<Block> = vec![];
     let mut i = 0;
     let mut para: Vec<String> = vec![];
@@ -593,7 +605,7 @@ fn parse_blocks(lines: &[&str]) -> Vec<Block> {
                     .map(|x| x.chars().skip(cut.min(indent_of(x))).collect())
                     .collect();
                 let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-                parse_blocks(&refs)
+                parse_blocks_with(&refs, apart)
             };
             let mut b = Block::new(kind, &inline_of(r));
             b.checked = checked;
@@ -656,6 +668,9 @@ fn parse_blocks(lines: &[&str]) -> Vec<Block> {
             continue;
         }
         para.push(t.to_owned());
+        if apart {
+            flush(&mut para, &mut out);
+        }
         i += 1;
     }
     flush(&mut para, &mut out);
@@ -665,6 +680,23 @@ fn parse_blocks(lines: &[&str]) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_lines_are_blocks() {
+        let b = pasted_blocks("First line\nSecond **bold**\n- one\n- two\n\n## Part");
+        let kinds: Vec<BlockKind> = b.iter().map(|x| x.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                BlockKind::Text,
+                BlockKind::Text,
+                BlockKind::Bullet,
+                BlockKind::Bullet,
+                BlockKind::H2
+            ]
+        );
+        assert_eq!(b[1].text, "Second **bold**");
+    }
 
     fn f(path: &str, text: &str) -> File {
         File {

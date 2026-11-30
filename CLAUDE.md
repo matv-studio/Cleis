@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-154,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-155,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -26,7 +26,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    task-form|bell|people|share]` (`tasks` : fenêtre My Tasks ouverte),
    `--tab settings --page calendar`, `--cal detail|detail-task` ; Library : `--tab library
    [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
-   emoji|insert|trash|templates]`). Serveur : `cargo run -p cleis-server -- init --data DIR
+   emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select]`). Serveur : `cargo run -p cleis-server -- init --data DIR
    --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` (code du premier admin affiché) ;
    `install [--print]`, `backup`, `restore`, `invite`, `status` ; configuration `cleis-server.toml`,
    Docker et guide dans `deploy/`. Captures de l'appli : `design/tools/appshots.sh` (`UI_LANG=fr` :
@@ -261,6 +261,14 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `WorkForm::page`, `link_block`) ; dans les essais, régler `f.day` / `f.duration` puis
   `form-save`. Sections repliées : `Preferences::folded_sections` (clés `sp-…`, `org-…`,
   `lib-sec-…`).
+- Library, Ctrl+Z (D-155) : `lib_change` fait un pas d'annulation à lui (déplacer, copier,
+  supprimer…) ; la frappe passe par `lib_type` (groupée à 900 ms). Ne pas appeler
+  `lib_change` à chaque lettre (sinon une lettre par Ctrl+Z).
+- Éditeur de blocs (D-155) : la boîte est `Size::XSmall` tirée de `EDIT_INSET` (gpui-component
+  garde ses marges internes malgré `p_0`) ; les actions capturées par le bloc en saisie vérifient
+  `box_focused` (la boîte de lien de la barre est dans son sous-arbre). Sélection de blocs :
+  `blocks_selected` (ids), `selected_in` ; mentions : `SlashMode::Mention`, `Slash::from`,
+  liens `cleis:<cible>`.
 - Essais de l'éditeur de blocs : après Entrée (bloc coupé, nouvelle boîte), taper dans un `act`
   suivant ; une table plus large que la fenêtre d'essai : cliquer ses valeurs sur la page de la
   ligne. `.test_support()` sur les menus (`lib-slash`, `lib-options`, colonnes de cartes).

@@ -1912,7 +1912,7 @@ pub fn library(s: &mut crate::app::Session) {
 }
 
 /// Screenshots of the Library: `--lib projects|person|board|calendar|project|workflow|grading|
-/// social|new|options|context|emoji|insert|trash|templates`.
+/// social|new|options|context|emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select`.
 pub fn library_shot(
     app: &mut crate::app::CleisApp,
     what: &str,
@@ -1986,6 +1986,51 @@ pub fn library_shot(
                 );
                 if let Some(m) = app.session().and_then(|s| s.ctx.as_mut()) {
                     m.sub = Some(crate::screens::ctx::Sub::NewPage);
+                }
+            }
+        }
+        "edit" | "mention" | "select" => {
+            if let Some(p) = find(app, "Camera kit") {
+                app.open_page(p, window, cx);
+                let ids: Vec<(String, cleis_core::library::BlockKind)> = app
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&p))
+                    .map(|n| n.blocks.iter().map(|b| (b.id.clone(), b.kind)).collect())
+                    .unwrap_or_default();
+                match what {
+                    "edit" => {
+                        if let Some((b, _)) = ids.first() {
+                            app.edit_block(p, b, Some(0), window, cx);
+                        }
+                    }
+                    "select" => {
+                        if let Some(s) = app.session() {
+                            s.library.blocks_selected =
+                                ids.iter().take(2).map(|(b, _)| b.clone()).collect();
+                        }
+                    }
+                    _ => {
+                        let text = ids
+                            .iter()
+                            .filter(|(_, k)| *k == cleis_core::library::BlockKind::Text)
+                            .nth(1)
+                            .map(|(b, _)| b.clone());
+                        if let Some(b) = text {
+                            app.edit_block(p, &b, None, window, cx);
+                            let e = app
+                                .session()
+                                .and_then(|s| s.library.editing.as_ref().map(|e| e.input.clone()));
+                            if let Some(input) = e {
+                                input.update(cx, |i, cx| {
+                                    let v = format!("{} @", i.value());
+                                    let end = v.len();
+                                    i.set_value(v, window, cx);
+                                    i.set_selected_range(end..end, cx);
+                                    cx.emit(gpui_kit::component::input::InputEvent::Change);
+                                });
+                            }
+                        }
+                    }
                 }
             }
         }

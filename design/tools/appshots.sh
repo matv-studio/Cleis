@@ -183,6 +183,10 @@ for theme in ${THEMES:-dark}; do
   shot "lib-textbar-$theme" --demo --unlocked --tab library --lib textbar --theme $theme
   shot "lib-grid-menu-$theme" --demo --unlocked --tab library --lib grid-menu --theme $theme
   shot "lib-emoji-$theme" --demo --unlocked --tab library --lib emoji --theme $theme
+  # 30/11/2026 (D-155): typing in place, "@" mentions, blocks selected by their handles.
+  shot "lib-edit-$theme" --demo --unlocked --tab library --lib edit --theme $theme
+  shot "lib-mention-$theme" --demo --unlocked --tab library --lib mention --theme $theme
+  shot "lib-select-$theme" --demo --unlocked --tab library --lib select --theme $theme
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme
   shot "ctx-member-$theme" --demo --unlocked --tab settings --page members --menu ctx-member --theme $theme
   shot "confirm-transfer-$theme" --demo --unlocked --tab settings --page members --menu confirm-transfer --theme $theme

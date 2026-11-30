@@ -52,6 +52,8 @@ pub struct TableUi {
     pub embed_scroll: std::cell::RefCell<BTreeMap<String, gpui_kit::ScrollHandle>>,
     /// The field opened in the panel of a table's fields (its name, kind, labels).
     pub set_open: Option<String>,
+    /// A view's tab dragged over another: table, that view, before it (D-155).
+    pub view_drop: Option<(PageId, String, bool)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -434,6 +436,7 @@ fn toolbar(
                 .into_any_element(),
             None => div()
                 .id(SharedString::from(format!("lib-view-{}", view.id)))
+                .relative()
                 .h(px(28.))
                 .px(px(10.))
                 .flex()
@@ -451,6 +454,61 @@ fn toolbar(
                     if on { t.text } else { t.text_muted },
                 ))
                 .child(view.name.clone())
+                // Dragged sideways, the tabs change order (D-155).
+                .when(!locked, |d| {
+                    let vid = view.id.clone();
+                    let vid2 = view.id.clone();
+                    let vid3 = view.id.clone();
+                    let mark = ui
+                        .view_drop
+                        .as_ref()
+                        .filter(|(p, x, _)| *p == id && *x == view.id)
+                        .map(|(_, _, before)| *before);
+                    d.on_drag(
+                        ViewDrag {
+                            table: id,
+                            view: vid,
+                            name: view.name.clone(),
+                            kind: view.kind,
+                        },
+                        |d, _, _, cx| cx.new(|_| d.clone()),
+                    )
+                    .on_drag_move::<ViewDrag>(cx.listener(
+                        move |this, ev: &gpui_kit::DragMoveEvent<ViewDrag>, _, cx| {
+                            if !ev.bounds.contains(&ev.event.position) {
+                                return;
+                            }
+                            let d = ev.drag(cx);
+                            if d.table != id || d.view == vid2 {
+                                return;
+                            }
+                            let before = ev.event.position.x < ev.bounds.center().x;
+                            let want = Some((id, vid2.clone(), before));
+                            if let Some(s) = this.session()
+                                && s.library.table.view_drop != want
+                            {
+                                s.library.table.view_drop = want;
+                                cx.notify();
+                            }
+                        },
+                    ))
+                    .on_drop(
+                        cx.listener(move |this, d: &ViewDrag, _, cx| this.drop_view(d, &vid3, cx)),
+                    )
+                    .when_some(mark, |d, before| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top(px(4.))
+                                .bottom(px(4.))
+                                .w(px(2.))
+                                .rounded(px(1.))
+                                .bg(t.focus)
+                                .when(before, |d| d.left(px(-2.)))
+                                .when(!before, |d| d.right(px(-2.))),
+                        )
+                    })
+                })
                 .on_click(
                     cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                         if ev.click_count() >= 2 && !locked {
@@ -1114,7 +1172,9 @@ fn row(
         .border_b_1()
         .border_color(t.line)
         .when(selected, |d| d.bg(t.accent_soft))
-        .hover(|d| d.bg(t.surface_hover))
+        // The row under the pointer lightly, the value under it as strongly as before, its
+        // edges brighter than the lines: lines and the value stay apart (D-155).
+        .hover(|d| d.bg(t.surface_hover.opacity(ROW_HOVER)))
         .on_mouse_down(
             MouseButton::Right,
             super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(r), Some(rn.space)), cx),
@@ -1130,6 +1190,7 @@ fn row(
                 .px(px(6.))
                 .border_r_1()
                 .border_color(t.line)
+                .hover(|d| d.bg(t.surface_hover).border_color(t.line_strong))
                 .flex()
                 .items_center()
                 .overflow_hidden()
@@ -2242,6 +2303,82 @@ fn settings_panel(
             )
         })
         .into_any_element()
+}
+
+/// How strongly a table's row shows the pointer over it (its value: fully).
+pub const ROW_HOVER: f32 = 0.4;
+
+/// A view's tab dragged along the others (D-155).
+#[derive(Clone)]
+pub struct ViewDrag {
+    pub table: PageId,
+    pub view: String,
+    pub name: String,
+    pub kind: ViewKind,
+}
+
+impl gpui_kit::Render for ViewDrag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = crate::theme::tokens(cx).clone();
+        div()
+            .h(px(28.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(RADIUS_SM)
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
+            .text_size(TEXT_SM)
+            .text_color(t.text)
+            .font_weight(W_STRONG)
+            .child(icon(view_icon(self.kind), 14., t.text))
+            .child(self.name.clone())
+    }
+}
+
+impl CleisApp {
+    /// A view's tab dropped on another: it takes its place, before or after it.
+    pub fn drop_view(&mut self, d: &ViewDrag, onto: &str, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let before = s
+            .library
+            .table
+            .view_drop
+            .take()
+            .filter(|(p, x, _)| *p == d.table && x == onto)
+            .is_none_or(|(_, _, b)| b);
+        let Some(order) = s
+            .library
+            .nodes
+            .get(&d.table)
+            .map(|n| n.views.iter().map(|v| v.id.clone()).collect::<Vec<_>>())
+        else {
+            return;
+        };
+        let (Some(i), Some(j)) = (
+            order.iter().position(|x| *x == d.view),
+            order.iter().position(|x| x == onto),
+        ) else {
+            cx.notify();
+            return;
+        };
+        if i == j {
+            cx.notify();
+            return;
+        }
+        let to = match (before, i < j) {
+            (true, true) => j - 1,
+            (true, false) => j,
+            (false, true) => j,
+            (false, false) => j + 1,
+        };
+        let view = d.view.clone();
+        self.lib_change(d.table, |doc| doc.move_view(&view, to), cx);
+        cx.notify();
+    }
 }
 
 // ---------- board and month ----------

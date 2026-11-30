@@ -6129,7 +6129,7 @@ fn library_rich_text_and_tables(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.press("ctrl-a", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(s.library.blocks_selected);
+        assert!(!s.library.blocks_selected.is_empty());
     });
     act(cx, h, |w, cx| w.press("backspace", cx));
     assert!(blocks(cx).is_empty());
@@ -6182,6 +6182,307 @@ fn library_rich_text_and_tables(cx: &mut TestAppContext) {
             Some("emoji:👋🏽")
         );
     });
+}
+
+/// Scenario (D-155, as in Notion): the margin's "+" opens the menu in a new line (its "/" goes
+/// when it closes unused); Escape selects the block typed in; handles clicked with Shift select
+/// several blocks, dragged together; Ctrl+D and Ctrl+Shift+arrows on them; a click on nothing
+/// ends the typing; an address pasted over a selection links it, the link's box applies as it is
+/// typed; lines pasted become blocks; "@" names a contact and an item of the vault, a click on
+/// the mention opens it; a table's views reordered by dragging their tabs.
+#[gpui_kit::test]
+fn library_blocks_selection_mentions_and_links(cx: &mut TestAppContext) {
+    use cleis_core::library::BlockKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Notes", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let blocks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page].blocks.clone()
+        })
+    };
+    let selected = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.blocks_selected.clone()
+        })
+    };
+    let editing = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.editing.as_ref().map(|e| e.block.clone())
+        })
+    };
+    act(cx, h, |w, cx| w.input("One", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("Two", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("Three", cx));
+    let ids: Vec<String> = blocks(cx).iter().map(|b| b.id.clone()).collect();
+    assert_eq!(ids.len(), 3);
+
+    // "+" beside "One": a line under it, "/" typed, the menu open; Escape: the "/" goes.
+    act(cx, h, |w, cx| w.hover(format!("blk-text-{}", ids[0]), cx));
+    act(cx, h, |w, cx| w.click(format!("blk-add-{}", ids[0]), cx));
+    assert!(window_has(cx, h, "lib-slash"));
+    let b = blocks(cx);
+    assert_eq!(b.len(), 4);
+    assert_eq!(b[1].text, "/");
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(!window_has(cx, h, "lib-slash"));
+    assert_eq!(blocks(cx)[1].text, "", "the + 's / went with its menu");
+    // Escape again: the typing ends, the block is selected; Delete takes it away.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert_eq!(editing(cx), None);
+    assert_eq!(selected(cx).len(), 1);
+    act(cx, h, |w, cx| w.press("delete", cx));
+    assert_eq!(blocks(cx).len(), 3);
+
+    // Handles: a click selects one, Shift+click the ones between.
+    act(cx, h, |w, cx| w.hover(format!("blk-text-{}", ids[1]), cx));
+    act(cx, h, |w, cx| w.click(format!("blk-grip-{}", ids[1]), cx));
+    assert_eq!(selected(cx), vec![ids[1].clone()]);
+    act(cx, h, |w, cx| w.hover(format!("blk-text-{}", ids[2]), cx));
+    act(cx, h, |w, cx| {
+        w.click_with_modifiers(
+            format!("blk-grip-{}", ids[2]),
+            gpui_kit::Modifiers::shift(),
+            cx,
+        )
+    });
+    assert_eq!(selected(cx), vec![ids[1].clone(), ids[2].clone()]);
+    // Dragged above "One": both go, in their order.
+    act(cx, h, |w, cx| {
+        let from = w.find(format!("blk-grip-{}", ids[2])).bounds().center();
+        let one = w.find(format!("blk-text-{}", ids[0])).bounds();
+        let to = gpui_kit::point(one.center().x, one.top() + gpui_kit::px(3.));
+        w.drag(from, to, cx)
+    });
+    let order: Vec<String> = blocks(cx).iter().map(|b| b.text.clone()).collect();
+    assert_eq!(order, ["Two", "Three", "One"]);
+    // Ctrl+D: copies of both, after them.
+    act(cx, h, |w, cx| w.press("ctrl-d", cx));
+    let order: Vec<String> = blocks(cx).iter().map(|b| b.text.clone()).collect();
+    assert_eq!(order, ["Two", "Three", "Two", "Three", "One"]);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(blocks(cx).len(), 3);
+    let order: Vec<String> = blocks(cx).iter().map(|b| b.text.clone()).collect();
+    assert_eq!(order, ["Two", "Three", "One"], "Ctrl+Z: only the copies go");
+    // One block: Ctrl+Shift+Up moves it, the arrows go to the next, Enter types in it.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    let now: Vec<String> = blocks(cx).iter().map(|b| b.id.clone()).collect();
+    act(cx, h, |w, cx| w.hover(format!("blk-text-{}", now[2]), cx));
+    act(cx, h, |w, cx| w.click(format!("blk-grip-{}", now[2]), cx));
+    act(cx, h, |w, cx| w.press("ctrl-shift-up", cx));
+    let order: Vec<String> = blocks(cx).iter().map(|b| b.id.clone()).collect();
+    assert_eq!(order, [now[0].clone(), now[2].clone(), now[1].clone()]);
+    act(cx, h, |w, cx| w.press("down", cx));
+    assert_eq!(selected(cx), vec![now[1].clone()]);
+    act(cx, h, |w, cx| w.press("enter", cx));
+    assert_eq!(editing(cx), Some(now[1].clone()));
+    // Ctrl+A twice: every block, all moved by one handle.
+    act(cx, h, |w, cx| w.press("ctrl-a", cx));
+    act(cx, h, |w, cx| w.press("ctrl-a", cx));
+    assert_eq!(selected(cx).len(), 3);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&page];
+        let all =
+            cleis_app::screens::page_blocks::selected_in(&n.blocks, &s.library.blocks_selected);
+        assert_eq!(all.len(), 3, "a drag of any handle carries the three");
+    });
+    act(cx, h, |w, cx| w.press("escape", cx));
+
+    // A click on nothing: the typing ends.
+    act(cx, h, |w, cx| {
+        w.click_at(
+            "lib-page-scroll",
+            gpui_kit::point(gpui_kit::px(4.), gpui_kit::px(4.)),
+            cx,
+        )
+    });
+    assert_eq!(editing(cx), None);
+
+    // An address pasted over a selection: a link; the link's box applies as it is typed.
+    act(cx, h, |w, cx| w.click(format!("blk-text-{}", ids[0]), cx));
+    let input = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.editing.as_ref().unwrap().input.clone()
+    });
+    cx.update(|cx| input.update(cx, |i, cx| i.set_selected_range(0..3, cx)));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+            "https://example-site.com/a".into(),
+        ))
+    });
+    act(cx, h, |w, cx| w.press("ctrl-v", cx));
+    let one = |cx: &mut TestAppContext| {
+        blocks(cx)
+            .into_iter()
+            .find(|b| b.id == ids[0])
+            .unwrap()
+            .text
+    };
+    assert_eq!(one(cx), "[One](https://example-site.com/a)");
+    cx.update(|cx| input.update(cx, |i, cx| i.set_selected_range(0..3, cx)));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.press("ctrl-k", cx));
+    act(cx, h, |w, cx| w.press("ctrl-a", cx));
+    act(cx, h, |w, cx| w.input("example-docs.com", cx));
+    assert_eq!(
+        one(cx),
+        "[One](https://example-docs.com)",
+        "applied without Enter"
+    );
+    act(cx, h, |w, cx| w.press("enter", cx));
+
+    // Lines pasted: blocks.
+    cx.update(|cx| input.update(cx, |i, cx| i.set_selected_range(3..3, cx)));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+            " more\n- a point\n## A part".into(),
+        ))
+    });
+    act(cx, h, |w, cx| w.press("ctrl-v", cx));
+    let b = blocks(cx);
+    let at = b.iter().position(|x| x.id == ids[0]).unwrap();
+    assert!(b[at].text.ends_with(" more"), "{:?}", b[at].text);
+    assert_eq!(b[at + 1].kind, BlockKind::Bullet);
+    assert_eq!(b[at + 2].kind, BlockKind::H2);
+
+    // "@": a contact, an item of the vault.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.click(format!("blk-text-{}", ids[2]), cx));
+    act(cx, h, |w, cx| w.press("end", cx));
+    act(cx, h, |w, cx| w.input(" with @", cx));
+    act(cx, h, |w, cx| w.input("cam", cx));
+    assert!(window_has(cx, h, "lib-slash"));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let three = |cx: &mut TestAppContext| {
+        blocks(cx)
+            .into_iter()
+            .find(|b| b.id == ids[2])
+            .unwrap()
+            .text
+    };
+    let camille = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contacts
+            .iter()
+            .find(|c| c.given == "Camille")
+            .unwrap()
+            .clone()
+    });
+    let t = three(cx);
+    assert!(
+        t.starts_with(&format!("Three with [{}](", camille.display_name()))
+            && t.contains(&format!("contact:{})", camille.id)),
+        "{t}"
+    );
+    act(cx, h, |w, cx| w.input("and @", cx));
+    act(cx, h, |w, cx| w.input("dropb", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let dropbox = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.entries.iter().find(|e| e.name == "Dropbox").unwrap().id
+    });
+    assert!(
+        three(cx).contains(&format!("entry:{dropbox})")),
+        "{}",
+        three(cx)
+    );
+    // Outside the box, a click on the mention opens the contact.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| {
+        w.click_at(
+            format!("blk-text-{}", ids[2]),
+            gpui_kit::point(gpui_kit::px(100.), gpui_kit::px(10.)),
+            cx,
+        )
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, Tab::Contacts);
+        assert_eq!(s.selected_contact, Some(camille.id));
+    });
+    // The item of the vault, followed: the Vault, the item selected.
+    let tg = cleis_core::library::Target::Entry(dropbox);
+    cx.update_window(h.into(), |_, w, cx| {
+        app.update(cx, |a, cx| a.follow(tg, w, cx))
+    })
+    .unwrap();
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, Tab::Vault);
+        assert_eq!(s.selected, Some(dropbox));
+    });
+
+    // A table's views: the last tab dragged before the first.
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.hover("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.click("cx-lib-tpl-project_page", cx));
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.kind == cleis_core::library::NodeKind::Table && n.views.len() > 1)
+            .map(|(id, _)| *id)
+            .expect("a demo table with views")
+    });
+    cx.update_window(h.into(), |_, w, cx| {
+        app.update(cx, |a, cx| a.open_page(table, w, cx))
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let views = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&table]
+                .views
+                .iter()
+                .map(|v| v.id.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = views(cx);
+    let last = before.last().unwrap().clone();
+    act(cx, h, |w, cx| {
+        let from = w.find(format!("lib-view-{last}")).bounds().center();
+        let first = w.find(format!("lib-view-{}", before[0])).bounds();
+        let to = gpui_kit::point(first.origin.x + gpui_kit::px(4.), first.center().y);
+        w.drag(from, to, cx)
+    });
+    let after = views(cx);
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after[0], last, "{before:?} → {after:?}");
 }
 
 /// Scenario (D-154): a template from the right-click is made at once (the Project page with its

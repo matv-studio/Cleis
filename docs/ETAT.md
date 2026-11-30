@@ -42,6 +42,14 @@
   (Vault et Library), poignées alignées, aperçus du glisser, modèles créés directement, tables
   (traits, défilement, réglages des champs, clients libres), tableaux simples redimensionnables,
   dépôt de fichiers, tâches avec jour et durée. Essai `library_templates_trash_and_folds`.
+- Retours du build 16e866b (D-155, 30/11) : saisie à sa place (boîte XSmall tirée de 4 px),
+  « + » qui ouvre le menu dans une ligne nouvelle, clic dans le vide, sélection de blocs par les
+  poignées (Maj, Ctrl, Échap) et glisser groupé, Ctrl+D / Ctrl+Maj+flèches, Ctrl+Z par action
+  (`lib_change` / `lib_type`), liens collés et appliqués en direct, main au survol des liens,
+  lignes collées en blocs, mentions « @ » (contacts, pages, tâches, éléments du Vault), vues
+  réordonnées en glissant, survol des tables adouci. Essai
+  `library_blocks_selection_mentions_and_links`. Version 0.3.0 lancée en brouillon (toutes les
+  plateformes) à la demande de l'utilisateur.
 - Lots suivants : 4 fichiers
   (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
   dossiers repliés du Vault, ordre des onglets.

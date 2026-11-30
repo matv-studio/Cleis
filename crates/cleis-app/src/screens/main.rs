@@ -45,6 +45,7 @@ pub fn render(
         if !dragging {
             s.library.drop_on = None;
             s.library.block_drop = None;
+            s.library.table.view_drop = None;
         }
         if !dragging && s.agenda.preview_at.is_some() {
             s.agenda.preview_at = None;
