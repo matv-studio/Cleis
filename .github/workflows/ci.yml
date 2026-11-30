@@ -64,10 +64,22 @@ jobs:
   # Audit X-8: known vulnerabilities and unmaintained crates, reported (GPUI brings most).
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - run: cargo install cargo-audit --locked
+      # Its binary kept by the cache (~/.cargo/bin); an install that stalls (30/11/2026: 47 min
+      # without an end) is stopped and tried again.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: audit
+      - name: cargo-audit
+        run: |
+          for i in 1 2 3; do
+            timeout 600 cargo install cargo-audit --locked && break
+            echo "cargo install stopped or failed (try $i)"; sleep 15
+          done
+          cargo audit --version
       # Fails on a vulnerability; unmaintained and unsound crates are listed as warnings.
       - run: cargo audit
 
