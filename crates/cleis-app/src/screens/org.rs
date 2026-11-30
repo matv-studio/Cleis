@@ -5521,8 +5521,29 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.wheel = Some(super::wheel::Wheel::new(crate::theme::parse_hex("#e06b9a")));
             }
         }
+        // 30/11/2026: the contacts' trash (two deleted), customizing the contacts.
+        "contact-trash" | "contact-customize" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+            }
+            if m == "contact-trash" {
+                let ids: Vec<_> = app
+                    .session()
+                    .map(|s| s.contacts.iter().take(2).map(|c| c.id).collect())
+                    .unwrap_or_default();
+                for id in ids {
+                    app.ask_delete_contact(id, cx);
+                }
+                if let Some(s) = app.session() {
+                    s.contacts_ui.filter = super::contacts::ContactFilter::Trash;
+                    s.toast = None;
+                }
+            } else if let Some(s) = app.session() {
+                s.customize = true;
+            }
+        }
         // D-159: contact types, the type of a contact, Add a field.
-        "contact-types" | "contact-type" | "contact-field" => {
+        "contact-types" | "contact-type" | "contact-field" | "contact-new-type" => {
             if let Some(s) = app.session() {
                 super::contact_types::demo(s);
                 s.contacts_ui.menu = match m {
@@ -5530,6 +5551,18 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     "contact-field" => Some(super::contacts::ContactMenu::AddField),
                     _ => None,
                 };
+            }
+            // The New type dialog, from the Crew model.
+            if m == "contact-new-type" {
+                app.open_new_type(None, None, window, cx);
+                app.new_type_model(Some("crew"), window, cx);
+                app.new_type_field(
+                    "Union card",
+                    cleis_core::column::ColumnKind::Checkbox,
+                    false,
+                    window,
+                    cx,
+                );
             }
         }
         // Mockups 48e, 48f: a contact's type menu, its birthday's calendar.

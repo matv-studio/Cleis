@@ -574,6 +574,21 @@ pub fn animations_enabled() -> bool {
     on.as_bool()
 }
 
+/// The program Windows opens `mailto:` links with (Settings › Apps › Default apps › MAILTO):
+/// its ProgId as the user chose it (`UserChoiceLatest` since Windows 11 24H2, else
+/// `UserChoice`), `None` when none was chosen.
+pub fn mail_handler() -> Option<String> {
+    let base = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\mailto";
+    ["UserChoiceLatest", "UserChoice"].iter().find_map(|k| {
+        windows_registry::CURRENT_USER
+            .open(format!("{base}\\{k}"))
+            .ok()?
+            .get_string("ProgId")
+            .ok()
+            .filter(|p| !p.is_empty())
+    })
+}
+
 /// Only the Mac needs to let a window go first.
 pub fn retire_view(_: usize) {}
 

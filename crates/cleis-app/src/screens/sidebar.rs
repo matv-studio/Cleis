@@ -200,13 +200,18 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .filter(|sp| !sp.for_contacts && sp.kind == SpaceKind::Personal && sp.id != home),
         );
         let folded = s.prefs.folded_sections.contains(&format!("sp-{home}"));
+        // The section's folders unfold under it (30/11/2026).
+        let mut sec = div().flex().flex_col().gap(px(2.));
         for sp in folders.into_iter().filter(|_| !folded) {
-            d = match &s.folder {
+            sec = match &s.folder {
                 Some(FolderDialog::Rename(id, input)) if *id == sp.id => {
-                    d.child(super::folders::edit_row(input, t, cx))
+                    sec.child(super::folders::edit_row(input, t, cx))
                 }
-                _ => d.child(folder_row(s, t, sp, true, cx)),
+                _ => sec.child(folder_row(s, t, sp, true, cx)),
             };
+        }
+        if !folded {
+            d = d.child(crate::ui::unfold(format!("sp-{home}-in"), sec));
         }
         if let Some(FolderDialog::New(input)) = &s.folder {
             d = d.child(super::folders::edit_row(input, t, cx));
@@ -258,8 +263,12 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
             }),
         );
         let folded = s.prefs.folded_sections.contains(&format!("org-{okey}"));
-        for sp in spaces.into_iter().filter(|_| !folded) {
-            d = d.child(folder_row(s, t, sp, false, cx));
+        if !folded {
+            let mut sec = div().flex().flex_col().gap(px(2.));
+            for sp in spaces {
+                sec = sec.child(folder_row(s, t, sp, false, cx));
+            }
+            d = d.child(crate::ui::unfold(format!("org-{okey}-in"), sec));
         }
     }
     // Spaces no membership claims (an organization left elsewhere, the demo without its

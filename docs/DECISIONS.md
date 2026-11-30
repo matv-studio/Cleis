@@ -1772,6 +1772,36 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     droit dans la barre latérale) ; déplacer des vignettes d'un dossier médias à l'autre en les
     glissant ; durée d'une vidéo sur sa vignette.
 
+- **D-160 Retours du 30/11 au soir : types par section, corbeille des contacts, panneaux, sélecteur
+  d'heure, animations** (30/11/2026). Codés sans maquette, à la demande de l'utilisateur.
+  - **Image disque Mac** : variante B validée (« Ouvrez Cleis une fois, puis autorisez-le dans
+    Privacy & Security ici ») ; fond régénéré (`dmg_background.py`). Le raccourci
+    `com.apple.preference.security` ouvre toujours Privacy & Security (forums Apple, macOS 27.3).
+  - **Library** : maquettes validées (dossier médias, Collection, cases des lignes).
+  - **Types de contact** : rattachés à la section où ils sont faits (`ContactType::owner` : My
+    contacts ou une organisation), listés sous ses dossiers, sans icône ; le « + » d'une section
+    propose New folder ou New type… ; le dialogue New type demande le nom, un modèle (Blank,
+    Actor, Voice actor, Crew, Company) et les champs (nom et genre, Entrée ajoute une ligne). La
+    barre Type d'une fiche ne propose que les types de sa section.
+  - **Email** : le bouton ouvrait le navigateur parce que Windows confie les liens `mailto:` au
+    programme choisi dans Applications par défaut › MAILTO (souvent un navigateur). Cleis lit ce
+    choix (`UserChoiceLatest`, puis `UserChoice`, registre de l'utilisateur) : un navigateur →
+    l'adresse est copiée, avec un message qui dit où choisir une appli de messagerie.
+  - **Photo** : sans photo, un clic ouvre directement le sélecteur de fichier.
+  - **Corbeille et Customize des contacts**, comme le Vault : suppression = corbeille (Restore,
+    Delete définitif, Empty trash) ; Customize : yeux des raccourcis, croix des lignes, Done.
+  - **Panneaux** : barre latérale et panneau de droite de la Library et des Contacts élargis par
+    leur bord (`ui::resizable`, `Preferences::panel_widths`).
+  - **Sélecteur d'heure** : un seul bloc (heures | minutes, trait de 1 px), valeurs qui roulent
+    comme sur iOS à chaque pas, flèches au-dessus et au-dessous de chaque partie (comme le
+    minuteur d'Android) montrées au survol.
+  - **Animations** : déplier (arbre et sections de la Library, sections du Vault, blocs Toggle,
+    groupes de table : `ui::unfold`), dialogues (`ui::dialog_in`), fiche du Vault et des contacts
+    (`panel_in`), dossier parcouru dans un bloc médias (`page_in`).
+  - En suspens : partager les types et leurs champs avec l'organisation (aujourd'hui dans le
+    coffre de chacun) ; Mac : lire l'appli des liens `mailto:` (NSWorkspace) ; panneaux du
+    Calendrier.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

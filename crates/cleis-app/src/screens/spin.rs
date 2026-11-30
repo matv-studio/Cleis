@@ -1,13 +1,12 @@
-//! Time and duration boxes that turn like a timer (29/11/2026, request on the first build): two
-//! boxes, hours and minutes; the mouse wheel, the arrows shown on hover or ↑ ↓ change them, the
-//! minutes by 5; digits typed set them.
+//! Time and duration blocks that turn like a timer (29/11/2026; one block, 30/11/2026): hours
+//! and minutes in one box; the mouse wheel, the arrows shown on hover or ↑ ↓ change them, the
+//! minutes by 5, their values rolling; digits typed set them.
 
 use crate::app::{CleisApp, Session};
-use crate::i18n::tr;
 use crate::theme::*;
 use gpui_kit::TestSupportExt;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, FocusHandle, SharedString, Window, div, px};
+use gpui_kit::{Context, FocusHandle, SharedString, Window, div, px};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
@@ -31,6 +30,8 @@ pub struct Spins {
     pub typed: Option<((SpinField, Part), String)>,
     /// Wheel distance not yet turned into a step (trackpads send small moves).
     pub wheel: f32,
+    /// The last part turned (its box, up or down, a count): its values roll (30/11/2026).
+    pub rolled: Option<((SpinField, Part), bool, u64)>,
 }
 
 impl Spins {
@@ -50,6 +51,7 @@ impl Spins {
             focus,
             typed: None,
             wheel: 0.,
+            rolled: None,
         }
     }
 }
@@ -108,95 +110,106 @@ fn max_hours(f: SpinField) -> u32 {
     if f == SpinField::Duration { 24 } else { 23 }
 }
 
-/// A box pair: `HH : MM`, or `H h MM` for a duration.
+/// Height of a value in the block, and of the arrow strips shown on hover.
+const ROW: f32 = 30.;
+const STRIP: f32 = 14.;
+
+/// The block (30/11/2026): hours and minutes side by side in one box, a 1 px line between;
+/// the values roll like an iOS picker when they change; arrows above and below each part, as
+/// on Android's timer, shown while the pointer is over the block.
 pub fn spin(
     s: &Session,
     f: SpinField,
     window: &Window,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
-) -> Div {
+) -> impl IntoElement {
     let v = value_of(s, f);
     let duration = f == SpinField::Duration;
-    let typed = s
-        .agenda
-        .form
-        .as_ref()
-        .and_then(|w| w.spins.typed.as_ref())
-        .cloned();
+    let form = s.agenda.form.as_ref();
+    let typed = form.and_then(|w| w.spins.typed.as_ref()).cloned();
+    let rolled = form.and_then(|w| w.spins.rolled);
+    let block_group = SharedString::from(format!("spin-{}-block", field_id(f)));
+    let any_focus = [Part::H, Part::M].iter().any(|p| {
+        form.and_then(|w| w.spins.focus.get(&(f, *p)))
+            .is_some_and(|h| h.is_focused(window))
+    });
+    let text_of = |value: u32, p: Part| match p {
+        Part::H if duration => format!("{} h", value / 60),
+        Part::H => format!("{:02}", value / 60),
+        Part::M if duration => format!("{:02} min", value % 60),
+        Part::M => format!("{:02}", value % 60),
+    };
+    let width = |p: Part| match (duration, p) {
+        (true, Part::H) => 46.,
+        (true, Part::M) => 58.,
+        _ => 34.,
+    };
     let part = |p: Part, cx: &mut Context<CleisApp>| {
-        let focus = s
-            .agenda
-            .form
-            .as_ref()
-            .and_then(|w| w.spins.focus.get(&(f, p)).cloned());
+        let focus = form.and_then(|w| w.spins.focus.get(&(f, p)).cloned());
         let focused = focus.as_ref().is_some_and(|h| h.is_focused(window));
-        let shown = match (&typed, p) {
-            (Some(((tf, tp), text)), _) if *tf == f && *tp == p => text.clone(),
-            (_, Part::H) if duration => (v / 60).to_string(),
-            (_, Part::H) => format!("{:02}", v / 60),
-            (_, Part::M) => format!("{:02}", v % 60),
-        };
         let id = format!(
             "spin-{}-{}",
             field_id(f),
             if p == Part::H { "h" } else { "m" }
         );
-        let group = SharedString::from(format!("{id}-g"));
-        let arrow = |up: bool, cx: &mut Context<CleisApp>| {
+        let max_h = max_hours(f);
+        // The value, with the ones before and after it above and below, rolled into place.
+        let current = match &typed {
+            Some(((tf, tp), text)) if *tf == f && *tp == p => text.clone(),
+            _ => text_of(v, p),
+        };
+        let prev = text_of(step(v, p, false, max_h), p);
+        let next = text_of(step(v, p, true, max_h), p);
+        let roll = rolled.filter(|r| r.0 == (f, p));
+        let row = |text: String, main: bool| {
             div()
-                .id(SharedString::from(format!(
-                    "{id}-{}",
-                    if up { "up" } else { "down" }
-                )))
-                .absolute()
-                .left_0()
-                .right_0()
-                .when(up, |d| d.top(px(-1.)))
-                .when(!up, |d| d.bottom(px(-1.)))
-                .h(px(9.))
+                .h(px(ROW))
+                .flex_none()
                 .flex()
+                .items_center()
                 .justify_center()
-                .invisible()
-                .group_hover(group.clone(), |d| d.visible())
-                .cursor_pointer()
-                .child(
-                    gpui_kit::svg()
-                        .path("icons/chevron.svg")
-                        .size(px(9.))
-                        .text_color(t.text_muted)
-                        .when(up, |d| {
-                            d.with_transformation(gpui_kit::Transformation::rotate(
-                                gpui_kit::radians(std::f32::consts::PI),
-                            ))
-                        }),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.spin_step(f, p, up, window, cx)
-                }))
-                .test_support()
+                .when(!main, |d| d.text_color(t.text_faint))
+                .child(text)
+        };
+        let column = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(-ROW))
+            .flex()
+            .flex_col()
+            .child(row(prev, false))
+            .child(row(current, true))
+            .child(row(next, false));
+        let column: gpui_kit::AnyElement = match roll {
+            Some((_, up, seq)) => {
+                use gpui_kit::AnimationExt;
+                column
+                    .with_animation(
+                        SharedString::from(format!("{id}-roll-{seq}")),
+                        gpui_kit::Animation::new(std::time::Duration::from_millis(180))
+                            .with_easing(gpui_kit::ease_out_quint()),
+                        move |d, k| {
+                            // The old value was where its neighbour is now: it slides away.
+                            let from = if up { 0. } else { -2. * ROW };
+                            d.top(px(from + (-ROW - from) * k))
+                        },
+                    )
+                    .into_any_element()
+            }
+            _ => column.into_any_element(),
         };
         let mut b = div()
             .id(SharedString::from(id.clone()))
-            .group(group.clone())
             .relative()
-            .w(px(if duration && p == Part::H { 30. } else { 32. }))
-            .h(CONTROL_MD)
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(RADIUS_MD)
-            .border_1()
-            .border_color(if focused { t.focus } else { t.line_strong })
-            .bg(t.bg)
+            .w(px(width(p)))
+            .h_full()
+            .overflow_hidden()
             .cursor_ns_resize()
-            .hover(|d| d.bg(t.surface_hover))
-            .font_family(FONT_MONO)
-            .text_size(TEXT_MD)
-            .child(shown)
-            .child(arrow(true, cx))
-            .child(arrow(false, cx))
+            .when(focused, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+            .when(!focused, |d| d.hover(|d| d.bg(t.surface_hover)))
+            .child(column)
             .on_scroll(
                 cx.listener(move |this, ev: &gpui_kit::ScrollEvent, window, cx| {
                     cx.stop_propagation();
@@ -226,23 +239,85 @@ pub fn spin(
         }
         b.test_support()
     };
-    let unit = |text: &'static str| {
+    // An arrow strip above (up) or below a part, the width of that part.
+    let arrow = |p: Part, up: bool, cx: &mut Context<CleisApp>| {
+        let id = format!(
+            "spin-{}-{}-{}",
+            field_id(f),
+            if p == Part::H { "h" } else { "m" },
+            if up { "up" } else { "down" }
+        );
         div()
-            .text_size(TEXT_SM)
-            .text_color(t.text_muted)
-            .child(tr(text))
+            .id(SharedString::from(id))
+            .w(px(width(p)))
+            .h(px(STRIP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.surface_raised)
+            .border_color(t.line_strong)
+            .border_l_1()
+            .border_r_1()
+            .when(up, |d| d.border_t_1().rounded_t(RADIUS_SM))
+            .when(!up, |d| d.border_b_1().rounded_b(RADIUS_SM))
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(
+                gpui_kit::svg()
+                    .path("icons/chevron.svg")
+                    .size(px(10.))
+                    .text_color(t.text_muted)
+                    .when(up, |d| {
+                        d.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::radians(
+                            std::f32::consts::PI,
+                        )))
+                    }),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.spin_step(f, p, up, window, cx)
+            }))
+            .test_support()
     };
-    let mut d = div().flex().items_center().gap(px(3.));
-    d = d.child(part(Part::H, cx));
-    d = if duration {
-        d.child(unit("h"))
-            .child(part(Part::M, cx))
-            .child(unit("min"))
-    } else {
-        d.child(div().text_color(t.text_muted).child(":"))
-            .child(part(Part::M, cx))
+    let strip = |up: bool, cx: &mut Context<CleisApp>| {
+        div()
+            .absolute()
+            .left(px(1.))
+            .when(up, |d| d.top_0())
+            .when(!up, |d| d.bottom_0())
+            .flex()
+            .gap(px(1.))
+            .invisible()
+            .group_hover(block_group.clone(), |d| d.visible())
+            .child(arrow(Part::H, up, cx))
+            .child(arrow(Part::M, up, cx))
     };
-    d
+    let block = div()
+        .h(px(ROW + 2.))
+        .flex()
+        .rounded(RADIUS_MD)
+        .border_1()
+        .border_color(if any_focus { t.focus } else { t.line_strong })
+        .bg(t.bg)
+        .overflow_hidden()
+        .font_family(FONT_MONO)
+        .text_size(TEXT_MD)
+        .child(part(Part::H, cx))
+        .child(div().w(px(1.)).h_full().bg(t.line_strong))
+        .child(part(Part::M, cx));
+    // The pointer stays "over" the block on its arrows: the hover area reaches them, the layout
+    // keeps the block's own height (negative margins).
+    div()
+        .id(block_group.clone())
+        .group(block_group.clone())
+        .relative()
+        .flex_none()
+        .py(px(STRIP))
+        .my(px(-STRIP))
+        .child(block)
+        .child(strip(true, cx))
+        .child(strip(false, cx))
+        .test_support()
 }
 
 impl CleisApp {
@@ -278,6 +353,8 @@ impl CleisApp {
         let v = value_of(s, f);
         if let Some(w) = s.agenda.form.as_mut() {
             w.spins.typed = None;
+            let seq = w.spins.rolled.map_or(0, |r| r.2 + 1);
+            w.spins.rolled = Some(((f, p), up, seq));
             if let Some(h) = w.spins.focus.get(&(f, p)).cloned() {
                 window.focus(&h, cx);
             }

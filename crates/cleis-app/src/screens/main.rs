@@ -43,6 +43,10 @@ pub fn render(
     if !dragging && matches!(&app.phase, Phase::Main(s) if s.library.files.resizing.is_some()) {
         app.end_img_resize(cx);
     }
+    // A side panel's edge let go: its width kept (30/11/2026).
+    if !dragging && matches!(&app.phase, Phase::Main(s) if s.panel_drag.is_some()) {
+        app.end_panel_resize(cx);
+    }
     if let Phase::Main(s) = &mut app.phase {
         crate::nav::track(s);
         // A card's drag ended away from any day: its preview goes.
@@ -281,18 +285,32 @@ pub fn render(
         )
         .child(topbar(s, update_button, &t, window, cx))
         .when_some(s.confirm.as_ref(), |d, c| {
-            d.child(super::trash::dialog(c, &t, cx))
+            d.child(crate::ui::dialog_in(
+                "dlg-confirm",
+                super::trash::dialog(c, &t, cx),
+            ))
         })
         .when_some(s.security.dialog.as_ref(), |d, dlg| {
-            d.child(super::security::dialog(s, dlg, &t, cx))
+            d.child(crate::ui::dialog_in(
+                "dlg-security",
+                super::security::dialog(s, dlg, &t, cx),
+            ))
         })
-        .when_some(super::org::dialog(s, &t, cx), |d, dlg| d.child(dlg))
-        .when_some(super::folders::dialog(s, &t, cx), |d, dlg| d.child(dlg))
-        .when_some(super::erase::dialog(s, &t, cx), |d, dlg| d.child(dlg))
+        .when_some(super::org::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-org", dlg))
+        })
+        .when_some(super::folders::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-folder", dlg))
+        })
+        .when_some(super::erase::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-erase", dlg))
+        })
         .when_some(super::pin::setup_dialog(s, &t, window, cx), |d, dlg| {
             d.child(dlg)
         })
-        .when_some(super::places::dialog(s, &t, cx), |d, dlg| d.child(dlg))
+        .when_some(super::places::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-places", dlg))
+        })
         .when_some(update_dialog, |d, dlg| d.child(dlg))
         .when_some(super::agenda::form_dialog(s, &t, window, cx), |d, dlg| {
             d.child(dlg)
@@ -2057,7 +2075,10 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                         None => d
                             .child(center)
                             .when_some(s.selected_entry().cloned(), |d, e| {
-                                d.child(super::inspector::render(s, &e, t, cx))
+                                d.child(crate::ui::panel_in(
+                                    format!("insp-{}", e.id),
+                                    super::inspector::render(s, &e, t, cx),
+                                ))
                             }),
                     }
                 }),

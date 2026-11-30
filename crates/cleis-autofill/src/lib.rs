@@ -22,6 +22,23 @@ use zeroize::Zeroizing;
 
 pub use platform::{accessibility_allowed, front_program, request_accessibility, retire_view};
 
+/// Whether `mailto:` links open in a web browser rather than a mail app (30/11/2026): the
+/// program chosen for them is a browser's (Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc,
+/// Internet Explorer). `None`: not known (no choice, or not Windows).
+pub fn mail_opens_browser() -> Option<bool> {
+    platform::mail_handler().map(|p| is_browser_progid(&p))
+}
+
+/// Whether a ProgId (Windows' name of a program for a kind of link) is a web browser's.
+pub fn is_browser_progid(p: &str) -> bool {
+    let p = p.to_ascii_lowercase();
+    [
+        "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "ie.http", "safari",
+    ]
+    .iter()
+    .any(|b| p.contains(b))
+}
+
 /// Whether the system wants animations (Cleis' own, 26/11/2026, follow it).
 pub fn animations_enabled() -> bool {
     platform::animations_enabled()
@@ -1166,5 +1183,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(f.log, ["paste:Bk-2026!", "Enter"]);
+    }
+}
+
+#[cfg(test)]
+mod mail_tests {
+    #[test]
+    fn browsers_told_from_mail_apps() {
+        for b in [
+            "ChromeHTML",
+            "MSEdgeHTM",
+            "FirefoxURL-308046B0AF4A39CB",
+            "BraveHTML",
+            "IE.HTTP",
+        ] {
+            assert!(super::is_browser_progid(b), "{b}");
+        }
+        for m in [
+            "Outlook.URL.mailto.15",
+            "Thunderbird.Url.mailto",
+            "AppXydk58wgm44se4b399557yyyr3gw0b2h6",
+            "MailbirdURL",
+        ] {
+            assert!(!super::is_browser_progid(m), "{m}");
+        }
     }
 }

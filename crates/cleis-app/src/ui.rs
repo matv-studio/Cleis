@@ -834,6 +834,30 @@ pub fn panel_in(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationEle
     )
 }
 
+/// A dialog opened (30/11/2026): its veil and box fade in together, 120 ms.
+pub fn dialog_in(key: &'static str, el: Div) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    el.with_animation(
+        ElementId::Name(key.into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(MENU_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        |d, v| d.opacity(v),
+    )
+}
+
+/// What a toggle unfolds (30/11/2026): a tree's pages, a section, a toggle block's lines, a
+/// table's group. They fade in while coming down 6 px from under their line, 140 ms; `key`
+/// names what unfolds, so folding then unfolding plays it again.
+pub fn unfold(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    el.relative().with_animation(
+        ElementId::Name(key.into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(140))
+            .with_easing(gpui_kit::ease_out_quint()),
+        |d, v| d.opacity(v).top(px((v - 1.) * 6.)),
+    )
+}
+
 /// Any floating menu or card opened (30/11/2026: every one, not only some): fades in and drops
 /// 4 px into place, as `menu_in`, for an element of any kind.
 pub fn drop_in<E: Styled + IntoElement + 'static>(el: E) -> gpui_kit::AnimationElement<E> {
@@ -1220,4 +1244,115 @@ pub fn folder_icon(chosen: Option<&str>) -> &'static str {
         .and_then(|c| FOLDER_ICONS.iter().find(|n| **n == c))
         .copied()
         .unwrap_or("folder")
+}
+
+// ---------- side panels made wider or narrower (30/11/2026) ----------
+
+/// What is dragged: a side panel's edge (`right`: the panel is on the right of the window, its
+/// left edge is dragged).
+#[derive(Clone)]
+pub struct PanelDrag {
+    pub key: &'static str,
+    pub right: bool,
+    pub min: f32,
+    pub max: f32,
+}
+
+impl Render for PanelDrag {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement {
+        div()
+    }
+}
+
+/// A panel's width: the one being dragged, the one kept, or its own.
+pub fn panel_width(
+    s: &crate::app::Session,
+    key: &str,
+    default: gpui_kit::Pixels,
+) -> gpui_kit::Pixels {
+    if let Some((k, w)) = s.panel_drag
+        && k == key
+    {
+        return px(w);
+    }
+    s.prefs
+        .panel_widths
+        .get(key)
+        .map_or(default, |w| px(f32::from(*w)))
+}
+
+/// Makes `el` (a side panel) wider or narrower by its inner edge: the 6 px handle on that edge,
+/// an accent line under the pointer, its width followed while dragged.
+pub fn resizable(
+    el: Stateful<Div>,
+    drag: PanelDrag,
+    t: &Tokens,
+    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
+) -> Stateful<Div> {
+    let line = t.primary;
+    let d2 = drag.clone();
+    let handle = div()
+        .id(SharedString::from(format!("edge-{}", drag.key)))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w(px(6.))
+        .when(drag.right, |d| d.left(px(-3.)))
+        .when(!drag.right, |d| d.right(px(-3.)))
+        .cursor_col_resize()
+        .group("panel-edge")
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(2.))
+                .w(px(2.))
+                .invisible()
+                .group_hover("panel-edge", |d| d.visible())
+                .bg(line),
+        )
+        .on_drag(drag, |_, _, _, cx| cx.new(|_| crate::screens::dnd::NoGhost))
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .test_support();
+    el.relative()
+        .child(handle)
+        .on_drag_move::<PanelDrag>(cx.listener(
+            move |this, e: &gpui_kit::DragMoveEvent<PanelDrag>, _, cx| {
+                let d = e.drag(cx);
+                if d.key != d2.key {
+                    return;
+                }
+                let w = if d.right {
+                    f32::from(e.bounds.right() - e.event.position.x)
+                } else {
+                    f32::from(e.event.position.x - e.bounds.left())
+                }
+                .clamp(d.min, d.max)
+                .round();
+                if let Some(s) = this.session() {
+                    s.panel_drag = Some((d.key, w));
+                }
+                cx.notify();
+            },
+        ))
+}
+
+impl crate::app::CleisApp {
+    /// A panel's edge let go: its width kept in the preferences.
+    pub fn end_panel_resize(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        let Some((key, w)) = self.session().and_then(|s| s.panel_drag.take()) else {
+            return;
+        };
+        self.update_prefs(
+            |p| {
+                p.panel_widths.insert(key.to_owned(), w as u16);
+            },
+            cx,
+        );
+    }
 }

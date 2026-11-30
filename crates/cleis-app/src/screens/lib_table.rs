@@ -1019,6 +1019,7 @@ fn grid(
         Some(gf) => {
             for (key, label, members) in groups(s, n, gf, rows) {
                 let gkey = format!("{}/{}", v.map(|v| v.id.as_str()).unwrap_or(""), key);
+                let unfold_key = format!("lib-group-in-{gkey}");
                 let folded = ui.folded.contains(&gkey);
                 body = body.child(
                     div()
@@ -1048,9 +1049,12 @@ fn grid(
                         .test_support(),
                 );
                 if !folded {
+                    // The group's rows unfold under it (30/11/2026).
+                    let mut g = div().flex().flex_col();
                     for r in members {
-                        body = body.child(row(s, id, n, &fields, rows, r, embedded, t, cx));
+                        g = g.child(row(s, id, n, &fields, rows, r, embedded, t, cx));
                     }
+                    body = body.child(crate::ui::unfold(unfold_key, g));
                 }
             }
         }

@@ -737,9 +737,11 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                 cx,
             ));
             if !s.prefs.folded_sections.contains("lib-sec-fav") {
+                let mut sec = div().flex().flex_col();
                 for id in favs {
-                    list = list.child(node_row(s, id, 0, true, t, cx));
+                    sec = sec.child(node_row(s, id, 0, true, t, cx));
                 }
+                list = list.child(crate::ui::unfold("lib-sec-fav-in", sec));
             }
         }
         let home = s.vault.home_space();
@@ -775,8 +777,9 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                 continue;
             }
             let roots = children(ui, space, None);
+            let mut sec = div().flex().flex_col();
             if roots.is_empty() {
-                list = list.child(
+                sec = sec.child(
                     div()
                         .id(SharedString::from(format!("lib-empty-{space}")))
                         .h(px(28.))
@@ -796,7 +799,9 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                         .test_support(),
                 );
             }
-            list = tree(s, space, None, 0, list, t, cx);
+            // The section unfolds under its head (30/11/2026).
+            sec = tree(s, space, None, 0, sec, t, cx);
+            list = list.child(crate::ui::unfold(format!("lib-sec-{space}-in"), sec));
         }
     }
     let search = ui.search.as_ref().map(|(st, _)| st.clone());
@@ -805,9 +810,9 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
         .iter()
         .filter(|(id, n)| n.meta.trashed.is_some() && !trashed_above(ui, **id))
         .count();
-    div()
+    let el = div()
         .id("lib-sidebar")
-        .w(SIDEBAR_W)
+        .w(crate::ui::panel_width(s, "library-side", SIDEBAR_W))
         .flex_none()
         .flex()
         .flex_col()
@@ -896,7 +901,18 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                     )
                     .test_support(),
                 ),
-        )
+        );
+    crate::ui::resizable(
+        el,
+        crate::ui::PanelDrag {
+            key: "library-side",
+            right: false,
+            min: 180.,
+            max: 420.,
+        },
+        t,
+        cx,
+    )
 }
 
 /// Where an import goes: the page open (a table: beside it), or the first section.
@@ -1071,8 +1087,20 @@ fn tree(
             slot,
             node_row(s, id, depth, false, t, cx),
         ));
+        // Its pages unfold under it (30/11/2026).
         if s.prefs.library.open.contains(&id.to_string()) && depth < 12 {
-            list = tree(s, space, Some(id), depth + 1, list, t, cx);
+            list = list.child(crate::ui::unfold(
+                format!("tree-kids-{id}"),
+                tree(
+                    s,
+                    space,
+                    Some(id),
+                    depth + 1,
+                    div().flex().flex_col(),
+                    t,
+                    cx,
+                ),
+            ));
         }
     }
     list

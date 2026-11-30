@@ -1374,25 +1374,30 @@ fn block_row(
             .flex()
             .flex_col()
             .child(row)
-            .child(div().pl(px(24.)).child(if b.children.is_empty() {
-                let bid = id.clone();
-                div().child(
-                    div()
-                        .id(SharedString::from(format!("blk-empty-toggle-{id}")))
-                        .h(px(LINE))
-                        .flex()
-                        .items_center()
-                        .text_color(t.text_faint)
-                        .cursor_text()
-                        .child(tr("Empty toggle: click to write inside"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.add_block_in(page, Place::FirstIn(bid.clone()), window, cx)
-                        }))
-                        .test_support(),
-                )
-            } else {
-                list(s, page, space, &b.children, depth + 1, t, cx)
-            }))
+            // Its lines unfold under it (30/11/2026).
+            .child(
+                crate::ui::unfold(format!("blk-in-{id}"), div().pl(px(24.))).child(
+                    if b.children.is_empty() {
+                        let bid = id.clone();
+                        div().child(
+                            div()
+                                .id(SharedString::from(format!("blk-empty-toggle-{id}")))
+                                .h(px(LINE))
+                                .flex()
+                                .items_center()
+                                .text_color(t.text_faint)
+                                .cursor_text()
+                                .child(tr("Empty toggle: click to write inside"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.add_block_in(page, Place::FirstIn(bid.clone()), window, cx)
+                                }))
+                                .test_support(),
+                        )
+                    } else {
+                        list(s, page, space, &b.children, depth + 1, t, cx)
+                    },
+                ),
+            )
             .into_any_element();
     }
     row.into_any_element()

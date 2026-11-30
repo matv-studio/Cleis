@@ -1128,11 +1128,12 @@ fn contacts_edit_merge_delete(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click(row, cx));
     assert_eq!(open(cx), Some(camille));
     act(cx, h, |w, cx| w.click("contact-more", cx));
+    // To the trash at once (30/11/2026), as in the Vault.
     act(cx, h, |w, cx| w.click("cm-delete", cx));
-    act(cx, h, |w, cx| w.click("confirm-ok", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(s.contacts.iter().all(|c| c.id != camille));
+        assert!(s.contact_trash.iter().any(|c| c.id == camille));
         assert_eq!(s.contacts_ui.filter, ContactFilter::All);
     });
     let saved = cleis_store::LockedVault::open(&path)
@@ -5293,6 +5294,16 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
             "the hour kept with the start"
         );
     });
+    // One block (30/11/2026): its arrows show over it; one turns the minutes, which roll.
+    act(cx, h, |w, cx| w.hover("spin-start-block", cx));
+    act(cx, h, |w, cx| w.click("spin-start-m-up", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().unwrap();
+        assert_eq!(f.start, 14 * 60 + 5);
+        assert!(f.spins.rolled.is_some_and(|r| r.1));
+    });
+    act(cx, h, |w, cx| w.click("spin-start-m-down", cx));
     act(cx, h, |w, cx| {
         w.click("spin-end-m", cx);
         w.press("down", cx);
@@ -7236,6 +7247,7 @@ fn contact_folders_drag_rename_delete(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
     act(cx, h, |w, cx| w.click("new-folder", cx));
+    act(cx, h, |w, cx| w.click("cf-add-folder", cx));
     act(cx, h, |w, cx| w.input("Actors", cx));
     act(cx, h, |w, cx| w.press("enter", cx));
     let (folder, mine, camille) = app.read_with(cx, |a, _| {
@@ -7791,8 +7803,12 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
         s.contacts.iter().find(|c| c.given == "Camille").unwrap().id
     });
     act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
+    // Type › New type…: the dialog, the Actor model, Create.
     act(cx, h, |w, cx| w.click("ct-type", cx));
-    act(cx, h, |w, cx| w.click("ct-model-actor", cx));
+    act(cx, h, |w, cx| w.click("ct-new-type", cx));
+    assert!(window_has(cx, h, "nt-dialog"));
+    act(cx, h, |w, cx| w.click("nt-model-actor", cx));
+    act(cx, h, |w, cx| w.click("nt-create", cx));
     let (ty, n_fields) = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let c = s.contacts.iter().find(|c| c.id == camille).unwrap();
@@ -7866,16 +7882,45 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
                 .is_none()
         );
     });
-    // A type named in the sidebar.
-    act(cx, h, |w, cx| w.click("ct-new-type", cx));
+    // A type made from My contacts' "+", its own fields typed in the dialog.
+    act(cx, h, |w, cx| w.click("new-folder", cx));
+    act(cx, h, |w, cx| w.click("cf-add-type", cx));
+    act(cx, h, |w, cx| w.input("Dancer", cx));
+    act(cx, h, |w, cx| w.click("nt-field-0", cx));
     act(cx, h, |w, cx| {
-        w.input("Dancer", cx);
+        w.input("Style", cx);
         w.press("enter", cx);
     });
+    act(cx, h, |w, cx| w.input("Years on stage", cx));
+    act(cx, h, |w, cx| w.click("nt-kind-1", cx));
+    act(cx, h, |w, cx| w.click("nt-kind-1-Number", cx));
+    act(cx, h, |w, cx| w.click("nt-create", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(s.contact_types.iter().any(|t| t.name == "Dancer"));
+        let t = s.contact_types.iter().find(|t| t.name == "Dancer").unwrap();
+        assert_eq!(t.owner, None, "made in My contacts");
+        let cols: Vec<_> = t
+            .fields
+            .iter()
+            .filter_map(|id| s.columns.iter().find(|c| &c.id == id))
+            .collect();
+        assert_eq!(cols.len(), 2);
+        assert!(matches!(
+            cols[1].kind,
+            cleis_core::column::ColumnKind::Number { .. }
+        ));
+        assert_eq!(s.contacts_ui.filter, ContactFilter::Type(t.id.clone()));
     });
+    let dancer = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contact_types
+            .iter()
+            .find(|t| t.name == "Dancer")
+            .unwrap()
+            .id
+            .clone()
+    });
+    assert!(window_has(cx, h, &format!("ct-type-{dancer}")));
 }
 
 /// Rows ticked by their boxes (30/11/2026): one by one, with Shift, all; duplicated, deleted.
@@ -7990,4 +8035,68 @@ fn calendar_click_in_the_void_closes_the_card(cx: &mut TestAppContext) {
         )
     });
     assert!(!open(cx));
+}
+
+/// The contacts' trash and Customize (30/11/2026): deleted to the trash, restored, deleted for
+/// good; customizing shows the eyes of the shortcuts and the crosses of the rows.
+#[gpui_kit::test]
+fn contacts_trash_and_customize(cx: &mut TestAppContext) {
+    use cleis_app::screens::contacts::ContactFilter;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let ids: Vec<_> = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contacts.iter().take(2).map(|c| c.id).collect()
+    });
+    // Customize: the eyes, the crosses; a cross moves the contact to the trash.
+    act(cx, h, |w, cx| w.click("ccustomize", cx));
+    assert!(window_has(cx, h, "cf-eye-0"));
+    act(cx, h, |w, cx| w.click("cf-eye-2", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.prefs.contact_shortcuts[2], "Birthdays soon hidden");
+    });
+    act(cx, h, |w, cx| w.click(format!("c-trash-{}", ids[0]), cx));
+    act(cx, h, |w, cx| w.click(format!("c-trash-{}", ids[1]), cx));
+    act(cx, h, |w, cx| w.click("ccustomize-done", cx));
+    assert!(!window_has(cx, h, "cf-eye-0"));
+    assert!(!window_has(cx, h, "cf-bday"), "stays hidden");
+    // The trash: one restored, the other deleted for good.
+    act(cx, h, |w, cx| w.click("cf-trash", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.contacts_ui.filter, ContactFilter::Trash);
+        assert_eq!(s.contact_trash.len(), 2);
+        assert_eq!(s.vault.trashed_contacts().unwrap().len(), 2);
+    });
+    act(cx, h, |w, cx| w.click(format!("crestore-{}", ids[0]), cx));
+    act(cx, h, |w, cx| w.click(format!("cpurge-{}", ids[1]), cx));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.contacts.iter().any(|c| c.id == ids[0]));
+        assert!(s.contact_trash.is_empty());
+        assert!(s.vault.trashed_contacts().unwrap().is_empty());
+        assert!(!s.vault.contacts().unwrap().iter().any(|c| c.id == ids[1]));
+    });
+}
+
+/// Side panels (30/11/2026): the contacts' sidebar dragged wider, its width kept.
+#[gpui_kit::test]
+fn side_panels_follow_their_edge(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    act(cx, h, |w, cx| {
+        let b = w.find("edge-contacts-side").bounds();
+        let from = b.center();
+        let to = gpui_kit::point(from.x + gpui_kit::px(80.), from.y);
+        w.drag(from, to, cx)
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let w = *s.prefs.panel_widths.get("contacts-side").unwrap();
+        assert!((290..=310).contains(&w), "{w}");
+        assert!(s.panel_drag.is_none());
+    });
 }

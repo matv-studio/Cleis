@@ -59,38 +59,26 @@ fn menu_sep(t: &Tokens) -> Div {
 
 // ---------- the sidebar ----------
 
-/// "Types": each type with its contacts, a click shows them (their fields as columns).
-pub fn sidebar_types(
+/// The section a contact belongs to: `None` for My contacts, else its organization's key.
+pub fn owner_of(s: &Session, c: &Contact) -> Option<String> {
+    s.org_of(c.space).map(|o| o.m.key())
+}
+
+/// The types made in a section (My contacts, an organization), below its folders: no icon, the
+/// number of their contacts; a click shows them, their fields as columns.
+pub fn section_types(
     s: &Session,
+    owner: Option<&str>,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
-) -> Option<impl IntoElement> {
+) -> Vec<AnyElement> {
     let ui = &s.contacts_ui;
-    let creating = ui.new_type.as_ref().filter(|_| ui.new_type_for.is_none());
-    if s.contact_types.is_empty() && creating.is_none() {
-        return None;
-    }
-    let mut d = div().flex().flex_col().gap(px(2.)).child(
-        div()
-            .flex()
-            .items_center()
-            .h(px(28.))
-            .px(px(8.))
-            .mt(px(8.))
-            .text_size(TEXT_XS)
-            .font_weight(W_MEDIUM)
-            .text_color(t.text_muted)
-            .child(div().flex_1().child(tr("Types")))
-            .child(
-                icon_button("ct-new-type", t, "plus", true)
-                    .tooltip(tip(tr("New type")))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.start_new_type(None, window, cx)),
-                    )
-                    .test_support(),
-            ),
-    );
-    for ty in &s.contact_types {
+    let mut out = vec![];
+    for ty in s
+        .contact_types
+        .iter()
+        .filter(|x| x.owner.as_deref() == owner)
+    {
         let n = s
             .contacts
             .iter()
@@ -99,20 +87,20 @@ pub fn sidebar_types(
         let active = ui.filter == ContactFilter::Type(ty.id.clone());
         let fg = if active { t.accent_text } else { t.text_muted };
         let id = ty.id.clone();
-        d = d.child(
+        out.push(
             div()
                 .id(SharedString::from(format!("ct-type-{}", ty.id)))
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .h(CONTROL_MD)
-                .px(px(8.))
+                .pl(px(48.))
+                .pr(px(8.))
                 .rounded(RADIUS_MD)
                 .cursor_pointer()
                 .text_color(fg)
                 .when(active, |d| d.bg(t.accent_soft))
                 .when(!active, |d| d.hover(|s| s.bg(t.surface_hover)))
-                .child(icon(&ty.icon, 16., fg))
                 .child(div().flex_1().min_w_0().truncate().child(ty.name.clone()))
                 .child(
                     div()
@@ -120,6 +108,7 @@ pub fn sidebar_types(
                         .text_color(t.text_faint)
                         .child(n.to_string()),
                 )
+                .tooltip(tip(tr("Contact type")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(s) = this.session() {
                         s.contacts_ui.filter = ContactFilter::Type(id.clone());
@@ -127,18 +116,39 @@ pub fn sidebar_types(
                     }
                     cx.notify();
                 }))
+                .test_support()
+                .into_any_element(),
+        );
+    }
+    out
+}
+
+/// The menu of a section's "+": a folder, or a type with its fields.
+pub fn add_menu(owner: Option<String>, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let o2 = owner.clone();
+    menu_box(t)
+        .relative()
+        .w(px(200.))
+        .child(
+            menu_item("cf-add-folder", t, Some("folder"), tr("New folder"), false)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(s) = this.session() {
+                        s.contacts_ui.add_menu = None;
+                    }
+                    this.start_new_folder_in(owner.clone(), window, cx);
+                }))
                 .test_support(),
-        );
-    }
-    if let Some(input) = creating {
-        d = d.child(
-            div()
-                .pl(px(4.))
-                .pr(px(4.))
-                .child(Input::new(input).id("ct-new-type-name").small()),
-        );
-    }
-    Some(d)
+        )
+        .child(
+            menu_item("cf-add-type", t, Some("users"), tr("New type…"), false)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(s) = this.session() {
+                        s.contacts_ui.add_menu = None;
+                    }
+                    this.open_new_type(o2.clone(), None, window, cx);
+                }))
+                .test_support(),
+        )
 }
 
 // ---------- the inspector ----------
@@ -168,7 +178,6 @@ pub fn type_fields(
                     .text_size(TEXT_XS)
                     .font_weight(W_STRONG)
                     .text_color(t.text_muted)
-                    .child(icon(&ty.icon, 13., t.text_muted))
                     .child(ty.name.clone()),
             )
         })
@@ -305,20 +314,22 @@ fn add_field(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -
         })
 }
 
-/// The bar at the bottom of the inspector: "Type" and the contact's type, to change it.
+/// The bar at the bottom of the inspector: "Type" and the contact's type, to change it among
+/// the types of its section (My contacts or its organization).
 pub fn type_bar(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let ui = &s.contacts_ui;
     let open = ui.menu == Some(ContactMenu::Type);
     let ty = type_of(s, c);
     let id = c.id;
-    let mut menu = menu_box(t).relative().w(px(260.));
+    let owner = owner_of(s, c);
+    let mut menu = menu_box(t).relative().w(px(240.));
     let check = |on: bool| {
         div()
             .w(px(14.))
             .when(on, |d| d.child(icon("check", 14., t.accent_text)))
     };
     menu = menu.child(
-        menu_item("ct-pick-default", t, Some("user"), tr("Default"), false)
+        menu_item("ct-pick-default", t, None, tr("Default"), false)
             .child(div().flex_1())
             .child(check(ty.is_none()))
             .on_click(
@@ -326,77 +337,33 @@ pub fn type_bar(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>
             )
             .test_support(),
     );
-    for x in &s.contact_types {
+    for x in s
+        .contact_types
+        .iter()
+        .filter(|x| x.owner == owner || ty.is_some_and(|y| y.id == x.id))
+    {
         let tid = x.id.clone();
         menu = menu.child(
-            menu_item(
-                format!("ct-pick-{}", x.id),
-                t,
-                Some(&x.icon),
-                x.name.clone(),
-                false,
-            )
-            .child(div().flex_1())
-            .child(check(ty.is_some_and(|y| y.id == x.id)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.set_contact_type(id, Some(tid.clone()), window, cx)
-            }))
-            .test_support(),
+            menu_item(format!("ct-pick-{}", x.id), t, None, x.name.clone(), false)
+                .child(div().flex_1())
+                .child(check(ty.is_some_and(|y| y.id == x.id)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.set_contact_type(id, Some(tid.clone()), window, cx)
+                }))
+                .test_support(),
         );
     }
-    let models: Vec<_> = PRESETS
-        .iter()
-        .filter(|p| {
-            !s.contact_types
-                .iter()
-                .any(|x| x.preset.as_deref() == Some(p.key))
-        })
-        .collect();
-    menu = menu.child(menu_sep(t));
-    match ui.new_type.as_ref().filter(|_| ui.new_type_for == Some(id)) {
-        Some(input) => {
-            menu = menu.child(
-                div()
-                    .p(px(4.))
-                    .child(Input::new(input).id("ct-type-name").small()),
-            );
-        }
-        None => {
-            if !models.is_empty() {
-                menu = menu.child(menu_head(t, tr("New type from a model")));
-                for p in models {
-                    let key = p.key;
-                    menu = menu.child(
-                        menu_item(
-                            format!("ct-model-{}", p.key),
-                            t,
-                            Some(p.icon),
-                            tr(p.name),
-                            false,
-                        )
-                        .child(div().flex_1())
-                        .child(
-                            div()
-                                .text_size(TEXT_XS)
-                                .text_color(t.text_faint)
-                                .child(crate::trf!("{} fields", p.fields.len())),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.type_from_model(id, key, window, cx)
-                        }))
-                        .test_support(),
-                    );
+    let o2 = owner.clone();
+    menu = menu.child(menu_sep(t)).child(
+        menu_item("ct-new-type", t, Some("plus"), tr("New type…"), false)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(s) = this.session() {
+                    s.contacts_ui.menu = None;
                 }
-            }
-            menu = menu.child(
-                menu_item("ct-blank-type", t, Some("plus"), tr("New type…"), false)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.start_new_type(Some(id), window, cx)
-                    }))
-                    .test_support(),
-            );
-        }
-    }
+                this.open_new_type(o2.clone(), Some(id), window, cx)
+            }))
+            .test_support(),
+    );
     div()
         .flex_none()
         .h(px(48.))
@@ -430,22 +397,9 @@ pub fn type_bar(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>
                         .bg(t.bg)
                         .cursor_pointer()
                         .hover(|d| d.bg(t.surface_hover))
-                        .child(icon(
-                            ty.map_or("user", |x| x.icon.as_str()),
-                            14.,
-                            if ty.is_some() {
-                                t.accent_text
-                            } else {
-                                t.text_muted
-                            },
-                        ))
                         .child(ty.map_or_else(|| tr("Default").to_owned(), |x| x.name.clone()))
                         .child(icon("chevron", 12., t.text_muted))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(s) = this.session() {
-                                s.contacts_ui.new_type = None;
-                                s.contacts_ui.new_type_for = None;
-                            }
                             this.toggle_contact_menu(ContactMenu::Type, cx)
                         }))
                         .test_support(),
@@ -468,6 +422,225 @@ pub fn type_bar(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>
                     None => String::new(),
                 }),
         )
+}
+
+// ---------- the New type dialog ----------
+
+/// A type being made (30/11/2026): where, for which contact, its name, its model, its fields.
+pub struct NewType {
+    pub owner: Option<String>,
+    pub contact: Option<ContactId>,
+    pub name: Entity<InputState>,
+    pub preset: Option<&'static str>,
+    pub fields: Vec<(Entity<InputState>, ColumnKind)>,
+    /// The field whose kind menu is open.
+    pub kind_menu: Option<usize>,
+    pub error: Option<SharedString>,
+}
+
+/// The dialog: name, a model to start from, the fields (name and kind), Create.
+pub fn new_type_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let nt = s.contacts_ui.new_type.as_ref()?;
+    let place = match &nt.owner {
+        None => tr("My contacts").to_owned(),
+        Some(k) => s
+            .all_orgs()
+            .find(|o| &o.m.key() == k)
+            .map(|o| o.m.name.clone())
+            .unwrap_or_default(),
+    };
+    let mut models = div().flex().flex_wrap().gap(px(6.));
+    for (key, name) in
+        std::iter::once((None, "Blank")).chain(PRESETS.iter().map(|p| (Some(p.key), p.name)))
+    {
+        let on = nt.preset == key;
+        models = models.child(
+            div()
+                .id(SharedString::from(format!(
+                    "nt-model-{}",
+                    key.unwrap_or("blank")
+                )))
+                .h(px(26.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(RADIUS_MD)
+                .border_1()
+                .cursor_pointer()
+                .text_size(TEXT_SM)
+                .when(on, |d| {
+                    d.bg(t.accent_soft)
+                        .border_color(t.accent_text)
+                        .text_color(t.accent_text)
+                })
+                .when(!on, |d| {
+                    d.border_color(t.line_strong)
+                        .text_color(t.text_muted)
+                        .hover(|d| d.bg(t.surface_hover))
+                })
+                .child(tr(name))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.new_type_model(key, window, cx)),
+                )
+                .test_support(),
+        );
+    }
+    let mut fields = div().flex().flex_col().gap(px(6.));
+    for (i, (input, kind)) in nt.fields.iter().enumerate() {
+        let open = nt.kind_menu == Some(i);
+        let mut kmenu = menu_box(t).relative().w(px(170.));
+        for (k, name) in new_kinds() {
+            let k2 = k.clone();
+            kmenu = kmenu.child(
+                menu_item(
+                    format!("nt-kind-{i}-{name}"),
+                    t,
+                    Some(super::columns::kind_icon(&k)),
+                    tr(name),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(nt) = this.session().and_then(|s| s.contacts_ui.new_type.as_mut()) {
+                        if let Some(f) = nt.fields.get_mut(i) {
+                            f.1 = k2.clone();
+                        }
+                        nt.kind_menu = None;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+            );
+        }
+        let kname = new_kinds()
+            .into_iter()
+            .find(|(k, _)| std::mem::discriminant(k) == std::mem::discriminant(kind))
+            .map_or("Text", |(_, n)| n);
+        fields = fields.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .flex_1()
+                        .child(Input::new(input).id(SharedString::from(format!("nt-field-{i}")))),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .child(
+                            button(
+                                SharedString::from(format!("nt-kind-{i}")),
+                                t,
+                                BtnKind::Default,
+                                true,
+                            )
+                            .w(px(130.))
+                            .child(icon(super::columns::kind_icon(kind), 13., t.text_muted))
+                            .child(div().flex_1().child(tr(kname)))
+                            .child(icon("chevron", 11., t.text_muted))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(nt) =
+                                    this.session().and_then(|s| s.contacts_ui.new_type.as_mut())
+                                {
+                                    nt.kind_menu = (nt.kind_menu != Some(i)).then_some(i);
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                        )
+                        .when(open, |d| {
+                            d.child(popup_below_left(
+                                crate::ui::drop_in(kmenu.occlude()),
+                                CONTROL_MD,
+                            ))
+                        }),
+                )
+                .child(
+                    icon_button(SharedString::from(format!("nt-drop-{i}")), t, "x", true)
+                        .tooltip(tip(tr("Remove")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(nt) =
+                                this.session().and_then(|s| s.contacts_ui.new_type.as_mut())
+                                && i < nt.fields.len()
+                            {
+                                nt.fields.remove(i);
+                                nt.kind_menu = None;
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                ),
+        );
+    }
+    let dialog = dialog_box(t)
+        .w(px(520.))
+        .id("nt-dialog")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(TEXT_LG)
+                        .font_weight(W_STRONG)
+                        .child(crate::trf!("New type in {}", place)),
+                )
+                .child(
+                    icon_button("nt-close", t, "x", true)
+                        .on_click(cx.listener(|this, _, _, cx| this.close_new_type(cx)))
+                        .test_support(),
+                ),
+        )
+        .child(field(t, "Name", Input::new(&nt.name).id("nt-name")))
+        .child(field(t, "Start from", models))
+        .child(field(
+            t,
+            "Fields",
+            div().flex().flex_col().gap(px(6.)).child(fields).child(
+                div().flex().child(
+                    button("nt-add-field", t, BtnKind::Ghost, true)
+                        .text_color(t.text_muted)
+                        .child(icon("plus", 14., t.text_muted))
+                        .child(tr("Add a field"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.new_type_field("", ColumnKind::Text, true, window, cx)
+                        }))
+                        .test_support(),
+                ),
+            ),
+        ))
+        .when_some(nt.error.clone(), |d, e| {
+            d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
+        })
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    button("nt-cancel", t, BtnKind::Default, true)
+                        .child(tr("Cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_new_type(cx)))
+                        .test_support(),
+                )
+                .child(
+                    button("nt-create", t, BtnKind::Primary, true)
+                        .child(tr("Create"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.create_new_type(window, cx)),
+                        )
+                        .test_support(),
+                ),
+        )
+        .test_support();
+    Some(
+        scrim(t)
+            .id("nt-scrim")
+            .child(crate::ui::drop_in(dialog))
+            .into_any_element(),
+    )
 }
 
 // ---------- actions ----------
@@ -493,8 +666,6 @@ impl CleisApp {
     ) {
         if let Some(s) = self.session() {
             s.contacts_ui.menu = None;
-            s.contacts_ui.new_type = None;
-            s.contacts_ui.new_type_for = None;
         }
         self.update_contact(
             id,
@@ -510,85 +681,169 @@ impl CleisApp {
         cx.notify();
     }
 
-    /// A type made from a model (its fields made or reused), given to the contact.
-    pub fn type_from_model(
+    /// The New type dialog, for a section (`owner`) and maybe a contact that takes the type.
+    pub fn open_new_type(
         &mut self,
-        id: ContactId,
-        key: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(s) = self.session() else { return };
-        let Some(p) = contact_type::preset(key) else {
-            return;
-        };
-        let types = s.contact_types.clone();
-        let ty = contact_type::new_type(
-            &mut s.columns,
-            &types,
-            &crate::i18n::tr_dynamic(p.name),
-            p.icon,
-            Some(key),
-            &|x| crate::i18n::tr_dynamic(x),
-        );
-        let tid = ty.id.clone();
-        s.contact_types.push(ty);
-        self.save_columns(cx);
-        self.save_contact_types(cx);
-        self.set_contact_type(id, Some(tid), window, cx);
-    }
-
-    /// The name box of a new type: in the sidebar, or in the Type menu of a contact.
-    pub fn start_new_type(
-        &mut self,
+        owner: Option<String>,
         contact: Option<ContactId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Type name")));
-        let sub = cx.subscribe_in(
-            &input,
-            window,
-            |this, input, ev: &InputEvent, window, cx| match ev {
-                InputEvent::PressEnter { .. } => {
-                    let name = input.read(cx).value().trim().to_owned();
-                    this.create_blank_type(&name, window, cx);
-                }
-                InputEvent::Blur => {
-                    let in_menu = this
-                        .session()
-                        .is_some_and(|s| s.contacts_ui.new_type_for.is_some());
-                    if !in_menu && let Some(s) = this.session() {
-                        s.contacts_ui.new_type = None;
-                        cx.notify();
-                    }
-                }
-                _ => {}
-            },
-        );
-        input.update(cx, |i, cx| i.focus(window, cx));
+        let name =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("Actor, client, venue…")));
+        let sub = cx.subscribe_in(&name, window, |this, _, ev: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                this.create_new_type(window, cx);
+            }
+        });
+        name.update(cx, |i, cx| i.focus(window, cx));
         if let Some(s) = self.session() {
-            s.contacts_ui.new_type = Some(input);
-            s.contacts_ui.new_type_for = contact;
+            s.contacts_ui.menu = None;
+            s.contacts_ui.subs.push(sub);
+            s.contacts_ui.new_type = Some(NewType {
+                owner,
+                contact,
+                name,
+                preset: None,
+                fields: vec![],
+                kind_menu: None,
+                error: None,
+            });
+        }
+        // One empty field to type in from the start.
+        self.new_type_field("", ColumnKind::Text, false, window, cx);
+        cx.notify();
+    }
+
+    /// A field line of the dialog (`focus`: the keyboard goes to it).
+    pub fn new_type_field(
+        &mut self,
+        name: &str,
+        kind: ColumnKind,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let v = name.to_owned();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr("Field name"))
+                .default_value(v)
+        });
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                // Enter on a field: another line below it.
+                this.new_type_field("", ColumnKind::Text, true, window, cx);
+            }
+        });
+        if focus {
+            input.update(cx, |i, cx| i.focus(window, cx));
+        }
+        if let Some(s) = self.session()
+            && let Some(nt) = s.contacts_ui.new_type.as_mut()
+        {
+            nt.fields.push((input, kind));
             s.contacts_ui.subs.push(sub);
         }
         cx.notify();
     }
 
-    fn create_blank_type(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// A model chosen in the dialog: its name (when none typed) and its fields.
+    pub fn new_type_model(
+        &mut self,
+        key: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(nt) = self.session().and_then(|s| s.contacts_ui.new_type.as_mut()) else {
+            return;
+        };
+        nt.preset = key;
+        nt.fields.clear();
+        nt.kind_menu = None;
+        let name = nt.name.clone();
+        let p = key.and_then(contact_type::preset);
+        if let Some(p) = p {
+            let n = crate::i18n::tr_dynamic(p.name);
+            if name.read(cx).value().trim().is_empty() {
+                name.update(cx, |i, cx| i.set_value(n, window, cx));
+            }
+            for f in p.fields {
+                let kind = contact_type::translated(contact_type::kind_of(f), &|x| {
+                    crate::i18n::tr_dynamic(x)
+                });
+                self.new_type_field(&crate::i18n::tr_dynamic(f), kind, false, window, cx);
+            }
+        } else {
+            self.new_type_field("", ColumnKind::Text, false, window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn close_new_type(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.contacts_ui.new_type = None;
+        }
+        cx.notify();
+    }
+
+    /// Create: the type, its fields (made, or the ones of that name reused), given to the
+    /// contact it was made for.
+    pub fn create_new_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        let contact = s.contacts_ui.new_type_for.take();
-        s.contacts_ui.new_type = None;
+        let Some(nt) = s.contacts_ui.new_type.as_ref() else {
+            return;
+        };
+        let name = nt.name.read(cx).value().trim().to_owned();
         if name.is_empty() {
+            if let Some(nt) = s.contacts_ui.new_type.as_mut() {
+                nt.error = Some(tr("Give the type a name").into());
+            }
             cx.notify();
             return;
         }
+        let folded = cleis_core::text::fold(&name);
+        if s.contact_types
+            .iter()
+            .any(|x| x.owner == nt.owner && cleis_core::text::fold(&x.name) == folded)
+        {
+            if let Some(nt) = s.contacts_ui.new_type.as_mut() {
+                nt.error = Some(tr("A type of that name exists already").into());
+            }
+            cx.notify();
+            return;
+        }
+        let wanted: Vec<(String, ColumnKind)> = nt
+            .fields
+            .iter()
+            .map(|(i, k)| (i.read(cx).value().trim().to_owned(), k.clone()))
+            .filter(|(n, _)| !n.is_empty())
+            .collect();
+        let (owner, contact, preset) = (nt.owner.clone(), nt.contact, nt.preset);
         let types = s.contact_types.clone();
-        let ty = contact_type::new_type(&mut s.columns, &types, name, "user", None, &|x| {
-            x.to_owned()
-        });
+        let mut fields = vec![];
+        for (n, k) in wanted {
+            if let Ok((id, true)) = contact_type::field_named(&mut s.columns, &types, &n, k)
+                && !fields.contains(&id)
+            {
+                fields.push(id);
+            }
+        }
+        let ty = ContactType {
+            id: cleis_core::ColumnId::custom().0,
+            name,
+            icon: preset
+                .and_then(contact_type::preset)
+                .map_or("user", |p| p.icon)
+                .to_owned(),
+            fields,
+            preset: preset.map(str::to_owned),
+            owner,
+        };
         let tid = ty.id.clone();
         s.contact_types.push(ty);
+        s.contacts_ui.new_type = None;
+        self.save_columns(cx);
         self.save_contact_types(cx);
         match contact {
             Some(c) => self.set_contact_type(c, Some(tid), window, cx),

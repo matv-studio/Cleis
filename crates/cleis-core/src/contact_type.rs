@@ -17,6 +17,10 @@ pub struct ContactType {
     /// The model it was made from (`actor`, `voice_actor`…): what "Add a field" suggests.
     #[serde(default)]
     pub preset: Option<String>,
+    /// Where it was made (30/11/2026): `None` for My contacts, else the organization's key; it
+    /// is listed and offered there only.
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 /// A field offered for a type: its name and kind.
@@ -212,6 +216,7 @@ pub fn new_type(
         icon: icon.to_owned(),
         fields,
         preset: preset.map(str::to_owned),
+        owner: None,
     }
 }
 

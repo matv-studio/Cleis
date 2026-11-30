@@ -40,6 +40,8 @@ pub enum ContactFilter {
     Uncategorized,
     /// The contacts of a type (D-159), its fields as columns.
     Type(String),
+    /// Contacts deleted, restorable (30/11/2026).
+    Trash,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,9 +77,10 @@ pub struct ContactsUi {
     pub review: Option<(Vec<ContactId>, ContactId)>,
     pub focus_next: Option<Field>,
     pub subs: Vec<Subscription>,
-    /// The name box of a new type (D-159), and the contact it goes to (`None`: the sidebar).
-    pub new_type: Option<Entity<InputState>>,
-    pub new_type_for: Option<ContactId>,
+    /// The New type dialog (D-159, 30/11/2026).
+    pub new_type: Option<super::contact_types::NewType>,
+    /// The menu of a section's "+" (`Some(None)`: My contacts, else an organization's key).
+    pub add_menu: Option<Option<String>>,
     /// A field being made from "Add a field".
     pub new_field: Option<super::contact_types::NewField>,
 }
@@ -132,6 +135,7 @@ pub fn listed(s: &Session) -> Vec<&Contact> {
             ContactFilter::Org(k) => s.org_of(c.space).is_some_and(|o| o.m.key() == *k),
             ContactFilter::Uncategorized => is_uncategorized(s, c.space),
             ContactFilter::Type(t) => c.ctype.as_deref() == Some(t.as_str()),
+            ContactFilter::Trash => false,
         })
         .filter(|c| q.is_empty() || matches(&c.search_text(), q))
         .collect();
@@ -294,7 +298,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             gpui_kit::MouseButton::Right,
             super::ctx::on_right(super::ctx::CtxTarget::ContactsSidebar, cx),
         )
-        .w(SIDEBAR_W)
+        .w(crate::ui::panel_width(s, "contacts-side", SIDEBAR_W))
         .flex_none()
         .h_full()
         .bg(t.surface)
@@ -304,10 +308,29 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         .flex()
         .flex_col()
         .gap(px(2.));
-    // 27/11/2026: shown or hidden in Preferences › Shortcuts › Contacts.
+    // 27/11/2026: shown or hidden in Preferences › Shortcuts › Contacts, or while customizing
+    // (30/11/2026: dimmed when hidden, with their eye, as in the Vault).
     let on = s.prefs.contact_shortcuts;
-    if on[0] {
-        side = side.child(
+    let editing = s.customize;
+    let eye = |r: gpui_kit::Stateful<Div>, i: usize| -> gpui_kit::AnyElement {
+        if !editing {
+            return r.test_support().into_any_element();
+        }
+        r.when(!on[i], |r| r.opacity(0.45))
+            .child(
+                icon_button(SharedString::from(format!("cf-eye-{i}")), t, "eye", true)
+                    .tooltip(tip(if on[i] { tr("Hide") } else { tr("Show") }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.update_prefs(|p| p.contact_shortcuts[i] = !p.contact_shortcuts[i], cx);
+                    }))
+                    .test_support(),
+            )
+            .test_support()
+            .into_any_element()
+    };
+    if on[0] || editing {
+        side = side.child(eye(
             side_item(
                 "cf-all",
                 t,
@@ -316,12 +339,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 Some(s.contacts.len()),
                 *f == ContactFilter::All,
             )
-            .on_click(cx.listener(set(ContactFilter::All)))
-            .test_support(),
-        );
+            .on_click(cx.listener(set(ContactFilter::All))),
+            0,
+        ));
     }
-    if on[1] {
-        side = side.child(
+    if on[1] || editing {
+        side = side.child(eye(
             side_item(
                 "cf-fav",
                 t,
@@ -330,12 +353,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 Some(s.contacts.iter().filter(|c| c.favorite).count()),
                 *f == ContactFilter::Favorites,
             )
-            .on_click(cx.listener(set(ContactFilter::Favorites)))
-            .test_support(),
-        );
+            .on_click(cx.listener(set(ContactFilter::Favorites))),
+            1,
+        ));
     }
-    if on[2] {
-        side = side.child(
+    if on[2] || editing {
+        side = side.child(eye(
             side_item(
                 "cf-bday",
                 t,
@@ -345,12 +368,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 *f == ContactFilter::Birthdays,
             )
             .tooltip(tip(tr("Next 30 days")))
-            .on_click(cx.listener(set(ContactFilter::Birthdays)))
-            .test_support(),
-        );
+            .on_click(cx.listener(set(ContactFilter::Birthdays))),
+            2,
+        ));
     }
-    if on[3] {
-        side = side.child(
+    if on[3] || editing {
+        side = side.child(eye(
             side_item(
                 "cf-unfiled",
                 t,
@@ -365,13 +388,9 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 *f == ContactFilter::Uncategorized,
             )
             .tooltip(tip(tr("Contacts outside any folder")))
-            .on_click(cx.listener(set(ContactFilter::Uncategorized)))
-            .test_support(),
-        );
-    }
-    // D-159: the types, each with its contacts.
-    if let Some(types) = super::contact_types::sidebar_types(s, t, cx) {
-        side = side.child(types);
+            .on_click(cx.listener(set(ContactFilter::Uncategorized))),
+            3,
+        ));
     }
     let count = |sp: SpaceId| s.contacts.iter().filter(|c| c.space == sp).count();
     let new_folder_row = |side: gpui_kit::Stateful<Div>, org: Option<&str>| match &ui.new_folder {
@@ -395,15 +414,33 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         side_item(id, t, Some(ico), label, Some(n), active)
             .font_weight(W_MEDIUM)
             .when(!active, |d| d.text_color(t.text))
+            // "+": a folder or a type of this section (30/11/2026).
             .when_some(add, |d, (add_id, org)| {
+                let open = ui.add_menu.as_ref() == Some(&org);
+                let o2 = org.clone();
                 d.child(
-                    icon_button(SharedString::from(add_id), t, "plus", true)
-                        .tooltip(tip(tr("New folder")))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.start_new_folder_in(org.clone(), window, cx);
-                        }))
-                        .test_support(),
+                    div()
+                        .relative()
+                        .child(
+                            icon_button(SharedString::from(add_id), t, "plus", true)
+                                .tooltip(tip(tr("New folder or type")))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(s) = this.session() {
+                                        s.contacts_ui.add_menu = (s.contacts_ui.add_menu.as_ref()
+                                            != Some(&o2))
+                                        .then(|| o2.clone());
+                                    }
+                                    cx.notify();
+                                }))
+                                .test_support(),
+                        )
+                        .when(open, |d| {
+                            d.child(popup_below_left(
+                                crate::ui::drop_in(super::contact_types::add_menu(org, t, cx)),
+                                CONTROL_SM,
+                            ))
+                        }),
                 )
             })
             .on_click(cx.listener(set(filter)))
@@ -499,6 +536,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         ));
     }
     side = new_folder_row(side, None);
+    side = side.children(super::contact_types::section_types(s, None, t, cx));
     // One section per organization (D-69): all its contacts, "Uncategorized", its folders.
     for o in s.all_orgs() {
         let k = o.m.key();
@@ -540,6 +578,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             ));
         }
         side = new_folder_row(side, Some(k.as_str()));
+        side = side.children(super::contact_types::section_types(s, Some(&k), t, cx));
     }
     // Folders no membership claims (an organization left, the demo without its organization).
     let orphans: Vec<_> = s
@@ -638,6 +677,48 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 .tooltip(tip(tr("vCard (.vcf) or CSV (Google, Outlook)")))
                 .on_click(cx.listener(|this, _, _, cx| this.choose_vcard(cx)))
                 .test_support(),
+        )
+        // Trash and Customize, as in the Vault (30/11/2026).
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .child(
+                    side_item(
+                        "cf-trash",
+                        t,
+                        Some("trash"),
+                        tr("Trash"),
+                        (!s.contact_trash.is_empty()).then_some(s.contact_trash.len()),
+                        *f == ContactFilter::Trash,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(set(ContactFilter::Trash)))
+                    .test_support(),
+                )
+                .child({
+                    let editing = s.customize;
+                    div()
+                        .id("ccustomize")
+                        .flex_none()
+                        .size(CONTROL_MD)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(RADIUS_MD)
+                        .cursor_pointer()
+                        .when(editing, |d| d.bg(t.accent_soft))
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(icon(
+                            "grip",
+                            16.,
+                            if editing { t.accent_text } else { t.text_muted },
+                        ))
+                        .tooltip(tip(tr("Customize: shortcuts shown, contacts to the trash")))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_customize(cx)))
+                        .test_support()
+                }),
         )
 }
 
@@ -901,6 +982,9 @@ fn table(
                 }),
         );
     }
+    if s.customize {
+        head = head.child(div().flex_none().w(px(40.)));
+    }
     // A click below the rows lets go of the contact and closes its panel.
     let mut rows = div()
         .id("contacts")
@@ -954,6 +1038,26 @@ fn table(
             .on_click(cx.listener(select(id)));
         for col in &cols {
             row = row.child(contact_cell(s, c, col, selected, t, cx));
+        }
+        // Customizing (30/11/2026): the cross moves the contact to the trash.
+        if s.customize {
+            row = row.child(
+                div()
+                    .flex_none()
+                    .w(px(40.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        icon_button(SharedString::from(format!("c-trash-{id}")), t, "x", true)
+                            .tooltip(tip(tr("Move to the trash")))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.ask_delete_contact(id, cx)
+                            }))
+                            .test_support(),
+                    ),
+            );
         }
         if s.aimed(super::ctx::CtxTarget::Contact(id)) {
             row = row.relative().child(super::ctx::aim_ring(t, RADIUS_SM));
@@ -1106,6 +1210,8 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let sel = ui.editor.as_ref().map(|e| e.contact).or(s.selected_contact);
     let center: AnyElement = if ui.filter == ContactFilter::Merge {
         merge_page(s, t, cx).into_any_element()
+    } else if ui.filter == ContactFilter::Trash {
+        trash_page(s, t, cx).into_any_element()
     } else {
         let toolbar = div()
             .h(px(44.))
@@ -1208,6 +1314,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .min_w_0()
             .flex()
             .flex_col()
+            .when(s.customize, |d| d.child(customize_bar(t, cx)))
             .child(toolbar)
             .child(body)
             .into_any_element()
@@ -1227,10 +1334,13 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .unwrap_or_else(|| crate::trf!("{} contacts", list.len()));
     let crumb = if ui.filter == ContactFilter::Merge {
         tr("Merge & fix").to_owned()
+    } else if ui.filter == ContactFilter::Trash {
+        crate::trf!("Trash · {} contacts", s.contact_trash.len())
     } else {
         crumb
     };
     div()
+        .relative()
         .flex_1()
         .min_h_0()
         .flex()
@@ -1240,11 +1350,37 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(sidebar(s, t, cx))
+                // Both side panels follow their inner edge (30/11/2026).
+                .child(crate::ui::resizable(
+                    sidebar(s, t, cx),
+                    crate::ui::PanelDrag {
+                        key: "contacts-side",
+                        right: false,
+                        min: 180.,
+                        max: 400.,
+                    },
+                    t,
+                    cx,
+                ))
                 .child(center)
                 .when(ui.filter != ContactFilter::Merge, |d| {
                     d.when_some(shown.zip(ui.editor.as_ref()), |d, (c, ed)| {
-                        d.child(inspector(s, c, ed, t, cx))
+                        d.child(crate::ui::resizable(
+                            div().id("contact-inspector").flex_none().h_full().child(
+                                crate::ui::panel_in(
+                                    format!("cinsp-{}", c.id),
+                                    inspector(s, c, ed, t, cx),
+                                ),
+                            ),
+                            crate::ui::PanelDrag {
+                                key: "contacts-inspector",
+                                right: true,
+                                min: 260.,
+                                max: 560.,
+                            },
+                            t,
+                            cx,
+                        ))
                     })
                 }),
         )
@@ -1273,6 +1409,143 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .tooltip(tip(tr("Contacts are encrypted like passwords"))),
                 ),
         )
+        .children(super::contact_types::new_type_dialog(s, t, cx))
+}
+
+/// Customizing the contacts (30/11/2026): what it does, and Done.
+fn customize_bar(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    div()
+        .h(px(36.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(12.))
+        .bg(t.accent_soft)
+        .border_b_1()
+        .border_color(t.line)
+        .child(icon("grip", 16., t.accent_text))
+        .child(
+            div()
+                .flex_1()
+                .text_size(TEXT_SM)
+                .text_color(t.accent_text)
+                .child(tr(
+                    "The eyes show or hide the shortcuts; the cross moves a contact to the trash",
+                )),
+        )
+        .child(
+            button("ccustomize-done", t, BtnKind::Primary, true)
+                .child(tr("Done"))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_customize(cx)))
+                .test_support(),
+        )
+}
+
+/// The contacts' trash (30/11/2026): Restore, Delete for good, Empty trash, as in the Vault.
+fn trash_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let mut items: Vec<&Contact> = s.contact_trash.iter().collect();
+    items.sort_by_key(|c| fold(&c.display_name()));
+    let mut list = div().flex().flex_col();
+    for c in &items {
+        let id = c.id;
+        list = list.child(
+            div()
+                .id(SharedString::from(format!("ctrash-{id}")))
+                .h(ROW_H)
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(contact_avatar(t, c, 24.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(c.display_name()),
+                )
+                .child(
+                    div()
+                        .w(px(220.))
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(c.primary_email().unwrap_or_default()),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("crestore-{id}")),
+                        t,
+                        BtnKind::Default,
+                        true,
+                    )
+                    .child(tr("Restore"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.restore_contact(id, cx)))
+                    .test_support(),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("cpurge-{id}")),
+                        t,
+                        BtnKind::DangerGhost,
+                        true,
+                    )
+                    .child(tr("Delete"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.ask_purge_contact(id, cx)))
+                    .test_support(),
+                ),
+        );
+    }
+    let n = items.len();
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .h(px(44.))
+                .flex_none()
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(div().flex_1().font_weight(W_MEDIUM).child(tr("Trash")))
+                .when(n > 0, |d| {
+                    d.child(
+                        button("cempty-trash", t, BtnKind::DangerGhost, true)
+                            .child(tr("Empty trash"))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.ask_empty_contact_trash(cx)),
+                            )
+                            .test_support(),
+                    )
+                }),
+        )
+        .child(crate::scroll::area(
+            "ctrash-list",
+            &s.scrolls,
+            div()
+                .id("ctrash-list")
+                .flex_1()
+                .overflow_y_scroll()
+                .child(list)
+                .when(n == 0, |d| {
+                    d.child(
+                        div()
+                            .p(px(24.))
+                            .text_color(t.text_muted)
+                            .child(tr("The trash is empty")),
+                    )
+                }),
+            t,
+            cx,
+        ))
 }
 
 /// Box with a red border and message when refused (as in the vault inspector).
@@ -1366,10 +1639,19 @@ fn photo_button(
                         .when(open, |d| d.visible())
                         .child(icon("upload", 16., gpui_kit::white())),
                 )
-                .tooltip(tip(tr("Change photo")))
-                .on_click(
-                    cx.listener(|this, _, _, cx| this.toggle_contact_menu(ContactMenu::Photo, cx)),
-                )
+                .tooltip(tip(if has {
+                    tr("Change photo")
+                } else {
+                    tr("Choose a photo…")
+                }))
+                // No photo yet: one thing to do, the computer's picker at once (30/11/2026).
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if has {
+                        this.toggle_contact_menu(ContactMenu::Photo, cx)
+                    } else {
+                        this.choose_contact_photo(id, cx)
+                    }
+                }))
                 .test_support(),
         )
         .when(open, |d| d.child(deferred(menu_in("photo-menu", menu))))
@@ -1507,9 +1789,9 @@ fn inspector(
                 .child(tr("Email"))
                 .when(email.is_none(), |d| d.opacity(0.45))
                 .tooltip(tip(tr("New email")))
-                .on_click(cx.listener(move |_, _, _, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(e) = &email {
-                        cx.open_url(&format!("mailto:{e}"));
+                        this.write_email(e, cx);
                     }
                 }))
                 .test_support(),
@@ -1581,7 +1863,7 @@ fn inspector(
         _ => details(s, c, ed, t, cx),
     };
     div()
-        .w(INSPECTOR_W)
+        .w(crate::ui::panel_width(s, "contacts-inspector", INSPECTOR_W))
         .flex_none()
         .h_full()
         .bg(t.surface)
@@ -2508,6 +2790,24 @@ impl CleisApp {
         cx.notify();
     }
 
+    /// Email (30/11/2026): a new message in the mail app; when the computer sends email links to
+    /// a web browser (Windows › Default apps › MAILTO), the address is copied instead of opening
+    /// the browser.
+    pub fn write_email(&mut self, address: &str, cx: &mut Context<Self>) {
+        if cleis_autofill::mail_opens_browser() == Some(true) {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(address.to_owned()));
+            if let Some(s) = self.session() {
+                s.toast = Some(
+                    tr("Address copied · no mail app for email links (Windows › Default apps › MAILTO)")
+                        .into(),
+                );
+            }
+            cx.notify();
+            return;
+        }
+        cx.open_url(&format!("mailto:{address}"));
+    }
+
     pub fn toggle_contact_menu(&mut self, m: ContactMenu, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             s.contacts_ui.menu = if s.contacts_ui.menu == Some(m) {
@@ -2597,21 +2897,96 @@ impl CleisApp {
         cx.notify();
     }
 
+    /// Delete (inspector, right-click, Del): to the trash, as in the Vault (30/11/2026); it is
+    /// deleted for good from there.
     pub fn ask_delete_contact(&mut self, id: ContactId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         s.contacts_ui.menu = None;
+        match s.vault.delete_contact(id) {
+            Ok(_) => {
+                if let Some(i) = s.contacts.iter().position(|c| c.id == id) {
+                    let c = s.contacts.remove(i);
+                    s.contact_trash.push(c);
+                }
+                if s.selected_contact == Some(id) {
+                    s.selected_contact = None;
+                }
+                s.contacts_ui.editor = None;
+                s.toast = Some(tr("Moved to the trash").into());
+            }
+            Err(e) => s.toast = Some(crate::trf!("Not deleted: {}", e).into()),
+        }
+        cx.notify();
+    }
+
+    /// A contact of the trash deleted for good, asked first (it cannot come back).
+    pub fn ask_purge_contact(&mut self, id: ContactId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
         let name = s
-            .contacts
+            .contact_trash
             .iter()
             .find(|c| c.id == id)
             .map(|c| c.display_name())
             .unwrap_or_default();
         s.confirm = Some(Confirm {
-            title: crate::trf!("Delete {}?", name).into(),
-            body: tr("The contact is removed from every device. This cannot be undone.").into(),
+            title: crate::trf!("Delete “{}” for good?", name).into(),
+            body: tr("It is erased from this computer and cannot be restored.").into(),
             button: tr("Delete").into(),
             action: ConfirmAction::DeleteContact(id),
             alt: None,
+        });
+        cx.notify();
+    }
+
+    pub fn restore_contact(&mut self, id: ContactId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        match s.vault.restore_contact(id) {
+            Ok(_) => {
+                if let Some(i) = s.contact_trash.iter().position(|c| c.id == id) {
+                    let c = s.contact_trash.remove(i);
+                    s.contacts.push(c);
+                }
+                s.toast = Some(tr("Restored").into());
+            }
+            Err(e) => s.toast = Some(crate::trf!("Not restored: {}", e).into()),
+        }
+        cx.notify();
+    }
+
+    pub fn ask_empty_contact_trash(&mut self, cx: &mut Context<Self>) {
+        let Some(n) = self
+            .session()
+            .map(|s| s.contact_trash.len())
+            .filter(|n| *n > 0)
+        else {
+            return;
+        };
+        if let Some(s) = self.session() {
+            s.confirm = Some(Confirm {
+                title: crate::trf!("Delete {} contacts for good?", n).into(),
+                body: tr("They are erased from this computer and cannot be restored.").into(),
+                button: tr("Empty trash").into(),
+                action: ConfirmAction::EmptyContactTrash,
+                alt: None,
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn empty_contact_trash(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let ids: Vec<_> = s.contact_trash.iter().map(|c| c.id).collect();
+        let mut failed = 0;
+        for id in ids {
+            match s.vault.purge_contact(id) {
+                Ok(_) => s.contact_trash.retain(|c| c.id != id),
+                Err(_) => failed += 1,
+            }
+        }
+        s.toast = Some(if failed == 0 {
+            tr("Trash emptied").into()
+        } else {
+            crate::trf!("{} item(s) could not be deleted", failed).into()
         });
         cx.notify();
     }
@@ -2668,6 +3043,7 @@ impl CleisApp {
         match s.vault.purge_contact(id) {
             Ok(_) => {
                 s.contacts.retain(|c| c.id != id);
+                s.contact_trash.retain(|c| c.id != id);
                 if s.selected_contact == Some(id) {
                     s.selected_contact = None;
                 }

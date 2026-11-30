@@ -96,6 +96,11 @@ pub fn unprotect(stored: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Whether the system wants animations (always, here).
+/// The program email links open with (Windows only for now: the Mac's Mail is the usual one).
+pub fn mail_handler() -> Option<String> {
+    None
+}
+
 pub fn animations_enabled() -> bool {
     true
 }

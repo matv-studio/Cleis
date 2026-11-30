@@ -77,6 +77,11 @@
   lignes de table, clic dans le vide du calendrier. Essais `media_folder_in_a_page_browsed_and_opened`,
   `contact_types_fields_and_type_bar`, `table_rows_ticked_duplicated_deleted`,
   `calendar_click_in_the_void_closes_the_card`.
+- D-160 (30/11, nuit) : types par section et dialogue New type, Email (MAILTO vers un navigateur :
+  adresse copiée), photo directe, corbeille et Customize des contacts, panneaux redimensionnables
+  (Library, Contacts), sélecteur d'heure en un bloc, animations de dépliage et de dialogues ; fond
+  de l'image disque Mac en variante B. Essais `contacts_trash_and_customize`,
+  `side_panels_follow_their_edge`.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

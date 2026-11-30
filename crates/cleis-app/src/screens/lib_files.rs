@@ -1523,88 +1523,100 @@ pub fn file_panel(
         );
     let model = ty == FileType::Model;
     Some(
-        div()
-            .id("lib-file-panel")
-            .w(px(320.))
-            .flex_none()
-            .h_full()
-            .flex()
-            .flex_col()
-            .border_l_1()
-            .border_color(t.line)
-            .bg(t.surface)
-            .child(
-                div()
-                    .id("lib-file-preview")
-                    .h(px(220.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(t.bg)
-                    .overflow_hidden()
-                    .cursor_pointer()
-                    .child(match pic {
-                        Some(img) => gpui_kit::img(img)
-                            .max_w_full()
-                            .max_h(px(220.))
-                            .into_any_element(),
-                        None => icon(ty.icon(), 48., t.text_faint).into_any_element(),
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_file(id, cx)))
-                    .test_support(),
-            )
-            .child(
-                div()
-                    .p(px(14.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(div().font_weight(W_STRONG).child(n.meta.title.clone()))
-                    .child(
-                        div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_faint)
-                            .child(format!("{} · {}", tr(ty.name()), size_text(info.size))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(6.))
-                            .child(
-                                button("lib-file-open", t, BtnKind::Default, false)
-                                    .child(icon("expand", 13., t.text_muted))
-                                    .child(tr("Open"))
-                                    .on_click(
-                                        cx.listener(move |this, _, _, cx| this.open_file(id, cx)),
-                                    )
-                                    .test_support(),
-                            )
-                            .child(
-                                button("lib-file-system", t, BtnKind::Default, false)
-                                    .child(if model {
-                                        tr("Open in Obview 3D")
-                                    } else {
-                                        tr("Open with…")
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.open_with_system(id, model, cx)
-                                    }))
-                                    .test_support(),
-                            )
-                            .child(
-                                icon_button("lib-file-save", t, "download", true)
-                                    .tooltip(tip(tr("Save a copy…")))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.save_file_copy(id, cx)
-                                    }))
-                                    .test_support(),
-                            ),
-                    )
-                    .child(div().h(px(1.)).bg(t.line).my(px(4.)))
-                    .child(details),
-            )
-            .into_any_element(),
+        crate::ui::resizable(
+            div()
+                .id("lib-file-panel")
+                .w(crate::ui::panel_width(s, "library-file", px(320.)))
+                .flex_none()
+                .h_full()
+                .flex()
+                .flex_col()
+                .border_l_1()
+                .border_color(t.line)
+                .bg(t.surface)
+                .child(
+                    div()
+                        .id("lib-file-preview")
+                        .h(px(220.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(t.bg)
+                        .overflow_hidden()
+                        .cursor_pointer()
+                        .child(match pic {
+                            Some(img) => gpui_kit::img(img)
+                                .max_w_full()
+                                .max_h(px(220.))
+                                .into_any_element(),
+                            None => icon(ty.icon(), 48., t.text_faint).into_any_element(),
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_file(id, cx)))
+                        .test_support(),
+                )
+                .child(
+                    div()
+                        .p(px(14.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(div().font_weight(W_STRONG).child(n.meta.title.clone()))
+                        .child(
+                            div()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_faint)
+                                .child(format!("{} · {}", tr(ty.name()), size_text(info.size))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(6.))
+                                .child(
+                                    button("lib-file-open", t, BtnKind::Default, false)
+                                        .child(icon("expand", 13., t.text_muted))
+                                        .child(tr("Open"))
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.open_file(id, cx)
+                                            }),
+                                        )
+                                        .test_support(),
+                                )
+                                .child(
+                                    button("lib-file-system", t, BtnKind::Default, false)
+                                        .child(if model {
+                                            tr("Open in Obview 3D")
+                                        } else {
+                                            tr("Open with…")
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.open_with_system(id, model, cx)
+                                        }))
+                                        .test_support(),
+                                )
+                                .child(
+                                    icon_button("lib-file-save", t, "download", true)
+                                        .tooltip(tip(tr("Save a copy…")))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.save_file_copy(id, cx)
+                                        }))
+                                        .test_support(),
+                                ),
+                        )
+                        .child(div().h(px(1.)).bg(t.line).my(px(4.)))
+                        .child(details),
+                ),
+            crate::ui::PanelDrag {
+                key: "library-file",
+                right: true,
+                min: 240.,
+                max: 560.,
+            },
+            t,
+            cx,
+        )
+        .into_any_element(),
     )
 }
 
@@ -2824,7 +2836,11 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
                 .max_h(px(380.))
                 .overflow_y_scroll()
                 .p(px(12.))
-                .child(body),
+                // Another folder browsed: its files come in (30/11/2026).
+                .child(crate::ui::page_in(
+                    format!("mf-{bid}-{at}"),
+                    div().child(body),
+                )),
         )
         // Files dropped on it go into the folder browsed.
         .drag_over::<gpui_kit::ExternalPaths>(move |d, _, _, _| d.bg(accent))

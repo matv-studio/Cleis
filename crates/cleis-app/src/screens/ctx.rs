@@ -1067,6 +1067,7 @@ pub fn menu_open(s: &Session) -> bool {
         || s.folder_menu.is_some()
         || s.security.menu.is_some()
         || s.contacts_ui.menu.is_some()
+        || s.contacts_ui.add_menu.is_some()
         || s.import.menu.is_some()
         || s.import.space_menu
         || s.health.vault_menu
@@ -2410,9 +2411,7 @@ impl CleisApp {
         s.security.menu = None;
         s.contacts_ui.menu = None;
         s.contacts_ui.new_field = None;
-        if s.contacts_ui.new_type_for.take().is_some() {
-            s.contacts_ui.new_type = None;
-        }
+        s.contacts_ui.add_menu = None;
         s.import.menu = None;
         s.import.space_menu = false;
         s.health.vault_menu = false;

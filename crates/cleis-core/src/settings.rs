@@ -342,6 +342,10 @@ pub struct Preferences {
     /// Sections of the sidebars folded (My vault, an organization, a Library section; D-154).
     #[serde(default)]
     pub folded_sections: std::collections::BTreeSet<String>,
+    /// Widths of the side panels dragged by their edge (30/11/2026): `contacts-side`,
+    /// `contacts-inspector`, `library-side`, `library-file`.
+    #[serde(default)]
+    pub panel_widths: std::collections::BTreeMap<String, u16>,
     /// Calendar tab and Settings › Calendar (0.3.0).
     pub calendar: CalendarPrefs,
     /// Library tab (0.3.0, D-151).
@@ -483,6 +487,7 @@ impl Default for Preferences {
             group_names: true,
             open_groups: Default::default(),
             folded_sections: Default::default(),
+            panel_widths: Default::default(),
             calendar: Default::default(),
             library: Default::default(),
         }

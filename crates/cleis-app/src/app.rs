@@ -77,7 +77,10 @@ pub enum ConfirmAction {
     EmptyTrash,
     /// The Library's trash (D-154).
     EmptyLibTrash,
+    /// A contact of the trash deleted for good.
     DeleteContact(cleis_core::ContactId),
+    /// The contacts' trash emptied (30/11/2026).
+    EmptyContactTrash,
     // Audit U-1: the organization's actions that cannot be undone from this window.
     RemoveMember(cleis_core::MemberId),
     TransferSuper(cleis_core::MemberId),
@@ -185,6 +188,8 @@ pub struct Session {
     pub columns: Vec<ColumnDef>,
     /// The contacts' types (D-159).
     pub contact_types: Vec<cleis_core::contact_type::ContactType>,
+    /// Contacts in the trash (30/11/2026).
+    pub contact_trash: Vec<Contact>,
     pub prefs: Preferences,
     pub tab: Tab,
     pub filter: Filter,
@@ -277,6 +282,8 @@ pub struct Session {
     pub customize: bool,
     /// A column's edge being dragged (mockup 35e).
     pub resize: Option<crate::screens::dnd::Resize>,
+    /// A side panel's edge being dragged: its key and the width shown (30/11/2026).
+    pub panel_drag: Option<(&'static str, f32)>,
     /// The calendar open below a date box (mockup 35g).
     pub calendar: Option<crate::screens::calendar::Calendar>,
     /// Preferences › Appearance: your own accent colour being chosen (mockup 36).
@@ -1463,6 +1470,7 @@ impl CleisApp {
                 }),
             ];
         let contact_types = vault.contact_types().unwrap_or_default();
+        let contact_trash = vault.trashed_contacts().unwrap_or_default();
         let mut s = Session {
             vault,
             entries,
@@ -1471,6 +1479,7 @@ impl CleisApp {
             spaces,
             columns,
             contact_types,
+            contact_trash,
             prefs,
             tab: Tab::Vault,
             filter: Filter::All,
@@ -1520,6 +1529,7 @@ impl CleisApp {
             folder_menu: None,
             customize: false,
             resize: None,
+            panel_drag: None,
             calendar: None,
             wheel: None,
             tab_dir: 0.,

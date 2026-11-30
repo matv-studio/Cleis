@@ -2100,5 +2100,19 @@
   "Rushes": "Rushes",
   "Selects": "Sélection",
   "Lobby and rooftop, from 8 am. Rushes below, sorted by the team at the end of the day.": "Hall et toit-terrasse, dès 8 h. Les rushes ci-dessous, triés par l'équipe en fin de journée.",
-  "Selects go to the client on Friday.": "La sélection part chez le client vendredi."
+  "Selects go to the client on Friday.": "La sélection part chez le client vendredi.",
+  "A type of that name exists already": "Un type de ce nom existe déjà",
+  "Actor, client, venue…": "Acteur, client, lieu…",
+  "Address copied · no mail app for email links (Windows › Default apps › MAILTO)": "Adresse copiée · aucune appli de messagerie pour les liens e-mail (Windows › Applications par défaut › MAILTO)",
+  "Blank": "Vierge",
+  "Contact type": "Type de contact",
+  "Customize: shortcuts shown, contacts to the trash": "Personnaliser : raccourcis affichés, contacts à la corbeille",
+  "Delete {} contacts for good?": "Supprimer définitivement {} contacts ?",
+  "Give the type a name": "Donnez un nom au type",
+  "Move to the trash": "Mettre à la corbeille",
+  "New folder or type": "Nouveau dossier ou type",
+  "New type in {}": "Nouveau type dans {}",
+  "Fields": "Champs",
+  "The eyes show or hide the shortcuts; the cross moves a contact to the trash": "Les yeux affichent ou masquent les raccourcis ; la croix met un contact à la corbeille",
+  "Trash · {} contacts": "Corbeille · {} contacts"
 }

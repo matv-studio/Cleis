@@ -699,6 +699,10 @@ impl Vault {
     pub fn delete_contact(&self, id: ContactId) -> Result<bool> {
         self.soft_delete("contact", &id.to_string(), cleis_core::now())
     }
+    /// Contacts in the trash (30/11/2026), restorable until it is emptied.
+    pub fn trashed_contacts(&self) -> Result<Vec<Contact>> {
+        self.load_all("contact", true)
+    }
     pub fn restore_contact(&self, id: ContactId) -> Result<bool> {
         self.restore("contact", &id.to_string())
     }
