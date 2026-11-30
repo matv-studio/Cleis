@@ -2834,7 +2834,7 @@ function dmgAnglais() { return dmgWindow(false); }
 function dmgBilingue() { return dmgWindow(true); }
 // 51c. The same words on every macOS from 10.15 on: the message is "closed" (Done, Cancel or OK
 // by version), and the shortcut opens the pane where "Open Anyway" is, whatever its name.
-function dmgNeutre(v = 'a') {
+function dmgNeutre() {
   // What Finder shows: the background (51d), then the icons and their names at DMG_ICONS.
   const name = (t) => `<div style="margin-top:4px;font:12px -apple-system,'Helvetica Neue',sans-serif;color:#000;text-align:center">${t}</div>`;
   const at = ([x, y], el, label) => `<div style="position:absolute;left:${x - 60}px;top:${y - 44}px;width:120px;display:flex;flex-direction:column;align-items:center">${el}${name(label)}</div>`;
@@ -2847,7 +2847,7 @@ function dmgNeutre(v = 'a') {
     <div style="border-radius:12px;overflow:hidden;box-shadow:0 24px 70px rgb(0 0 0 / .55),0 0 0 1px rgb(0 0 0 / .4)">
       <div style="height:28px;background:#ececec;border-bottom:1px solid #d6d6d6;display:flex;align-items:center;gap:8px;padding:0 12px;font:13px -apple-system,'Helvetica Neue',sans-serif;color:#333">
         ${tl('#ff5f57')}${tl('#febc2e')}${tl('#28c840')}<span style="flex:1;text-align:center;margin-right:56px;font-weight:600">Cleis 0.2.5</span></div>
-      <div style="position:relative">${dmgFond(v)}${icons}</div>
+      <div style="position:relative">${dmgFond()}${icons}</div>
     </div></div>`;
 }
 
@@ -2855,22 +2855,16 @@ function dmgNeutre(v = 'a') {
 // at 1× and 2× into packaging/macos/ by design/tools/dmg_background.py. Finder puts the real
 // icons and their names over it, at DMG_ICONS (packaging/macos/dmg_settings.py, icon size 88).
 export const DMG_ICONS = { app: [200, 122], apps: [460, 122], pane: [553, 322] };
-function dmgFond(v = 'a') {
+function dmgFond() {
   const step = (n, en, f, note = '') => `<div style="display:flex;gap:10px;align-items:flex-start">
       <span style="flex:none;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#000;font-size:11px;font-weight:600;display:grid;place-items:center">${n}</span>
       <div style="font-size:13px;line-height:20px">${en}<div style="color:var(--text-muted);font-size:12px;margin-top:1px">${f}</div>${note ? `<div style="color:var(--text-faint);font-size:11px;line-height:16px;margin-top:4px">${note}</div>` : ''}</div></div>`;
   const [px, py] = DMG_ICONS.pane;
-  // 30/11/2026: the first step allows Cleis in Privacy & Security, through the shortcut beside it.
-  // Apple shows Open Anyway only after a first attempt (support.apple.com/102445): variant b says
-  // so in the step itself, variant a in a note under it.
-  const steps = v === 'b'
-    ? step(1, 'Open Cleis once, then allow it in <b>Privacy &amp; Security</b> here: <b>Open Anyway</b>',
+  // 30/11/2026 (variant b chosen): the first step allows Cleis in Privacy & Security, through the
+  // shortcut beside it, after one opening (Apple shows Open Anyway only then, support 102445).
+  const steps = step(1, 'Open Cleis once, then allow it in <b>Privacy &amp; Security</b> here: <b>Open Anyway</b>',
       'Ouvrez Cleis une fois, puis autorisez-le dans <b>Privacy &amp; Security</b> ici : <b>Ouvrir quand même</b>')
-      + step(2, 'Open Cleis, then <b>Open</b>', 'Ouvrez Cleis, puis <b>Ouvrir</b>')
-    : step(1, 'Allow Cleis in <b>Privacy &amp; Security</b> here: <b>Open Anyway</b>',
-      'Autorisez Cleis dans <b>Privacy &amp; Security</b> ici : <b>Ouvrir quand même</b>',
-      'No button? Open Cleis once, then come back · Pas de bouton ? Ouvrez Cleis une fois, puis revenez')
-      + step(2, 'Open Cleis, then <b>Open</b>', 'Ouvrez Cleis, puis <b>Ouvrir</b>');
+    + step(2, 'Open Cleis, then <b>Open</b>', 'Ouvrez Cleis, puis <b>Ouvrir</b>');
   return `<div id="dmg-bg" class="theme-light" style="position:relative;width:660px;height:500px;background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden">
     <div style="position:absolute;left:0;right:0;top:26px;text-align:center;font-size:15px;font-weight:600">Drag Cleis to Applications<span style="color:var(--text-muted);font-weight:400"> · Glissez Cleis dans Applications</span></div>
     <svg style="position:absolute;left:290px;top:${DMG_ICONS.app[1] - 12}px" width="80" height="24" viewBox="0 0 80 24"><path d="M4 12h66M60 4l10 8-10 8" stroke="var(--text-faint)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -3321,8 +3315,6 @@ export const SCREENS = {
   '52b-inspecteur-ajout': ['Inspector — Add a field menu', inspecteurAjout],
   '52c-inspecteur-cles': ['Inspector — license keys and a filled subscription', inspecteurCles],
   '51d-dmg-fond': ['Mac disk image — its background alone (built into the .dmg)', dmgFond],
-  '51e-dmg-fond-b': ['Mac disk image — background, variant b (30/11/2026)', () => dmgFond('b')],
-  '51f-dmg-finder-b': ['Mac disk image — in Finder, variant b (30/11/2026)', () => dmgNeutre('b')],
   '54a-dossiers-plies': ['All items — folders fold like groups (0.3.0)', dossiersPlies],
   '54b-espace-plie': ['All items — a space folded (0.3.0)', espacePlie],
   '54c-icone-emoji': ['Folder — emoji or Cleis icon (0.3.0)', iconeEmoji],
