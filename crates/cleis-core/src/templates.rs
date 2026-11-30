@@ -20,9 +20,9 @@ pub enum Template {
 }
 
 impl Template {
-    pub const ALL: [Template; 6] = [
+    /// The templates of a new page; a Project Table is made in a page ("/", D-153).
+    pub const ALL: [Template; 5] = [
         Template::Blank,
-        Template::ProjectTable,
         Template::ProjectPage,
         Template::MeetingNotes,
         Template::SocialPlanning,

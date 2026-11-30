@@ -437,6 +437,27 @@ pub fn parse_page(text: &str) -> (String, Vec<Block>) {
     (title, parse_blocks(&lines[i..]))
 }
 
+/// The cells of a Markdown table's line (`\|` keeps a bar in a cell).
+fn split_row(line: &str) -> Vec<String> {
+    let inner = line.trim().trim_start_matches('|');
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    let mut cells = vec![];
+    let mut cur = String::new();
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cur.push('|');
+                chars.next();
+            }
+            '|' => cells.push(std::mem::take(&mut cur).trim().to_owned()),
+            _ => cur.push(c),
+        }
+    }
+    cells.push(cur.trim().to_owned());
+    cells
+}
+
 fn indent_of(l: &str) -> usize {
     let mut n = 0;
     for c in l.chars() {
@@ -595,15 +616,43 @@ fn parse_blocks(lines: &[&str]) -> Vec<Block> {
             i = j;
             continue;
         }
-        // A Markdown table: kept as it is, in a code block.
+        // A Markdown table: a simple table, its first row a header when a `|---|` line follows.
         if t.starts_with('|') {
             flush(&mut para, &mut out);
-            let mut rows = vec![];
+            let mut rows: Vec<Vec<String>> = vec![];
+            let mut header = false;
             while i < lines.len() && lines[i].trim_start().starts_with('|') {
-                rows.push(lines[i].trim());
+                let line = lines[i].trim();
+                let cells = split_row(line);
+                if cells
+                    .iter()
+                    .all(|c| !c.is_empty() && c.chars().all(|x| matches!(x, '-' | ':' | ' ')))
+                {
+                    header |= rows.len() == 1;
+                } else {
+                    rows.push(cells);
+                }
                 i += 1;
             }
-            out.push(Block::new(BlockKind::Code, &rows.join("\n")));
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+            let mut g = PageDoc::new_grid(0, 0);
+            g.checked = header;
+            g.children = rows
+                .iter()
+                .map(|r| {
+                    Block::new(BlockKind::Row, "").with_children(
+                        (0..cols)
+                            .map(|c| {
+                                Block::new(
+                                    BlockKind::Text,
+                                    &inline_of(r.get(c).map(String::as_str).unwrap_or("")),
+                                )
+                            })
+                            .collect(),
+                    )
+                })
+                .collect();
+            out.push(g);
             continue;
         }
         para.push(t.to_owned());
@@ -716,6 +765,19 @@ mod tests {
         assert_eq!(notes.meta_info().parent, None);
         let sub = out.pages.iter().find(|p| p.title() == "Sub").unwrap();
         assert_eq!(sub.meta_info().parent, Some(notes.id));
+    }
+
+    #[test]
+    fn markdown_tables_become_tables() {
+        let (_, b) = parse_page(
+            "# Bike\n\n| Field | Value |\n| --- | --- |\n| Model | Giant x Cross 1500 |\n| Year | 1996 (July) |\n",
+        );
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].kind, BlockKind::Grid);
+        assert!(b[0].checked, "a header row");
+        assert_eq!(b[0].children.len(), 3);
+        assert_eq!(b[0].children[1].children[1].text, "Giant x Cross 1500");
+        assert_eq!(b[0].children[0].children[0].text, "Field");
     }
 
     #[test]

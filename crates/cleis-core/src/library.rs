@@ -75,10 +75,14 @@ pub enum BlockKind {
     Tasks,
     /// The pages under this one (a project's notes).
     Pages,
+    /// A simple table (D-153): its rows are `Row` children, each holding `Text` cells;
+    /// `checked`: the first row is a header.
+    Grid,
+    Row,
 }
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 17] = [
+    pub const ALL: [BlockKind; 19] = [
         BlockKind::Text,
         BlockKind::H1,
         BlockKind::H2,
@@ -96,6 +100,8 @@ impl BlockKind {
         BlockKind::Link,
         BlockKind::Tasks,
         BlockKind::Pages,
+        BlockKind::Grid,
+        BlockKind::Row,
     ];
     pub fn key(self) -> &'static str {
         match self {
@@ -116,6 +122,8 @@ impl BlockKind {
             BlockKind::Link => "link",
             BlockKind::Tasks => "tasks",
             BlockKind::Pages => "pages",
+            BlockKind::Grid => "grid",
+            BlockKind::Row => "row",
         }
     }
     pub fn from_key(k: &str) -> Self {
@@ -134,6 +142,8 @@ impl BlockKind {
                 | BlockKind::Link
                 | BlockKind::Tasks
                 | BlockKind::Pages
+                | BlockKind::Grid
+                | BlockKind::Row
         )
     }
     /// Enter at the end of such a block makes another of the same kind (a list goes on).
@@ -143,6 +153,59 @@ impl BlockKind {
             BlockKind::Bullet | BlockKind::Number | BlockKind::Task | BlockKind::Toggle
         )
     }
+}
+
+/// Blocks written as Markdown (Copy of selected blocks), the inline marks kept.
+pub fn blocks_markdown(blocks: &[Block]) -> String {
+    fn walk(out: &mut Vec<String>, blocks: &[Block], depth: usize) {
+        let pad = "    ".repeat(depth);
+        let mut n = 0;
+        for b in blocks {
+            n = if b.kind == BlockKind::Number {
+                n + 1
+            } else {
+                0
+            };
+            let line = match b.kind {
+                BlockKind::H1 => format!("# {}", b.text),
+                BlockKind::H2 => format!("## {}", b.text),
+                BlockKind::H3 => format!("### {}", b.text),
+                BlockKind::Bullet | BlockKind::Toggle => format!("{pad}- {}", b.text),
+                BlockKind::Number => format!("{pad}{n}. {}", b.text),
+                BlockKind::Task => {
+                    format!("{pad}- [{}] {}", if b.checked { "x" } else { " " }, b.text)
+                }
+                BlockKind::Quote => format!("> {}", b.text),
+                BlockKind::Callout => format!("> {} {}", b.icon.as_deref().unwrap_or("💡"), b.text),
+                BlockKind::Code => format!("```\n{}\n```", b.text),
+                BlockKind::Divider => "---".into(),
+                BlockKind::Grid => {
+                    let mut rows = vec![];
+                    for (i, r) in b.children.iter().enumerate() {
+                        let cells: Vec<String> = r
+                            .children
+                            .iter()
+                            .map(|c| c.text.replace('|', "\\|").replace('\n', " "))
+                            .collect();
+                        rows.push(format!("| {} |", cells.join(" | ")));
+                        if i == 0 {
+                            rows.push(format!("|{}", " --- |".repeat(cells.len().max(1))));
+                        }
+                    }
+                    rows.join("\n")
+                }
+                _ if b.kind.has_text() => format!("{pad}{}", b.text),
+                _ => continue,
+            };
+            out.push(line);
+            if b.kind != BlockKind::Grid && !b.children.is_empty() {
+                walk(out, &b.children, depth + 1);
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(&mut out, blocks, 0);
+    out.join("\n")
 }
 
 /// A block as read from the document.
@@ -203,6 +266,8 @@ pub enum Place {
     Before(String),
     /// First in a toggle's content.
     FirstIn(String),
+    /// Last in a block's content (a row's cells).
+    LastIn(String),
     /// Last in a tab's content (`tab id`).
     InTab(String),
     /// At the end of the page.
@@ -948,6 +1013,12 @@ impl PageDoc {
                 let (_, _, m) = find_in(&root, id).ok_or(PageError::NoBlock)?;
                 (list_in(&m, "children")?, 0)
             }
+            Place::LastIn(id) => {
+                let (_, _, m) = find_in(&root, id).ok_or(PageError::NoBlock)?;
+                let l = list_in(&m, "children")?;
+                let n = l.len();
+                (l, n)
+            }
             Place::InTab(id) => {
                 let (_, _, t) = find_tab(&root, id).ok_or(PageError::NoBlock)?;
                 let l = list_in(&t, "children")?;
@@ -962,6 +1033,65 @@ impl PageDoc {
         write_block(&list, at, block)?;
         self.doc.commit();
         Ok(block.id.clone())
+    }
+
+    /// A simple table of `rows` × `cols` empty cells, its first row a header.
+    pub fn new_grid(rows: usize, cols: usize) -> Block {
+        let mut g = Block::new(BlockKind::Grid, "");
+        g.checked = true;
+        g.children = (0..rows.max(1))
+            .map(|_| {
+                Block::new(BlockKind::Row, "").with_children(
+                    (0..cols.max(1))
+                        .map(|_| Block::new(BlockKind::Text, ""))
+                        .collect(),
+                )
+            })
+            .collect();
+        g
+    }
+
+    /// Adds a row to a simple table, beside `row` (above or below), as wide as the table.
+    /// Returns its id.
+    pub fn grid_add_row(&self, grid: &str, row: Option<&str>, above: bool) -> R<String> {
+        let g = self.block(grid).ok_or(PageError::NoBlock)?;
+        let cols = g.children.first().map_or(1, |r| r.children.len().max(1));
+        let nr = Block::new(BlockKind::Row, "")
+            .with_children((0..cols).map(|_| Block::new(BlockKind::Text, "")).collect());
+        let place = match (row, above) {
+            (Some(r), true) => Place::Before(r.to_owned()),
+            (Some(r), false) => Place::After(r.to_owned()),
+            (None, _) => Place::LastIn(grid.to_owned()),
+        };
+        self.insert(place, &nr)
+    }
+
+    /// Adds a column to a simple table at `at` (0: first).
+    pub fn grid_add_col(&self, grid: &str, at: usize) -> R<()> {
+        let g = self.block(grid).ok_or(PageError::NoBlock)?;
+        for r in &g.children {
+            let c = Block::new(BlockKind::Text, "");
+            let place = match r.children.get(at) {
+                Some(x) => Place::Before(x.id.clone()),
+                None => Place::LastIn(r.id.clone()),
+            };
+            self.insert(place, &c)?;
+        }
+        Ok(())
+    }
+
+    /// Takes a column out of a simple table (the last one stays).
+    pub fn grid_remove_col(&self, grid: &str, at: usize) -> R<()> {
+        let g = self.block(grid).ok_or(PageError::NoBlock)?;
+        if g.children.first().is_some_and(|r| r.children.len() <= 1) {
+            return Ok(());
+        }
+        for r in &g.children {
+            if let Some(c) = r.children.get(at) {
+                self.remove(&c.id)?;
+            }
+        }
+        Ok(())
     }
 
     /// The block's text as typed (`LoroText::update`: a minimal change, so that what someone
@@ -1090,7 +1220,11 @@ impl PageDoc {
 
     fn contains(b: &Block, place: &Place) -> bool {
         let target = match place {
-            Place::After(t) | Place::Before(t) | Place::FirstIn(t) | Place::InTab(t) => t,
+            Place::After(t)
+            | Place::Before(t)
+            | Place::FirstIn(t)
+            | Place::LastIn(t)
+            | Place::InTab(t) => t,
             Place::End => return false,
         };
         fn walk(b: &Block, t: &str) -> bool {

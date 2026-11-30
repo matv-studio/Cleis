@@ -358,6 +358,8 @@ pub struct LibraryPrefs {
     pub no_sidebar: bool,
     /// Emoji used lately (the picker's Recent).
     pub recent_emoji: Vec<String>,
+    /// Skin tone of the people in the emoji picker (0: none, 1 light … 5 dark).
+    pub skin_tone: u8,
     /// The view last shown of each table (`table id` → `view id`).
     pub views: std::collections::BTreeMap<String, String>,
 }
