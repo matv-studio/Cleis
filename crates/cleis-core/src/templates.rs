@@ -56,7 +56,7 @@ impl Template {
         match self {
             Template::Blank => "Text, toggles, tabs, tasks",
             Template::ProjectTable => "Table of projects; each one gets its page",
-            Template::ProjectPage => "Tasks and notes",
+            Template::ProjectPage => "Projects, tasks and notes",
             Template::MeetingNotes => "Agenda, then minutes",
             Template::SocialPlanning => "Posts by date, network, state",
             Template::Workflow => "Tabs and steps",
@@ -338,6 +338,9 @@ pub fn build(
         }
         Template::ProjectPage => {
             add(text(BlockKind::Text, ""));
+            // Its table of projects (D-154): made by the app under the page when the page is
+            // (a view block with no table yet).
+            add(text(BlockKind::TableView, ""));
             add(text(BlockKind::Tasks, ""));
             add(text(BlockKind::Pages, ""));
         }

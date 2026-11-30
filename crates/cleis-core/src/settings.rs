@@ -338,6 +338,9 @@ pub struct Preferences {
     pub group_names: bool,
     /// The groups left open (`<space>/<folded name>`), kept between sessions.
     pub open_groups: std::collections::BTreeSet<String>,
+    /// Sections of the sidebars folded (My vault, an organization, a Library section; D-154).
+    #[serde(default)]
+    pub folded_sections: std::collections::BTreeSet<String>,
     /// Calendar tab and Settings › Calendar (0.3.0).
     pub calendar: CalendarPrefs,
     /// Library tab (0.3.0, D-151).
@@ -458,6 +461,7 @@ impl Default for Preferences {
             total_monthly: false,
             group_names: true,
             open_groups: Default::default(),
+            folded_sections: Default::default(),
             calendar: Default::default(),
             library: Default::default(),
         }
