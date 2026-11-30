@@ -1670,6 +1670,36 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     seul un changement de place logique glisse, pas un défilement), sans mouvement quand le
     système le demande.
 
+- **D-157 Fichiers de la Library, lecteurs, protection (lot 4)** (30/11/2026, maquettes Lib-Files,
+  Lib-Viewer, Settings-Files ; D-138, D-139).
+  - **Stockage** : un fichier est un nœud `NodeKind::File` de l'arbre (nom, taille, extension,
+    SHA-256, nombre de morceaux) ; son contenu en morceaux de 4 Mio, sorte d'enregistrement
+    `blob`, id `<fichier>.<n>`, chacun scellé AES-256-GCM avec la clé de son espace, AAD
+    `blob/<fichier>.<n>/<espace>` (`BlobKey`, envoyable à un fil de fond). Pourquoi des morceaux :
+    téléversement et lecture en flux sans tout garder en mémoire, envoi au serveur par lots de
+    16 Mio au plus (`org_dirty`, `again`), reprise morceau par morceau. Contenu vérifié par le
+    SHA-256 à chaque lecture (« fichier abîmé » sinon) ; corbeille vidée : morceaux purgés.
+  - **Téléversement** : bouton Upload, clic droit › Upload files…, dépôt sur un dossier ou une
+    page, « / » › File ; dossiers recréés tels quels (fichiers cachés laissés), lecture et
+    scellement en fond, progression en bas de la barre latérale. Un fichier déposé sur une page
+    y devient un bloc `File` (aperçu ou ligne, « Show as a line »).
+  - **Lecteurs** (choix de D-139 revus) : images par GPUI ; PDF par **hayro** (pur Rust, rendu
+    processeur, polices standard intégrées) plutôt que Pdfium (bibliothèque native de ~10 Mo à
+    livrer par système) ; tableurs par **calamine** (xlsx, xls, ods) et CSV ; Word (.docx) lu par
+    Cleis (titres, paragraphes, tableaux) ; texte. Déchiffrement, contrôle et rendu en fond.
+    Vidéo, son, présentations, HTML : application du système (« Open with… ») ; 3D : Obview 3D
+    s'il est installé. La copie confiée au système va dans un dossier temporaire propre au
+    processus, effacé au verrouillage, en quittant, et au lancement suivant après un arrêt brutal.
+  - **Protection** : Readable / Encrypted par dossier ou page (clic droit › Protection, Settings ›
+    Library files), héritée en dessous ; défaut des nouveaux dossiers de premier niveau dans les
+    préférences (`encrypt_new`, Readable par défaut, D-138).
+  - En suspens : la copie **lisible** sur le serveur d'organisation (fichiers ordinaires ouverts
+    sans Cleis) n'est pas faite : aujourd'hui tout fichier est chiffré de bout en bout, quelle que
+    soit sa protection ; à décider avec l'utilisateur : partage réseau du serveur (SMB / WebDAV)
+    ou dossier miroir sur le NAS, droits d'accès, ce qui se passe quand on passe de Readable à
+    Encrypted. Vignette 3D par Obview (`--thumbnail`), lecteur vidéo intégré (Media Foundation /
+    AVFoundation), aperçu PowerPoint : non faits.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

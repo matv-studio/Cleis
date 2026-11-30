@@ -869,11 +869,15 @@ impl CleisApp {
             this.window_activation(window.is_window_active(), window, cx)
         }));
         // A server started by Cleis stops with it (an installed service does not).
-        cx.on_app_quit(|_, _| {
+        // The files opened with the computer's apps (D-157) are erased on quitting too, and
+        // those a crash left behind at the next launch.
+        cx.on_app_quit(|this, _| {
             crate::host::stop();
+            this.erase_opened_copies();
             async {}
         })
         .detach();
+        crate::screens::lib_files::erase_stale_copies();
         if app.path.exists() {
             app.show_unlock(window, cx);
             // "Nothing" on this computer (D-76): the vault opens by itself at launch.
@@ -1573,6 +1577,8 @@ impl CleisApp {
     pub fn lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // What was typed and not saved yet goes first.
         self.flush_edits(cx);
+        // Files opened with the computer's apps: their copies erased (D-157).
+        self.erase_opened_copies();
         // Last changes sent before the keys are wiped.
         // A remote place, main or copy (mockup 49f): sent off the interface after locking.
         let remote = matches!(&self.phase, Phase::Main(s)

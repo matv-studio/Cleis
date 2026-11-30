@@ -145,6 +145,12 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "chain",
         "link lien page task contact @",
     ),
+    (
+        Pick::Kind(BlockKind::File),
+        "File",
+        "upload",
+        "file fichier upload image photo pdf video document envoyer",
+    ),
 ];
 
 /// What a line of the "/" menu makes.
@@ -799,6 +805,7 @@ pub fn block_look(b: &Block, t: &Tokens) -> Div {
         BlockKind::Tasks => tr("Tasks").to_owned(),
         BlockKind::Pages => tr("Notes").to_owned(),
         BlockKind::Link => tr("Link").to_owned(),
+        BlockKind::File => tr("File").to_owned(),
         _ if text.is_empty() => " ".into(),
         _ => text.chars().take(160).collect(),
     };
@@ -935,6 +942,18 @@ fn block_row(
         BlockKind::Tabs => tabs_block(s, page, space, b, depth, t, cx).into_any_element(),
         BlockKind::TableView => super::lib_table::embedded(s, page, b, t, cx).into_any_element(),
         BlockKind::Link => link_block(s, page, b, t, cx).into_any_element(),
+        // Its own right-click: Open, Show as a line, Save a copy… (D-157).
+        BlockKind::File => div()
+            .w_full()
+            .on_mouse_down(MouseButton::Right, {
+                let id = b.id.clone();
+                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_block_menu(page, &id, ev.position, window, cx);
+                })
+            })
+            .child(super::lib_files::file_block(s, b, t, cx))
+            .into_any_element(),
         BlockKind::Tasks => tasks_block(s, page, t, cx).into_any_element(),
         BlockKind::Pages => pages_block(s, page, space, t, cx).into_any_element(),
         BlockKind::Grid => grid_block(s, page, b, t, cx).into_any_element(),
@@ -1053,6 +1072,14 @@ fn block_row(
         BlockKind::Grid => (5., LINE),
         BlockKind::Divider => (0., LINE),
         BlockKind::Link => (0., LINE + 4.),
+        BlockKind::File => (
+            0.,
+            if b.view.as_deref() == Some("link") {
+                32.
+            } else {
+                64.
+            },
+        ),
         BlockKind::TableView => (6., 32.),
         BlockKind::Tasks | BlockKind::Pages => (16., 32.),
         BlockKind::Tabs => (0., 32.),
@@ -2250,6 +2277,7 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
                         | BlockKind::Pages,
                     ) => tr("Tables and views"),
                     Pick::Kind(BlockKind::Link) => tr("Links"),
+                    Pick::Kind(BlockKind::File) => tr("Files"),
                     _ => tr("Text"),
                 };
                 if g != group {
@@ -3482,6 +3510,27 @@ impl CleisApp {
             s.library.slash = None;
         }
         match k {
+            // "/" › File (D-157): the computer's picker; the files come after this line.
+            BlockKind::File => {
+                self.lib_change(page, |d| d.set_text(block, ""), cx);
+                if let Some((_, _, input)) = self.editing_of() {
+                    input.update(cx, |i, cx| i.set_value("", window, cx));
+                }
+                let space = self
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&page))
+                    .map(|n| n.space);
+                if let Some(space) = space {
+                    self.upload_prompt(
+                        super::lib_files::UploadTo {
+                            space,
+                            parent: Some(page),
+                            blocks: Some((page, Some(block.to_owned()))),
+                        },
+                        cx,
+                    );
+                }
+            }
             BlockKind::Link | BlockKind::TableView => {
                 self.lib_change(
                     page,

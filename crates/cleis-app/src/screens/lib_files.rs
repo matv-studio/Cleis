@@ -1,0 +1,2324 @@
+//! Files of the Library (lot 4, D-157): uploaded from the computer (Upload files…, a drop on the
+//! sidebar or a page, "/" › File), kept sealed in the vault in pieces of 4 MiB, listed in their
+//! folder with a preview, shown in a page (their preview or one line), opened in the viewer
+//! (images, PDF, spreadsheets, documents, text) or with the computer's own app (video, sound,
+//! presentations; 3D models in Obview 3D).
+
+use super::library::{Node, children, me, save, title_of};
+use crate::app::{CleisApp, Session};
+use crate::i18n::tr;
+use crate::theme::*;
+use crate::ui::*;
+use cleis_core::library::{
+    Block, BlockKind, CHUNK, FileInfo, FileType, NodeKind, PageDoc, Place, Protection, Target,
+};
+use cleis_core::{PageId, SpaceId};
+use gpui_kit::TestSupportExt;
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, Context, MouseButton, SharedString, div, px};
+use sha2::Digest;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// The largest file shown in the viewer from memory; a bigger one opens with the computer's app.
+const VIEW_MAX: u64 = 256 << 20;
+/// The largest image or PDF read for a preview in a list or a page.
+const THUMB_MAX: u64 = 40 << 20;
+/// Pages of a PDF drawn in the viewer.
+const PDF_PAGES: usize = 300;
+/// Rows and columns of a spreadsheet shown.
+const SHEET_ROWS: usize = 2000;
+const SHEET_COLS: usize = 60;
+/// Text shown.
+const TEXT_MAX: usize = 2 << 20;
+
+/// A file being uploaded: its name, the bytes done, its size.
+#[derive(Clone)]
+pub struct Upload {
+    pub name: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+/// What the viewer shows.
+pub enum Content {
+    Loading,
+    Image(Arc<gpui_kit::Image>),
+    /// The pages drawn so far, and how many the file has.
+    Pdf(Vec<Arc<gpui_kit::Image>>, usize),
+    Text(String),
+    /// Each sheet: its name, its rows.
+    Sheet(Vec<(String, Vec<Vec<String>>)>),
+    Doc(Vec<DocPart>),
+    /// Shown by the computer's own app (video, sound, presentations, 3D…).
+    System,
+    Error(String),
+}
+
+/// A part of a Word document, as the viewer shows it.
+pub enum DocPart {
+    Heading(u8, String),
+    Para(String),
+    Table(Vec<Vec<String>>),
+}
+
+pub struct Viewer {
+    pub file: PageId,
+    pub content: Content,
+    pub sheet: usize,
+}
+
+/// A file's preview in a list or a page: its picture once read.
+#[derive(Clone)]
+pub enum Thumb {
+    Loading,
+    Image(Arc<gpui_kit::Image>),
+    None,
+}
+
+/// The Library's files: uploads under way, the viewer, the file chosen in a folder, previews,
+/// copies opened with the computer's apps (erased when Cleis locks).
+#[derive(Default)]
+pub struct Files {
+    pub uploads: Vec<Upload>,
+    pub viewer: Option<Viewer>,
+    pub selected: Option<PageId>,
+    pub thumbs: std::cell::RefCell<HashMap<(PageId, String), Thumb>>,
+    pub temp: Vec<PathBuf>,
+}
+
+// ---------- reading and writing ----------
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A file's node: its space, its description, its name.
+pub fn file_of(s: &Session, id: PageId) -> Option<(SpaceId, FileInfo, String)> {
+    let n = s.library.nodes.get(&id)?;
+    let f = n.meta.file.clone()?;
+    Some((n.space, f, n.meta.title.clone()))
+}
+
+/// A file's type.
+pub fn type_of(s: &Session, id: PageId) -> FileType {
+    file_of(s, id).map_or(FileType::Other, |(_, f, _)| FileType::of(&f.ext))
+}
+
+/// A file's pieces as kept in the vault, with the keys that open them: read here (the vault is
+/// on this thread), opened and checked elsewhere (`open_sealed`).
+pub struct Sealed {
+    id: PageId,
+    hash: String,
+    size: u64,
+    parts: Vec<(u32, SpaceId, Vec<u8>)>,
+    keys: HashMap<SpaceId, cleis_store::BlobKey>,
+}
+
+pub fn sealed_of(s: &Session, id: PageId) -> Result<Sealed, String> {
+    let (_, info, _) = file_of(s, id).ok_or_else(|| tr("This file is gone").to_owned())?;
+    let mut keys: HashMap<SpaceId, cleis_store::BlobKey> = HashMap::new();
+    let mut parts = Vec::with_capacity(info.chunks as usize);
+    for n in 0..info.chunks.max(1) {
+        let (space, sealed) = s
+            .vault
+            .sealed_blob(id, n)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| tr("This file has not fully arrived yet").to_owned())?;
+        if let std::collections::hash_map::Entry::Vacant(e) = keys.entry(space) {
+            e.insert(s.vault.blob_key(space).map_err(|e| e.to_string())?);
+        }
+        parts.push((n, space, sealed));
+    }
+    Ok(Sealed {
+        id,
+        hash: info.hash,
+        size: info.size,
+        parts,
+        keys,
+    })
+}
+
+/// The pieces opened, joined and checked against the file's SHA-256 (any thread).
+pub fn open_sealed(f: Sealed) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(f.size as usize);
+    for (n, space, sealed) in &f.parts {
+        let plain = f.keys[space]
+            .open(f.id, *n, sealed)
+            .map_err(|e| e.to_string())?;
+        out.extend_from_slice(&plain);
+    }
+    if hex(&sha2::Sha256::digest(&out)) != f.hash {
+        return Err(tr("This file is damaged (its content does not match)").to_owned());
+    }
+    Ok(out)
+}
+
+/// A file's content, read and checked, on this thread (small files: previews, a copy saved).
+pub fn read_plain(s: &Session, id: PageId) -> Result<Vec<u8>, String> {
+    open_sealed(sealed_of(s, id)?)
+}
+
+/// A file's content kept whole, in sealed pieces, on this thread (the demo, a small file).
+pub fn store_file(
+    s: &Session,
+    space: SpaceId,
+    id: PageId,
+    name: &str,
+    bytes: &[u8],
+) -> Result<FileInfo, String> {
+    let key = s.vault.blob_key(space).map_err(|e| e.to_string())?;
+    let pieces: Vec<&[u8]> = if bytes.is_empty() {
+        vec![&[]]
+    } else {
+        bytes.chunks(CHUNK).collect()
+    };
+    for (n, p) in pieces.iter().enumerate() {
+        let sealed = key.seal(id, n as u32, p).map_err(|e| e.to_string())?;
+        s.vault
+            .put_sealed_blob(space, id, n as u32, &sealed)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(FileInfo {
+        size: bytes.len() as u64,
+        ext: ext_of(name),
+        hash: hex(&sha2::Sha256::digest(bytes)),
+        chunks: pieces.len() as u32,
+    })
+}
+
+/// What an upload finds: the folders to make (their path under the place chosen), the files.
+struct Plan {
+    dirs: Vec<Vec<String>>,
+    files: Vec<(Vec<String>, PathBuf, String, u64)>,
+}
+
+fn plan_upload(paths: &[PathBuf]) -> Plan {
+    fn walk(p: &mut Plan, path: &Path, rel: Vec<String>, depth: u8) {
+        let Ok(md) = std::fs::metadata(path) else {
+            return;
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.starts_with('.') {
+            return;
+        }
+        if md.is_dir() {
+            if depth > 12 {
+                return;
+            }
+            let mut here = rel;
+            here.push(name);
+            p.dirs.push(here.clone());
+            let mut entries: Vec<_> = std::fs::read_dir(path)
+                .map(|r| r.filter_map(Result::ok).collect())
+                .unwrap_or_default();
+            entries.sort_by_key(|e| e.file_name());
+            for e in entries {
+                walk(p, &e.path(), here.clone(), depth + 1);
+            }
+        } else if md.is_file() {
+            p.files.push((rel, path.to_path_buf(), name, md.len()));
+        }
+    }
+    let mut p = Plan {
+        dirs: vec![],
+        files: vec![],
+    };
+    for path in paths {
+        walk(&mut p, path, vec![], 0);
+    }
+    p
+}
+
+/// Reads piece `n` of a file on disk, adds it to the hash, seals it.
+fn read_seal(
+    path: &Path,
+    n: u32,
+    key: &cleis_store::BlobKey,
+    id: PageId,
+    mut hasher: sha2::Sha256,
+) -> Result<(Vec<u8>, sha2::Sha256, u64), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    f.seek(SeekFrom::Start(u64::from(n) * CHUNK as u64))
+        .map_err(|e| e.to_string())?;
+    let mut buf = Vec::with_capacity(CHUNK);
+    f.take(CHUNK as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    hasher.update(&buf);
+    let sealed = key.seal(id, n, &buf).map_err(|e| e.to_string())?;
+    Ok((sealed, hasher, buf.len() as u64))
+}
+
+/// Where uploaded files go: the place in the tree, and the page whose blocks show them (a drop
+/// on a page, "/" › File), after which block.
+#[derive(Clone)]
+pub struct UploadTo {
+    pub space: SpaceId,
+    pub parent: Option<PageId>,
+    pub blocks: Option<(PageId, Option<String>)>,
+}
+
+/// The extension of a file name, lowercase.
+fn ext_of(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+impl CleisApp {
+    /// Upload files… (the Library's right-click, a folder's Upload): the system's picker.
+    pub fn upload_prompt(&mut self, to: UploadTo, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: true,
+            multiple: true,
+            prompt: Some(tr("Upload").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && !paths.is_empty()
+            {
+                this.update(cx, |this, cx| this.upload_paths(to, paths, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Uploads files and folders (folders become folders of the Library): each file is read
+    /// and sealed piece by piece away from the interface, its node made once all its pieces
+    /// are kept (a file half read leaves nothing behind).
+    pub fn upload_paths(&mut self, to: UploadTo, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.load_library();
+        cx.spawn(async move |this, cx| {
+            let plan = cx
+                .background_spawn(async move { plan_upload(&paths) })
+                .await;
+            if plan.files.is_empty() && plan.dirs.is_empty() {
+                return;
+            }
+            // The folders first, in their order.
+            let Ok(folders) = this.update(cx, |this, cx| {
+                let mut made: HashMap<Vec<String>, PageId> = HashMap::new();
+                for d in &plan.dirs {
+                    let parent = if d.len() > 1 {
+                        made.get(&d[..d.len() - 1]).copied()
+                    } else {
+                        to.parent
+                    };
+                    if let Some(id) =
+                        this.add_folder_node(to.space, parent, d.last().map_or("", |x| x), cx)
+                    {
+                        made.insert(d.clone(), id);
+                    }
+                }
+                if let Some(s) = this.session() {
+                    s.library.files.uploads = plan
+                        .files
+                        .iter()
+                        .map(|(_, _, name, size)| Upload {
+                            name: name.clone(),
+                            done: 0,
+                            total: *size,
+                        })
+                        .collect();
+                }
+                cx.notify();
+                made
+            }) else {
+                return;
+            };
+            let mut after = to.blocks.as_ref().and_then(|(_, b)| b.clone());
+            let mut failed: Vec<String> = vec![];
+            for (i, (rel, path, name, size)) in plan.files.into_iter().enumerate() {
+                let parent = if rel.is_empty() {
+                    to.parent
+                } else {
+                    folders.get(&rel).copied().or(to.parent)
+                };
+                let Ok(Some(key)) = this.update(cx, |this, _| {
+                    this.session().and_then(|s| s.vault.blob_key(to.space).ok())
+                }) else {
+                    return;
+                };
+                let id = PageId::new();
+                let chunks = size.div_ceil(CHUNK as u64).max(1) as u32;
+                let mut hasher = sha2::Sha256::new();
+                let mut ok = true;
+                for n in 0..chunks {
+                    let (p, k) = (path.clone(), key.clone());
+                    let h = hasher.clone();
+                    let res = cx
+                        .background_spawn(async move { read_seal(&p, n, &k, id, h) })
+                        .await;
+                    match res {
+                        Ok((sealed, h2, len)) => {
+                            hasher = h2;
+                            let kept = this.update(cx, |this, cx| {
+                                let Some(s) = this.session() else {
+                                    return false;
+                                };
+                                let r = s.vault.put_sealed_blob(to.space, id, n, &sealed);
+                                if let Some(u) = s.library.files.uploads.get_mut(i) {
+                                    u.done += len;
+                                }
+                                cx.notify();
+                                r.is_ok()
+                            });
+                            if !matches!(kept, Ok(true)) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                let info = FileInfo {
+                    size,
+                    ext: ext_of(&name),
+                    hash: hex(&hasher.finalize()),
+                    chunks,
+                };
+                let made = this.update(cx, |this, cx| {
+                    if !ok {
+                        if let Some(s) = this.session() {
+                            let _ = s.vault.purge_blobs(id, 0);
+                        }
+                        return None;
+                    }
+                    this.add_file_node(to.space, parent, id, &name, &info, cx);
+                    // Shown in the page it was dropped on (D-157), one after the other.
+                    if rel.is_empty()
+                        && let Some((page, _)) = &to.blocks
+                    {
+                        let mut b = Block::new(BlockKind::File, "");
+                        b.target = Some(Target::Page(id).key());
+                        let bid = b.id.clone();
+                        let place = match &after {
+                            Some(a) => Place::After(a.clone()),
+                            None => Place::End,
+                        };
+                        this.lib_change(*page, |d| d.insert(place, &b).map(|_| ()), cx);
+                        return Some(bid);
+                    }
+                    None
+                });
+                match made {
+                    Ok(Some(bid)) => after = Some(bid),
+                    Ok(None) if !ok => failed.push(name),
+                    Ok(None) => {}
+                    Err(_) => return,
+                }
+            }
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    s.library.files.uploads.clear();
+                    if !failed.is_empty() {
+                        s.toast = Some(crate::trf!("Not uploaded: {}", failed.join(", ")).into());
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn add_folder_node(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        name: &str,
+        _cx: &mut Context<Self>,
+    ) -> Option<PageId> {
+        let s = self.session()?;
+        let id = PageId::new();
+        let d = PageDoc::new(id, NodeKind::Folder, name, parent);
+        if let Some(m) = me(s, space) {
+            let _ = d.set_author(m);
+            d.touch(Some(m));
+        }
+        place_last(s, &d, space, parent);
+        s.library.nodes.insert(id, Node::new(space, d));
+        save(s, id);
+        Some(id)
+    }
+
+    /// A file of the Library, its pieces already kept.
+    pub fn add_file_node(
+        &mut self,
+        space: SpaceId,
+        parent: Option<PageId>,
+        id: PageId,
+        name: &str,
+        info: &FileInfo,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let d = PageDoc::new_file(id, name, parent, info);
+        let _ = d.set_icon(Some(&format!("cleis:{}", FileType::of(&info.ext).icon())));
+        if let Some(m) = me(s, space) {
+            let _ = d.set_author(m);
+            d.touch(Some(m));
+        }
+        place_last(s, &d, space, parent);
+        s.library.nodes.insert(id, Node::new(space, d));
+        save(s, id);
+        cx.notify();
+    }
+
+    /// The viewer, on `file` (D-139): its content read, then drawn by its kind.
+    pub fn open_file(&mut self, file: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some((_, info, _)) = file_of(s, file) else {
+            return;
+        };
+        let ty = FileType::of(&info.ext);
+        s.library.files.selected = Some(file);
+        let shown_here = matches!(
+            ty,
+            FileType::Image
+                | FileType::Pdf
+                | FileType::Text
+                | FileType::Html
+                | FileType::Sheet
+                | FileType::Word
+        ) && info.size <= VIEW_MAX
+            && !(ty == FileType::Word && info.ext != "docx");
+        if !shown_here {
+            s.library.files.viewer = Some(Viewer {
+                file,
+                content: Content::System,
+                sheet: 0,
+            });
+            cx.notify();
+            return;
+        }
+        s.library.files.viewer = Some(Viewer {
+            file,
+            content: Content::Loading,
+            sheet: 0,
+        });
+        let sealed = match sealed_of(s, file) {
+            Ok(f) => f,
+            Err(e) => {
+                set_content(s, file, Content::Error(e));
+                cx.notify();
+                return;
+            }
+        };
+        let ext = info.ext.clone();
+        cx.notify();
+        // Opened, checked and read away from the interface; a PDF's pages come one by one.
+        let (tx, rx) = async_channel::unbounded::<Result<Content, String>>();
+        cx.background_spawn(async move {
+            let bytes = match open_sealed(sealed) {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = tx.send_blocking(Err(e));
+                    return;
+                }
+            };
+            let c = match ty {
+                FileType::Image => match image_format(&ext) {
+                    Some(f) => Ok(Content::Image(Arc::new(gpui_kit::Image::from_bytes(
+                        f, bytes,
+                    )))),
+                    None => Ok(Content::System),
+                },
+                FileType::Text | FileType::Html => {
+                    let mut text =
+                        String::from_utf8_lossy(&bytes[..bytes.len().min(TEXT_MAX)]).into_owned();
+                    if bytes.len() > TEXT_MAX {
+                        text.push_str("\n…");
+                    }
+                    Ok(Content::Text(text))
+                }
+                FileType::Pdf => {
+                    let mut pages: Vec<Arc<gpui_kit::Image>> = vec![];
+                    let mut failed = None;
+                    pdf_pages(bytes, 1.6, PDF_PAGES, |r| match r {
+                        Ok((img, total)) => {
+                            pages.push(img);
+                            tx.send_blocking(Ok(Content::Pdf(pages.clone(), total)))
+                                .is_ok()
+                        }
+                        Err(e) => {
+                            failed = Some(e);
+                            false
+                        }
+                    });
+                    match failed {
+                        Some(e) => Err(e),
+                        None if pages.is_empty() => Err(tr("This PDF cannot be read").to_owned()),
+                        None => return,
+                    }
+                }
+                FileType::Sheet => read_sheets(&ext, &bytes),
+                FileType::Word => read_docx(&bytes).map(Content::Doc),
+                _ => Ok(Content::System),
+            };
+            let _ = tx.send_blocking(c);
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            while let Ok(r) = rx.recv().await {
+                let go_on = this
+                    .update(cx, |this, cx| {
+                        let Some(s) = this.session() else {
+                            return false;
+                        };
+                        if !s
+                            .library
+                            .files
+                            .viewer
+                            .as_ref()
+                            .is_some_and(|v| v.file == file)
+                        {
+                            return false;
+                        }
+                        set_content(s, file, r.unwrap_or_else(Content::Error));
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go_on {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn close_viewer(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.files.viewer = None;
+        }
+        cx.notify();
+    }
+
+    /// ← / →: the file before or after in its folder.
+    pub fn viewer_step(&mut self, by: i32, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(cur) = s.library.files.viewer.as_ref().map(|v| v.file) else {
+            return;
+        };
+        let all = siblings(s, cur);
+        let Some(i) = all.iter().position(|x| *x == cur) else {
+            return;
+        };
+        let j = i as i32 + by;
+        if j < 0 || j as usize >= all.len() {
+            return;
+        }
+        let next = all[j as usize];
+        self.open_file(next, cx);
+    }
+
+    /// The file written in a folder of the computer, then opened by its app (3D models: Obview
+    /// 3D when it is installed). The copy is erased when Cleis locks.
+    pub fn open_with_system(&mut self, file: PageId, obview: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some((_, _, name)) = file_of(s, file) else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("cleis-open-{}", std::process::id()));
+        let path = dir.join(safe_name(&name));
+        s.library.files.temp.push(dir.clone());
+        self.write_plain_to(
+            file,
+            path,
+            move |this, path, cx| {
+                if obview && let Some(exe) = obview_path() {
+                    if std::process::Command::new(exe).arg(&path).spawn().is_ok() {
+                        return;
+                    }
+                } else if obview && cfg!(target_os = "macos") {
+                    let ok = std::process::Command::new("open")
+                        .args(["-a", "Obview 3D"])
+                        .arg(&path)
+                        .spawn()
+                        .is_ok();
+                    if ok {
+                        return;
+                    }
+                }
+                let _ = this;
+                cx.open_with_system(&path);
+            },
+            cx,
+        );
+    }
+
+    /// Save a copy…: the file written where the user says.
+    pub fn save_file_copy(&mut self, file: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some((_, _, name)) = file_of(s, file) else {
+            return;
+        };
+        let dir = directories::UserDirs::new()
+            .and_then(|u| u.download_dir().map(Path::to_path_buf))
+            .unwrap_or_else(std::env::temp_dir);
+        let rx = cx.prompt_for_new_path(&dir, Some(&safe_name(&name)));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = rx.await {
+                this.update(cx, |this, cx| {
+                    this.write_plain_to(
+                        file,
+                        path,
+                        |this, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.toast = Some(tr("Copy saved").into());
+                            }
+                            cx.notify();
+                        },
+                        cx,
+                    )
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Writes a file's content to `path` piece by piece (opened away from the interface), then
+    /// calls `done`.
+    fn write_plain_to(
+        &mut self,
+        file: PageId,
+        path: PathBuf,
+        done: impl FnOnce(&mut CleisApp, PathBuf, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let Some((_, info, _)) = file_of(s, file) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let Ok(mut out) = std::fs::File::create(&path) else {
+                this.update(cx, |this, cx| {
+                    if let Some(s) = this.session() {
+                        s.toast = Some(tr("Could not write the file").into());
+                    }
+                    cx.notify();
+                })
+                .ok();
+                return;
+            };
+            let mut hasher = sha2::Sha256::new();
+            for n in 0..info.chunks.max(1) {
+                let Ok(Some((sealed, key))) = this.update(cx, |this, _| {
+                    let s = this.session()?;
+                    let (space, sealed) = s.vault.sealed_blob(file, n).ok()??;
+                    Some((sealed, s.vault.blob_key(space).ok()?))
+                }) else {
+                    break;
+                };
+                let h = hasher.clone();
+                let mut o = out;
+                // Opened, hashed and written away from the interface.
+                let r = cx
+                    .background_spawn(async move {
+                        let plain = key.open(file, n, &sealed).map_err(|e| e.to_string());
+                        let res = plain.and_then(|plain| {
+                            let mut h = h;
+                            h.update(&plain);
+                            std::io::Write::write_all(&mut o, &plain)
+                                .map(|_| h)
+                                .map_err(|e| e.to_string())
+                        });
+                        (o, res)
+                    })
+                    .await;
+                out = r.0;
+                match r.1 {
+                    Ok(h) => hasher = h,
+                    Err(_) => break,
+                }
+            }
+            drop(out);
+            let good = hex(&hasher.finalize()) == info.hash;
+            this.update(cx, |this, cx| {
+                if good {
+                    done(this, path, cx);
+                } else {
+                    let _ = std::fs::remove_file(&path);
+                    if let Some(s) = this.session() {
+                        s.toast = Some(tr("This file has not fully arrived yet").into());
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Lock: the copies opened with the computer's apps are erased.
+    pub fn erase_opened_copies(&mut self) {
+        if let Some(s) = self.session() {
+            for d in s.library.files.temp.drain(..) {
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+    }
+
+    /// A file block shown as one line, or as its preview again.
+    pub fn file_block_view(
+        &mut self,
+        page: PageId,
+        block: &str,
+        line: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let b = block.to_owned();
+        self.lib_change(page, |d| d.set_view(&b, line.then_some("link")), cx);
+        if let Some(s) = self.session() {
+            s.ctx = None;
+        }
+    }
+
+    /// Protection › (D-138): set here for everything under it, or as above.
+    pub fn set_protection(&mut self, id: PageId, p: Option<Protection>, cx: &mut Context<Self>) {
+        self.lib_change(id, |d| d.set_protection(p), cx);
+        if let Some(s) = self.session() {
+            s.ctx = None;
+        }
+        cx.notify();
+    }
+}
+
+/// A node made last under `parent`.
+fn place_last(s: &mut Session, d: &PageDoc, space: SpaceId, parent: Option<PageId>) {
+    let last = children(&s.library, space, parent)
+        .last()
+        .and_then(|l| s.library.nodes.get(l))
+        .map(|n| n.meta.order);
+    let _ = d.set_order(cleis_core::library::order_between(last, None));
+    if let Some(m) = me(s, space) {
+        let _ = d.set_author(m);
+        d.touch(Some(m));
+    } else {
+        d.touch(None);
+    }
+}
+
+fn set_content(s: &mut Session, file: PageId, c: Content) {
+    if let Some(v) = s.library.files.viewer.as_mut().filter(|v| v.file == file) {
+        v.content = c;
+    }
+}
+
+/// A name the computer accepts for a copy.
+fn safe_name(name: &str) -> String {
+    let n: String = name
+        .chars()
+        .map(|c| {
+            if "\\/:*?\"<>|".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if n.trim().is_empty() {
+        "file".to_owned()
+    } else {
+        n
+    }
+}
+
+/// Where Obview 3D is installed, when it is.
+pub fn obview_path() -> Option<PathBuf> {
+    let mut places: Vec<PathBuf> = vec![];
+    if cfg!(windows) {
+        for var in ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(base) = std::env::var_os(var) {
+                let base = PathBuf::from(base);
+                places.push(base.join("Programs").join("Obview 3D").join("obview.exe"));
+                places.push(base.join("Obview 3D").join("obview.exe"));
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        places.push(PathBuf::from(
+            "/Applications/Obview 3D.app/Contents/MacOS/obview",
+        ));
+    } else {
+        for dir in std::env::var("PATH").unwrap_or_default().split(':') {
+            places.push(Path::new(dir).join("obview"));
+        }
+    }
+    places.into_iter().find(|p| p.is_file())
+}
+
+fn image_format(ext: &str) -> Option<gpui_kit::ImageFormat> {
+    use gpui_kit::ImageFormat as F;
+    Some(match ext {
+        "png" => F::Png,
+        "jpg" | "jpeg" => F::Jpeg,
+        "webp" => F::Webp,
+        "gif" => F::Gif,
+        "svg" => F::Svg,
+        "bmp" => F::Bmp,
+        "tif" | "tiff" => F::Tiff,
+        "ico" => F::Ico,
+        _ => return None,
+    })
+}
+
+/// A PDF's pages drawn (hayro, on the processor), sent one by one with the page count.
+fn pdf_pages(
+    bytes: Vec<u8>,
+    scale: f32,
+    max: usize,
+    mut each: impl FnMut(Result<(Arc<gpui_kit::Image>, usize), String>) -> bool,
+) {
+    use hayro::hayro_syntax::Pdf;
+    let pdf = match Pdf::new(bytes) {
+        Ok(p) => p,
+        Err(_) => {
+            each(Err(tr("This PDF cannot be read").to_owned()));
+            return;
+        }
+    };
+    let settings = hayro::hayro_interpret::InterpreterSettings::default();
+    let cache = hayro::RenderCache::new();
+    let render = hayro::RenderSettings::default();
+    let pix = hayro::PixmapSettings {
+        x_scale: scale,
+        y_scale: scale,
+        bg_color: hayro::vello_cpu::color::palette::css::WHITE,
+    };
+    let pages = pdf.pages();
+    let total = pages.len();
+    for page in pages.iter().take(max) {
+        let p = hayro::render(page, &cache, &settings, &render, &pix);
+        let Ok(png) = p.into_png() else { continue };
+        let img = Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png));
+        if !each(Ok((img, total))) {
+            return;
+        }
+    }
+}
+
+/// The first page of a PDF, small (a preview).
+fn pdf_first_page(bytes: Vec<u8>) -> Option<Arc<gpui_kit::Image>> {
+    let mut first = None;
+    pdf_pages(bytes, 0.5, 1, |r| {
+        first = r.ok().map(|(i, _)| i);
+        false
+    });
+    first
+}
+
+fn read_sheets(ext: &str, bytes: &[u8]) -> Result<Content, String> {
+    if ext == "csv" || ext == "tsv" {
+        let text = String::from_utf8_lossy(bytes);
+        let sep = if ext == "tsv" { '\t' } else { ',' };
+        let rows = csv_rows(&text, sep);
+        return Ok(Content::Sheet(vec![(String::new(), rows)]));
+    }
+    use calamine::Reader;
+    let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes.to_vec()))
+        .map_err(|e| e.to_string())?;
+    let mut out = vec![];
+    for name in wb.sheet_names().to_owned() {
+        let Ok(range) = wb.worksheet_range(&name) else {
+            continue;
+        };
+        let rows: Vec<Vec<String>> = range
+            .rows()
+            .take(SHEET_ROWS)
+            .map(|r| r.iter().take(SHEET_COLS).map(|c| c.to_string()).collect())
+            .collect();
+        out.push((name, rows));
+    }
+    if out.is_empty() {
+        return Err(tr("This spreadsheet has no sheet").to_owned());
+    }
+    Ok(Content::Sheet(out))
+}
+
+/// The rows of a CSV text (quotes kept as the format says).
+fn csv_rows(text: &str, sep: char) -> Vec<Vec<String>> {
+    let mut rows = vec![];
+    let mut row = vec![];
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    cell.push('"');
+                    chars.next();
+                }
+                '"' => quoted = false,
+                _ => cell.push(c),
+            }
+            continue;
+        }
+        match c {
+            '"' => quoted = true,
+            c if c == sep => row.push(std::mem::take(&mut cell)),
+            '\r' => {}
+            '\n' => {
+                row.push(std::mem::take(&mut cell));
+                rows.push(std::mem::take(&mut row));
+                if rows.len() >= SHEET_ROWS {
+                    return rows;
+                }
+            }
+            _ => cell.push(c),
+        }
+    }
+    if !cell.is_empty() || !row.is_empty() {
+        row.push(cell);
+        rows.push(row);
+    }
+    rows
+}
+
+/// A Word document's text, headings and tables (its `word/document.xml`).
+fn read_docx(bytes: &[u8]) -> Result<Vec<DocPart>, String> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let mut xml = String::new();
+    {
+        let mut f = z
+            .by_name("word/document.xml")
+            .map_err(|_| tr("This document cannot be read").to_owned())?;
+        std::io::Read::read_to_string(&mut f, &mut xml).map_err(|e| e.to_string())?;
+    }
+    Ok(docx_parts(&xml))
+}
+
+/// The parts of a `document.xml`: each paragraph (its style heading or not), each table.
+pub fn docx_parts(xml: &str) -> Vec<DocPart> {
+    let mut out = vec![];
+    let mut i = 0;
+    let body = xml.find("<w:body").map_or(xml, |b| &xml[b..]);
+    while i < body.len() {
+        let rest = &body[i..];
+        let p = rest
+            .find("<w:p>")
+            .into_iter()
+            .chain(rest.find("<w:p "))
+            .min();
+        let tb = rest.find("<w:tbl>");
+        match (p, tb) {
+            (Some(p), t) if t.is_none_or(|t| p < t) => {
+                let start = p;
+                let end = rest[start..]
+                    .find("</w:p>")
+                    .map_or(rest.len(), |e| start + e + 6);
+                let seg = &rest[start..end];
+                let text = runs_text(seg);
+                let level = seg.find("w:pStyle w:val=\"").and_then(|k| {
+                    let v = &seg[k + 16..];
+                    let v = &v[..v.find('"').unwrap_or(0)];
+                    let l = v.to_ascii_lowercase();
+                    if l.starts_with("heading") || l.starts_with("titre") || l == "title" {
+                        Some(l.chars().last().and_then(|c| c.to_digit(10)).unwrap_or(1) as u8)
+                    } else {
+                        None
+                    }
+                });
+                if !text.trim().is_empty() {
+                    out.push(match level {
+                        Some(l) => DocPart::Heading(l.clamp(1, 3), text),
+                        None => DocPart::Para(text),
+                    });
+                }
+                i += end;
+            }
+            (_, Some(t)) => {
+                let end = rest[t..].find("</w:tbl>").map_or(rest.len(), |e| t + e + 8);
+                let seg = &rest[t..end];
+                let mut rows = vec![];
+                for tr_ in seg.split("<w:tr").skip(1) {
+                    let cells: Vec<String> = tr_
+                        .split("<w:tc>")
+                        .skip(1)
+                        .map(|c| runs_text(c).trim().to_owned())
+                        .collect();
+                    if !cells.is_empty() {
+                        rows.push(cells);
+                    }
+                }
+                out.push(DocPart::Table(rows));
+                i += end;
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
+/// The text of the runs (`<w:t>`) of a part, tabs and breaks kept.
+fn runs_text(seg: &str) -> String {
+    let mut s = String::new();
+    let mut i = 0;
+    while let Some(k) = seg[i..].find("<w:") {
+        let at = i + k;
+        let tag_end = seg[at..].find('>').map_or(seg.len(), |e| at + e + 1);
+        let tag = &seg[at..tag_end];
+        if tag.starts_with("<w:t>") || tag.starts_with("<w:t ") {
+            let close = seg[tag_end..]
+                .find("</w:t>")
+                .map_or(seg.len(), |e| tag_end + e);
+            s.push_str(&unescape(&seg[tag_end..close]));
+            i = close;
+            continue;
+        }
+        if tag.starts_with("<w:tab/") || tag.starts_with("<w:tab ") {
+            s.push('\t');
+        } else if tag.starts_with("<w:br") {
+            s.push('\n');
+        }
+        i = tag_end;
+    }
+    s
+}
+
+fn unescape(t: &str) -> String {
+    t.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+/// The files beside `file` in its folder (or page), in their order.
+pub fn siblings(s: &Session, file: PageId) -> Vec<PageId> {
+    let Some(n) = s.library.nodes.get(&file) else {
+        return vec![];
+    };
+    children(&s.library, n.space, n.meta.parent)
+        .into_iter()
+        .filter(|id| {
+            s.library
+                .nodes
+                .get(id)
+                .is_some_and(|x| x.meta.kind == NodeKind::File)
+        })
+        .collect()
+}
+
+/// The pages that show `file` (its blocks).
+pub fn used_in(s: &Session, file: PageId) -> Vec<PageId> {
+    let key = Target::Page(file).key();
+    s.library
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.meta.trashed.is_none())
+        .filter(|(_, n)| {
+            super::page_blocks::flatten(&n.blocks)
+                .iter()
+                .any(|b| b.kind == BlockKind::File && b.target.as_deref() == Some(key.as_str()))
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// The protection that holds for `id`: its own, or the nearest above, or Readable (D-138).
+pub fn protection_of(s: &Session, id: PageId) -> (Protection, Option<PageId>) {
+    let mut cur = Some(id);
+    let mut depth = 0;
+    while let Some(c) = cur {
+        let Some(n) = s.library.nodes.get(&c) else {
+            break;
+        };
+        if let Some(p) = n.meta.protection {
+            return (p, Some(c));
+        }
+        cur = n.meta.parent;
+        depth += 1;
+        if depth > 64 {
+            break;
+        }
+    }
+    (s.prefs.library.protection_default(), None)
+}
+
+/// The copies opened by an earlier run of Cleis that did not quit (a crash, a power cut).
+pub fn erase_stale_copies() {
+    let mine = format!("cleis-open-{}", std::process::id());
+    let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for e in dir.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with("cleis-open-") && name != mine {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// A file's size as people read it.
+pub fn size_text(bytes: u64) -> String {
+    const K: f64 = 1024.;
+    let b = bytes as f64;
+    if b < K {
+        crate::trf!("{} B", bytes)
+    } else if b < K * K {
+        crate::trf!("{} KB", (b / K).round() as u64)
+    } else if b < K * K * K {
+        crate::trf!("{} MB", one_decimal(b / K / K))
+    } else {
+        crate::trf!("{} GB", one_decimal(b / K / K / K))
+    }
+}
+
+/// 2.4 (1 decimal; a comma in French).
+fn one_decimal(v: f64) -> String {
+    let s = format!("{v:.1}");
+    if crate::i18n::is_french() {
+        s.replace('.', ",")
+    } else {
+        s
+    }
+}
+
+/// A file's preview picture (images, a PDF's first page), read once then kept; `None` for the
+/// other kinds or a file too big.
+pub fn thumb(
+    s: &Session,
+    file: PageId,
+    cx: &mut Context<CleisApp>,
+) -> Option<Arc<gpui_kit::Image>> {
+    let (_, info, _) = file_of(s, file)?;
+    let ty = FileType::of(&info.ext);
+    if !matches!(ty, FileType::Image | FileType::Pdf) || info.size > THUMB_MAX {
+        return None;
+    }
+    let key = (file, info.hash.clone());
+    if let Some(t) = s.library.files.thumbs.borrow().get(&key) {
+        return match t {
+            Thumb::Image(i) => Some(i.clone()),
+            _ => None,
+        };
+    }
+    s.library
+        .files
+        .thumbs
+        .borrow_mut()
+        .insert(key.clone(), Thumb::Loading);
+    let Ok(sealed) = sealed_of(s, file) else {
+        s.library.files.thumbs.borrow_mut().insert(key, Thumb::None);
+        return None;
+    };
+    // Opened (and a PDF's first page drawn) away from the interface, shown at the next frame.
+    let ext = info.ext.clone();
+    let task = cx.background_spawn(async move {
+        let bytes = open_sealed(sealed).ok()?;
+        if ty == FileType::Image {
+            image_format(&ext).map(|f| Arc::new(gpui_kit::Image::from_bytes(f, bytes)))
+        } else {
+            pdf_first_page(bytes)
+        }
+    });
+    cx.spawn(async move |this, cx| {
+        let img = task.await;
+        this.update(cx, |this, cx| {
+            if let Some(s) = this.session() {
+                s.library
+                    .files
+                    .thumbs
+                    .borrow_mut()
+                    .insert(key, img.map_or(Thumb::None, Thumb::Image));
+            }
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
+    None
+}
+
+// ---------- drawing ----------
+
+/// The uploads under way, at the bottom of the sidebar.
+pub fn uploads_line(s: &Session, t: &Tokens) -> Option<AnyElement> {
+    let ups = &s.library.files.uploads;
+    if ups.is_empty() {
+        return None;
+    }
+    let (done, total): (u64, u64) = ups
+        .iter()
+        .fold((0, 0), |(a, b), u| (a + u.done, b + u.total.max(1)));
+    let left = ups.iter().filter(|u| u.done < u.total).count();
+    let pct = (done as f32 / total.max(1) as f32).clamp(0., 1.);
+    Some(
+        div()
+            .id("lib-uploads")
+            .px(px(8.))
+            .py(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .text_size(TEXT_SM)
+            .text_color(t.text_muted)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("upload", 13., t.text_muted))
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .child(crate::trf!("Uploading {} files", left.max(1))),
+                    )
+                    .child(format!("{}%", (pct * 100.).round() as u32)),
+            )
+            .child(
+                div()
+                    .h(px(3.))
+                    .w_full()
+                    .rounded_full()
+                    .bg(t.surface_active)
+                    .child(
+                        div()
+                            .h_full()
+                            .rounded_full()
+                            .bg(t.accent_text)
+                            .w(gpui_kit::relative(pct)),
+                    ),
+            )
+            .test_support()
+            .into_any_element(),
+    )
+}
+
+/// A file's line in a folder (mockup Lib-Files): name, size, modified, by, used in.
+pub fn file_row(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    let Some(n) = s.library.nodes.get(&id) else {
+        return div().into_any_element();
+    };
+    let Some(info) = n.meta.file.as_ref() else {
+        return div().into_any_element();
+    };
+    let ty = FileType::of(&info.ext);
+    let selected = s.library.files.selected == Some(id);
+    let used = used_in(s, id);
+    let by = n
+        .meta
+        .author
+        .map(|m| super::agenda::person_name(s, &cleis_core::work::Person::Member(m)))
+        .unwrap_or_default();
+    div()
+        .id(SharedString::from(format!("lib-file-{id}")))
+        .h(px(38.))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .px(px(8.))
+        .border_t_1()
+        .border_color(t.line)
+        .cursor_pointer()
+        .when(selected, |d| d.bg(t.accent_soft))
+        .when(!selected, |d| d.hover(|d| d.bg(t.surface_hover)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .font_weight(W_MEDIUM)
+                .child(icon(ty.icon(), 15., t.text_muted))
+                .child(div().truncate().child(n.meta.title.clone())),
+        )
+        .child(
+            div()
+                .w(px(80.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(size_text(info.size)),
+        )
+        .child(
+            div()
+                .w(px(110.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(crate::format::date(n.meta.updated)),
+        )
+        .child(
+            div()
+                .w(px(120.))
+                .truncate()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(by),
+        )
+        .child(
+            div()
+                .w(px(150.))
+                .truncate()
+                .text_size(TEXT_SM)
+                .text_color(if used.is_empty() {
+                    t.text_faint
+                } else {
+                    t.text_muted
+                })
+                .child(match used.first() {
+                    Some(p) => title_of(&s.library, *p),
+                    None => "—".to_owned(),
+                }),
+        )
+        .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
+            if ev.click_count() >= 2 {
+                this.open_file(id, cx);
+            } else if let Some(s) = this.session() {
+                s.library.files.selected = Some(id);
+                cx.notify();
+            }
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(id), Some(n.space)), cx),
+        )
+        .test_support()
+        .into_any_element()
+}
+
+/// The panel of the file chosen in a folder (mockup Lib-Files): its preview, its name, Open,
+/// where it is shown, where it is kept, its protection.
+pub fn file_panel(
+    s: &Session,
+    id: PageId,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<AnyElement> {
+    let n = s.library.nodes.get(&id)?;
+    let info = n.meta.file.clone()?;
+    let ty = FileType::of(&info.ext);
+    let pic = thumb(s, id, cx);
+    let used = used_in(s, id);
+    let (prot, from) = protection_of(s, id);
+    let path: Vec<String> = super::library::path_of(&s.library, id)
+        .into_iter()
+        .filter(|p| *p != id)
+        .map(|p| title_of(&s.library, p))
+        .collect();
+    let mut details = div().flex().flex_col().gap(px(6.));
+    for p in &used {
+        let p = *p;
+        details = details.child(
+            div()
+                .id(SharedString::from(format!("lib-file-used-{p}")))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(icon("link", 13., t.text_muted))
+                .child(tr("Shown in"))
+                .child(
+                    div()
+                        .text_color(t.accent_text)
+                        .cursor_pointer()
+                        .hover(|d| d.underline())
+                        .child(title_of(&s.library, p)),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| this.open_page(p, window, cx)))
+                .test_support(),
+        );
+    }
+    details = details
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(8.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(icon("folder", 13., t.text_muted))
+                .child(div().flex_1().child(if path.is_empty() {
+                    tr("At the top of the section").to_owned()
+                } else {
+                    path.join(" / ")
+                })),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(icon(
+                    if prot == Protection::Encrypted {
+                        "lock"
+                    } else {
+                        "unlock"
+                    },
+                    13.,
+                    t.text_muted,
+                ))
+                .child(match (prot, from) {
+                    (Protection::Readable, Some(f)) if f != id => {
+                        crate::trf!("Readable · like {}", title_of(&s.library, f))
+                    }
+                    (Protection::Encrypted, Some(f)) if f != id => {
+                        crate::trf!("Encrypted · like {}", title_of(&s.library, f))
+                    }
+                    (Protection::Readable, _) => tr("Readable").to_owned(),
+                    (Protection::Encrypted, _) => tr("Encrypted").to_owned(),
+                }),
+        );
+    let model = ty == FileType::Model;
+    Some(
+        div()
+            .id("lib-file-panel")
+            .w(px(320.))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .border_l_1()
+            .border_color(t.line)
+            .bg(t.surface)
+            .child(
+                div()
+                    .id("lib-file-preview")
+                    .h(px(220.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(t.bg)
+                    .overflow_hidden()
+                    .cursor_pointer()
+                    .child(match pic {
+                        Some(img) => gpui_kit::img(img)
+                            .max_w_full()
+                            .max_h(px(220.))
+                            .into_any_element(),
+                        None => icon(ty.icon(), 48., t.text_faint).into_any_element(),
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_file(id, cx)))
+                    .test_support(),
+            )
+            .child(
+                div()
+                    .p(px(14.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(div().font_weight(W_STRONG).child(n.meta.title.clone()))
+                    .child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(format!("{} · {}", tr(ty.name()), size_text(info.size))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(
+                                button("lib-file-open", t, BtnKind::Default, false)
+                                    .child(icon("expand", 13., t.text_muted))
+                                    .child(tr("Open"))
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| this.open_file(id, cx)),
+                                    )
+                                    .test_support(),
+                            )
+                            .child(
+                                button("lib-file-system", t, BtnKind::Default, false)
+                                    .child(if model {
+                                        tr("Open in Obview 3D")
+                                    } else {
+                                        tr("Open with…")
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_with_system(id, model, cx)
+                                    }))
+                                    .test_support(),
+                            )
+                            .child(
+                                icon_button("lib-file-save", t, "download", true)
+                                    .tooltip(tip(tr("Save a copy…")))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.save_file_copy(id, cx)
+                                    }))
+                                    .test_support(),
+                            ),
+                    )
+                    .child(div().h(px(1.)).bg(t.line).my(px(4.)))
+                    .child(details),
+            )
+            .into_any_element(),
+    )
+}
+
+/// The viewer (mockup Lib-Viewer): over the Library, the file shown by its kind, the files of
+/// its folder below; ← → for the others, Esc closes.
+pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let v = s.library.files.viewer.as_ref()?;
+    let id = v.file;
+    let n = s.library.nodes.get(&id)?;
+    let info = n.meta.file.clone()?;
+    let ty = FileType::of(&info.ext);
+    let all = siblings(s, id);
+    let at = all.iter().position(|x| *x == id).unwrap_or(0);
+    let path: Vec<String> = super::library::path_of(&s.library, id)
+        .into_iter()
+        .filter(|p| *p != id)
+        .map(|p| title_of(&s.library, p))
+        .collect();
+    let model = ty == FileType::Model;
+    let body: AnyElement = match &v.content {
+        Content::Loading => div()
+            .text_color(t.text_muted)
+            .child(tr("Opening…"))
+            .into_any_element(),
+        Content::Error(e) => div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(10.))
+            .text_color(t.text_muted)
+            .child(icon("warn", 28., t.warning_text))
+            .child(e.clone())
+            .into_any_element(),
+        Content::Image(img) => div()
+            .size_full()
+            .p(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                gpui_kit::img(img.clone())
+                    .max_w_full()
+                    .max_h_full()
+                    .object_fit(gpui_kit::ObjectFit::Contain),
+            )
+            .into_any_element(),
+        Content::Pdf(pages, total) => {
+            let mut col = div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(16.))
+                .py(px(24.));
+            for (i, p) in pages.iter().enumerate() {
+                col = col.child(
+                    div()
+                        .id(SharedString::from(format!("pdf-page-{i}")))
+                        .bg(gpui_kit::white())
+                        .shadow_lg()
+                        .child(gpui_kit::img(p.clone()).w(px(820.)).max_w_full()),
+                );
+            }
+            if pages.len() < (*total).min(PDF_PAGES) {
+                col = col.child(
+                    div()
+                        .text_color(t.text_muted)
+                        .child(tr("Drawing the pages…")),
+                );
+            }
+            div()
+                .id("viewer-pdf")
+                .size_full()
+                .overflow_y_scroll()
+                .child(col)
+                .into_any_element()
+        }
+        Content::Text(text) => div()
+            .id("viewer-text")
+            .size_full()
+            .overflow_scroll()
+            .p(px(24.))
+            .font_family(FONT_MONO)
+            .text_size(TEXT_SM)
+            .text_color(t.text)
+            .whitespace_normal()
+            .children(text.lines().take(20_000).map(|l| div().child(l.to_owned())))
+            .into_any_element(),
+        Content::Sheet(sheets) => sheet_view(sheets, v.sheet, t, cx),
+        Content::Doc(parts) => doc_view(parts, t),
+        Content::System => div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.))
+            .child(icon(ty.icon(), 56., t.text_faint))
+            .child(div().font_weight(W_STRONG).child(n.meta.title.clone()))
+            .child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .child(format!("{} · {}", tr(ty.name()), size_text(info.size))),
+            )
+            .child(
+                button("viewer-system-open", t, BtnKind::Primary, false)
+                    .child(if model {
+                        tr("Open in Obview 3D")
+                    } else {
+                        tr("Open with…")
+                    })
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.open_with_system(id, model, cx)),
+                    )
+                    .test_support(),
+            )
+            .into_any_element(),
+    };
+    let mut strip = div()
+        .h(px(84.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .px(px(14.))
+        .bg(t.surface)
+        .border_t_1()
+        .border_color(t.line);
+    // 24 at most, the one shown among them.
+    let from = at.saturating_sub(11).min(all.len().saturating_sub(24));
+    for (i, f) in all.iter().enumerate().skip(from).take(24) {
+        let f = *f;
+        let on = f == id;
+        let fty = type_of(s, f);
+        let pic = thumb(s, f, cx);
+        strip = strip.child(
+            div()
+                .id(SharedString::from(format!("viewer-thumb-{i}")))
+                .w(px(96.))
+                .h(px(64.))
+                .flex_none()
+                .rounded(RADIUS_MD)
+                .overflow_hidden()
+                .bg(t.surface_raised)
+                .border_color(if on { t.accent_text } else { t.line })
+                .when(on, |d| d.border_2())
+                .when(!on, |d| d.border_1())
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .child(match pic {
+                    Some(img) => gpui_kit::img(img)
+                        .size_full()
+                        .object_fit(gpui_kit::ObjectFit::Cover)
+                        .into_any_element(),
+                    None => icon(fty.icon(), 18., t.text_muted).into_any_element(),
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.open_file(f, cx)))
+                .test_support(),
+        );
+    }
+    let nav =
+        |id: &'static str, ico: &'static str, by: i32, left: bool, cx: &mut Context<CleisApp>| {
+            div()
+                .absolute()
+                .top(gpui_kit::relative(0.5))
+                .when(left, |d| d.left(px(12.)))
+                .when(!left, |d| d.right(px(12.)))
+                .child(
+                    icon_button(id, t, ico, false)
+                        .size(px(34.))
+                        .bg(t.surface_raised)
+                        .on_click(cx.listener(move |this, _, _, cx| this.viewer_step(by, cx)))
+                        .test_support(),
+                )
+        };
+    let head = div()
+        .h(px(44.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .bg(t.surface)
+        .border_b_1()
+        .border_color(t.line)
+        .child(icon(ty.icon(), 15., t.text_muted))
+        .child(
+            div()
+                .font_weight(W_STRONG)
+                .truncate()
+                .child(n.meta.title.clone()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(format!(
+                    "{}{}",
+                    if path.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{} · ", path.join(" / "))
+                    },
+                    crate::trf!("{} of {}", at + 1, all.len().max(1))
+                )),
+        )
+        .child(
+            button("viewer-open", t, BtnKind::Default, false)
+                .child(if model {
+                    tr("Open in Obview 3D")
+                } else {
+                    tr("Open with…")
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.open_with_system(id, model, cx)))
+                .test_support(),
+        )
+        .child(
+            icon_button("viewer-save", t, "download", false)
+                .tooltip(tip(tr("Save a copy…")))
+                .on_click(cx.listener(move |this, _, _, cx| this.save_file_copy(id, cx)))
+                .test_support(),
+        )
+        .child(
+            icon_button("viewer-close", t, "x", false)
+                .tooltip(tip(tr("Close (Esc)")))
+                .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
+                .test_support(),
+        );
+    Some(
+        div()
+            .id("lib-viewer")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .flex_col()
+            .bg(t.bg)
+            .child(head)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(body)
+                    .when(at > 0, |d| {
+                        d.child(nav("viewer-prev", "chevronL", -1, true, cx))
+                    })
+                    .when(at + 1 < all.len(), |d| {
+                        d.child(nav("viewer-next", "chevronR", 1, false, cx))
+                    }),
+            )
+            .when(all.len() > 1, |d| d.child(strip))
+            .test_support()
+            .into_any_element(),
+    )
+}
+
+fn sheet_view(
+    sheets: &[(String, Vec<Vec<String>>)],
+    at: usize,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let at = at.min(sheets.len().saturating_sub(1));
+    let Some((_, rows)) = sheets.get(at) else {
+        return div().into_any_element();
+    };
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut grid = div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .border_1()
+        .border_color(t.line_strong);
+    for (ri, r) in rows.iter().enumerate() {
+        let mut line = div()
+            .flex()
+            .when(ri > 0, |d| d.border_t_1().border_color(t.line));
+        for ci in 0..cols {
+            line = line.child(
+                div()
+                    .w(px(140.))
+                    .flex_none()
+                    .px(px(8.))
+                    .py(px(4.))
+                    .when(ci > 0, |d| d.border_l_1().border_color(t.line))
+                    .when(ri == 0, |d| d.bg(t.surface).font_weight(W_MEDIUM))
+                    .truncate()
+                    .text_size(TEXT_SM)
+                    .child(r.get(ci).cloned().unwrap_or_default()),
+            );
+        }
+        grid = grid.child(line);
+    }
+    let mut tabs = div().flex().gap(px(2.)).px(px(16.)).pt(px(8.));
+    if sheets.len() > 1 {
+        for (i, (name, _)) in sheets.iter().enumerate() {
+            tabs = tabs.child(
+                div()
+                    .id(SharedString::from(format!("viewer-sheet-{i}")))
+                    .px(px(10.))
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .rounded(RADIUS_SM)
+                    .cursor_pointer()
+                    .when(i == at, |d| d.bg(t.surface_active).font_weight(W_STRONG))
+                    .when(i != at, |d| {
+                        d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
+                    })
+                    .child(name.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(v) =
+                            this.session().and_then(|s| s.library.files.viewer.as_mut())
+                        {
+                            v.sheet = i;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
+        }
+    }
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(tabs)
+        .child(
+            div()
+                .id("viewer-sheet")
+                .flex_1()
+                .min_h_0()
+                .overflow_scroll()
+                .p(px(16.))
+                .child(div().flex().items_start().child(grid)),
+        )
+        .into_any_element()
+}
+
+fn doc_view(parts: &[DocPart], t: &Tokens) -> AnyElement {
+    let mut col = div()
+        .w(px(760.))
+        .max_w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .py(px(32.))
+        .px(px(24.));
+    for p in parts {
+        col = col.child(match p {
+            DocPart::Heading(l, text) => div()
+                .text_size(match l {
+                    1 => px(24.),
+                    2 => px(19.),
+                    _ => px(16.),
+                })
+                .font_weight(W_STRONG)
+                .pt(px(8.))
+                .child(text.clone()),
+            DocPart::Para(text) => div().line_height(px(22.)).child(text.clone()),
+            DocPart::Table(rows) => {
+                let mut g = div()
+                    .flex()
+                    .flex_col()
+                    .border_1()
+                    .border_color(t.line_strong);
+                for (ri, r) in rows.iter().enumerate() {
+                    let mut line = div()
+                        .flex()
+                        .when(ri > 0, |d| d.border_t_1().border_color(t.line));
+                    for (ci, c) in r.iter().enumerate() {
+                        line = line.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .px(px(8.))
+                                .py(px(4.))
+                                .when(ci > 0, |d| d.border_l_1().border_color(t.line))
+                                .text_size(TEXT_SM)
+                                .child(c.clone()),
+                        );
+                    }
+                    g = g.child(line);
+                }
+                g
+            }
+        });
+    }
+    div()
+        .id("viewer-doc")
+        .size_full()
+        .overflow_y_scroll()
+        .flex()
+        .justify_center()
+        .child(col)
+        .into_any_element()
+}
+
+/// A file shown in a page (D-157): an image or a PDF's first page with its name under it, or a
+/// card (icon, name, kind, size); `line`: one line. A click opens the viewer.
+pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    let target = b
+        .target
+        .as_deref()
+        .and_then(Target::parse)
+        .and_then(|tg| match tg {
+            Target::Page(p) => Some(p),
+            _ => None,
+        });
+    let bid = b.id.clone();
+    let Some((id, n)) = target.and_then(|p| s.library.nodes.get(&p).map(|n| (p, n))) else {
+        return div()
+            .id(SharedString::from(format!("blk-file-{bid}")))
+            .h(px(36.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(t.line)
+            .text_color(t.text_faint)
+            .child(icon("file", 15., t.text_faint))
+            .child(tr("File removed"))
+            .into_any_element();
+    };
+    let Some(info) = n.meta.file.clone() else {
+        return div().into_any_element();
+    };
+    let ty = FileType::of(&info.ext);
+    let line = b.view.as_deref() == Some("link");
+    let name = n.meta.title.clone();
+    let caption = format!("{} · {}", tr(ty.name()), size_text(info.size));
+    let open = cx.listener(move |this, _, _, cx| this.open_file(id, cx));
+    if line {
+        return div()
+            .id(SharedString::from(format!("blk-file-{bid}")))
+            .h(px(32.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_SM)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(icon(ty.icon(), 15., t.text_muted))
+            .child(div().text_color(t.accent_text).child(name))
+            .child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(size_text(info.size)),
+            )
+            .on_click(open)
+            .test_support()
+            .into_any_element();
+    }
+    let pic = thumb(s, id, cx);
+    match pic {
+        Some(img) => div()
+            .id(SharedString::from(format!("blk-file-{bid}")))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .cursor_pointer()
+            .child(
+                div()
+                    .rounded(RADIUS_MD)
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(t.line)
+                    .max_h(px(480.))
+                    .child(
+                        gpui_kit::img(img)
+                            .max_w_full()
+                            .max_h(px(480.))
+                            .object_fit(gpui_kit::ObjectFit::Contain),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(icon(ty.icon(), 12., t.text_faint))
+                    .child(name)
+                    .child(div().child(size_text(info.size))),
+            )
+            .on_click(open)
+            .test_support()
+            .into_any_element(),
+        None => div()
+            .id(SharedString::from(format!("blk-file-{bid}")))
+            .w(px(420.))
+            .max_w_full()
+            .p(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .rounded(RADIUS_LG)
+            .border_1()
+            .border_color(t.line)
+            .bg(t.surface)
+            .cursor_pointer()
+            .hover(|d| d.border_color(t.line_strong))
+            .child(
+                div()
+                    .size(px(40.))
+                    .flex_none()
+                    .rounded(RADIUS_MD)
+                    .bg(t.surface_raised)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(ty.icon(), 20., t.text_muted)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().font_weight(W_MEDIUM).truncate().child(name))
+                    .child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(caption),
+                    ),
+            )
+            .on_click(open)
+            .test_support()
+            .into_any_element(),
+    }
+}
+
+// ---------- Settings › Library files (mockup Settings-Files) ----------
+
+/// Readable or Encrypted, as two buttons side by side.
+fn protect_seg(
+    id: String,
+    t: &Tokens,
+    on: Protection,
+    cx: &mut Context<CleisApp>,
+    set: impl Fn(&mut CleisApp, Protection, &mut Context<CleisApp>) + Clone + 'static,
+) -> impl IntoElement {
+    let mut b = super::agenda::seg_box(t);
+    for (k, p, label) in [
+        ("r", Protection::Readable, "Readable"),
+        ("e", Protection::Encrypted, "Encrypted"),
+    ] {
+        let set = set.clone();
+        b = b.child(
+            div()
+                .id(SharedString::from(format!("{id}-{k}")))
+                .h(px(22.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .font_weight(W_MEDIUM)
+                .when(on == p, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on != p, |d| {
+                    d.text_color(t.text_muted)
+                        .hover(|d| d.text_color(t.text).bg(t.surface_hover))
+                })
+                .child(tr(label))
+                .on_click(cx.listener(move |this, _, _, cx| set(this, p, cx)))
+                .test_support(),
+        );
+    }
+    b
+}
+
+/// Settings › Library files: the protection of each folder and page of the Library (what is
+/// under them follows), and of the new top folders (D-138, D-157).
+pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Div {
+    let ui = &s.library;
+    let mut folders = div().flex().flex_col();
+    let mut first = true;
+    for (space, name) in super::library::sections(s) {
+        let tops: Vec<PageId> = children(ui, space, None)
+            .into_iter()
+            .filter(|id| {
+                ui.nodes
+                    .get(id)
+                    .is_some_and(|n| matches!(n.meta.kind, NodeKind::Folder | NodeKind::Page))
+            })
+            .collect();
+        if tops.is_empty() {
+            continue;
+        }
+        folders = folders.child(
+            div()
+                .px(px(14.))
+                .pt(px(if first { 10. } else { 14. }))
+                .pb(px(4.))
+                .text_size(TEXT_XS)
+                .font_weight(W_MEDIUM)
+                .text_color(t.text_muted)
+                .child(name),
+        );
+        first = false;
+        for top in tops {
+            folders = folders.child(protect_row(s, top, 0, t, cx));
+            // One level below: folders and pages, which may differ from their top.
+            for sub in children(ui, space, Some(top)) {
+                if ui
+                    .nodes
+                    .get(&sub)
+                    .is_some_and(|n| n.meta.kind == NodeKind::Folder)
+                {
+                    folders = folders.child(protect_row(s, sub, 1, t, cx));
+                }
+            }
+        }
+    }
+    let default = s.prefs.library.protection_default();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(
+            div()
+                .text_size(TEXT_XL)
+                .line_height(px(26.))
+                .font_weight(W_STRONG)
+                .child(tr("Library files")),
+        )
+        .child(
+            section(t)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(section_title(t, "Protection by folder"))
+                        .child(
+                            div()
+                                .id("set-files-info")
+                                .child(icon("info", 14., t.text_faint))
+                                .tooltip(tip(tr(
+                                    "Readable: ordinary files on the organization's server, open without Cleis; the server's admins can read them. Encrypted: read only by the members with access, in Cleis. In your own vault, every file is encrypted.",
+                                ))),
+                        ),
+                )
+                .child(folders),
+        )
+        .child(
+            section(t)
+                .child(section_title(t, "New folders"))
+                .child(
+                    row(t, true)
+                        .child(div().flex_1().child(tr("Protection of a new top folder")))
+                        .child(protect_seg(
+                            "set-files-default".into(),
+                            t,
+                            default,
+                            cx,
+                            |this, p, cx| {
+                                if let Some(s) = this.session() {
+                                    s.prefs.library.encrypt_new = p == Protection::Encrypted;
+                                    if let Err(e) = s.vault.set_preferences(&s.prefs) {
+                                        s.toast = Some(crate::trf!("Not saved: {}", e).into());
+                                    }
+                                }
+                                cx.notify();
+                            },
+                        )),
+                ),
+        )
+}
+
+fn protect_row(
+    s: &Session,
+    id: PageId,
+    depth: usize,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let Some(n) = s.library.nodes.get(&id) else {
+        return div().into_any_element();
+    };
+    let (p, from) = protection_of(s, id);
+    let note = match from {
+        Some(f) if f == id => None,
+        Some(_) => Some(tr("from above")),
+        None => Some(tr("default")),
+    };
+    div()
+        .h(px(44.))
+        .pl(px(14. + depth as f32 * 20.))
+        .pr(px(14.))
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .border_t_1()
+        .border_color(t.line)
+        .child(super::library::page_icon(
+            t,
+            n.meta.icon.as_deref(),
+            n.meta.kind,
+            15.,
+        ))
+        .child(div().flex_1().truncate().child(title_of(&s.library, id)))
+        .when_some(note, |d, n| {
+            d.child(div().text_size(TEXT_XS).text_color(t.text_faint).child(n))
+        })
+        .child(protect_seg(
+            format!("set-prot-{id}"),
+            t,
+            p,
+            cx,
+            move |this, p, cx| this.set_protection(id, Some(p), cx),
+        ))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_quotes_and_lines() {
+        let r = csv_rows("a,\"b, c\",d\n\"x\"\"y\",2,3\n", ',');
+        assert_eq!(r, vec![vec!["a", "b, c", "d"], vec!["x\"y", "2", "3"]]);
+    }
+
+    #[test]
+    fn docx_paragraphs_headings_tables() {
+        let xml = r#"<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Brief</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:r><w:t>&amp; welcome</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#;
+        let parts = docx_parts(xml);
+        assert!(matches!(&parts[0], DocPart::Heading(1, t) if t == "Brief"));
+        assert!(matches!(&parts[1], DocPart::Para(t) if t == "Hello & welcome"));
+        assert!(
+            matches!(&parts[2], DocPart::Table(r) if r == &vec![vec!["A".to_string(), "B".to_string()]])
+        );
+    }
+
+    #[test]
+    fn names_and_sizes() {
+        assert_eq!(safe_name("a/b:c?.pdf"), "a_b_c_.pdf");
+        assert_eq!(ext_of("Brief v3.PDF"), "pdf");
+        assert!(size_text(5 << 20).contains("5.0"));
+    }
+}

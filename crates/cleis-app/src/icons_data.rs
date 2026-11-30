@@ -3,6 +3,16 @@
 
 pub const ICONS: &[(&str, &[u8])] = &[
     (
+        "icons/image.svg",
+        include_bytes!("../assets/icons/image.svg"),
+    ),
+    ("icons/play.svg", include_bytes!("../assets/icons/play.svg")),
+    ("icons/cube.svg", include_bytes!("../assets/icons/cube.svg")),
+    (
+        "icons/archive.svg",
+        include_bytes!("../assets/icons/archive.svg"),
+    ),
+    (
         "icons/table.svg",
         include_bytes!("../assets/icons/table.svg"),
     ),

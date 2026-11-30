@@ -188,6 +188,11 @@ for theme in ${THEMES:-dark}; do
   shot "lib-edit-$theme" --demo --unlocked --tab library --lib edit --theme $theme
   shot "lib-mention-$theme" --demo --unlocked --tab library --lib mention --theme $theme
   shot "lib-select-$theme" --demo --unlocked --tab library --lib select --theme $theme
+  # Files (D-157): a folder's list and panel, the viewer, the protection, uploads, Settings.
+  for f in files viewer viewer-sheet viewer-doc protection uploading; do
+    shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
+  done
+  shot "settings-files-$theme" --demo --unlocked --tab settings --page files --theme $theme
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme
   shot "ctx-member-$theme" --demo --unlocked --tab settings --page members --menu ctx-member --theme $theme
   shot "confirm-transfer-$theme" --demo --unlocked --tab settings --page members --menu confirm-transfer --theme $theme

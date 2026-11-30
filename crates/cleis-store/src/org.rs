@@ -152,13 +152,34 @@ impl Vault {
 
     /// Rows of `org`'s spaces changed here since they were last agreed with the server.
     pub fn org_dirty(&self, org: &str) -> Result<Vec<Row>> {
+        // One push stays well under the server's 32 MiB (D-157: a file's pieces are 4 MiB
+        // each, sent as base64): the rest goes with the next sync, smallest changes first.
+        const PUSH_BUDGET: usize = 16 << 20;
         let mut st = self.conn.prepare(&format!(
-            "SELECT {ROW_COLS} FROM records r JOIN spaces s ON s.id = r.space WHERE s.org = ?1 AND r.changed > r.pushed"
+            "SELECT {ROW_COLS} FROM records r JOIN spaces s ON s.id = r.space WHERE s.org = ?1 AND r.changed > r.pushed ORDER BY length(r.sealed), r.changed"
         ))?;
-        let rows = st
+        let all: Vec<Row> = st
             .query_map([org], row_from)?
             .collect::<rusqlite::Result<_>>()?;
+        let mut used = 0usize;
+        let mut rows = vec![];
+        for r in all {
+            if !rows.is_empty() && used + r.sealed.len() > PUSH_BUDGET {
+                break;
+            }
+            used += r.sealed.len();
+            rows.push(r);
+        }
         Ok(rows)
+    }
+
+    /// Whether changes of `org` are still waiting to be sent (a push left some for later).
+    pub fn org_has_dirty(&self, org: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM records r JOIN spaces s ON s.id = r.space WHERE s.org = ?1 AND r.changed > r.pushed)",
+            [org],
+            |r| r.get(0),
+        )?)
     }
 
     /// Erasures in `org`'s spaces not yet sent.

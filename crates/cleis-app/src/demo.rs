@@ -1877,6 +1877,14 @@ pub fn library(s: &mut crate::app::Session) {
         None,
     ));
 
+    // Files (D-157): two folders; the brief shown at the end of the Camera kit page too.
+    if let Some((_, brief)) = library_files(s, &mut docs, general, home)
+        && let Some((_, kit)) = docs.iter().find(|(_, d)| d.title() == tr("Camera kit"))
+    {
+        let mut b = Block::new(BlockKind::File, "");
+        b.target = Some(cleis_core::library::Target::Page(brief).key());
+        let _ = kit.insert(Place::End, &b);
+    }
     let projects_id = docs
         .iter()
         .find(|(_, d)| d.kind() == NodeKind::Table)
@@ -1916,7 +1924,8 @@ pub fn library(s: &mut crate::app::Session) {
 }
 
 /// Screenshots of the Library: `--lib projects|person|board|calendar|project|workflow|grading|
-/// social|new|options|context|emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select`.
+/// social|new|options|context|emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select|
+/// files|viewer|viewer-sheet|viewer-doc|protection|uploading`.
 pub fn library_shot(
     app: &mut crate::app::CleisApp,
     what: &str,
@@ -2038,6 +2047,80 @@ pub fn library_shot(
                 }
             }
         }
+        // Files (D-157).
+        "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "protection" | "uploading" => {
+            let folder = find(
+                app,
+                if what == "viewer-doc" {
+                    "Contracts"
+                } else {
+                    "Brand assets"
+                },
+            );
+            if let Some(f) = folder {
+                app.open_page(f, window, cx);
+                let pick = |app: &mut crate::app::CleisApp, ext: &str| {
+                    let s = app.session()?;
+                    s.library
+                        .nodes
+                        .iter()
+                        .find(|(_, n)| {
+                            n.meta.parent == Some(f)
+                                && n.meta.file.as_ref().is_some_and(|i| i.ext == ext)
+                        })
+                        .map(|(id, _)| *id)
+                };
+                match what {
+                    "files" => {
+                        if let Some(id) = pick(app, "pdf")
+                            && let Some(s) = app.session()
+                        {
+                            s.library.files.selected = Some(id);
+                        }
+                    }
+                    "viewer" | "viewer-sheet" | "viewer-doc" => {
+                        let ext = match what {
+                            "viewer" => "pdf",
+                            "viewer-sheet" => "csv",
+                            _ => "docx",
+                        };
+                        if let Some(id) = pick(app, ext) {
+                            app.open_file(id, cx);
+                        }
+                    }
+                    "protection" => {
+                        let space = app
+                            .session()
+                            .and_then(|s| s.library.nodes.get(&f).map(|n| n.space));
+                        app.open_ctx(
+                            crate::screens::ctx::CtxTarget::Lib(Some(f), space),
+                            gpui_kit::point(gpui_kit::px(150.), gpui_kit::px(300.)),
+                            window,
+                            cx,
+                        );
+                        if let Some(m) = app.session().and_then(|s| s.ctx.as_mut()) {
+                            m.sub = Some(crate::screens::ctx::Sub::Protection);
+                        }
+                    }
+                    _ => {
+                        if let Some(s) = app.session() {
+                            s.library.files.uploads = vec![
+                                crate::screens::lib_files::Upload {
+                                    name: "Shoot day 2.mov".into(),
+                                    done: 412 << 20,
+                                    total: 980 << 20,
+                                },
+                                crate::screens::lib_files::Upload {
+                                    name: "Contact sheet.pdf".into(),
+                                    done: 0,
+                                    total: 6 << 20,
+                                },
+                            ];
+                        }
+                    }
+                }
+            }
+        }
         "rich" | "textbar" | "grid-menu" => {
             if let Some(p) = find(app, "Camera kit") {
                 app.open_page(p, window, cx);
@@ -2124,4 +2207,269 @@ pub fn library_shot(
             }
         }
     }
+}
+
+/// A PDF of a few pages made here (title, text, coloured blocks; the standard Helvetica), its
+/// cross-reference table computed: the demo's brief (D-157).
+pub fn sample_pdf(title: &str, pages: &[(&str, &[&str])]) -> Vec<u8> {
+    let esc = |s: &str| {
+        s.replace('\\', "\\\\")
+            .replace('(', "\\(")
+            .replace(')', "\\)")
+    };
+    let mut objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        String::new(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+    ];
+    let mut kids = vec![];
+    for (i, (head, lines)) in pages.iter().enumerate() {
+        let mut c = String::new();
+        // A band of colour, the title, the lines, two blocks.
+        c.push_str("0.16 0.42 0.86 rg 0 772 612 20 re f\n");
+        c.push_str(&format!(
+            "BT /F1 11 Tf 0.4 0.43 0.5 rg 56 740 Td ({}) Tj ET\n",
+            esc(title)
+        ));
+        c.push_str(&format!(
+            "BT /F1 26 Tf 0.1 0.11 0.14 rg 56 690 Td ({}) Tj ET\n",
+            esc(head)
+        ));
+        let mut y = 650;
+        for l in *lines {
+            c.push_str(&format!(
+                "BT /F2 12 Tf 0.22 0.24 0.3 rg 56 {y} Td ({}) Tj ET\n",
+                esc(l)
+            ));
+            y -= 22;
+        }
+        let tint = [(0.93, 0.95, 1.0), (0.96, 0.93, 1.0), (0.92, 0.98, 0.95)][i % 3];
+        c.push_str(&format!(
+            "{} {} {} rg 56 {} 240 160 re f\n",
+            tint.0,
+            tint.1,
+            tint.2,
+            y - 190
+        ));
+        c.push_str(&format!("0.9 0.91 0.94 rg 316 {} 240 160 re f\n", y - 190));
+        c.push_str(&format!(
+            "BT /F2 9 Tf 0.5 0.52 0.58 rg 56 40 Td (Page {} of {}) Tj ET\n",
+            i + 1,
+            pages.len()
+        ));
+        let content = objs.len() + 1;
+        objs.push(format!("<< /Length {} >>\nstream\n{c}endstream", c.len()));
+        kids.push(objs.len() + 1);
+        objs.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content} 0 R >>"
+        ));
+    }
+    objs[1] = format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.iter()
+            .map(|k| format!("{k} 0 R"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        kids.len()
+    );
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut at = vec![];
+    for (i, o) in objs.iter().enumerate() {
+        at.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for a in at {
+        out.extend_from_slice(format!("{a:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+/// A moodboard picture made here: a soft gradient and a few shapes.
+fn sample_board() -> Vec<u8> {
+    let (w, h) = (1200u32, 760u32);
+    let img = image::RgbaImage::from_fn(w, h, |x, y| {
+        let fx = x as f32 / w as f32;
+        let fy = y as f32 / h as f32;
+        let mut c = [30. + 40. * fx + 20. * fy, 60. + 50. * fy, 140. + 90. * fx];
+        let circle = |cx: f32, cy: f32, r: f32| {
+            let (dx, dy) = (x as f32 - cx, y as f32 - cy);
+            dx * dx + dy * dy < r * r
+        };
+        if circle(380., 360., 210.) {
+            c = [245., 196., 92.];
+        }
+        if circle(760., 300., 150.) {
+            c = [236., 112., 99.];
+        }
+        if (880..1080).contains(&x) && (470..660).contains(&y) {
+            c = [240., 242., 247.];
+        }
+        image::Rgba([c[0] as u8, c[1] as u8, c[2] as u8, 255])
+    });
+    let mut png = vec![];
+    let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+    png
+}
+
+/// A Word document made here: a title, paragraphs, a table.
+fn sample_docx() -> Vec<u8> {
+    let p = |style: Option<&str>, t: &str| {
+        let s = style
+            .map(|s| format!("<w:pPr><w:pStyle w:val=\"{s}\"/></w:pPr>"))
+            .unwrap_or_default();
+        format!("<w:p>{s}<w:r><w:t xml:space=\"preserve\">{t}</w:t></w:r></w:p>")
+    };
+    let cell = |t: &str| format!("<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>");
+    let row = |a: &str, b: &str| format!("<w:tr>{}{}</w:tr>", cell(a), cell(b));
+    let body = [
+        p(Some("Title"), "Studio lease"),
+        p(
+            None,
+            "Between Example Studio and Example Estates, for the second floor of 12 Example Street.",
+        ),
+        p(Some("Heading1"), "Terms"),
+        p(
+            None,
+            "The lease runs for three years from 1 March 2027. Either party may end it with six months' notice.",
+        ),
+        format!(
+            "<w:tbl>{}{}{}</w:tbl>",
+            row("Monthly rent", "2 400 EUR"),
+            row("Deposit", "4 800 EUR"),
+            row("Service charge", "180 EUR")
+        ),
+        p(Some("Heading1"), "Signatures"),
+        p(None, "Signed in two copies, one for each party."),
+    ]
+    .concat();
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
+    );
+    let mut out = vec![];
+    {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut out));
+        let o = zip::write::SimpleFileOptions::default();
+        let _ = z.start_file("[Content_Types].xml", o);
+        let _ = std::io::Write::write_all(
+            &mut z,
+            br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#,
+        );
+        let _ = z.start_file("word/document.xml", o);
+        let _ = std::io::Write::write_all(&mut z, xml.as_bytes());
+        let _ = z.finish();
+    }
+    out
+}
+
+/// The Library's files of the demo (D-157): Brand assets (readable) in the team's section,
+/// Contracts (encrypted) in Private, a file shown in a page.
+fn library_files(
+    s: &crate::app::Session,
+    docs: &mut Vec<(cleis_core::SpaceId, cleis_core::library::PageDoc)>,
+    team: cleis_core::SpaceId,
+    home: cleis_core::SpaceId,
+) -> Option<(cleis_core::PageId, cleis_core::PageId)> {
+    use cleis_core::PageId;
+    use cleis_core::library::{FileType, NodeKind, PageDoc, Protection};
+    let tr = |x: &str| crate::i18n::tr_dynamic(x);
+    let folder = |title: &str, p: Protection, order: f64| {
+        let d = PageDoc::new(PageId::new(), NodeKind::Folder, title, None);
+        let _ = d.set_protection(Some(p));
+        let _ = d.set_order(order);
+        d
+    };
+    let brand = folder(&tr("Brand assets"), Protection::Readable, 40.);
+    let contracts = folder(&tr("Contracts"), Protection::Encrypted, 41.);
+    let (brand_id, contracts_id) = (brand.id, contracts.id);
+    docs.push((team, brand));
+    docs.push((home, contracts));
+    let brief = sample_pdf(
+        "Example Studio - Spring launch",
+        &[
+            (
+                "Spring launch brief",
+                &[
+                    "Launch the new range on 14 March, online and in the two shops.",
+                    "Audience: returning customers first, then the newsletter.",
+                    "Budget: 18 000 EUR, film and print included.",
+                ],
+            ),
+            (
+                "Messages",
+                &[
+                    "Made to last: the same bottle, refilled for years.",
+                    "Three scents, one design.",
+                ],
+            ),
+            (
+                "Planning",
+                &[
+                    "Week 1: film and photos.",
+                    "Week 2: site and newsletter.",
+                    "Week 3: shops dressed, launch evening.",
+                ],
+            ),
+        ],
+    );
+    let mut teaser = Vec::with_capacity(3 << 20);
+    let mut x: u32 = 0x9e37_79b9;
+    for _ in 0..(3u32 << 20) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        teaser.push(x as u8);
+    }
+    let files: Vec<(PageId, &str, Vec<u8>)> = vec![
+        (brand_id, "Spring brief v3.pdf", brief),
+        (brand_id, "Moodboard.png", sample_board()),
+        (
+            brand_id,
+            "Launch budget.csv",
+            b"Item,Supplier,Cost (EUR),Paid\nFilm,Example Films,7200,yes\nPhotos,Example Light,2400,yes\nPrint,Example Print,3100,no\nLaunch evening,Example Venue,4300,no\nNewsletter,In house,0,yes\n"
+                .to_vec(),
+        ),
+        (brand_id, "Launch teaser.mp4", teaser),
+        (
+            brand_id,
+            "Bottle.obj",
+            b"o Bottle\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n".to_vec(),
+        ),
+        (
+            brand_id,
+            "Notes from the shoot.txt",
+            b"Light from the left window until 3 pm.\nKeep the refill shot for the end.\nAsk for the raw files by Friday.\n"
+                .to_vec(),
+        ),
+        (contracts_id, "Studio lease.docx", sample_docx()),
+    ];
+    let mut brief_id = None;
+    for (i, (parent, name, bytes)) in files.into_iter().enumerate() {
+        let id = PageId::new();
+        let space = if parent == contracts_id { home } else { team };
+        let Ok(info) = crate::screens::lib_files::store_file(s, space, id, name, &bytes) else {
+            continue;
+        };
+        let d = PageDoc::new_file(id, name, Some(parent), &info);
+        let _ = d.set_icon(Some(&format!("cleis:{}", FileType::of(&info.ext).icon())));
+        if let Some(m) = crate::screens::library::me(s, space) {
+            let _ = d.set_author(m);
+            d.touch(Some(m));
+        }
+        let _ = d.set_order(i as f64 + 1.);
+        if name.ends_with(".pdf") {
+            brief_id = Some(id);
+        }
+        docs.push((space, d));
+    }
+    brief_id.map(|b| (brand_id, b))
 }

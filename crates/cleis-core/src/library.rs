@@ -28,6 +28,9 @@ pub enum NodeKind {
     Folder,
     /// A table of rows (Project Table, Social media planning…); its rows are pages under it.
     Table,
+    /// A file kept in the Library (lot 4, D-157): its name, size and type here, its content in
+    /// the vault's sealed chunks.
+    File,
 }
 
 impl NodeKind {
@@ -36,13 +39,130 @@ impl NodeKind {
             NodeKind::Page => "page",
             NodeKind::Folder => "folder",
             NodeKind::Table => "table",
+            NodeKind::File => "file",
         }
     }
     fn from_key(k: &str) -> Self {
         match k {
             "folder" => NodeKind::Folder,
             "table" => NodeKind::Table,
+            "file" => NodeKind::File,
             _ => NodeKind::Page,
+        }
+    }
+}
+
+/// How a folder's files are kept on an organization's server (D-138): **Readable**, ordinary
+/// files anyone with the server can open (the default); **Encrypted**, read only by the members
+/// with access. Set on a folder or a page, it holds for everything under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Protection {
+    #[default]
+    Readable,
+    Encrypted,
+}
+
+impl Protection {
+    pub fn key(self) -> &'static str {
+        match self {
+            Protection::Readable => "readable",
+            Protection::Encrypted => "encrypted",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        match k {
+            "readable" => Some(Protection::Readable),
+            "encrypted" => Some(Protection::Encrypted),
+            _ => None,
+        }
+    }
+}
+
+/// A file's description (D-157): its content is cut in `chunks` sealed pieces of the vault.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct FileInfo {
+    pub size: u64,
+    /// The extension, lowercase, without the dot ("pdf", "glb"…).
+    pub ext: String,
+    /// SHA-256 of the content, in hexadecimal: the pieces read back are checked against it.
+    pub hash: String,
+    pub chunks: u32,
+}
+
+/// The largest piece of a file kept in one sealed record (4 MiB).
+pub const CHUNK: usize = 4 << 20;
+
+/// What a file is, for its icon and its viewer (D-139).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileType {
+    Image,
+    Pdf,
+    Video,
+    Audio,
+    Sheet,
+    Word,
+    Slides,
+    Model,
+    Html,
+    Text,
+    Archive,
+    Other,
+}
+
+impl FileType {
+    pub fn of(ext: &str) -> Self {
+        match ext.to_ascii_lowercase().as_str() {
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "ico" | "svg" => {
+                FileType::Image
+            }
+            "pdf" => FileType::Pdf,
+            "mp4" | "mov" | "m4v" | "mkv" | "avi" | "webm" | "wmv" | "mxf" => FileType::Video,
+            "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "aif" | "aiff" => {
+                FileType::Audio
+            }
+            "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "csv" | "tsv" => FileType::Sheet,
+            "docx" | "doc" | "odt" | "rtf" => FileType::Word,
+            "pptx" | "ppt" | "odp" | "key" => FileType::Slides,
+            "glb" | "gltf" | "obj" | "stl" | "fbx" | "step" | "stp" | "iges" | "igs" | "ply"
+            | "3mf" | "usdz" | "dae" => FileType::Model,
+            "html" | "htm" => FileType::Html,
+            "txt" | "md" | "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "log" | "rs"
+            | "py" | "js" | "ts" | "css" | "sh" | "bat" | "ps1" | "c" | "h" | "cpp" | "java"
+            | "go" | "sql" | "srt" | "vtt" => FileType::Text,
+            "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "bz2" | "xz" => FileType::Archive,
+            _ => FileType::Other,
+        }
+    }
+    /// Cleis' icon for it.
+    pub fn icon(self) -> &'static str {
+        match self {
+            FileType::Image => "image",
+            FileType::Pdf | FileType::Word => "file",
+            FileType::Video => "play",
+            FileType::Audio => "music",
+            FileType::Sheet => "table",
+            FileType::Slides => "columns",
+            FileType::Model => "cube",
+            FileType::Html | FileType::Text => "code",
+            FileType::Archive => "archive",
+            FileType::Other => "file",
+        }
+    }
+    /// Its name in a card ("3D model", "PDF"…).
+    pub fn name(self) -> &'static str {
+        match self {
+            FileType::Image => "Image",
+            FileType::Pdf => "PDF",
+            FileType::Video => "Video",
+            FileType::Audio => "Audio",
+            FileType::Sheet => "Spreadsheet",
+            FileType::Word => "Document",
+            FileType::Slides => "Presentation",
+            FileType::Model => "3D model",
+            FileType::Html => "Web page",
+            FileType::Text => "Text",
+            FileType::Archive => "Archive",
+            FileType::Other => "File",
         }
     }
 }
@@ -79,10 +199,13 @@ pub enum BlockKind {
     /// `checked`: the first row is a header.
     Grid,
     Row,
+    /// A file of the Library shown in the page (D-157): `target` = `page:<file>`; `view`:
+    /// `link` for one line, else its preview.
+    File,
 }
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 19] = [
+    pub const ALL: [BlockKind; 20] = [
         BlockKind::Text,
         BlockKind::H1,
         BlockKind::H2,
@@ -102,6 +225,7 @@ impl BlockKind {
         BlockKind::Pages,
         BlockKind::Grid,
         BlockKind::Row,
+        BlockKind::File,
     ];
     pub fn key(self) -> &'static str {
         match self {
@@ -124,6 +248,7 @@ impl BlockKind {
             BlockKind::Pages => "pages",
             BlockKind::Grid => "grid",
             BlockKind::Row => "row",
+            BlockKind::File => "file",
         }
     }
     pub fn from_key(k: &str) -> Self {
@@ -144,6 +269,7 @@ impl BlockKind {
                 | BlockKind::Pages
                 | BlockKind::Grid
                 | BlockKind::Row
+                | BlockKind::File
         )
     }
     /// Enter at the end of such a block makes another of the same kind (a list goes on).
@@ -638,6 +764,18 @@ fn get_str(m: &LoroMap, k: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+fn read_file(m: &LoroMap) -> Option<FileInfo> {
+    let hash = get_str(m, "file_hash").filter(|h| !h.is_empty())?;
+    Some(FileInfo {
+        size: get_i64(m, "file_size").unwrap_or(0).max(0) as u64,
+        ext: get_str(m, "file_ext").unwrap_or_default(),
+        hash,
+        chunks: get_i64(m, "file_chunks")
+            .unwrap_or(0)
+            .clamp(0, i64::from(u32::MAX)) as u32,
+    })
+}
+
 fn get_bool(m: &LoroMap, k: &str) -> bool {
     matches!(get_value(m, k), Some(LoroValue::Bool(true)))
 }
@@ -843,6 +981,10 @@ pub struct Meta {
     pub template: bool,
     /// A table nobody edits by mistake (the lock of mockup Lib-Table).
     pub locked: bool,
+    /// A file's description (D-157).
+    pub file: Option<FileInfo>,
+    /// Protection set here (D-138); `None`: as the folder above.
+    pub protection: Option<Protection>,
 }
 
 impl PageDoc {
@@ -935,6 +1077,8 @@ impl PageDoc {
             editor: member("editor"),
             template: get_bool(&m, "template"),
             locked: get_bool(&m, "locked"),
+            file: read_file(&m),
+            protection: get_str(&m, "protection").and_then(|k| Protection::from_key(&k)),
         }
     }
 
@@ -985,6 +1129,30 @@ impl PageDoc {
     }
     pub fn set_locked(&self, on: bool) -> R<()> {
         self.set_meta("locked", on)
+    }
+
+    /// A new file of the Library (D-157).
+    pub fn new_file(id: PageId, name: &str, parent: Option<PageId>, info: &FileInfo) -> Self {
+        let d = Self::new(id, NodeKind::File, name, parent);
+        let _ = d.set_file(info);
+        d
+    }
+    /// The file's description: its content changed (a new version).
+    pub fn set_file(&self, info: &FileInfo) -> R<()> {
+        let m = self.meta();
+        m.insert("file_size", info.size as i64)?;
+        m.insert("file_ext", info.ext.as_str())?;
+        m.insert("file_hash", info.hash.as_str())?;
+        m.insert("file_chunks", i64::from(info.chunks))?;
+        self.doc.commit();
+        Ok(())
+    }
+    pub fn file_info(&self) -> Option<FileInfo> {
+        read_file(&self.meta())
+    }
+    /// The protection set on this folder or page (`None`: as above).
+    pub fn set_protection(&self, p: Option<Protection>) -> R<()> {
+        self.set_meta("protection", p.map(|p| p.key()).unwrap_or(""))
     }
 
     // ---- Blocks ----

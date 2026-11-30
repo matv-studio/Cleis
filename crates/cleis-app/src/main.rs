@@ -314,6 +314,7 @@ fn main() {
                                     "spaces" => "Spaces",
                                     "shortcuts" => "Shortcuts",
                                     "calendar" => "Calendar",
+                                    "files" => "Library files",
                                     _ => "Preferences",
                                 };
                                 if p == "server-here"

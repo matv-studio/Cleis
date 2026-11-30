@@ -15,6 +15,7 @@ pub mod health;
 pub mod import;
 pub mod inspector;
 pub mod keys;
+pub mod lib_files;
 pub mod lib_table;
 pub mod library;
 pub mod main;

@@ -1,6 +1,6 @@
 # Cleis — état
 
-## 29/11/2026 soir (0.3.0, lot 1 en cours)
+## 30/11/2026 (0.3.0, lot 4 codé)
 - Maquettes du travail validées (D-147) ; développement commencé, builds d'essai **Windows
   seulement** (demande de l'utilisateur).
 - Lot 1 codé (D-148) : `cleis_core::work` (Event, Task, sous-tâches, répétitions, dates,
@@ -50,9 +50,21 @@
   réordonnées en glissant, survol des tables adouci. Essai
   `library_blocks_selection_mentions_and_links`. Version 0.3.0 lancée en brouillon (toutes les
   plateformes) à la demande de l'utilisateur.
-- Lots suivants : 4 fichiers
-  (protection par dossier, lecteurs, Obview), 5 Health → Vault, panneaux redimensionnables,
-  dossiers repliés du Vault, ordre des onglets.
+- D-156 (30/11) : petits écrans (calendrier `fit`, barre du haut), Grid · Team toujours visible,
+  cartes des mentions au survol, « # » projets et champ Project des formulaires, onglets Library /
+  Health réglables (Health éteint par défaut), Health › Change ouvre le Vault, colonne Password,
+  transitions (`drop_in`, `Flip`).
+- Lot 4 codé (D-157, 30/11) : fichiers de la Library (`screens/lib_files.rs` : morceaux `blob`
+  scellés de 4 Mio, téléversement en fond, blocs File, liste d'un dossier et panneau, lecteur
+  image / PDF hayro / texte / tableurs calamine / Word, ouverture par le système ou Obview,
+  copies temporaires effacées), protection Readable / Encrypted par dossier et Settings › Library
+  files. Démo : `--lib files|viewer|viewer-sheet|viewer-doc|protection|uploading`,
+  `--tab settings --page files`. Essais `library_files_upload_view_and_protect` (e2e),
+  `file_pieces_sealed_bound_and_purged` (store). Reste (D-157 « En suspens ») : copie lisible
+  côté serveur, vignettes 3D, vidéo intégrée.
+- La 0.3.0 en brouillon a été construite sur 33410d7 : sans D-156 ni D-157 (à reconstruire ou
+  à sortir en 0.3.1, au choix de l'utilisateur).
+- Lots suivants : 5 panneaux redimensionnables, dossiers repliés du Vault, ordre des onglets.
 
 ## 29/11/2026 (après le brouillon 0.2.5)
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :

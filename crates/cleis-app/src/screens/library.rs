@@ -268,6 +268,8 @@ pub struct LibraryUi {
     pub flip: crate::ui::Flip,
     /// The sidebar's pages, the same.
     pub flip_tree: crate::ui::Flip,
+    /// Files: uploads, the viewer, previews (lot 4, D-157).
+    pub files: super::lib_files::Files,
     /// A column of a simple table being widened: page, table, column, x at the start, the
     /// widths then, the width now.
     pub grid_resize: Option<(PageId, String, usize, f32, Vec<f32>, f32)>,
@@ -423,7 +425,7 @@ pub fn page_icon(t: &Tokens, icon: Option<&str>, kind: NodeKind, size: f32) -> A
             .flex_none()
             .child(icon_named(
                 match kind {
-                    NodeKind::Page => "file",
+                    NodeKind::Page | NodeKind::File => "file",
                     NodeKind::Folder => "folder",
                     NodeKind::Table => "table",
                 },
@@ -594,6 +596,9 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .child(status_bar(t, status))
         .when_some(new_page_dialog(s, t, cx), |d, dlg| d.child(dlg))
         .when_some(icon_picker(s, t, cx), |d, p| d.child(p))
+        // A file opened (D-157): the viewer over the Library.
+        .relative()
+        .children(super::lib_files::viewer(s, t, cx))
 }
 
 fn status_bar(t: &Tokens, status: String) -> Div {
@@ -779,7 +784,9 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                 .overflow_y_scroll()
                 .child(s.library.flip_tree.area(list)),
         )
-        // As the Vault (D-154): Import, then Trash (right-click: empty it).
+        // As the Vault (D-154): Import, then Trash (right-click: empty it); files being
+        // uploaded above them (D-157).
+        .children(super::lib_files::uploads_line(s, t))
         .child(
             div()
                 .flex_none()
@@ -980,8 +987,22 @@ fn tree(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
+    // A page's files are shown in the page (its blocks), not under it in the tree (D-157).
+    let under_page = parent
+        .and_then(|p| s.library.nodes.get(&p))
+        .is_some_and(|n| n.meta.kind != NodeKind::Folder);
+    let kids: Vec<PageId> = children(&s.library, space, parent)
+        .into_iter()
+        .filter(|id| {
+            !under_page
+                || s.library
+                    .nodes
+                    .get(id)
+                    .is_none_or(|n| n.meta.kind != NodeKind::File)
+        })
+        .collect();
     // A page dragged to another place glides there (30/11/2026).
-    for (rank, id) in children(&s.library, space, parent).into_iter().enumerate() {
+    for (rank, id) in kids.into_iter().enumerate() {
         let slot = format!(
             "{space}-{}-{rank}",
             parent.map(|p| p.to_string()).unwrap_or_default()
@@ -1032,7 +1053,13 @@ fn node_row(
     let Some(n) = ui.nodes.get(&id) else {
         return div().into_any_element();
     };
-    let has_kids = !children(ui, n.space, Some(id)).is_empty();
+    let has_kids = children(ui, n.space, Some(id)).iter().any(|k| {
+        n.meta.kind == NodeKind::Folder
+            || ui
+                .nodes
+                .get(k)
+                .is_none_or(|c| c.meta.kind != NodeKind::File)
+    });
     let open = s.prefs.library.open.contains(&id.to_string());
     let selected = ui.mode == LibMode::Page && ui.open == Some(id) && !fav;
     let count = (n.meta.kind == NodeKind::Table).then(|| rows_of(ui, id).len());
@@ -1417,7 +1444,7 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
             col = col.child(super::page_blocks::blocks(s, id, n, t, cx));
         }
         let space = n.space;
-        div()
+        let scroll = div()
             .id("lib-page-scroll")
             .flex_1()
             .min_h_0()
@@ -1454,8 +1481,22 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
                 }),
             )
             .child(col)
-            .test_support()
-            .into_any_element()
+            .test_support();
+        // A folder's file chosen (D-157): its panel on the right.
+        let chosen = ui.files.selected.filter(|f| {
+            n.meta.kind == NodeKind::Folder
+                && ui.nodes.get(f).is_some_and(|x| x.meta.parent == Some(id))
+        });
+        match chosen.and_then(|f| super::lib_files::file_panel(s, f, t, cx)) {
+            Some(panel) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(div().flex_1().min_w_0().flex().flex_col().child(scroll))
+                .child(panel)
+                .into_any_element(),
+            None => scroll.into_any_element(),
+        }
     };
     div()
         .flex_1()
@@ -1561,6 +1602,11 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
     let ui = &s.library;
     let kids = children(ui, n.space, Some(id));
     let space = n.space;
+    let has_files = kids.iter().any(|k| {
+        ui.nodes
+            .get(k)
+            .is_some_and(|c| c.meta.kind == NodeKind::File)
+    });
     let mut list = div()
         .flex()
         .flex_col()
@@ -1574,11 +1620,28 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                 .text_size(TEXT_XS)
                 .text_color(t.text_muted)
                 .child(div().flex_1().child(tr("Name")))
-                .child(div().w(px(140.)).child(tr("Modified")))
-                .child(div().w(px(140.)).child(tr("By"))),
+                .when(has_files, |d| d.child(div().w(px(80.)).child(tr("Size"))))
+                .child(
+                    div()
+                        .w(px(if has_files { 110. } else { 140. }))
+                        .child(tr("Modified")),
+                )
+                .child(
+                    div()
+                        .w(px(if has_files { 120. } else { 140. }))
+                        .child(tr("By")),
+                )
+                .when(has_files, |d| {
+                    d.child(div().w(px(150.)).child(tr("Used in")))
+                }),
         );
     for k in kids {
         let Some(c) = ui.nodes.get(&k) else { continue };
+        // A file (D-157): its size, where it is shown; a click chooses it, two open it.
+        if c.meta.kind == NodeKind::File {
+            list = list.child(super::lib_files::file_row(s, k, t, cx));
+            continue;
+        }
         list = list.child(
             div()
                 .id(SharedString::from(format!("lib-child-{k}")))
@@ -1656,9 +1719,56 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                             this.new_folder(space, Some(id), window, cx)
                         }))
                         .test_support(),
+                )
+                // Files of the computer (D-157), or a drop anywhere on the folder.
+                .child(
+                    button("lib-folder-upload", t, BtnKind::Default, true)
+                        .child(icon("upload", 14., t.text))
+                        .child(tr("Upload"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.upload_prompt(
+                                super::lib_files::UploadTo {
+                                    space,
+                                    parent: Some(id),
+                                    blocks: None,
+                                },
+                                cx,
+                            )
+                        }))
+                        .test_support(),
                 ),
         )
         .child(list)
+        .child(
+            div()
+                .id("lib-folder-drop")
+                .mt(px(16.))
+                .h(px(70.))
+                .rounded(RADIUS_LG)
+                .border_1()
+                .border_dashed()
+                .border_color(t.line_strong)
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .text_color(t.text_faint)
+                .cursor_pointer()
+                .hover(|d| d.text_color(t.text_muted))
+                .child(icon("upload", 15., t.text_faint))
+                .child(tr("Drop files or folders here"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.upload_prompt(
+                        super::lib_files::UploadTo {
+                            space,
+                            parent: Some(id),
+                            blocks: None,
+                        },
+                        cx,
+                    )
+                }))
+                .test_support(),
+        )
 }
 
 fn trash_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
@@ -2856,6 +2966,18 @@ impl CleisApp {
     }
 
     pub fn open_page(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        // A file (D-157): the viewer, over the page shown.
+        let file = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&id))
+            .is_some_and(|n| n.meta.kind == NodeKind::File);
+        if file {
+            if let Some(s) = self.session() {
+                s.tab = crate::app::Tab::Library;
+            }
+            self.open_file(id, cx);
+            return;
+        }
         let Some(s) = self.session() else { return };
         s.tab = crate::app::Tab::Library;
         s.library.mode = LibMode::Page;
@@ -3384,6 +3506,14 @@ impl CleisApp {
         }
         for p in all {
             let _ = s.vault.purge_page(p);
+            // A file's content goes with it (D-157).
+            if s.library
+                .nodes
+                .get(&p)
+                .is_some_and(|n| n.meta.kind == NodeKind::File)
+            {
+                let _ = s.vault.purge_blobs(p, 0);
+            }
             s.library.nodes.remove(&p);
             s.library.undo.remove(&p);
         }
@@ -3662,6 +3792,16 @@ impl CleisApp {
             m.control
         };
         let open = s.library.open;
+        // The viewer (D-157): Esc closes it, the arrows go to the files beside.
+        if s.library.files.viewer.is_some() {
+            match k.key.as_str() {
+                "escape" => self.close_viewer(cx),
+                "left" => self.viewer_step(-1, cx),
+                "right" => self.viewer_step(1, cx),
+                _ => return false,
+            }
+            return true;
+        }
         if self.selected_blocks_key(k, window, cx) {
             return true;
         }
@@ -3811,6 +3951,36 @@ impl CleisApp {
         paths: Vec<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) {
+        // A Notion export (.zip), Markdown or CSV files become pages; anything else, folders
+        // included, is uploaded as files (D-157), shown in the page they are dropped on.
+        let pages_of = |p: &std::path::PathBuf| {
+            p.is_file()
+                && p.extension().is_some_and(|e| {
+                    let e = e.to_string_lossy().to_ascii_lowercase();
+                    e == "zip" || e == "md" || e == "csv"
+                })
+        };
+        let (paths, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(pages_of);
+        if !files.is_empty() {
+            let on_page = parent.and_then(|p| {
+                self.session()
+                    .and_then(|s| s.library.nodes.get(&p))
+                    .filter(|n| n.meta.kind == NodeKind::Page)
+                    .map(|_| (p, None))
+            });
+            self.upload_paths(
+                super::lib_files::UploadTo {
+                    space,
+                    parent,
+                    blocks: on_page,
+                },
+                files,
+                cx,
+            );
+        }
+        if paths.is_empty() {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_spawn(async move { notion_files(&paths) })

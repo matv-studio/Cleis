@@ -60,6 +60,8 @@ pub enum Sub {
     TurnInto,
     /// A block's colour.
     Tone,
+    /// A folder's or a page's protection (D-138, D-157).
+    Protection,
 }
 
 pub struct CtxMenu {
@@ -367,6 +369,35 @@ fn lib_menu(
         cx,
         move |this, window, cx| this.new_folder(space, parent, window, cx),
     ));
+    // Files of the computer (D-157): into the folder, or shown in the page right-clicked.
+    let is_file = node.is_some_and(|n| n.meta.kind == NodeKind::File);
+    if !is_file {
+        let on_page = node
+            .filter(|n| n.meta.kind == NodeKind::Page)
+            .and(page)
+            .map(|p| (p, None));
+        r.row(act(
+            item(
+                "cx-lib-upload",
+                t,
+                "upload",
+                tr("Upload files…"),
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| {
+                this.upload_prompt(
+                    super::lib_files::UploadTo {
+                        space,
+                        parent,
+                        blocks: on_page.clone(),
+                    },
+                    cx,
+                )
+            },
+        ));
+    }
     r.row(act(
         item(
             "cx-lib-notion",
@@ -379,7 +410,62 @@ fn lib_menu(
         cx,
         move |this, _, cx| this.import_notion_prompt(space, parent, cx),
     ));
+    let mut prot_y = None;
     if let (Some(p), Some(n)) = (page, node) {
+        // A file: open it, with its app, save a copy (D-157).
+        if is_file {
+            let model = n.meta.file.as_ref().is_some_and(|f| {
+                cleis_core::library::FileType::of(&f.ext) == cleis_core::library::FileType::Model
+            });
+            r.sep();
+            r.row(act(
+                item("cx-file-open", t, "expand", tr("Open"), None, false),
+                cx,
+                move |this, _, cx| this.open_file(p, cx),
+            ));
+            r.row(act(
+                item(
+                    "cx-file-system",
+                    t,
+                    "external",
+                    if model {
+                        tr("Open in Obview 3D")
+                    } else {
+                        tr("Open with…")
+                    },
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| this.open_with_system(p, model, cx),
+            ));
+            r.row(act(
+                item(
+                    "cx-file-save",
+                    t,
+                    "download",
+                    tr("Save a copy…"),
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| this.save_file_copy(p, cx),
+            ));
+        }
+        // Protection › (D-138): a folder or a page, for everything under it.
+        if matches!(n.meta.kind, NodeKind::Folder | NodeKind::Page) {
+            prot_y = Some(r.y);
+            r.row(parent_row(
+                "cx-lib-protection",
+                t,
+                "lock",
+                "Protection",
+                Sub::Protection,
+                sub == Some(Sub::Protection),
+                cx,
+                |_, _, _| {},
+            ));
+        }
         let fav = s.prefs.library.favorites.contains(&p.to_string());
         r.sep();
         r.row(act(
@@ -410,11 +496,13 @@ fn lib_menu(
             cx,
             move |this, window, cx| this.start_rename(p, window, cx),
         ));
-        r.row(act(
-            item("cx-lib-duplicate", t, "copy", tr("Duplicate"), None, false),
-            cx,
-            move |this, window, cx| this.duplicate_page(p, window, cx),
-        ));
+        if !is_file {
+            r.row(act(
+                item("cx-lib-duplicate", t, "copy", tr("Duplicate"), None, false),
+                cx,
+                move |this, window, cx| this.duplicate_page(p, window, cx),
+            ));
+        }
         if n.meta.kind == NodeKind::Page && !n.meta.template {
             r.row(act(
                 item(
@@ -435,6 +523,42 @@ fn lib_menu(
             cx,
             move |this, _, cx| this.trash_page(p, cx),
         ));
+    }
+    if sub == Some(Sub::Protection)
+        && let (Some(p), Some(y)) = (page, prot_y)
+    {
+        let own = node.and_then(|n| n.meta.protection);
+        let mut m = Rows::new(t);
+        for (key, label, value) in [
+            (
+                "readable",
+                "Readable",
+                Some(cleis_core::library::Protection::Readable),
+            ),
+            (
+                "encrypted",
+                "Encrypted",
+                Some(cleis_core::library::Protection::Encrypted),
+            ),
+            ("above", "As above", None),
+        ] {
+            let tipped = match value {
+                Some(cleis_core::library::Protection::Readable) => {
+                    "Ordinary files on the organization's server: open them without Cleis"
+                }
+                Some(cleis_core::library::Protection::Encrypted) => {
+                    "Read only by the members with access (contracts, pay slips, papers)"
+                }
+                None => "The protection of the folder above",
+            };
+            m.row(sub_act(
+                check_item(format!("cx-prot-{key}"), t, label, own == value)
+                    .tooltip(crate::ui::tip(tr(tipped))),
+                cx,
+                move |this, _, cx| this.set_protection(p, value, cx),
+            ));
+        }
+        return Some((r.menu, Some((y, m.menu))));
     }
     let subm = (sub == Some(Sub::NewPage)).then(|| {
         let mut m = Rows::new(t);
@@ -685,6 +809,50 @@ fn block_menu(
             cx,
             move |this, window, cx| this.block_to_task(page, window, cx),
         ));
+    }
+    // A file shown in the page (D-157): open it, one line or its preview, a copy.
+    if b.kind == BlockKind::File
+        && let Some(cleis_core::library::Target::Page(f)) = b
+            .target
+            .as_deref()
+            .and_then(cleis_core::library::Target::parse)
+    {
+        let line = b.view.as_deref() == Some("link");
+        let bid2 = bid.clone();
+        r.row(act(
+            item("cx-blk-file-open", t, "expand", tr("Open"), None, false),
+            cx,
+            move |this, _, cx| this.open_file(f, cx),
+        ));
+        r.row(act(
+            item(
+                "cx-blk-file-view",
+                t,
+                if line { "image" } else { "list" },
+                if line {
+                    tr("Show its preview")
+                } else {
+                    tr("Show as a line")
+                },
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.file_block_view(page, &bid2, !line, cx),
+        ));
+        r.row(act(
+            item(
+                "cx-blk-file-save",
+                t,
+                "download",
+                tr("Save a copy…"),
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.save_file_copy(f, cx),
+        ));
+        r.sep();
     }
     r.row(act(
         item("cx-blk-dup", t, "copy", tr("Duplicate"), None, false),
@@ -2278,6 +2446,10 @@ impl CleisApp {
             true
         } else if s.library.picker.is_some() {
             s.library.picker = None;
+            true
+        } else if s.tab == crate::app::Tab::Library && s.library.files.viewer.is_some() {
+            // The file viewer (D-157), over the Library.
+            s.library.files.viewer = None;
             true
         } else if lib_popup {
             let lt = &mut s.library.table;

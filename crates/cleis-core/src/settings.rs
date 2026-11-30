@@ -366,6 +366,19 @@ pub struct LibraryPrefs {
     pub skin_tone: u8,
     /// The view last shown of each table (`table id` → `view id`).
     pub views: std::collections::BTreeMap<String, String>,
+    /// New top folders are Encrypted (Settings › Library files, D-138; Readable by default).
+    pub encrypt_new: bool,
+}
+
+impl LibraryPrefs {
+    /// The protection of what is set nowhere above (D-138).
+    pub fn protection_default(&self) -> crate::library::Protection {
+        if self.encrypt_new {
+            crate::library::Protection::Encrypted
+        } else {
+            crate::library::Protection::Readable
+        }
+    }
 }
 
 /// What the calendar shows (Settings › Calendar, the Calendar tab's sidebar).

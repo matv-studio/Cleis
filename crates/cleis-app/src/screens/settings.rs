@@ -31,6 +31,10 @@ type Group = (String, Option<String>, Vec<(&'static str, &'static str)>);
 
 fn groups(s: &Session) -> Vec<Group> {
     let mut account: Vec<_> = ACCOUNT.to_vec();
+    // Lot 4 (D-157): the protection of the Library's files, with the Library shown.
+    if s.prefs.tabs.library {
+        account.push(("folder", "Library files"));
+    }
     // D-99: the personal vault's Import & export stays here; each organization has its own.
     account.push(("upload", "Import & export"));
     if s.org.is_none() {
@@ -179,6 +183,7 @@ pub fn page(
         "Autofill" => autofill(s, s.ax_state, t, cx),
         "Shortcuts" => super::keys::page(s, af, t, cx),
         "Calendar" => super::agenda::settings_page(s, t, cx),
+        "Library files" => super::lib_files::settings_page(s, t, cx),
         "Import & export" => super::import::page(s, t, cx),
         p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
         "Security" | "Profile" => super::account::page(s, s.account_pick, hosts, t, cx),

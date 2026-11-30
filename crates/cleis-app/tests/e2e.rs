@@ -6756,3 +6756,340 @@ fn library_templates_trash_and_folds(cx: &mut TestAppContext) {
         assert!(s.prefs.folded_sections.contains(&format!("lib-sec-{home}")));
     });
 }
+
+/// A small PDF of `pages` pages (a blue square on each), its cross-reference table computed.
+fn tiny_pdf(pages: usize) -> Vec<u8> {
+    let content = b"0 0 1 rg 20 20 100 100 re f\n";
+    let mut objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+            (0..pages)
+                .map(|i| format!("{} 0 R", 4 + i))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+        format!(
+            "<< /Length {} >>\nstream\n{}endstream",
+            content.len(),
+            String::from_utf8_lossy(content)
+        ),
+    ];
+    for _ in 0..pages {
+        objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 3 0 R >>".into());
+    }
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut at = vec![];
+    for (i, o) in objs.iter().enumerate() {
+        at.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for a in at {
+        out.extend_from_slice(format!("{a:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+/// Scenario (D-157, lot 4): files and a folder dropped on a page are kept encrypted in pieces of
+/// 4 MiB, shown as blocks in the page and in the folder's list; the viewer shows an image, a PDF's
+/// pages, a text, a spreadsheet and a Word document, the arrows going from one to the next; a
+/// file's block shown as a line; the protection set on a folder from its right-click and in
+/// Settings › Library files, what is under it following; the trash emptied: the pieces erased.
+#[gpui_kit::test]
+fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::{Content, UploadTo, protection_of, sealed_of};
+    use cleis_core::library::{BlockKind, NodeKind, Protection, Target};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    // The files dropped: an image, a PDF, a text, a sheet, a Word document, 9 MiB of data (three
+    // pieces) and a folder with one file in it.
+    let src = tempfile::tempdir().unwrap();
+    let mut png = vec![];
+    image::RgbaImage::from_pixel(8, 6, image::Rgba([40, 120, 220, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    std::fs::write(src.path().join("photo.png"), &png).unwrap();
+    std::fs::write(src.path().join("brief.pdf"), tiny_pdf(3)).unwrap();
+    std::fs::write(src.path().join("notes.txt"), "Kick-off on Monday\nRoom 2").unwrap();
+    std::fs::write(
+        src.path().join("budget.csv"),
+        "Item,Cost\nPrint,120\nVenue,800\n",
+    )
+    .unwrap();
+    let mut docx = vec![];
+    {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut docx));
+        z.start_file(
+            "word/document.xml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        std::io::Write::write_all(
+            &mut z,
+            br#"<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Contract</w:t></w:r></w:p><w:p><w:r><w:t>Signed by both.</w:t></w:r></w:p></w:body></w:document>"#,
+        )
+        .unwrap();
+        z.finish().unwrap();
+    }
+    std::fs::write(src.path().join("contract.docx"), &docx).unwrap();
+    let big: Vec<u8> = (0..9u32 << 20)
+        .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+        .collect();
+    std::fs::write(src.path().join("data.bin"), &big).unwrap();
+    std::fs::create_dir(src.path().join("Papers")).unwrap();
+    std::fs::write(src.path().join("Papers").join("id.txt"), "ID card").unwrap();
+    std::fs::write(src.path().join(".hidden"), "not taken").unwrap();
+
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Kick-off", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let names = [
+        "brief.pdf",
+        "budget.csv",
+        "contract.docx",
+        "data.bin",
+        "notes.txt",
+        "photo.png",
+        "Papers",
+        ".hidden",
+    ];
+    let paths = names.iter().map(|n| src.path().join(n)).collect();
+    app.update(cx, |a, cx| {
+        a.upload_paths(
+            UploadTo {
+                space,
+                parent: Some(page),
+                blocks: Some((page, None)),
+            },
+            paths,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    // Seven files and a folder under the page; the hidden file left out; the six dropped on the
+    // page shown in it, in their order, the folder's file not.
+    let (files, folder, blocks) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let mut files = std::collections::HashMap::new();
+        let mut folder = None;
+        for (id, n) in &s.library.nodes {
+            match n.meta.kind {
+                NodeKind::File => {
+                    files.insert(n.meta.title.clone(), *id);
+                }
+                NodeKind::Folder if n.meta.title == "Papers" => folder = Some(*id),
+                _ => {}
+            }
+        }
+        assert!(
+            s.library.files.uploads.is_empty(),
+            "the uploads line is gone"
+        );
+        (
+            files,
+            folder.unwrap(),
+            s.library.nodes[&page].blocks.clone(),
+        )
+    });
+    assert_eq!(files.len(), 7, "{files:?}");
+    assert!(!files.contains_key(".hidden"));
+    let id_card = files["id.txt"];
+    let file_blocks: Vec<_> = blocks
+        .iter()
+        .filter(|b| b.kind == BlockKind::File)
+        .map(|b| b.target.clone().unwrap())
+        .collect();
+    let want: Vec<String> = names[..6]
+        .iter()
+        .map(|n| Target::Page(files[*n]).key())
+        .collect();
+    assert_eq!(file_blocks, want);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.nodes[&id_card].meta.parent, Some(folder));
+        assert_eq!(s.library.nodes[&folder].meta.parent, Some(page));
+        // 9 MiB: three pieces, each sealed (not the plain bytes), read back whole and checked.
+        let data = files["data.bin"];
+        let info = s.library.nodes[&data].meta.file.clone().unwrap();
+        assert_eq!((info.size, info.chunks), (big.len() as u64, 3));
+        let (_, sealed) = s.vault.sealed_blob(data, 0).unwrap().unwrap();
+        assert!(!sealed.windows(64).any(|w| w == &big[..64]));
+        let back = cleis_app::screens::lib_files::open_sealed(sealed_of(s, data).unwrap()).unwrap();
+        assert!(back == big);
+    });
+
+    // The viewer: the image first, then the arrows through the page's files (their order).
+    let content = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.files.viewer.as_ref().map(|v| {
+                let what = match &v.content {
+                    Content::Loading => "loading".to_string(),
+                    Content::Image(_) => "image".into(),
+                    Content::Pdf(p, n) => format!("pdf {}/{n}", p.len()),
+                    Content::Text(t) => format!("text {t}"),
+                    Content::Sheet(sh) => format!("sheet {}", sh[0].1.len()),
+                    Content::Doc(d) => format!("doc {}", d.len()),
+                    Content::System => "system".into(),
+                    Content::Error(e) => format!("error {e}"),
+                };
+                (v.file, what)
+            })
+        })
+    };
+    let block_of = |name: &str| {
+        let key = Target::Page(files[name]).key();
+        blocks
+            .iter()
+            .find(|b| b.target.as_deref() == Some(key.as_str()))
+            .unwrap()
+            .id
+            .clone()
+    };
+    act(cx, h, |w, cx| {
+        w.click(format!("blk-file-{}", block_of("photo.png")), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(content(cx), Some((files["photo.png"], "image".into())));
+    assert!(window_has(cx, h, "lib-viewer"));
+    // The photo is the last of the page's files: → stays on it, ← goes back through the others.
+    act(cx, h, |w, cx| w.press("right", cx));
+    assert_eq!(content(cx).unwrap().0, files["photo.png"]);
+    let mut seen = std::collections::HashMap::new();
+    for _ in 0..5 {
+        act(cx, h, |w, cx| w.press("left", cx));
+        cx.run_until_parked();
+        let (f, what) = content(cx).unwrap();
+        seen.insert(f, what);
+    }
+    assert_eq!(seen[&files["brief.pdf"]], "pdf 3/3");
+    assert_eq!(seen[&files["notes.txt"]], "text Kick-off on Monday\nRoom 2");
+    assert_eq!(seen[&files["budget.csv"]], "sheet 3");
+    assert_eq!(seen[&files["contract.docx"]], "doc 2");
+    assert_eq!(
+        seen[&files["data.bin"]], "system",
+        "no viewer: the computer's app"
+    );
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(content(cx).is_none());
+    assert!(!window_has(cx, h, "lib-viewer"));
+
+    // A file's block shown as a line, then its preview again (its right-click).
+    let pdf_block = block_of("brief.pdf");
+    let view_of = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .find(|b| b.id == pdf_block)
+                .unwrap()
+                .view
+                .clone()
+        })
+    };
+    act(cx, h, |w, cx| {
+        w.right_click(format!("blk-file-{pdf_block}"), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-blk-file-view", cx));
+    assert_eq!(view_of(cx).as_deref(), Some("link"));
+    act(cx, h, |w, cx| {
+        w.right_click(format!("blk-file-{pdf_block}"), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-blk-file-view", cx));
+    assert_ne!(view_of(cx).as_deref(), Some("link"));
+
+    // Protection: Readable by default; the folder set to Encrypted from its right-click, its file
+    // following; the page set to Encrypted in Settings › Library files, then back.
+    let prot = |cx: &mut TestAppContext, id| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            protection_of(s, id)
+        })
+    };
+    assert_eq!(prot(cx, id_card).0, Protection::Readable);
+    act(cx, h, |w, cx| w.click(format!("lib-node-{page}"), cx));
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.prefs.library.open.insert(page.to_string());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.right_click(format!("lib-node-{folder}"), cx)
+    });
+    act(cx, h, |w, cx| w.hover("cx-lib-protection", cx));
+    act(cx, h, |w, cx| w.click("cx-prot-encrypted", cx));
+    assert_eq!(prot(cx, id_card), (Protection::Encrypted, Some(folder)));
+    assert_eq!(prot(cx, files["notes.txt"]).0, Protection::Readable);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Library files", cx));
+    assert!(window_has(cx, h, &format!("set-prot-{page}-e")));
+    act(cx, h, |w, cx| w.click(format!("set-prot-{page}-e"), cx));
+    assert_eq!(
+        prot(cx, files["notes.txt"]),
+        (Protection::Encrypted, Some(page))
+    );
+    act(cx, h, |w, cx| w.click(format!("set-prot-{page}-r"), cx));
+    assert_eq!(
+        prot(cx, files["notes.txt"]),
+        (Protection::Readable, Some(page))
+    );
+    assert_eq!(
+        prot(cx, id_card).0,
+        Protection::Encrypted,
+        "the folder keeps its own"
+    );
+    // New top folders: Encrypted, kept in the preferences.
+    act(cx, h, |w, cx| w.click("set-files-default-e", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.library.encrypt_new);
+        assert!(s.vault.preferences().unwrap().library.encrypt_new);
+    });
+
+    // The page in the trash, the trash emptied: the pieces of its files erased from the vault.
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    app.update(cx, |a, cx| a.trash_page(page, cx));
+    app.update(cx, |a, cx| a.empty_lib_trash(cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        for id in files.values() {
+            assert!(
+                s.vault.sealed_blob(*id, 0).unwrap().is_none(),
+                "pieces erased"
+            );
+        }
+        assert!(!s.library.nodes.contains_key(&files["data.bin"]));
+    });
+}

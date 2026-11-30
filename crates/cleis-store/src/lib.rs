@@ -284,6 +284,37 @@ fn aad(kind: &str, id: &str, space: &SpaceId) -> Vec<u8> {
     format!("cleis/{kind}/{id}/{space}").into_bytes()
 }
 
+fn blob_id(file: cleis_core::PageId, n: u32) -> String {
+    format!("{file}.{n}")
+}
+
+/// The key of a space's files, to seal and open their pieces on another thread (D-157).
+#[derive(Clone)]
+pub struct BlobKey {
+    key: SymmetricKey,
+    space: SpaceId,
+}
+
+impl BlobKey {
+    pub fn space(&self) -> SpaceId {
+        self.space
+    }
+    pub fn seal(&self, file: cleis_core::PageId, n: u32, plain: &[u8]) -> Result<Vec<u8>> {
+        Ok(seal(
+            &self.key,
+            &aad("blob", &blob_id(file, n), &self.space),
+            plain,
+        )?)
+    }
+    pub fn open(&self, file: cleis_core::PageId, n: u32, sealed: &[u8]) -> Result<Vec<u8>> {
+        Ok(open(
+            &self.key,
+            &aad("blob", &blob_id(file, n), &self.space),
+            sealed,
+        )?)
+    }
+}
+
 impl Vault {
     /// Creates a new vault file with one personal space for passwords and one for contacts.
     ///
@@ -727,6 +758,79 @@ impl Vault {
         Ok(out)
     }
 
+    // ---- Files of the Library (D-157) ----
+    //
+    // A file's content is cut in pieces of `cleis_core::library::CHUNK`, each a sealed record of
+    // kind `blob` (id `<file>.<n>`) in the file's space: synced, sent to an organization's
+    // server and erased like any record.
+
+    /// What seals and opens the pieces of `space`'s files away from the vault (a thread that
+    /// reads or writes a big file).
+    pub fn blob_key(&self, space: SpaceId) -> Result<BlobKey> {
+        Ok(BlobKey {
+            key: self.key(space)?.clone(),
+            space,
+        })
+    }
+    /// Keeps a piece sealed by [`BlobKey::seal`].
+    pub fn put_sealed_blob(
+        &self,
+        space: SpaceId,
+        file: cleis_core::PageId,
+        n: u32,
+        sealed: &[u8],
+    ) -> Result<()> {
+        let id = blob_id(file, n);
+        self.conn.execute(
+            "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?5)
+             ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
+               rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed",
+            params![id, space.to_string(), sealed, cleis_core::now(), now_ms()],
+        )?;
+        self.conn.execute(
+            "DELETE FROM purged WHERE kind = 'blob' AND id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+    /// A piece as kept: its space and its sealed bytes (`None` when it has not come yet).
+    pub fn sealed_blob(
+        &self,
+        file: cleis_core::PageId,
+        n: u32,
+    ) -> Result<Option<(SpaceId, Vec<u8>)>> {
+        let row: Option<(String, Vec<u8>)> = self
+            .conn
+            .query_row(
+                "SELECT space, sealed FROM records WHERE kind = 'blob' AND id = ?1 AND deleted IS NULL",
+                params![blob_id(file, n)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.and_then(|(sp, b)| sp.parse().ok().map(|u| (SpaceId(u), b))))
+    }
+    /// Erases a file's pieces (the file erased for good, or replaced by a shorter version).
+    pub fn purge_blobs(&self, file: cleis_core::PageId, from: u32) -> Result<()> {
+        let ids: Vec<String> = {
+            let mut st = self
+                .conn
+                .prepare("SELECT id FROM records WHERE kind = 'blob' AND id LIKE ?1")?;
+            let rows = st.query_map(params![format!("{file}.%")], |r| r.get::<_, String>(0))?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        for id in ids {
+            let n: u32 = id
+                .rsplit('.')
+                .next()
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(0);
+            if n >= from {
+                self.purge("blob", &id)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn put_event(&self, e: &Event) -> Result<()> {
         self.put("event", &e.id.to_string(), e.space, e.updated, e)
     }
@@ -1028,6 +1132,44 @@ mod tests {
         )
         .unwrap();
         (dir, path, v)
+    }
+
+    /// Library files (D-157): each piece sealed with its file and number in the AAD (a piece
+    /// moved to another file or place does not open), kept across a reopen, purged from a piece.
+    #[test]
+    fn file_pieces_sealed_bound_and_purged() {
+        let (_d, path, v) = fresh();
+        let space = v.home_space();
+        let (file, other) = (cleis_core::PageId::new(), cleis_core::PageId::new());
+        let key = v.blob_key(space).unwrap();
+        let parts: Vec<Vec<u8>> = vec![vec![7u8; 1000], b"second piece".to_vec()];
+        for (n, p) in parts.iter().enumerate() {
+            let sealed = key.seal(file, n as u32, p).unwrap();
+            assert!(
+                !sealed
+                    .windows(p.len().min(12))
+                    .any(|w| w == &p[..p.len().min(12)])
+            );
+            v.put_sealed_blob(space, file, n as u32, &sealed).unwrap();
+        }
+        let (sp, s0) = v.sealed_blob(file, 0).unwrap().unwrap();
+        assert_eq!(sp, space);
+        assert_eq!(key.open(file, 0, &s0).unwrap(), parts[0]);
+        assert!(key.open(file, 1, &s0).is_err(), "another number");
+        assert!(key.open(other, 0, &s0).is_err(), "another file");
+        drop(v);
+        let v = LockedVault::open(&path)
+            .unwrap()
+            .unlock("correct horse battery")
+            .unwrap();
+        let key = v.blob_key(space).unwrap();
+        let (_, s1) = v.sealed_blob(file, 1).unwrap().unwrap();
+        assert_eq!(key.open(file, 1, &s1).unwrap(), parts[1]);
+        v.purge_blobs(file, 1).unwrap();
+        assert!(v.sealed_blob(file, 1).unwrap().is_none());
+        assert!(v.sealed_blob(file, 0).unwrap().is_some());
+        v.purge_blobs(file, 0).unwrap();
+        assert!(v.sealed_blob(file, 0).unwrap().is_none());
     }
 
     #[test]

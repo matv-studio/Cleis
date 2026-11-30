@@ -35,7 +35,7 @@ pub mod work;
 /// The kinds of sealed records an organization's server keeps and its members exchange (D-148:
 /// events, tasks, the answers, groups and published calendars since 0.3.0).
 pub const RECORD_KINDS: &[&str] = &[
-    "entry", "contact", "event", "task", "reply", "group", "mirror", "page",
+    "entry", "contact", "event", "task", "reply", "group", "mirror", "page", "blob",
 ];
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};

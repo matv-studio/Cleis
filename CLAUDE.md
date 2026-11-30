@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-156,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-157,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -26,7 +26,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    task-form|bell|people|share]` (`tasks` : fenêtre My Tasks ouverte),
    `--tab settings --page calendar`, `--cal detail|detail-task` ; Library : `--tab library
    [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
-   emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select]`). Serveur : `cargo run -p cleis-server -- init --data DIR
+   emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select|files|viewer|viewer-sheet|
+   viewer-doc|protection|uploading]`, `--tab settings --page files`). Serveur : `cargo run -p cleis-server -- init --data DIR
    --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` (code du premier admin affiché) ;
    `install [--print]`, `backup`, `restore`, `invite`, `status` ; configuration `cleis-server.toml`,
    Docker et guide dans `deploy/`. Captures de l'appli : `design/tools/appshots.sh` (`UI_LANG=fr` :
@@ -111,7 +112,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `screens/agenda_org.rs` (calendrier de l'organisation, People, groupes, Team, cloche, réponses,
   glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
   `screens/library.rs` (onglet Library : arbre, New page, options des modèles, icônes, corbeille,
-  D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_table.rs`
+  D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_files.rs` (fichiers :
+  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_table.rs`
   (tables, vues, valeurs, page de ligne), `screens/emoji.rs`,
   `screens/` (un fichier par écran ; `org.rs` : Members, Security policy, Encryption,
   Server, Activity, dialogues), `demo.rs` (données fictives, organisation de démo), `tests/e2e.rs`,
@@ -165,8 +167,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Menus : tout menu flottant doit être dans `deferred(...)` : la couche « clic ailleurs »
   (`ctx::outside`) est sous les menus différés et au-dessus du reste.
 - Licences des archives : `python3 tools/licenses.py -o FICHIER cleis-app cleis-server`.
-- `target/debug/build/<crate>/<hash>/` garde les anciennes compilations : si le disque se remplit,
-  `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +30 -exec rm -rf {} +`.
+- Disque plein : `target/debug/build/<crate>-<hash>/out` est lu à la compilation (ne jamais
+  l'effacer, ni par `find … -mindepth 2`, cassé le 30/11/2026) ; libérer de la place en ôtant les
+  exécutables d'essai anciens de `target/debug/deps` (`find target/debug/deps -maxdepth 1 -type f
+  -perm -u+x -size +50M -mmin +60 -delete`), `target/debug/incremental`, ou `rm -rf target/debug`.
 - Installateur Windows (D-75) : `makensis` existe aussi sous Linux (`apt install nsis`) ; essai
   local : `makensis -DVERSION=x -DSRC=dossier -DOUT=setup.exe packaging/windows/cleis.nsi`.
 - Création d'un coffre (essais) : la clé de récupération s'affiche ensuite dans un dialogue qui
@@ -277,3 +281,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Essais de l'éditeur de blocs : après Entrée (bloc coupé, nouvelle boîte), taper dans un `act`
   suivant ; une table plus large que la fenêtre d'essai : cliquer ses valeurs sur la page de la
   ligne. `.test_support()` sur les menus (`lib-slash`, `lib-options`, colonnes de cartes).
+- Fichiers de la Library (D-157) : contenu en morceaux `blob` (`Vault::put_sealed_blob`,
+  `sealed_blob`, `purge_blobs`, `BlobKey` pour sceller en fond) ; lecture : `sealed_of` sur le fil
+  de l'interface (le coffre y vit), `open_sealed` (déchiffre et vérifie le SHA-256) en fond, jamais
+  `read_plain` pour un gros fichier. Échap ferme le lecteur par `close_top` (avant la Library).
+  Icônes : ajouter un nom dans `design/maquettes/js/icons.js` puis `python3
+  design/tools/icons.py` (une SVG posée à la main dans `assets/icons` n'est pas chargée).

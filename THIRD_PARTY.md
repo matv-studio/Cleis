@@ -13,7 +13,10 @@ archive carries `THIRD_PARTY_LICENSES.txt` (the licence files of each crate buil
 | `rusqlite` + SQLite (bundled) | vault file | MIT / public domain |
 | `serde`, `serde_json`, `csv`, `uuid`, `url`, `data-encoding`, `thiserror`, `strsim` | data handling | MIT OR Apache-2.0 / MIT |
 | rlibphonenumber (crate, port of Google's libphonenumber and its metadata) | phone numbers in each country's format (0.2.4) | Apache-2.0 |
-| `zip` (zip-rs) | a NAS's server read from the version's server archive | MIT |
+| `zip` (zip-rs) | a NAS's server read from the version's server archive; Word documents read in the Library's viewer | MIT |
+| `hayro` (and its `hayro-*` crates, LaTeX3 Project / Laurenz Stampfl) | PDF pages drawn in the Library's viewer (D-157) | MIT OR Apache-2.0 |
+| Foxit standard fonts (embedded by `hayro-font`) | the 14 standard PDF fonts | BSD-3-Clause style (PDFium authors), text in `THIRD_PARTY_LICENSES.txt` |
+| `calamine` | spreadsheets (xlsx, xls, ods) in the Library's viewer (D-157) | MIT |
 | psl (crate, Mozilla's Public Suffix List) | the site of an address for Fill best match (0.2.4) | MIT / Apache-2.0 (list: MPL-2.0) |
 | Geist, Geist Mono (Vercel, `geist` npm 1.9.2) | interface typeface, embedded TTF (`crates/cleis-app/assets/fonts`, licence in `OFL.txt`) | SIL Open Font License 1.1 |
 | Unicode CLDR annotations (English, French) | words to find an emoji, generated into `crates/cleis-app/src/emoji_words.rs` by `design/tools/emoji_words.py` | Unicode License v3 |

@@ -56,11 +56,20 @@ for i in sorted(seen, key=lambda i: (pkgs[i]["name"], pkgs[i]["version"])):
     if p["source"] is None:  # Cleis's own crates
         continue
     folder = pathlib.Path(p["manifest_path"]).parent
-    files = sorted(
+    def licences(d):
+        return [
+            f
+            for f in d.iterdir()
+            if f.is_file()
+            and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE"))
+        ]
+
+    # Also the licences of what a crate bundles one folder down (hayro-font: the Foxit fonts).
+    files = sorted(licences(folder)) + sorted(
         f
-        for f in folder.iterdir()
-        if f.is_file()
-        and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE"))
+        for sub in folder.iterdir()
+        if sub.is_dir() and sub.name in ("assets", "fonts", "data", "resources")
+        for f in licences(sub)
     )
     out.write(f"\n{'=' * 78}\n{p['name']} {p['version']} — {p.get('license') or 'see below'}\n")
     if p.get("repository"):

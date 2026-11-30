@@ -1,5 +1,9 @@
 // Icônes dessinées pour l'application : 16 × 16, trait 1,5, extrémités arrondies (charte §4).
 const P = {
+  image: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><circle cx="5.5" cy="6" r="1.2"/><path d="m14.5 10.5-3.5-3.5-7.5 6.5"/>',
+  play: '<circle cx="8" cy="8" r="6.5"/><path d="M6.5 5.5v5l4-2.5Z"/>',
+  cube: '<path d="M8 1.5 14 4.75v6.5L8 14.5 2 11.25v-6.5Z"/><path d="M2 4.75 8 8l6-3.25M8 8v6.5"/>',
+  archive: '<rect x="1.5" y="2.5" width="13" height="3" rx="1"/><path d="M2.5 5.5v7a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-7M6.5 8.5h3"/>',
   table: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M2 10h12M6.5 6.5v7"/>',
   heading: '<path d="M3.5 3v10M10.5 3v10M3.5 8h7M12.5 9.5 14 8.5V13"/>',
   quote: '<path d="M3 3.5v9M6.5 5h7M6.5 8h7M6.5 11h5"/>',

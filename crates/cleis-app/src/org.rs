@@ -1499,6 +1499,10 @@ impl CleisApp {
                 bare.remembered = None;
                 save_local(&path, &key, &bare);
                 let _ = s.vault.org_pushed(&sent.rows, &sent.purged);
+                // A push holds 16 MiB at most (a file's pieces, D-157): the rest goes at once.
+                if s.vault.org_has_dirty(&key).unwrap_or(false) {
+                    o.again = true;
+                }
                 // Audit L-1: what the server refused is put back as the server has it.
                 if !refused.is_empty() {
                     let spaces = s.vault.org_refused(&refused).unwrap_or_default();
