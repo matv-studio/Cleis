@@ -1811,6 +1811,8 @@ pub fn library(s: &mut crate::app::Session) {
         docs.push((design, r));
     }
     let social_id = social.id;
+    // Its posts on the calendar (a layer From Cleis, ticked in the demo).
+    s.prefs.calendar.tables.insert(format!("table:{}", social.id));
     docs.push((design, social));
 
     // Private notes.
@@ -2197,7 +2199,7 @@ pub fn library_shot(
                 "project" => ("Site redesign", None),
                 "workflow" => ("Workflows", None),
                 "grading" => ("Colour grading", None),
-                "social" => ("Social media planning", None),
+                "social" | "social-add" | "social-columns" => ("Social media planning", None),
                 _ => ("Projects", None),
             };
             if let Some(p) = find(app, title) {
@@ -2206,6 +2208,20 @@ pub fn library_shot(
                 }
                 app.open_page(p, window, cx);
                 let _ = NodeKind::Page;
+                if let Some(s) = app.session() {
+                    match other {
+                        "social-add" | "projects-add" => {
+                            s.library.table.add_field = Some(p);
+                            // Scrolled to its right end, where the "+" is.
+                            s.scrolls.handle("lib-table").set_offset(gpui_kit::point(
+                                gpui_kit::px(-10000.),
+                                gpui_kit::px(0.),
+                            ));
+                        }
+                        "social-columns" => s.library.table.settings = Some(p),
+                        _ => {}
+                    }
+                }
             }
         }
     }

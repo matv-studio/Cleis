@@ -65,7 +65,12 @@
 - La 0.3.0 est publiée (construite sur 33410d7) : D-156 et D-157 vont dans la 0.3.1
   (`docs/notes/v0.3.1.md`) ; synchronisation par parts (`PULL_BYTES`, essai
   `big_pulls_come_in_parts`) ; le serveur doit passer en 0.3.1 pour les fichiers.
-- Lots suivants : 5 panneaux redimensionnables, dossiers repliés du Vault, ordre des onglets.
+- D-158 (30/11, retours) : fichiers liés à leurs blocs, dépôt à la position, taille des images,
+  /page /folder, titres de lignes en valeur + bouton Page, Tab entre les cases, menu « + »,
+  couches From Cleis et tables à dates, dossiers de contacts. Maquettes à valider :
+  `design/tools/travail/lib3.py` (Lib-Media, Contact-Types, Contact-AddField).
+- Lots suivants : Media folder et types de contact (après validation), panneaux
+  redimensionnables, dossiers repliés du Vault, ordre des onglets.
 
 ## 29/11/2026 (après le brouillon 0.2.5)
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :

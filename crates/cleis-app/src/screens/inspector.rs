@@ -647,6 +647,7 @@ fn plan_block(
     // The title: "Subscription" alone; its own name, typed in place, once there are several.
     let title: AnyElement = match input(Field::PlanName(n)).filter(|_| several && edit) {
         Some(st) => div()
+            .id("plan-title-box")
             .flex_1()
             .min_w_0()
             .rounded(RADIUS_SM)

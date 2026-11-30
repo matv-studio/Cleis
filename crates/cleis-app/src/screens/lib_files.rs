@@ -81,6 +81,11 @@ pub enum Thumb {
 /// copies opened with the computer's apps (erased when Cleis locks).
 #[derive(Default)]
 pub struct Files {
+    /// An image of a page being made wider or narrower (its block, the width shown).
+    pub resizing: Option<(String, f32)>,
+    /// Files from the computer dragged over a page: the block they would land by (`page`,
+    /// `block`, above it).
+    pub drop_at: Option<(PageId, String, bool)>,
     pub uploads: Vec<Upload>,
     pub viewer: Option<Viewer>,
     pub selected: Option<PageId>,
@@ -273,11 +278,17 @@ fn ext_of(name: &str) -> String {
 }
 
 impl CleisApp {
-    /// Upload files… (the Library's right-click, a folder's Upload): the system's picker.
+    /// Upload files… (the Library's right-click, a folder's Upload, "/" › File): the system's
+    /// picker. Files, or a folder with `folders` (Windows' picker takes one or the other, never
+    /// both: asking for both showed folders only, 30/11/2026).
     pub fn upload_prompt(&mut self, to: UploadTo, cx: &mut Context<Self>) {
+        self.upload_prompt_for(to, false, cx)
+    }
+
+    pub fn upload_prompt_for(&mut self, to: UploadTo, folders: bool, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-            files: true,
-            directories: true,
+            files: !folders,
+            directories: folders,
             multiple: true,
             prompt: Some(tr("Upload").into()),
         });
@@ -404,9 +415,16 @@ impl CleisApp {
                         let mut b = Block::new(BlockKind::File, "");
                         b.target = Some(Target::Page(id).key());
                         let bid = b.id.clone();
-                        let place = match &after {
-                            Some(a) => Place::After(a.clone()),
-                            None => Place::End,
+                        // "" : above the page's first block.
+                        let first = this
+                            .session()
+                            .and_then(|s| s.library.nodes.get(page))
+                            .and_then(|n| n.blocks.first().map(|b| b.id.clone()));
+                        let place = match (&after, first) {
+                            (Some(a), Some(f)) if a.is_empty() => Place::Before(f),
+                            (Some(a), _) if a.is_empty() => Place::End,
+                            (Some(a), _) => Place::After(a.clone()),
+                            (None, _) => Place::End,
                         };
                         this.lib_change(*page, |d| d.insert(place, &b).map(|_| ()), cx);
                         return Some(bid);
@@ -1106,6 +1124,24 @@ pub fn siblings(s: &Session, file: PageId) -> Vec<PageId> {
     let Some(n) = s.library.nodes.get(&file) else {
         return vec![];
     };
+    // In a page: its files in the order of their blocks.
+    if let Some(page) = n.meta.parent.and_then(|p| s.library.nodes.get(&p))
+        && page.meta.kind == NodeKind::Page
+    {
+        let mut v: Vec<PageId> = vec![];
+        for b in page.blocks.iter().filter(|b| b.kind == BlockKind::File) {
+            if let Some(Target::Page(f)) = b.target.as_deref().and_then(Target::parse)
+                && !v.contains(&f)
+                && s.library
+                    .nodes
+                    .get(&f)
+                    .is_some_and(|x| x.meta.trashed.is_none())
+            {
+                v.push(f);
+            }
+        }
+        return v;
+    }
     children(&s.library, n.space, n.meta.parent)
         .into_iter()
         .filter(|id| {
@@ -1430,6 +1466,7 @@ pub fn file_panel(
                 .child(tr("Shown in"))
                 .child(
                     div()
+                        .id(SharedString::from(format!("lib-file-usedlink-{p}")))
                         .text_color(t.accent_text)
                         .cursor_pointer()
                         .hover(|d| d.underline())
@@ -2031,6 +2068,21 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
             .into_any_element();
     }
     let pic = thumb(s, id, cx);
+    // Its width (30/11/2026): the one dragged now, the one kept (`w:<px>`), or its own.
+    let width = s
+        .library
+        .files
+        .resizing
+        .as_ref()
+        .filter(|(x, _)| *x == b.id)
+        .map(|(_, w)| *w)
+        .or_else(|| {
+            b.view
+                .as_deref()
+                .and_then(|v| v.strip_prefix("w:"))
+                .and_then(|w| w.parse::<f32>().ok())
+        });
+    let group = SharedString::from(format!("blk-img-{bid}"));
     match pic {
         Some(img) => div()
             .id(SharedString::from(format!("blk-file-{bid}")))
@@ -2040,17 +2092,76 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
             .cursor_pointer()
             .child(
                 div()
+                    .id(SharedString::from(format!("blk-img-box-{bid}")))
+                    .group(group.clone())
+                    .relative()
                     .rounded(RADIUS_MD)
                     .overflow_hidden()
                     .border_1()
                     .border_color(t.line)
-                    .max_h(px(480.))
+                    .max_w_full()
+                    .when_some(width, |d, w| d.w(px(w)))
+                    .when(width.is_none(), |d| d.max_h(px(480.)))
                     .child(
                         gpui_kit::img(img)
                             .max_w_full()
-                            .max_h(px(480.))
+                            .when_some(width, |d, _| d.w_full())
+                            .when(width.is_none(), |d| d.max_h(px(480.)))
                             .object_fit(gpui_kit::ObjectFit::Contain),
-                    ),
+                    )
+                    // Its right edge dragged: wider or narrower, kept with the block.
+                    .on_drag_move::<ImgResize>({
+                        let bid = bid.clone();
+                        cx.listener(
+                            move |this, ev: &gpui_kit::DragMoveEvent<ImgResize>, _, cx| {
+                                if ev.drag(cx).block != bid {
+                                    return;
+                                }
+                                let w = f32::from(ev.event.position.x - ev.bounds.left())
+                                    .clamp(80., 2400.)
+                                    .round();
+                                if let Some(s) = this.session() {
+                                    s.library.files.resizing = Some((bid.clone(), w));
+                                }
+                                cx.notify();
+                            },
+                        )
+                    })
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("blk-img-edge-{bid}")))
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .w(px(10.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_col_resize()
+                            .invisible()
+                            .group_hover(group.clone(), |d| d.visible())
+                            .child(
+                                div()
+                                    .w(px(4.))
+                                    .h(px(40.))
+                                    .max_h_full()
+                                    .rounded_full()
+                                    .bg(gpui_kit::black().opacity(0.55))
+                                    .border_1()
+                                    .border_color(gpui_kit::white().opacity(0.7)),
+                            )
+                            .tooltip(tip(tr("Drag to resize")))
+                            .on_drag(
+                                ImgResize {
+                                    block: b.id.clone(),
+                                },
+                                |_, _, _, cx| cx.new(|_| super::dnd::NoGhost),
+                            )
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .test_support(),
+                    )
+                    .test_support(),
             )
             .child(
                 div()
@@ -2320,5 +2431,24 @@ mod tests {
         assert_eq!(safe_name("a/b:c?.pdf"), "a_b_c_.pdf");
         assert_eq!(ext_of("Brief v3.PDF"), "pdf");
         assert!(size_text(5 << 20).contains("5.0"));
+    }
+}
+
+/// The right edge of an image in a page, dragged (its block).
+#[derive(Clone)]
+pub struct ImgResize {
+    pub block: String,
+}
+
+impl CleisApp {
+    /// The drag of an image's edge ended: its width kept with its block (`w:<px>`).
+    pub fn end_img_resize(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some((block, w)) = s.library.files.resizing.take() else {
+            return;
+        };
+        let Some(page) = s.library.open else { return };
+        let view = format!("w:{w}");
+        self.lib_change(page, |d| d.set_view(&block, Some(&view)), cx);
     }
 }

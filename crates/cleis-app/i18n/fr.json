@@ -2016,5 +2016,12 @@
   "{} GB": "{} Go",
   "Brand assets": "Ressources de marque",
   "Contracts": "Contrats",
-  "default": "par défaut"
+  "default": "par défaut",
+  "Drag to resize": "Glisser pour redimensionner",
+  "Files of this computer": "Fichiers de cet ordinateur",
+  "Make it a page: notes, files, tasks": "En faire une page : notes, fichiers, tâches",
+  "Open its page": "Ouvrir sa page",
+  "Type a date": "Saisir une date",
+  "Upload a folder…": "Téléverser un dossier…",
+  "{} today": "{} aujourd'hui"
 }

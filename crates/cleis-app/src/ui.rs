@@ -625,6 +625,8 @@ pub fn page_in(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationElem
 
 /// A menu or popup hanging below its box (right edges aligned), above it when the window has no
 /// room below; `box_h` is the box's height. Put it in a `relative` parent around the box.
+/// `el` must have its own size (a `menu_box` made `.relative()`): an absolute one measures 0 px
+/// here and hangs to the right of the control instead (30/11/2026).
 pub fn popup_below(el: impl IntoElement, box_h: gpui_kit::Pixels) -> impl IntoElement {
     let target = gpui_kit::Bounds::new(
         gpui_kit::point(px(0.), px(0.)),

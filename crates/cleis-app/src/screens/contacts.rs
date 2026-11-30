@@ -403,17 +403,30 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             ContactFilter::Folder(sp) => Some(*sp),
             _ => None,
         };
+        let accent = t.accent_soft;
         side_item(id, t, Some(ico), label, Some(n), *f == filter)
             .pl(px(24.))
             .on_click(cx.listener(set(filter)))
-            // Mockup 48g: a folder's menu (its icon).
+            // Mockup 48g: a folder's menu (Rename, Icon, Delete); a contact dropped on it moves
+            // there.
             .when_some(folder, |d, sp| {
                 d.on_mouse_down(
                     gpui_kit::MouseButton::Right,
                     super::ctx::on_right(super::ctx::CtxTarget::Space(sp), cx),
                 )
+                .drag_over::<super::dnd::DraggedContact>(move |d, _, _, _| d.bg(accent))
+                .on_drop(cx.listener(
+                    move |this, d: &super::dnd::DraggedContact, _, cx| {
+                        this.move_contact(d.id, sp, cx)
+                    },
+                ))
             })
             .test_support()
+    };
+    // A folder named again in place, as in the Vault.
+    let renaming = |sp: SpaceId| match &s.folder {
+        Some(crate::app::FolderDialog::Rename(id, input)) if *id == sp => Some(input.clone()),
+        _ => None,
     };
     // My contacts: every personal contact; its other folders below.
     let mine = s
@@ -421,21 +434,45 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         .iter()
         .filter(|c| s.org_of(c.space).is_none() && is_personal(s, c.space))
         .count();
-    side = side.child(div().h(px(10.))).child(section(
-        "cf-mine".into(),
-        "user",
-        tr("My contacts").into(),
-        mine,
-        ContactFilter::Mine,
-        Some(("new-folder".into(), None)),
-        cx,
-    ));
+    // A contact dropped on My contacts leaves its folder.
+    let accent = t.accent_soft;
+    let mine_space = personal_default(s);
+    side = side.child(div().h(px(10.))).child(
+        div()
+            .id("cf-mine-drop")
+            .rounded(RADIUS_MD)
+            .drag_over::<super::dnd::DraggedContact>(move |d, _, _, _| d.bg(accent))
+            .on_drop(
+                cx.listener(move |this, d: &super::dnd::DraggedContact, _, cx| {
+                    if let Some(sp) = mine_space {
+                        this.move_contact(d.id, sp, cx)
+                    }
+                }),
+            )
+            .child(section(
+                "cf-mine".into(),
+                "user",
+                tr("My contacts").into(),
+                mine,
+                ContactFilter::Mine,
+                Some(("new-folder".into(), None)),
+                cx,
+            )),
+    );
     let default = personal_default(s);
     for sp in s
         .spaces
         .iter()
         .filter(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal && Some(sp.id) != default)
     {
+        if let Some(input) = renaming(sp.id) {
+            side = side.child(
+                div()
+                    .pl(px(4.))
+                    .child(super::folders::edit_row(&input, t, cx)),
+            );
+            continue;
+        }
         side = side.child(sub(
             format!("cf-folder-{}", sp.id),
             crate::ui::folder_icon(sp.icon.as_deref()),
@@ -469,6 +506,14 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .iter()
             .filter(|sp| sp.for_contacts && !sp.unfiled && o.names.contains_key(&sp.id))
         {
+            if let Some(input) = renaming(sp.id) {
+                side = side.child(
+                    div()
+                        .pl(px(4.))
+                        .child(super::folders::edit_row(&input, t, cx)),
+                );
+                continue;
+            }
             side = side.child(sub(
                 format!("cf-folder-{}", sp.id),
                 crate::ui::folder_icon(sp.icon.as_deref()),
@@ -848,6 +893,13 @@ fn table(
         let selected = sel == Some(id);
         let mut row = div()
             .id(SharedString::from(format!("c-{id}")))
+            .on_drag(
+                super::dnd::DraggedContact {
+                    id,
+                    name: c.display_name().into(),
+                },
+                super::dnd::contact_ghost,
+            )
             .group("crow")
             .w_full()
             .h(ROW_H)
@@ -910,6 +962,13 @@ fn cards(
         grid = grid.child(
             div()
                 .id(SharedString::from(format!("card-{id}")))
+                .on_drag(
+                    super::dnd::DraggedContact {
+                        id,
+                        name: c.display_name().into(),
+                    },
+                    super::dnd::contact_ghost,
+                )
                 .relative()
                 .when(aimed == Some(id), |d| {
                     d.child(super::ctx::aim_ring(t, RADIUS_LG))

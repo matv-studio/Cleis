@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-157,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-158,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -287,3 +287,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `read_plain` pour un gros fichier. Échap ferme le lecteur par `close_top` (avant la Library).
   Icônes : ajouter un nom dans `design/maquettes/js/icons.js` puis `python3
   design/tools/icons.py` (une SVG posée à la main dans `assets/icons` n'est pas chargée).
+- GPUI (D-158) : `.hover(...)` ne se met à jour d'une image à l'autre que sur un élément qui a un
+  `.id(...)` (sinon il attend qu'autre chose redessine). Un `menu_box` est `absolute` : passé à
+  `popup_below`, le rendre `.relative()` (sinon mesuré 0 px, il pend à droite du bouton).
+- Tab dans une boîte de saisie : c'est l'action `IndentInline` (Maj+Tab `OutdentInline`) de
+  gpui-component, résolue avant les `on_key_down` : la prendre par `capture_action`.
+- Fichiers d'une page (D-158) : `library::files_follow(s, page)` met à la corbeille les fichiers
+  sans bloc ; tout changement de page passe par `lib_edit` qui l'appelle. Dépôt à la position :
+  `Files::drop_at` (posé par `on_drag_move::<ExternalPaths>` des blocs).

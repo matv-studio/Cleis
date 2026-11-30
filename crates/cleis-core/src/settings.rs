@@ -412,6 +412,11 @@ pub struct CalendarPrefs {
     /// From Cleis (D-133): dates the app already knows, drawn as thin lines in the grid.
     pub renewals: bool,
     pub birthdays: bool,
+    /// Layers From Cleis turned off in Settings › Calendar (`renewals`, `birthdays`,
+    /// `table:<id>`): not listed in the sidebar, not drawn (30/11/2026).
+    pub off: std::collections::BTreeSet<String>,
+    /// The Library's tables with dates ticked in the sidebar (`table:<id>`).
+    pub tables: std::collections::BTreeSet<String>,
     /// The sidebar and the right panel shown.
     pub sidebar: bool,
     pub panel: bool,
@@ -436,6 +441,8 @@ impl Default for CalendarPrefs {
             snoozed: Default::default(),
             renewals: true,
             birthdays: false,
+            off: Default::default(),
+            tables: Default::default(),
             sidebar: true,
             panel: true,
         }

@@ -386,13 +386,38 @@ fn lib_menu(
                 false,
             ),
             cx,
+            {
+                let on_page = on_page.clone();
+                move |this, _, cx| {
+                    this.upload_prompt(
+                        super::lib_files::UploadTo {
+                            space,
+                            parent,
+                            blocks: on_page.clone(),
+                        },
+                        cx,
+                    )
+                }
+            },
+        ));
+        r.row(act(
+            item(
+                "cx-lib-upload-folder",
+                t,
+                "folder",
+                tr("Upload a folder…"),
+                None,
+                false,
+            ),
+            cx,
             move |this, _, cx| {
-                this.upload_prompt(
+                this.upload_prompt_for(
                     super::lib_files::UploadTo {
                         space,
                         parent,
                         blocks: on_page.clone(),
                     },
+                    true,
                     cx,
                 )
             },
@@ -1695,12 +1720,31 @@ fn space_menu(
 ) -> Option<Built> {
     let sp = s.spaces.iter().find(|x| x.id == id)?;
     let mut r = Rows::new(t);
-    // Contacts' folders: their icon only.
+    // Contacts' folders (30/11/2026): Rename, Icon, Delete; "My contacts" itself is not one.
     if sp.for_contacts {
         let personal = sp.kind != cleis_store::SpaceKind::Organization;
         let manage = s.org_of(id).is_some_and(|o| o.can(Perm::Manage));
         if !(personal || manage) {
             return None;
+        }
+        let default = s
+            .spaces
+            .iter()
+            .find(|x| x.for_contacts && x.kind == cleis_store::SpaceKind::Personal)
+            .map(|x| x.id);
+        let removable = !(personal && Some(id) == default) && !sp.unfiled;
+        if removable {
+            r.row(act(
+                item("cx-rename", t, "text", tr("Rename"), None, false),
+                cx,
+                move |this, window, cx| {
+                    if personal {
+                        this.open_folder_rename(id, window, cx)
+                    } else {
+                        this.open_rename(id, window, cx)
+                    }
+                },
+            ));
         }
         r.sub_y = r.y;
         r.row(parent(
@@ -1712,6 +1756,23 @@ fn space_menu(
             sub == Some(Sub::Icon),
             cx,
         ));
+        if removable {
+            r.sep();
+            r.row(act(
+                item("cx-delete-folder", t, "trash", tr("Delete"), None, true),
+                cx,
+                move |this, _, cx| {
+                    if personal {
+                        if let Some(s) = this.session() {
+                            s.folder = Some(FolderDialog::Delete(id));
+                        }
+                    } else if let Some(o) = super::org::org_mut(this) {
+                        o.ui.delete_space = Some(id);
+                    }
+                    cx.notify();
+                },
+            ));
+        }
         let subm = (sub == Some(Sub::Icon)).then(|| (r.sub_y, icon_grid(sp, t, cx)));
         return Some((r.menu, subm));
     }

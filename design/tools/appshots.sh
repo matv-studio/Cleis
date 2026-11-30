@@ -193,6 +193,11 @@ for theme in ${THEMES:-dark}; do
     shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
   done
   shot "settings-files-$theme" --demo --unlocked --tab settings --page files --theme $theme
+  shot "settings-calendar-$theme" --demo --unlocked --tab settings --page calendar --theme $theme
+  # 30/11/2026: a table's "+" and its Columns panel.
+  for f in social-add social-columns; do
+    shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
+  done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme
   shot "ctx-member-$theme" --demo --unlocked --tab settings --page members --menu ctx-member --theme $theme
   shot "confirm-transfer-$theme" --demo --unlocked --tab settings --page members --menu confirm-transfer --theme $theme

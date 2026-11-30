@@ -453,23 +453,76 @@ fn on_day<'a>(sh: &Shown<'a>, day: i64) -> Vec<Item<'a>> {
 }
 
 /// The dates Cleis knows between two days, as the sidebar's layers ask.
-fn marks(s: &Session, from: i64, to: i64) -> Vec<Mark> {
+pub fn marks(s: &Session, from: i64, to: i64) -> Vec<Mark> {
     let p = &s.prefs.calendar;
     let mut m = Vec::new();
-    if p.renewals {
+    if p.renewals && !p.off.contains("renewals") {
         m.extend(work::renewals(&s.entries, from, to));
     }
-    if p.birthdays {
+    if p.birthdays && !p.off.contains("birthdays") {
         m.extend(work::birthdays(&s.contacts, from, to));
+    }
+    // The Library's tables with dates, ticked (30/11/2026): their rows on their day.
+    for (table, _, field) in dated_tables(s) {
+        let key = format!("table:{table}");
+        if p.off.contains(&key) || !p.tables.contains(&key) {
+            continue;
+        }
+        for (id, r) in &s.library.nodes {
+            if r.meta.parent != Some(table) || r.meta.trashed.is_some() {
+                continue;
+            }
+            if let Some(cleis_core::library::Cell::Date(d)) = r.cells.get(&field)
+                && (from..=to).contains(d)
+            {
+                m.push(Mark {
+                    day: *d,
+                    kind: MarkKind::Row,
+                    title: super::library::title_of(&s.library, *id),
+                    entry: None,
+                    contact: None,
+                    price: None,
+                    page: Some(*id),
+                    table: Some(table),
+                });
+            }
+        }
     }
     m.sort_by(|a, b| (a.day, a.kind, &a.title).cmp(&(b.day, b.kind, &b.title)));
     m
+}
+
+/// The Library's tables with a date column and at least one dated row: (table, name, date
+/// column), by name. Each may be a layer From Cleis (a project table, a Social media planning).
+pub fn dated_tables(s: &Session) -> Vec<(cleis_core::PageId, String, String)> {
+    use cleis_core::library::{Cell, FieldKind, NodeKind};
+    let lib = &s.library;
+    let mut v = vec![];
+    for (id, n) in &lib.nodes {
+        if n.meta.kind != NodeKind::Table || n.meta.trashed.is_some() || n.meta.template {
+            continue;
+        }
+        let Some(f) = n.fields.iter().find(|f| f.kind == FieldKind::Date) else {
+            continue;
+        };
+        let dated = lib.nodes.values().any(|r| {
+            r.meta.parent == Some(*id)
+                && r.meta.trashed.is_none()
+                && matches!(r.cells.get(&f.id), Some(Cell::Date(_)))
+        });
+        if dated {
+            v.push((*id, super::library::title_of(lib, *id), f.id.clone()));
+        }
+    }
+    v.sort_by_key(|a| a.1.to_lowercase());
+    v
 }
 
 fn mark_icon(k: MarkKind) -> &'static str {
     match k {
         MarkKind::Renewal => "key",
         MarkKind::Birthday => "gift",
+        MarkKind::Row => "table",
     }
 }
 
@@ -480,6 +533,7 @@ fn mark_text(m: &Mark) -> String {
         }
         (MarkKind::Renewal, None) => crate::trf!("{} renews", m.title),
         (MarkKind::Birthday, _) => crate::trf!("{}'s birthday", m.title),
+        (MarkKind::Row, _) => m.title.clone(),
     }
 }
 
@@ -836,25 +890,83 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 .test_support(),
                         ),
                 )
-                .child(layer_row(
-                    "layer-renewals",
-                    t,
-                    "key",
-                    "Renewals",
-                    p.renewals,
-                    |p| p.renewals = !p.renewals,
-                    cx,
-                ))
-                .child(layer_row(
-                    "layer-birthdays",
-                    t,
-                    "gift",
-                    "Birthdays",
-                    p.birthdays,
-                    |p| p.birthdays = !p.birthdays,
-                    cx,
-                )),
+                .when(!p.off.contains("renewals"), |d| {
+                    d.child(layer_row(
+                        "layer-renewals",
+                        t,
+                        "key",
+                        "Renewals",
+                        p.renewals,
+                        |p| p.renewals = !p.renewals,
+                        cx,
+                    ))
+                })
+                .when(!p.off.contains("birthdays"), |d| {
+                    d.child(layer_row(
+                        "layer-birthdays",
+                        t,
+                        "gift",
+                        "Birthdays",
+                        p.birthdays,
+                        |p| p.birthdays = !p.birthdays,
+                        cx,
+                    ))
+                })
+                .children(table_layers(s, t, cx)),
         )
+}
+
+/// The Library's tables with dates, as layers of the sidebar (those not turned off).
+fn table_layers(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui_kit::AnyElement> {
+    let p = &s.prefs.calendar;
+    let colour = from_cleis(t);
+    dated_tables(s)
+        .into_iter()
+        .filter(|(id, _, _)| !p.off.contains(&format!("table:{id}")))
+        .map(|(id, name, _)| {
+            let key = format!("table:{id}");
+            let on = p.tables.contains(&key);
+            let icon_name = s.library.nodes.get(&id).and_then(|n| n.meta.icon.clone());
+            div()
+                .id(SharedString::from(format!("layer-table-{id}")))
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(RADIUS_MD)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(check(t, on, colour))
+                .child(super::library::page_icon(
+                    t,
+                    icon_name.as_deref(),
+                    cleis_core::library::NodeKind::Table,
+                    14.,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(if on { t.text } else { t.text_muted })
+                        .child(name),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let key = key.clone();
+                    this.calendar_prefs_with(
+                        move |p| {
+                            if !p.tables.remove(&key) {
+                                p.tables.insert(key);
+                            }
+                        },
+                        cx,
+                    )
+                }))
+                .test_support()
+                .into_any_element()
+        })
+        .collect()
 }
 
 /// The month in the sidebar: the week shown lit, today in the accent.
@@ -1156,6 +1268,12 @@ fn card(
     };
     let id = SharedString::from(format!("{}-{day}", item.key()));
     let group = SharedString::from(format!("{id}-g"));
+    // The card shown on the right: outlined in its colour, white without one (30/11/2026).
+    let picked = match (&item, s.agenda.detail) {
+        (Item::Event(e), Some(Detail::Event(i))) => e.id == i,
+        (Item::Task(k), Some(Detail::Task(i))) => k.id == i,
+        _ => false,
+    };
     let mut d = div()
         .id(id.clone())
         .group(group.clone())
@@ -1166,7 +1284,11 @@ fn card(
         .rounded(px(if line { 5. } else { 6. }))
         .bg(card_body(t, bar))
         .border_1()
-        .border_color(t.line)
+        .border_color(if picked {
+            bar.unwrap_or(t.text)
+        } else {
+            t.line
+        })
         .pl(px(if bar.is_some() { 11. } else { 8. }))
         .pr(px(if line { 6. } else { 8. }))
         .when(done || mirror, |d| d.opacity(0.55))
@@ -1319,7 +1441,7 @@ fn tr_meta(m: &str) -> String {
 fn mark_line(t: &Tokens, m: &Mark, line: bool, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let colour = from_cleis(t);
     let text = if line { m.title.clone() } else { mark_text(m) };
-    let (entry, contact) = (m.entry, m.contact);
+    let (entry, contact, page) = (m.entry, m.contact, m.page);
     div()
         .id(SharedString::from(format!(
             "mark-{}-{}",
@@ -1327,6 +1449,7 @@ fn mark_line(t: &Tokens, m: &Mark, line: bool, cx: &mut Context<CleisApp>) -> im
             m.entry
                 .map(|e| e.to_string())
                 .or(m.contact.map(|c| c.to_string()))
+                .or(m.page.map(|c| c.to_string()))
                 .unwrap_or_default()
         )))
         .h(px(20.))
@@ -1348,7 +1471,7 @@ fn mark_line(t: &Tokens, m: &Mark, line: bool, cx: &mut Context<CleisApp>) -> im
         .tooltip(tip(mark_text(m)))
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
-            this.open_mark(entry, contact, window, cx)
+            this.open_mark(entry, contact, page, window, cx)
         }))
         .test_support()
 }
@@ -1538,9 +1661,6 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     }
                 }),
             );
-        for m in all.iter().filter(|m| m.day == day) {
-            body = body.child(mark_line(t, m, false, cx));
-        }
         for (rank, it) in on_day(&sh, day)
             .into_iter()
             .filter(|i| !i.long())
@@ -1566,6 +1686,25 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         .flex()
         .flex_col()
         .child(heads)
+        // From Cleis stays at the very top, above the cards over several days (30/11/2026).
+        .when(!all.is_empty(), |d| {
+            let mut row = div().flex_none().flex().border_b_1().border_color(t.line);
+            for (ix, &day) in days.iter().enumerate() {
+                let mut cell = div()
+                    .flex_1()
+                    .min_w_0()
+                    .p(px(4.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .when(ix + 1 < days.len(), |d| d.border_r_1().border_color(t.line));
+                for m in all.iter().filter(|m| m.day == day) {
+                    cell = cell.child(mark_line(t, m, false, cx));
+                }
+                row = row.child(cell);
+            }
+            d.child(row)
+        })
         .children(lanes_area(s, t, long, &days, cx))
         .child(bodies);
     let mut row = div()
@@ -1652,6 +1791,15 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             }
         }
         let lanes_h = lanes(long.clone(), w).len();
+        // From Cleis at the top of the week, above the cards over several days (two a day; the
+        // others counted in "+ more").
+        const TOP: usize = 2;
+        let top_n = w
+            .iter()
+            .map(|d| all.iter().filter(|x| x.day == *d).count().min(TOP))
+            .max()
+            .unwrap_or(0);
+        let mut tops = div().flex_none().flex();
         let mut nums = div().flex_none().flex();
         let mut cells = div().flex_1().min_h_0().flex();
         for (k, &day) in w.iter().enumerate() {
@@ -1692,12 +1840,27 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     ),
             );
             let singles: Vec<Item> = on_day(&sh, day).into_iter().filter(|i| !i.long()).collect();
-            let day_marks: Vec<&Mark> = all.iter().filter(|x| x.day == day).collect();
+            let mut day_marks: Vec<&Mark> = all.iter().filter(|x| x.day == day).collect();
+            let rest = day_marks.split_off(day_marks.len().min(TOP));
+            let mut top = div()
+                .flex_1()
+                .min_w_0()
+                .px(px(4.))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .when(top_n > 0, |d| d.pb(px(3.)))
+                .when(edge, |d| d.border_r_1().border_color(t.line));
+            for mk in &day_marks {
+                top = top.child(mark_line(t, mk, true, cx));
+            }
+            tops = tops.child(top);
+            let day_marks = rest;
             let total = singles.len() + day_marks.len();
             // Six weeks leave room for three lines a day, five for four; the long ones take
             // theirs first.
             let room: usize = (if rows > 5 { 3usize } else { 4 })
-                .saturating_sub(lanes_h)
+                .saturating_sub(lanes_h + top_n)
                 .max(1);
             let shown_n = if total > room { room - 1 } else { room };
             let mut cell = drop_cell(div(), t, day, cx)
@@ -1760,6 +1923,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .flex_col()
                 .when(wi + 1 < rows, |d| d.border_b_1().border_color(t.line))
                 .child(nums)
+                .when(top_n > 0, |d| d.child(tops))
                 .children(lanes_area(s, t, long, w, cx).map(|a| a.border_b_0()))
                 .child(cells),
         );
@@ -2676,11 +2840,12 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     None => crate::trf!("{} renews today", r.title),
                 },
                 MarkKind::Birthday => crate::trf!("{}'s birthday today", r.title),
+                MarkKind::Row => crate::trf!("{} today", r.title),
             }
         } else {
             format!("{} · {}", mark_text(r), short_date(r.day))
         };
-        let (entry, contact) = (r.entry, r.contact);
+        let (entry, contact, page) = (r.entry, r.contact, r.page);
         rem = rem.child(
             div()
                 .id(SharedString::from(format!(
@@ -2712,7 +2877,7 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                         .child(text),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_mark(entry, contact, window, cx)
+                    this.open_mark(entry, contact, page, window, cx)
                 }))
                 .test_support(),
         );
@@ -3933,14 +4098,20 @@ impl CleisApp {
         cx.notify();
     }
 
-    /// A renewal opens its item in the Vault, a birthday its contact.
+    /// A renewal opens its item in the Vault, a birthday its contact, a table's row its page.
     fn open_mark(
         &mut self,
         entry: Option<cleis_core::EntryId>,
         contact: Option<cleis_core::ContactId>,
+        page: Option<cleis_core::PageId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(id) = page {
+            self.load_library();
+            self.open_page(id, window, cx);
+            return;
+        }
         if let Some(id) = entry {
             self.open_tab(crate::app::Tab::Vault, None, cx);
             if let Some(s) = self.session() {
@@ -4768,26 +4939,75 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                     ),
             )
         })
-        .child(
-            section(t)
+        .child({
+            // Off here: out of the sidebar's list and of the calendar (30/11/2026).
+            let layer = |id: String,
+                         ico: gpui_kit::AnyElement,
+                         label: String,
+                         key: String,
+                         first: bool,
+                         cx: &mut Context<CleisApp>| {
+                let on = !p.off.contains(&key);
+                row(t, first)
+                    .child(ico)
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
+                        switch(SharedString::from(id), t, on)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let key = key.clone();
+                                this.calendar_prefs_with(
+                                    move |p| {
+                                        if !p.off.remove(&key) {
+                                            p.off.insert(key.clone());
+                                        } else if key == "renewals" {
+                                            p.renewals = true;
+                                        } else if key == "birthdays" {
+                                            p.birthdays = true;
+                                        } else {
+                                            p.tables.insert(key);
+                                        }
+                                    },
+                                    cx,
+                                )
+                            }))
+                            .test_support(),
+                    )
+            };
+            let mut sec = section(t)
                 .child(section_title(t, "From Cleis"))
-                .child(toggle_row(
-                    "set-renewals",
-                    Some("key"),
-                    "Renewals",
-                    p.renewals,
+                .child(layer(
+                    "set-renewals".into(),
+                    icon("key", 14., t.text_muted).into_any_element(),
+                    tr("Renewals").into(),
+                    "renewals".into(),
                     true,
-                    |p| p.renewals = !p.renewals,
                     cx,
                 ))
-                .child(toggle_row(
-                    "set-birthdays",
-                    Some("gift"),
-                    "Birthdays",
-                    p.birthdays,
+                .child(layer(
+                    "set-birthdays".into(),
+                    icon("gift", 14., t.text_muted).into_any_element(),
+                    tr("Birthdays").into(),
+                    "birthdays".into(),
                     false,
-                    |p| p.birthdays = !p.birthdays,
                     cx,
-                )),
-        )
+                ));
+            for (id, name, _) in dated_tables(s) {
+                let ic = s.library.nodes.get(&id).and_then(|n| n.meta.icon.clone());
+                sec = sec.child(layer(
+                    format!("set-table-{id}"),
+                    super::library::page_icon(
+                        t,
+                        ic.as_deref(),
+                        cleis_core::library::NodeKind::Table,
+                        14.,
+                    )
+                    .into_any_element(),
+                    name,
+                    format!("table:{id}"),
+                    false,
+                    cx,
+                ));
+            }
+            sec
+        })
 }

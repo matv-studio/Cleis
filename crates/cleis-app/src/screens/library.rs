@@ -10,7 +10,7 @@ use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
-use cleis_core::library::{Block, Cell, Field, Meta, NodeKind, PageDoc, View};
+use cleis_core::library::{Block, BlockKind, Cell, Field, Meta, NodeKind, PageDoc, Target, View};
 use cleis_core::templates::{self, TableOptions, Template};
 use cleis_core::{MemberId, PageId, SpaceId};
 use gpui_kit::Focusable;
@@ -517,6 +517,63 @@ fn take_merges(s: &mut Session) {
 }
 
 /// Writes a page to the vault (and so to its organization at the next sync).
+/// A page's files follow its File blocks (D-157): a file whose block is gone goes to the trash
+/// (its pieces erased when the trash is emptied), and comes back with its block (Ctrl+Z). A
+/// file under a page has no other place: the tree does not show it.
+pub fn files_follow(s: &mut Session, page: PageId) {
+    let Some(n) = s.library.nodes.get(&page) else {
+        return;
+    };
+    if n.meta.kind != NodeKind::Page {
+        return;
+    }
+    let shown: std::collections::HashSet<String> = n
+        .blocks
+        .iter()
+        .filter(|b| b.kind == BlockKind::File)
+        .filter_map(|b| b.target.clone())
+        .collect();
+    let mut change = vec![];
+    for (id, f) in &s.library.nodes {
+        if f.meta.parent != Some(page) || f.meta.kind != NodeKind::File {
+            continue;
+        }
+        let key = Target::Page(*id).key();
+        // Shown here, or in another page it was copied to.
+        let there = shown.contains(&key)
+            || s.library.nodes.values().any(|p| {
+                p.meta.trashed.is_none()
+                    && p.blocks
+                        .iter()
+                        .any(|b| b.kind == BlockKind::File && b.target.as_deref() == Some(&key))
+            });
+        match (there, f.meta.trashed.is_some()) {
+            (false, false) => change.push((*id, Some(cleis_core::now()))),
+            (true, true) => change.push((*id, None)),
+            _ => {}
+        }
+    }
+    for (id, at) in change {
+        if let Some(f) = s.library.nodes.get_mut(&id) {
+            let _ = f.doc.set_trashed(at);
+            f.refresh();
+        }
+        if at.is_some()
+            && s.library
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|v| v.file == id)
+        {
+            s.library.files.viewer = None;
+        }
+        if s.library.files.selected == Some(id) && at.is_some() {
+            s.library.files.selected = None;
+        }
+        save(s, id);
+    }
+}
+
 pub fn save(s: &mut Session, id: PageId) {
     let Some(n) = s.library.nodes.get(&id) else {
         return;
@@ -1725,6 +1782,7 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                     button("lib-folder-upload", t, BtnKind::Default, true)
                         .child(icon("upload", 14., t.text))
                         .child(tr("Upload"))
+                        .tooltip(tip(tr("Files of this computer")))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.upload_prompt(
                                 super::lib_files::UploadTo {
@@ -1732,6 +1790,22 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                                     parent: Some(id),
                                     blocks: None,
                                 },
+                                cx,
+                            )
+                        }))
+                        .test_support(),
+                )
+                .child(
+                    icon_button("lib-folder-upload-dir", t, "folder", true)
+                        .tooltip(tip(tr("Upload a folder…")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.upload_prompt_for(
+                                super::lib_files::UploadTo {
+                                    space,
+                                    parent: Some(id),
+                                    blocks: None,
+                                },
+                                true,
                                 cx,
                             )
                         }))
@@ -2953,6 +3027,7 @@ impl CleisApp {
         let n = s.library.nodes.get_mut(&id)?;
         n.refresh();
         save(s, id);
+        files_follow(s, id);
         cx.notify();
         Some(out)
     }
@@ -2979,6 +3054,8 @@ impl CleisApp {
             return;
         }
         let Some(s) = self.session() else { return };
+        // Files left by blocks removed before 0.3.1: to the trash.
+        files_follow(s, id);
         s.tab = crate::app::Tab::Library;
         s.library.mode = LibMode::Page;
         s.library.open = Some(id);
@@ -3191,6 +3268,29 @@ impl CleisApp {
         self.create_new_page(window, cx);
     }
 
+    /// "/" › Page or Folder (30/11/2026): made under the page, named in the box that opens,
+    /// its link where "/" was typed.
+    pub fn new_embedded_page(
+        &mut self,
+        page: PageId,
+        block: &str,
+        folder: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(space) = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .map(|n| n.space)
+        else {
+            return;
+        };
+        self.open_new(space, Some(page), Template::Blank, folder, window, cx);
+        if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
+            np.embed = Some((page, block.to_owned()));
+        }
+    }
+
     /// "/" › Project table: its options, then the table made under the page and shown in it.
     pub fn new_embedded_table(
         &mut self,
@@ -3343,14 +3443,53 @@ impl CleisApp {
         self.make_missing_tables(id, cx);
         let Some(s) = self.session() else { return };
         let _ = &s;
+        let made_kind = s.library.nodes.get(&id).map(|n| n.meta.kind);
+        // A page listing its pages already (a "Pages under this one" block) needs no link.
+        let host_is_page = np
+            .parent
+            .and_then(|p| s.library.nodes.get(&p))
+            .is_some_and(|n| {
+                n.meta.kind == NodeKind::Page
+                    && !super::page_blocks::flatten(&n.blocks)
+                        .iter()
+                        .any(|b| b.kind == BlockKind::Pages)
+            });
+        if np.embed.is_none() && host_is_page && made_kind != Some(NodeKind::Table) {
+            // Made from a page (its tree's "+", its right-click): shown in it, at its end, as a
+            // link, as Notion does (30/11/2026).
+            if let Some(host) = np.parent {
+                let mut b = Block::new(BlockKind::Link, "");
+                b.target = Some(Target::Page(id).key());
+                self.lib_change(
+                    host,
+                    |d| d.insert(cleis_core::library::Place::End, &b).map(|_| ()),
+                    cx,
+                );
+            }
+        }
         if let Some((host, block)) = np.embed.clone() {
-            // Shown in the page it was made from, which stays open.
+            // Shown in the page it was made from, which stays open: a table as a view of it, a
+            // page or a folder as its link.
+            let key = cleis_core::library::Target::Page(id).key();
+            if made_kind != Some(NodeKind::Table) {
+                self.lib_change(
+                    host,
+                    |d| {
+                        d.set_text(&block, "")?;
+                        d.set_kind(&block, BlockKind::Link)?;
+                        d.set_target(&block, Some(&key))
+                    },
+                    cx,
+                );
+                self.add_block_after(host, &block, BlockKind::Text, true, window, cx);
+                return;
+            }
+            let Some(s) = self.session() else { return };
             let view = s
                 .library
                 .nodes
                 .get(&id)
                 .and_then(|n| n.views.first().map(|v| v.id.clone()));
-            let key = cleis_core::library::Target::Page(id).key();
             self.lib_change(
                 host,
                 |d| {
@@ -3436,6 +3575,22 @@ impl CleisApp {
 
     pub fn restore_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         self.lib_change(id, |d| d.set_trashed(None), cx);
+        // A file of a page comes back with a block of its own, at the end (D-157).
+        let page = self.session().and_then(|s| {
+            let n = s.library.nodes.get(&id)?;
+            let p = n.meta.parent?;
+            (n.meta.kind == NodeKind::File && s.library.nodes.get(&p)?.meta.kind == NodeKind::Page)
+                .then_some(p)
+        });
+        if let Some(page) = page {
+            let mut b = Block::new(BlockKind::File, "");
+            b.target = Some(Target::Page(id).key());
+            self.lib_change(
+                page,
+                |d| d.insert(cleis_core::library::Place::End, &b).map(|_| ()),
+                cx,
+            );
+        }
     }
 
     /// Erases a page for good, with the pages under it.
@@ -3747,6 +3902,7 @@ impl CleisApp {
             }
             s.library.resync = true;
             save(s, id);
+            files_follow(s, id);
             cx.notify();
         }
         done
@@ -3961,12 +4117,29 @@ impl CleisApp {
                 })
         };
         let (paths, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(pages_of);
+        let drop_at = self.session().and_then(|s| s.library.files.drop_at.take());
         if !files.is_empty() {
+            // Dropped by a block: next to it, as the line showed; else at the page's end.
             let on_page = parent.and_then(|p| {
-                self.session()
-                    .and_then(|s| s.library.nodes.get(&p))
-                    .filter(|n| n.meta.kind == NodeKind::Page)
-                    .map(|_| (p, None))
+                let s = self.session()?;
+                let n = s
+                    .library
+                    .nodes
+                    .get(&p)
+                    .filter(|n| n.meta.kind == NodeKind::Page)?;
+                let after = match drop_at.as_ref().filter(|x| x.0 == p) {
+                    Some((_, b, false)) => Some(b.clone()),
+                    Some((_, b, true)) => {
+                        let flat = super::page_blocks::flatten(&n.blocks);
+                        match flat.iter().position(|x| &x.id == b) {
+                            Some(0) => Some(String::new()),
+                            Some(i) => Some(flat[i - 1].id.clone()),
+                            None => None,
+                        }
+                    }
+                    None => None,
+                };
+                Some((p, after))
             });
             self.upload_paths(
                 super::lib_files::UploadTo {

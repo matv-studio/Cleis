@@ -20,6 +20,27 @@ pub struct DraggedEntry {
     pub ix: usize,
 }
 
+/// A contact being dragged onto a folder of the contacts' sidebar.
+#[derive(Clone)]
+pub struct DraggedContact {
+    pub id: cleis_core::ContactId,
+    pub name: SharedString,
+}
+
+pub fn contact_ghost(
+    d: &DraggedContact,
+    _: gpui_kit::Point<gpui_kit::Pixels>,
+    _: &mut Window,
+    cx: &mut gpui_kit::App,
+) -> gpui_kit::Entity<Ghost> {
+    let letter = d.name.chars().next().unwrap_or('?');
+    let label = d.name.clone();
+    cx.new(|_| Ghost {
+        letter: Some(letter),
+        label,
+    })
+}
+
 /// A folder or space of the sidebar being dragged.
 #[derive(Clone)]
 pub struct DraggedSpace {

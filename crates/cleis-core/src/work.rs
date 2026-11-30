@@ -638,6 +638,8 @@ pub enum MarkKind {
     Renewal,
     /// A contact's birthday.
     Birthday,
+    /// A dated row of a Library table (a project, a post of a Social media planning).
+    Row,
 }
 
 /// A date the app already knows, shown as a thin line at the top of its day.
@@ -652,6 +654,9 @@ pub struct Mark {
     pub contact: Option<ContactId>,
     /// The price of a renewal.
     pub price: Option<crate::Money>,
+    /// A table's row (its page) and the table.
+    pub page: Option<crate::PageId>,
+    pub table: Option<crate::PageId>,
 }
 
 /// The renewals of running subscriptions between `from` and `to` (inclusive): each billing
@@ -688,6 +693,8 @@ pub fn renewals(entries: &[crate::Entry], from: i64, to: i64) -> Vec<Mark> {
                         kind: MarkKind::Renewal,
                         title: title.clone(),
                         entry: Some(e.id),
+                        page: None,
+                        table: None,
                         contact: None,
                         price: p.price.clone(),
                     });
@@ -735,6 +742,8 @@ pub fn birthdays(contacts: &[crate::Contact], from: i64, to: i64) -> Vec<Mark> {
                     entry: None,
                     contact: Some(c.id),
                     price: None,
+                    page: None,
+                    table: None,
                 });
             }
         }

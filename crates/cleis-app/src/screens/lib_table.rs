@@ -42,6 +42,8 @@ pub struct TableUi {
     pub filter_menu: Option<PageId>,
     pub view_menu: Option<PageId>,
     pub add_field: Option<PageId>,
+    /// The Columns panel just closed by a click elsewhere (that click must not open it again).
+    pub settings_closed: Option<(PageId, std::time::Instant)>,
     /// The month shown by each calendar view (`view id` → year, month).
     pub months: BTreeMap<String, (i64, u32)>,
     /// Groups folded (`view/group`).
@@ -358,6 +360,7 @@ pub fn embedded(
                 .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 16.))
                 .child(
                     div()
+                        .id("lib-embed-title")
                         .font_weight(W_STRONG)
                         .hover(|d| d.underline())
                         .child(title_of(&s.library, table)),
@@ -670,6 +673,8 @@ fn filter_menu(
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
     let mut m = menu_box(t)
+        // Its own size: `popup_below` aligns it on the right of the filter button.
+        .relative()
         .w(px(300.))
         .max_h(px(420.))
         .id("lib-filter-menu")
@@ -935,25 +940,7 @@ fn grid(
                 )
                 // The panel of the fields open: its own menu adds the column.
                 .when(ui.add_field == Some(id) && ui.settings != Some(id), |d| {
-                    let mut m = menu_box(t).w(px(200.)).id("lib-add-field-menu");
-                    for (k, label) in KINDS {
-                        let k = *k;
-                        let kind = kind_from(k, "EUR");
-                        m = m.child(
-                            menu_item(
-                                format!("lib-add-field-{k}"),
-                                t,
-                                Some(field_icon(&kind)),
-                                *label,
-                                false,
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.add_table_field(id, k, window, cx)
-                            }))
-                            .test_support(),
-                        );
-                    }
-                    d.child(popup_below(menu_in("lib-menu-in", div().child(m)), px(28.)))
+                    d.child(add_field_menu(id, t, cx))
                 }),
         );
     }
@@ -1164,6 +1151,7 @@ fn row(
     let selected = s.library.open == Some(r);
     let mut d = div()
         .id(SharedString::from(format!("lib-row-{r}")))
+        .group(SharedString::from(format!("lrow-{r}")))
         .w_full()
         .h(px(ROW))
         .pl(px(20.))
@@ -1183,6 +1171,9 @@ fn row(
         let w = width_of(&s.library.table, table, f);
         d = d.child(
             div()
+                // An id: GPUI follows the hover from one frame to the next only for an element
+                // with one (without, the value lit late, with its row, 30/11/2026).
+                .id(SharedString::from(format!("lib-cellbox-{r}-{}", f.id)))
                 .relative()
                 .w(px(w))
                 .flex_none()
@@ -1215,6 +1206,8 @@ pub fn cell_view(
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
     let ui = &s.library.table;
+    // A table in a page acts as on its own page (30/11/2026: the title typed in place too).
+    let _ = embedded;
     let fid = f.id.clone();
     let key = format!("lib-cell-{r}-{}", f.id);
     // Being typed.
@@ -1222,8 +1215,26 @@ pub fn cell_view(
         && *cr == r
         && *cf == f.id
     {
+        let tab_from = fid.clone();
         return div()
             .w_full()
+            // Tab: the next value of the row, then the next row (Shift+Tab: back). The box's
+            // Tab and Shift+Tab are actions (indent), taken before they reach it.
+            .capture_action({
+                let from = tab_from.clone();
+                cx.listener(
+                    move |this, _: &gpui_kit::component::input::IndentInline, window, cx| {
+                        cx.stop_propagation();
+                        this.cell_tab(table, r, &from, false, window, cx);
+                    },
+                )
+            })
+            .capture_action(cx.listener(
+                move |this, _: &gpui_kit::component::input::OutdentInline, window, cx| {
+                    cx.stop_propagation();
+                    this.cell_tab(table, r, &tab_from, true, window, cx);
+                },
+            ))
             .child(Input::new(input).id("lib-cell-input").appearance(false))
             .into_any_element();
     }
@@ -1233,19 +1244,62 @@ pub fn cell_view(
         .is_some_and(|p| p.row == r && p.field == f.id);
     let value = rn.cells.get(&f.id);
     let content: AnyElement = match &f.kind {
-        FieldKind::Title => div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .min_w_0()
-            .child(page_icon(t, rn.meta.icon.as_deref(), NodeKind::Page, 14.))
-            .child(
-                div()
-                    .font_weight(W_STRONG)
-                    .truncate()
-                    .child(title_of(&s.library, r)),
-            )
-            .into_any_element(),
+        // A value like the others (30/11/2026): its text, typed in place; its page only when
+        // asked for (the button at its right, on hover), its icon once it has one.
+        FieldKind::Title => {
+            let has_page = rn.meta.icon.is_some() || rn.blocks.iter().any(|b| !b.text.is_empty());
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .min_w_0()
+                .flex_1()
+                .when(has_page, |d| {
+                    d.child(page_icon(t, rn.meta.icon.as_deref(), NodeKind::Page, 14.))
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_weight(W_STRONG)
+                        .truncate()
+                        .child(title_of(&s.library, r)),
+                )
+                .when(!big, |d| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("lib-open-row-{r}")))
+                            .flex_none()
+                            .h(px(22.))
+                            .px(px(6.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .rounded(RADIUS_SM)
+                            .border_1()
+                            .border_color(t.line_strong)
+                            .bg(t.surface_raised)
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_muted)
+                            .invisible()
+                            .group_hover(SharedString::from(format!("lrow-{r}")), |d| d.visible())
+                            .hover(|d| d.text_color(t.text))
+                            .child(icon("expand", 11., t.text_muted))
+                            .child(tr(if has_page { "Open" } else { "Page" }))
+                            .tooltip(tip(tr(if has_page {
+                                "Open its page"
+                            } else {
+                                "Make it a page: notes, files, tasks"
+                            })))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_page(r, window, cx)
+                            }))
+                            .test_support(),
+                    )
+                })
+                .into_any_element()
+        }
         FieldKind::Choice { options } => match value {
             Some(Cell::Choice(c)) => match options.iter().find(|o| &o.id == c) {
                 Some(o) => choice_chip(t, o).into_any_element(),
@@ -1382,36 +1436,31 @@ pub fn cell_view(
         .min_w_0()
         .cursor_pointer()
         .child(content)
-        .when(!embedded || !matches!(f.kind, FieldKind::Title), |d| {
-            d.on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                match &kind {
-                    FieldKind::Title => {
-                        if big {
-                            return;
-                        }
-                        this.open_page(r, window, cx)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            match &kind {
+                FieldKind::Title => {
+                    if big {
+                        return;
                     }
-                    FieldKind::Checkbox => {
-                        let on = this
-                            .session()
-                            .and_then(|s| s.library.nodes.get(&r))
-                            .is_some_and(|x| matches!(x.cells.get(&fid), Some(Cell::Bool(true))));
-                        let v = Cell::Bool(!on);
-                        this.set_cell(r, &fid, Some(v), cx);
-                    }
-                    FieldKind::Tasks | FieldKind::Formula { .. } => this.open_page(r, window, cx),
-                    FieldKind::Choice { .. }
-                    | FieldKind::People
-                    | FieldKind::Contact
-                    | FieldKind::Date => this.open_pick(r, &fid, window, cx),
-                    _ => this.edit_cell(r, &fid, window, cx),
+                    this.edit_cell(r, TITLE, window, cx)
                 }
-            }))
-        })
-        .when(embedded && matches!(f.kind, FieldKind::Title), |d| {
-            d.on_click(cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)))
-        })
+                FieldKind::Checkbox => {
+                    let on = this
+                        .session()
+                        .and_then(|s| s.library.nodes.get(&r))
+                        .is_some_and(|x| matches!(x.cells.get(&fid), Some(Cell::Bool(true))));
+                    let v = Cell::Bool(!on);
+                    this.set_cell(r, &fid, Some(v), cx);
+                }
+                FieldKind::Tasks | FieldKind::Formula { .. } => this.open_page(r, window, cx),
+                FieldKind::Choice { .. }
+                | FieldKind::People
+                | FieldKind::Contact
+                | FieldKind::Date => this.open_pick(r, &fid, window, cx),
+                _ => this.edit_cell(r, &fid, window, cx),
+            }
+        }))
         .when(picking, |d| {
             d.child(popup_below_left(
                 picker(s, table, f, r, rn, space, t, cx),
@@ -1472,7 +1521,26 @@ fn picker(
         .max_h(px(380.))
         .id("lib-pick")
         .overflow_y_scroll()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // Tab from a picker's search box too: on to the next value.
+        .capture_action({
+            let fid = fid.clone();
+            cx.listener(
+                move |this, _: &gpui_kit::component::input::IndentInline, window, cx| {
+                    cx.stop_propagation();
+                    this.cell_tab(table, r, &fid, false, window, cx);
+                },
+            )
+        })
+        .capture_action({
+            let fid = fid.clone();
+            cx.listener(
+                move |this, _: &gpui_kit::component::input::OutdentInline, window, cx| {
+                    cx.stop_propagation();
+                    this.cell_tab(table, r, &fid, true, window, cx);
+                },
+            )
+        });
     let value = rn.cells.get(&f.id);
     let clear = {
         let fid = fid.clone();
@@ -1539,6 +1607,8 @@ fn picker(
             }
             m = m
                 .w(px(7. * 34. + 10.))
+                // A date typed (Enter): "2026-12-05", "05/12/2026"… (30/11/2026).
+                .child(search_box(&p.query, "lib-pick-date-text", t, cx))
                 .child(
                     div()
                         .h(px(30.))
@@ -1626,6 +1696,13 @@ fn picker(
                 _ => vec![],
             };
             if people.is_empty() {
+                // Its box kept out of sight: Tab still goes on from here.
+                m = m.child(div().size_0().overflow_hidden().child(search_box(
+                    &p.query,
+                    "lib-pick-search",
+                    t,
+                    cx,
+                )));
                 m = m.child(
                     div()
                         .p(px(8.))
@@ -2213,6 +2290,8 @@ fn settings_panel(
                     })
                     .test_support(),
                 )
+                // The title has no switch (always shown): its room kept, so the arrows line up.
+                .when(f.id == TITLE, |d| d.child(div().w(px(26.)).flex_none()))
                 .when(f.id != TITLE, |d| {
                     d.child(
                         switch(
@@ -2231,8 +2310,22 @@ fn settings_panel(
             list = list.child(field_editor(s, id, f, t, cx));
         }
     }
+    let menus_open = s.library.table.add_field.is_some() || s.ctx.is_some();
     div()
         .id("lib-table-settings-panel")
+        // A click elsewhere closes it (30/11/2026), not while one of its menus is open.
+        .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+            if menus_open {
+                return;
+            }
+            if let Some(s) = this.session()
+                && s.library.table.settings == Some(id)
+            {
+                s.library.table.settings = None;
+                s.library.table.settings_closed = Some((id, std::time::Instant::now()));
+                cx.notify();
+            }
+        }))
         .w(px(320.))
         .flex_none()
         .border_l_1()
@@ -2302,7 +2395,32 @@ fn settings_panel(
                     }),
             )
         })
+        .test_support()
         .into_any_element()
+}
+
+/// The menu of a table's "+": the kinds of column, under it, its right edge on the "+"'s.
+fn add_field_menu(id: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    // Its own size (not absolute): `popup_below` aligns it on the right.
+    let mut m = menu_box(t).relative().id("lib-add-field-menu");
+    for (k, label) in KINDS {
+        let k = *k;
+        let kind = kind_from(k, "EUR");
+        m = m.child(
+            menu_item(
+                format!("lib-add-field-{k}"),
+                t,
+                Some(field_icon(&kind)),
+                *label,
+                false,
+            )
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.add_table_field(id, k, window, cx)),
+            )
+            .test_support(),
+        );
+    }
+    popup_below(menu_in("lib-menu-in", div().child(m)), px(28.)).into_any_element()
 }
 
 /// How strongly a table's row shows the pointer over it (its value: fully).
@@ -2767,6 +2885,7 @@ pub fn properties(
                     )
                     .child(
                         div()
+                            .id(SharedString::from(format!("lib-rowval-{}", f.id)))
                             .relative()
                             .flex_1()
                             .min_w_0()
@@ -2918,6 +3037,82 @@ impl CleisApp {
         cx.notify();
     }
 
+    /// Tab in a table (30/11/2026): the value being typed is kept, then the next value of the
+    /// row opens (typed, or its picker), column by column, then the first of the next row.
+    pub fn cell_tab(
+        &mut self,
+        table: PageId,
+        row: PageId,
+        field: &str,
+        back: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Keep what was typed.
+        if let Some((r, f, input, _)) = self.session().and_then(|s| s.library.table.cell.take()) {
+            let v = input.read(cx).value().to_string();
+            let kind = self
+                .session()
+                .and_then(|s| s.library.nodes.get(&table))
+                .and_then(|n| n.fields.iter().find(|x| x.id == f))
+                .map(|x| x.kind.clone());
+            if let Some(kind) = kind {
+                self.commit_cell(r, &f, &kind, &v, cx);
+            }
+        }
+        if let Some(s) = self.session() {
+            s.library.table.pick = None;
+        }
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&table) else {
+            return;
+        };
+        let v = current_view(s, table, n);
+        let cols: Vec<(String, FieldKind)> = shown_fields(n, v)
+            .into_iter()
+            .filter(|f| {
+                !matches!(
+                    f.kind,
+                    FieldKind::Tasks | FieldKind::Formula { .. } | FieldKind::Checkbox
+                )
+            })
+            .map(|f| (f.id.clone(), f.kind.clone()))
+            .collect();
+        let rows = view_rows(s, table, n, v);
+        let (Some(ci), Some(ri)) = (
+            cols.iter().position(|c| c.0 == field),
+            rows.iter().position(|x| *x == row),
+        ) else {
+            cx.notify();
+            return;
+        };
+        let (nr, nc) = if back {
+            if ci > 0 {
+                (ri, ci - 1)
+            } else if ri > 0 {
+                (ri - 1, cols.len() - 1)
+            } else {
+                cx.notify();
+                return;
+            }
+        } else if ci + 1 < cols.len() {
+            (ri, ci + 1)
+        } else if ri + 1 < rows.len() {
+            (ri + 1, 0)
+        } else {
+            cx.notify();
+            return;
+        };
+        let (fid, kind) = cols[nc].clone();
+        let r = rows[nr];
+        match kind {
+            FieldKind::Choice { .. } | FieldKind::People | FieldKind::Contact | FieldKind::Date => {
+                self.open_pick(r, &fid, window, cx)
+            }
+            _ => self.edit_cell(r, &fid, window, cx),
+        }
+    }
+
     fn commit_cell(
         &mut self,
         row: PageId,
@@ -2949,9 +3144,44 @@ impl CleisApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        let is_date = self
+            .session()
+            .and_then(|s| {
+                let rn = s.library.nodes.get(&row)?;
+                let tn = s.library.nodes.get(&rn.meta.parent?)?;
+                tn.fields
+                    .iter()
+                    .find(|f| f.id == field)
+                    .map(|f| f.kind == FieldKind::Date)
+            })
+            .unwrap_or(false);
+        let st = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr(if is_date {
+                "Type a date"
+            } else {
+                "Search"
+            }))
+        });
         st.update(cx, |i, cx| i.focus(window, cx));
-        let sub = cx.subscribe_in(&st, window, |_, _, _: &InputEvent, _, cx| cx.notify());
+        let fid = field.to_owned();
+        let sub = cx.subscribe_in(&st, window, move |this, input, ev: &InputEvent, _, cx| {
+            // A date typed, then Enter: kept.
+            if is_date && matches!(ev, InputEvent::PressEnter { .. }) {
+                let v = input.read(cx).value().to_string();
+                match Cell::parse(&FieldKind::Date, &v) {
+                    Ok(Some(c)) => {
+                        this.set_cell(row, &fid, Some(c), cx);
+                        this.close_pick(cx);
+                    }
+                    _ => {
+                        if let Some(s) = this.session() {
+                            s.toast = Some(tr("Not a date").into());
+                        }
+                    }
+                }
+            }
+            cx.notify()
+        });
         let month = self
             .session()
             .and_then(|s| s.library.nodes.get(&row))
@@ -3388,6 +3618,10 @@ impl CleisApp {
         self.lib_change(table, |d| d.put_field(&f), cx);
         if let Some(s) = self.session() {
             s.library.table.add_field = None;
+            // The new column is the last: the table slides to it, so it is named in sight.
+            let h = s.scrolls.handle("lib-table");
+            let y = h.offset().y;
+            h.set_offset(gpui_kit::point(px(-100_000.), y));
             // Named in the panel of the fields when it is open (its box is there).
             if s.library.table.settings == Some(table) {
                 s.library.table.set_open = Some(fid.clone());
@@ -3500,6 +3734,14 @@ impl CleisApp {
     fn toggle_table_settings(&mut self, table: PageId, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             let ui = &mut s.library.table;
+            // The click on the gear that just closed it (a click elsewhere): it stays closed.
+            if let Some((t, at)) = ui.settings_closed.take()
+                && t == table
+                && at.elapsed() < std::time::Duration::from_millis(500)
+            {
+                cx.notify();
+                return;
+            }
             ui.settings = if ui.settings == Some(table) {
                 None
             } else {

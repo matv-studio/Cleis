@@ -116,6 +116,18 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "table tableau grid simple grille",
     ),
     (
+        Pick::SubPage,
+        "Page",
+        "file",
+        "page sous-page subpage new nouvelle",
+    ),
+    (
+        Pick::SubFolder,
+        "Folder",
+        "folder",
+        "folder dossier media médias files fichiers",
+    ),
+    (
         Pick::ProjectTable,
         "Project table",
         "table",
@@ -159,6 +171,9 @@ pub enum Pick {
     Kind(BlockKind),
     /// A new table of projects, shown in the page (D-153: an element, not a template).
     ProjectTable,
+    /// A new page or folder under this one, its link where "/" was typed (30/11/2026).
+    SubPage,
+    SubFolder,
 }
 
 impl Pick {
@@ -166,6 +181,8 @@ impl Pick {
         match self {
             Pick::Kind(k) => k.key(),
             Pick::ProjectTable => "project_table",
+            Pick::SubPage => "sub_page",
+            Pick::SubFolder => "sub_folder",
         }
     }
 }
@@ -1229,6 +1246,41 @@ fn block_row(
                 this.drop_blocks(page, d, &bid, above, cx);
             })
         })
+        // Files from the computer over this block (30/11/2026): they land above or below it, as
+        // the pointer says (a line shows where).
+        .on_drag_move::<gpui_kit::ExternalPaths>({
+            let bid = bid.clone();
+            cx.listener(
+                move |this, ev: &gpui_kit::DragMoveEvent<gpui_kit::ExternalPaths>, _, cx| {
+                    if !ev.bounds.contains(&ev.event.position) {
+                        return;
+                    }
+                    let above = ev.event.position.y < ev.bounds.center().y;
+                    let want = Some((page, bid.clone(), above));
+                    if let Some(s) = this.session()
+                        && s.library.files.drop_at != want
+                    {
+                        s.library.files.drop_at = want;
+                        cx.notify();
+                    }
+                },
+            )
+        })
+        .when(
+            s.library
+                .files
+                .drop_at
+                .as_ref()
+                .is_some_and(|x| x.1 == id && cx.has_active_drag()),
+            |d| {
+                let above = s.library.files.drop_at.as_ref().is_some_and(|x| x.2);
+                if above {
+                    d.border_t_2().border_color(t.focus)
+                } else {
+                    d.border_b_2().border_color(t.focus)
+                }
+            },
+        )
         // A page dragged from the sidebar: a link to it under this block (D-153).
         .drag_over::<super::library::PageDrag>(|d, _, _, _| {
             d.border_b_2()
@@ -3492,6 +3544,13 @@ impl CleisApp {
                     s.library.editing = None;
                 }
                 self.new_embedded_table(page, block, window, cx)
+            }
+            Pick::SubPage | Pick::SubFolder => {
+                if let Some(s) = self.session() {
+                    s.library.slash = None;
+                    s.library.editing = None;
+                }
+                self.new_embedded_page(page, block, p == Pick::SubFolder, window, cx)
             }
             Pick::Kind(k) => self.choose_kind(page, block, k, window, cx),
         }

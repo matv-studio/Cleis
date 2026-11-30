@@ -7001,6 +7001,36 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     assert!(content(cx).is_none());
     assert!(!window_has(cx, h, "lib-viewer"));
 
+    // An image made narrower by its right edge: its width kept with its block.
+    let photo = block_of("photo.png");
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.hover(format!("blk-img-box-{photo}"), cx));
+    act(cx, h, |w, cx| {
+        let edge = w.find(format!("blk-img-edge-{photo}")).bounds();
+        let from = edge.center();
+        let to = gpui_kit::point(from.x - gpui_kit::px(120.), from.y);
+        w.drag(from, to, cx)
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.render_frame(cx));
+    let (view, shown) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let b = s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.id == photo)
+            .unwrap()
+            .clone();
+        (b.view.clone(), s.library.files.resizing.clone())
+    });
+    assert!(shown.is_none(), "the drag ended");
+    let w: f32 = view
+        .as_deref()
+        .and_then(|v| v.strip_prefix("w:"))
+        .and_then(|v| v.parse().ok())
+        .expect("a width kept");
+    assert!((80. ..1000.).contains(&w), "{w}");
+
     // A file's block shown as a line, then its preview again (its right-click).
     let pdf_block = block_of("brief.pdf");
     let view_of = |cx: &mut TestAppContext| {
@@ -7026,6 +7056,95 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("cx-blk-file-view", cx));
     assert_ne!(view_of(cx).as_deref(), Some("link"));
 
+    // Dropped above the page's first block (the line drawn there): it comes first.
+    std::fs::write(src.path().join("cover.png"), &png).unwrap();
+    let first = blocks[0].id.clone();
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.library.files.drop_at = Some((page, first, true));
+        a.import_paths(space, Some(page), vec![src.path().join("cover.png")], cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let b0 = &s.library.nodes[&page].blocks[0];
+        assert_eq!(b0.kind, BlockKind::File);
+        let Some(Target::Page(f)) = b0.target.as_deref().and_then(Target::parse) else {
+            panic!()
+        };
+        assert_eq!(s.library.nodes[&f].meta.title, "cover.png");
+    });
+
+    // A file's block deleted: the file goes to the trash, out of the viewer's list; Ctrl+Z
+    // brings both back; deleted again, the emptied trash erases its pieces (D-157).
+    let notes = files["notes.txt"];
+    let trashed = |cx: &mut TestAppContext, id| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&id].meta.trashed.is_some()
+        })
+    };
+    act(cx, h, |w, cx| {
+        w.right_click(format!("blk-file-{}", block_of("notes.txt")), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
+    assert!(
+        trashed(cx, notes),
+        "its block gone, the file is in the trash"
+    );
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let list = cleis_app::screens::lib_files::siblings(s, files["photo.png"]);
+        assert!(!list.contains(&notes) && list.len() == 6, "{list:?}");
+    });
+    app.update(cx, |a, cx| {
+        a.lib_undo(false, cx);
+    });
+    assert!(!trashed(cx, notes), "Ctrl+Z: back with its block");
+    act(cx, h, |w, cx| {
+        w.right_click(format!("blk-file-{}", block_of("notes.txt")), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
+    assert!(trashed(cx, notes));
+    // Restored from the trash: a block of its own at the end of the page.
+    app.update(cx, |a, cx| a.restore_page(notes, cx));
+    assert!(!trashed(cx, notes));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let key = Target::Page(notes).key();
+        let last = s.library.nodes[&page].blocks.last().unwrap();
+        assert_eq!(last.target.as_deref(), Some(key.as_str()));
+    });
+    let blocks = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page].blocks.clone()
+    });
+    let block_of = |name: &str| {
+        let key = Target::Page(files[name]).key();
+        blocks
+            .iter()
+            .find(|b| b.target.as_deref() == Some(key.as_str()))
+            .unwrap()
+            .id
+            .clone()
+    };
+    act(cx, h, |w, cx| {
+        w.right_click(format!("blk-file-{}", block_of("notes.txt")), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
+    app.update(cx, |a, cx| a.empty_lib_trash(cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.library.nodes.contains_key(&notes));
+        assert!(
+            s.vault.sealed_blob(notes, 0).unwrap().is_none(),
+            "pieces erased"
+        );
+    });
+
     // Protection: Readable by default; the folder set to Encrypted from its right-click, its file
     // following; the page set to Encrypted in Settings › Library files, then back.
     let prot = |cx: &mut TestAppContext, id| {
@@ -7050,18 +7169,24 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.hover("cx-lib-protection", cx));
     act(cx, h, |w, cx| w.click("cx-prot-encrypted", cx));
     assert_eq!(prot(cx, id_card), (Protection::Encrypted, Some(folder)));
-    assert_eq!(prot(cx, files["notes.txt"]).0, Protection::Readable);
+    assert_eq!(prot(cx, files["budget.csv"]).0, Protection::Readable);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.toast = None;
+    });
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Library files", cx));
     assert!(window_has(cx, h, &format!("set-prot-{page}-e")));
     act(cx, h, |w, cx| w.click(format!("set-prot-{page}-e"), cx));
     assert_eq!(
-        prot(cx, files["notes.txt"]),
+        prot(cx, files["budget.csv"]),
         (Protection::Encrypted, Some(page))
     );
     act(cx, h, |w, cx| w.click(format!("set-prot-{page}-r"), cx));
     assert_eq!(
-        prot(cx, files["notes.txt"]),
+        prot(cx, files["budget.csv"]),
         (Protection::Readable, Some(page))
     );
     assert_eq!(
@@ -7092,4 +7217,419 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
         }
         assert!(!s.library.nodes.contains_key(&files["data.bin"]));
     });
+}
+
+/// Contacts' folders (30/11/2026): a folder made in the sidebar, a contact dragged onto it, the
+/// folder named again from its right-click, then deleted: its contacts back in My contacts.
+#[gpui_kit::test]
+fn contact_folders_drag_rename_delete(cx: &mut TestAppContext) {
+    use cleis_app::screens::contacts::ContactFilter;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    act(cx, h, |w, cx| w.click("new-folder", cx));
+    act(cx, h, |w, cx| w.input("Actors", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let (folder, mine, camille) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s
+            .spaces
+            .iter()
+            .find(|x| x.for_contacts && x.name == "Actors")
+            .unwrap()
+            .id;
+        let m = s
+            .spaces
+            .iter()
+            .find(|x| x.for_contacts && x.kind == cleis_store::SpaceKind::Personal)
+            .unwrap()
+            .id;
+        let c = s.contacts.iter().find(|c| c.given == "Camille").unwrap().id;
+        (f, m, c)
+    });
+    let space_of = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.contacts
+                .iter()
+                .find(|c| c.given == "Camille")
+                .unwrap()
+                .space
+        })
+    };
+    act(cx, h, |w, cx| w.click("cf-mine", cx));
+    act(cx, h, |w, cx| {
+        let from = w.find(format!("c-{camille}")).bounds().center();
+        let to = w.find(format!("cf-folder-{folder}")).bounds().center();
+        w.drag(from, to, cx)
+    });
+    assert_eq!(space_of(cx), folder, "dropped on the folder");
+    // Named again in place.
+    act(cx, h, |w, cx| {
+        w.right_click(format!("cf-folder-{folder}"), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-rename", cx));
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("Voice actors", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.spaces
+                .iter()
+                .any(|x| x.id == folder && x.name == "Voice actors")
+        );
+    });
+    // Deleted: Camille is back in My contacts.
+    act(cx, h, |w, cx| w.click(format!("cf-folder-{folder}"), cx));
+    act(cx, h, |w, cx| {
+        w.right_click(format!("cf-folder-{folder}"), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-delete-folder", cx));
+    assert!(window_has(cx, h, "folder-ok"));
+    act(cx, h, |w, cx| w.click("folder-ok", cx));
+    assert_eq!(space_of(cx), mine);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.spaces.iter().any(|x| x.id == folder));
+        assert_eq!(s.contacts_ui.filter, ContactFilter::All);
+    });
+    // My contacts itself has no Delete.
+    act(cx, h, |w, cx| w.right_click("cf-mine", cx));
+    assert!(!window_has(cx, h, "cx-delete-folder"));
+}
+
+/// From Cleis (30/11/2026): a layer turned off in Settings › Calendar leaves the sidebar's list
+/// and the calendar; a Library table with dates (the Social media planning) is a layer of its
+/// own, ticked in the sidebar, its rows on their days, a click opening the row's page.
+#[gpui_kit::test]
+fn calendar_layers_from_settings_and_tables(cx: &mut TestAppContext) {
+    use cleis_core::work::MarkKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    // The demo's Library (its Social media planning).
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let kinds = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let now = cleis_app::screens::agenda::today();
+            let mut k: Vec<MarkKind> = cleis_app::screens::agenda::marks(s, now - 190, now + 190)
+                .into_iter()
+                .map(|m| m.kind)
+                .collect();
+            k.dedup();
+            k
+        })
+    };
+    // Birthdays ticked in the sidebar, then turned off in Settings: gone from both.
+    assert!(window_has(cx, h, "layer-birthdays"));
+    let on = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.prefs.calendar.birthdays
+    });
+    if !on {
+        act(cx, h, |w, cx| w.click("layer-birthdays", cx));
+    }
+    assert!(kinds(cx).contains(&MarkKind::Birthday));
+    act(cx, h, |w, cx| w.click("cal-layers-settings", cx));
+    act(cx, h, |w, cx| w.click("set-birthdays", cx));
+    assert!(!kinds(cx).contains(&MarkKind::Birthday));
+    // The Social media planning is listed (its posts have dates).
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let t = cleis_app::screens::agenda::dated_tables(s);
+        t.iter()
+            .find(|x| x.1 == "Social media planning")
+            .map(|x| x.0)
+            .unwrap()
+    });
+    assert!(window_has(cx, h, &format!("set-table-{table}")));
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    assert!(!window_has(cx, h, "layer-birthdays"));
+    assert!(
+        !kinds(cx).contains(&MarkKind::Row),
+        "listed, not ticked yet"
+    );
+    act(cx, h, |w, cx| w.click(format!("layer-table-{table}"), cx));
+    assert!(kinds(cx).contains(&MarkKind::Row));
+    // Turned off in Settings: out of the list and the calendar.
+    act(cx, h, |w, cx| w.click("cal-layers-settings", cx));
+    act(cx, h, |w, cx| w.click(format!("set-table-{table}"), cx));
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    assert!(!window_has(cx, h, &format!("layer-table-{table}")));
+    assert!(!kinds(cx).contains(&MarkKind::Row));
+    // Back on: listed and ticked; a row's line opens its page in the Library.
+    act(cx, h, |w, cx| w.click("cal-layers-settings", cx));
+    act(cx, h, |w, cx| w.click(format!("set-table-{table}"), cx));
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let row = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let now = cleis_app::screens::agenda::today();
+        cleis_app::screens::agenda::marks(s, now - 190, now + 190)
+            .into_iter()
+            .find(|m| m.kind == MarkKind::Row)
+            .unwrap()
+    });
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.day = row.day;
+        s.prefs.calendar.span = "week".into();
+        s.prefs.calendar.weekends = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let id = format!("mark-{}-{}", row.day, row.page.unwrap());
+    assert!(window_has(cx, h, &id), "{id}");
+    act(cx, h, |w, cx| w.click(id, cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, cleis_app::app::Tab::Library);
+        assert_eq!(s.library.open, row.page);
+    });
+}
+
+/// A table's "+" (30/11/2026): its menu opens under it, in the window, even with the table
+/// scrolled sideways; the column added is in sight; the Columns panel closes on a click
+/// elsewhere (not reopened by that click on its gear).
+#[gpui_kit::test]
+fn table_plus_menu_in_sight_and_columns_panel(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Social media planning")
+            .unwrap()
+            .0
+    });
+    act(cx, h, |w, cx| w.click(format!("lib-node-{table}"), cx));
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.scrolls
+            .handle("lib-table")
+            .set_offset(gpui_kit::point(gpui_kit::px(-10_000.), gpui_kit::px(0.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("lib-field-add", cx));
+    act(cx, h, |w, _| {
+        let plus = w.find("lib-field-add").bounds();
+        let menu = w.find("lib-add-field-text").bounds();
+        let size = w.viewport_size();
+        assert!(
+            menu.right() <= size.width && menu.left() >= gpui_kit::px(0.),
+            "{menu:?} in {size:?}"
+        );
+        assert!(
+            menu.top() > plus.bottom() - gpui_kit::px(1.),
+            "{menu:?} under {plus:?}"
+        );
+        assert!(
+            (menu.right() - plus.right()).abs() < gpui_kit::px(12.),
+            "right edges aligned: {menu:?} {plus:?}"
+        );
+    });
+    act(cx, h, |w, cx| w.click("lib-add-field-text", cx));
+    cx.run_until_parked();
+    // The Columns panel: a click in the table closes it; its gear does not reopen it at once.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.click("lib-table-settings", cx));
+    assert!(window_has(cx, h, "lib-table-settings-panel"));
+    act(cx, h, |w, cx| w.click("lib-table-settings", cx));
+    assert!(!window_has(cx, h, "lib-table-settings-panel"));
+    act(cx, h, |w, cx| w.click("lib-table-settings", cx));
+    assert!(window_has(cx, h, "lib-table-settings-panel"));
+    act(cx, h, |w, cx| w.click(format!("lib-node-{table}"), cx));
+    assert!(!window_has(cx, h, "lib-table-settings-panel"));
+    // The title is a value typed in place; Tab keeps it and goes on to the next column, a
+    // picker's too, then to the next row; its page opens from its button only.
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.scrolls
+            .handle("lib-table")
+            .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (rows, cols) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&table];
+        let v = cleis_app::screens::lib_table::current_view(s, table, n);
+        let rows = cleis_app::screens::lib_table::view_rows(s, table, n, v);
+        let cols: Vec<String> = n.fields.iter().map(|f| f.id.clone()).collect();
+        (rows, cols)
+    });
+    let r0 = rows[0];
+    act(cx, h, |w, cx| w.click(format!("lib-cell-{r0}-title"), cx));
+    let editing = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let t = &s.library.table;
+            (
+                t.cell.as_ref().map(|c| (c.0, c.1.clone())),
+                t.pick.as_ref().map(|p| (p.row, p.field.clone())),
+                s.library.open,
+            )
+        })
+    };
+    assert_eq!(editing(cx).0, Some((r0, "title".to_string())));
+    assert_eq!(editing(cx).2, Some(table), "not opened as a page");
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("Teaser", cx);
+    });
+    act(cx, h, |w, cx| w.press("tab", cx));
+    let title_ix = cols.iter().position(|c| c == "title").unwrap();
+    let next = cols[title_ix + 1].clone();
+    let (cell, pick, _) = editing(cx);
+    assert!(
+        cell == Some((r0, next.clone())) || pick == Some((r0, next.clone())),
+        "{cell:?} {pick:?} want {next}"
+    );
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.nodes[&r0].meta.title, "Teaser");
+    });
+    for _ in 0..cols.len() {
+        act(cx, h, |w, cx| w.press("tab", cx));
+    }
+    let (cell, pick, _) = editing(cx);
+    let on = cell.or(pick).unwrap();
+    let now = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&table];
+        let v = cleis_app::screens::lib_table::current_view(s, table, n);
+        cleis_app::screens::lib_table::view_rows(s, table, n, v)
+    });
+    let at = now.iter().position(|x| *x == r0).unwrap();
+    assert_eq!(on.0, now[at + 1], "on to the next row");
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.hover(format!("lib-row-{r0}"), cx));
+    act(cx, h, |w, cx| w.click(format!("lib-open-row-{r0}"), cx));
+    assert_eq!(editing(cx).2, Some(r0), "its page, from its button");
+}
+
+/// Pages and folders made from a page (30/11/2026): "/page" and "/folder" make them under it,
+/// named in the box that opens, their link where "/" was; one made from the tree's right-click
+/// on the page is linked at its end.
+#[gpui_kit::test]
+fn subpages_and_folders_shown_in_their_page(cx: &mut TestAppContext) {
+    use cleis_core::library::{BlockKind, NodeKind, Target};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Shoot", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let made = |cx: &mut TestAppContext, title: &str| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == title)
+                .map(|(id, n)| (*id, n.meta.kind, n.meta.parent))
+        })
+    };
+    let linked = |cx: &mut TestAppContext, id| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let key = Target::Page(id).key();
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .any(|b| b.kind == BlockKind::Link && b.target.as_deref() == Some(key.as_str()))
+        })
+    };
+    for (cmd, name, kind) in [
+        ("/page", "Shot list", NodeKind::Page),
+        ("/folder", "Rushes", NodeKind::Folder),
+    ] {
+        act(cx, h, |w, cx| w.click("lib-page-end", cx));
+        act(cx, h, |w, cx| w.input(cmd, cx));
+        act(cx, h, |w, cx| w.press("enter", cx));
+        assert!(window_has(cx, h, "lib-new-name"), "{cmd}: its name asked");
+        act(cx, h, |w, cx| w.input(name, cx));
+        act(cx, h, |w, cx| w.press("enter", cx));
+        let (id, k, parent) = made(cx, name).expect(name);
+        assert_eq!((k, parent), (kind, Some(page)));
+        assert!(linked(cx, id), "{name} linked in the page");
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            assert_eq!(s.library.open, Some(page), "the page stays open");
+        });
+        act(cx, h, |w, cx| w.press("escape", cx));
+    }
+    // From the tree: right-click on the page › New page.
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Call sheet", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let (id, _, parent) = made(cx, "Call sheet").unwrap();
+    assert_eq!(parent, Some(page));
+    assert!(linked(cx, id), "linked at the end of its page");
 }

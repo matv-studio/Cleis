@@ -97,8 +97,17 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         // Mockups 37a, 37b: a new folder and a renamed one are named in place, in the sidebar.
         FolderDialog::New(_) | FolderDialog::Rename(..) => return None,
         FolderDialog::Delete(id) => {
-            let n = s.entries.iter().filter(|e| e.space == *id).count();
-            let home = name_of(s.vault.home_space());
+            // A contacts' folder: its contacts go back to My contacts.
+            let contacts = contacts_home(s, *id);
+            let n = if contacts.is_some() {
+                s.contacts.iter().filter(|c| c.space == *id).count()
+            } else {
+                s.entries.iter().filter(|e| e.space == *id).count()
+            };
+            let home = match contacts {
+                Some(_) => tr("My contacts").to_owned(),
+                None => name_of(s.vault.home_space()),
+            };
             (
                 crate::trf!("Delete “{}”?", name_of(*id)),
                 div().text_color(t.text_muted).child(if n == 0 {
@@ -278,10 +287,13 @@ impl CleisApp {
                 }
             }
             FolderDialog::Delete(id) => {
-                let home = s.vault.home_space();
+                let home = contacts_home(s, *id).unwrap_or_else(|| s.vault.home_space());
                 s.vault.delete_space(*id, home).map(|_| {
                     if s.filter == Filter::Space(*id) {
                         s.filter = Filter::All;
+                    }
+                    if s.contacts_ui.filter == super::contacts::ContactFilter::Folder(*id) {
+                        s.contacts_ui.filter = super::contacts::ContactFilter::All;
                     }
                 })
             }
@@ -347,4 +359,16 @@ pub fn edit_row(
         )
         .tooltip(tip("Enter or click elsewhere: keep · Esc: cancel"))
         .test_support()
+}
+
+/// Where a deleted contacts' folder sends its contacts: My contacts (None for a vault folder).
+fn contacts_home(s: &Session, id: SpaceId) -> Option<SpaceId> {
+    let sp = s.spaces.iter().find(|x| x.id == id)?;
+    if !sp.for_contacts {
+        return None;
+    }
+    s.spaces
+        .iter()
+        .find(|x| x.for_contacts && x.kind == cleis_store::SpaceKind::Personal)
+        .map(|x| x.id)
 }

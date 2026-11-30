@@ -39,6 +39,10 @@ pub fn render(
         on_autofill && app.ax_needed && (app.ax_allowed)(),
     );
     let dragging = cx.has_active_drag();
+    // An image's edge let go anywhere: its width kept (D-158).
+    if !dragging && matches!(&app.phase, Phase::Main(s) if s.library.files.resizing.is_some()) {
+        app.end_img_resize(cx);
+    }
     if let Phase::Main(s) = &mut app.phase {
         crate::nav::track(s);
         // A card's drag ended away from any day: its preview goes.
@@ -46,6 +50,7 @@ pub fn render(
             s.library.drop_on = None;
             s.library.block_drop = None;
             s.library.table.view_drop = None;
+            s.library.files.drop_at = None;
         }
         if !dragging && s.agenda.preview_at.is_some() {
             s.agenda.preview_at = None;
@@ -457,6 +462,26 @@ fn topbar(
         Tab::Library => Some(("lib-new", "New page")),
         _ => None,
     };
+    // The padlock beside the app's icon, at the left (30/11/2026). Opening with nothing (D-76):
+    // drawn open (27/11/2026).
+    let lock_button = icon_button(
+        "lock",
+        t,
+        if s.opening == crate::opening::Mode::Nothing {
+            "unlock"
+        } else {
+            "lock"
+        },
+        false,
+    )
+    .no_drag()
+    .tooltip({
+        let k = super::ctx::keys(&s.prefs.app_key("lock"));
+        let text: SharedString = crate::trf!("Lock ({})", k).into();
+        move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+    })
+    .on_click(cx.listener(|this, _, window, cx| this.lock(window, cx)))
+    .test_support();
     // The top bar is the window's title bar (charter §5: the frame is the top bar): it moves the
     // window and carries the system's window buttons (Windows, Linux) or leaves room for the
     // traffic lights (macOS).
@@ -476,6 +501,7 @@ fn topbar(
                 .items_center()
                 .gap(px(8.))
                 .child(logo(t, 22.))
+                .child(lock_button)
                 .child(
                     div()
                         .min_w_0()
@@ -519,30 +545,6 @@ fn topbar(
                     d.child(super::agenda_org::bell(s, t, cx))
                 })
                 .child(super::profile::top_right(s, t, cx))
-                .child(
-                    // Opening with nothing (D-76): the padlock is drawn open (27/11/2026).
-                    icon_button(
-                        "lock",
-                        t,
-                        if s.opening == crate::opening::Mode::Nothing {
-                            "unlock"
-                        } else {
-                            "lock"
-                        },
-                        false,
-                    )
-                    .no_drag()
-                    .tooltip({
-                        let k = super::ctx::keys(&s.prefs.app_key("lock"));
-                        let text: SharedString = crate::trf!("Lock ({})", k).into();
-                        move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(text.clone())
-                                .build(window, cx)
-                        }
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| this.lock(window, cx)))
-                    .test_support(),
-                )
                 .when(s.tab == Tab::Calendar, |d| {
                     d.child(super::agenda::new_button(s, t, cx))
                 })
@@ -2190,9 +2192,11 @@ impl CleisApp {
             self.activate_org(&k);
         }
         if tab == Tab::Calendar {
+            // Its layers From Cleis read the Library's tables.
+            self.load_library();
             self.agenda_opened(cx);
         }
-        if tab == Tab::Library {
+        if tab == Tab::Library || tab == Tab::Settings {
             self.load_library();
         }
         if let Some(s) = self.session() {

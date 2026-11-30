@@ -1706,6 +1706,41 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     Encrypted. Vignette 3D par Obview (`--thumbnail`), lecteur vidéo intégré (Media Foundation /
     AVFoundation), aperçu PowerPoint : non faits.
 
+- **D-158 Retours du 30/11 : fichiers, tables, calendrier, contacts** (30/11/2026).
+  - **Fichiers d'une page** : un fichier n'a de place dans une page que par son bloc. Bloc
+    supprimé → fichier à la corbeille (morceaux purgés en la vidant), revenu avec son bloc
+    (Ctrl+Z, restauration : bloc remis en fin de page) ; un bloc copié dans une autre page le
+    garde vivant (`library::files_follow`, appelé après chaque changement d'une page, Ctrl+Z et
+    à l'ouverture). Le lecteur ne montre que les fichiers d'une page par l'ordre de ses blocs.
+  - **Téléversement** : fichiers par défaut, dossier à part (« Upload a folder… », bouton dossier) :
+    le sélecteur de Windows prend des fichiers ou des dossiers, jamais les deux (vérifié dans
+    `gpui-fast-windows` : `FOS_PICKFOLDERS`). Dépôt depuis l'ordinateur : au-dessus ou au-dessous
+    du bloc sous le pointeur (trait d'insertion). Image d'une page : largeur réglée par son bord
+    droit, gardée dans le bloc (`view = "w:<px>"`).
+  - **Pages et dossiers faits depuis une page** : « /page », « /folder » (nom demandé, lien à la
+    place du « / ») ; faits par le clic droit de l'arbre : lien en fin de page (sauf page qui liste
+    déjà ses pages). Supprimer le lien ne supprime pas la page (choix prudent, différent de Notion).
+  - **Tables** : le titre d'une ligne est une valeur tapée sur place ; sa page s'ouvre par le
+    bouton « Page / Open » au survol (icône de page dès qu'elle a un contenu). Tab / Maj+Tab : case
+    suivante ou précédente, puis ligne suivante (actions `IndentInline` / `OutdentInline` de la
+    boîte, prises avant elle) ; sélecteur de date : date tapée (Entrée). Menu du « + » : il
+    débordait à droite (un `menu_box` est `absolute`, mesuré 0 px par `popup_below` : `.relative()`) ;
+    la table glisse jusqu'à la colonne ajoutée. Panneau Columns : fermé par un clic ailleurs,
+    arrêts alignés. Survol des cases : un id (GPUI ne suit le survol que d'un élément identifié).
+  - **Calendrier** : From Cleis réglé dans Paramètres (une couche éteinte quitte la liste et la
+    grille : `CalendarPrefs::off`) ; tables de la Library à dates (projets, Social media planning)
+    en couches cochables (`tables`), leurs lignes ouvrent leur page ; From Cleis tout en haut
+    (au-dessus des cartes sur plusieurs jours, semaine et mois) ; carte affichée à droite cerclée
+    de sa couleur (blanc sans couleur). Cadenas à gauche, près de l'icône de l'appli.
+  - **Contacts** : dossiers renommés et supprimés (contacts rendus à My contacts), contacts
+    glissés sur un dossier ou sur My contacts.
+  - **Synchronisation personnelle** : vérifié, aucun contenu d'organisation (mots de passe,
+    calendrier, Library, contacts, fichiers) dans les copies Google / Microsoft / GitHub / SFTP
+    (`Vault::copy_to`, `sync_with`) ; seuls les réglages d'adhésion (adresse, connexion) y sont.
+  - En suspens (maquettes du 30/11 à valider) : dossier Media dans une page (`/media`, grille de
+    vignettes, dépôt), types de contact (Default, Company, Actor, Voice actor…, ligne Type en bas
+    de la fiche, champs propres, « Add a field », filtres par type). Lecteur vidéo dans une page.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
