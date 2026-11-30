@@ -271,6 +271,7 @@ impl CleisApp {
         let Some(c) = s.contacts.iter_mut().find(|c| c.id == id) else {
             return;
         };
+        let before = c.clone();
         match contact_edit::apply(c, f, &value) {
             Ok(Applied::Unchanged) => {
                 ed.errors.remove(&f);
@@ -280,6 +281,14 @@ impl CleisApp {
                 if r != Applied::Removed && contact_edit::text(c, f) != value.trim() {
                     ed.refresh.push(f);
                 }
+                crate::app::push_step(
+                    &mut s.undo_records,
+                    &mut s.redo_records,
+                    crate::app::RecordStep {
+                        entries: vec![],
+                        contacts: vec![(id, crate::app::Was::Live(before))],
+                    },
+                );
                 let saved = s.vault.put_contact(c);
                 s.toast = Some(match saved {
                     Ok(()) => tr("Saved").into(),
@@ -319,6 +328,15 @@ impl CleisApp {
             Ok(v) => {
                 ed.custom_errors.remove(id);
                 if c.fields.get(id).cloned() != v {
+                    let before = c.clone();
+                    crate::app::push_step(
+                        &mut s.undo_records,
+                        &mut s.redo_records,
+                        crate::app::RecordStep {
+                            entries: vec![],
+                            contacts: vec![(contact, crate::app::Was::Live(before))],
+                        },
+                    );
                     match v {
                         Some(v) => c.fields.insert(id.clone(), v),
                         None => c.fields.remove(id),
@@ -351,7 +369,16 @@ impl CleisApp {
         let Some(c) = s.contacts.iter_mut().find(|c| c.id == id) else {
             return;
         };
+        let before = c.clone();
         let focus = f(c);
+        crate::app::push_step(
+            &mut s.undo_records,
+            &mut s.redo_records,
+            crate::app::RecordStep {
+                entries: vec![],
+                contacts: vec![(id, crate::app::Was::Live(before))],
+            },
+        );
         c.updated = cleis_core::now();
         if let Err(e) = s.vault.put_contact(c) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());

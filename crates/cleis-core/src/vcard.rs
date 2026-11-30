@@ -1,6 +1,7 @@
 //! vCard import/export. Reads 2.1, 3.0 (RFC 2426) and 4.0 (RFC 6350); writes 4.0.
-//! Unknown properties are ignored on import; Cleis-only data (custom columns, links) is
-//! not exported to vCard.
+//! On import (D-161), Apple's labels (`item1.X-ABLabel`) name the values they go with, and the
+//! properties Cleis has no field for (instant messaging, social profiles, related people, dates)
+//! become custom fields; Cleis-only data (custom columns, links) is not exported to vCard.
 
 use crate::contact::{Address, Contact, ContactKind, Labeled, PartialDate};
 use crate::ids::SpaceId;
@@ -8,6 +9,8 @@ use crate::ids::SpaceId;
 /// One logical property line after unfolding.
 #[derive(Debug, Clone, PartialEq)]
 struct Prop {
+    /// Apple's `item1.` before the name: its `X-ABLabel` names the value.
+    group: Option<String>,
     name: String,
     params: Vec<(String, String)>,
     value: String,
@@ -93,7 +96,11 @@ fn parse_line(line: &str) -> Option<Prop> {
     let (head, value) = (&line[..colon], &line[colon + 1..]);
     let mut parts = head.split(';');
     let name = parts.next()?;
-    let name = name.rsplit('.').next()?.trim().to_ascii_uppercase(); // drop "item1." groups
+    let (group, name) = match name.rsplit_once('.') {
+        Some((g, n)) => (Some(g.trim().to_ascii_lowercase()), n),
+        None => (None, name),
+    };
+    let name = name.trim().to_ascii_uppercase();
     let params = parts
         .map(|p| match p.split_once('=') {
             Some((k, v)) => (k.trim().to_ascii_uppercase(), v.trim().to_owned()),
@@ -101,6 +108,7 @@ fn parse_line(line: &str) -> Option<Prop> {
         })
         .collect();
     Some(Prop {
+        group,
         name,
         params,
         value: value.to_owned(),
@@ -199,11 +207,63 @@ fn label_from(types: &[String], fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_owned())
 }
 
-/// Parses every `BEGIN:VCARD … END:VCARD` block into contacts placed in `space`.
+/// Apple's label: `_$!<Mobile>!$_` (a standard one) or the words typed.
+fn apple_label(v: &str) -> String {
+    let v = v.trim();
+    let inner = v
+        .strip_prefix("_$!<")
+        .and_then(|r| r.strip_suffix(">!$_"))
+        .unwrap_or(v);
+    match inner.to_ascii_lowercase().as_str() {
+        "mobile" | "iphone" => "Mobile".into(),
+        "home" => "Home".into(),
+        "work" => "Work".into(),
+        "other" => "Other".into(),
+        "homepage" => "Personal".into(),
+        "main" => "Main".into(),
+        "homefax" | "workfax" | "otherfax" => "Fax".into(),
+        _ => inner.to_owned(),
+    }
+}
+
+/// Where the last value of a group went, for its `X-ABLabel`.
+#[derive(Clone, Copy)]
+enum Slot {
+    Email(usize),
+    Phone(usize),
+    Address(usize),
+    Url(usize),
+    /// A custom field (related name, date…) waiting for its label as name.
+    Pending(usize),
+}
+
+/// Parses every `BEGIN:VCARD … END:VCARD` block into contacts placed in `space`; properties
+/// Cleis has no field for are dropped (see `parse_into`).
 pub fn parse(src: &str, space: SpaceId) -> Vec<Contact> {
-    let mut out = vec![];
+    let mut cs = parse_into(src, space, &mut vec![], &|x: &str| x.to_owned()).contacts;
+    for c in &mut cs {
+        c.fields.clear();
+    }
+    cs
+}
+
+/// As `parse`, the properties Cleis has no field for kept as custom fields (made in `cols`, the
+/// contacts columns, or reused by name). `tr` names them in the user's language (a field made
+/// is the user's data, as if typed: "Spouse" becomes "Conjoint").
+pub fn parse_into(
+    src: &str,
+    space: SpaceId,
+    cols: &mut Vec<crate::column::ColumnDef>,
+    tr: &dyn Fn(&str) -> String,
+) -> crate::import_contacts::ContactImport {
+    use crate::import_contacts::{field_column, kind_of, value_of};
+    let mut out = crate::import_contacts::ContactImport::default();
     let mut cur: Option<Contact> = None;
     let mut fn_value = String::new();
+    let mut groups: std::collections::HashMap<String, Slot> = Default::default();
+    // Values whose field is named by their group's label: (default name, value).
+    let mut pending: Vec<(String, String)> = vec![];
+    let mut named: Vec<Option<String>> = vec![];
     for line in unfold(src.trim_start_matches('\u{feff}')) {
         let Some(mut p) = parse_line(&line) else {
             continue;
@@ -215,6 +275,9 @@ pub fn parse(src: &str, space: SpaceId) -> Vec<Contact> {
             "BEGIN" if p.value.eq_ignore_ascii_case("VCARD") => {
                 cur = Some(Contact::new(space));
                 fn_value.clear();
+                groups.clear();
+                pending.clear();
+                named.clear();
             }
             "END" if p.value.eq_ignore_ascii_case("VCARD") => {
                 if let Some(mut c) = cur.take() {
@@ -231,13 +294,44 @@ pub fn parse(src: &str, space: SpaceId) -> Vec<Contact> {
                             c.given = fn_value.clone();
                         }
                     }
-                    out.push(c);
+                    // Fields named by a label, or by what they are.
+                    for (i, (name, v)) in pending.drain(..).enumerate() {
+                        let name = named.get(i).cloned().flatten().unwrap_or(name);
+                        if (name.eq_ignore_ascii_case("anniversary") || name == tr("Anniversary"))
+                            && let Some(d) = PartialDate::parse(&v)
+                        {
+                            c.anniversary = Some(d);
+                            continue;
+                        }
+                        let kind = kind_of(&[v.as_str()], true);
+                        if let Some(id) = field_column(cols, &mut out.new_fields, &name, kind) {
+                            let kind = cols
+                                .iter()
+                                .find(|x| x.id == id)
+                                .map(|x| x.kind.clone())
+                                .unwrap_or(crate::column::ColumnKind::Text);
+                            let val = match (&kind, PartialDate::parse(&v)) {
+                                (crate::column::ColumnKind::Date, Some(d)) => {
+                                    crate::column::Value::Date(format!(
+                                        "{:04}-{:02}-{:02}",
+                                        d.year.unwrap_or(0),
+                                        d.month,
+                                        d.day
+                                    ))
+                                }
+                                _ => value_of(&kind, &v, true),
+                            };
+                            c.fields.insert(id, val);
+                        }
+                    }
+                    out.contacts.push(c);
                 }
             }
             _ => {
                 let Some(c) = cur.as_mut() else { continue };
                 let types = p.types();
                 let pref = p.pref();
+                let mut slot = None;
                 match p.name.as_str() {
                     "FN" => fn_value = unescape(&p.value),
                     "N" => {
@@ -263,17 +357,21 @@ pub fn parse(src: &str, space: SpaceId) -> Vec<Contact> {
                         c.department = o.get(1).cloned().unwrap_or_default();
                     }
                     "TITLE" => c.job_title = unescape(&p.value),
+                    "ROLE" if c.job_title.is_empty() => c.job_title = unescape(&p.value),
                     "KIND" | "X-ABSHOWAS"
                         if p.value.eq_ignore_ascii_case("org")
                             || p.value.eq_ignore_ascii_case("company") =>
                     {
                         c.kind = ContactKind::Organization
                     }
-                    "EMAIL" => c.emails.push(Labeled {
-                        label: label_from(&types, "Email"),
-                        value: unescape(&p.value).trim().to_owned(),
-                        preferred: pref,
-                    }),
+                    "EMAIL" => {
+                        c.emails.push(Labeled {
+                            label: label_from(&types, "Email"),
+                            value: unescape(&p.value).trim().to_owned(),
+                            preferred: pref,
+                        });
+                        slot = Some(Slot::Email(c.emails.len() - 1));
+                    }
                     "TEL" => {
                         let v = unescape(&p.value);
                         let v = v.strip_prefix("tel:").unwrap_or(&v).trim().to_owned();
@@ -282,6 +380,7 @@ pub fn parse(src: &str, space: SpaceId) -> Vec<Contact> {
                             value: v,
                             preferred: pref,
                         });
+                        slot = Some(Slot::Phone(c.phones.len() - 1));
                     }
                     "ADR" => {
                         let a = split_components(&p.value, ';');
@@ -299,13 +398,27 @@ pub fn parse(src: &str, space: SpaceId) -> Vec<Contact> {
                             },
                             preferred: pref,
                         });
+                        slot = Some(Slot::Address(c.addresses.len() - 1));
                     }
-                    "URL" => c.urls.push(Labeled {
-                        label: label_from(&types, "Website"),
-                        value: unescape(&p.value),
-                        preferred: pref,
-                    }),
-                    "BDAY" => c.birthday = PartialDate::parse(&p.value),
+                    "URL" => {
+                        c.urls.push(Labeled {
+                            label: label_from(&types, "Website"),
+                            value: unescape(&p.value),
+                            preferred: pref,
+                        });
+                        slot = Some(Slot::Url(c.urls.len() - 1));
+                    }
+                    // Apple writes 1604 for a birthday without its year.
+                    "BDAY" => {
+                        c.birthday = PartialDate::parse(&p.value)
+                            .or_else(|| crate::import_contacts::read_date(&p.value, true))
+                            .map(|mut d| {
+                                if d.year == Some(1604) {
+                                    d.year = None;
+                                }
+                                d
+                            })
+                    }
                     "ANNIVERSARY" | "X-ANNIVERSARY" => c.anniversary = PartialDate::parse(&p.value),
                     "NOTE" => {
                         if !c.notes.is_empty() {
@@ -339,14 +452,114 @@ pub fn parse(src: &str, space: SpaceId) -> Vec<Contact> {
                         split_components(&p.value, ',')
                             .into_iter()
                             .map(|s| s.trim().to_owned())
-                            .filter(|s| !s.is_empty()),
+                            .filter(|s| {
+                                !s.is_empty()
+                                    && !matches!(
+                                        s.to_ascii_lowercase().as_str(),
+                                        "mycontacts" | "starred"
+                                    )
+                            }),
                     ),
-                    _ => {}
+                    // A label for the value of the same group (Apple, Google).
+                    "X-ABLABEL" => {
+                        let label = apple_label(&unescape(&p.value));
+                        if let Some(g) = &p.group
+                            && !label.is_empty()
+                        {
+                            match groups.get(g).copied() {
+                                Some(Slot::Email(i)) => c.emails[i].label = label,
+                                Some(Slot::Phone(i)) => c.phones[i].label = label,
+                                Some(Slot::Address(i)) => c.addresses[i].label = label,
+                                Some(Slot::Url(i)) => c.urls[i].label = label,
+                                Some(Slot::Pending(i)) => {
+                                    if let Some(n) = named.get_mut(i) {
+                                        // Apple's own labels ("Spouse") in the user's language.
+                                        let standard = p.value.trim().starts_with("_$!<");
+                                        *n = Some(if standard { tr(&label) } else { label });
+                                    }
+                                }
+                                None => {}
+                            }
+                        }
+                    }
+                    // Kept as custom fields (D-161).
+                    name => {
+                        let v = unescape(&p.value).trim().to_owned();
+                        let field = match name {
+                            "IMPP" | "X-AIM" | "X-ICQ" | "X-JABBER" | "X-MSN" | "X-YAHOO"
+                            | "X-SKYPE" | "X-SKYPE-USERNAME" | "X-GOOGLE-TALK" | "X-QQ" => {
+                                let service = types
+                                    .iter()
+                                    .find(|t| {
+                                        !["pref", "home", "work", "other"].contains(&t.as_str())
+                                    })
+                                    .cloned()
+                                    .or_else(|| {
+                                        name.strip_prefix("X-").map(|n| n.to_ascii_lowercase())
+                                    });
+                                Some(match service {
+                                    Some(s) if !s.is_empty() => {
+                                        format!("{} · {}", tr("Messaging"), capital(&s))
+                                    }
+                                    _ => tr("Messaging"),
+                                })
+                            }
+                            "X-SOCIALPROFILE" => Some(
+                                types
+                                    .iter()
+                                    .find(|t| !["pref"].contains(&t.as_str()))
+                                    .map(|s| format!("{} · {}", tr("Profile"), capital(s)))
+                                    .unwrap_or_else(|| tr("Profile")),
+                            ),
+                            "RELATED" | "X-ABRELATEDNAMES" => Some(
+                                types
+                                    .iter()
+                                    .find(|t| !["pref", "text", "uri"].contains(&t.as_str()))
+                                    .map(|s| tr(&capital(s)))
+                                    .unwrap_or_else(|| tr("Related")),
+                            ),
+                            "X-ABDATE" => Some(tr("Date")),
+                            "GENDER" if !v.is_empty() && !v.eq_ignore_ascii_case("u") => {
+                                Some(tr("Gender"))
+                            }
+                            "ROLE" => Some(tr("Role")),
+                            "X-ASSISTANT" | "X-MS-ASSISTANT" => Some(tr("Assistant")),
+                            "X-MANAGER" | "X-MS-MANAGER" => Some(tr("Manager")),
+                            "X-SPOUSE" | "X-MS-SPOUSE" => Some(tr("Spouse")),
+                            "LANG" => Some(tr("Language")),
+                            "TZ" => Some(tr("Time zone")),
+                            _ => None,
+                        };
+                        if let Some(f) = field
+                            && !v.is_empty()
+                        {
+                            let v = v
+                                .strip_prefix("xmpp:")
+                                .or_else(|| v.strip_prefix("skype:"))
+                                .or_else(|| v.strip_prefix("aim:"))
+                                .unwrap_or(&v)
+                                .to_owned();
+                            pending.push((f, v));
+                            named.push(None);
+                            slot = Some(Slot::Pending(pending.len() - 1));
+                        }
+                    }
+                }
+                if let (Some(g), Some(sl)) = (&p.group, slot) {
+                    groups.insert(g.clone(), sl);
                 }
             }
         }
     }
     out
+}
+
+fn capital(s: &str) -> String {
+    let s = s.trim_start_matches("x-");
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 fn escape(s: &str) -> String {
@@ -537,6 +750,31 @@ mod tests {
         assert_eq!(cs.len(), 2);
         assert_eq!(cs[0].phones[0].label, "Work");
         assert_eq!(cs[1].display_name(), "Paul Lefèvre");
+    }
+
+    #[test]
+    fn apple_labels_and_custom_fields() {
+        let src = "BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:-//Apple Inc.//iPhone OS 17.0//EN\r\nN:Rossi;Sofia;;;\r\nFN:Sofia Rossi\r\nitem1.EMAIL;type=INTERNET;type=pref:sofia@example-films.com\r\nitem1.X-ABLabel:_$!<Other>!$_\r\nitem2.TEL:+39 02 9900 1122\r\nitem2.X-ABLabel:Studio\r\nitem3.X-ABRELATEDNAMES:Marco\r\nitem3.X-ABLabel:_$!<Spouse>!$_\r\nitem4.X-ABDATE;type=pref:2016-09-10\r\nitem4.X-ABLabel:_$!<Anniversary>!$_\r\nIMPP;X-SERVICE-TYPE=Skype;type=skype:skype:sofia.example\r\nX-SOCIALPROFILE;type=twitter:https://example-social.com/sofia\r\nBDAY;X-APPLE-OMIT-YEAR=1604:1604-07-21\r\nCATEGORIES:myContacts,Client\r\nEND:VCARD\r\n";
+        let mut cols = vec![];
+        let r = parse_into(src, SpaceId::new(), &mut cols, &|x: &str| x.to_owned());
+        let c = &r.contacts[0];
+        assert_eq!(c.emails[0].label, "Other");
+        assert_eq!(c.phones[0].label, "Studio");
+        let b = c.birthday.unwrap();
+        assert_eq!((b.day, b.month, b.year), (21, 7, None));
+        assert_eq!(c.anniversary.unwrap().year, Some(2016));
+        assert!(c.labels.contains("Client") && c.labels.len() == 1);
+        assert_eq!(
+            r.new_fields,
+            vec![
+                "Spouse".to_owned(),
+                "Messaging · Skype".to_owned(),
+                "Profile · Twitter".to_owned()
+            ]
+        );
+        assert_eq!(c.fields.len(), 3);
+        // Without columns to fill, the same card loses only those fields.
+        assert_eq!(parse(src, SpaceId::new())[0].phones[0].label, "Studio");
     }
 
     #[test]

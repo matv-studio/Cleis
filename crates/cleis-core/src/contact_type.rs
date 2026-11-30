@@ -21,7 +21,22 @@ pub struct ContactType {
     /// is listed and offered there only.
     #[serde(default)]
     pub owner: Option<String>,
+    /// Its icon shown in the sidebar (01/12/2026): chosen by the user; otherwise a folder's.
+    #[serde(default)]
+    pub show_icon: bool,
 }
+
+/// An organization's type as its members receive it (D-161): the type and the definitions of
+/// its fields (contacts columns), so a member sees the same fields with the same ids.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SharedType {
+    pub ty: ContactType,
+    pub fields: Vec<ColumnDef>,
+    pub updated: i64,
+}
+
+/// The icons a type can take: a folder's, and some of people's trades.
+pub const TYPE_ICONS: [&str; 6] = ["mask", "mic", "ruler", "camera", "palette", "building"];
 
 /// A field offered for a type: its name and kind.
 #[derive(Clone, Debug, PartialEq)]
@@ -217,6 +232,7 @@ pub fn new_type(
         fields,
         preset: preset.map(str::to_owned),
         owner: None,
+        show_icon: false,
     }
 }
 

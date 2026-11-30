@@ -1804,3 +1804,95 @@ fn calendar_shared_with_member(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// D-161: an organization's contact type and its fields reach its members (they were kept in
+/// the vault of whoever made them); deleted, they go for everyone.
+#[gpui_kit::test]
+fn contact_types_shared_with_member(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    let okey = session(cx, &lea, |s| s.org.as_ref().unwrap().m.key());
+    // The organization's "Uncategorized" contacts space, made by the admin.
+    lea.update(cx, |a, cx| {
+        a.org_new_contacts_space("Uncategorized".into(), true, cx)
+    });
+    sync(cx, &lea);
+    // An "Actor" type for the organization, from its model (its fields made).
+    let (tid, fields) = lea.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut ty = cleis_core::contact_type::new_type(
+            &mut s.columns,
+            &s.contact_types,
+            "Actor",
+            "mask",
+            Some("actor"),
+            &|x: &str| x.to_owned(),
+        );
+        ty.owner = Some(okey.clone());
+        let out = (ty.id.clone(), ty.fields.clone());
+        s.contact_types.push(ty);
+        a.save_contact_types(cx);
+        a.set_type_icon(&out.0, Some("mic"), cx);
+        out
+    });
+    assert!(!fields.is_empty());
+    session(cx, &lea, |s| {
+        assert!(
+            !s.vault.contact_types().unwrap().iter().any(|t| t.id == tid),
+            "an organization's type is not kept in the vault's own list"
+        );
+        assert_eq!(s.vault.shared_types().unwrap().len(), 1);
+    });
+    sync(cx, &lea);
+    // Hugo invited and joining.
+    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    act(cx, lh, |w, cx| w.click("invite", cx));
+    act(cx, lh, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &lea, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, lh, |w, cx| w.click("invite-done", cx));
+    sync(cx, &lea);
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        let ty = s
+            .contact_types
+            .iter()
+            .find(|t| t.id == tid)
+            .expect("the type reached Hugo");
+        assert_eq!(ty.owner.as_deref(), Some(okey.as_str()));
+        assert_eq!(ty.icon, "mic");
+        assert!(ty.show_icon);
+        for f in &fields {
+            assert!(
+                s.columns.iter().any(|c| &c.id == f),
+                "its fields came with it"
+            );
+        }
+    });
+    // Deleted by Lea: gone for Hugo too.
+    lea.update(cx, |a, cx| a.delete_contact_type(&tid, cx));
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert!(!s.contact_types.iter().any(|t| t.id == tid));
+    });
+}

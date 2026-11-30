@@ -82,6 +82,18 @@ pub struct AgendaUi {
     pub preview_task: Option<Task>,
     /// Ctrl+Z: what each change replaced, the last last (29/11/2026).
     pub undo: Vec<UndoStep>,
+    /// The period last shown, and the way the days slid to it (D-161): (span and view, period,
+    /// direction).
+    pub shown: std::cell::Cell<(u64, i64, f32)>,
+    /// The calendar's trash (D-161): events and tasks deleted, restorable until emptied.
+    pub trash_events: Vec<Event>,
+    pub trash_tasks: Vec<Task>,
+    /// The trash shown in place of the days.
+    pub trash_open: bool,
+    /// The search of the calendar (D-161): its box, and the words typed (results in place of
+    /// the days while there are words).
+    pub search: Option<(Entity<InputState>, Subscription)>,
+    pub query: String,
     /// Cards stretched or moved, the side windows widening: animated (30/11/2026).
     pub moves: crate::ui::Moves,
     /// Cards that change days or ranks glide to their new place (30/11/2026).
@@ -598,6 +610,16 @@ pub struct Fit {
     pub room: f32,
 }
 
+/// The sidebar's width, as dragged (D-161).
+pub fn side_w(s: &Session) -> f32 {
+    f32::from(crate::ui::panel_width(s, "cal-side", px(SIDE_W)))
+}
+
+/// The panel's width (Today, My tasks), as dragged.
+pub fn panel_w(s: &Session) -> f32 {
+    f32::from(crate::ui::panel_width(s, "cal-panel", px(PANEL_W)))
+}
+
 pub fn fit(s: &Session) -> Fit {
     let p = &s.prefs.calendar;
     let team = p.view == "team";
@@ -605,7 +627,7 @@ pub fn fit(s: &Session) -> Fit {
     let panel = if detail {
         DETAIL_W
     } else if p.panel && !team {
-        PANEL_W
+        panel_w(s)
             + if s.agenda.task.is_some() {
                 DETAIL_W
             } else {
@@ -616,8 +638,9 @@ pub fn fit(s: &Session) -> Fit {
     };
     // The sidebar gives way first (it comes back by itself when the window widens), then the
     // panel goes over the days.
-    let sidebar = p.sidebar && s.win_w - SIDE_W - panel >= DAYS_MIN;
-    let beside = s.win_w - if sidebar { SIDE_W } else { 0. };
+    let side = side_w(s);
+    let sidebar = p.sidebar && s.win_w - side - panel >= DAYS_MIN;
+    let beside = s.win_w - if sidebar { side } else { 0. };
     let overlay = panel > 0. && beside - panel < DAYS_MIN;
     Fit {
         sidebar,
@@ -645,7 +668,11 @@ fn over(panel: AnyElement, t: &Tokens) -> AnyElement {
 pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let team_view = p.view == "team";
-    let center: AnyElement = if team_view {
+    let center: AnyElement = if s.agenda.trash_open {
+        cal_trash(s, t, cx).into_any_element()
+    } else if !s.agenda.query.trim().is_empty() {
+        cal_results(s, t, cx).into_any_element()
+    } else if team_view {
         // The month is too wide for a line per person: its weeks one by one.
         let days: Vec<i64> = if p.span == "day" {
             vec![s.agenda.day]
@@ -661,7 +688,9 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     } else {
         week(s, t, cx).into_any_element()
     };
-    let status = if team_view {
+    let status = if s.agenda.trash_open {
+        tr("Calendar — trash")
+    } else if team_view {
         tr("Calendar — team")
     } else {
         match p.span.as_str() {
@@ -676,11 +705,18 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     // widens it, its subtasks beside the list. A card clicked shows its detail in its place.
     let side: Option<AnyElement> = match detail_panel(s, t, cx) {
         Some(dp) => Some(dp),
-        None => (p.panel && !team_view).then(|| {
+        None => (p.panel && !team_view && !s.agenda.trash_open).then(|| {
             let open = s.agenda.task.is_some();
-            let w = if open { PANEL_W + DETAIL_W } else { PANEL_W };
-            let way = s.agenda.moves.track("cal-panel", [w, 0.]);
-            crate::ui::move_to(
+            let pw = panel_w(s);
+            let w = if open { pw + DETAIL_W } else { pw };
+            // Dragged: the width follows the pointer, no glide.
+            let dragging = s.panel_drag.is_some_and(|(k, _)| k == "cal-panel");
+            let way = if dragging {
+                ([w, 0.], [w, 0.])
+            } else {
+                s.agenda.moves.track("cal-panel", [w, 0.])
+            };
+            let el = crate::ui::move_to(
                 "cal-panel",
                 div()
                     .h_full()
@@ -689,8 +725,25 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .child(panel(s, t, cx)),
                 way,
                 |d, w, _| d.w(px(w)),
-            )
-            .into_any_element()
+            );
+            let wrap = div().id("cal-panel-wrap").flex_none().h_full().child(el);
+            // Its inner edge widens it, as the other tabs' side windows (D-161).
+            if open {
+                wrap.into_any_element()
+            } else {
+                crate::ui::resizable(
+                    wrap,
+                    crate::ui::PanelDrag {
+                        key: "cal-panel",
+                        right: true,
+                        min: 240.,
+                        max: 460.,
+                    },
+                    t,
+                    cx,
+                )
+                .into_any_element()
+            }
         }),
     };
     // Too narrow for the days and the panel side by side (small screens): the panel lies over
@@ -716,7 +769,27 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .when(fit.sidebar, |d| d.child(sidebar(s, t, cx)))
+                .when(fit.sidebar, |d| {
+                    d.child(crate::ui::side_in(
+                        "cal-side-in",
+                        false,
+                        crate::ui::resizable(
+                            div()
+                                .id("cal-side-wrap")
+                                .flex_none()
+                                .h_full()
+                                .child(sidebar(s, t, cx)),
+                            crate::ui::PanelDrag {
+                                key: "cal-side",
+                                right: false,
+                                min: 200.,
+                                max: 380.,
+                            },
+                            t,
+                            cx,
+                        ),
+                    ))
+                })
                 .child(
                     div()
                         .flex_1()
@@ -733,20 +806,42 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 .flex()
                                 .flex_col()
                                 .relative()
-                                // Another period or view: it fades in (30/11/2026).
-                                .child(crate::ui::page_in(
-                                    format!(
-                                        "cal-{}-{}-{}",
-                                        p.span,
-                                        p.view,
-                                        if p.span == "month" {
-                                            work::ymd(s.agenda.day).1 as i64
-                                        } else {
-                                            week_of(s)
+                                // Another view: it fades in (30/11/2026); the next or the previous
+                                // period slides in from its side (D-161).
+                                .child({
+                                    let period = match p.span.as_str() {
+                                        "month" => {
+                                            let (y, m, _) = work::ymd(s.agenda.day);
+                                            y * 12 + m as i64
                                         }
-                                    ),
-                                    div().flex_1().min_h_0().flex().flex_col().child(center),
-                                ))
+                                        "day" => s.agenda.day,
+                                        _ => week_of(s),
+                                    };
+                                    let view = {
+                                        use std::hash::{Hash, Hasher};
+                                        let mut h =
+                                            std::collections::hash_map::DefaultHasher::new();
+                                        (s.agenda.trash_open, &p.span, &p.view).hash(&mut h);
+                                        h.finish()
+                                    };
+                                    let (v0, p0, d0) = s.agenda.shown.get();
+                                    let dir = if v0 != view {
+                                        0.
+                                    } else if period != p0 {
+                                        if period > p0 { -1. } else { 1. }
+                                    } else {
+                                        d0
+                                    };
+                                    s.agenda.shown.set((view, period, dir));
+                                    let key = format!("cal-{view}-{period}");
+                                    let body =
+                                        div().flex_1().min_h_0().flex().flex_col().child(center);
+                                    if dir == 0. {
+                                        crate::ui::page_in(key, body).into_any_element()
+                                    } else {
+                                        crate::ui::tab_in(key, dir, body).into_any_element()
+                                    }
+                                })
                                 .children(above.map(|a| over(a, t))),
                         ),
                 )
@@ -780,19 +875,6 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 }
 
 // ---------- sidebar ----------
-
-pub(super) fn head(t: &Tokens, label: &str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .h(px(28.))
-        .px(px(8.))
-        .mt(px(8.))
-        .text_size(TEXT_XS)
-        .font_weight(W_MEDIUM)
-        .text_color(t.text_muted)
-        .child(div().flex_1().child(crate::i18n::tr_owned(label)))
-}
 
 fn layer_row(
     id: &'static str,
@@ -838,13 +920,43 @@ pub(super) fn check(t: &Tokens, on: bool, colour: Hsla) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |d| d.child(icon("check", 12., t.bg)))
+        // The tick grows in (D-161).
+        .when(on, |d| d.child(crate::ui::tick_in(t.bg, 12.)))
 }
 
 fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
+    // Each heading folds what follows it (D-161).
+    let layers_folded = s.prefs.folded_sections.contains("cal-sec-cleis");
+    let layers = div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .when(!p.off.contains("renewals"), |d| {
+            d.child(layer_row(
+                "layer-renewals",
+                t,
+                "key",
+                "Renewals",
+                p.renewals,
+                |p| p.renewals = !p.renewals,
+                cx,
+            ))
+        })
+        .when(!p.off.contains("birthdays"), |d| {
+            d.child(layer_row(
+                "layer-birthdays",
+                t,
+                "gift",
+                "Birthdays",
+                p.birthdays,
+                |p| p.birthdays = !p.birthdays,
+                cx,
+            ))
+        })
+        .children(table_layers(s, t, cx));
     div()
-        .w(px(SIDE_W))
+        .w(px(side_w(s)))
         .flex_none()
         .h_full()
         .bg(t.surface)
@@ -872,51 +984,329 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex_col()
                 .gap(px(2.))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .h(px(28.))
-                        .px(px(8.))
-                        .text_size(TEXT_XS)
-                        .font_weight(W_MEDIUM)
-                        .text_color(t.text_muted)
-                        .child(div().flex_1().child(tr("From Cleis")))
-                        .child(
-                            icon_button("cal-layers-settings", t, "gear", true)
-                                .tooltip(tip(tr("Settings › Calendar")))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(s) = this.session() {
-                                        s.settings_page = "Calendar";
-                                    }
-                                    this.open_tab(crate::app::Tab::Settings, None, cx);
-                                }))
-                                .test_support(),
-                        ),
+                    crate::ui::fold_head(
+                        "cal-sec-cleis",
+                        "cal-sec-cleis",
+                        "From Cleis",
+                        layers_folded,
+                        t,
+                        cx,
+                    )
+                    .mt_0()
+                    .child(
+                        icon_button("cal-layers-settings", t, "gear", true)
+                            .tooltip(tip(tr("Settings › Calendar")))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(s) = this.session() {
+                                    s.settings_page = "Calendar";
+                                }
+                                this.open_tab(crate::app::Tab::Settings, None, cx);
+                            }))
+                            .test_support(),
+                    )
+                    .test_support(),
                 )
-                .when(!p.off.contains("renewals"), |d| {
-                    d.child(layer_row(
-                        "layer-renewals",
-                        t,
-                        "key",
-                        "Renewals",
-                        p.renewals,
-                        |p| p.renewals = !p.renewals,
-                        cx,
-                    ))
-                })
-                .when(!p.off.contains("birthdays"), |d| {
-                    d.child(layer_row(
-                        "layer-birthdays",
-                        t,
-                        "gift",
-                        "Birthdays",
-                        p.birthdays,
-                        |p| p.birthdays = !p.birthdays,
-                        cx,
-                    ))
-                })
-                .children(table_layers(s, t, cx)),
+                .when(!layers_folded, |d| {
+                    d.child(crate::ui::unfold("cal-sec-cleis-in", layers))
+                }),
         )
+        // The calendar's trash (D-161), as the other tabs'.
+        .child(div().px(px(8.)).pb(px(8.)).child({
+            let n = s.agenda.trash_events.len() + s.agenda.trash_tasks.len();
+            let on = s.agenda.trash_open;
+            let fg = if on { t.accent_text } else { t.text_muted };
+            div()
+                .id("cal-trash")
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(RADIUS_MD)
+                .cursor_pointer()
+                .text_color(fg)
+                .when(on, |d| d.bg(t.accent_soft))
+                .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
+                .child(icon("trash", 16., fg))
+                .child(div().flex_1().child(tr("Trash")))
+                .when(n > 0, |d| {
+                    d.child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(n.to_string()),
+                    )
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.session().is_some_and(|s| s.agenda.trash_open) {
+                        this.close_cal_trash(cx)
+                    } else {
+                        this.open_cal_trash(cx)
+                    }
+                }))
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Right,
+                    super::ctx::on_right(super::ctx::CtxTarget::CalTrash, cx),
+                )
+                .when(s.aimed(super::ctx::CtxTarget::CalTrash), |d| {
+                    d.relative().child(super::ctx::aim_ring(t, RADIUS_MD))
+                })
+                .test_support()
+        }))
+}
+
+/// A line of the calendar's trash or search: its day, the event or the task, title, when.
+type WorkRow = (i64, Option<EventId>, Option<TaskId>, String, String);
+
+/// What the calendar's search finds (D-161): events and tasks whose title, notes or people
+/// hold the words, by date; a click shows the day with the card opened.
+fn cal_results(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let q = cleis_core::text::fold(s.agenda.query.trim());
+    let hit = |title: &str, notes: &str| {
+        q.split_whitespace().all(|w| {
+            cleis_core::text::fold(title).contains(w) || cleis_core::text::fold(notes).contains(w)
+        })
+    };
+    // (day, event, task, title, when)
+    let mut rows: Vec<WorkRow> = vec![];
+    for e in s.agenda.events.iter().filter(|e| hit(&e.title, &e.notes)) {
+        let when = match e.start {
+            Some(m) => format!("{} · {:02}:{:02}", short_date(e.day), m / 60, m % 60),
+            None => short_date(e.day),
+        };
+        rows.push((e.day, Some(e.id), None, e.title.clone(), when));
+    }
+    for k in s.agenda.tasks.iter().filter(|k| hit(&k.title, &k.notes)) {
+        let when = k
+            .day
+            .map(short_date)
+            .unwrap_or_else(|| tr("No date").to_owned());
+        rows.push((
+            k.day.unwrap_or(i64::MAX),
+            None,
+            Some(k.id),
+            k.title.clone(),
+            when,
+        ));
+    }
+    // The coming ones first, then the past ones, nearest first.
+    let now = today();
+    rows.sort_by_key(|r| (r.0 < now, (r.0 - now).abs()));
+    let n = rows.len();
+    let mut list = div().flex().flex_col();
+    for (day, ev, tk, title, when) in rows {
+        let key = ev
+            .map(|x| x.to_string())
+            .or(tk.map(|x| x.to_string()))
+            .unwrap_or_default();
+        list =
+            list.child(
+                div()
+                    .id(SharedString::from(format!("calfound-{key}")))
+                    .h(ROW_H)
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .when(day < now, |d| d.text_color(t.text_muted))
+                    .child(icon(
+                        if ev.is_some() { "calendar" } else { "check" },
+                        16.,
+                        t.text_muted,
+                    ))
+                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(
+                        div()
+                            .w(px(200.))
+                            .truncate()
+                            .text_color(t.text_muted)
+                            .child(when),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_found(day, ev, tk, window, cx)
+                    }))
+                    .test_support(),
+            );
+    }
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .h(px(44.))
+                .flex_none()
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .border_b_1()
+                .border_color(t.line)
+                .font_weight(W_MEDIUM)
+                .child(crate::trf!("{} found", n)),
+        )
+        .child(crate::scroll::area(
+            "calfound-list",
+            &s.scrolls,
+            div()
+                .id("calfound-list")
+                .flex_1()
+                .overflow_y_scroll()
+                .child(list)
+                .when(n == 0, |d| {
+                    d.child(
+                        div()
+                            .p(px(24.))
+                            .text_color(t.text_muted)
+                            .child(tr("Nothing found")),
+                    )
+                }),
+            t,
+            cx,
+        ))
+}
+
+/// The calendar's trash (D-161): events and tasks deleted, newest first, each restorable.
+fn cal_trash(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    // (deleted with its day, event?, id string, title, when)
+    let mut rows: Vec<WorkRow> = vec![];
+    for e in &s.agenda.trash_events {
+        let when = match e.start {
+            Some(m) => format!("{} · {:02}:{:02}", short_date(e.day), m / 60, m % 60),
+            None => short_date(e.day),
+        };
+        rows.push((e.day, Some(e.id), None, e.title.clone(), when));
+    }
+    for k in &s.agenda.trash_tasks {
+        let when = k
+            .day
+            .map(short_date)
+            .unwrap_or_else(|| tr("No date").to_owned());
+        rows.push((
+            k.day.unwrap_or(i64::MIN),
+            None,
+            Some(k.id),
+            k.title.clone(),
+            when,
+        ));
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let n = rows.len();
+    let mut list = div().flex().flex_col();
+    for (_, ev, tk, title, when) in rows {
+        let key = ev
+            .map(|x| x.to_string())
+            .or(tk.map(|x| x.to_string()))
+            .unwrap_or_default();
+        list = list.child(
+            div()
+                .id(SharedString::from(format!("caltrash-{key}")))
+                .h(ROW_H)
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(icon(
+                    if ev.is_some() { "calendar" } else { "check" },
+                    16.,
+                    t.text_muted,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .w(px(200.))
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(when),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("calrestore-{key}")),
+                        t,
+                        BtnKind::Default,
+                        true,
+                    )
+                    .child(tr("Restore"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.restore_work(ev, tk, cx)))
+                    .test_support(),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("calpurge-{key}")),
+                        t,
+                        BtnKind::DangerGhost,
+                        true,
+                    )
+                    .child(tr("Delete"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.purge_work(ev, tk, cx)))
+                    .test_support(),
+                ),
+        );
+    }
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .h(px(44.))
+                .flex_none()
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(div().flex_1().font_weight(W_MEDIUM).child(tr("Trash")))
+                .when(n > 0, |d| {
+                    d.child(
+                        button("cal-empty-trash", t, BtnKind::DangerGhost, true)
+                            .child(tr("Empty trash"))
+                            .on_click(cx.listener(|this, _, _, cx| this.ask_empty_cal_trash(cx)))
+                            .test_support(),
+                    )
+                })
+                .child(
+                    button("cal-trash-close", t, BtnKind::Ghost, true)
+                        .child(tr("Back to the calendar"))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_cal_trash(cx)))
+                        .test_support(),
+                ),
+        )
+        .child(crate::scroll::area(
+            "caltrash-list",
+            &s.scrolls,
+            div()
+                .id("caltrash-list")
+                .flex_1()
+                .overflow_y_scroll()
+                .child(list)
+                .when(n == 0, |d| {
+                    d.child(
+                        div()
+                            .p(px(24.))
+                            .text_color(t.text_muted)
+                            .child(tr("The trash is empty")),
+                    )
+                }),
+            t,
+            cx,
+        ))
 }
 
 /// The Library's tables with dates, as layers of the sidebar (those not turned off).
@@ -1075,7 +1465,8 @@ fn mini_month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .child(nav("mini-prev", "chevronL", -1, cx))
                 .child(nav("mini-next", "chevronR", 1, cx)),
         )
-        .child(grid)
+        // Another month: its days fade in (D-161).
+        .child(crate::ui::page_in(format!("mini-{y}-{m}"), grid))
 }
 
 // ---------- toolbar ----------
@@ -1119,40 +1510,53 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let view = p.view.clone();
     let span = span_of(s).to_owned();
-    let mut span_box = seg_box(t);
-    for (id, label, key) in [
+    // The highlight slides from the span left to the one chosen (D-161).
+    let spans = [
         ("span-day", "Day", "day"),
         ("span-week", "Week", "week"),
         ("span-month", "Month", "month"),
-    ] {
-        span_box = span_box.child(
-            seg_button(id, t, label, span == key)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.calendar_prefs_with(move |p| p.span = key.into(), cx)
-                }))
-                .test_support(),
-        );
-    }
+    ];
+    let span_box = crate::ui::slide_seg(
+        "cal-span",
+        t,
+        spans.iter().position(|(_, _, k)| *k == span).unwrap_or(1),
+        spans
+            .into_iter()
+            .map(|(id, label, key)| {
+                crate::ui::seg_option(id, t, span == key)
+                    .child(tr(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.calendar_prefs_with(move |p| p.span = key.into(), cx)
+                    }))
+                    .test_support()
+                    .into_any_element()
+            })
+            .collect(),
+    );
     // Grid or Team, in its own box right of the span (30/11/2026: always shown; without an
     // organization, Team shows me and the people shown).
-    let views = Some({
-        seg_box(t)
-            .child(
-                seg_button("view-grid", t, "Grid", view != "team")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.calendar_prefs_with(|p| p.view = "grid".into(), cx)
-                    }))
-                    .test_support(),
-            )
-            .child(
-                seg_button("view-team", t, "Team", view == "team")
-                    .tooltip(tip(tr("A line per person, the hours planned")))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.calendar_prefs_with(|p| p.view = "team".into(), cx)
-                    }))
-                    .test_support(),
-            )
-    });
+    let views = Some(crate::ui::slide_seg(
+        "cal-view",
+        t,
+        usize::from(view == "team"),
+        vec![
+            crate::ui::seg_option("view-grid", t, view != "team")
+                .child(tr("Grid"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.calendar_prefs_with(|p| p.view = "grid".into(), cx)
+                }))
+                .test_support()
+                .into_any_element(),
+            crate::ui::seg_option("view-team", t, view == "team")
+                .child(tr("Team"))
+                .tooltip(tip(tr("A line per person, the hours planned")))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.calendar_prefs_with(|p| p.view = "team".into(), cx)
+                }))
+                .test_support()
+                .into_any_element(),
+        ],
+    ));
     // The room left between the sidebar and the panel: narrow, the bar folds (small screens,
     // 30/11/2026): Weekends keeps its switch only, then the bar takes two lines, never cut.
     let compact = fit(s).room < 760.;
@@ -1197,6 +1601,14 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .test_support(),
         )
         .child(div().flex_1())
+        // The calendar's search (D-161): events and tasks by their words, as the other tabs.
+        .when_some(s.agenda.search.as_ref(), |d, (st, _)| {
+            d.child(
+                div()
+                    .w(px(if compact { 150. } else { 200. }))
+                    .child(search_box(st, "cal-search", t, cx)),
+            )
+        })
         .child(
             div()
                 .id("cal-weekends")
@@ -2888,22 +3300,31 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         .task
         .and_then(|id| s.agenda.tasks.iter().find(|x| x.id == id));
     let p = &s.prefs.calendar;
-    let mut spans = seg_box(t);
-    for (id, label, key) in [
+    let opts = [
         ("tasks-span-day", "Day", "day"),
         ("tasks-span-week", "Week", "week"),
         ("tasks-span-month", "Month", "month"),
-    ] {
-        spans = spans.child(
-            seg_button(id, t, label, p.tasks_span == key)
-                .flex_1()
-                .justify_center()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.calendar_prefs_with(move |p| p.tasks_span = key.into(), cx)
-                }))
-                .test_support(),
-        );
-    }
+    ];
+    let spans = crate::ui::slide_seg(
+        "tasks-span",
+        t,
+        opts.iter()
+            .position(|(_, _, k)| *k == p.tasks_span)
+            .unwrap_or(0),
+        opts.into_iter()
+            .map(|(id, label, key)| {
+                crate::ui::seg_option(id, t, p.tasks_span == key)
+                    .flex_1()
+                    .justify_center()
+                    .child(tr(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.calendar_prefs_with(move |p| p.tasks_span = key.into(), cx)
+                    }))
+                    .test_support()
+                    .into_any_element()
+            })
+            .collect(),
+    );
     let left_to_do: usize = task_groups(s)
         .iter()
         .map(|(_, v)| v.iter().filter(|k| k.done.is_none()).count())
@@ -2965,7 +3386,7 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         );
     }
     let column = div()
-        .w(px(PANEL_W))
+        .w(px(panel_w(s)))
         .flex_none()
         .h_full()
         .flex()
@@ -4901,9 +5322,15 @@ impl CleisApp {
         let mut failed = None;
         for (id, before) in step.events.into_iter().rev() {
             s.agenda.events.retain(|e| e.id != id);
+            // Deleted: out of the trash first (D-161).
+            let trashed = s.agenda.trash_events.iter().any(|e| e.id == id);
+            s.agenda.trash_events.retain(|e| e.id != id);
             let r = match before {
                 Some(mut e) => {
                     e.updated = cleis_core::now();
+                    if trashed {
+                        let _ = s.vault.restore_event(id);
+                    }
                     let r = s.vault.put_event(&e);
                     s.agenda.events.push(e);
                     r.map(|_| ())
@@ -4914,9 +5341,14 @@ impl CleisApp {
         }
         for (id, before) in step.tasks.into_iter().rev() {
             s.agenda.tasks.retain(|k| k.id != id);
+            let trashed = s.agenda.trash_tasks.iter().any(|k| k.id == id);
+            s.agenda.trash_tasks.retain(|k| k.id != id);
             let r = match before {
                 Some(mut k) => {
                     k.updated = cleis_core::now();
+                    if trashed {
+                        let _ = s.vault.restore_task(id);
+                    }
                     let r = s.vault.put_task(&k);
                     s.agenda.tasks.push(k);
                     r.map(|_| ())
@@ -4938,6 +5370,236 @@ impl CleisApp {
         });
         cx.notify();
         true
+    }
+
+    /// A copy of an event or a task, the same day (D-161); Ctrl+Z takes it away.
+    pub fn duplicate_work(
+        &mut self,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let now = cleis_core::now();
+        let made = if let Some(id) = event {
+            let Some(mut e) = s.agenda.events.iter().find(|e| e.id == id).cloned() else {
+                return;
+            };
+            e.id = EventId::new();
+            e.updated = now;
+            let nid = e.id;
+            let r = s.vault.put_event(&e);
+            s.agenda.events.push(e);
+            r.map(|()| (vec![nid], vec![]))
+        } else if let Some(id) = task {
+            let Some(mut k) = s.agenda.tasks.iter().find(|k| k.id == id).cloned() else {
+                return;
+            };
+            k.id = TaskId::new();
+            k.updated = now;
+            k.done = None;
+            let nid = k.id;
+            let r = s.vault.put_task(&k);
+            s.agenda.tasks.push(k);
+            r.map(|()| (vec![], vec![nid]))
+        } else {
+            return;
+        };
+        match made {
+            Ok((ev, tk)) => {
+                // What was there before: nothing (Ctrl+Z erases the copy).
+                if let Some(s) = self.session() {
+                    s.agenda.undo.push(UndoStep {
+                        events: ev.into_iter().map(|id| (id, None)).collect(),
+                        tasks: tk.into_iter().map(|id| (id, None)).collect(),
+                    });
+                    s.agenda.mirror_dirty = true;
+                    s.toast = Some(tr("Duplicated").into());
+                }
+            }
+            Err(e) => {
+                if let Some(s) = self.session() {
+                    s.toast = Some(crate::trf!("Not saved: {}", e).into());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The calendar's search box, made once the window is at hand (D-161).
+    pub fn ensure_cal_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.tab != crate::app::Tab::Calendar || s.agenda.search.is_some() {
+            return;
+        }
+        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        let sub = cx.subscribe_in(&st, window, |this, input, ev: &InputEvent, _, cx| {
+            if let InputEvent::Change = ev {
+                let q = input.read(cx).value().to_string();
+                if let Some(s) = this.session() {
+                    s.agenda.query = q;
+                    s.agenda.trash_open = false;
+                }
+                cx.notify();
+            }
+        });
+        if let Some(s) = self.session() {
+            s.agenda.search = Some((st, sub));
+        }
+    }
+
+    /// A result of the search: its day shown, its card opened; the search stays.
+    pub fn open_found(
+        &mut self,
+        day: i64,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(s) = self.session() {
+            s.agenda.query.clear();
+            s.agenda.detail = event.map(Detail::Event).or(task.map(Detail::Task));
+        }
+        if let Some(st) = self
+            .session()
+            .and_then(|s| s.agenda.search.as_ref().map(|(st, _)| st.clone()))
+        {
+            st.update(cx, |st, cx| st.set_value("", window, cx));
+        }
+        if day != i64::MAX {
+            self.go_to(day, cx);
+        }
+        cx.notify();
+    }
+
+    /// The calendar's trash, in place of the days (D-161).
+    pub fn open_cal_trash(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.agenda.trash_open = true;
+            s.agenda.detail = None;
+            s.agenda.form = None;
+            s.ctx = None;
+        }
+        cx.notify();
+    }
+
+    pub fn close_cal_trash(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.agenda.trash_open = false;
+        }
+        cx.notify();
+    }
+
+    /// Back from the trash to the calendar (Ctrl+Z takes it there again).
+    pub fn restore_work(
+        &mut self,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let r = if let Some(id) = event {
+            match s.agenda.trash_events.iter().position(|e| e.id == id) {
+                Some(i) => {
+                    let e = s.agenda.trash_events.remove(i);
+                    let r = s.vault.restore_event(id).map(|_| ());
+                    s.agenda.events.push(e);
+                    r
+                }
+                None => Ok(()),
+            }
+        } else if let Some(id) = task {
+            match s.agenda.trash_tasks.iter().position(|k| k.id == id) {
+                Some(i) => {
+                    let k = s.agenda.trash_tasks.remove(i);
+                    let r = s.vault.restore_task(id).map(|_| ());
+                    s.agenda.tasks.push(k);
+                    r
+                }
+                None => Ok(()),
+            }
+        } else {
+            Ok(())
+        };
+        s.agenda.mirror_dirty = true;
+        s.toast = Some(match r {
+            Ok(()) => tr("Restored").into(),
+            Err(e) => crate::trf!("Not saved: {}", e).into(),
+        });
+        cx.notify();
+    }
+
+    /// Erased for good from the trash.
+    pub fn purge_work(
+        &mut self,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let r = if let Some(id) = event {
+            s.agenda.trash_events.retain(|e| e.id != id);
+            s.agenda
+                .undo
+                .retain(|u| !u.events.iter().any(|(x, _)| *x == id));
+            s.vault.purge_event(id).map(|_| ())
+        } else if let Some(id) = task {
+            s.agenda.trash_tasks.retain(|k| k.id != id);
+            s.agenda
+                .undo
+                .retain(|u| !u.tasks.iter().any(|(x, _)| *x == id));
+            s.vault.purge_task(id).map(|_| ())
+        } else {
+            Ok(())
+        };
+        if let Err(e) = r {
+            s.toast = Some(crate::trf!("Not saved: {}", e).into());
+        }
+        cx.notify();
+    }
+
+    pub fn ask_empty_cal_trash(&mut self, cx: &mut Context<Self>) {
+        let Some(n) = self
+            .session()
+            .map(|s| s.agenda.trash_events.len() + s.agenda.trash_tasks.len())
+            .filter(|n| *n > 0)
+        else {
+            return;
+        };
+        if let Some(s) = self.session() {
+            s.confirm = Some(crate::app::Confirm {
+                title: crate::trf!("Delete {} events and tasks for good?", n).into(),
+                body: tr("They are erased from this computer and cannot be restored.").into(),
+                button: tr("Empty trash").into(),
+                action: crate::app::ConfirmAction::EmptyCalTrash,
+                alt: None,
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn empty_cal_trash(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let mut failed = 0;
+        for e in std::mem::take(&mut s.agenda.trash_events) {
+            if s.vault.purge_event(e.id).is_err() {
+                failed += 1;
+            }
+        }
+        for k in std::mem::take(&mut s.agenda.trash_tasks) {
+            if s.vault.purge_task(k.id).is_err() {
+                failed += 1;
+            }
+        }
+        // What is erased cannot come back with Ctrl+Z.
+        s.agenda.undo.clear();
+        s.toast = Some(if failed == 0 {
+            tr("Trash emptied").into()
+        } else {
+            crate::trf!("{} item(s) could not be deleted", failed).into()
+        });
+        cx.notify();
     }
 
     /// Keys of the Calendar tab while nothing types: E and T in "+ New ▾".

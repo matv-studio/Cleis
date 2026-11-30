@@ -439,11 +439,20 @@ impl CleisApp {
                     cx.notify();
                     return;
                 }
+                let before = e.clone();
                 match v {
                     Some(v) => e.fields.insert(id.clone(), v),
                     None => e.fields.remove(id),
                 };
                 e.touch(None);
+                crate::app::push_step(
+                    &mut s.undo_records,
+                    &mut s.redo_records,
+                    crate::app::RecordStep {
+                        entries: vec![(entry, crate::app::Was::Live(before))],
+                        contacts: vec![],
+                    },
+                );
                 let r = s.vault.put_entry(e);
                 s.toast = Some(match r {
                     Ok(()) => tr("Saved").into(),
@@ -489,6 +498,7 @@ impl CleisApp {
         let Some(e) = s.entries.iter_mut().find(|e| e.id == id) else {
             return;
         };
+        let before = e.clone();
         match edit::apply(e, f, &value, &currency) {
             Ok(changed) => {
                 ed.errors.remove(&f);
@@ -496,6 +506,14 @@ impl CleisApp {
                     ed.editing_totp = false;
                 }
                 if changed {
+                    crate::app::push_step(
+                        &mut s.undo_records,
+                        &mut s.redo_records,
+                        crate::app::RecordStep {
+                            entries: vec![(id, crate::app::Was::Live(before))],
+                            contacts: vec![],
+                        },
+                    );
                     let r = s.vault.put_entry(e);
                     s.toast = Some(match r {
                         Ok(()) => tr("Saved").into(),

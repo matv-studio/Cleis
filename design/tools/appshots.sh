@@ -205,7 +205,10 @@ for theme in ${THEMES:-dark}; do
   shot "cal-event-form-$theme" --demo --unlocked --tab calendar --menu event-form --theme $theme
   shot "cal-task-form-$theme" --demo --unlocked --tab calendar --menu task-form --theme $theme
   shot "lib-select-rows-$theme" --demo --unlocked --tab library --lib select-rows --theme $theme
-  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize; do
+  # D-161: the calendar's trash, folded headings, the sidebar's toggle and ctx menus.
+  shot "cal-trash-$theme" --demo --unlocked --tab calendar --cal trash --theme $theme
+  shot "ctx-contacts-sidebar-$theme" --demo --unlocked --menu ctx-contacts-sidebar --theme $theme
+  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-import contact-import-review contact-import-file; do
     shot "$m-$theme" --demo --unlocked --menu $m --theme $theme
   done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme

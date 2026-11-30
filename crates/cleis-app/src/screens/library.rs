@@ -438,6 +438,18 @@ pub fn page_icon(t: &Tokens, icon: Option<&str>, kind: NodeKind, size: f32) -> A
     }
 }
 
+/// A page's icon from its meta: a media folder without an icon of its own shows a server (its
+/// files' store, 01/12/2026), a collection a folder.
+pub fn meta_icon(t: &Tokens, meta: &cleis_core::library::Meta, size: f32) -> AnyElement {
+    if meta.icon.is_none() && meta.kind == NodeKind::Folder && meta.media {
+        return div()
+            .flex_none()
+            .child(icon_named("server", size, t.text_muted))
+            .into_any_element();
+    }
+    page_icon(t, meta.icon.as_deref(), meta.kind, size)
+}
+
 fn icon_named(name: &str, size: f32, color: gpui_kit::Hsla) -> impl IntoElement {
     icon(name, size, color)
 }
@@ -640,7 +652,14 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .when(side, |d| d.child(sidebar(s, t, cx)))
+                // Shown again, it slides in from its edge (D-161).
+                .when(side, |d| {
+                    d.child(crate::ui::side_in(
+                        "lib-side-in",
+                        false,
+                        div().flex_none().h_full().child(sidebar(s, t, cx)),
+                    ))
+                })
                 .child(
                     div()
                         .flex_1()
@@ -1167,7 +1186,7 @@ fn node_row(
             .items_center()
             .gap(px(6.))
             .child(div().w(px(14.)))
-            .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+            .child(meta_icon(t, &n.meta, 15.))
             .child(
                 div().flex_1().child(
                     gpui_kit::component::input::Input::new(input)
@@ -1223,7 +1242,7 @@ fn node_row(
                 }))
                 .test_support(),
         )
-        .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 16.))
+        .child(meta_icon(t, &n.meta, 16.))
         .child(
             div()
                 .flex_1()
@@ -1633,7 +1652,7 @@ fn header(
         .p(px(4.))
         .cursor_pointer()
         .hover(|d| d.bg(t.surface_hover))
-        .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, size))
+        .child(meta_icon(t, &n.meta, size))
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_icon_picker(IconFor::Page(id), window, cx)
         }))
@@ -1740,7 +1759,7 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                 .border_color(t.line)
                 .cursor_pointer()
                 .hover(|d| d.bg(t.surface_hover))
-                .child(page_icon(t, c.meta.icon.as_deref(), c.meta.kind, 15.))
+                .child(meta_icon(t, &c.meta, 15.))
                 .child(
                     div()
                         .flex_1()
@@ -1832,7 +1851,7 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                         true,
                     )
                     .child(icon(
-                        if media { "plus" } else { "image" },
+                        if media { "plus" } else { "server" },
                         14.,
                         if media { t.primary_ink } else { t.text },
                     ))
@@ -1964,7 +1983,7 @@ fn trash_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(8.))
                 .border_b_1()
                 .border_color(t.line)
-                .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+                .child(meta_icon(t, &n.meta, 15.))
                 .child(div().flex_1().truncate().child(title_of(ui, id)))
                 .child(
                     div()
@@ -2064,7 +2083,7 @@ fn templates_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(8.))
                 .border_b_1()
                 .border_color(t.line)
-                .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+                .child(meta_icon(t, &n.meta, 15.))
                 .child(div().flex_1().truncate().child(title_of(ui, id)))
                 .child(
                     button(
@@ -4115,10 +4134,6 @@ impl CleisApp {
         match (k.key.as_str(), cmd) {
             ("a", true) if page_open => {
                 self.select_all_blocks(window, cx);
-                true
-            }
-            ("\\", true) => {
-                self.toggle_lib_sidebar(cx);
                 true
             }
             ("f2", false) => {

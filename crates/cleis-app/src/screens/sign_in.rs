@@ -467,6 +467,17 @@ impl CleisApp {
         let Some(s) = self.session() else { return 0 };
         let mut n = 0;
         let mut failed = false;
+        // Ctrl+Z puts every item back on its label (D-161).
+        let ids: Vec<_> = s
+            .entries
+            .iter()
+            .filter(|e| {
+                e.sign_in.as_ref().is_some_and(|l| l.same(name))
+                    && s.may(e.space, cleis_core::org::Perm::Edit)
+            })
+            .map(|e| e.id)
+            .collect();
+        s.remember_entries(&ids);
         for i in 0..s.entries.len() {
             let e = &s.entries[i];
             if !e.sign_in.as_ref().is_some_and(|l| l.same(name))

@@ -69,8 +69,8 @@
   /page /folder, titres de lignes en valeur + bouton Page, Tab entre les cases, menu « + »,
   couches From Cleis et tables à dates, dossiers de contacts. Maquettes à valider :
   `design/tools/travail/lib3.py` (Lib-Media, Contact-Types, Contact-AddField).
-- Lots suivants : retouches D-159 après validation, panneaux redimensionnables, dossiers
-  repliés du Vault, ordre des onglets.
+- Lots suivants : faits en D-160 / D-161 (panneaux, dossiers repliés des listes, ordre des
+  onglets).
 - D-159 (30/11, soir) : maquettes en code réel à valider sur les captures 1440 × 900 : dossier
   médias (navigateur de fichiers, bloc déplié dans une page ou lien), Collection (ancien Folder),
   types de contact (barre Type, Add a field, Types de la barre latérale), cases de sélection des
@@ -82,6 +82,15 @@
   (Library, Contacts), sélecteur d'heure en un bloc, animations de dépliage et de dialogues ; fond
   de l'image disque Mac en variante B. Essais `contacts_trash_and_customize`,
   `side_panels_follow_their_edge`.
+- D-161 (30/11 – 01/12) : import des contacts en trois étapes (Outlook EN/FR, Google,
+  Thunderbird, LinkedIn, vCard Apple ; colonnes inconnues en champs personnalisés), contrôle de
+  parité des onglets (`docs/PARITE.md`) et corrections (Ctrl+Z du Vault et des Contacts,
+  sélection multiple, corbeille et recherche du calendrier, barres masquables et élargies
+  partout, sections et lignes de dossier repliables, onglets réordonnés), mouvement (surlignages
+  et contour d'onglet qui glissent, messages, coches, barres latérales), types de contact
+  partagés avec l'organisation (`ctype`), icône d'un type, Email sur Mac, icône serveur des
+  dossiers médias. Essais `import_contacts_csv`, `parity_undo_pick_trash_search` (e2e),
+  `contact_types_shared_with_member` (org), tests de `import_contacts` et `vcard`.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

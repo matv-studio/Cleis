@@ -293,14 +293,15 @@ fn seg(
                 .text_size(TEXT_MD)
                 .font_weight(W_MEDIUM)
                 .cursor_pointer()
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted))
                 .child(crate::i18n::tr_owned(o))
                 .on_click(cx.listener(move |this, _, _, cx| pick(this, i, cx)))
                 .test_support(),
         );
     }
-    d
+    // The highlight slides to the option chosen (D-161).
+    crate::ui::slide_under(id, t, selected, d)
 }
 
 /// A select box opening a menu of `(label, current)`; `pick(index)` on choice.
@@ -2339,7 +2340,6 @@ fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .cursor_pointer()
                 .text_color(fg)
                 .font_weight(W_MEDIUM)
-                .when(on, |d| d.bg(t.accent_soft))
                 .when(!on, |d| d.hover(move |d| d.bg(hover)))
                 .child(icon(ico, 14., fg))
                 .child(tr(label))
@@ -2355,6 +2355,9 @@ fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .test_support(),
         );
     }
+    // The highlight slides to the place chosen (D-161).
+    let selected = WHERE.iter().position(|w| w.0 == j.place).unwrap_or(0);
+    let seg = crate::ui::slide_under("create-where", t, selected, seg);
     let body = if j.place.over_ssh() {
         nas_fields(j, t, cx)
     } else {
@@ -5332,8 +5335,17 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 _ => {}
             }
         }
-        "ctx-entry" | "ctx-space" | "ctx-space-icon" | "ctx-contact" | "ctx-member"
-        | "ctx-list" | "ctx-sidebar" | "ctx-trash" | "confirm-transfer" | "confirm-remove" => {
+        "ctx-entry"
+        | "ctx-space"
+        | "ctx-space-icon"
+        | "ctx-contact"
+        | "ctx-member"
+        | "ctx-list"
+        | "ctx-sidebar"
+        | "ctx-trash"
+        | "ctx-contacts-sidebar"
+        | "confirm-transfer"
+        | "confirm-remove" => {
             use super::ctx::{CtxMenu, CtxTarget, Sub};
             use gpui_kit::point;
             let Some(s) = app.session() else { return };
@@ -5396,6 +5408,15 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 ),
                 // Mockup 47e: the Trash's menu.
                 "ctx-trash" => (Some(CtxTarget::Trash), point(px(40.), px(760.)), None),
+                // D-161: the contacts' shortcuts, as the Vault's.
+                "ctx-contacts-sidebar" => {
+                    s.tab = crate::app::Tab::Contacts;
+                    (
+                        Some(CtxTarget::ContactsSidebar),
+                        point(px(120.), px(640.)),
+                        None,
+                    )
+                }
                 _ => (None, point(px(0.), px(0.)), None),
             };
             if let Some(target) = target {
@@ -5522,6 +5543,26 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         // 30/11/2026: the contacts' trash (two deleted), customizing the contacts.
+        // D-161: a French Outlook export, its columns then its review.
+        "contact-import" | "contact-import-review" | "contact-import-file" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+            }
+            app.open_contact_import(cx);
+            if m != "contact-import-file" {
+                let csv = "Titre;Prénom;Nom;Société;Fonction;Adresse de messagerie;Téléphone mobile;Téléphone (bureau);Rue (bureau);Ville (bureau);Code postal (bureau);Anniversaire;Catégories;Enfants;Priorité;Critère de diffusion;Notes;Page Web\r\n\
+M.;Hugo;Bernard;Example Studio;Directeur artistique;hugo.b@example-studio.com;+33 6 99 00 31 20;+33 1 99 00 31 21;12 rue de l'Exemple;Paris;75011;14/02/1984;Client;Léo;Normal;Normal;Rencontré au salon;www.example-studio.com\r\n\
+Mme;Inès;Petit;Example Films;Productrice;ines.p@example-films.com;+33 6 99 00 31 30;;4 quai de l'Exemple;Lyon;69002;03/09/1990;\"Client;VIP\";;Normal;Normal;;\r\n\
+M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 avenue de l'Exemple;Paris;75008;;Prospect;;Normal;Normal;;\r\n\
+;Camille;Dubois;Example Print;Chargée de compte;camille@example-print.com;+33 6 99 00 12 35;;;;;;Supplier;;Normal;Normal;;\r\n";
+                app.load_contacts_text("Contacts Outlook.csv".into(), csv.into(), false, cx);
+                if m == "contact-import-review"
+                    && let Some(s) = app.session()
+                {
+                    s.contacts_ui.import.step = 3;
+                }
+            }
+        }
         "contact-trash" | "contact-customize" => {
             if let Some(s) = app.session() {
                 s.tab = crate::app::Tab::Contacts;

@@ -388,6 +388,8 @@ impl CleisApp {
                 return;
             }
             ConfirmAction::PurgeEntry(id) => {
+                // Erased for good: Ctrl+Z no longer brings it back (D-161).
+                s.forget_records();
                 if s.vault.purge_entry(id).is_ok() {
                     s.trash.retain(|e| e.id != id);
                     s.toast = Some(tr("Deleted").into());
@@ -418,7 +420,9 @@ impl CleisApp {
             ConfirmAction::DeleteBackups => self.delete_backups(cx),
             ConfirmAction::EmptyLibTrash => self.empty_lib_trash(cx),
             ConfirmAction::EmptyContactTrash => self.empty_contact_trash(cx),
+            ConfirmAction::EmptyCalTrash => self.empty_cal_trash(cx),
             ConfirmAction::EmptyTrash => {
+                s.forget_records();
                 let ids: Vec<_> = s.trash.iter().map(|e| e.id).collect();
                 let mut failed = 0;
                 for id in ids {
@@ -439,6 +443,7 @@ impl CleisApp {
 
     pub fn restore_entry(&mut self, id: cleis_core::EntryId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        s.remember_entries(&[id]);
         match s.vault.restore_entry(id) {
             Ok(_) => {
                 if let Some(i) = s.trash.iter().position(|e| e.id == id) {

@@ -42,6 +42,8 @@ pub enum ContactFilter {
     Type(String),
     /// Contacts deleted, restorable (30/11/2026).
     Trash,
+    /// Importing a file (D-161): its columns, then the review.
+    Import,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +85,10 @@ pub struct ContactsUi {
     pub add_menu: Option<Option<String>>,
     /// A field being made from "Add a field".
     pub new_field: Option<super::contact_types::NewField>,
+    /// Contacts › Import (D-161).
+    pub import: super::contact_import::ContactImportUi,
+    /// A type's menu (its id): icon, delete (01/12/2026).
+    pub type_menu: Option<String>,
 }
 
 fn label_tone(l: &str) -> Tone {
@@ -135,7 +141,7 @@ pub fn listed(s: &Session) -> Vec<&Contact> {
             ContactFilter::Org(k) => s.org_of(c.space).is_some_and(|o| o.m.key() == *k),
             ContactFilter::Uncategorized => is_uncategorized(s, c.space),
             ContactFilter::Type(t) => c.ctype.as_deref() == Some(t.as_str()),
-            ContactFilter::Trash => false,
+            ContactFilter::Trash | ContactFilter::Import => false,
         })
         .filter(|c| q.is_empty() || matches(&c.search_text(), q))
         .collect();
@@ -188,7 +194,7 @@ fn is_uncategorized(s: &Session, sp: SpaceId) -> bool {
 }
 
 /// The personal contacts space new contacts go to by default ("My contacts").
-fn personal_default(s: &Session) -> Option<SpaceId> {
+pub fn personal_default(s: &Session) -> Option<SpaceId> {
     s.spaces
         .iter()
         .find(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal)
@@ -242,7 +248,9 @@ fn side_item(
         .rounded(RADIUS_MD)
         .cursor_pointer()
         .text_color(fg)
-        .when(active, |d| d.bg(t.accent_soft))
+        // The row chosen: its background fades in (D-161).
+        .relative()
+        .when(active, |d| d.child(active_bg(t)))
         .when(!active, |d| d.hover(|s| s.bg(t.surface_hover)))
         .when_some(ico, |d, i| d.child(icon(i, 16., fg)))
         .child(
@@ -411,7 +419,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                    add: Option<(String, Option<String>)>,
                    cx: &mut Context<CleisApp>| {
         let active = *f == filter;
-        side_item(id, t, Some(ico), label, Some(n), active)
+        // Its folders fold under it, as in the Vault (D-161).
+        let folded = s.prefs.folded_sections.contains(&id);
+        let fold = super::sidebar::fold_icon(&id, ico, folded, active, t, cx);
+        side_item(id.clone(), t, Some(ico), label, Some(n), active)
+            .relative()
+            .child(fold)
             .font_weight(W_MEDIUM)
             .when(!active, |d| d.text_color(t.text))
             // "+": a folder or a type of this section (30/11/2026).
@@ -513,20 +526,23 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             )),
     );
     let default = personal_default(s);
+    let folded = |key: &str| s.prefs.folded_sections.contains(key);
+    // The section's folders and types, unfolding under it (D-161).
+    let mut sec = div().flex().flex_col().gap(px(2.));
     for sp in s
         .spaces
         .iter()
         .filter(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal && Some(sp.id) != default)
     {
         if let Some(input) = renaming(sp.id) {
-            side = side.child(
+            sec = sec.child(
                 div()
                     .pl(px(4.))
                     .child(super::folders::edit_row(&input, t, cx)),
             );
             continue;
         }
-        side = side.child(sub(
+        sec = sec.child(sub(
             format!("cf-folder-{}", sp.id),
             crate::ui::folder_icon(sp.icon.as_deref()),
             crate::i18n::space(&sp.name).into(),
@@ -535,8 +551,11 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             cx,
         ));
     }
+    sec = sec.children(super::contact_types::section_types(s, None, t, cx));
+    if !folded("cf-mine") {
+        side = side.child(crate::ui::unfold("cf-mine-in", sec));
+    }
     side = new_folder_row(side, None);
-    side = side.children(super::contact_types::section_types(s, None, t, cx));
     // One section per organization (D-69): all its contacts, "Uncategorized", its folders.
     for o in s.all_orgs() {
         let k = o.m.key();
@@ -555,20 +574,21 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             manage.then(|| (format!("new-folder-{k}"), Some(k.clone()))),
             cx,
         ));
+        let mut sec = div().flex().flex_col().gap(px(2.));
         for sp in s
             .spaces
             .iter()
             .filter(|sp| sp.for_contacts && !sp.unfiled && o.names.contains_key(&sp.id))
         {
             if let Some(input) = renaming(sp.id) {
-                side = side.child(
+                sec = sec.child(
                     div()
                         .pl(px(4.))
                         .child(super::folders::edit_row(&input, t, cx)),
                 );
                 continue;
             }
-            side = side.child(sub(
+            sec = sec.child(sub(
                 format!("cf-folder-{}", sp.id),
                 crate::ui::folder_icon(sp.icon.as_deref()),
                 crate::i18n::space(&sp.name).into(),
@@ -577,8 +597,11 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 cx,
             ));
         }
+        sec = sec.children(super::contact_types::section_types(s, Some(&k), t, cx));
+        if !folded(&format!("cf-org-{k}")) {
+            side = side.child(crate::ui::unfold(format!("cf-org-{k}-in"), sec));
+        }
         side = new_folder_row(side, Some(k.as_str()));
-        side = side.children(super::contact_types::section_types(s, Some(&k), t, cx));
     }
     // Folders no membership claims (an organization left, the demo without its organization).
     let orphans: Vec<_> = s
@@ -603,7 +626,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
     }
     let labels = all_labels(s);
     if !labels.is_empty() {
-        side = side.child(group_head(t, tr("Labels")));
+        // The labels fold under their heading (D-161).
+        let lfold = s.prefs.folded_sections.contains("cf-labels");
+        side = side.child(
+            crate::ui::fold_head("cf-labels", "cf-labels", "Labels", lfold, t, cx).test_support(),
+        );
+        let mut lsec = div().flex().flex_col().gap(px(2.));
         for (l, n) in labels {
             let tone = label_tone(&l);
             let dot = match tone {
@@ -615,7 +643,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             };
             let active = *f == ContactFilter::Label(l.clone());
             let fg = if active { t.accent_text } else { t.text_muted };
-            side = side.child(
+            lsec = lsec.child(
                 div()
                     .id(SharedString::from(format!("cf-label-{l}")))
                     .flex()
@@ -653,7 +681,11 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                     .test_support(),
             );
         }
+        if !lfold {
+            side = side.child(crate::ui::unfold("cf-labels-in", lsec));
+        }
     }
+
     let dups = duplicates(s).len();
     side.child(div().flex_1())
         .child(
@@ -673,10 +705,19 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .test_support(),
         )
         .child(
-            side_item("cf-import", t, Some("upload"), tr("Import"), None, false)
-                .tooltip(tip(tr("vCard (.vcf) or CSV (Google, Outlook)")))
-                .on_click(cx.listener(|this, _, _, cx| this.choose_vcard(cx)))
-                .test_support(),
+            side_item(
+                "cf-import",
+                t,
+                Some("upload"),
+                tr("Import"),
+                None,
+                *f == ContactFilter::Import,
+            )
+            .tooltip(tip(tr(
+                "vCard or CSV: Outlook, Google, Apple, Thunderbird, LinkedIn…",
+            )))
+            .on_click(cx.listener(|this, _, _, cx| this.open_contact_import(cx)))
+            .test_support(),
         )
         // Trash and Customize, as in the Vault (30/11/2026).
         .child(
@@ -695,6 +736,13 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                     )
                     .flex_1()
                     .on_click(cx.listener(set(ContactFilter::Trash)))
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Right,
+                        super::ctx::on_right(super::ctx::CtxTarget::ContactTrash, cx),
+                    )
+                    .when(s.aimed(super::ctx::CtxTarget::ContactTrash), |d| {
+                        d.relative().child(super::ctx::aim_ring(t, RADIUS_MD))
+                    })
                     .test_support(),
                 )
                 .child({
@@ -747,6 +795,20 @@ fn select(
     move |this, ev, window, cx| {
         // The list below must not take it as a click in the void.
         cx.stop_propagation();
+        // Ctrl+click, Shift+click: several picked (D-161).
+        let m = ev.modifiers();
+        let cmd = if cfg!(target_os = "macos") {
+            m.platform
+        } else {
+            m.control
+        };
+        if cmd || m.shift {
+            this.pick_contact(id, m.shift, cx);
+            return;
+        }
+        if let Some(s) = this.session() {
+            s.picked_contacts.clear();
+        }
         // 28/11/2026: a click on the contact already open closes it.
         if ev.click_count() == 1
             && this
@@ -1001,17 +1063,26 @@ fn table(
     // Mockup 49c: the vault's name only when the list holds more than one vault.
     let with_vault = s.mixes_vaults(list.iter().map(|c| c.space));
     let mut current = None;
+    let mut folded = false;
     for (k, c) in list.iter().enumerate() {
         if lines && current != Some(c.space) {
             current = Some(c.space);
             let n = list[k..].iter().take_while(|x| x.space == c.space).count();
             let (vault, name) = s.folder_label(c.space, with_vault);
+            // A folder's line folds its contacts under it (D-161).
+            folded = s
+                .prefs
+                .folded_sections
+                .contains(&super::main::line_key(c.space));
             rows = rows.child(super::main::folder_line(
-                c.space, &vault, &name, n, false, t, cx,
+                c.space, &vault, &name, n, false, folded, t, cx,
             ));
         }
+        if lines && folded {
+            continue;
+        }
         let id = c.id;
-        let selected = sel == Some(id);
+        let selected = sel == Some(id) || s.picked_contacts.contains(&id);
         let mut row = div()
             .id(SharedString::from(format!("c-{id}")))
             .on_drag(
@@ -1086,6 +1157,7 @@ fn cards(
     scrolls: &crate::scroll::Scrolls,
     list: &[&Contact],
     sel: Option<ContactId>,
+    picked: &std::collections::BTreeSet<ContactId>,
     aimed: Option<ContactId>,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
@@ -1093,7 +1165,7 @@ fn cards(
     let mut grid = div().flex().flex_wrap().gap(px(12.)).p(px(12.));
     for c in list {
         let id = c.id;
-        let selected = sel == Some(id);
+        let selected = sel == Some(id) || picked.contains(&id);
         let sub = [c.job_title.as_str(), c.company.as_str()]
             .iter()
             .filter(|s| !s.is_empty())
@@ -1212,6 +1284,8 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         merge_page(s, t, cx).into_any_element()
     } else if ui.filter == ContactFilter::Trash {
         trash_page(s, t, cx).into_any_element()
+    } else if ui.filter == ContactFilter::Import {
+        super::contact_import::page(s, t, cx).into_any_element()
     } else {
         let toolbar = div()
             .h(px(44.))
@@ -1222,6 +1296,12 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .px(px(12.))
             .border_b_1()
             .border_color(t.line)
+            .child(super::main::sidebar_toggle(
+                "contacts-sidebar",
+                "contacts",
+                t,
+                cx,
+            ))
             .when_some(ui.search.as_ref(), |d, st| {
                 d.child(
                     div()
@@ -1254,43 +1334,33 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     ),
             )
             .child(div().flex_1())
-            .child(
-                div()
-                    .flex()
-                    .p(px(2.))
-                    .gap(px(2.))
-                    .bg(t.bg)
-                    .border_1()
-                    .border_color(t.line_strong)
-                    .rounded(RADIUS_MD)
-                    .children([(false, "list", "Table"), (true, "columns", "Cards")].map(
-                        |(cards_view, ico, name)| {
-                            let on = ui.cards == cards_view;
-                            div()
-                                .id(SharedString::from(format!("view-{name}")))
-                                .h(px(22.))
-                                .px(px(8.))
-                                .flex()
-                                .items_center()
-                                .rounded(RADIUS_SM)
-                                .cursor_pointer()
-                                .when(on, |d| d.bg(t.accent_soft))
-                                .child(icon(
-                                    ico,
-                                    14.,
-                                    if on { t.accent_text } else { t.text_muted },
-                                ))
-                                .tooltip(tip(name))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(s) = this.session() {
-                                        s.contacts_ui.cards = cards_view;
-                                    }
-                                    cx.notify();
-                                }))
-                                .test_support()
-                        },
-                    )),
-            );
+            // Table or Cards: the highlight slides between them (D-161).
+            .child(crate::ui::slide_seg(
+                "contacts-view",
+                t,
+                usize::from(ui.cards),
+                [(false, "list", "Table"), (true, "columns", "Cards")]
+                    .map(|(cards_view, ico, name)| {
+                        let on = ui.cards == cards_view;
+                        crate::ui::seg_option(SharedString::from(format!("view-{name}")), t, on)
+                            .px(px(8.))
+                            .child(icon(
+                                ico,
+                                14.,
+                                if on { t.accent_text } else { t.text_muted },
+                            ))
+                            .tooltip(tip(name))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(s) = this.session() {
+                                    s.contacts_ui.cards = cards_view;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support()
+                            .into_any_element()
+                    })
+                    .into(),
+            ));
         let body = if ui.cards {
             let aimed = s.ctx.as_ref().and_then(|m| match m.target {
                 super::ctx::CtxTarget::Contact(id) => Some(id),
@@ -1298,12 +1368,15 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             });
             crate::ui::page_in(
                 format!("ccards-{:?}", ui.filter),
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(cards(&s.scrolls, &list, sel, aimed, t, cx)),
+                div().flex_1().min_h_0().flex().flex_col().child(cards(
+                    &s.scrolls,
+                    &list,
+                    sel,
+                    &s.picked_contacts,
+                    aimed,
+                    t,
+                    cx,
+                )),
             )
             .into_any_element()
         } else {
@@ -1314,8 +1387,29 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .min_w_0()
             .flex()
             .flex_col()
-            .when(s.customize, |d| d.child(customize_bar(t, cx)))
-            .child(toolbar)
+            .when(s.customize, |d| {
+                d.child(crate::ui::unfold(
+                    "ccustomize-bar",
+                    div().child(customize_bar(t, cx)),
+                ))
+            })
+            // Several contacts picked: what can be done to all of them (D-161).
+            .when(s.picked_contacts.len() > 1, |d| {
+                d.child(crate::ui::unfold(
+                    "cpicked-bar",
+                    super::main::picked_bar(
+                        "cpick",
+                        s.picked_contacts.len(),
+                        s.picked_contacts
+                            .iter()
+                            .all(|id| s.contacts.iter().any(|c| c.id == *id && c.favorite)),
+                        true,
+                        t,
+                        cx,
+                    ),
+                ))
+            })
+            .when(s.picked_contacts.len() <= 1, |d| d.child(toolbar))
             .child(body)
             .into_any_element()
     };
@@ -1336,6 +1430,8 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         tr("Merge & fix").to_owned()
     } else if ui.filter == ContactFilter::Trash {
         crate::trf!("Trash · {} contacts", s.contact_trash.len())
+    } else if ui.filter == ContactFilter::Import {
+        tr("Import contacts").to_owned()
     } else {
         crumb
     };
@@ -1351,17 +1447,23 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .min_h_0()
                 .flex()
                 // Both side panels follow their inner edge (30/11/2026).
-                .child(crate::ui::resizable(
-                    sidebar(s, t, cx),
-                    crate::ui::PanelDrag {
-                        key: "contacts-side",
-                        right: false,
-                        min: 180.,
-                        max: 400.,
-                    },
-                    t,
-                    cx,
-                ))
+                .when(!s.prefs.hidden_sidebars.contains("contacts"), |d| {
+                    d.child(crate::ui::side_in(
+                        "contacts-side-in",
+                        false,
+                        crate::ui::resizable(
+                            sidebar(s, t, cx),
+                            crate::ui::PanelDrag {
+                                key: "contacts-side",
+                                right: false,
+                                min: 180.,
+                                max: 400.,
+                            },
+                            t,
+                            cx,
+                        ),
+                    ))
+                })
                 .child(center)
                 .when(ui.filter != ContactFilter::Merge, |d| {
                     d.when_some(shown.zip(ui.editor.as_ref()), |d, (c, ed)| {
@@ -2783,6 +2885,7 @@ impl CleisApp {
         let mut c = s.contacts[i].clone();
         c.photo = photo;
         c.updated = cleis_core::now();
+        s.remember_contacts(&[id]);
         match s.vault.put_contact(&c) {
             Ok(()) => s.contacts[i] = c,
             Err(e) => s.toast = Some(crate::trf!("Not saved: {}", e).into()),
@@ -2793,13 +2896,59 @@ impl CleisApp {
     /// Email (30/11/2026): a new message in the mail app; when the computer sends email links to
     /// a web browser (Windows › Default apps › MAILTO), the address is copied instead of opening
     /// the browser.
+    /// A copy of a contact, beside it (D-161, as an item of the Vault): "… copy", no photo
+    /// history or links.
+    pub fn duplicate_contact(&mut self, id: ContactId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(src) = s.contacts.iter().find(|c| c.id == id) else {
+            return;
+        };
+        if !s.may(src.space, cleis_core::org::Perm::Edit) {
+            s.toast = Some(tr("Your role does not allow adding here").into());
+            cx.notify();
+            return;
+        }
+        let mut c = src.clone();
+        c.id = ContactId::new();
+        if c.kind == cleis_core::contact::ContactKind::Organization || c.family.is_empty() {
+            if c.company.is_empty() {
+                c.given = crate::trf!("{} copy", c.given);
+            } else {
+                c.company = crate::trf!("{} copy", c.company);
+            }
+        } else {
+            c.family = crate::trf!("{} copy", c.family);
+        }
+        c.linked_entries.clear();
+        let now = cleis_core::now();
+        c.created = now;
+        c.updated = now;
+        c.updated_by = None;
+        s.remember_contacts(&[c.id]);
+        if let Err(e) = s.vault.put_contact(&c) {
+            s.toast = Some(crate::trf!("Not saved: {}", e).into());
+            cx.notify();
+            return;
+        }
+        s.selected_contact = Some(c.id);
+        s.contacts_ui.editor = None;
+        s.contacts.push(c);
+        cx.notify();
+    }
+
     pub fn write_email(&mut self, address: &str, cx: &mut Context<Self>) {
-        if cleis_autofill::mail_opens_browser() == Some(true) {
+        // A browser opens email links, or (on a Mac) no app does: the address is copied.
+        let copy = cleis_autofill::mail_opens_browser().unwrap_or(cfg!(target_os = "macos"));
+        if copy {
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(address.to_owned()));
             if let Some(s) = self.session() {
                 s.toast = Some(
-                    tr("Address copied · no mail app for email links (Windows › Default apps › MAILTO)")
-                        .into(),
+                    if cfg!(target_os = "macos") {
+                        tr("Address copied · no mail app for email links (Mail › Settings › Default email reader)")
+                    } else {
+                        tr("Address copied · no mail app for email links (Windows › Default apps › MAILTO)")
+                    }
+                    .into(),
                 );
             }
             cx.notify();
@@ -2869,6 +3018,7 @@ impl CleisApp {
         if s.contacts_ui.filter == ContactFilter::Favorites {
             c.favorite = true;
         }
+        s.remember_contacts(&[c.id]);
         match s.vault.put_contact(&c) {
             Ok(()) => {
                 s.selected_contact = Some(c.id);
@@ -2902,6 +3052,7 @@ impl CleisApp {
     pub fn ask_delete_contact(&mut self, id: ContactId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         s.contacts_ui.menu = None;
+        s.remember_contacts(&[id]);
         match s.vault.delete_contact(id) {
             Ok(_) => {
                 if let Some(i) = s.contacts.iter().position(|c| c.id == id) {
@@ -2940,6 +3091,7 @@ impl CleisApp {
 
     pub fn restore_contact(&mut self, id: ContactId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        s.remember_contacts(&[id]);
         match s.vault.restore_contact(id) {
             Ok(_) => {
                 if let Some(i) = s.contact_trash.iter().position(|c| c.id == id) {
@@ -2983,6 +3135,8 @@ impl CleisApp {
                 Err(_) => failed += 1,
             }
         }
+        // What is erased cannot come back with Ctrl+Z.
+        s.forget_records();
         s.toast = Some(if failed == 0 {
             tr("Trash emptied").into()
         } else {
@@ -3020,10 +3174,12 @@ impl CleisApp {
         c.updated = cleis_core::now();
         let r = if s.is_org_space(from) {
             c.id = ContactId::new();
+            s.remember_contacts(&[id, c.id]);
             s.vault
                 .put_contact(&c)
                 .and_then(|()| s.vault.purge_contact(id).map(|_| ()))
         } else {
+            s.remember_contacts(&[id]);
             s.vault.put_contact(&c)
         };
         match r {
@@ -3040,6 +3196,8 @@ impl CleisApp {
 
     pub fn delete_contact(&mut self, id: ContactId) {
         let Some(s) = self.session() else { return };
+        // Erased for good: Ctrl+Z no longer brings it back.
+        s.forget_records();
         match s.vault.purge_contact(id) {
             Ok(_) => {
                 s.contacts.retain(|c| c.id != id);
@@ -3162,6 +3320,10 @@ impl CleisApp {
             .filter(|c| ids.contains(&c.id) && c.id != keep)
             .cloned()
             .collect();
+        // Ctrl+Z takes the merged contacts back apart.
+        let mut all = vec![keep];
+        all.extend(others.iter().map(|o| o.id));
+        s.remember_contacts(&all);
         let Some(k) = s.contacts.iter_mut().find(|c| c.id == keep) else {
             return;
         };
@@ -3204,76 +3366,6 @@ impl CleisApp {
                 self.merge_group(&g.contacts, k, cx);
             }
         }
-    }
-
-    pub fn choose_vcard(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(tr("Import").into()),
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await {
-                this.update(cx, |this, cx| {
-                    for p in paths {
-                        this.import_vcard(&p, cx);
-                    }
-                })
-                .ok();
-            }
-        })
-        .detach();
-    }
-
-    /// Imports a .vcf or .csv file into the current folder (or the personal one).
-    pub fn import_vcard(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
-        let Some(s) = self.session() else { return };
-        let space = match s.contacts_ui.filter {
-            ContactFilter::Folder(sp) => sp,
-            _ => s
-                .spaces
-                .iter()
-                .find(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal)
-                .map(|sp| sp.id)
-                .unwrap_or_else(|| s.vault.home_space()),
-        };
-        let text = match std::fs::read(path) {
-            Ok(b) => cleis_core::import_csv::decode(&b),
-            Err(e) => {
-                s.toast = Some(crate::trf!("Not imported: {}", e).into());
-                cx.notify();
-                return;
-            }
-        };
-        let is_csv = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("csv"));
-        let new = if is_csv {
-            match cleis_core::import_contacts::contacts_from_csv(&text, space) {
-                Ok(r) => r.contacts,
-                Err(e) => {
-                    s.toast = Some(crate::trf!("Not imported: {}", e).into());
-                    cx.notify();
-                    return;
-                }
-            }
-        } else {
-            cleis_core::vcard::parse(&text, space)
-        };
-        let n = new.len();
-        match s.vault.put_contacts(&new) {
-            Ok(()) => {
-                s.contacts.extend(new);
-                s.toast = Some(if n == 0 {
-                    tr("No contact found in this file").into()
-                } else {
-                    format!("{n} contact{} imported", if n == 1 { "" } else { "s" }).into()
-                });
-            }
-            Err(e) => s.toast = Some(crate::trf!("Not imported: {}", e).into()),
-        }
-        cx.notify();
     }
 
     /// Saves contacts as a vCard 4.0 file chosen by the user.

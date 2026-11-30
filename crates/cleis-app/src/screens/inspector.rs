@@ -76,7 +76,11 @@ fn boxed(t: &Tokens, ed: &EntryEditor, f: Field, input: impl IntoElement) -> Div
 
 pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let Some(ed) = s.editor.as_ref().filter(|ed| ed.entry == e.id) else {
-        return div().w(INSPECTOR_W).flex_none().h_full().bg(t.surface);
+        return div()
+            .w(crate::ui::panel_width(s, "vault-inspector", INSPECTOR_W))
+            .flex_none()
+            .h_full()
+            .bg(t.surface);
     };
     let id = e.id;
     let now = cleis_core::now();
@@ -234,7 +238,7 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
     };
 
     div()
-        .w(INSPECTOR_W)
+        .w(crate::ui::panel_width(s, "vault-inspector", INSPECTOR_W))
         .flex_none()
         .h_full()
         .bg(t.surface)

@@ -385,7 +385,14 @@ impl Contact {
     }
 
     pub fn initials(&self) -> String {
-        let n = self.display_name();
+        // A person's initials come from the first and last names, not the title (M., Dr.).
+        let n = if self.kind == ContactKind::Person
+            && (!self.given.is_empty() || !self.family.is_empty())
+        {
+            format!("{} {}", self.given, self.family)
+        } else {
+            self.display_name()
+        };
         let mut it = n
             .split_whitespace()
             .filter_map(|w| w.chars().find(|c| c.is_alphanumeric()));

@@ -317,36 +317,20 @@ pub fn row(t: &Tokens, first: bool) -> Div {
         .when(!first, |d| d.border_t_1().border_color(t.line).pt(px(12.)))
 }
 
-/// `.segmented`.
+/// `.segmented`: its highlight slides to the option chosen (D-161).
 pub fn segmented(id: &str, t: &Tokens, options: &[&str], selected: usize) -> Div {
-    let mut d = div()
-        .flex()
-        .flex_none()
-        .p(px(2.))
-        .gap(px(2.))
-        .bg(t.bg)
-        .border_1()
-        .border_color(t.line_strong)
-        .rounded(RADIUS_MD);
-    for (i, o) in options.iter().enumerate() {
-        let on = i == selected;
-        d = d.child(
-            div()
-                .id(SharedString::from(format!("{id}-{i}")))
-                .h(px(22.))
+    let opts = options
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            seg_option(SharedString::from(format!("{id}-{i}")), t, i == selected)
                 .px(px(12.))
-                .flex()
-                .items_center()
-                .rounded(RADIUS_SM)
                 .text_size(TEXT_MD)
-                .font_weight(W_MEDIUM)
-                .cursor_pointer()
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
-                .when(!on, |d| d.text_color(t.text_muted))
-                .child(crate::i18n::tr_owned(o)),
-        );
-    }
-    d
+                .child(crate::i18n::tr_owned(o))
+                .into_any_element()
+        })
+        .collect();
+    slide_seg(id, t, selected, opts)
 }
 
 /// Label above a control, `.field > .label`.
@@ -707,7 +691,7 @@ pub fn move_to(
     key: &str,
     el: Div,
     (from, to): ([f32; 2], [f32; 2]),
-    apply: fn(Div, f32, f32) -> Div,
+    apply: impl Fn(Div, f32, f32) -> Div + 'static,
 ) -> gpui_kit::AnimationElement<Div> {
     use gpui_kit::AnimationExt;
     el.with_animation(
@@ -1355,4 +1339,332 @@ impl crate::app::CleisApp {
             cx,
         );
     }
+}
+
+/// A text heading of a sidebar that folds what follows it (D-161: the calendar's Calendars,
+/// People and From Cleis, the contacts' Labels): a click on it folds or unfolds, its arrow shows
+/// on hover. `key` goes in `Preferences::folded_sections`.
+pub fn fold_head(
+    id: impl Into<SharedString>,
+    key: &str,
+    label: &str,
+    folded: bool,
+    t: &Tokens,
+    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let group: SharedString = format!("{id}-g").into();
+    let k = key.to_owned();
+    div()
+        .id(id)
+        .group(group.clone())
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .h(px(28.))
+        .px(px(8.))
+        .mt(px(8.))
+        .rounded(RADIUS_MD)
+        .cursor_pointer()
+        .text_size(TEXT_XS)
+        .font_weight(W_MEDIUM)
+        .text_color(t.text_muted)
+        .child(crate::i18n::tr_owned(label))
+        .child(
+            div()
+                .flex_none()
+                .when(!folded, |d| {
+                    d.invisible().group_hover(group.clone(), |d| d.visible())
+                })
+                .child(icon(
+                    if folded { "chevronR" } else { "chevron" },
+                    12.,
+                    t.text_muted,
+                )),
+        )
+        .child(div().flex_1())
+        .tooltip(tip(if folded {
+            crate::i18n::tr("Click to unfold")
+        } else {
+            crate::i18n::tr("Click to fold")
+        }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let k = k.clone();
+            this.update_prefs(
+                |p| {
+                    if !p.folded_sections.remove(&k) {
+                        p.folded_sections.insert(k);
+                    }
+                },
+                cx,
+            );
+        }))
+}
+
+thread_local! {
+    /// Where each option of a sliding segmented control lies (D-161): its left edge from the
+    /// first option's, and its width, read at the last frame.
+    static SEG_PLACES: std::cell::RefCell<std::collections::HashMap<String, Vec<(f32, f32)>>> =
+        Default::default();
+    static SEG_MOVES: Moves = Moves::default();
+}
+
+/// A segmented control whose highlight slides from the option left to the one chosen (D-161:
+/// the calendar's Day / Week / Month, Table / Cards…), in `MOVE_MS`. `options` are its buttons
+/// without a background of their own (`seg_option`); `key` names the control across frames.
+pub fn slide_seg(key: &str, t: &Tokens, selected: usize, options: Vec<AnyElement>) -> Div {
+    let k = key.to_owned();
+    let places = SEG_PLACES.with(|m| m.borrow().get(key).cloned());
+    let pill = places
+        .as_ref()
+        .and_then(|v| v.get(selected).copied())
+        .map(|(x, w)| {
+            let way = SEG_MOVES.with(|m| m.track(key, [x, w]));
+            move_to(
+                &format!("seg-{key}"),
+                div()
+                    .absolute()
+                    .top(px(2.))
+                    .bottom(px(2.))
+                    .rounded(RADIUS_SM)
+                    .bg(t.accent_soft),
+                way,
+                |d, x, w| d.left(px(2. + x)).w(px(w)),
+            )
+        });
+    let skip = usize::from(pill.is_some());
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .p(px(2.))
+        .gap(px(2.))
+        .bg(t.bg)
+        .border_1()
+        .border_color(t.line_strong)
+        .rounded(RADIUS_MD)
+        // The pill first: the options are drawn over it.
+        .children(pill)
+        .children(options)
+        .on_children_prepainted(move |bounds, window, _| {
+            let opts = bounds.get(skip..).unwrap_or_default();
+            let Some(first) = opts.first() else { return };
+            let x0 = f32::from(first.origin.x);
+            let v: Vec<(f32, f32)> = opts
+                .iter()
+                .map(|b| {
+                    (
+                        (f32::from(b.origin.x) - x0).round(),
+                        f32::from(b.size.width).round(),
+                    )
+                })
+                .collect();
+            let changed = SEG_PLACES.with(|m| {
+                let mut m = m.borrow_mut();
+                let old = m.insert(k.clone(), v.clone());
+                old.as_ref() != Some(&v)
+            });
+            // Measured for the first time (or moved): drawn again with the pill in place.
+            if changed {
+                window.refresh();
+            }
+        })
+}
+
+/// An option of `slide_seg`: its text lit when chosen, the pill under it.
+pub fn seg_option(id: impl Into<ElementId>, t: &Tokens, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .h(px(22.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .rounded(RADIUS_SM)
+        .cursor_pointer()
+        .font_weight(W_MEDIUM)
+        .when(on, |d| d.text_color(t.accent_text))
+        .when(!on, |d| {
+            d.text_color(t.text_muted)
+                .hover(|d| d.text_color(t.text).bg(t.surface_hover))
+        })
+}
+
+/// `slide_seg` for a segmented box built by hand (`p(2)`, `border_1`, its options without a
+/// background of their own): the highlight is drawn under the options and slides (D-161).
+pub fn slide_under(key: &str, t: &Tokens, selected: usize, el: Div) -> Div {
+    slide_layer(key, selected, el, 3., t.accent_soft, RADIUS_SM)
+        .bg(t.bg)
+        .rounded(RADIUS_MD)
+}
+
+/// The sliding highlight under the children of `el` (D-161): `inset` from `el`'s edge to its
+/// first child (border and padding), the highlight's colour and corners. `el`'s own background
+/// goes (the wrapper draws it, under the highlight).
+pub fn slide_layer(
+    key: &str,
+    selected: usize,
+    el: Div,
+    inset: f32,
+    colour: Hsla,
+    radius: gpui_kit::Pixels,
+) -> Div {
+    let k = key.to_owned();
+    let places = SEG_PLACES.with(|m| m.borrow().get(key).cloned());
+    let pill = places
+        .as_ref()
+        .and_then(|v| v.get(selected).copied())
+        .map(|(x, w)| {
+            let way = SEG_MOVES.with(|m| m.track(key, [x, w]));
+            move_to(
+                &format!("seg-{key}"),
+                div()
+                    .absolute()
+                    .top(px(inset))
+                    .bottom(px(inset))
+                    .rounded(radius)
+                    .bg(colour),
+                way,
+                move |d, x, w| d.left(px(inset + x)).w(px(w)),
+            )
+        });
+    div().relative().flex().flex_none().children(pill).child(
+        el.bg(gpui_kit::transparent_black())
+            .on_children_prepainted(move |bounds, window, _| {
+                let Some(first) = bounds.first() else { return };
+                let x0 = f32::from(first.origin.x);
+                let v: Vec<(f32, f32)> = bounds
+                    .iter()
+                    .map(|b| {
+                        (
+                            (f32::from(b.origin.x) - x0).round(),
+                            f32::from(b.size.width).round(),
+                        )
+                    })
+                    .collect();
+                let changed = SEG_PLACES.with(|m| {
+                    let mut m = m.borrow_mut();
+                    let old = m.insert(k.clone(), v.clone());
+                    old.as_ref() != Some(&v)
+                });
+                if changed {
+                    window.refresh();
+                }
+            }),
+    )
+}
+
+/// A message at the bottom (D-161): it rises 6 px while fading in (150 ms), and fades out over
+/// the last 250 ms of its `life`, then goes.
+pub fn toast_in(key: &str, life: std::time::Duration, el: Div) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    let ms = life.as_millis().max(500) as f32;
+    let (fin, fout) = (150. / ms, 250. / ms);
+    el.relative().with_animation(
+        ElementId::Name(format!("toast-{key}").into()),
+        gpui_kit::Animation::new(life.max(std::time::Duration::from_millis(500))),
+        move |d, v| {
+            let up = (v / fin).min(1.);
+            let up = 1. - (1. - up).powi(3);
+            let down = ((1. - v) / fout).min(1.);
+            d.opacity(up * down).top(px((1. - up) * 6.))
+        },
+    )
+}
+
+/// A side window shown again (D-161): it slides in from its edge while fading in, 150 ms.
+pub fn side_in<E: Styled + IntoElement + 'static>(
+    key: impl Into<SharedString>,
+    right: bool,
+    el: E,
+) -> gpui_kit::AnimationElement<E> {
+    use gpui_kit::AnimationExt;
+    el.with_animation(
+        ElementId::Name(key.into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(PAGE_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        move |d, v| {
+            let off = px((1. - v) * if right { 16. } else { -16. });
+            d.opacity(v).ml(off)
+        },
+    )
+}
+
+/// A tick appearing in a box (D-161): it grows from the middle while fading in, 120 ms.
+pub fn tick_in(colour: Hsla, size: f32) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon("check", size, colour))
+        .with_animation(
+            "tick-in",
+            gpui_kit::Animation::new(std::time::Duration::from_millis(MENU_MS))
+                .with_easing(gpui_kit::ease_out_quint()),
+            move |d, v| {
+                d.opacity(v)
+                    .size(px(size * (0.4 + 0.6 * v)))
+                    .overflow_hidden()
+            },
+        )
+}
+
+/// The background of the row chosen in a sidebar (D-161): it fades in under the row's content,
+/// 120 ms. Put it first in a `relative` row.
+pub fn active_bg(t: &Tokens) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(RADIUS_MD)
+        .bg(t.accent_soft)
+        .with_animation(
+            "active-bg",
+            gpui_kit::Animation::new(std::time::Duration::from_millis(MENU_MS))
+                .with_easing(gpui_kit::ease_out_quint()),
+            |d, v| d.opacity(v),
+        )
+}
+
+/// Where the children of a row lay at the last frame (`slide_layer`'s measure, for drawings of
+/// their own: the top bar's tab outline, D-161), from the first child's left edge.
+pub fn row_places(key: &str) -> Option<Vec<(f32, f32)>> {
+    SEG_PLACES.with(|m| m.borrow().get(key).cloned())
+}
+
+/// Measures the children of a row from the `skip`-th on (`on_children_prepainted`).
+pub fn measure_row(
+    key: &str,
+    skip: usize,
+) -> impl Fn(Vec<gpui_kit::Bounds<gpui_kit::Pixels>>, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static
+{
+    let k = key.to_owned();
+    move |bounds, window, _| {
+        let opts = bounds.get(skip..).unwrap_or_default();
+        let Some(first) = opts.first() else { return };
+        let x0 = f32::from(first.origin.x);
+        let v: Vec<(f32, f32)> = opts
+            .iter()
+            .map(|b| {
+                (
+                    (f32::from(b.origin.x) - x0).round(),
+                    f32::from(b.size.width).round(),
+                )
+            })
+            .collect();
+        let changed = SEG_PLACES.with(|m| {
+            let mut m = m.borrow_mut();
+            let old = m.insert(k.clone(), v.clone());
+            old.as_ref() != Some(&v)
+        });
+        if changed {
+            window.refresh();
+        }
+    }
+}
+
+/// The way of `key` to `to` (see `Moves::track`), kept with the sliding highlights.
+pub fn slide_track(key: &str, to: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    SEG_MOVES.with(|m| m.track(key, to))
 }

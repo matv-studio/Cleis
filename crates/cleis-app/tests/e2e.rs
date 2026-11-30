@@ -1591,7 +1591,10 @@ fn contact_columns(cx: &mut TestAppContext) {
     assert!(saved.contact_columns().unwrap().iter().any(|c| c.id == col));
 }
 
-/// Scenario (screen 20): contacts imported from a Google Contacts CSV into the Clients folder.
+/// Scenario (screen 20, D-161): contacts imported from a Google Contacts CSV into the Clients
+/// folder: the columns are recognised, a column Cleis has no field for becomes a custom field,
+/// a contact already in Cleis is left out; then a French Outlook export (semicolons,
+/// Windows-1252) and an Apple vCard.
 #[gpui_kit::test]
 fn import_contacts_csv(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -1600,9 +1603,10 @@ fn import_contacts_csv(cx: &mut TestAppContext) {
     let csv = dir.path().join("contacts.csv");
     std::fs::write(
         &csv,
-        "First Name,Last Name,E-mail 1 - Value,Phone 1 - Value,Organization Name\n\
-Hana,Example,hana@example-films.com,+33 1 99 00 44 55,Example Films\n\
-Yann,Sample,yann@example-legal.com,,Example Legal\n",
+        "First Name,Last Name,E-mail 1 - Label,E-mail 1 - Value,Phone 1 - Value,Organization Name,Shoe size\n\
+Hana,Example,* Work,hana@example-films.com,+33 1 99 00 44 55,Example Films,38\n\
+Yann,Sample,,yann@example-legal.com,,Example Legal,\n\
+Camille,Dubois,,camille@example-print.com,,Example Print,\n",
     )
     .unwrap();
     let (h, app) = open(cx, &path);
@@ -1619,15 +1623,126 @@ Yann,Sample,yann@example-legal.com,,Example Legal\n",
     });
     let folder: &'static str = format!("cf-folder-{clients}").leak();
     act(cx, h, |w, cx| w.click(folder, cx));
-    app.update(cx, |a, cx| a.import_vcard(&csv, cx));
+    act(cx, h, |w, cx| w.click("cf-import", cx));
+    assert!(window_has(cx, h, "cimport-choose"));
+    app.update(cx, |a, cx| a.load_contacts_file(&csv, cx));
+    cx.run_until_parked();
+    // Step 2: the columns, the unknown one kept as a new field.
+    assert!(window_has(cx, h, "cmap-6"));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let Some(cleis_app::screens::contact_import::Loaded::Csv { preview, .. }) =
+            &s.contacts_ui.import.file
+        else {
+            panic!()
+        };
+        assert_eq!(
+            preview.mappings[6].target,
+            cleis_core::import_contacts::Target::Field("Shoe size".into())
+        );
+    });
+    // The phone column left out by hand (its menu: its Google target, a field of its name,
+    // Not imported…), then given back.
+    act(cx, h, |w, cx| w.click("cmap-4", cx));
+    assert!(window_has(cx, h, "cmap-4-2"));
+    act(cx, h, |w, cx| w.click("cmap-4-2", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let Some(cleis_app::screens::contact_import::Loaded::Csv { preview, .. }) =
+            &s.contacts_ui.import.file
+        else {
+            panic!()
+        };
+        assert_eq!(
+            preview.mappings[4].target,
+            cleis_core::import_contacts::Target::Skip
+        );
+    });
+    app.update(cx, |a, cx| {
+        a.set_contact_mapping(
+            4,
+            cleis_core::import_contacts::Target::Phone {
+                label: "Work".into(),
+                group: None,
+            },
+            cx,
+        )
+    });
+    act(cx, h, |w, cx| w.click("cimport-next", cx));
+    // Step 3: Camille Dubois is already in Cleis (same address).
+    assert!(window_has(cx, h, "cimport-keep"));
+    act(cx, h, |w, cx| w.click("cimport-run", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let new: Vec<_> = s.contacts.iter().filter(|c| c.space == clients).collect();
         assert_eq!(new.len(), 2);
-        assert!(
-            new.iter()
-                .any(|c| c.display_name() == "Hana Example" && c.company == "Example Films")
+        let hana = new
+            .iter()
+            .find(|c| c.display_name() == "Hana Example")
+            .unwrap();
+        assert_eq!(hana.company, "Example Films");
+        assert_eq!(hana.phones[0].label, "Work");
+        let col = s
+            .columns
+            .iter()
+            .find(|c| c.name == "Shoe size")
+            .expect("custom field made");
+        assert_eq!(
+            hana.fields.get(&col.id),
+            Some(&cleis_core::column::Value::Number(38.))
         );
+        assert_eq!(
+            s.contacts_ui.filter,
+            cleis_app::screens::contacts::ContactFilter::Folder(clients)
+        );
+    });
+
+    // A French Outlook export: semicolons, Windows-1252 (é = 0xE9).
+    let fr = dir.path().join("outlook.csv");
+    let mut bytes = b"Pr\xe9nom;Nom;Soci\xe9t\xe9;Adresse de messagerie;T\xe9l\xe9phone mobile;Anniversaire\r\n".to_vec();
+    bytes.extend(b"Ren\xe9e;Fontaine;;lea.f@example-design.com;+33 6 99 00 54 18;23/04/1991\r\n");
+    std::fs::write(&fr, bytes).unwrap();
+    act(cx, h, |w, cx| w.click("cf-import", cx));
+    app.update(cx, |a, cx| a.load_contacts_file(&fr, cx));
+    act(cx, h, |w, cx| w.click("cimport-next", cx));
+    act(cx, h, |w, cx| w.click("cimport-run", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let lea = s
+            .contacts
+            .iter()
+            .find(|c| {
+                c.emails
+                    .iter()
+                    .any(|e| e.value == "lea.f@example-design.com")
+            })
+            .unwrap();
+        assert_eq!(lea.given, "Renée");
+        assert_eq!(lea.phones[0].label, "Mobile");
+        let b = lea.birthday.unwrap();
+        assert_eq!((b.day, b.month, b.year), (23, 4, Some(1991)));
+    });
+
+    // An Apple vCard goes straight to the review.
+    let vcf = dir.path().join("card.vcf");
+    std::fs::write(
+        &vcf,
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Example;Noor;;;\r\nFN:Noor Example\r\nitem1.TEL:+33 6 99 00 77 01\r\nitem1.X-ABLabel:_$!<Mobile>!$_\r\nX-SOCIALPROFILE;type=linkedin:https://example-social.com/noor\r\nEND:VCARD\r\n",
+    )
+    .unwrap();
+    act(cx, h, |w, cx| w.click("cf-import", cx));
+    app.update(cx, |a, cx| a.load_contacts_file(&vcf, cx));
+    assert!(window_has(cx, h, "cimport-run"));
+    act(cx, h, |w, cx| w.click("cimport-run", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let noor = s
+            .contacts
+            .iter()
+            .find(|c| c.display_name() == "Noor Example")
+            .unwrap();
+        assert_eq!(noor.phones[0].label, "Mobile");
+        assert_eq!(noor.fields.len(), 1);
     });
 }
 
@@ -8158,4 +8273,121 @@ fn calendar_day_plus_and_form_menus(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(s.calendar.is_some(), "the date's calendar is open");
     });
+}
+
+/// D-161 (parity): Ctrl+Z in the Vault and the Contacts, several items picked and moved to the
+/// trash at once, a contact duplicated, the calendar's trash and search, the contacts' sections
+/// folded, a tab's sidebar hidden, the tabs reordered.
+#[gpui_kit::test]
+fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let read = |cx: &mut TestAppContext, f: &dyn Fn(&cleis_app::app::Session) -> usize| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => f(s),
+            _ => panic!(),
+        })
+    };
+    // The Vault: an item to the trash, Ctrl+Z brings it back, Ctrl+Shift+Z sends it again.
+    let (n0, first) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (s.entries.len(), s.entries[s.visible[0]].id)
+    });
+    app.update(cx, |a, cx| a.trash_entry(first, cx));
+    assert_eq!(read(cx, &|s| s.entries.len()), n0 - 1);
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    assert_eq!(read(cx, &|s| s.entries.len()), n0);
+    assert_eq!(
+        read(cx, &|s| s.trash.iter().filter(|e| e.id == first).count()),
+        0
+    );
+    app.update(cx, |a, cx| assert!(a.records_undo(true, cx)));
+    assert_eq!(read(cx, &|s| s.entries.len()), n0 - 1);
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    // Two items picked (click, then Ctrl+click), both to the trash, back with one Ctrl+Z.
+    let (a_id, b_id) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (s.entries[s.visible[1]].id, s.entries[s.visible[2]].id)
+    });
+    let a_row: &'static str = format!("row-{a_id}").leak();
+    let b_row: &'static str = format!("row-{b_id}").leak();
+    act(cx, h, |w, cx| w.click(a_row, cx));
+    act(cx, h, |w, cx| {
+        w.click_with_modifiers(
+            b_row,
+            if cfg!(target_os = "macos") {
+                gpui_kit::Modifiers::command()
+            } else {
+                gpui_kit::Modifiers::control()
+            },
+            cx,
+        )
+    });
+    assert_eq!(read(cx, &|s| s.picked.len()), 2);
+    assert!(window_has(cx, h, "vpick-trash"));
+    act(cx, h, |w, cx| w.click("vpick-trash", cx));
+    assert_eq!(read(cx, &|s| s.entries.len()), n0 - 2);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(read(cx, &|s| s.entries.len()), n0);
+
+    // Contacts: a contact duplicated, then the copy undone; the sections fold.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let (c0, cid) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (s.contacts.len(), s.contacts[0].id)
+    });
+    app.update(cx, |a, cx| a.duplicate_contact(cid, cx));
+    assert_eq!(read(cx, &|s| s.contacts.len()), c0 + 1);
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    assert_eq!(read(cx, &|s| s.contacts.len()), c0);
+    act(cx, h, |w, cx| w.hover("cf-mine", cx));
+    act(cx, h, |w, cx| w.click("cf-mine-fold", cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.folded_sections.contains("cf-mine"),
+        _ => false,
+    }));
+    // The sidebar hidden and shown again (Ctrl+\\ does the same).
+    act(cx, h, |w, cx| w.click("contacts-sidebar", cx));
+    assert!(!window_has(cx, h, "cf-import"));
+    act(cx, h, |w, cx| w.click("contacts-sidebar", cx));
+    assert!(window_has(cx, h, "cf-import"));
+
+    // Calendar: an event deleted goes to its trash; restored; found by the search.
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let (ev, title, e0) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = &s.agenda.events[0];
+        (e.id, e.title.clone(), s.agenda.events.len())
+    });
+    app.update(cx, |a, cx| a.delete_work(Some(ev), None, cx));
+    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 1);
+    act(cx, h, |w, cx| w.click("cal-trash", cx));
+    let restore: &'static str = format!("calrestore-{ev}").leak();
+    assert!(window_has(cx, h, restore));
+    act(cx, h, |w, cx| w.click(restore, cx));
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0);
+    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 0);
+    act(cx, h, |w, cx| w.click("cal-trash-close", cx));
+    act(cx, h, |w, cx| {
+        w.click("cal-search", cx);
+        w.input(&title, cx);
+    });
+    let found: &'static str = format!("calfound-{ev}").leak();
+    assert!(window_has(cx, h, found));
+    act(cx, h, |w, cx| w.click(found, cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) =>
+            s.agenda.query.is_empty()
+                && s.agenda.detail == Some(cleis_app::screens::agenda::Detail::Event(ev)),
+        _ => false,
+    }));
+
+    // The tabs: Contacts dragged before Calendar.
+    act(cx, h, |w, cx| w.drag_to("tab-Contacts", "tab-Calendar", cx));
+    let order = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.tab_order.clone(),
+        _ => vec![],
+    });
+    let pos = |id: &str| order.iter().position(|x| x == id);
+    assert!(pos("tab-Contacts") < pos("tab-Calendar"), "{order:?}");
 }

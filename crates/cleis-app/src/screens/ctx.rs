@@ -43,6 +43,10 @@ pub enum CtxTarget {
     Block(cleis_core::PageId),
     /// The Library's Trash (D-154): open it, empty it.
     LibTrash,
+    /// The contacts' Trash (D-161, as the Vault's).
+    ContactTrash,
+    /// The calendar's Trash (D-161).
+    CalTrash,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,6 +321,12 @@ fn work_menu(
             move |this, _, cx| this.toggle_task(id, cx),
         ));
     }
+    // A copy beside it, the same day (D-161, as the other tabs' Duplicate).
+    r.row(act(
+        item("cx-work-duplicate", t, "copy", tr("Duplicate"), None, false),
+        cx,
+        move |this, _, cx| this.duplicate_work(event, task, cx),
+    ));
     r.sep();
     r.row(act(
         item("cx-work-delete", t, "trash", tr("Delete"), None, true),
@@ -377,7 +387,7 @@ fn lib_menu(
         item(
             "cx-lib-new-media",
             t,
-            "image",
+            "server",
             if in_media {
                 tr("New folder")
             } else {
@@ -1068,6 +1078,9 @@ pub fn menu_open(s: &Session) -> bool {
         || s.security.menu.is_some()
         || s.contacts_ui.menu.is_some()
         || s.contacts_ui.add_menu.is_some()
+        || s.contacts_ui.type_menu.is_some()
+        || s.contacts_ui.import.menu.is_some()
+        || s.contacts_ui.import.folder_menu
         || s.import.menu.is_some()
         || s.import.space_menu
         || s.health.vault_menu
@@ -1213,6 +1226,131 @@ pub fn render(
                 cx,
                 |this, window, cx| this.start_new_folder(window, cx),
             ));
+            // The shortcuts shown, as the Vault's (mockup 35b; D-161).
+            r.sep();
+            r.row(
+                div()
+                    .id("cx-cshortcuts-head")
+                    .h(px(24.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .text_size(TEXT_XS)
+                    .font_weight(W_MEDIUM)
+                    .text_color(t.text_muted)
+                    .child(tr("Shortcuts")),
+            );
+            let on = s.prefs.contact_shortcuts;
+            for (ix, label) in [
+                "All contacts",
+                "Favorites",
+                "Birthdays soon",
+                "Uncategorized",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                // A tick does not close the menu: several can be changed in a row.
+                r.row(
+                    plain(check_item(format!("cx-csc-{ix}"), t, label, on[ix]), cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.update_prefs(
+                                |p| p.contact_shortcuts[ix] = !p.contact_shortcuts[ix],
+                                cx,
+                            );
+                        }))
+                        .test_support(),
+                );
+            }
+            r.sep();
+            r.row(act(
+                item("cx-ccustomize", t, "grip", tr("Customize"), None, false),
+                cx,
+                |this, _, cx| this.toggle_customize(cx),
+            ));
+            (r.menu, None)
+        }
+        CtxTarget::ContactTrash => {
+            let mut r = Rows::new(t);
+            r.row(act(
+                item("cx-ctrash-open", t, "trash", tr("Open"), None, false),
+                cx,
+                |this, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.contacts_ui.filter = super::contacts::ContactFilter::Trash;
+                        s.contacts_ui.editor = None;
+                    }
+                    cx.notify();
+                },
+            ));
+            r.sep();
+            r.row(if s.contact_trash.is_empty() {
+                plain(
+                    item(
+                        "cx-ctrash-empty",
+                        t,
+                        "trash",
+                        tr("Empty trash…"),
+                        None,
+                        true,
+                    )
+                    .opacity(0.45),
+                    cx,
+                )
+                .into_any_element()
+            } else {
+                act(
+                    item(
+                        "cx-ctrash-empty",
+                        t,
+                        "trash",
+                        tr("Empty trash…"),
+                        None,
+                        true,
+                    ),
+                    cx,
+                    |this, _, cx| this.ask_empty_contact_trash(cx),
+                )
+            });
+            (r.menu, None)
+        }
+        CtxTarget::CalTrash => {
+            let mut r = Rows::new(t);
+            r.row(act(
+                item("cx-caltrash-open", t, "trash", tr("Open"), None, false),
+                cx,
+                |this, _, cx| this.open_cal_trash(cx),
+            ));
+            r.sep();
+            let empty = s.agenda.trash_events.is_empty() && s.agenda.trash_tasks.is_empty();
+            r.row(if empty {
+                plain(
+                    item(
+                        "cx-caltrash-empty",
+                        t,
+                        "trash",
+                        tr("Empty trash…"),
+                        None,
+                        true,
+                    )
+                    .opacity(0.45),
+                    cx,
+                )
+                .into_any_element()
+            } else {
+                act(
+                    item(
+                        "cx-caltrash-empty",
+                        t,
+                        "trash",
+                        tr("Empty trash…"),
+                        None,
+                        true,
+                    ),
+                    cx,
+                    |this, _, cx| this.ask_empty_cal_trash(cx),
+                )
+            });
             (r.menu, None)
         }
     };
@@ -2042,9 +2180,8 @@ fn contact_menu(
     let phone = c.primary_phone();
     let mail = item("cx-mail", t, "mail", tr("Send e-mail"), None, false);
     r.row(match email.clone() {
-        Some(e) => act(mail, cx, move |_, _, cx| {
-            cx.open_url(&format!("mailto:{e}"))
-        }),
+        // As the card's button: copied when email links open a browser (30/11/2026).
+        Some(e) => act(mail, cx, move |this, _, cx| this.write_email(&e, cx)),
         None => off(mail, "No e-mail address", cx),
     });
     let call = item("cx-call", t, "phone", tr("Call"), None, false);
@@ -2094,6 +2231,12 @@ fn contact_menu(
                 cx,
             )
         },
+    ));
+    // As an item of the Vault (D-161).
+    r.row(act(
+        item("cx-cduplicate", t, "copy", tr("Duplicate"), None, false),
+        cx,
+        move |this, _, cx| this.duplicate_contact(id, cx),
     ));
     r.row(act(
         item("cx-vcard", t, "download", tr("Export vCard"), None, false),
@@ -2412,6 +2555,9 @@ impl CleisApp {
         s.contacts_ui.menu = None;
         s.contacts_ui.new_field = None;
         s.contacts_ui.add_menu = None;
+        s.contacts_ui.type_menu = None;
+        s.contacts_ui.import.menu = None;
+        s.contacts_ui.import.folder_menu = false;
         s.import.menu = None;
         s.import.space_menu = false;
         s.health.vault_menu = false;
@@ -2533,6 +2679,15 @@ impl CleisApp {
             cx.notify();
             return true;
         }
+        // Several picked (D-161): Del moves them all to the trash.
+        if del && s.tab == Tab::Vault && s.picked.len() > 1 {
+            self.picked_trash(false, cx);
+            return true;
+        }
+        if del && s.tab == Tab::Contacts && s.picked_contacts.len() > 1 {
+            self.picked_trash(true, cx);
+            return true;
+        }
         // With a row's menu open, its keys act on that row, not on the selection.
         let aimed = s.ctx.as_ref().map(|m| m.target);
         match s.tab {
@@ -2570,6 +2725,18 @@ impl CleisApp {
                 }
                 true
             }
+            Tab::Contacts if super::keys::pressed(k, &s.prefs.app_key("duplicate")) => {
+                let id = match aimed {
+                    Some(CtxTarget::Contact(id)) => Some(id),
+                    _ => s.selected_contact,
+                };
+                let Some(id) = id else {
+                    return false;
+                };
+                s.ctx = None;
+                self.duplicate_contact(id, cx);
+                true
+            }
             Tab::Contacts if del || super::keys::pressed(k, &s.prefs.app_key("trash")) => {
                 let id = match aimed {
                     Some(CtxTarget::Contact(id)) => Some(id),
@@ -2604,8 +2771,23 @@ impl CleisApp {
         let closed = if s.ctx.is_some() {
             s.ctx = None;
             true
+        } else if (s.tab == crate::app::Tab::Vault && !s.picked.is_empty())
+            || (s.tab == crate::app::Tab::Contacts && !s.picked_contacts.is_empty())
+        {
+            // Esc lets the items picked go (D-161).
+            s.picked.clear();
+            s.picked_contacts.clear();
+            true
         } else if s.library.picker.is_some() {
             s.library.picker = None;
+            true
+        } else if s.tab == crate::app::Tab::Calendar
+            && s.agenda.trash_open
+            && s.agenda.form.is_none()
+            && s.agenda.detail.is_none()
+        {
+            // The calendar's trash (D-161): Esc goes back to the days.
+            s.agenda.trash_open = false;
             true
         } else if s.tab == crate::app::Tab::Library && s.library.files.viewer.is_some() {
             // The file viewer (D-157), over the Library.

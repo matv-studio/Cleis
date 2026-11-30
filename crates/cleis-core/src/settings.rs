@@ -317,6 +317,12 @@ pub struct Preferences {
     pub shortcuts: SidebarShortcuts,
     /// Contacts' shortcuts (27/11/2026): All contacts, Favorites, Birthdays soon, Uncategorized.
     pub contact_shortcuts: [bool; 4],
+    /// Tabs whose sidebar is hidden (D-161: "vault", "contacts"; the Library and the Calendar
+    /// keep theirs in their own preferences).
+    pub hidden_sidebars: std::collections::BTreeSet<String>,
+    /// The tabs' order, dragged in the top bar (D-161): their ids (`tab-Calendar`…), the others
+    /// in their place; Settings stays last.
+    pub tab_order: Vec<String>,
     /// Who you are in Cleis (D-101, mockup 46c): shown at the top right and sent to every
     /// organization (its members list and activity log).
     pub profile: Profile,
@@ -476,6 +482,8 @@ impl Default for Preferences {
             dark_logo: false,
             shortcuts: SidebarShortcuts::default(),
             contact_shortcuts: [true; 4],
+            hidden_sidebars: Default::default(),
+            tab_order: vec![],
             profile: Profile::default(),
             app_keys: Default::default(),
             space_order: Vec::new(),

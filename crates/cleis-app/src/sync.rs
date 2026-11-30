@@ -268,6 +268,7 @@ pub fn reload(s: &mut Session) -> cleis_store::Result<()> {
     s.columns = s.vault.vault_columns()?;
     s.columns.extend(s.vault.contact_columns()?);
     s.contact_types = s.vault.contact_types()?;
+    crate::screens::contact_types::load_shared(s);
     s.contact_trash = s.vault.trashed_contacts()?;
     s.prefs = s.vault.preferences()?;
     crate::screens::agenda_org::take_calendars(s);

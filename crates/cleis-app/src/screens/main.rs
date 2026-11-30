@@ -27,6 +27,7 @@ pub fn render(
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
     app.ensure_library(window, cx);
+    app.ensure_cal_search(window, cx);
     // Updates (D-74), read before the session is borrowed.
     let update_button = super::update::top_button(app, &t, cx);
     let update_dialog = super::update::dialog(app, &t, cx);
@@ -91,6 +92,7 @@ pub fn render(
         .into_any_element(),
     };
     let toast = s.toast.clone();
+    let toast_life = app.toast_life;
     div()
         .size_full()
         .flex()
@@ -139,6 +141,21 @@ pub fn render(
                         cx.stop_propagation();
                         return;
                     }
+                    // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) in the Vault and the Contacts (D-161),
+                    // while no box has the keyboard (a box undoes its own typing).
+                    let redo_y =
+                        k.key == "y" && cmd && !m.shift && !m.alt && !cfg!(target_os = "macos");
+                    if (k.key == "z" && cmd && !m.alt || redo_y)
+                        && this.session().is_some_and(|s| {
+                            matches!(s.tab, crate::app::Tab::Vault | crate::app::Tab::Contacts)
+                                && s.main_focus.is_focused(window)
+                                && s.confirm.is_none()
+                        })
+                        && this.records_undo(m.shift || redo_y, cx)
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // Ctrl+Z / Ctrl+Shift+Z on a Library page (a block being typed in handles
                     // its own).
                     if k.key == "z"
@@ -162,6 +179,28 @@ pub fn render(
                 {
                     cx.stop_propagation();
                     return;
+                }
+                // Ctrl+\ (⌘\): the tab's sidebar shown or hidden, in every tab (D-161).
+                {
+                    let m = &k.modifiers;
+                    let cmd = if cfg!(target_os = "macos") {
+                        m.platform
+                    } else {
+                        m.control
+                    };
+                    if k.key == "\\" && cmd && !m.alt && !m.shift {
+                        match this.session().map(|s| s.tab) {
+                            Some(crate::app::Tab::Vault) => this.toggle_sidebar("vault", cx),
+                            Some(crate::app::Tab::Contacts) => this.toggle_sidebar("contacts", cx),
+                            Some(crate::app::Tab::Library) => this.toggle_lib_sidebar(cx),
+                            Some(crate::app::Tab::Calendar) => {
+                                this.calendar_prefs(|p| p.sidebar = !p.sidebar, cx)
+                            }
+                            _ => return,
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
                 }
                 if this
                     .session()
@@ -230,10 +269,30 @@ pub fn render(
                     }
                 } else if pressed(k, &p.app_key("search")) {
                     cx.stop_propagation();
+                    // The search of the tab shown (D-161): the Contacts' and the Library's
+                    // their own; elsewhere the Vault's, as before.
                     if let Some(s) = this.session() {
-                        let search = s.search.clone();
-                        s.tab = crate::app::Tab::Vault;
-                        search.update(cx, |st, cx| st.focus(window, cx));
+                        let own = match s.tab {
+                            crate::app::Tab::Contacts => s.contacts_ui.search.clone(),
+                            crate::app::Tab::Calendar => {
+                                s.agenda.search.as_ref().map(|(st, _)| st.clone())
+                            }
+                            crate::app::Tab::Library => {
+                                s.library.search.as_ref().map(|(st, _)| st.clone())
+                            }
+                            _ => None,
+                        };
+                        let search = match own {
+                            Some(st) => st,
+                            None => {
+                                s.tab = crate::app::Tab::Vault;
+                                s.search.clone()
+                            }
+                        };
+                        search.update(cx, |st, cx| {
+                            st.focus(window, cx);
+                            st.select_all(window, cx);
+                        });
                     }
                     cx.notify();
                 }
@@ -261,6 +320,8 @@ pub fn render(
                     div().flex_1().min_h_0().flex().flex_col().child(page),
                 ))
                 .when_some(toast, |d, msg| {
+                    // It rises in, and fades out before it goes (D-161).
+                    let life = toast_life;
                     d.child(
                         div()
                             .absolute()
@@ -269,7 +330,9 @@ pub fn render(
                             .right_0()
                             .flex()
                             .justify_center()
-                            .child(
+                            .child(crate::ui::toast_in(
+                                &msg,
+                                life,
                                 div()
                                     .px(px(12.))
                                     .py(px(6.))
@@ -278,8 +341,8 @@ pub fn render(
                                     .text_color(t.inverse_ink)
                                     .text_size(TEXT_SM)
                                     .font_weight(W_MEDIUM)
-                                    .child(msg),
-                            ),
+                                    .child(msg.clone()),
+                            )),
                     )
                 }),
         )
@@ -391,12 +454,24 @@ fn topbar(
             tr("Activity").into(),
         ));
     }
+    // The order dragged (D-161); Settings stays last.
+    if !s.prefs.tab_order.is_empty() {
+        let rank = |id: &str| {
+            s.prefs
+                .tab_order
+                .iter()
+                .position(|x| x == id)
+                .unwrap_or(usize::MAX)
+        };
+        tabs.sort_by_key(|(_, _, id, _)| rank(id));
+    }
     tabs.push((
         Tab::Settings,
         None,
         "tab-Settings".into(),
         tr("Settings").into(),
     ));
+    let order: Vec<String> = tabs.iter().map(|(_, _, id, _)| id.clone()).collect();
     let mut nav = div().relative().flex().items_end().h(TOPBAR_H);
     // The active tab is drawn again in a layer above the others (27/11/2026): its outline curves
     // 8 px into its neighbours, and a neighbour's hover light (its whole clickable area) passes
@@ -415,6 +490,11 @@ fn topbar(
         .iter()
         .position(|(tab, scope, _, _)| is_active(*tab, scope));
     let shown_ix = active_ix.unwrap_or(0);
+    let outline_at = active_ix.and_then(|i| {
+        crate::ui::row_places("topbar-tabs")
+            .filter(|v| v.len() == tabs.len())
+            .and_then(|v| v.get(i).copied())
+    });
     let clear = gpui_kit::transparent_black();
     for (ix, (tab, scope, id, label)) in tabs.into_iter().enumerate() {
         let active = is_active(tab, &scope);
@@ -429,6 +509,9 @@ fn topbar(
                 .items_center()
                 .font_weight(W_MEDIUM)
         };
+        let movable = tab != Tab::Settings;
+        let tid: SharedString = id.clone().into();
+        let order2 = order.clone();
         let mut el = shape()
             .id(SharedString::from(id))
             .cursor_pointer()
@@ -439,7 +522,41 @@ fn topbar(
                     s.tab_dir = dir;
                 }
                 this.open_tab(tab, scope.clone(), cx);
-            }));
+            }))
+            // Dragged sideways, the tabs change order (D-161).
+            .when(movable, |d| {
+                let ghost_t = t.clone();
+                let tid2 = tid.clone();
+                let accent = t.accent_soft;
+                d.on_drag(
+                    super::dnd::DraggedTab {
+                        id: tid.clone(),
+                        label: label.clone().into(),
+                    },
+                    move |d, _, _, cx| {
+                        let (l, tt) = (d.label.clone(), ghost_t.clone());
+                        cx.new(|_| super::dnd::TabGhost(l, tt))
+                    },
+                )
+                .drag_over::<super::dnd::DraggedTab>(move |d, _, _, _| d.bg(accent))
+                .on_drop(cx.listener(
+                    move |this, d: &super::dnd::DraggedTab, _, cx| {
+                        let mut o = order2.clone();
+                        o.retain(|x| x != "tab-Settings");
+                        let Some(from) = o.iter().position(|x| *x == d.id.as_ref()) else {
+                            return;
+                        };
+                        let moved = o.remove(from);
+                        let to = o
+                            .iter()
+                            .position(|x| *x == tid2.as_ref())
+                            .map(|i| if i >= from { i + 1 } else { i })
+                            .unwrap_or(o.len());
+                        o.insert(to.min(o.len()), moved);
+                        this.update_prefs(move |p| p.tab_order = o, cx);
+                    },
+                ))
+            });
         el = if active {
             // Drawn in the layer above; here only its room and its click.
             el.h(px(33.)).mb(px(-1.)).text_color(clear)
@@ -459,20 +576,45 @@ fn topbar(
                 )
         };
         top = top.child(if active {
-            // The tab and its outline are one drawn shape (26/11/2026): no seam between pieces
-            // at 125 or 150 % scale, where separate boxes and arcs landed on different pixels.
+            // Its outline slides from the tab left (D-161): drawn once, under the labels.
             shape()
                 .h(px(33.))
                 .mb(px(-1.))
                 .relative()
                 .text_color(t.accent_text)
-                .child(tab_shape(t))
+                .when(outline_at.is_none(), |d| d.child(tab_shape(t)))
                 .child(label.clone())
         } else {
             shape().text_color(clear).child(label.clone())
         });
         nav = nav.child(el.child(label).test_support());
     }
+    // The active tab's outline, from the tab left to the one shown (D-161). The tab and its
+    // outline are one drawn shape (26/11/2026): no seam at 125 or 150 % scale.
+    let top = match outline_at {
+        Some((x, w)) => {
+            let way = crate::ui::slide_track("topbar-tab", [x, w]);
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .bottom_0()
+                .flex()
+                .items_end()
+                .child(crate::ui::move_to(
+                    "topbar-tab",
+                    div()
+                        .absolute()
+                        .bottom(px(-1.))
+                        .h(px(33.))
+                        .child(tab_shape(t)),
+                    way,
+                    |d, x, w| d.left(px(x)).w(px(w)),
+                ))
+                .child(top.on_children_prepainted(crate::ui::measure_row("topbar-tabs", 0)))
+        }
+        None => top.on_children_prepainted(crate::ui::measure_row("topbar-tabs", 0)),
+    };
     let nav = nav.child(top);
     let primary = match s.tab {
         Tab::Vault => Some(("new-item", "New password")),
@@ -690,6 +832,7 @@ pub fn vault_rows(s: &Session) -> Vec<ListRow<usize>> {
     };
     let mut out = Vec::with_capacity(rows.len() + 8);
     let mut current = None;
+    let mut folded = false;
     for (k, r) in rows.iter().enumerate() {
         let sp = space(r);
         if let Some(f) = sp.filter(|_| !matches!(r, ListRow::Child(_)) && current != sp) {
@@ -701,8 +844,12 @@ pub fn vault_rows(s: &Session) -> Vec<ListRow<usize>> {
                 .count();
             out.push(ListRow::Folder(f, n));
             current = sp;
+            // A folder's line folds its items under it (D-161).
+            folded = s.prefs.folded_sections.contains(&line_key(f));
         }
-        out.push(r.clone());
+        if !folded {
+            out.push(r.clone());
+        }
     }
     out
 }
@@ -758,17 +905,26 @@ fn grouped_rows(s: &Session) -> Vec<ListRow<usize>> {
 /// A folder's line (mockups 48a, 49b): the folder's name, then at the right the vault's name
 /// when the list holds several vaults and the count, on a lighter background than the items.
 /// Right-click: the folder's menu.
+/// The key of a list's folder line in `Preferences::folded_sections` (D-161).
+pub fn line_key(space: cleis_core::SpaceId) -> String {
+    format!("fl-{space}")
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn folder_line(
     space: cleis_core::SpaceId,
     vault: &str,
     name: &str,
     n: usize,
     menu: bool,
+    folded: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> gpui_kit::AnyElement {
+    let g: SharedString = format!("fline-g-{space}").into();
     div()
         .id(SharedString::from(format!("fline-{space}")))
+        .group(g.clone())
         .w_full()
         .h(ROW_H)
         .flex()
@@ -780,6 +936,36 @@ pub fn folder_line(
         .border_color(t.line)
         .text_size(TEXT_XS)
         .font_weight(W_MEDIUM)
+        .cursor_pointer()
+        // A click folds or unfolds the folder's items (D-161); the arrow shows on hover.
+        .child(
+            div()
+                .flex_none()
+                .ml(px(-6.))
+                .when(!folded, |d| {
+                    d.invisible().group_hover(g.clone(), |d| d.visible())
+                })
+                .child(icon(
+                    if folded { "chevronR" } else { "chevron" },
+                    12.,
+                    t.text_muted,
+                )),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            let k = line_key(space);
+            this.update_prefs(
+                |p| {
+                    if !p.folded_sections.remove(&k) {
+                        p.folded_sections.insert(k);
+                    }
+                },
+                cx,
+            );
+            if let Some(s) = this.session() {
+                s.refilter();
+            }
+        }))
         .child(div().text_color(t.text).child(name.to_owned()))
         .child(div().flex_1())
         // Mockup 49b: the vault at the right, next to the count, when the list mixes vaults.
@@ -1362,26 +1548,16 @@ fn row_cell(
 
 /// Table / Cards switch of the vault toolbar (mockup 01).
 fn view_toggle(cards: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    div()
-        .flex()
-        .p(px(2.))
-        .gap(px(2.))
-        .bg(t.bg)
-        .border_1()
-        .border_color(t.line_strong)
-        .rounded(RADIUS_MD)
-        .children(
-            [(false, "list", "Table"), (true, "columns", "Cards")].map(|(c, ico, name)| {
+    // The highlight slides between Table and Cards (D-161).
+    crate::ui::slide_seg(
+        "vault-view",
+        t,
+        usize::from(cards),
+        [(false, "list", "Table"), (true, "columns", "Cards")]
+            .map(|(c, ico, name)| {
                 let on = cards == c;
-                div()
-                    .id(SharedString::from(format!("vview-{name}")))
-                    .h(px(22.))
+                crate::ui::seg_option(SharedString::from(format!("vview-{name}")), t, on)
                     .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .rounded(RADIUS_SM)
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(t.accent_soft))
                     .child(icon(
                         ico,
                         14.,
@@ -1395,8 +1571,10 @@ fn view_toggle(cards: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         cx.notify();
                     }))
                     .test_support()
-            }),
-        )
+                    .into_any_element()
+            })
+            .into(),
+    )
 }
 
 /// The mouse's side buttons go to the view before or after (27/11/2026), wherever the pointer
@@ -1427,7 +1605,7 @@ fn vault_cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
     for i in &s.visible {
         let e = &s.entries[*i];
         let id = e.id;
-        let selected = s.selected == Some(id);
+        let selected = s.selected == Some(id) || s.picked.contains(&id);
         let aimed = s.aimed(super::ctx::CtxTarget::Entry(id));
         grid = grid.child(
             div()
@@ -1452,6 +1630,20 @@ fn vault_cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
                 .on_click(
                     cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                         cx.stop_propagation();
+                        // Ctrl+click, Shift+click: several picked (D-161).
+                        let m = ev.modifiers();
+                        let cmd = if cfg!(target_os = "macos") {
+                            m.platform
+                        } else {
+                            m.control
+                        };
+                        if cmd || m.shift {
+                            this.pick_entry(id, m.shift, cx);
+                            return;
+                        }
+                        if let Some(s) = this.session() {
+                            s.picked.clear();
+                        }
                         // 28/11/2026: a click on the item already open closes it.
                         if ev.click_count() == 1
                             && this.session().is_some_and(|s| s.selected == Some(id))
@@ -1810,7 +2002,8 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                         let (child, (ix, id, e)) = match row {
                             ListRow::Folder(sp, n) => {
                                 let (vault, name) = s.folder_label(sp, with_vault);
-                                return folder_line(sp, &vault, &name, n, true, &t, cx);
+                                let folded = s.prefs.folded_sections.contains(&line_key(sp));
+                                return folder_line(sp, &vault, &name, n, true, folded, &t, cx);
                             }
                             ListRow::Group(k, m, open) => {
                                 return group_line(
@@ -1820,7 +2013,7 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                             ListRow::Entry(x) => (false, x),
                             ListRow::Child(x) => (true, x),
                         };
-                        let selected = sel == Some(id);
+                        let selected = sel == Some(id) || s.picked.contains(&id);
                         let dragged = super::dnd::DraggedEntry {
                             id,
                             name: e.name.clone().into(),
@@ -1857,6 +2050,20 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                                 move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                                     // The list below must not take it as a click in the void.
                                     cx.stop_propagation();
+                                    // Ctrl+click, Shift+click: several picked (D-161).
+                                    let m = ev.modifiers();
+                                    let cmd = if cfg!(target_os = "macos") {
+                                        m.platform
+                                    } else {
+                                        m.control
+                                    };
+                                    if cmd || m.shift {
+                                        this.pick_entry(id, m.shift, cx);
+                                        return;
+                                    }
+                                    if let Some(s) = this.session() {
+                                        s.picked.clear();
+                                    }
                                     // 28/11/2026: a click on the item already open closes it.
                                     if ev.click_count() == 1
                                         && this.session().is_some_and(|s| s.selected == Some(id))
@@ -1895,8 +2102,29 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
         .relative()
         .flex()
         .flex_col()
-        .when(s.customize, |d| d.child(edit_bar(t, cx)))
-        .when(!s.customize, |d| {
+        .when(s.customize, |d| {
+            d.child(crate::ui::unfold(
+                "customize-bar",
+                div().child(edit_bar(t, cx)),
+            ))
+        })
+        // Several items picked: what can be done to all of them (D-161).
+        .when(!s.customize && s.picked.len() > 1, |d| {
+            d.child(crate::ui::unfold(
+                "picked-bar",
+                picked_bar(
+                    "vpick",
+                    s.picked.len(),
+                    s.picked
+                        .iter()
+                        .all(|id| s.entries.iter().any(|e| e.id == *id && e.favorite)),
+                    false,
+                    t,
+                    cx,
+                ),
+            ))
+        })
+        .when(!s.customize && s.picked.len() <= 1, |d| {
             d.child(
                 div()
                     .h(px(44.))
@@ -1907,6 +2135,7 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                     .px(px(12.))
                     .border_b_1()
                     .border_color(t.line)
+                    .child(sidebar_toggle("vault-sidebar", "vault", t, cx))
                     .child(
                         div()
                             .w(px(280.))
@@ -2064,7 +2293,28 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(super::sidebar::render(s, t, cx))
+                // Both side windows follow their inner edge, as in the other tabs (D-161).
+                .when(!s.prefs.hidden_sidebars.contains("vault"), |d| {
+                    d.child(crate::ui::side_in(
+                        "vault-side-in",
+                        false,
+                        crate::ui::resizable(
+                            div()
+                                .id("vault-side-wrap")
+                                .flex_none()
+                                .h_full()
+                                .child(super::sidebar::render(s, t, cx)),
+                            crate::ui::PanelDrag {
+                                key: "vault-side",
+                                right: false,
+                                min: 180.,
+                                max: 400.,
+                            },
+                            t,
+                            cx,
+                        ),
+                    ))
+                })
                 .when(s.filter == Filter::Trash, |d| {
                     d.child(super::trash::page(s, t, cx))
                 })
@@ -2075,9 +2325,21 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                         None => d
                             .child(center)
                             .when_some(s.selected_entry().cloned(), |d, e| {
-                                d.child(crate::ui::panel_in(
-                                    format!("insp-{}", e.id),
-                                    super::inspector::render(s, &e, t, cx),
+                                d.child(crate::ui::resizable(
+                                    div().id("vault-inspector").flex_none().h_full().child(
+                                        crate::ui::panel_in(
+                                            format!("insp-{}", e.id),
+                                            super::inspector::render(s, &e, t, cx),
+                                        ),
+                                    ),
+                                    crate::ui::PanelDrag {
+                                        key: "vault-inspector",
+                                        right: true,
+                                        min: 260.,
+                                        max: 560.,
+                                    },
+                                    t,
+                                    cx,
                                 ))
                             }),
                     }
@@ -2254,6 +2516,10 @@ impl CleisApp {
         cx: &mut Context<Self>,
     ) {
         let Some(s) = self.session() else { return };
+        if !s.entries.iter().any(|e| e.id == id) {
+            return;
+        }
+        s.remember_entries(&[id]);
         let Some(e) = s.entries.iter_mut().find(|e| e.id == id) else {
             return;
         };
@@ -2278,6 +2544,7 @@ impl CleisApp {
             return;
         };
         let e = Entry::new(space, "New password");
+        s.remember_entries(&[e.id]);
         if s.vault.put_entry(&e).is_err() {
             return;
         }
@@ -2310,6 +2577,146 @@ impl CleisApp {
     }
 
     /// Copy of an item ("Figma copy"), without its password history or links.
+    /// Ctrl+Z (`redo`: Ctrl+Shift+Z) in the Vault and the Contacts (D-161): the last change of
+    /// items or contacts undone, the records put back as they were. Returns whether one was.
+    pub fn records_undo(&mut self, redo: bool, cx: &mut Context<Self>) -> bool {
+        use crate::app::{RecordStep, Was};
+        let Some(s) = self.session() else {
+            return false;
+        };
+        let Some(step) = (if redo {
+            s.redo_records.pop()
+        } else {
+            s.undo_records.pop()
+        }) else {
+            return false;
+        };
+        // What is there now, for the other way.
+        let back = RecordStep {
+            entries: step
+                .entries
+                .iter()
+                .map(|(id, _)| (*id, s.was_entry(*id)))
+                .collect(),
+            contacts: step
+                .contacts
+                .iter()
+                .map(|(id, _)| (*id, s.was_contact(*id)))
+                .collect(),
+        };
+        let mut failed = None;
+        for (id, was) in step.entries {
+            let live = s.entries.iter().position(|e| e.id == id);
+            let gone = s.trash.iter().position(|e| e.id == id);
+            let r = match was {
+                Was::Missing => {
+                    s.entries.retain(|e| e.id != id);
+                    s.trash.retain(|e| e.id != id);
+                    if live.is_some() || gone.is_some() {
+                        s.vault.purge_entry(id).map(|_| ())
+                    } else {
+                        Ok(())
+                    }
+                }
+                Was::Live(e) => {
+                    let r = if gone.is_some() {
+                        s.vault.restore_entry(id).map(|_| ())
+                    } else {
+                        Ok(())
+                    }
+                    .and_then(|()| s.vault.put_entry(&e));
+                    s.trash.retain(|x| x.id != id);
+                    match live {
+                        Some(i) => s.entries[i] = e,
+                        None => s.entries.push(e),
+                    }
+                    r
+                }
+                Was::Trashed(e) => {
+                    let r = s
+                        .vault
+                        .put_entry(&e)
+                        .and_then(|()| s.vault.delete_entry(id).map(|_| ()));
+                    s.entries.retain(|x| x.id != id);
+                    s.trash.retain(|x| x.id != id);
+                    s.trash.push(e);
+                    r
+                }
+            };
+            if let Err(e) = r {
+                failed = Some(e.to_string());
+            }
+        }
+        for (id, was) in step.contacts {
+            let live = s.contacts.iter().position(|c| c.id == id);
+            let gone = s.contact_trash.iter().position(|c| c.id == id);
+            let r = match was {
+                Was::Missing => {
+                    s.contacts.retain(|c| c.id != id);
+                    s.contact_trash.retain(|c| c.id != id);
+                    if live.is_some() || gone.is_some() {
+                        s.vault.purge_contact(id).map(|_| ())
+                    } else {
+                        Ok(())
+                    }
+                }
+                Was::Live(c) => {
+                    let r = if gone.is_some() {
+                        s.vault.restore_contact(id).map(|_| ())
+                    } else {
+                        Ok(())
+                    }
+                    .and_then(|()| s.vault.put_contact(&c));
+                    s.contact_trash.retain(|x| x.id != id);
+                    match live {
+                        Some(i) => s.contacts[i] = c,
+                        None => s.contacts.push(c),
+                    }
+                    r
+                }
+                Was::Trashed(c) => {
+                    let r = s
+                        .vault
+                        .put_contact(&c)
+                        .and_then(|()| s.vault.delete_contact(id).map(|_| ()));
+                    s.contacts.retain(|x| x.id != id);
+                    s.contact_trash.retain(|x| x.id != id);
+                    s.contact_trash.push(c);
+                    r
+                }
+            };
+            if let Err(e) = r {
+                failed = Some(e.to_string());
+            }
+        }
+        if redo {
+            s.undo_records.push(back);
+        } else {
+            s.redo_records.push(back);
+        }
+        // The inspectors' boxes are made again from the records.
+        s.editor = None;
+        s.contacts_ui.editor = None;
+        if s.selected
+            .is_some_and(|id| !s.entries.iter().any(|e| e.id == id))
+        {
+            s.selected = None;
+        }
+        if s.selected_contact
+            .is_some_and(|id| !s.contacts.iter().any(|c| c.id == id))
+        {
+            s.selected_contact = None;
+        }
+        s.refilter();
+        s.toast = Some(match failed {
+            Some(e) => crate::trf!("Not saved: {}", e).into(),
+            None if redo => tr("Redone").into(),
+            None => tr("Undone").into(),
+        });
+        cx.notify();
+        true
+    }
+
     pub fn duplicate_entry(&mut self, id: EntryId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let Some(src) = s.entries.iter().find(|e| e.id == id) else {
@@ -2328,6 +2735,7 @@ impl CleisApp {
         let t = cleis_core::now();
         e.created = t;
         e.updated = t;
+        s.remember_entries(&[e.id]);
         if let Err(err) = s.vault.put_entry(&e) {
             s.toast = Some(crate::trf!("Not saved: {}", err).into());
             return;
@@ -2368,6 +2776,7 @@ impl CleisApp {
             copy.id = EntryId::new();
             copy.space = to;
             copy.touch(None);
+            s.remember_entries(&[id, copy.id]);
             let r = s
                 .vault
                 .put_entry(&copy)
@@ -2386,6 +2795,7 @@ impl CleisApp {
             cx.notify();
             return;
         }
+        s.remember_entries(&[id]);
         let Some(e) = s.entries.iter_mut().find(|e| e.id == id) else {
             return;
         };
@@ -2418,6 +2828,7 @@ impl CleisApp {
             cx.notify();
             return;
         }
+        s.remember_entries(&[id]);
         match s.vault.delete_entry(id) {
             Ok(_) => {
                 if let Some(i) = s.entries.iter().position(|e| e.id == id) {
@@ -2430,6 +2841,284 @@ impl CleisApp {
             Err(err) => s.toast = Some(crate::trf!("Not deleted: {}", err).into()),
         }
         s.refilter();
+        cx.notify();
+    }
+}
+
+/// The button showing or hiding a tab's sidebar (D-161, as the Library's and the Calendar's).
+pub fn sidebar_toggle(
+    id: &'static str,
+    tab: &'static str,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    icon_button(id, t, "panelLeft", false)
+        .tooltip(tip(tr("Show or hide the sidebar")))
+        .on_click(cx.listener(move |this, _, _, cx| this.toggle_sidebar(tab, cx)))
+        .test_support()
+}
+
+impl CleisApp {
+    pub fn toggle_sidebar(&mut self, tab: &'static str, cx: &mut Context<Self>) {
+        self.update_prefs(
+            |p| {
+                if !p.hidden_sidebars.remove(tab) {
+                    p.hidden_sidebars.insert(tab.to_owned());
+                }
+            },
+            cx,
+        );
+    }
+}
+
+/// The bar of several items or contacts picked (D-161, as the Library's ticked rows): how many,
+/// Favorite, Export (contacts), Move to trash, and the cross that lets them go.
+pub fn picked_bar(
+    id: &'static str,
+    n: usize,
+    all_fav: bool,
+    contacts: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let ids = |x: &str| SharedString::from(format!("{id}-{x}"));
+    div()
+        .h(px(44.))
+        .flex_none()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .bg(t.accent_soft.opacity(0.5))
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            div()
+                .font_weight(W_MEDIUM)
+                .text_color(t.accent_text)
+                .child(crate::trf!("{} selected", n)),
+        )
+        .child(div().w(px(8.)))
+        .child(
+            button(ids("fav"), t, BtnKind::Ghost, true)
+                .child(icon("star", 13., t.text_muted))
+                .child(if all_fav {
+                    tr("Remove from favorites")
+                } else {
+                    tr("Add to favorites")
+                })
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.picked_favorite(contacts, !all_fav, cx)),
+                )
+                .test_support(),
+        )
+        .when(contacts, |d| {
+            d.child(
+                button(ids("vcard"), t, BtnKind::Ghost, true)
+                    .child(icon("download", 13., t.text_muted))
+                    .child(tr("Export vCard"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let ids: Vec<_> = this
+                            .session()
+                            .map(|s| s.picked_contacts.iter().copied().collect())
+                            .unwrap_or_default();
+                        this.export_vcard(ids, cx)
+                    }))
+                    .test_support(),
+            )
+        })
+        .child(
+            button(ids("trash"), t, BtnKind::Ghost, true)
+                .text_color(t.danger_text)
+                .child(icon("trash", 13., t.danger_text))
+                .child(tr("Move to trash"))
+                .on_click(cx.listener(move |this, _, _, cx| this.picked_trash(contacts, cx)))
+                .test_support(),
+        )
+        .child(div().flex_1())
+        .child(
+            icon_button(ids("clear"), t, "x", true)
+                .tooltip(tip(tr("Clear the selection")))
+                .on_click(cx.listener(|this, _, _, cx| this.unpick(cx)))
+                .test_support(),
+        )
+}
+
+impl CleisApp {
+    /// Ctrl+click adds or takes away an item; Shift+click picks every item from the one open
+    /// (or picked last) to it (D-161).
+    pub fn pick_entry(&mut self, id: EntryId, range: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let order: Vec<EntryId> = s.visible.iter().map(|i| s.entries[*i].id).collect();
+        let anchor = s.selected.or_else(|| s.picked.iter().next().copied());
+        if s.picked.is_empty()
+            && let Some(a) = s.selected
+        {
+            s.picked.insert(a);
+        }
+        match (
+            range,
+            anchor.and_then(|a| order.iter().position(|x| *x == a)),
+        ) {
+            (true, Some(a)) => {
+                if let Some(b) = order.iter().position(|x| *x == id) {
+                    let (lo, hi) = (a.min(b), a.max(b));
+                    s.picked.extend(order[lo..=hi].iter().copied());
+                }
+            }
+            _ => {
+                if !s.picked.remove(&id) {
+                    s.picked.insert(id);
+                }
+            }
+        }
+        // The panel on the right shows one item: closed while several are picked.
+        if s.picked.len() > 1 {
+            s.selected = None;
+            s.editor = None;
+        }
+        cx.notify();
+    }
+
+    /// Ctrl+click and Shift+click among the contacts (D-161).
+    pub fn pick_contact(&mut self, id: cleis_core::ContactId, range: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let order: Vec<cleis_core::ContactId> =
+            super::contacts::listed(s).iter().map(|c| c.id).collect();
+        let anchor = s
+            .selected_contact
+            .or_else(|| s.picked_contacts.iter().next().copied());
+        if s.picked_contacts.is_empty()
+            && let Some(a) = s.selected_contact
+        {
+            s.picked_contacts.insert(a);
+        }
+        match (
+            range,
+            anchor.and_then(|a| order.iter().position(|x| *x == a)),
+        ) {
+            (true, Some(a)) => {
+                if let Some(b) = order.iter().position(|x| *x == id) {
+                    let (lo, hi) = (a.min(b), a.max(b));
+                    s.picked_contacts.extend(order[lo..=hi].iter().copied());
+                }
+            }
+            _ => {
+                if !s.picked_contacts.remove(&id) {
+                    s.picked_contacts.insert(id);
+                }
+            }
+        }
+        if s.picked_contacts.len() > 1 {
+            s.selected_contact = None;
+            s.contacts_ui.editor = None;
+        }
+        cx.notify();
+    }
+
+    pub fn unpick(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.picked.clear();
+            s.picked_contacts.clear();
+        }
+        cx.notify();
+    }
+
+    /// The items (or contacts) picked made favorites, or not; one Ctrl+Z.
+    pub fn picked_favorite(&mut self, contacts: bool, on: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let mut failed = None;
+        if contacts {
+            let ids: Vec<_> = s.picked_contacts.iter().copied().collect();
+            s.remember_contacts(&ids);
+            for c in s.contacts.iter_mut().filter(|c| ids.contains(&c.id)) {
+                c.favorite = on;
+                c.updated = cleis_core::now();
+                if let Err(e) = s.vault.put_contact(c) {
+                    failed = Some(e.to_string());
+                }
+            }
+        } else {
+            let ids: Vec<_> = s
+                .picked
+                .iter()
+                .copied()
+                .filter(|id| {
+                    s.entries
+                        .iter()
+                        .any(|e| e.id == *id && s.may(e.space, cleis_core::org::Perm::Edit))
+                })
+                .collect();
+            s.remember_entries(&ids);
+            for e in s.entries.iter_mut().filter(|e| ids.contains(&e.id)) {
+                e.favorite = on;
+                e.touch(None);
+                if let Err(x) = s.vault.put_entry(e) {
+                    failed = Some(x.to_string());
+                }
+            }
+            s.refilter();
+        }
+        s.toast = Some(match failed {
+            Some(e) => crate::trf!("Not saved: {}", e).into(),
+            None => tr("Saved").into(),
+        });
+        cx.notify();
+    }
+
+    /// The items (or contacts) picked moved to the trash; one Ctrl+Z brings them back.
+    pub fn picked_trash(&mut self, contacts: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let mut n = 0;
+        if contacts {
+            let ids: Vec<_> = s
+                .picked_contacts
+                .iter()
+                .copied()
+                .filter(|id| {
+                    s.contacts
+                        .iter()
+                        .any(|c| c.id == *id && s.may(c.space, cleis_core::org::Perm::Delete))
+                })
+                .collect();
+            s.remember_contacts(&ids);
+            for id in ids {
+                if s.vault.delete_contact(id).is_ok()
+                    && let Some(i) = s.contacts.iter().position(|c| c.id == id)
+                {
+                    let c = s.contacts.remove(i);
+                    s.contact_trash.push(c);
+                    n += 1;
+                }
+            }
+            s.picked_contacts.clear();
+            s.contacts_ui.editor = None;
+        } else {
+            let ids: Vec<_> = s
+                .picked
+                .iter()
+                .copied()
+                .filter(|id| {
+                    s.entries
+                        .iter()
+                        .any(|e| e.id == *id && s.may(e.space, cleis_core::org::Perm::Delete))
+                })
+                .collect();
+            s.remember_entries(&ids);
+            for id in ids {
+                if s.vault.delete_entry(id).is_ok()
+                    && let Some(i) = s.entries.iter().position(|e| e.id == id)
+                {
+                    let e = s.entries.remove(i);
+                    s.trash.push(e);
+                    n += 1;
+                }
+            }
+            s.picked.clear();
+            s.editor = None;
+            s.refilter();
+        }
+        s.toast = Some(crate::trf!("{} moved to the trash", n).into());
         cx.notify();
     }
 }

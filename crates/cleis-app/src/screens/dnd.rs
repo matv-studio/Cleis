@@ -382,3 +382,32 @@ impl CleisApp {
         cx.notify();
     }
 }
+
+/// A tab of the top bar being dragged to another place (D-161).
+#[derive(Clone)]
+pub struct DraggedTab {
+    pub id: SharedString,
+    pub label: SharedString,
+}
+
+/// The tab under the pointer while dragged.
+pub struct TabGhost(pub SharedString, pub crate::theme::Tokens);
+
+impl Render for TabGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let t = &self.1;
+        div()
+            .h(px(28.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
+            .text_color(t.text)
+            .opacity(0.9)
+            .child(self.0.clone())
+    }
+}

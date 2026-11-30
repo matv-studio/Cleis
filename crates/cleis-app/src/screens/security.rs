@@ -284,6 +284,10 @@ fn opening_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .border_1()
         .border_color(t.line_strong)
         .rounded(RADIUS_MD);
+    let chosen = modes
+        .iter()
+        .position(|(m, ..)| *m == s.opening)
+        .unwrap_or(0);
     for (mode, ico, label, why) in modes {
         let on = s.opening == mode;
         let allowed = mode != Mode::Hello || hello_ok;
@@ -299,7 +303,6 @@ fn opening_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .rounded(RADIUS_SM)
                 .font_weight(W_MEDIUM)
                 .text_color(fg)
-                .when(on, |d| d.bg(t.accent_soft))
                 .when(allowed, |d| d.cursor_pointer())
                 .when(!allowed, |d| d.opacity(0.45))
                 .child(icon(ico, 14., fg))
@@ -313,6 +316,8 @@ fn opening_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .test_support(),
         );
     }
+    // The highlight slides to the way chosen (D-161).
+    let seg = crate::ui::slide_under("opening", t, chosen, seg);
     let saved = match recovery {
         Some(ms) => crate::trf!("Saved {}", crate::format::date(ms / 1000)).into(),
         None => SharedString::from(tr("None")),
@@ -442,7 +447,7 @@ fn pin_rows(
                 .justify_center()
                 .rounded(RADIUS_SM)
                 .font_weight(W_MEDIUM)
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted).cursor_pointer())
                 .child(n.to_string())
                 .when(!on, |d| {
@@ -493,7 +498,15 @@ fn pin_rows(
     vec![
         row(t, true)
             .child(div().flex_1().child(tr("Length")))
-            .child(len_seg),
+            .child(crate::ui::slide_under(
+                "pin-len",
+                t,
+                crate::opening::PIN_LENGTHS
+                    .iter()
+                    .position(|n| *n == info.len)
+                    .unwrap_or(0),
+                len_seg,
+            )),
         row(t, true)
             .child(
                 div()

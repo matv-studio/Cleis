@@ -2427,10 +2427,10 @@ pub fn media_tile(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("folder", 14., gpui_kit::white())),
+                            .child(icon("server", 14., gpui_kit::white())),
                     )
             }
-            (None, true, _) => d.child(icon("folder", 30., t.text_muted)),
+            (None, true, _) => d.child(icon("server", 30., t.text_muted)),
             (None, false, FileType::Video) => d.child(icon("play", 34., t.text_muted)),
             (None, false, ty) => d.child(icon(ty.icon(), 28., t.text_muted)),
         })
@@ -2576,7 +2576,8 @@ pub fn media_toggle(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> gpui_kit::Div {
-    div()
+    // The highlight slides between Grid and List (D-161).
+    let el = div()
         .flex()
         .flex_none()
         .p(px(2.))
@@ -2585,8 +2586,8 @@ pub fn media_toggle(
         .border_1()
         .border_color(t.line_strong)
         .rounded(RADIUS_MD)
-        .children(
-            [(true, "grid", "Grid"), (false, "list", "List")].map(|(as_tiles, ico, name)| {
+        .children([(true, "grid", "Grid"), (false, "list", "List")].map(
+            |(as_tiles, ico, name)| {
                 let on = tiles == as_tiles;
                 div()
                     .id(SharedString::from(format!("{id}-{name}")))
@@ -2598,7 +2599,7 @@ pub fn media_toggle(
                     .rounded(RADIUS_SM)
                     .cursor_pointer()
                     .text_size(TEXT_SM)
-                    .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                    .when(on, |d| d.text_color(t.accent_text))
                     .when(!on, |d| {
                         d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
                     })
@@ -2612,8 +2613,9 @@ pub fn media_toggle(
                         this.set_folder_list(folder, !as_tiles, cx)
                     }))
                     .test_support()
-            }),
-        )
+            },
+        ));
+    crate::ui::slide_under(id, t, usize::from(!tiles), el)
 }
 
 /// A media folder shown in a page (D-159): its head (name, what it holds, Grid or List,
@@ -2646,7 +2648,7 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
             .border_1()
             .border_color(t.line)
             .text_color(t.text_faint)
-            .child(icon("folder", 15., t.text_faint))
+            .child(icon("server", 15., t.text_faint))
             .child(tr("Folder removed"))
             .into_any_element();
     };
@@ -2686,12 +2688,7 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
             .rounded(RADIUS_SM)
             .cursor_pointer()
             .hover(|d| d.bg(t.surface_hover))
-            .child(super::library::page_icon(
-                t,
-                n.meta.icon.as_deref(),
-                NodeKind::Folder,
-                15.,
-            ))
+            .child(super::library::meta_icon(t, &n.meta, 15.))
             .child(
                 div()
                     .text_color(t.accent_text)
@@ -2760,7 +2757,7 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
         .gap(px(8.))
         .border_b_1()
         .border_color(t.line)
-        .child(icon("folder", 15., t.text_muted))
+        .child(icon("server", 15., t.text_muted))
         .child(crumbs)
         .child(
             div()
@@ -2871,7 +2868,7 @@ fn media_line(
     let folder = n.meta.kind == NodeKind::Folder;
     let (ico, meta) = match &n.meta.file {
         Some(i) => (FileType::of(&i.ext).icon(), size_text(i.size)),
-        None => ("folder", media_summary(s, id)),
+        None => ("server", media_summary(s, id)),
     };
     let block = block.to_owned();
     div()
@@ -3076,12 +3073,7 @@ fn protect_row(
         .gap(px(9.))
         .border_t_1()
         .border_color(t.line)
-        .child(super::library::page_icon(
-            t,
-            n.meta.icon.as_deref(),
-            n.meta.kind,
-            15.,
-        ))
+        .child(super::library::meta_icon(t, &n.meta, 15.))
         .child(div().flex_1().truncate().child(title_of(&s.library, id)))
         .when_some(note, |d, n| {
             d.child(div().text_size(TEXT_XS).text_color(t.text_faint).child(n))

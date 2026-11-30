@@ -29,11 +29,26 @@ pub fn mail_opens_browser() -> Option<bool> {
     platform::mail_handler().map(|p| is_browser_progid(&p))
 }
 
-/// Whether a ProgId (Windows' name of a program for a kind of link) is a web browser's.
+/// Whether a ProgId (Windows' name of a program for a kind of link) or a bundle identifier (a
+/// Mac's: `com.google.Chrome`, `com.microsoft.edgemac`, `company.thebrowser.Browser`…) is a web
+/// browser's.
 pub fn is_browser_progid(p: &str) -> bool {
     let p = p.to_ascii_lowercase();
     [
-        "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "ie.http", "safari",
+        "chrome",
+        "msedge",
+        "edgemac",
+        "firefox",
+        "brave",
+        "opera",
+        "vivaldi",
+        "arc",
+        "ie.http",
+        "safari",
+        "thebrowser",
+        "orion",
+        "zen",
+        "chromium",
     ]
     .iter()
     .any(|b| p.contains(b))
@@ -1196,6 +1211,12 @@ mod mail_tests {
             "FirefoxURL-308046B0AF4A39CB",
             "BraveHTML",
             "IE.HTTP",
+            // A Mac's bundle identifiers (D-161).
+            "com.google.Chrome",
+            "com.apple.Safari",
+            "org.mozilla.firefox",
+            "com.microsoft.edgemac",
+            "company.thebrowser.Browser",
         ] {
             assert!(super::is_browser_progid(b), "{b}");
         }
@@ -1204,6 +1225,11 @@ mod mail_tests {
             "Thunderbird.Url.mailto",
             "AppXydk58wgm44se4b399557yyyr3gw0b2h6",
             "MailbirdURL",
+            "com.apple.mail",
+            "com.microsoft.Outlook",
+            "com.readdle.SparkDesktop",
+            "org.mozilla.thunderbird",
+            "io.canarymail.mac",
         ] {
             assert!(!super::is_browser_progid(m), "{m}");
         }

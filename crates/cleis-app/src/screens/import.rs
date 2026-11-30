@@ -51,7 +51,7 @@ impl Review {
     }
 }
 
-fn steps(t: &Tokens, n: u8) -> Div {
+pub(crate) fn steps(t: &Tokens, n: u8) -> Div {
     let step = |k: u8, label: &'static str| {
         let (bg, fg) = if k < n {
             (t.surface_active, t.success_text)
@@ -111,7 +111,7 @@ fn head(t: &Tokens, n: u8) -> Div {
 }
 
 /// Select-looking box (`.input.select`).
-fn select_box(t: &Tokens, label: impl Into<SharedString>, faint: bool) -> Div {
+pub(crate) fn select_box(t: &Tokens, label: impl Into<SharedString>, faint: bool) -> Div {
     value_box(t)
         .w_full()
         .cursor_pointer()
@@ -614,7 +614,7 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
         )
 }
 
-fn stat(t: &Tokens, label: &str, value: usize, warn: bool) -> Div {
+pub(crate) fn stat(t: &Tokens, label: &str, value: usize, warn: bool) -> Div {
     div()
         .flex_1()
         .flex()
@@ -951,6 +951,9 @@ impl CleisApp {
         }
         let entries: Vec<Entry> = rows.into_iter().map(|(e, _)| e).collect();
         let n = entries.len();
+        // Ctrl+Z takes the whole import back (D-161); folders made stay.
+        let ids: Vec<_> = entries.iter().map(|e| e.id).collect();
+        s.remember_entries(&ids);
         match s.vault.put_entries(&entries) {
             Ok(()) => {
                 if made > 0 {

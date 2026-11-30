@@ -66,6 +66,51 @@ pub fn owner_of(s: &Session, c: &Contact) -> Option<String> {
 
 /// The types made in a section (My contacts, an organization), below its folders: a folder's
 /// icon, the number of their contacts; a click shows them, their fields as columns.
+/// The contacts space holding an organization's types (D-161): its "Uncategorized", else its
+/// first contacts folder.
+pub fn types_space(s: &Session, org: &str) -> Option<cleis_core::SpaceId> {
+    super::contacts::unfiled_of(s, org).or_else(|| {
+        let mut v: Vec<_> = s
+            .spaces
+            .iter()
+            .filter(|sp| sp.for_contacts && s.org_of(sp.id).is_some_and(|o| o.m.key() == org))
+            .map(|sp| sp.id)
+            .collect();
+        v.sort();
+        v.first().copied()
+    })
+}
+
+/// The organizations' types received (D-161) join My contacts' ones, and their fields join
+/// the contacts columns (hidden in the list until chosen in Columns).
+pub fn load_shared(s: &mut Session) {
+    let shared = s.vault.shared_types().unwrap_or_default();
+    let mut new_cols = false;
+    for x in shared {
+        for f in x.fields {
+            if !s.columns.iter().any(|c| c.id == f.id) {
+                let mut f = f;
+                f.visible = false;
+                s.columns.push(f);
+                new_cols = true;
+            }
+        }
+        match s.contact_types.iter_mut().find(|t| t.id == x.ty.id) {
+            Some(t) => *t = x.ty,
+            None => s.contact_types.push(x.ty),
+        }
+    }
+    if new_cols {
+        let cols: Vec<_> = s
+            .columns
+            .iter()
+            .filter(|c| c.table == cleis_core::column::Table::Contacts)
+            .cloned()
+            .collect();
+        let _ = s.vault.set_contact_columns(&cols);
+    }
+}
+
 pub fn section_types(
     s: &Session,
     owner: Option<&str>,
@@ -99,10 +144,20 @@ pub fn section_types(
                 .rounded(RADIUS_MD)
                 .cursor_pointer()
                 .text_color(fg)
-                .when(active, |d| d.bg(t.accent_soft))
+                .relative()
+                .when(active, |d| d.child(crate::ui::active_bg(t)))
                 .when(!active, |d| d.hover(|s| s.bg(t.surface_hover)))
-                // A folder's icon by default, as the folders beside it (30/11/2026).
-                .child(icon("folder", 16., fg))
+                // A folder's icon by default, as the folders beside it (30/11/2026); the one
+                // chosen by right-click (01/12/2026).
+                .child(icon(
+                    if ty.show_icon {
+                        ty.icon.as_str()
+                    } else {
+                        "folder"
+                    },
+                    16.,
+                    fg,
+                ))
                 .child(div().flex_1().min_w_0().truncate().child(ty.name.clone()))
                 .child(
                     div()
@@ -110,7 +165,18 @@ pub fn section_types(
                         .text_color(t.text_faint)
                         .child(n.to_string()),
                 )
-                .tooltip(tip(tr("Contact type")))
+                .tooltip(tip(tr("Contact type · right-click: icon, delete")))
+                .on_mouse_down(gpui_kit::MouseButton::Right, {
+                    let id = ty.id.clone();
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(s) = this.session() {
+                            s.ctx = None;
+                            s.contacts_ui.type_menu = Some(id.clone());
+                        }
+                        cx.notify();
+                    })
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(s) = this.session() {
                         s.contacts_ui.filter = ContactFilter::Type(id.clone());
@@ -118,11 +184,92 @@ pub fn section_types(
                     }
                     cx.notify();
                 }))
+                .when(ui.type_menu.as_deref() == Some(ty.id.as_str()), |d| {
+                    d.child(popup_below_left(
+                        crate::ui::drop_in(type_menu(s, ty, t, cx)),
+                        CONTROL_MD,
+                    ))
+                })
                 .test_support()
                 .into_any_element(),
         );
     }
     out
+}
+
+/// A type's menu (01/12/2026): its icon, as a folder's (mockup 48g), and Delete.
+fn type_menu(s: &Session, ty: &ContactType, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let current = if ty.show_icon {
+        ty.icon.as_str()
+    } else {
+        "folder"
+    };
+    let manage = match ty.owner.as_deref() {
+        None => true,
+        Some(k) => s
+            .all_orgs()
+            .find(|o| o.m.key() == k)
+            .is_some_and(|o| o.can(cleis_core::org::Perm::Manage)),
+    };
+    let mut grid = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(4.))
+        .w(px(32. * 6. + 4. * 5.));
+    for name in crate::ui::FOLDER_ICONS
+        .iter()
+        .chain(cleis_core::contact_type::TYPE_ICONS.iter())
+        .copied()
+    {
+        let on = name == current;
+        let tid = ty.id.clone();
+        grid = grid.child(
+            div()
+                .id(SharedString::from(format!("ct-icon-{name}")))
+                .size(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(RADIUS_MD)
+                .cursor_pointer()
+                .when(on, |d| d.border_2().border_color(t.primary))
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon(name, 16., if on { t.text } else { t.text_muted }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.set_type_icon(&tid, (name != "folder").then_some(name), cx)
+                }))
+                .test_support(),
+        );
+    }
+    let (tid, tid2) = (ty.id.clone(), ty.id.clone());
+    menu_box(t)
+        .relative()
+        .w(px(32. * 6. + 4. * 5. + 16.))
+        .min_w(px(0.))
+        .p(px(8.))
+        .gap(px(4.))
+        .child(menu_head(t, tr("Icon")))
+        .child(grid)
+        .child(menu_sep(t))
+        .child(
+            menu_item("ct-icon-default", t, Some("folder"), "Default", false)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.set_type_icon(&tid, None, cx)
+                }))
+                .test_support(),
+        )
+        .when(manage, |d| {
+            d.child(
+                menu_item("ct-delete", t, Some("trash"), "Delete type", true)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.delete_contact_type(&tid2, cx)
+                    }))
+                    .test_support(),
+            )
+        })
 }
 
 /// The menu of a section's "+": a folder, or a type with its fields.
@@ -648,13 +795,103 @@ pub fn new_type_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
 // ---------- actions ----------
 
 impl CleisApp {
-    fn save_contact_types(&mut self, cx: &mut Context<Self>) {
+    /// Saves the types (D-161): My contacts' in this vault; an organization's as a record of
+    /// one of its contacts spaces, with its fields, so its members receive them (kept here too
+    /// while the organization has no contacts space yet).
+    pub fn save_contact_types(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        if let Err(e) = s.vault.set_contact_types(&s.contact_types) {
+        let stored = s.vault.shared_types().unwrap_or_default();
+        let mut local = vec![];
+        let mut failed = None;
+        for ty in &s.contact_types {
+            let space = ty.owner.as_deref().and_then(|k| types_space(s, k));
+            let Some(space) = space else {
+                local.push(ty.clone());
+                continue;
+            };
+            let fields: Vec<_> = ty
+                .fields
+                .iter()
+                .filter_map(|id| s.columns.iter().find(|c| &c.id == id).cloned())
+                .collect();
+            let same = stored.iter().any(|x| x.ty == *ty && x.fields == fields);
+            if same {
+                continue;
+            }
+            let rec = cleis_core::contact_type::SharedType {
+                ty: ty.clone(),
+                fields,
+                updated: cleis_core::now(),
+            };
+            if let Err(e) = s.vault.put_shared_type(space, &rec) {
+                failed = Some(e.to_string());
+            }
+        }
+        // An organization's type deleted here: its record goes for everyone.
+        for x in &stored {
+            if !s.contact_types.iter().any(|t| t.id == x.ty.id) {
+                let _ = s.vault.purge_shared_type(&x.ty.id);
+            }
+        }
+        if let Err(e) = s.vault.set_contact_types(&local) {
+            failed = Some(e.to_string());
+        }
+        if let Some(e) = failed {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
         }
         // The inspector's boxes follow the fields.
         s.contacts_ui.editor = None;
+        cx.notify();
+    }
+
+    /// The type's icon (01/12/2026): `None` puts the folder's back.
+    pub fn set_type_icon(&mut self, id: &str, icon: Option<&str>, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            if let Some(ty) = s.contact_types.iter_mut().find(|t| t.id == id) {
+                match icon {
+                    Some(i) => {
+                        ty.icon = i.to_owned();
+                        ty.show_icon = true;
+                    }
+                    None => ty.show_icon = false,
+                }
+            }
+            s.contacts_ui.type_menu = None;
+        }
+        self.save_contact_types(cx);
+    }
+
+    /// Deletes a type: its contacts become Default; its fields stay (they hold values).
+    pub fn delete_contact_type(&mut self, id: &str, cx: &mut Context<Self>) {
+        let ids: Vec<ContactId> = match self.session() {
+            Some(s) => {
+                s.contacts_ui.type_menu = None;
+                s.contact_types.retain(|t| t.id != id);
+                if s.contacts_ui.filter == ContactFilter::Type(id.to_owned()) {
+                    s.contacts_ui.filter = ContactFilter::All;
+                }
+                s.contacts
+                    .iter()
+                    .filter(|c| c.ctype.as_deref() == Some(id))
+                    .map(|c| c.id)
+                    .collect()
+            }
+            None => return,
+        };
+        self.save_contact_types(cx);
+        for c in ids {
+            self.update_contact(
+                c,
+                |c| {
+                    c.ctype = None;
+                    None
+                },
+                cx,
+            );
+        }
+        if let Some(s) = self.session() {
+            s.toast = Some(tr("Type deleted").into());
+        }
         cx.notify();
     }
 
@@ -841,6 +1078,7 @@ impl CleisApp {
             fields,
             preset: preset.map(str::to_owned),
             owner,
+            show_icon: false,
         };
         let tid = ty.id.clone();
         s.contact_types.push(ty);

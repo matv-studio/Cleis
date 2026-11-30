@@ -81,6 +81,8 @@ pub enum ConfirmAction {
     DeleteContact(cleis_core::ContactId),
     /// The contacts' trash emptied (30/11/2026).
     EmptyContactTrash,
+    /// The calendar's trash emptied (D-161).
+    EmptyCalTrash,
     // Audit U-1: the organization's actions that cannot be undone from this window.
     RemoveMember(cleis_core::MemberId),
     TransferSuper(cleis_core::MemberId),
@@ -178,6 +180,37 @@ impl Unlock {
     }
 }
 
+/// What a record was before a change (D-161).
+#[derive(Clone)]
+pub enum Was<T> {
+    /// It did not exist (made by the change).
+    Missing,
+    Live(T),
+    Trashed(T),
+}
+
+/// One change of the Vault or the Contacts, undone as a whole (a move, an import, a field).
+#[derive(Clone, Default)]
+pub struct RecordStep {
+    pub entries: Vec<(EntryId, Was<Entry>)>,
+    pub contacts: Vec<(cleis_core::ContactId, Was<Contact>)>,
+}
+
+/// Changes kept for Ctrl+Z.
+const UNDO_DEPTH: usize = 100;
+
+/// `Session::remember` where the session's items are borrowed (an inspector saving a field).
+pub fn push_step(undo: &mut Vec<RecordStep>, redo: &mut Vec<RecordStep>, step: RecordStep) {
+    if step.entries.is_empty() && step.contacts.is_empty() {
+        return;
+    }
+    redo.clear();
+    undo.push(step);
+    if undo.len() > UNDO_DEPTH {
+        undo.remove(0);
+    }
+}
+
 pub struct Session {
     pub vault: Vault,
     pub entries: Vec<Entry>,
@@ -190,6 +223,14 @@ pub struct Session {
     pub contact_types: Vec<cleis_core::contact_type::ContactType>,
     /// Contacts in the trash (30/11/2026).
     pub contact_trash: Vec<Contact>,
+    /// Ctrl+Z / Ctrl+Shift+Z in the Vault and the Contacts (D-161): the items and contacts as
+    /// they were before each change, the latest last.
+    pub undo_records: Vec<RecordStep>,
+    pub redo_records: Vec<RecordStep>,
+    /// Items and contacts picked together (D-161: Ctrl+click, Shift+click), acted on at once
+    /// from the bar above the list.
+    pub picked: std::collections::BTreeSet<EntryId>,
+    pub picked_contacts: std::collections::BTreeSet<cleis_core::ContactId>,
     pub prefs: Preferences,
     pub tab: Tab,
     pub filter: Filter,
@@ -352,6 +393,55 @@ impl VaultFilter {
 }
 
 impl Session {
+    pub fn was_entry(&self, id: EntryId) -> Was<Entry> {
+        if let Some(e) = self.entries.iter().find(|e| e.id == id) {
+            Was::Live(e.clone())
+        } else if let Some(e) = self.trash.iter().find(|e| e.id == id) {
+            Was::Trashed(e.clone())
+        } else {
+            Was::Missing
+        }
+    }
+
+    pub fn was_contact(&self, id: cleis_core::ContactId) -> Was<Contact> {
+        if let Some(c) = self.contacts.iter().find(|c| c.id == id) {
+            Was::Live(c.clone())
+        } else if let Some(c) = self.contact_trash.iter().find(|c| c.id == id) {
+            Was::Trashed(c.clone())
+        } else {
+            Was::Missing
+        }
+    }
+
+    /// Keeps a change for Ctrl+Z; a new change forgets what was undone.
+    pub fn remember(&mut self, step: RecordStep) {
+        push_step(&mut self.undo_records, &mut self.redo_records, step);
+    }
+
+    /// These items as they are now, before a change.
+    pub fn remember_entries(&mut self, ids: &[EntryId]) {
+        let entries = ids.iter().map(|id| (*id, self.was_entry(*id))).collect();
+        self.remember(RecordStep {
+            entries,
+            contacts: vec![],
+        });
+    }
+
+    /// These contacts as they are now, before a change.
+    pub fn remember_contacts(&mut self, ids: &[cleis_core::ContactId]) {
+        let contacts = ids.iter().map(|id| (*id, self.was_contact(*id))).collect();
+        self.remember(RecordStep {
+            entries: vec![],
+            contacts,
+        });
+    }
+
+    /// Something erased for good (the trash emptied): Ctrl+Z no longer brings it back.
+    pub fn forget_records(&mut self) {
+        self.undo_records.clear();
+        self.redo_records.clear();
+    }
+
     /// The order chosen in the list's menu (Sort by ▸, 26/11/2026); by name within ties.
     fn sort(&self, v: &mut [usize]) {
         use cleis_core::settings::SortBy;
@@ -767,6 +857,8 @@ pub struct CleisApp {
     pub update: crate::screens::update::UpdateState,
     /// The message at the bottom whose removal is planned (see [`Self::watch_toast`]).
     toast_seen: Option<SharedString>,
+    /// How long the message shown stays (D-161: it fades out at the end).
+    pub toast_life: Duration,
     _ticker: Task<()>,
     pub(crate) _subs: Vec<Subscription>,
     /// The main window coming in front or leaving it (Hello asked by itself when locked).
@@ -864,6 +956,7 @@ impl CleisApp {
                 ..Default::default()
             },
             toast_seen: None,
+            toast_life: Duration::from_millis(4000),
             github: None,
             github_after: None,
             github_hosts: Default::default(),
@@ -1480,6 +1573,10 @@ impl CleisApp {
             columns,
             contact_types,
             contact_trash,
+            undo_records: vec![],
+            redo_records: vec![],
+            picked: Default::default(),
+            picked_contacts: Default::default(),
             prefs,
             tab: Tab::Vault,
             filter: Filter::All,
@@ -1548,6 +1645,8 @@ impl CleisApp {
             agenda: Default::default(),
             library: Default::default(),
         };
+        // The organizations' contact types and their fields (D-161).
+        crate::screens::contact_types::load_shared(&mut s);
         match s.prefs.start_in.as_str() {
             "favorites" => s.filter = Filter::Favorites,
             "contacts" if s.prefs.tabs.contacts => s.tab = Tab::Contacts,
@@ -1695,6 +1794,7 @@ impl CleisApp {
 
     fn clear_toast_after(&mut self, msg: SharedString, after: Duration, cx: &mut Context<Self>) {
         self.toast_seen = Some(msg.clone());
+        self.toast_life = after;
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(after).await;

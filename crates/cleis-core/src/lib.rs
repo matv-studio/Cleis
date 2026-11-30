@@ -37,6 +37,8 @@ pub mod work;
 /// events, tasks, the answers, groups and published calendars since 0.3.0).
 pub const RECORD_KINDS: &[&str] = &[
     "entry", "contact", "event", "task", "reply", "group", "mirror", "page", "blob",
+    // An organization's contact type and its fields (D-161).
+    "ctype",
 ];
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};

@@ -369,8 +369,15 @@ pub fn unprotect(stored: &[u8]) -> Result<Vec<u8>, String> {
 
 /// Whether the system wants animations (macOS "Reduce motion": to read when the Mac app is built).
 /// The program email links open with (Windows only for now: the Mac's Mail is the usual one).
+/// The bundle of the app that opens email links (D-161): asked of Launch Services as Chromium
+/// does (`URLForApplicationToOpenURL:`, then the bundle's identifier); `None` when no app does.
 pub fn mail_handler() -> Option<String> {
-    None
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSBundle, NSString, NSURL};
+    let url = NSURL::URLWithString(&NSString::from_str("mailto:someone@example.com"))?;
+    let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url)?;
+    let bundle = NSBundle::bundleWithURL(&app)?;
+    Some(bundle.bundleIdentifier()?.to_string())
 }
 
 pub fn animations_enabled() -> bool {

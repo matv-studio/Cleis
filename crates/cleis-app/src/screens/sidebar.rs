@@ -118,7 +118,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
     let shown = s.prefs.shortcuts.of(&key);
     let mut d = div()
         .id("sidebar")
-        .w(SIDEBAR_W)
+        .w(crate::ui::panel_width(s, "vault-side", SIDEBAR_W))
         .flex_none()
         .h_full()
         .bg(t.surface)
@@ -405,8 +405,10 @@ fn row(
         .rounded(RADIUS_MD)
         .cursor_pointer()
         .text_color(if active { t.accent_text } else { t.text_muted })
-        .when(active, |d| d.bg(t.accent_soft))
-        .hover(|d| d.bg(t.surface_hover))
+        // The row chosen: its background fades in (D-161).
+        .relative()
+        .when(active, |d| d.child(active_bg(t)))
+        .when(!active, |d| d.hover(|d| d.bg(t.surface_hover)))
         .child(icon(
             ico,
             16.,

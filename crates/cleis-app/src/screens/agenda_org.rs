@@ -3,7 +3,7 @@
 //! People of the sidebar and their picker, groups, the Team view, the bell and the answers to
 //! invitations, and my calendar as others see it.
 
-use super::agenda::{AgendaUi, check, faces, head, hue, short_date, tiny_face, today};
+use super::agenda::{AgendaUi, check, faces, hue, short_date, tiny_face, today};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
@@ -53,6 +53,8 @@ pub fn reload(s: &mut Session) {
     let v = &s.vault;
     s.agenda.events = v.events().unwrap_or_default();
     s.agenda.tasks = v.tasks().unwrap_or_default();
+    s.agenda.trash_events = v.trashed_events().unwrap_or_default();
+    s.agenda.trash_tasks = v.trashed_tasks().unwrap_or_default();
     s.agenda.replies = v.replies().unwrap_or_default();
     s.agenda.groups = v.groups().unwrap_or_default();
     s.agenda.mirrors = v.mirrors().unwrap_or_default();
@@ -221,11 +223,20 @@ fn row_base(id: impl Into<SharedString>, t: &Tokens) -> gpui_kit::Stateful<Div> 
 /// organization's Team calendar, the colleagues listed and the groups.
 pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
-    let mut d = div()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .child(head(t, "Calendars"));
+    let folded = |k: &str| s.prefs.folded_sections.contains(k);
+    // Each heading folds what follows it (D-161).
+    let mut out = div().flex().flex_col().gap(px(2.)).child(
+        crate::ui::fold_head(
+            "cal-sec-calendars",
+            "cal-sec-calendars",
+            "Calendars",
+            folded("cal-sec-calendars"),
+            t,
+            cx,
+        )
+        .test_support(),
+    );
+    let mut d = div().flex().flex_col().gap(px(2.));
     d = d.child(
         row_base("cal-mine", t)
             .child(check(t, true, t.accent_text))
@@ -289,31 +300,37 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .test_support(),
         );
     }
+    if !folded("cal-sec-calendars") {
+        out = out.child(crate::ui::unfold("cal-sec-calendars-in", d));
+    }
     if s.org.is_none() {
-        return d;
+        return out;
     }
     let people_head = div()
         .relative()
         .child(
-            div()
-                .flex()
-                .items_center()
-                .h(px(28.))
-                .px(px(8.))
-                .mt(px(8.))
-                .text_size(TEXT_XS)
-                .font_weight(W_MEDIUM)
-                .text_color(t.text_muted)
-                .child(div().flex_1().child(tr("People")))
-                .child(
-                    icon_button("people-add", t, "plus", true)
-                        .tooltip(tip(tr("Show colleagues' calendars")))
-                        .on_click(cx.listener(|this, _, window, cx| this.toggle_picker(window, cx)))
-                        .test_support(),
-                ),
+            crate::ui::fold_head(
+                "cal-sec-people",
+                "cal-sec-people",
+                "People",
+                folded("cal-sec-people"),
+                t,
+                cx,
+            )
+            .child(
+                icon_button("people-add", t, "plus", true)
+                    .tooltip(tip(tr("Show colleagues' calendars")))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle_picker(window, cx)
+                    }))
+                    .test_support(),
+            )
+            .test_support(),
         )
         .when(s.agenda.picker.is_some(), |d| d.child(picker(s, t, cx)));
-    d = d.child(people_head);
+    out = out.child(people_head);
+    let mut d = div().flex().flex_col().gap(px(2.));
     for id in &p.people {
         let Some(m) = member(s, *id) else { continue };
         let on = !p.hidden.contains(id);
@@ -407,7 +424,10 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .test_support(),
         );
     }
-    d
+    if !folded("cal-sec-people") {
+        out = out.child(crate::ui::unfold("cal-sec-people-in", d));
+    }
+    out
 }
 
 fn share_label(s: Share) -> &'static str {
@@ -2449,7 +2469,11 @@ impl CleisApp {
     ) {
         self.remember(event.into_iter().collect(), task.into_iter().collect());
         let Some(s) = self.session() else { return };
+        // To the calendar's trash (D-161): restorable until it is emptied.
         let r = if let Some(id) = event {
+            if let Some(e) = s.agenda.events.iter().find(|x| x.id == id).cloned() {
+                s.agenda.trash_events.push(e);
+            }
             s.agenda.events.retain(|x| x.id != id);
             // Its answers go with it.
             let gone: Vec<MemberId> = s
@@ -2463,18 +2487,21 @@ impl CleisApp {
                 let _ = s.vault.purge_reply(id, m);
             }
             s.agenda.replies.retain(|r| r.event != id);
-            s.vault.purge_event(id)
+            s.vault.delete_event(id)
         } else if let Some(id) = task {
+            if let Some(k) = s.agenda.tasks.iter().find(|x| x.id == id).cloned() {
+                s.agenda.trash_tasks.push(k);
+            }
             s.agenda.tasks.retain(|x| x.id != id);
             if s.agenda.task == Some(id) {
                 s.agenda.task = None;
             }
-            s.vault.purge_task(id)
+            s.vault.delete_task(id)
         } else {
             return;
         };
         s.toast = Some(match r {
-            Ok(_) => tr("Deleted").into(),
+            Ok(_) => tr("Moved to the trash").into(),
             Err(e) => crate::trf!("Not saved: {}", e).into(),
         });
         s.agenda.mirror_dirty = true;

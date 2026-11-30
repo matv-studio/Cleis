@@ -537,7 +537,8 @@ fn shortcut_rows(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<Clei
 
 /// The logo shown in the app: light (default) or dark, whatever the theme (26/11/2026).
 fn logo_buttons(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    div()
+    // The highlight slides between the two (D-161).
+    let el = div()
         .p(px(2.))
         .bg(t.bg)
         .border_1()
@@ -557,7 +558,7 @@ fn logo_buttons(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div 
                 .rounded(RADIUS_SM)
                 .font_weight(W_MEDIUM)
                 .cursor_pointer()
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted))
                 .child(super::unlock::logo_version(dark, 16.))
                 .child(crate::i18n::tr_owned(label))
@@ -565,7 +566,8 @@ fn logo_buttons(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div 
                     this.update_prefs(move |p| p.dark_logo = dark, cx);
                 }))
                 .test_support()
-        }))
+        }));
+    crate::ui::slide_under("logo", t, usize::from(p.dark_logo), el)
 }
 
 fn preferences(
@@ -580,14 +582,6 @@ fn preferences(
         Theme::Light => 1,
         Theme::System => 2,
     };
-    let mut seg = segmented(
-        "theme",
-        t,
-        &[tr("Dark"), tr("Light"), tr("System")],
-        theme_ix,
-    );
-    // Make each option clickable (segmented() lays them out; we attach handlers here).
-    seg = div().child(seg);
     let theme_btns = div().flex().gap(px(2.)).children(
         [Theme::Dark, Theme::Light, Theme::System]
             .into_iter()
@@ -604,7 +598,7 @@ fn preferences(
                     .rounded(RADIUS_SM)
                     .font_weight(W_MEDIUM)
                     .cursor_pointer()
-                    .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                    .when(on, |d| d.text_color(t.accent_text))
                     .when(!on, |d| d.text_color(t.text_muted))
                     .child(crate::i18n::tr_owned(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -612,7 +606,6 @@ fn preferences(
                     }))
             }),
     );
-    let _ = seg;
     div()
         .flex()
         .flex_col()
@@ -631,13 +624,16 @@ fn preferences(
                 .child(section_title(t, tr("Appearance")))
                 .child(
                     row(t, true).child(div().flex_1().child(tr("Theme"))).child(
-                        div()
-                            .p(px(2.))
-                            .bg(t.bg)
-                            .border_1()
-                            .border_color(t.line_strong)
-                            .rounded(RADIUS_MD)
-                            .child(theme_btns),
+                        crate::ui::slide_under(
+                            "theme",
+                            t,
+                            theme_ix,
+                            theme_btns
+                                .p(px(2.))
+                                .border_1()
+                                .border_color(t.line_strong)
+                                .rounded(RADIUS_MD),
+                        ),
                     ),
                 )
                 .child(
@@ -978,7 +974,7 @@ fn scope_buttons(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
     ];
     let disabled = p.accent.is_none();
     let mut d = div().flex().gap(px(2.));
-    for (scope, label, tip) in opts {
+    for (scope, label, tip) in opts.iter().copied() {
         let on = p.accent_scope == scope;
         d = d.child(
             div()
@@ -990,7 +986,7 @@ fn scope_buttons(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                 .rounded(RADIUS_SM)
                 .font_weight(W_MEDIUM)
                 .cursor_pointer()
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted))
                 .child(crate::i18n::tr_owned(label))
                 .tooltip(move |window, cx| {
@@ -1002,14 +998,20 @@ fn scope_buttons(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                 .test_support(),
         );
     }
-    div()
-        .p(px(2.))
-        .bg(t.bg)
-        .border_1()
-        .border_color(t.line_strong)
-        .rounded(RADIUS_MD)
-        .when(disabled, |d| d.opacity(0.45))
-        .child(d)
+    let chosen = opts
+        .iter()
+        .position(|(sc, ..)| *sc == p.accent_scope)
+        .unwrap_or(0);
+    crate::ui::slide_under(
+        "accent-scope",
+        t,
+        chosen,
+        d.p(px(2.))
+            .border_1()
+            .border_color(t.line_strong)
+            .rounded(RADIUS_MD),
+    )
+    .when(disabled, |d| d.opacity(0.45))
 }
 
 /// Turns a key press into the stored form (`Ctrl+Shift+K`); `None` without a modifier, since a
@@ -1067,7 +1069,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .rounded(RADIUS_SM)
                 .font_weight(W_MEDIUM)
                 .cursor_pointer()
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted))
                 .child(crate::i18n::tr_owned(label))
                 .tooltip(move |window, cx| {
@@ -1097,7 +1099,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .rounded(RADIUS_SM)
                 .font_weight(W_MEDIUM)
                 .cursor_pointer()
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted))
                 .child(crate::i18n::tr_owned(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1106,15 +1108,27 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .test_support()
         }),
     );
-    let seg = |inner: Div| {
-        div()
-            .p(px(2.))
-            .bg(t.bg)
-            .border_1()
-            .border_color(t.line_strong)
-            .rounded(RADIUS_MD)
-            .child(inner)
+    // The highlight slides to the option chosen (D-161).
+    let seg = |key: &str, chosen: usize, inner: Div| {
+        crate::ui::slide_under(
+            key,
+            t,
+            chosen,
+            inner
+                .p(px(2.))
+                .border_1()
+                .border_color(t.line_strong)
+                .rounded(RADIUS_MD),
+        )
     };
+    let method_ix = [FillMethod::Automatic, FillMethod::Type, FillMethod::Paste]
+        .iter()
+        .position(|m| *m == a.method)
+        .unwrap_or(0);
+    let speed_ix = [TypingSpeed::Slow, TypingSpeed::Normal, TypingSpeed::Fast]
+        .iter()
+        .position(|v| *v == a.typing_speed)
+        .unwrap_or(1);
 
     // Linked apps (screen 16): learned at the first fill from Quick Access.
     let space_name = |id| {
@@ -1251,7 +1265,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .child(
                     row(t, true)
                         .child(div().flex_1().child(tr("Method")))
-                        .child(seg(method_btns)),
+                        .child(seg("af-method", method_ix, method_btns)),
                 )
                 .child(
                     row(t, false)
@@ -1278,7 +1292,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .child(
                     row(t, false)
                         .child(div().flex_1().child(tr("Typing speed")))
-                        .child(seg(speed_btns)),
+                        .child(seg("af-speed", speed_ix, speed_btns)),
                 ),
         )
         .child(

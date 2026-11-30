@@ -87,7 +87,8 @@ fn tick_box(t: &Tokens, on: bool, some: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |d| d.child(icon("check", 11., t.bg)))
+        // The tick grows in (D-161).
+        .when(on, |d| d.child(crate::ui::tick_in(t.bg, 11.)))
         .when(some && !on, |d| {
             d.child(div().w(px(7.)).h(px(2.)).rounded_full().bg(t.accent_text))
         })
@@ -392,7 +393,7 @@ pub fn embedded(
                 .items_center()
                 .gap(px(8.))
                 .cursor_pointer()
-                .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 16.))
+                .child(super::library::meta_icon(t, &n.meta, 16.))
                 .child(
                     div()
                         .id("lib-embed-title")
@@ -482,7 +483,7 @@ fn toolbar(
                 .gap(px(6.))
                 .rounded(RADIUS_SM)
                 .cursor_pointer()
-                .when(on, |d| d.bg(t.surface_active).font_weight(W_STRONG))
+                .when(on, |d| d.font_weight(W_STRONG))
                 .when(!on, |d| {
                     d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
                 })
@@ -611,7 +612,20 @@ fn toolbar(
         .gap(px(8.))
         .border_b_1()
         .border_color(t.line)
-        .child(tabs.flex_1())
+        // The highlight slides from the view left to the one chosen (D-161).
+        .child(
+            div().flex_1().min_w_0().child(crate::ui::slide_layer(
+                &format!("lib-views-{id}"),
+                n.views
+                    .iter()
+                    .position(|x| v.is_some_and(|v| v.id == x.id))
+                    .unwrap_or(0),
+                tabs,
+                0.,
+                t.surface_active,
+                RADIUS_SM,
+            )),
+        )
         .child(
             div()
                 .id("lib-lock")

@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-160,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-161,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -18,11 +18,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    profile|devices|spaces|server-here|shortcuts] [--menu filter|columns|new-column|open-code|invite|invite-code|
    new-role|new-space|rekey|server-code|super-admin|rename-space|delete-space|new-folder|folder-menu|
    delete-folder|create-elsewhere|create-folder|server-sms|server-email|server-identity|place-github|place-sftp|
-   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-transfer|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize]
+   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-transfer|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar]
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
-   `--tab calendar [--cal week|day|month|month-weekends|tasks|team] [--menu new-work|event-form|
+   `--tab calendar [--cal week|day|month|month-weekends|tasks|team|trash] [--menu new-work|event-form|
    task-form|bell|people|share]` (`tasks` : fenêtre My Tasks ouverte),
    `--tab settings --page calendar`, `--cal detail|detail-task` ; Library : `--tab library
    [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
@@ -35,6 +35,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    (demande du 25/11/2026 ; `THEMES="dark light"` pour les deux) (Linux : Xvfb, ImageMagick,
    `mesa-vulkan-drivers` pour le rendu logiciel llvmpipe ; paquets de compilation GPUI listés dans la CI).
 5. Toute fonction d'interface nouvelle ou refaite passe d'abord par une maquette validée.
+   Une fonction ajoutée à un onglet : relire `docs/PARITE.md` (D-161) et la porter aux autres
+   onglets où elle a un sens, ou noter pourquoi pas.
 6. Charte commune (`charte-design-apps.md`, canevas) : ne la mettre à jour que pour un gros changement
    de principe ou une nouvelle logique de boutons ou d'animations, pas à chaque lot (demande du 27/11).
 
@@ -69,7 +71,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - `crates/cleis-crypto` — Argon2id, AES-256-GCM, X25519 (enveloppe de clés), Ed25519, empreintes,
   RS256 (jetons Google / Microsoft, `ring`).
 - `crates/cleis-core` — modèle sans E/S : `entry`, `contact`, `column`, `formula`, `money`, `totp`,
-  `contact_type` (types de contact, D-159), `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
+  `contact_type` (types de contact, D-159 ; `SharedType` d'une organisation, D-161),
+  `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
+  personnalisés, D-161), `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
   en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
   D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
   (correspondance fenêtre ↔ éléments, séquences de remplissage), `edit` / `contact_edit` (saisie dans
@@ -115,7 +119,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_files.rs` (fichiers :
   téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_table.rs`
   (tables, vues, valeurs, page de ligne, cases de sélection D-159), `screens/contact_types.rs` (types de
-  contact, D-159), `screens/emoji.rs`,
+  contact, D-159), `screens/contact_import.rs` (import des contacts en trois étapes, D-161), `screens/emoji.rs`,
   `screens/` (un fichier par écran ; `org.rs` : Members, Security policy, Encryption,
   Server, Activity, dialogues), `demo.rs` (données fictives, organisation de démo), `tests/e2e.rs`,
   `tests/org.rs` (deux fenêtres contre un vrai serveur).
@@ -313,3 +317,20 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - GPUI : deux éléments de même id avec `on_hover` se répondent sans fin (essai qui tourne à
   100 % ; tête et corps d'un jour du calendrier avaient `drop-{day}` : `drop_head` a son id).
   Un bouton qui ouvre un menu dans une carte qui ferme ses menus au clic : `cx.stop_propagation()`.
+- Ctrl+Z du Vault et des Contacts (D-161) : toute action qui change un élément ou un contact
+  appelle d'abord `s.remember_entries(&ids)` / `s.remember_contacts(&ids)` (l'état d'avant :
+  absent, vivant, à la corbeille) ; quand l'élément est déjà emprunté (inspecteur),
+  `crate::app::push_step(&mut s.undo_records, &mut s.redo_records, …)` ; une suppression
+  définitive appelle `s.forget_records()`.
+- Surlignage qui glisse (D-161) : `ui::slide_seg` (options `seg_option`), `ui::slide_under` (boîte
+  faite à la main, `p(2)` + `border_1`, options sans fond propre), `ui::slide_layer` (autre
+  retrait, autre couleur). Ils mesurent leurs enfants à l'image précédente
+  (`on_children_prepainted`) : la première image n'a pas de surlignage (rafraîchie aussitôt).
+  Une option qui garde `bg(accent_soft)` quand elle est choisie double le surlignage.
+- Types de contact d'une organisation (D-161) : enregistrements `ctype` (`SharedType`), écrits
+  par `save_contact_types` dans `contact_types::types_space`, relus par
+  `contact_types::load_shared` après chaque rechargement ; le réglage `contact_types` ne garde
+  que ceux de My contacts.
+- Corbeille du calendrier (D-161) : `delete_work` met à la corbeille (`delete_event`,
+  `delete_task`) ; `agenda_undo` restaure d'abord ce qui est à la corbeille (`restore_event`).
+

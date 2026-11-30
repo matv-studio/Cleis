@@ -1807,9 +1807,62 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     sous et sur la ligne When) ; au survol, le bloc s'ouvre vers le haut et le bas (140 ms) en une
     seule pièce par partie, ▲ valeur ▼, sans trait entre eux.
   - **Types** : icône de dossier par défaut dans la barre latérale.
-  - En suspens : partager les types et leurs champs avec l'organisation (aujourd'hui dans le
-    coffre de chacun) ; Mac : lire l'appli des liens `mailto:` (NSWorkspace) ; panneaux du
-    Calendrier ; choisir l'icône d'un type.
+  - En suspens (faits en D-161) : ~~types partagés avec l'organisation~~ ; ~~Mac : appli des
+    liens `mailto:`~~ ; ~~panneaux du Calendrier~~ ; ~~icône d'un type~~.
+
+- **D-161 Import des contacts, parité des onglets, mouvement, types partagés** (30/11 – 01/12/2026).
+  Codé sans maquette, à la demande de l'utilisateur (« tout lancer dans le code »).
+  - **Import des contacts** en trois étapes comme le Vault (fichier, colonnes, revue ; page
+    Contacts › Import). Colonnes reconnues par leur en-tête (`import_contacts::preview`) pour
+    Outlook classique, nouveau et Outlook.com (en-têtes anglais : *First Name*, *E-mail Address*,
+    *Business Street 2*… ; français : *Prénom*, *Adresse de messagerie*, *Rue (bureau)*,
+    *Dép/Région (bureau)*, *Tél. mobile*… ; séparateur `,` ou `;`, UTF-8, UTF-16 ou Windows-1252),
+    Google (format actuel *Organization Name*, *E-mail 1 - Label/Value*, et ancien *Organization 1
+    - Name* ; plusieurs valeurs jointes par « ::: » ; *Custom Field n* et *Event n* nommés par
+    leur libellé), Thunderbird (*Primary Email*, *Birth Year/Month/Day*, *Custom 1-4*), LinkedIn
+    (*Connections.csv* : notes au-dessus de l'en-tête, *URL*, *Connected On*), tableurs. Colonnes
+    toujours remplies par Outlook sans rien dire (Priorité, Critère de diffusion, Initiales,
+    Type de messagerie, *Gender = Unspecified*…) écartées ; « Title » = civilité quand le fichier
+    a aussi *Job Title* / *Fonction* ou que ses valeurs sont des civilités. Dates jour d'abord sauf
+    Outlook anglais ou valeur qui le contredit (13 → jour). Une colonne sans champ dans Cleis
+    devient un **champ personnalisé** (colonne des contacts, son genre deviné : date, nombre,
+    adresse, e-mail, téléphone, texte ; colonne du même nom reprise). vCard : libellés d'Apple
+    (`item1.X-ABLabel`, `_$!<Mobile>!$_`), année 1604 = sans année, IMPP / X-SOCIALPROFILE /
+    X-ABRELATEDNAMES / X-ABDATE / GENDER / ROLE… en champs nommés dans la langue de
+    l'utilisateur. Contacts déjà dans Cleis (même adresse e-mail, ou même nom et société) laissés
+    de côté sauf demande ; l'import entier s'annule par Ctrl+Z. Sources : Microsoft (en-têtes
+    Outlook, champs français « Rue (bureau) »…), Google (modèle d'import), forums Mozilla
+    (en-têtes Thunderbird), guides LinkedIn (*Connections.csv*), rapports de bogues vCard 2.1
+    (quoted-printable, CHARSET).
+  - **Parité** (`docs/PARITE.md`, à relire avant toute fonction d'onglet) : Ctrl+Z / Ctrl+Shift+Z
+    (Ctrl+Y) dans le Vault et les Contacts (`Session::undo_records` : l'état d'avant de chaque
+    enregistrement — absent, vivant, à la corbeille ; une suppression définitive oublie les pas) ;
+    Ctrl+F cherche dans l'onglet montré ; Ctrl+\ et un bouton masquent la barre latérale partout ;
+    panneaux du Vault et du Calendrier élargis par leur bord ; sections des contacts, étiquettes,
+    sections du calendrier et lignes de dossier des listes repliables ; raccourcis des contacts
+    au clic droit comme ceux du Vault ; contact dupliqué (menu, Ctrl+D) ; carte du calendrier
+    dupliquée ; corbeille du calendrier (suppression douce `delete_event` / `delete_task`,
+    Restore, Delete, Empty trash, menu du clic droit) ; recherche du calendrier ; sélection
+    multiple du Vault et des Contacts par Ctrl/Maj+clic, barre d'actions (favoris, export vCard,
+    corbeille ; Suppr, Échap) ; onglets réordonnés par glisser (`Preferences::tab_order`,
+    Settings reste dernier).
+  - **Mouvement** : surlignage des commandes segmentées et contour de l'onglet actif qui glissent
+    (mesure des enfants à l'image précédente, `ui::slide_seg` / `slide_under` / `slide_layer`) ;
+    semaine ou mois suivant qui arrive de son côté ; message qui monte et s'efface ; coche qui
+    grandit ; barre latérale réaffichée qui glisse ; ligne choisie en fondu ; barres Customize et
+    de sélection qui se déplient. Non fait (raisons dans PARITE.md) : sorties, survols, lignes
+    d'une liste virtualisée.
+  - **Types de contact d'une organisation** partagés : enregistrement `ctype` (type + définitions
+    de ses champs, `SharedType`) dans son « Uncategorized » ou son premier dossier de contacts ;
+    reçus, ils rejoignent les types et leurs champs les colonnes des contacts (mêmes ids, donc
+    mêmes valeurs). Serveur 0.3.1 nécessaire (`RECORD_KINDS`). Icône d'un type choisie au clic
+    droit (`ContactType::show_icon`), où il se supprime aussi (ses contacts redeviennent Default).
+  - **Email sur Mac** : appli des liens `mailto:` lue par `NSWorkspace URLForApplicationToOpenURL`
+    puis l'identifiant de son bundle (comme Chromium) ; navigateur ou aucune appli → adresse
+    copiée.
+  - **Dossiers médias** : icône serveur par défaut (demande du 01/12).
+  - En suspens : animations de sortie (GPUI) ; vue Cartes du Vault et des contacts sans cases
+    (Ctrl/Maj+clic suffit).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

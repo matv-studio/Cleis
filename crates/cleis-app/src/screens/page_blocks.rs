@@ -4,7 +4,7 @@
 //! others are drawn with their marks applied. "/" in a block opens the menu of kinds; Markdown
 //! shortcuts at the start of a line work too ("# ", "- ", "[] ", "> ", "```").
 
-use super::library::{Editing, LibraryUi, Node, Slash, SlashMode, page_icon, title_of};
+use super::library::{Editing, LibraryUi, Node, Slash, SlashMode, title_of};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
@@ -166,7 +166,7 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
     (
         Pick::MediaFolder,
         "Media folder",
-        "image",
+        "server",
         "media médias folder dossier gallery galerie images photos video vidéos rushes 3d",
     ),
 ];
@@ -1948,7 +1948,7 @@ fn link_block(
                 .library
                 .nodes
                 .get(&p)
-                .map(|n| page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+                .map(|n| super::library::meta_icon(t, &n.meta, 15.))
                 .unwrap_or_else(|| icon("file", 15., t.text_muted).into_any_element()),
             _ => icon(icon_name, 15., t.text_muted).into_any_element(),
         })
@@ -2264,7 +2264,7 @@ fn pages_block(
                 .rounded(RADIUS_SM)
                 .cursor_pointer()
                 .hover(|d| d.bg(t.surface_hover))
-                .child(page_icon(t, n.meta.icon.as_deref(), n.meta.kind, 15.))
+                .child(super::library::meta_icon(t, &n.meta, 15.))
                 .child(div().font_weight(W_MEDIUM).child(title_of(ui, k)))
                 .child(
                     div()

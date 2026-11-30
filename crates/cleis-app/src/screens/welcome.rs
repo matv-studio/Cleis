@@ -327,6 +327,7 @@ fn opening_choice(
         "Nothing",
         Some(crate::opening::nothing_tip()),
     ));
+    let chosen = modes.iter().position(|(m, ..)| *m == now).unwrap_or(0);
     for (mode, label, why) in modes {
         let on = now == mode;
         let allowed = mode != Mode::Hello || hello_ok;
@@ -339,7 +340,7 @@ fn opening_choice(
                 .items_center()
                 .rounded(RADIUS_SM)
                 .font_weight(W_MEDIUM)
-                .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted))
                 .when(allowed, |d| d.cursor_pointer())
                 .when(!allowed, |d| d.opacity(0.45))
@@ -368,7 +369,8 @@ fn opening_choice(
         .gap_x(px(12.))
         .gap_y(px(10.))
         .child(div().flex_1().child(tr("Unlock Cleis with")))
-        .child(seg)
+        // The highlight slides to the way chosen (D-161).
+        .child(crate::ui::slide_under("first-opening", t, chosen, seg))
 }
 
 /// One option of the first screen (mockups 40): radio, name, icon, and what it holds. A card

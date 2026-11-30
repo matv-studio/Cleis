@@ -841,9 +841,19 @@ impl Vault {
     pub fn events(&self) -> Result<Vec<Event>> {
         self.load_all("event", false)
     }
-    /// Erases an event for good (deleting it from the calendar: no trash for events).
+    /// Erases an event for good (emptying the calendar's trash).
     pub fn purge_event(&self, id: EventId) -> Result<bool> {
         self.purge("event", &id.to_string())
+    }
+    /// Moves an event to the calendar's trash (D-161), restorable until it is emptied.
+    pub fn delete_event(&self, id: EventId) -> Result<bool> {
+        self.soft_delete("event", &id.to_string(), cleis_core::now())
+    }
+    pub fn restore_event(&self, id: EventId) -> Result<bool> {
+        self.restore("event", &id.to_string())
+    }
+    pub fn trashed_events(&self) -> Result<Vec<Event>> {
+        self.load_all("event", true)
     }
 
     pub fn put_task(&self, t: &Task) -> Result<()> {
@@ -854,6 +864,15 @@ impl Vault {
     }
     pub fn purge_task(&self, id: TaskId) -> Result<bool> {
         self.purge("task", &id.to_string())
+    }
+    pub fn delete_task(&self, id: TaskId) -> Result<bool> {
+        self.soft_delete("task", &id.to_string(), cleis_core::now())
+    }
+    pub fn restore_task(&self, id: TaskId) -> Result<bool> {
+        self.restore("task", &id.to_string())
+    }
+    pub fn trashed_tasks(&self) -> Result<Vec<Task>> {
+        self.load_all("task", true)
     }
 
     /// A member's answer to an event (`Reply::record_id`), in the event's space.
@@ -967,6 +986,21 @@ impl Vault {
     /// The types of the contacts (D-159).
     pub fn contact_types(&self) -> Result<Vec<cleis_core::contact_type::ContactType>> {
         Ok(self.setting("contact_types")?.unwrap_or_default())
+    }
+    /// An organization's contact type (D-161), in one of its contacts spaces: its members
+    /// receive it with its fields.
+    pub fn put_shared_type(
+        &self,
+        space: SpaceId,
+        t: &cleis_core::contact_type::SharedType,
+    ) -> Result<()> {
+        self.put("ctype", &t.ty.id, space, t.updated, t)
+    }
+    pub fn shared_types(&self) -> Result<Vec<cleis_core::contact_type::SharedType>> {
+        self.load_all("ctype", false)
+    }
+    pub fn purge_shared_type(&self, id: &str) -> Result<bool> {
+        self.purge("ctype", id)
     }
     pub fn set_contact_types(&self, t: &[cleis_core::contact_type::ContactType]) -> Result<()> {
         self.set_setting("contact_types", &t)
