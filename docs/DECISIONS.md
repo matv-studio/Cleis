@@ -1798,9 +1798,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - **Animations** : déplier (arbre et sections de la Library, sections du Vault, blocs Toggle,
     groupes de table : `ui::unfold`), dialogues (`ui::dialog_in`), fiche du Vault et des contacts
     (`panel_in`), dossier parcouru dans un bloc médias (`page_in`).
+  - **Formulaire Event / Task** : Repeat, People « + », Reminder et la date n'ouvraient rien —
+    la carte du formulaire ferme ses menus sur un clic, et ce clic lui arrivait aussi (les
+    boutons arrêtent désormais le leur). Recherche de Project : sa propre indication.
+  - **Jour** : un « + » en haut à droite de chaque jour (semaine, mois), visible sous le pointeur
+    (tête ou corps du jour : `hover_day`), ouvre le formulaire de ce jour.
+  - **Sélecteur d'heure, retouche** : les flèches ne débordent plus sur le titre (place réservée
+    sous et sur la ligne When) ; au survol, le bloc s'ouvre vers le haut et le bas (140 ms) en une
+    seule pièce par partie, ▲ valeur ▼, sans trait entre eux.
+  - **Types** : icône de dossier par défaut dans la barre latérale.
   - En suspens : partager les types et leurs champs avec l'organisation (aujourd'hui dans le
     coffre de chacun) ; Mac : lire l'appli des liens `mailto:` (NSWorkspace) ; panneaux du
-    Calendrier.
+    Calendrier ; choisir l'icône d'un type.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

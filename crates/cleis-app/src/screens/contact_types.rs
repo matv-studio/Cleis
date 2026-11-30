@@ -64,8 +64,8 @@ pub fn owner_of(s: &Session, c: &Contact) -> Option<String> {
     s.org_of(c.space).map(|o| o.m.key())
 }
 
-/// The types made in a section (My contacts, an organization), below its folders: no icon, the
-/// number of their contacts; a click shows them, their fields as columns.
+/// The types made in a section (My contacts, an organization), below its folders: a folder's
+/// icon, the number of their contacts; a click shows them, their fields as columns.
 pub fn section_types(
     s: &Session,
     owner: Option<&str>,
@@ -94,13 +94,15 @@ pub fn section_types(
                 .items_center()
                 .gap(px(8.))
                 .h(CONTROL_MD)
-                .pl(px(48.))
+                .pl(px(24.))
                 .pr(px(8.))
                 .rounded(RADIUS_MD)
                 .cursor_pointer()
                 .text_color(fg)
                 .when(active, |d| d.bg(t.accent_soft))
                 .when(!active, |d| d.hover(|s| s.bg(t.surface_hover)))
+                // A folder's icon by default, as the folders beside it (30/11/2026).
+                .child(icon("folder", 16., fg))
                 .child(div().flex_1().min_w_0().truncate().child(ty.name.clone()))
                 .child(
                     div()

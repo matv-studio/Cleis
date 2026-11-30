@@ -32,6 +32,9 @@ pub struct Spins {
     pub wheel: f32,
     /// The last part turned (its box, up or down, a count): its values roll (30/11/2026).
     pub rolled: Option<((SpinField, Part), bool, u64)>,
+    /// The block under the pointer, and how many times it was entered (its arrows open again).
+    pub hover: Option<(SpinField, u64)>,
+    pub hovers: u64,
 }
 
 impl Spins {
@@ -52,6 +55,8 @@ impl Spins {
             typed: None,
             wheel: 0.,
             rolled: None,
+            hover: None,
+            hovers: 0,
         }
     }
 }
@@ -110,13 +115,14 @@ fn max_hours(f: SpinField) -> u32 {
     if f == SpinField::Duration { 24 } else { 23 }
 }
 
-/// Height of a value in the block, and of the arrow strips shown on hover.
+/// Height of a value in the block, and of the arrows shown above and below it on hover.
 const ROW: f32 = 30.;
-const STRIP: f32 = 14.;
+const STRIP: f32 = 12.;
 
 /// The block (30/11/2026): hours and minutes side by side in one box, a 1 px line between;
-/// the values roll like an iOS picker when they change; arrows above and below each part, as
-/// on Android's timer, shown while the pointer is over the block.
+/// the values roll like an iOS picker when they change. With the pointer over it, the box
+/// grows up and down into one piece per part, ▲ value ▼ (as Android's timer), no line between
+/// the arrows and the value.
 pub fn spin(
     s: &Session,
     f: SpinField,
@@ -129,7 +135,8 @@ pub fn spin(
     let form = s.agenda.form.as_ref();
     let typed = form.and_then(|w| w.spins.typed.as_ref()).cloned();
     let rolled = form.and_then(|w| w.spins.rolled);
-    let block_group = SharedString::from(format!("spin-{}-block", field_id(f)));
+    let hover = form.and_then(|w| w.spins.hover).filter(|(hf, _)| *hf == f);
+    let block_id = SharedString::from(format!("spin-{}-block", field_id(f)));
     let any_focus = [Part::H, Part::M].iter().any(|p| {
         form.and_then(|w| w.spins.focus.get(&(f, *p)))
             .is_some_and(|h| h.is_focused(window))
@@ -145,6 +152,7 @@ pub fn spin(
         (true, Part::M) => 58.,
         _ => 34.,
     };
+    // A part's value: the one shown, with its neighbours above and below, rolled into place.
     let part = |p: Part, cx: &mut Context<CleisApp>| {
         let focus = form.and_then(|w| w.spins.focus.get(&(f, p)).cloned());
         let focused = focus.as_ref().is_some_and(|h| h.is_focused(window));
@@ -154,7 +162,6 @@ pub fn spin(
             if p == Part::H { "h" } else { "m" }
         );
         let max_h = max_hours(f);
-        // The value, with the ones before and after it above and below, rolled into place.
         let current = match &typed {
             Some(((tf, tp), text)) if *tf == f && *tp == p => text.clone(),
             _ => text_of(v, p),
@@ -198,17 +205,17 @@ pub fn spin(
                     )
                     .into_any_element()
             }
-            _ => column.into_any_element(),
+            None => column.into_any_element(),
         };
         let mut b = div()
             .id(SharedString::from(id.clone()))
             .relative()
-            .w(px(width(p)))
-            .h_full()
+            .w_full()
+            .h(px(ROW))
+            .flex_none()
             .overflow_hidden()
             .cursor_ns_resize()
             .when(focused, |d| d.bg(t.accent_soft).text_color(t.accent_text))
-            .when(!focused, |d| d.hover(|d| d.bg(t.surface_hover)))
             .child(column)
             .on_scroll(
                 cx.listener(move |this, ev: &gpui_kit::ScrollEvent, window, cx| {
@@ -239,8 +246,8 @@ pub fn spin(
         }
         b.test_support()
     };
-    // An arrow strip above (up) or below a part, the width of that part.
-    let arrow = |p: Part, up: bool, cx: &mut Context<CleisApp>| {
+    // An arrow over or under a part, `k` of its height (it grows in with the hover).
+    let arrow = |p: Part, up: bool, k: f32, cx: &mut Context<CleisApp>| {
         let id = format!(
             "spin-{}-{}-{}",
             field_id(f),
@@ -249,17 +256,14 @@ pub fn spin(
         );
         div()
             .id(SharedString::from(id))
-            .w(px(width(p)))
-            .h(px(STRIP))
+            .w_full()
+            .h(px(STRIP * k))
+            .flex_none()
+            .overflow_hidden()
             .flex()
             .items_center()
             .justify_center()
-            .bg(t.surface_raised)
-            .border_color(t.line_strong)
-            .border_l_1()
-            .border_r_1()
-            .when(up, |d| d.border_t_1().rounded_t(RADIUS_SM))
-            .when(!up, |d| d.border_b_1().rounded_b(RADIUS_SM))
+            .opacity(k)
             .cursor_pointer()
             .hover(|d| d.bg(t.surface_hover))
             .child(
@@ -279,45 +283,73 @@ pub fn spin(
             }))
             .test_support()
     };
-    let strip = |up: bool, cx: &mut Context<CleisApp>| {
-        div()
-            .absolute()
-            .left(px(1.))
-            .when(up, |d| d.top_0())
-            .when(!up, |d| d.bottom_0())
-            .flex()
-            .gap(px(1.))
-            .invisible()
-            .group_hover(block_group.clone(), |d| d.visible())
-            .child(arrow(Part::H, up, cx))
-            .child(arrow(Part::M, up, cx))
+    // One column per part: ▲ value ▼ while hovered (`k` = how far it has grown), the value
+    // alone at rest.
+    let column = |p: Part, k: Option<f32>, cx: &mut Context<CleisApp>| {
+        let mut c = div().w(px(width(p))).h_full().flex().flex_col();
+        if let Some(k) = k {
+            c = c.child(arrow(p, true, k, cx));
+        }
+        c = c.child(part(p, cx));
+        if let Some(k) = k {
+            c = c.child(arrow(p, false, k, cx));
+        }
+        c
     };
-    let block = div()
-        .h(px(ROW + 2.))
-        .flex()
-        .rounded(RADIUS_MD)
-        .border_1()
-        .border_color(if any_focus { t.focus } else { t.line_strong })
-        .bg(t.bg)
-        .overflow_hidden()
-        .font_family(FONT_MONO)
-        .text_size(TEXT_MD)
-        .child(part(Part::H, cx))
-        .child(div().w(px(1.)).h_full().bg(t.line_strong))
-        .child(part(Part::M, cx));
-    // The pointer stays "over" the block on its arrows: the hover area reaches them, the layout
-    // keeps the block's own height (negative margins).
-    div()
-        .id(block_group.clone())
-        .group(block_group.clone())
+    let boxed = |k: Option<f32>, cx: &mut Context<CleisApp>| {
+        div()
+            .flex()
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(if any_focus { t.focus } else { t.line_strong })
+            .bg(t.bg)
+            .overflow_hidden()
+            .font_family(FONT_MONO)
+            .text_size(TEXT_MD)
+            .when(k.is_some(), |d| d.shadow_lg())
+            .child(column(Part::H, k, cx))
+            .child(div().w(px(1.)).flex_none().bg(t.line_strong))
+            .child(column(Part::M, k, cx))
+    };
+    let wrap = div()
+        .id(block_id.clone())
         .relative()
         .flex_none()
+        // The pointer stays "over" the block on its arrows: the hover area reaches them, the
+        // layout keeps the block's own height (negative margins).
         .py(px(STRIP))
         .my(px(-STRIP))
-        .child(block)
-        .child(strip(true, cx))
-        .child(strip(false, cx))
-        .test_support()
+        .on_hover(cx.listener(move |this, over: &bool, _, cx| this.spin_hover(f, *over, cx)));
+    match hover {
+        None => wrap.child(boxed(None, cx).h(px(ROW + 2.))).test_support(),
+        Some((_, seq)) => {
+            use gpui_kit::AnimationExt;
+            // An empty box keeps the block's place; the grown one lies over it, clipped to the
+            // block at first, then opening up and down from the value (140 ms).
+            let w0 = width(Part::H) + width(Part::M) + 3.;
+            wrap.child(div().h(px(ROW + 2.)).w(px(w0)))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .w(px(w0))
+                        .top_0()
+                        .bottom_0()
+                        .overflow_hidden()
+                        .rounded(RADIUS_MD)
+                        .flex()
+                        .items_center()
+                        .child(boxed(Some(1.), cx).h(px(ROW + 2. + 2. * STRIP)))
+                        .with_animation(
+                            SharedString::from(format!("spin-{}-grow-{seq}", field_id(f))),
+                            gpui_kit::Animation::new(std::time::Duration::from_millis(140))
+                                .with_easing(gpui_kit::ease_out_quint()),
+                            |d, k| d.top(px(STRIP * (1. - k))).bottom(px(STRIP * (1. - k))),
+                        ),
+                )
+                .test_support()
+        }
+    }
 }
 
 impl CleisApp {
@@ -384,6 +416,24 @@ impl CleisApp {
         for _ in 0..(n.abs() as u32).min(3) {
             self.spin_step(f, p, up, window, cx);
         }
+    }
+
+    /// The pointer over a block or gone from it: its arrows open or close.
+    fn spin_hover(&mut self, f: SpinField, over: bool, cx: &mut Context<Self>) {
+        let Some(w) = self.session().and_then(|s| s.agenda.form.as_mut()) else {
+            return;
+        };
+        if over {
+            if w.spins.hover.is_none_or(|(hf, _)| hf != f) {
+                w.spins.hovers += 1;
+                w.spins.hover = Some((f, w.spins.hovers));
+            }
+        } else if w.spins.hover.is_some_and(|(hf, _)| hf == f) {
+            w.spins.hover = None;
+        } else {
+            return;
+        }
+        cx.notify();
     }
 
     fn spin_focus(&mut self, f: SpinField, p: Part, window: &mut Window, cx: &mut Context<Self>) {

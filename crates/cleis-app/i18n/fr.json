@@ -2114,5 +2114,7 @@
   "New type in {}": "Nouveau type dans {}",
   "Fields": "Champs",
   "The eyes show or hide the shortcuts; the cross moves a contact to the trash": "Les yeux affichent ou masquent les raccourcis ; la croix met un contact à la corbeille",
-  "Trash · {} contacts": "Corbeille · {} contacts"
+  "Trash · {} contacts": "Corbeille · {} contacts",
+  "Search a project": "Chercher un projet",
+  "New event or task that day": "Nouvel événement ou tâche ce jour-là"
 }

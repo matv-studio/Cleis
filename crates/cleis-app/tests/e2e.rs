@@ -5274,6 +5274,15 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "new-event"));
     act(cx, h, |w, cx| w.click("new-event", cx));
     assert!(window_has(cx, h, "work-form"));
+    // An hour long whatever the time of the run (after 22:00, a new event ends at 23:55).
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let f = s.agenda.form.as_mut().unwrap();
+        f.start = 10 * 60;
+        f.end = 11 * 60;
+    });
     // The time boxes turn like a timer: typed, ↑ ↓, the minutes by 5; a new start moves the
     // end with it.
     act(cx, h, |w, cx| {
@@ -8098,5 +8107,55 @@ fn side_panels_follow_their_edge(cx: &mut TestAppContext) {
         let w = *s.prefs.panel_widths.get("contacts-side").unwrap();
         assert!((290..=310).contains(&w), "{w}");
         assert!(s.panel_drag.is_none());
+    });
+}
+
+/// A day's "+" (30/11/2026) opens the form for that day; the form's Repeat, People, Reminder
+/// and date open their menus (a click on them no longer reached the card, which closed them).
+#[gpui_kit::test]
+fn calendar_day_plus_and_form_menus(cx: &mut TestAppContext) {
+    use cleis_app::screens::agenda::FormMenu;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let day = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda.day
+    });
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.prefs.calendar.span = "week".into();
+        s.prefs.calendar.weekends = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.hover(format!("drop-{day}"), cx));
+    act(cx, h, |w, cx| w.click(format!("add-on-{day}"), cx));
+    let menu = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda.form.as_ref().and_then(|f| f.menu)
+        })
+    };
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().expect("the form is open");
+        assert_eq!(f.day, Some(day));
+    });
+    act(cx, h, |w, cx| w.click("form-repeat", cx));
+    assert_eq!(menu(cx), Some(FormMenu::Repeat));
+    assert!(window_has(cx, h, "repeat-Weekly"));
+    act(cx, h, |w, cx| w.click("repeat-Weekly", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().unwrap();
+        assert_eq!(f.repeat, cleis_core::work::Repeat::Weekly);
+        assert!(f.menu.is_none());
+    });
+    act(cx, h, |w, cx| w.click("form-date", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.calendar.is_some(), "the date's calendar is open");
     });
 }

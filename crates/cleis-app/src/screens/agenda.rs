@@ -51,6 +51,9 @@ pub struct AgendaUi {
     /// The event or task shown on the right after a left click (mockups Cal-Meeting, Lib-Task);
     /// editing is in the right-click menu (29/11/2026).
     pub detail: Option<Detail>,
+    /// The day under the pointer (its head, its body): its "+" shows in its top right corner
+    /// (30/11/2026).
+    pub hover_day: std::collections::BTreeSet<(i64, bool)>,
     /// The box adding a subtask to it.
     pub subtask: Option<(Entity<InputState>, Subscription)>,
     pub loaded: bool,
@@ -1555,9 +1558,80 @@ fn lanes_area(
 }
 
 /// A day that takes a dropped card (moved, or one of its edges), lit while one passes over.
+/// The "+" of a day (30/11/2026): shown while the pointer is over the day, it opens the form for
+/// that day (Event, or Task from its top).
+fn day_plus(s: &Session, day: i64, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let shown = s
+        .agenda
+        .hover_day
+        .range((day, false)..=(day, true))
+        .next()
+        .is_some();
+    div()
+        .id(SharedString::from(format!("add-on-{day}")))
+        .size(px(20.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(RADIUS_SM)
+        .cursor_pointer()
+        .when(!shown, |d| d.invisible())
+        .hover(|d| d.bg(t.surface_hover))
+        .child(icon("plus", 13., t.text_muted))
+        .tooltip(tip(tr("New event or task that day")))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.open_new_on(FormKind::Event, Some(day), window, cx)
+        }))
+        .test_support()
+}
+
+/// The day under the pointer, for its "+": its head and its body (`head`) each say when the
+/// pointer comes and goes, in whichever order.
+fn day_hover(
+    el: gpui_kit::Stateful<Div>,
+    day: i64,
+    head: bool,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Stateful<Div> {
+    el.on_hover(cx.listener(move |this, over: &bool, _, cx| {
+        let Some(s) = this.session() else { return };
+        let changed = if *over {
+            s.agenda.hover_day.insert((day, head))
+        } else {
+            s.agenda.hover_day.remove(&(day, head))
+        };
+        if changed {
+            cx.notify();
+        }
+    }))
+}
+
 fn drop_cell(d: Div, t: &Tokens, day: i64, cx: &mut Context<CleisApp>) -> gpui_kit::Stateful<Div> {
+    drop_cell_as(d, format!("drop-{day}"), t, day, cx)
+}
+
+/// A day's head: a place to drop a card too, its own id (30/11/2026: the "+" needs to know
+/// the pointer over the head apart from the body).
+fn drop_head(d: Div, t: &Tokens, day: i64, cx: &mut Context<CleisApp>) -> gpui_kit::Stateful<Div> {
+    day_hover(
+        drop_cell_as(d, format!("dhead-{day}"), t, day, cx),
+        day,
+        true,
+        cx,
+    )
+}
+
+fn drop_cell_as(
+    d: Div,
+    id: String,
+    t: &Tokens,
+    day: i64,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Stateful<Div> {
     let lit = t.accent_soft;
-    d.id(SharedString::from(format!("drop-{day}")))
+    d.id(SharedString::from(id))
         .flex_1()
         .min_w_0()
         .drag_over::<super::agenda_org::CardDrag>(move |d, _, _, _| d.bg(lit))
@@ -1606,7 +1680,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         let wd = work::weekday(day) as usize;
         let edge = ix + 1 < days.len();
         heads = heads.child(
-            drop_cell(div(), t, day, cx)
+            drop_head(div(), t, day, cx)
                 .h(px(34.))
                 .flex()
                 .items_center()
@@ -1622,6 +1696,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                             work::WEEKDAYS[wd]
                         })),
                 )
+                .child(day_plus(s, day, t, cx))
                 .child(
                     div()
                         .h(px(20.))
@@ -1641,7 +1716,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         }),
                 ),
         );
-        let mut body = drop_cell(div(), t, day, cx)
+        let mut body = day_hover(drop_cell(div(), t, day, cx), day, false, cx)
             .on_mouse_down(
                 gpui_kit::MouseButton::Right,
                 super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
@@ -1811,12 +1886,14 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             let is_today = day == now;
             let edge = k + 1 < w.len();
             nums = nums.child(
-                drop_cell(div(), t, day, cx)
+                drop_head(div(), t, day, cx)
                     .px(px(4.))
                     .pt(px(4.))
                     .flex()
                     .justify_end()
+                    .gap(px(2.))
                     .when(edge, |d| d.border_r_1().border_color(t.line))
+                    .child(day_plus(s, day, t, cx))
                     .child(
                         div()
                             .h(px(20.))
@@ -1866,7 +1943,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .saturating_sub(lanes_h + top_n)
                 .max(1);
             let shown_n = if total > room { room - 1 } else { room };
-            let mut cell = drop_cell(div(), t, day, cx)
+            let mut cell = day_hover(drop_cell(div(), t, day, cx), day, false, cx)
                 .on_mouse_down(
                     gpui_kit::MouseButton::Right,
                     super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
@@ -3301,6 +3378,7 @@ pub fn form_dialog(
                 .child(icon("calendar", 14., t.text_muted))
                 .child(date_label)
                 .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.toggle_calendar(super::calendar::CalTarget::Work, cx)
                 }))
                 .test_support(),
@@ -3404,7 +3482,11 @@ pub fn form_dialog(
                 } else {
                     f.repeat.label()
                 }))
-                .on_click(cx.listener(|this, _, _, cx| this.form_menu(FormMenu::Repeat, cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    // The form's card closes its menus on a click: this one keeps its click.
+                    cx.stop_propagation();
+                    this.form_menu(FormMenu::Repeat, cx)
+                }))
                 .test_support(),
         )
         .when(menu_open == Some(FormMenu::Repeat), |d| {
@@ -3454,6 +3536,7 @@ pub fn form_dialog(
                             let search = f.search.clone();
                             search.update(cx, |i, cx| {
                                 i.set_value("", window, cx);
+                                i.set_placeholder(tr("Search a project"), window, cx);
                                 i.focus(window, cx);
                             });
                         }
@@ -3596,6 +3679,7 @@ pub fn form_dialog(
                         tr("Assign someone")
                     }))
                     .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
                         this.form_menu(FormMenu::People, cx);
                         if let Some(f) = this.session().and_then(|s| s.agenda.form.as_ref())
                             && f.menu == Some(FormMenu::People)
@@ -3603,6 +3687,7 @@ pub fn form_dialog(
                             let st = f.search.clone();
                             st.update(cx, |st, cx| {
                                 st.set_value("", window, cx);
+                                st.set_placeholder(tr("Name or e-mail"), window, cx);
                                 st.focus(window, cx)
                             });
                         }
@@ -3763,67 +3848,67 @@ pub fn form_dialog(
         );
     }
     let reminder_on = f.reminder.is_some();
-    let reminder =
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(
-                switch("form-reminder", t, reminder_on)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                            f.reminder = if f.reminder.is_some() { None } else { Some(15) };
-                            f.menu = None;
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-            )
-            .when_some(f.reminder, |d, mins| {
-                d.child(
-                    div()
-                        .relative()
-                        .child(
-                            button("form-reminder-when", t, BtnKind::Default, false)
-                                .child(icon("bell", 14., t.text_muted))
-                                .child(reminder_label(mins))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.form_menu(FormMenu::Reminder, cx)
+    let reminder = div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(
+            switch("form-reminder", t, reminder_on)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                        f.reminder = if f.reminder.is_some() { None } else { Some(15) };
+                        f.menu = None;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when_some(f.reminder, |d, mins| {
+            d.child(
+                div()
+                    .relative()
+                    .child(
+                        button("form-reminder-when", t, BtnKind::Default, false)
+                            .child(icon("bell", 14., t.text_muted))
+                            .child(reminder_label(mins))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.form_menu(FormMenu::Reminder, cx)
+                            }))
+                            .test_support(),
+                    )
+                    .when(menu_open == Some(FormMenu::Reminder), |d| {
+                        let mut m = menu_box(t).relative().w(px(200.));
+                        for v in [0u16, 5, 10, 15, 30, 60, 120, 1440] {
+                            let on = mins == v;
+                            m = m.child(
+                                menu_item(
+                                    format!("reminder-{v}"),
+                                    t,
+                                    on.then_some("check"),
+                                    reminder_label(v),
+                                    false,
+                                )
+                                .when(!on, |d| d.pl(px(30.)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(f) =
+                                        this.session().and_then(|s| s.agenda.form.as_mut())
+                                    {
+                                        f.reminder = Some(v);
+                                        f.menu = None;
+                                    }
+                                    cx.notify();
                                 }))
                                 .test_support(),
-                        )
-                        .when(menu_open == Some(FormMenu::Reminder), |d| {
-                            let mut m = menu_box(t).relative().w(px(200.));
-                            for v in [0u16, 5, 10, 15, 30, 60, 120, 1440] {
-                                let on = mins == v;
-                                m = m.child(
-                                    menu_item(
-                                        format!("reminder-{v}"),
-                                        t,
-                                        on.then_some("check"),
-                                        reminder_label(v),
-                                        false,
-                                    )
-                                    .when(!on, |d| d.pl(px(30.)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(f) =
-                                            this.session().and_then(|s| s.agenda.form.as_mut())
-                                        {
-                                            f.reminder = Some(v);
-                                            f.menu = None;
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .test_support(),
-                                );
-                            }
-                            d.child(crate::ui::popup_below_left(
-                                menu_in("reminder-menu", m),
-                                CONTROL_MD,
-                            ))
-                        }),
-                )
-            });
+                            );
+                        }
+                        d.child(crate::ui::popup_below_left(
+                            menu_in("reminder-menu", m),
+                            CONTROL_MD,
+                        ))
+                    }),
+            )
+        });
     let invite = div()
         .id("form-invite-row")
         .flex()
@@ -3907,7 +3992,8 @@ pub fn form_dialog(
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(form_row(t, "When", when))
+                // Room above and below for the arrows of the time blocks (30/11/2026).
+                .child(form_row(t, "When", when).py(px(8.)))
                 .child(form_row(t, "Repeat", repeat))
                 .child(form_row(
                     t,

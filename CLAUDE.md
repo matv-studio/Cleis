@@ -310,3 +310,6 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Panneaux (D-160) : `ui::resizable(el, PanelDrag { key, right, min, max })` et
   `ui::panel_width(s, key, défaut)` ; la largeur glissée vit dans `Session::panel_drag`, gardée au
   lâcher (`end_panel_resize`, rendu de `main`).
+- GPUI : deux éléments de même id avec `on_hover` se répondent sans fin (essai qui tourne à
+  100 % ; tête et corps d'un jour du calendrier avaient `drop-{day}` : `drop_head` a son id).
+  Un bouton qui ouvre un menu dans une carte qui ferme ses menus au clic : `cx.stop_propagation()`.
