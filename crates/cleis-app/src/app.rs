@@ -323,6 +323,13 @@ pub struct Session {
     pub resize: Option<crate::screens::dnd::Resize>,
     /// A side panel's edge being dragged: its key and the width shown (30/11/2026).
     pub panel_drag: Option<(&'static str, f32)>,
+    /// Side windows going away, since when (01/12/2026: they slide out, `ui::side_out`).
+    pub leaving: std::collections::HashMap<&'static str, std::time::Instant>,
+    /// A tab dragged along the top bar: the pointer's x (the insertion line follows it).
+    pub tab_drag_x: Option<f32>,
+    /// The item and the contact whose inspector is sliding out.
+    pub leaving_entry: Option<EntryId>,
+    pub leaving_contact: Option<cleis_core::ContactId>,
     /// The calendar open below a date box (mockup 35g).
     pub calendar: Option<crate::screens::calendar::Calendar>,
     /// Preferences › Appearance: your own accent colour being chosen (mockup 36).
@@ -829,6 +836,9 @@ pub struct CleisApp {
     pub cloud_hosts: crate::cloud::CloudHosts,
     /// The tests' stand-in for every subscribed link (D-163): read instead of the network.
     pub ics_stand_in: Option<String>,
+    /// When the click-outside layer last closed a menu: the button of that menu, clicked to
+    /// close it, must not open it again with the same click (01/12/2026).
+    pub menus_closed_at: Option<(std::time::Instant, String)>,
     /// The Microsoft page opened to connect Outlook (D-163), for the tests' browser.
     pub outlook_url: Option<String>,
     /// Theme forced on the command line (screenshots); otherwise preferences decide.
@@ -966,6 +976,7 @@ impl CleisApp {
             cloud_after: None,
             cloud_hosts: Default::default(),
             ics_stand_in: None,
+            menus_closed_at: None,
             outlook_url: None,
             _ticker: ticker,
             _subs: vec![],
@@ -999,9 +1010,11 @@ impl CleisApp {
     /// No contact shown: its panel closes (click in the void, its "×").
     pub fn deselect_contact(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.session()
-            && s.selected_contact.take().is_some()
+            && let Some(id) = s.selected_contact.take()
         {
             s.contacts_ui.menu = None;
+            s.leaving_contact = Some(id);
+            self.mark_leaving("contacts-inspector", cx);
             cx.notify();
         }
     }
@@ -1009,9 +1022,11 @@ impl CleisApp {
     /// No item selected: the inspector closes (click in the void, its "×").
     pub fn deselect(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.session()
-            && s.selected.take().is_some()
+            && let Some(id) = s.selected.take()
         {
             s.reveal = false;
+            s.leaving_entry = Some(id);
+            self.mark_leaving("vault-inspector", cx);
             cx.notify();
         }
     }
@@ -1631,6 +1646,10 @@ impl CleisApp {
             customize: false,
             resize: None,
             panel_drag: None,
+            leaving: Default::default(),
+            leaving_entry: None,
+            tab_drag_x: None,
+            leaving_contact: None,
             calendar: None,
             wheel: None,
             tab_dir: 0.,

@@ -325,6 +325,9 @@ pub fn apply(appearance: &Appearance, cx: &mut App) {
     th.radius = RADIUS_MD;
     th.radius_lg = RADIUS_LG;
     th.shadow = false;
+    // A field with the keyboard: its 1 px border takes the focus colour, no second ring outside
+    // it (01/12/2026).
+    th.focus_ring = false;
     let col = &mut th.colors;
     col.background = t.bg;
     col.foreground = t.text;

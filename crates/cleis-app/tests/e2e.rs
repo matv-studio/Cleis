@@ -8407,6 +8407,10 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
     // The sidebar hidden and shown again (Ctrl+\\ does the same).
     act(cx, h, |w, cx| w.click("contacts-sidebar", cx));
+    // It slides out first (01/12/2026).
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
     assert!(!window_has(cx, h, "cf-import"));
     act(cx, h, |w, cx| w.click("contacts-sidebar", cx));
     assert!(window_has(cx, h, "cf-import"));

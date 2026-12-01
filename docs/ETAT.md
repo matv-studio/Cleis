@@ -116,6 +116,14 @@
 - 01/12 (suite) : D-166, maquettes D-165 validées ; corbeille du calendrier retirée (Suppr
   efface, Ctrl+Z), From Cleis en volet fin (flèche haut / bas), Going? ajusté, tables de projets
   No. › Project › Client sans Type. Suite : Library étapes D, C, E.
+- 01/12 (suite) : D-167 (barre latérale de la Library pleine hauteur, extraits de recherche,
+  sélection multiple du calendrier) et D-168 (rétroliens, commentaires, historique des versions,
+  export PDF, pleine largeur, champ ID ; essai `page_links_comments_versions_and_ids`).
+  D-169 : panneaux qui sortent en glissant, fenêtre de côté du calendrier qui change de largeur,
+  croix d'effacement de toutes les recherches, contour 1 px, glisser des onglets à la position du
+  pointeur, Columns qui se referme. Reste avant la 0.3.2 : première connexion sans navigateur
+  ouvert d'office (dossier choisi, agenda en même temps), choix de ce qui est sauvegardé, blocs
+  de la Library (colonnes, sommaire, signet, équation, bloc synchronisé, sous-page).
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

@@ -1246,6 +1246,17 @@ pub fn menu_open(s: &Session) -> bool {
 
 /// Audit U-2: below the open menu (menus are painted last), a layer that closes it when the
 /// pointer goes down anywhere else.
+/// Which menu the layer outside closes (its button's toggle reads it: `just_closed`).
+pub fn open_menu_key(s: &mut Session) -> String {
+    if s.columns_menu.is_some() {
+        "columns".into()
+    } else if let Some(m) = &s.agenda.out_menu {
+        format!("out:{m:?}")
+    } else {
+        String::new()
+    }
+}
+
 pub fn outside(s: &Session, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
     menu_open(s).then(|| {
         div()
@@ -1255,7 +1266,11 @@ pub fn outside(s: &Session, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_menus(cx)),
+                cx.listener(|this, _, _, cx| {
+                    let key = this.session().map(open_menu_key).unwrap_or_default();
+                    this.menus_closed_at = Some((std::time::Instant::now(), key));
+                    this.close_menus(cx)
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,
@@ -2647,6 +2662,14 @@ impl CleisApp {
             s.refilter();
         }
         cx.notify();
+    }
+
+    /// The click that just closed a menu through the layer outside it (a click on the menu's
+    /// own button): it does not open it again.
+    pub fn just_closed(&mut self, key: &str) -> bool {
+        self.menus_closed_at
+            .take()
+            .is_some_and(|(t, k)| k == key && t.elapsed() < std::time::Duration::from_millis(400))
     }
 
     pub fn close_menus(&mut self, cx: &mut Context<Self>) {

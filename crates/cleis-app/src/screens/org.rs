@@ -435,7 +435,11 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     page = page.child(
         head(t, tr("Members"))
             .when_some(o.ui.search.as_ref(), |d, i| {
-                d.child(div().w(px(220.)).child(Input::new(i).id("member-search")))
+                d.child(
+                    div()
+                        .w(px(220.))
+                        .child(crate::ui::search_box(i, "member-search", t, cx)),
+                )
             })
             .child(
                 button("invite", t, BtnKind::Primary, false)
@@ -3118,7 +3122,11 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .border_color(t.line)
         .bg(t.bg)
         .when_some(ui.log_search.as_ref(), |d, i| {
-            d.child(div().w(px(240.)).child(Input::new(i).id("log-search")))
+            d.child(
+                div()
+                    .w(px(240.))
+                    .child(crate::ui::search_box(i, "log-search", t, cx)),
+            )
         })
         // Mockup 32d: with several organizations, the organization is the first filter.
         .when(org_keys.len() > 1, |d| {

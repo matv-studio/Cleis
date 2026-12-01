@@ -473,6 +473,22 @@ impl Render for QuickAccess {
                             .flex_1()
                             .child(Input::new(&self.search).id("qa-search").appearance(false)),
                     )
+                    // Its cross, as every search field (01/12/2026).
+                    .when(!self.search.read(cx).value().is_empty(), |d| {
+                        let st = self.search.clone();
+                        d.child(
+                            icon_button("qa-search-clear", &t, "x", true)
+                                .size(px(20.))
+                                .tooltip(crate::ui::tip(tr("Clear (Esc)")))
+                                .on_click(move |_, window, cx| {
+                                    st.update(cx, |st, cx| {
+                                        st.set_value("", window, cx);
+                                        cx.emit(gpui_kit::component::input::InputEvent::Change);
+                                        st.focus(window, cx);
+                                    })
+                                }),
+                        )
+                    })
                     .when_some(detected, |d, label| {
                         d.child(
                             div()

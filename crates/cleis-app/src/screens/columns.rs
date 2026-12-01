@@ -390,6 +390,10 @@ impl CleisApp {
     }
 
     pub fn toggle_columns_menu(&mut self, table: Table, cx: &mut Context<Self>) {
+        if self.just_closed("columns") {
+            cx.notify();
+            return;
+        }
         if let Some(s) = self.session() {
             s.columns_menu = match s.columns_menu {
                 Some(_) => None,

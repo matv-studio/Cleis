@@ -1145,6 +1145,12 @@ pub fn subscribe_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
 
 impl CleisApp {
     pub fn out_menu(&mut self, m: Option<OutMenu>, cx: &mut Context<Self>) {
+        if let Some(k) = &m
+            && self.just_closed(&format!("out:{k:?}"))
+        {
+            cx.notify();
+            return;
+        }
         if let Some(s) = self.session() {
             s.agenda.out_menu = if s.agenda.out_menu == m { None } else { m };
         }

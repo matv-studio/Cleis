@@ -191,6 +191,9 @@ pub fn render(
                             Some(crate::app::Tab::Contacts) => this.toggle_sidebar("contacts", cx),
                             Some(crate::app::Tab::Library) => this.toggle_lib_sidebar(cx),
                             Some(crate::app::Tab::Calendar) => {
+                                if this.session().is_some_and(|s| s.prefs.calendar.sidebar) {
+                                    this.mark_leaving("calendar", cx);
+                                }
                                 this.calendar_prefs(|p| p.sidebar = !p.sidebar, cx)
                             }
                             _ => return,
@@ -511,7 +514,6 @@ fn topbar(
         };
         let movable = tab != Tab::Settings;
         let tid: SharedString = id.clone().into();
-        let order2 = order.clone();
         let mut el = shape()
             .id(SharedString::from(id))
             .cursor_pointer()
@@ -523,11 +525,17 @@ fn topbar(
                 }
                 this.open_tab(tab, scope.clone(), cx);
             }))
-            // Dragged sideways, the tabs change order (D-161).
+            // Dragged sideways, the tabs change order (D-161); let go over a tab, it goes to
+            // the side of its middle where the pointer is (01/12/2026).
             .when(movable, |d| {
+                let order2 = order.clone();
+                let d = d.on_drop(cx.listener(
+                    move |this, dt: &super::dnd::DraggedTab, window, cx| {
+                        cx.stop_propagation();
+                        this.drop_tab(&order2, &dt.id, f32::from(window.mouse_position().x), cx)
+                    },
+                ));
                 let ghost_t = t.clone();
-                let tid2 = tid.clone();
-                let accent = t.accent_soft;
                 d.on_drag(
                     super::dnd::DraggedTab {
                         id: tid.clone(),
@@ -538,24 +546,6 @@ fn topbar(
                         cx.new(|_| super::dnd::TabGhost(l, tt))
                     },
                 )
-                .drag_over::<super::dnd::DraggedTab>(move |d, _, _, _| d.bg(accent))
-                .on_drop(cx.listener(
-                    move |this, d: &super::dnd::DraggedTab, _, cx| {
-                        let mut o = order2.clone();
-                        o.retain(|x| x != "tab-Settings");
-                        let Some(from) = o.iter().position(|x| *x == d.id.as_ref()) else {
-                            return;
-                        };
-                        let moved = o.remove(from);
-                        let to = o
-                            .iter()
-                            .position(|x| *x == tid2.as_ref())
-                            .map(|i| if i >= from { i + 1 } else { i })
-                            .unwrap_or(o.len());
-                        o.insert(to.min(o.len()), moved);
-                        this.update_prefs(move |p| p.tab_order = o, cx);
-                    },
-                ))
             });
         el = if active {
             // Drawn in the layer above; here only its room and its click.
@@ -615,7 +605,59 @@ fn topbar(
         }
         None => top.on_children_prepainted(crate::ui::measure_row("topbar-tabs", 0)),
     };
-    let nav = nav.child(top);
+    // A tab dragged (01/12/2026): it goes between the two tabs around the pointer, wherever on
+    // the bar it is let go; a line shows where.
+    let n_tabs = order.len();
+    let drop_line = s.tab_drag_x.filter(|_| cx.has_active_drag()).and_then(|x| {
+        let (nav_x, b) = TAB_PLACES.with(|p| p.borrow().clone());
+        let slot = tab_slot(x, &b);
+        let edge = match b.get(slot) {
+            Some((x0, _)) => *x0,
+            None => b.last().map(|(x0, w)| x0 + w)?,
+        };
+        Some(edge - nav_x)
+    });
+    let order3 = order.clone();
+    let nav = nav
+        .child(top)
+        .on_children_prepainted(move |bounds, _, _| {
+            let nav_x = bounds.first().map_or(0., |b| f32::from(b.origin.x));
+            // The movable tabs (Settings, last, stays).
+            let v: Vec<(f32, f32)> = bounds
+                .iter()
+                .take(n_tabs.saturating_sub(1))
+                .map(|b| (f32::from(b.origin.x), f32::from(b.size.width)))
+                .collect();
+            TAB_PLACES.with(|p| *p.borrow_mut() = (nav_x, v));
+        })
+        .on_drag_move::<super::dnd::DraggedTab>(cx.listener(
+            |this, e: &gpui_kit::DragMoveEvent<super::dnd::DraggedTab>, _, cx| {
+                let x = f32::from(e.event.position.x);
+                if let Some(s) = this.session()
+                    && s.tab_drag_x != Some(x)
+                {
+                    s.tab_drag_x = Some(x);
+                    cx.notify();
+                }
+            },
+        ))
+        .on_drop(
+            cx.listener(move |this, d: &super::dnd::DraggedTab, window, cx| {
+                this.drop_tab(&order3, &d.id, f32::from(window.mouse_position().x), cx)
+            }),
+        )
+        .when_some(drop_line, |d, x| {
+            d.child(
+                div()
+                    .absolute()
+                    .top(px(8.))
+                    .bottom(px(4.))
+                    .left(px(x - 1.))
+                    .w(px(2.))
+                    .rounded_full()
+                    .bg(t.accent_text),
+            )
+        });
     let primary = match s.tab {
         Tab::Vault => Some(("new-item", "New password")),
         Tab::Contacts => Some(("new-contact", "New contact")),
@@ -2315,6 +2357,21 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                         ),
                     ))
                 })
+                // Hidden: it slides out first (01/12/2026).
+                .when_some(
+                    crate::ui::leaving(s, "vault")
+                        .filter(|_| s.prefs.hidden_sidebars.contains("vault")),
+                    |d, since| {
+                        let w = f32::from(crate::ui::panel_width(s, "vault-side", SIDEBAR_W));
+                        d.child(crate::ui::side_out(
+                            "vault-side",
+                            since,
+                            false,
+                            w,
+                            super::sidebar::render(s, t, cx),
+                        ))
+                    },
+                )
                 .when(s.filter == Filter::Trash, |d| {
                     d.child(super::trash::page(s, t, cx))
                 })
@@ -2341,11 +2398,50 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                                     t,
                                     cx,
                                 ))
-                            }),
+                            })
+                            // Closed: it slides out first (01/12/2026).
+                            .when_some(
+                                crate::ui::leaving(s, "vault-inspector")
+                                    .filter(|_| s.selected.is_none())
+                                    .and_then(|since| {
+                                        let id = s.leaving_entry?;
+                                        Some((
+                                            since,
+                                            s.entries.iter().find(|e| e.id == id)?.clone(),
+                                        ))
+                                    }),
+                                |d, (since, e)| {
+                                    let w = f32::from(crate::ui::panel_width(
+                                        s,
+                                        "vault-inspector",
+                                        INSPECTOR_W,
+                                    ));
+                                    d.child(crate::ui::side_out(
+                                        "vault-inspector",
+                                        since,
+                                        true,
+                                        w,
+                                        super::inspector::render(s, &e, t, cx),
+                                    ))
+                                },
+                            ),
                     }
                 }),
         )
         .child(statusbar(s, t))
+}
+
+thread_local! {
+    /// The top bar's left edge and its movable tabs (left edge, width), in the window, at the
+    /// last frame: where a dragged tab goes.
+    static TAB_PLACES: std::cell::RefCell<(f32, Vec<(f32, f32)>)> = Default::default();
+}
+
+/// Where a tab let go at `x` goes: before the first tab whose middle is right of it.
+fn tab_slot(x: f32, tabs: &[(f32, f32)]) -> usize {
+    tabs.iter()
+        .position(|(x0, w)| x <= x0 + w / 2.)
+        .unwrap_or(tabs.len())
 }
 
 /// The active tab (charter §5, like an index divider): its fill flares into the stage with two
@@ -2860,7 +2956,52 @@ pub fn sidebar_toggle(
 }
 
 impl CleisApp {
+    /// A tab let go at `x`: it goes between the tabs around the pointer.
+    fn drop_tab(&mut self, order: &[String], id: &str, x: f32, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.tab_drag_x = None;
+        }
+        let b = TAB_PLACES.with(|p| p.borrow().1.clone());
+        let mut o = order.to_vec();
+        o.retain(|x| x != "tab-Settings");
+        let Some(from) = o.iter().position(|x| x == id) else {
+            return;
+        };
+        let slot = tab_slot(x, &b);
+        let moved = o.remove(from);
+        // The slot counts the tab dragged: one less once it is taken out before it.
+        let to = if slot > from { slot - 1 } else { slot };
+        o.insert(to.min(o.len()), moved);
+        self.update_prefs(move |p| p.tab_order = o, cx);
+    }
+
+    /// A side window starts going: drawn sliding out, then dropped (a frame after its end).
+    pub fn mark_leaving(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.leaving.insert(key, std::time::Instant::now());
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(crate::ui::LEAVE_MS + 80))
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    s.leaving.remove(key);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn toggle_sidebar(&mut self, tab: &'static str, cx: &mut Context<Self>) {
+        if self
+            .session()
+            .is_some_and(|s| !s.prefs.hidden_sidebars.contains(tab))
+        {
+            self.mark_leaving(tab, cx);
+        }
         self.update_prefs(
             |p| {
                 if !p.hidden_sidebars.remove(tab) {

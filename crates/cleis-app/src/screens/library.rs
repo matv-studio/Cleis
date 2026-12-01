@@ -673,6 +673,20 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         div().flex_none().h_full().child(sidebar(s, t, cx)),
                     ))
                 })
+                // Hidden: it slides out first (01/12/2026).
+                .when_some(
+                    crate::ui::leaving(s, "library").filter(|_| !side),
+                    |d, since| {
+                        let w = f32::from(crate::ui::panel_width(s, "library-side", SIDEBAR_W));
+                        d.child(crate::ui::side_out(
+                            "lib-side",
+                            since,
+                            false,
+                            w,
+                            sidebar(s, t, cx),
+                        ))
+                    },
+                )
                 .child(
                     div()
                         .flex_1()
@@ -3389,6 +3403,9 @@ impl CleisApp {
     }
 
     pub fn toggle_lib_sidebar(&mut self, cx: &mut Context<Self>) {
+        if self.session().is_some_and(|s| !s.prefs.library.no_sidebar) {
+            self.mark_leaving("library", cx);
+        }
         self.update_prefs(|p| p.library.no_sidebar = !p.library.no_sidebar, cx);
     }
 

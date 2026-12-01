@@ -723,12 +723,28 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let fit = fit(s);
     // The panel on the right (30/11/2026): Today, the next event, My tasks; a task clicked
     // widens it, its subtasks beside the list. A card clicked shows its detail in its place.
-    let side: Option<AnyElement> = match detail_panel(s, t, cx) {
-        Some(dp) => Some(dp),
-        None => (p.panel && !team_view).then(|| {
+    // The right panel and a card shown share one window (01/12/2026): going from one to the
+    // other, its width glides from the one to the other; nothing comes in again.
+    let shared = p.panel && !team_view;
+    let side: Option<AnyElement> = match (shared, s.agenda.detail.is_some()) {
+        (false, true) => detail_panel(s, t, cx),
+        // Hidden: it slides out first (01/12/2026).
+        (false, false) => crate::ui::leaving(s, "cal-panel")
+            .filter(|_| !team_view)
+            .map(|since| {
+                crate::ui::side_out("cal-panel", since, true, panel_w(s), panel(s, t, cx))
+                    .into_any_element()
+            }),
+        (true, card) => Some({
             let open = s.agenda.task.is_some();
             let pw = panel_w(s);
-            let w = if open { pw + DETAIL_W } else { pw };
+            let w = if card {
+                DETAIL_W
+            } else if open {
+                pw + DETAIL_W
+            } else {
+                pw
+            };
             // Dragged: the width follows the pointer, no glide.
             let dragging = s.panel_drag.is_some_and(|(k, _)| k == "cal-panel");
             let way = if dragging {
@@ -736,19 +752,19 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             } else {
                 s.agenda.moves.track("cal-panel", [w, 0.])
             };
+            let inner: AnyElement = match detail_box(s, t, cx) {
+                Some(d) if card => d.into_any_element(),
+                _ => panel(s, t, cx).into_any_element(),
+            };
             let el = crate::ui::move_to(
                 "cal-panel",
-                div()
-                    .h_full()
-                    .flex_none()
-                    .overflow_hidden()
-                    .child(panel(s, t, cx)),
+                div().h_full().flex_none().overflow_hidden().child(inner),
                 way,
                 |d, w, _| d.w(px(w)),
             );
             let wrap = div().id("cal-panel-wrap").flex_none().h_full().child(el);
             // Its inner edge widens it, as the other tabs' side windows (D-161).
-            if open {
+            if open || card {
                 wrap.into_any_element()
             } else {
                 crate::ui::resizable(
@@ -810,6 +826,19 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         ),
                     ))
                 })
+                // Hidden: it slides out first (01/12/2026).
+                .when_some(
+                    crate::ui::leaving(s, "calendar").filter(|_| !fit.sidebar),
+                    |d, since| {
+                        d.child(crate::ui::side_out(
+                            "cal-side",
+                            since,
+                            false,
+                            side_w(s),
+                            sidebar(s, t, cx),
+                        ))
+                    },
+                )
                 .child(
                     div()
                         .flex_1()
@@ -1469,11 +1498,12 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .child(
             icon_button("cal-sidebar", t, "panelLeft", false)
                 .tooltip(tip(tr("Show or hide the sidebar")))
-                .on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.calendar_prefs(|p| p.sidebar = !p.sidebar, cx)
-                    }),
-                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.session().is_some_and(|s| s.prefs.calendar.sidebar) {
+                        this.mark_leaving("calendar", cx);
+                    }
+                    this.calendar_prefs(|p| p.sidebar = !p.sidebar, cx)
+                }))
                 .test_support(),
         )
         .child(
@@ -1525,11 +1555,12 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             d.child(
                 icon_button("cal-panel", t, "panelRight", false)
                     .tooltip(tip(tr("Show or hide the panel")))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.calendar_prefs(|p| p.panel = !p.panel, cx)
-                        }),
-                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.session().is_some_and(|s| s.prefs.calendar.panel) {
+                            this.mark_leaving("cal-panel", cx);
+                        }
+                        this.calendar_prefs(|p| p.panel = !p.panel, cx)
+                    }))
                     .test_support(),
             )
         })
@@ -3221,7 +3252,8 @@ fn event_detail(
 }
 
 /// The panel of the event or task clicked, in place of the panel on the right.
-fn detail_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+/// The card shown: its box, without any entrance (the caller animates it).
+fn detail_box(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
     let body: AnyElement = match s.agenda.detail? {
         Detail::Event(id) => {
             let e = s.agenda.events.iter().find(|e| e.id == id)?;
@@ -3232,30 +3264,31 @@ fn detail_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
             task_detail(s, k, true, t, cx).into_any_element()
         }
     };
+    Some(
+        div().h_full().flex_none().child(
+            div()
+                .id("work-detail")
+                .w(px(DETAIL_W))
+                .flex_none()
+                .h_full()
+                .bg(t.surface)
+                .border_l_1()
+                .border_color(t.line)
+                .flex()
+                .flex_col()
+                .child(body)
+                .test_support(),
+        ),
+    )
+}
+
+/// The card shown when the right panel is hidden: it slides in.
+fn detail_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
     let key = match s.agenda.detail? {
         Detail::Event(id) => format!("detail-{id}"),
         Detail::Task(id) => format!("detail-{id}"),
     };
-    Some(
-        crate::ui::panel_in(
-            key,
-            div().h_full().flex_none().child(
-                div()
-                    .id("work-detail")
-                    .w(px(DETAIL_W))
-                    .flex_none()
-                    .h_full()
-                    .bg(t.surface)
-                    .border_l_1()
-                    .border_color(t.line)
-                    .flex()
-                    .flex_col()
-                    .child(body)
-                    .test_support(),
-            ),
-        )
-        .into_any_element(),
-    )
+    Some(crate::ui::panel_in(key, detail_box(s, t, cx)?).into_any_element())
 }
 
 // ---------- right panel ----------
@@ -3951,11 +3984,12 @@ pub fn form_dialog(
                     .overflow_y_scroll()
                     .flex()
                     .flex_col();
-                m = m.child(
-                    div()
-                        .p(px(4.))
-                        .child(crate::ui::Input::new(&f.search).id("project-search")),
-                );
+                m = m.child(div().p(px(4.)).child(crate::ui::search_box(
+                    &f.search,
+                    "project-search",
+                    t,
+                    cx,
+                )));
                 list = list.child(
                     menu_item(
                         "project-none",

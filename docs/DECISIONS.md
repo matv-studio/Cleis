@@ -2000,6 +2000,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     ancienne à la plus récente. Created / Last edited montrent déjà qui (visage) : pas de champs
     « by » à part.
 
+- **D-169 (01/12/2026) — panneaux qui sortent, fenêtre de côté, champs de recherche**
+  Demande du 01/12 (tour d'interface avant la 0.3.2).
+  - **Fermeture des panneaux** : chaque barre latérale (Vault, Contacts, Library, Calendar), le
+    panneau de droite du calendrier et les inspecteurs du Vault et des Contacts glissent hors de
+    l'écran en 180 ms (`ui::side_out`, `LEAVE_MS`), au lieu de disparaître. `Session::leaving`
+    garde l'heure du départ (`mark_leaving` redessine à la fin) ; l'inspecteur garde l'élément
+    quitté (`leaving_entry`, `leaving_contact`) le temps de l'animation.
+  - **Fenêtre de côté du calendrier** : le panneau (tâches, invitations) et la carte d'un
+    événement ou d'une tâche sont une même fenêtre ; passer de l'un à l'autre anime la largeur
+    (`move_to("cal-panel")`) au lieu de rejouer l'entrée. L'entrée ne joue qu'à l'ouverture.
+  - **Champs de recherche** : tous passent par `ui::search_box` (croix d'effacement alignée à
+    droite, 20 px), Quick Access compris. Contour des champs : 1 px teinté par l'accent au focus
+    (`focus_ring = false` de gpui-component), plus d'anneau extérieur.
+  - **Customize des Contacts** : pastille rouge avant le nom, comme le Vault (colonne de croix à
+    droite retirée).
+  - **Glisser des onglets** : la place se choisit par la position du pointeur (moitié gauche d'un
+    onglet : avant lui), une barre d'accent montre l'endroit ; lâcher sur un onglet compte aussi.
+  - **Bouton qui ouvre un menu** : un second clic le ferme. La couche « clic ailleurs » note le
+    menu qu'elle vient de fermer (`menus_closed_at`, `just_closed`), le bouton ne le rouvre pas
+    dans la même image (Columns, couleurs et comptes de Settings › Calendar).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

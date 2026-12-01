@@ -1178,8 +1178,11 @@ pub fn search_box(
         .id(id)
         .prefix(icon("search", 16., t.text_muted))
         .when(has_text, |i| {
+            // Small, flush with the field's right edge (01/12/2026).
             i.suffix(
                 icon_button(SharedString::from(format!("{id}-clear")), t, "x", true)
+                    .size(px(20.))
+                    .mr(px(-4.))
                     .tooltip(tip(crate::i18n::tr("Clear (Esc)")))
                     .on_click(move |_, window, cx| clear(window, cx))
                     .test_support(),
@@ -1623,6 +1626,42 @@ pub fn toast_in(key: &str, life: std::time::Duration, el: Div) -> gpui_kit::Anim
 }
 
 /// A side window shown again (D-161): it slides in from its edge while fading in, 150 ms.
+/// How long a side window takes to go (01/12/2026).
+pub const LEAVE_MS: u64 = 180;
+
+/// A side window still going away: drawn while it slides out.
+pub fn leaving(s: &crate::app::Session, key: &str) -> Option<std::time::Instant> {
+    s.leaving
+        .get(key)
+        .copied()
+        .filter(|t| t.elapsed() < std::time::Duration::from_millis(LEAVE_MS + 60))
+}
+
+/// A side window sliding out towards its edge: its width closes from `width` to nothing while
+/// it fades, the days or the list beside it widening in step. `since` starts it once.
+pub fn side_out(
+    key: &str,
+    since: std::time::Instant,
+    right: bool,
+    width: f32,
+    el: impl IntoElement,
+) -> gpui_kit::AnimationElement<gpui_kit::Div> {
+    use gpui_kit::AnimationExt;
+    div()
+        .h_full()
+        .flex_none()
+        .overflow_hidden()
+        .flex()
+        .when(right, |d| d.justify_start())
+        .child(div().h_full().flex_none().w(px(width)).child(el))
+        .with_animation(
+            ElementId::Name(format!("{key}-out-{since:?}").into()),
+            gpui_kit::Animation::new(std::time::Duration::from_millis(LEAVE_MS))
+                .with_easing(gpui_kit::ease_out_quint()),
+            move |d, v| d.w(px(width * (1. - v))).opacity(1. - v),
+        )
+}
+
 pub fn side_in<E: Styled + IntoElement + 'static>(
     key: impl Into<SharedString>,
     right: bool,

@@ -855,10 +855,25 @@ fn contact_cell(
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
     let id = c.id;
-    let base = cell(contact_col_width(s, col));
+    let editing = s.customize && col.id.0 == "name";
+    // Customizing, the name grows by the cross before it (as in the Vault).
+    let base = cell(contact_col_width(s, col) + if editing { 26. } else { 0. });
     match col.id.0.as_str() {
+        // Customize (01/12/2026, as the Vault's mockup 35f): the red cross before the contact
+        // moves it to the trash (Ctrl+Z brings it back).
         "name" => base
             .gap(px(8.))
+            .when(editing, |d| {
+                d.child(super::sidebar::remove_badge(
+                    &format!("c-trash-{id}"),
+                    t,
+                    tr("Move to trash"),
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.ask_delete_contact(id, cx)
+                    }),
+                ))
+            })
             .child(contact_avatar(t, c, 22.))
             .child(
                 div()
@@ -1031,21 +1046,25 @@ fn table(
     let ncols = cols.len();
     for (ci, c) in cols.iter().enumerate() {
         head = head.child(
-            cell(contact_col_width(s, c))
-                .relative()
-                .on_drag_move(super::dnd::on_resize_move(c.table, &c.id, cx))
-                .child(super::dnd::col_grip(c.table, &c.id, ci + 1 < ncols, t, cx))
-                .when(c.id.0 == "name", |d| {
-                    d.text_color(t.text)
-                        .child(format!("{} ↑", crate::i18n::tr_owned(&c.name)))
-                })
-                .when(c.id.0 != "name", |d| {
-                    d.child(crate::i18n::tr_owned(&c.name))
-                }),
+            cell(
+                contact_col_width(s, c)
+                    + if s.customize && c.id.0 == "name" {
+                        26.
+                    } else {
+                        0.
+                    },
+            )
+            .relative()
+            .on_drag_move(super::dnd::on_resize_move(c.table, &c.id, cx))
+            .child(super::dnd::col_grip(c.table, &c.id, ci + 1 < ncols, t, cx))
+            .when(c.id.0 == "name", |d| {
+                d.text_color(t.text)
+                    .child(format!("{} ↑", crate::i18n::tr_owned(&c.name)))
+            })
+            .when(c.id.0 != "name", |d| {
+                d.child(crate::i18n::tr_owned(&c.name))
+            }),
         );
-    }
-    if s.customize {
-        head = head.child(div().flex_none().w(px(40.)));
     }
     // A click below the rows lets go of the contact and closes its panel.
     let mut rows = div()
@@ -1109,26 +1128,6 @@ fn table(
             .on_click(cx.listener(select(id)));
         for col in &cols {
             row = row.child(contact_cell(s, c, col, selected, t, cx));
-        }
-        // Customizing (30/11/2026): the cross moves the contact to the trash.
-        if s.customize {
-            row = row.child(
-                div()
-                    .flex_none()
-                    .w(px(40.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        icon_button(SharedString::from(format!("c-trash-{id}")), t, "x", true)
-                            .tooltip(tip(tr("Move to the trash")))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.ask_delete_contact(id, cx)
-                            }))
-                            .test_support(),
-                    ),
-            );
         }
         if s.aimed(super::ctx::CtxTarget::Contact(id)) {
             row = row.relative().child(super::ctx::aim_ring(t, RADIUS_SM));
@@ -1464,6 +1463,20 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         ),
                     ))
                 })
+                .when_some(
+                    crate::ui::leaving(s, "contacts")
+                        .filter(|_| s.prefs.hidden_sidebars.contains("contacts")),
+                    |d, since| {
+                        let w = f32::from(crate::ui::panel_width(s, "contacts-side", SIDEBAR_W));
+                        d.child(crate::ui::side_out(
+                            "contacts-side",
+                            since,
+                            false,
+                            w,
+                            sidebar(s, t, cx),
+                        ))
+                    },
+                )
                 .child(center)
                 .when(ui.filter != ContactFilter::Merge, |d| {
                     d.when_some(shown.zip(ui.editor.as_ref()), |d, (c, ed)| {
@@ -1484,7 +1497,28 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             cx,
                         ))
                     })
-                }),
+                })
+                // Closed: it slides out first (01/12/2026).
+                .when_some(
+                    crate::ui::leaving(s, "contacts-inspector")
+                        .filter(|_| sel.is_none())
+                        .and_then(|since| {
+                            let id = s.leaving_contact?;
+                            let c = s.contacts.iter().find(|c| c.id == id)?;
+                            Some((since, c, ui.editor.as_ref()?))
+                        }),
+                    |d, (since, c, ed)| {
+                        let w =
+                            f32::from(crate::ui::panel_width(s, "contacts-inspector", INSPECTOR_W));
+                        d.child(crate::ui::side_out(
+                            "contacts-inspector",
+                            since,
+                            true,
+                            w,
+                            inspector(s, c, ed, t, cx),
+                        ))
+                    },
+                ),
         )
         .child(
             div()

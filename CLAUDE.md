@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-168,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-169,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -354,3 +354,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   temps que sa suppression parte ; `agenda_org::reload` efface le reste de la corbeille de 0.3.1.
   Volet du bas d'une barre latérale : `ui::panel_head` (flèche haut / bas).
 
+- Panneaux qui sortent (D-169) : fermer un panneau passe par `mark_leaving(clé, cx)` puis
+  `ui::side_out(clé, s.leaving(...), droite, largeur, el)` au rendu ; dans les essais,
+  `advance_clock(400 ms)` avant de chercher ce qui est derrière. Un bouton qui ouvre un menu
+  vérifie `just_closed(clé)` (sinon la couche « clic ailleurs » ferme et le bouton rouvre).
