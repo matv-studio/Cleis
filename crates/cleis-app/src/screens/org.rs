@@ -5543,6 +5543,52 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         // 30/11/2026: the contacts' trash (two deleted), customizing the contacts.
+        // D-161: several items picked, a type's menu, the calendar's search.
+        "vault-picked" | "contacts-picked" => {
+            if let Some(s) = app.session() {
+                if m == "vault-picked" {
+                    let ids: Vec<_> = s.visible.iter().take(3).map(|i| s.entries[*i].id).collect();
+                    s.picked.extend(ids);
+                    s.selected = None;
+                } else {
+                    s.tab = crate::app::Tab::Contacts;
+                    let ids: Vec<_> = super::contacts::listed(s)
+                        .iter()
+                        .take(3)
+                        .map(|c| c.id)
+                        .collect();
+                    s.picked_contacts.extend(ids);
+                    s.selected_contact = None;
+                }
+            }
+        }
+        "contact-type-menu" => {
+            super::contact_types::demo(app.session().expect("open"));
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+                s.contacts_ui.type_menu = s.contact_types.first().map(|t| t.id.clone());
+            }
+        }
+        // Audit 01/12/2026: a contact's Linked tab, its events and the pages that name it.
+        "contact-linked" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+                let who = s.agenda.events.iter().find_map(|e| {
+                    e.people.iter().find_map(|p| match p {
+                        cleis_core::work::Person::Contact(c) => Some(*c),
+                        _ => None,
+                    })
+                });
+                s.selected_contact = who;
+                s.contacts_ui.tab = 1;
+            }
+        }
+        "cal-search" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Calendar;
+                s.agenda.query = "review".into();
+            }
+        }
         // D-161: a French Outlook export, its columns then its review.
         "contact-import" | "contact-import-review" | "contact-import-file" => {
             if let Some(s) = app.session() {

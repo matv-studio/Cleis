@@ -1704,6 +1704,10 @@ impl UndoKeeper {
     pub fn redo(&mut self) -> bool {
         self.undo.redo().unwrap_or(false)
     }
+    /// Steps that Ctrl+Z can take back (one more after each change made a step).
+    pub fn steps(&self) -> usize {
+        self.undo.undo_count()
+    }
     /// A change begins: `step`, one of its own (a block moved, copied, taken away…), never
     /// merged with the typing before or after it; else typing, grouped with the typing just
     /// before (D-155). Every commit until [`Self::end`] is one step.

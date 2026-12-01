@@ -132,7 +132,7 @@ impl SidebarShortcuts {
 /// macOS), a bare key allowed only for `Del`, `Backspace` and F1-F24.
 pub const APP_KEYS: [(&str, &str, &str); 8] = [
     ("lock", "Lock", "Ctrl+L"),
-    ("new", "New password", "Ctrl+N"),
+    ("new", "New item", "Ctrl+N"),
     ("search", "Search", "Ctrl+F"),
     ("copy_user", "Copy username", "Ctrl+C"),
     ("copy_pass", "Copy password", "Ctrl+Shift+C"),

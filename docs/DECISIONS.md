@@ -1864,6 +1864,23 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : animations de sortie (GPUI) ; vue Cartes du Vault et des contacts sans cases
     (Ctrl/Maj+clic suffit).
 
+- **D-162 (01/12/2026) — audit complet après la 0.3.1** (`docs/AUDIT-2026-12-01.md`).
+  - Annulation de la Library : un ordre global des changements (`LibraryUi::undo_order`,
+    `redo_order`, rempli par `lib_edit` quand le gardien de la page compte un pas de plus) ;
+    Ctrl+Z défait le dernier changement de la Library, quelle que soit la page (une page mise à
+    la corbeille depuis l'arbre revient). Pourquoi : un gardien Loro par page, et Ctrl+Z ne
+    voyait que la page ouverte.
+  - Calendrier : `UndoStep` porte l'état « à la corbeille » (`trashed_events`, `trashed_tasks`)
+    pour que rétablir une suppression la renvoie à la corbeille ; Ctrl+Z seulement quand aucune
+    boîte n'a le clavier.
+  - Suppr dans la Library : seulement la page visée par son menu, jamais la page ouverte (Suppr y
+    efface des blocs choisis).
+  - Fiche contact › Linked : éléments du Vault, puis événements / tâches, puis pages ; la Library
+    est chargée à l'ouverture des Contacts (comme pour le Calendrier).
+  - Une seule écriture des tailles (`lib_files::size_text`).
+  - En suspens : lots B1 à B4 de l'audit (champs relation / cumul, vues Galerie / Chronologie,
+    blocs colonnes, historique des versions, export .ics, intégration Outlook / Teams).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

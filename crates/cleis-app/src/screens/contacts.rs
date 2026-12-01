@@ -2503,6 +2503,148 @@ fn linked(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> D
                 )
                 .when(open, |d| d.child(deferred(crate::ui::drop_in(pick)))),
         )
+        .children(uses(s, c, t, cx))
+}
+
+/// Where else the contact is (audit 01/12/2026): the events and tasks of the calendar it takes
+/// part in, the Library's pages that mention it or whose rows name it. A click opens them.
+fn uses(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div> {
+    use cleis_core::library::Cell;
+    use cleis_core::work::Person;
+    let who = Person::Contact(c.id);
+    let key = format!("contact:{}", c.id);
+    let line = |id: SharedString, icon_name: &'static str, title: String, when: String| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(32.))
+            .px(px(8.))
+            .bg(t.bg)
+            .border_1()
+            .border_color(t.line)
+            .rounded(RADIUS_MD)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(icon(icon_name, 14., t.text_muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .child(when),
+            )
+    };
+    let mut out = vec![];
+    // The calendar: the latest first.
+    let mut work: Vec<(
+        i64,
+        Option<cleis_core::EventId>,
+        Option<cleis_core::TaskId>,
+        String,
+    )> = s
+        .agenda
+        .events
+        .iter()
+        .filter(|e| e.people.contains(&who))
+        .map(|e| (e.day, Some(e.id), None, e.title.clone()))
+        .chain(
+            s.agenda
+                .tasks
+                .iter()
+                .filter(|k| k.assignees.contains(&who))
+                .map(|k| (k.day.unwrap_or(i64::MAX), None, Some(k.id), k.title.clone())),
+        )
+        .collect();
+    if !work.is_empty() {
+        work.sort_by_key(|w| std::cmp::Reverse(w.0));
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for (day, ev, task, title) in work.into_iter().take(20) {
+            let id = ev
+                .map(|e| format!("cuse-ev-{e}"))
+                .or(task.map(|k| format!("cuse-task-{k}")))
+                .unwrap_or_default();
+            let when = if day == i64::MAX {
+                tr("No date").to_owned()
+            } else {
+                crate::format::date(day * 86_400)
+            };
+            let icon_name = if ev.is_some() { "calendar" } else { "check" };
+            list = list.child(
+                line(id.into(), icon_name, title, when)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_tab(crate::app::Tab::Calendar, None, cx);
+                        this.open_found(day, ev, task, window, cx);
+                    }))
+                    .test_support(),
+            );
+        }
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(field_head(t, "Calendar", None::<Div>))
+                .child(list),
+        );
+    }
+    // The Library: pages that mention the contact, rows that name it.
+    let mut pages: Vec<(i64, cleis_core::PageId, String)> = s
+        .library
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.meta.trashed.is_none())
+        .filter(|(_, n)| {
+            n.cells
+                .values()
+                .any(|v| matches!(v, Cell::Contact(x) if *x == c.id))
+                || n.blocks
+                    .iter()
+                    .any(|b| b.text.contains(&key) || b.target.as_deref() == Some(key.as_str()))
+        })
+        .map(|(id, n)| (n.meta.updated, *id, n.meta.title.clone()))
+        .collect();
+    if !pages.is_empty() {
+        pages.sort_by_key(|p| std::cmp::Reverse(p.0));
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for (updated, page, title) in pages.into_iter().take(20) {
+            let title = if title.is_empty() {
+                tr("Untitled").to_owned()
+            } else {
+                title
+            };
+            list = list.child(
+                line(
+                    format!("cuse-page-{page}").into(),
+                    "file",
+                    title,
+                    crate::format::date(updated),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.load_library();
+                    this.open_page(page, window, cx);
+                }))
+                .test_support(),
+            );
+        }
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(field_head(t, "Library", None::<Div>))
+                .child(list),
+        );
+    }
+    out
 }
 
 fn history(c: &Contact, t: &Tokens) -> Div {

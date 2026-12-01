@@ -208,7 +208,7 @@ for theme in ${THEMES:-dark}; do
   # D-161: the calendar's trash, folded headings, the sidebar's toggle and ctx menus.
   shot "cal-trash-$theme" --demo --unlocked --tab calendar --cal trash --theme $theme
   shot "ctx-contacts-sidebar-$theme" --demo --unlocked --menu ctx-contacts-sidebar --theme $theme
-  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-import contact-import-review contact-import-file; do
+  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-import contact-import-review contact-import-file vault-picked contacts-picked contact-type-menu cal-search contact-linked; do
     shot "$m-$theme" --demo --unlocked --menu $m --theme $theme
   done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme

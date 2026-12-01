@@ -1552,11 +1552,11 @@ impl CleisApp {
                     o.full.extend(spaces);
                     o.again = true;
                     s.toast = Some(
-                        format!(
-                            "{} change{} refused by your role: put back",
-                            refused.len(),
-                            if refused.len() == 1 { "" } else { "s" }
-                        )
+                        if refused.len() == 1 {
+                            crate::i18n::tr_owned("1 change refused by your role: put back")
+                        } else {
+                            crate::trf!("{} changes refused by your role: put back", refused.len())
+                        }
                         .into(),
                     );
                 }

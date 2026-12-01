@@ -445,7 +445,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                     div()
                         .text_size(TEXT_SM)
                         .text_color(t.text_muted)
-                        .child(crate::trf!("{} KB", size.div_ceil(1024))),
+                        .child(crate::format::size(*size)),
                 )
                 .child(
                     button(

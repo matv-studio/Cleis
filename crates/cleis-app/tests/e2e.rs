@@ -8346,6 +8346,49 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
         Phase::Main(s) => s.prefs.folded_sections.contains("cf-mine"),
         _ => false,
     }));
+    // Linked (audit 01/12): the events a contact takes part in and the Library's pages that
+    // name it, each opening where it lives.
+    let (who, ev_of, page_of) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (e, who) = s
+            .agenda
+            .events
+            .iter()
+            .find_map(|e| {
+                e.people.iter().find_map(|p| match p {
+                    cleis_core::work::Person::Contact(c) => Some((e.id, *c)),
+                    _ => None,
+                })
+            })
+            .unwrap();
+        let page = s.library.nodes.iter().find_map(|(id, n)| {
+            n.cells
+                .values()
+                .any(|v| matches!(v, cleis_core::library::Cell::Contact(x) if *x == who))
+                .then_some(*id)
+        });
+        (who, e, page)
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.selected_contact = Some(who);
+        }
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.click("ctab-Linked", cx));
+    let ev_line: &'static str = format!("cuse-ev-{ev_of}").leak();
+    assert!(window_has(cx, h, ev_line));
+    if let Some(page) = page_of {
+        assert!(window_has(cx, h, &format!("cuse-page-{page}")));
+    }
+    act(cx, h, |w, cx| w.click(ev_line, cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) =>
+            s.tab == cleis_app::app::Tab::Calendar
+                && s.agenda.detail == Some(cleis_app::screens::agenda::Detail::Event(ev_of)),
+        _ => false,
+    }));
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
     // The sidebar hidden and shown again (Ctrl+\\ does the same).
     act(cx, h, |w, cx| w.click("contacts-sidebar", cx));
     assert!(!window_has(cx, h, "cf-import"));
@@ -8381,6 +8424,85 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
                 && s.agenda.detail == Some(cleis_app::screens::agenda::Detail::Event(ev)),
         _ => false,
     }));
+
+    // The item keys on the Calendar (audit 01/12): Ctrl+D on a card aimed, Del on the event
+    // shown, Ctrl+Z puts it back, Ctrl+Y (Ctrl+Shift+Z) deletes it again.
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s.agenda.events.iter().find(|e| e.id == ev).unwrap();
+        format!("ev-{}-{}", e.id, e.day)
+    });
+    act(cx, h, |w, cx| {
+        w.right_click(gpui_kit::SharedString::from(card.clone()), cx)
+    });
+    act(cx, h, |w, cx| w.press("ctrl-d", cx));
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0 + 1);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0);
+    act(cx, h, |w, cx| {
+        w.right_click(gpui_kit::SharedString::from(card.clone()), cx)
+    });
+    act(cx, h, |w, cx| w.press("delete", cx));
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0 - 1);
+    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 1);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0);
+    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 0);
+    act(cx, h, |w, cx| w.press("ctrl-shift-z", cx));
+    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 1);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.vault.trashed_events().unwrap().iter().any(|e| e.id == ev));
+    });
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0);
+
+    // The Library: Ctrl+D on a page aimed makes its copy.
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let (page, p0) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let id = *s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.kind == cleis_core::library::NodeKind::Page && n.meta.parent.is_none()
+            })
+            .unwrap()
+            .0;
+        (id, s.library.nodes.len())
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.press("ctrl-d", cx));
+    assert!(read(cx, &|s| s.library.nodes.len()) > p0);
+    // Del on the page aimed by its menu: to the trash; Ctrl+Z brings it back.
+    let trashed = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.library.nodes[&page].meta.trashed.is_some(),
+            _ => false,
+        })
+    };
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.press("delete", cx));
+    assert!(trashed(cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert!(!trashed(cx));
+    // The search finds a page by its text, not only its title (audit 01/12).
+    let kit = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Camera kit")
+            .unwrap()
+            .0
+    });
+    act(cx, h, |w, cx| {
+        w.click("lib-search", cx);
+        w.input("batteries", cx);
+    });
+    assert!(window_has(cx, h, &format!("lib-node-{kit}")));
+    assert!(!window_has(cx, h, &format!("lib-node-{page}")));
 
     // The tabs: Contacts dragged before Calendar.
     act(cx, h, |w, cx| w.drag_to("tab-Contacts", "tab-Calendar", cx));

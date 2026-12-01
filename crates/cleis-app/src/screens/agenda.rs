@@ -82,6 +82,8 @@ pub struct AgendaUi {
     pub preview_task: Option<Task>,
     /// Ctrl+Z: what each change replaced, the last last (29/11/2026).
     pub undo: Vec<UndoStep>,
+    /// Steps undone, for Ctrl+Shift+Z / Ctrl+Y (emptied by any new change).
+    pub redo: Vec<UndoStep>,
     /// The period last shown, and the way the days slid to it (D-161): (span and view, period,
     /// direction).
     pub shown: std::cell::Cell<(u64, i64, f32)>,
@@ -105,6 +107,9 @@ pub struct AgendaUi {
 pub struct UndoStep {
     pub events: Vec<(EventId, Option<Event>)>,
     pub tasks: Vec<(TaskId, Option<Task>)>,
+    /// Those of `events` / `tasks` that were in the trash in this state (redo of a deletion).
+    pub trashed_events: Vec<EventId>,
+    pub trashed_tasks: Vec<TaskId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5089,6 +5094,7 @@ impl CleisApp {
                     }
                 }
                 let editing = f.editing();
+                s.agenda.redo.clear();
                 s.agenda.undo.push(step);
                 if let (Some(p), Some(b), Some(k)) = (page, link_block.clone(), saved_task) {
                     pending_link = Some((p, b, k));
@@ -5303,59 +5309,97 @@ impl CleisApp {
                 .into_iter()
                 .map(|id| (id, ui.tasks.iter().find(|k| k.id == id).cloned()))
                 .collect(),
+            ..Default::default()
         };
+        ui.redo.clear();
         ui.undo.push(step);
         if ui.undo.len() > 100 {
             ui.undo.remove(0);
         }
     }
 
-    /// Ctrl+Z on the Calendar: the last change undone, each record put back as it was (or
-    /// erased when it had just been made). `false`: nothing to undo.
-    pub fn agenda_undo(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Ctrl+Z on the Calendar: the last change undone, each record put back as it was (live,
+    /// in the trash, or erased when it had just been made); `redo`: Ctrl+Shift+Z / Ctrl+Y, the
+    /// last undo made again. `false`: nothing to do.
+    pub fn agenda_undo(&mut self, redo: bool, cx: &mut Context<Self>) -> bool {
         let Some(s) = self.session() else {
             return false;
         };
-        let Some(step) = s.agenda.undo.pop() else {
+        let step = if redo {
+            s.agenda.redo.pop()
+        } else {
+            s.agenda.undo.pop()
+        };
+        let Some(step) = step else {
             return false;
         };
+        let mut back = UndoStep::default();
         let mut failed = None;
-        for (id, before) in step.events.into_iter().rev() {
+        for (id, target) in step.events.into_iter().rev() {
+            let live = s.agenda.events.iter().find(|e| e.id == id).cloned();
+            let binned = s.agenda.trash_events.iter().find(|e| e.id == id).cloned();
+            if live.is_none() && binned.is_some() {
+                back.trashed_events.push(id);
+            }
+            back.events.push((id, live.clone().or(binned.clone())));
             s.agenda.events.retain(|e| e.id != id);
-            // Deleted: out of the trash first (D-161).
-            let trashed = s.agenda.trash_events.iter().any(|e| e.id == id);
             s.agenda.trash_events.retain(|e| e.id != id);
-            let r = match before {
+            let to_bin = step.trashed_events.contains(&id);
+            let r = match target {
                 Some(mut e) => {
                     e.updated = cleis_core::now();
-                    if trashed {
+                    if binned.is_some() {
                         let _ = s.vault.restore_event(id);
                     }
-                    let r = s.vault.put_event(&e);
-                    s.agenda.events.push(e);
-                    r.map(|_| ())
+                    let mut r = s.vault.put_event(&e).map(|_| ());
+                    if to_bin {
+                        r = r.and(s.vault.delete_event(id).map(|_| ()));
+                        s.agenda.trash_events.push(e);
+                    } else {
+                        s.agenda.events.push(e);
+                    }
+                    r
                 }
                 None => s.vault.purge_event(id).map(|_| ()),
             };
             failed = failed.or(r.err());
         }
-        for (id, before) in step.tasks.into_iter().rev() {
+        for (id, target) in step.tasks.into_iter().rev() {
+            let live = s.agenda.tasks.iter().find(|k| k.id == id).cloned();
+            let binned = s.agenda.trash_tasks.iter().find(|k| k.id == id).cloned();
+            if live.is_none() && binned.is_some() {
+                back.trashed_tasks.push(id);
+            }
+            back.tasks.push((id, live.clone().or(binned.clone())));
             s.agenda.tasks.retain(|k| k.id != id);
-            let trashed = s.agenda.trash_tasks.iter().any(|k| k.id == id);
             s.agenda.trash_tasks.retain(|k| k.id != id);
-            let r = match before {
+            let to_bin = step.trashed_tasks.contains(&id);
+            let r = match target {
                 Some(mut k) => {
                     k.updated = cleis_core::now();
-                    if trashed {
+                    if binned.is_some() {
                         let _ = s.vault.restore_task(id);
                     }
-                    let r = s.vault.put_task(&k);
-                    s.agenda.tasks.push(k);
-                    r.map(|_| ())
+                    let mut r = s.vault.put_task(&k).map(|_| ());
+                    if to_bin {
+                        r = r.and(s.vault.delete_task(id).map(|_| ()));
+                        s.agenda.trash_tasks.push(k);
+                    } else {
+                        s.agenda.tasks.push(k);
+                    }
+                    r
                 }
                 None => s.vault.purge_task(id).map(|_| ()),
             };
             failed = failed.or(r.err());
+        }
+        // Undone in reverse: the step made the other way goes back in the same order.
+        back.events.reverse();
+        back.tasks.reverse();
+        if redo {
+            s.agenda.undo.push(back);
+        } else {
+            s.agenda.redo.push(back);
         }
         if s.agenda
             .task
@@ -5363,10 +5407,20 @@ impl CleisApp {
         {
             s.agenda.task = None;
         }
+        if let Some(d) = s.agenda.detail {
+            let gone = match d {
+                Detail::Event(id) => !s.agenda.events.iter().any(|e| e.id == id),
+                Detail::Task(id) => !s.agenda.tasks.iter().any(|k| k.id == id),
+            };
+            if gone {
+                s.agenda.detail = None;
+            }
+        }
         s.agenda.mirror_dirty = true;
-        s.toast = Some(match failed {
-            None => tr("Undone").into(),
-            Some(e) => crate::trf!("Not saved: {}", e).into(),
+        s.toast = Some(match (failed, redo) {
+            (None, false) => tr("Undone").into(),
+            (None, true) => tr("Redone").into(),
+            (Some(e), _) => crate::trf!("Not saved: {}", e).into(),
         });
         cx.notify();
         true
@@ -5409,9 +5463,11 @@ impl CleisApp {
             Ok((ev, tk)) => {
                 // What was there before: nothing (Ctrl+Z erases the copy).
                 if let Some(s) = self.session() {
+                    s.agenda.redo.clear();
                     s.agenda.undo.push(UndoStep {
                         events: ev.into_iter().map(|id| (id, None)).collect(),
                         tasks: tk.into_iter().map(|id| (id, None)).collect(),
+                        ..Default::default()
                     });
                     s.agenda.mirror_dirty = true;
                     s.toast = Some(tr("Duplicated").into());
@@ -5594,6 +5650,7 @@ impl CleisApp {
         }
         // What is erased cannot come back with Ctrl+Z.
         s.agenda.undo.clear();
+        s.agenda.redo.clear();
         s.toast = Some(if failed == 0 {
             tr("Trash emptied").into()
         } else {

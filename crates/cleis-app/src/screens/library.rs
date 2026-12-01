@@ -238,6 +238,11 @@ pub struct LibraryUi {
     /// The tab shown of each tabs block.
     pub tabs: BTreeMap<String, String>,
     pub undo: BTreeMap<PageId, cleis_core::library::UndoKeeper>,
+    /// The pages changed, in the order of their steps (audit 01/12/2026): Ctrl+Z takes back
+    /// the latest change of the Library, whichever page it was on (a page trashed from the
+    /// tree while another is open).
+    pub undo_order: Vec<PageId>,
+    pub redo_order: Vec<PageId>,
     pub table: super::lib_table::TableUi,
     /// The box adding a task to a page (Tasks block).
     pub task_input: Option<(PageId, Entity<InputState>, Subscription)>,
@@ -709,18 +714,33 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
     let mut list = div().flex().flex_col().px(px(8.)).pb(px(8.));
     let q = cleis_core::text::fold(ui.query.trim());
     if !q.is_empty() {
-        // Searching: the pages whose title holds the words, flat.
-        let mut found: Vec<(PageId, &Node)> = ui
+        // Searching: the pages whose title holds the words, then those whose text or values
+        // hold them (audit 01/12/2026: the content was not searched), flat.
+        let in_content = |n: &Node| {
+            n.blocks
+                .iter()
+                .any(|b| cleis_core::text::fold(&b.text).contains(&q))
+                || n.cells.values().any(|c| match c {
+                    cleis_core::library::Cell::Text(t) => cleis_core::text::fold(t).contains(&q),
+                    _ => false,
+                })
+        };
+        let mut found: Vec<(u8, PageId, &Node)> = ui
             .nodes
             .iter()
-            .filter(|(id, n)| {
-                !n.meta.template
-                    && !trashed(ui, **id)
-                    && cleis_core::text::fold(&n.meta.title).contains(&q)
+            .filter(|(id, n)| !n.meta.template && !trashed(ui, **id))
+            .filter_map(|(i, n)| {
+                if cleis_core::text::fold(&n.meta.title).contains(&q) {
+                    Some((0, *i, n))
+                } else if in_content(n) {
+                    Some((1, *i, n))
+                } else {
+                    None
+                }
             })
-            .map(|(i, n)| (*i, n))
             .collect();
-        found.sort_by_key(|(_, n)| cleis_core::text::fold(&n.meta.title));
+        found.sort_by_key(|(rank, _, n)| (*rank, cleis_core::text::fold(&n.meta.title)));
+        let found: Vec<(PageId, &Node)> = found.into_iter().map(|(_, i, n)| (i, n)).collect();
         if found.is_empty() {
             list = list.child(
                 div()
@@ -3118,6 +3138,7 @@ impl CleisApp {
                 .or_insert_with(|| cleis_core::library::UndoKeeper::new(doc));
             u.begin(step);
         }
+        let steps = s.library.undo.get(&id).map_or(0, |u| u.steps());
         let n = s.library.nodes.get_mut(&id)?;
         let out = f(&n.doc);
         if out.is_ok() {
@@ -3125,6 +3146,14 @@ impl CleisApp {
         }
         if let Some(u) = s.library.undo.get_mut(&id) {
             u.end();
+            if u.steps() > steps {
+                let lib = &mut s.library;
+                lib.undo_order.push(id);
+                lib.redo_order.clear();
+                if lib.undo_order.len() > 500 {
+                    lib.undo_order.remove(0);
+                }
+            }
         }
         let out = match out {
             Ok(v) => v,
@@ -3837,6 +3866,8 @@ impl CleisApp {
             }
             s.library.nodes.remove(&p);
             s.library.undo.remove(&p);
+            s.library.undo_order.retain(|x| *x != p);
+            s.library.redo_order.retain(|x| *x != p);
         }
         // Its tasks stay in the calendar, without their page.
         let mut changed = vec![];
@@ -4055,13 +4086,38 @@ impl CleisApp {
         let Some(s) = self.session() else {
             return false;
         };
-        let Some(id) = s.library.open else {
+        // The latest change of the Library first, whichever page; the page open when none
+        // is known (its keeper made before the order was kept).
+        let mut done = false;
+        let mut id = s.library.open;
+        loop {
+            let lib = &mut s.library;
+            let next = if redo {
+                lib.redo_order.pop()
+            } else {
+                lib.undo_order.pop()
+            };
+            let Some(p) = next else { break };
+            let Some(u) = lib.undo.get_mut(&p) else {
+                continue;
+            };
+            if if redo { u.redo() } else { u.undo() } {
+                if redo {
+                    lib.undo_order.push(p);
+                } else {
+                    lib.redo_order.push(p);
+                }
+                id = Some(p);
+                done = true;
+                break;
+            }
+        }
+        let Some(id) = id else {
             return false;
         };
-        let Some(u) = s.library.undo.get_mut(&id) else {
-            return false;
-        };
-        let done = if redo { u.redo() } else { u.undo() };
+        if !done && let Some(u) = s.library.undo.get_mut(&id) {
+            done = if redo { u.redo() } else { u.undo() };
+        }
         if done {
             if let Some(n) = s.library.nodes.get_mut(&id) {
                 n.refresh();

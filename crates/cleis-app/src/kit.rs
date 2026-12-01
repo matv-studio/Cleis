@@ -18,6 +18,7 @@ fn lit(s: &str) -> String {
             '·' => o.push_str("\\267"),
             '—' => o.push_str("\\227"),
             '’' => o.push('\''),
+            'œ' => o.push_str("\\234"),
             c if (c as u32) < 0x80 => o.push(c),
             c if (c as u32) <= 0xff => {
                 let _ = write!(o, "\\{:03o}", c as u32);
@@ -36,6 +37,7 @@ fn wrap(s: &str, n: usize) -> Vec<String> {
 }
 
 pub fn emergency_kit(vault: &Path, place: Option<&str>, now: i64) -> Vec<u8> {
+    use crate::i18n::tr;
     let mut c = String::new();
     let mut y = 780.0_f32;
     let text = |c: &mut String, size: f32, bold: bool, s: &str, y: &mut f32| {
@@ -43,41 +45,41 @@ pub fn emergency_kit(vault: &Path, place: Option<&str>, now: i64) -> Vec<u8> {
         let _ = writeln!(c, "BT /{f} {size} Tf 56 {y:.1} Td {} Tj ET", lit(s));
         *y -= size * 1.6;
     };
-    text(&mut c, 22., true, "Cleis — Emergency kit", &mut y);
+    text(&mut c, 22., true, tr("Cleis — Emergency kit"), &mut y);
     text(
         &mut c,
         10.,
         false,
-        &format!("Made on {}", crate::format::date(now)),
+        &crate::trf!("Made on {}", crate::format::date(now)),
         &mut y,
     );
     y -= 14.;
-    text(&mut c, 12., true, "Vault on this computer", &mut y);
+    text(&mut c, 12., true, tr("Vault on this computer"), &mut y);
     for l in wrap(&vault.display().to_string(), 80) {
         text(&mut c, 10., false, &l, &mut y);
     }
     y -= 8.;
-    text(&mut c, 12., true, "Sync place", &mut y);
-    for l in wrap(place.unwrap_or("None"), 80) {
+    text(&mut c, 12., true, tr("Sync place"), &mut y);
+    for l in wrap(place.unwrap_or(tr("None")), 80) {
         text(&mut c, 10., false, &l, &mut y);
     }
     y -= 8.;
-    text(&mut c, 12., true, "Password", &mut y);
+    text(&mut c, 12., true, tr("Password"), &mut y);
     text(
         &mut c,
         10.,
         false,
-        "Write it by hand. Without it, nobody can open the vault, Cleis included.",
+        tr("Write it by hand. Without it, nobody can open the vault, Cleis included."),
         &mut y,
     );
     y -= 30.;
     let _ = writeln!(c, "0.5 w 56 {y:.1} m 540 {y:.1} l S");
     y -= 36.;
-    text(&mut c, 12., true, "On a new computer", &mut y);
+    text(&mut c, 12., true, tr("On a new computer"), &mut y);
     for l in [
-        "1. Install Cleis.",
-        "2. Choose Restore my vault, then the sync place above.",
-        "3. Type the password.",
+        tr("1. Install Cleis."),
+        tr("2. Choose Restore my vault, then the sync place above."),
+        tr("3. Type the password."),
     ] {
         text(&mut c, 10., false, l, &mut y);
     }
@@ -86,7 +88,7 @@ pub fn emergency_kit(vault: &Path, place: Option<&str>, now: i64) -> Vec<u8> {
         &mut c,
         9.,
         false,
-        "Keep this page somewhere safe, away from the computer.",
+        tr("Keep this page somewhere safe, away from the computer."),
         &mut y,
     );
 

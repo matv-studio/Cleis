@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-161,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-162,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -331,6 +331,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   par `save_contact_types` dans `contact_types::types_space`, relus par
   `contact_types::load_shared` après chaque rechargement ; le réglage `contact_types` ne garde
   que ceux de My contacts.
+- Annulation de la Library (D-162) : `undo_order` / `redo_order` donnent l'ordre des pages
+  changées ; un changement qui ne passe pas par `lib_edit` n'est pas dans Ctrl+Z.
 - Corbeille du calendrier (D-161) : `delete_work` met à la corbeille (`delete_event`,
   `delete_task`) ; `agenda_undo` restaure d'abord ce qui est à la corbeille (`restore_event`).
 

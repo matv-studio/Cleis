@@ -24,12 +24,15 @@ Légende : ✓ présent · — sans objet (avec la raison) · ✗ manque (lot et
 
 | Fonction | Vault | Contacts | Library | Calendar |
 |---|---|---|---|---|
-| Ctrl+Z / Ctrl+Shift+Z | ✓ (D-161) | ✓ (D-161) | ✓ | ✓ |
+| Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y sous Windows) | ✓ (D-161) | ✓ (D-161) | ✓ (audit 01/12 : dernier changement de la Library, quelle que soit la page ; Ctrl+Y) | ✓ (audit 01/12 : rétablir ajouté, corbeille comprise) |
 | Ctrl+F : la recherche de l'onglet | ✓ | ✓ (D-161) | ✓ (D-161) | ✓ (D-161 : boîte de recherche) |
 | Ctrl+N : nouvel élément | ✓ | ✓ | ✓ | ✓ |
 | Sélection multiple et actions groupées | ✓ (D-161 : Ctrl/Maj+clic) | ✓ (D-161) | ✓ (cases des tables) | — (une carte à la fois, glisser) |
-| Dupliquer (menu, Ctrl+D) | ✓ | ✓ (D-161) | ✓ | ✓ (D-161 : clic droit d'une carte) |
-| Suppr → corbeille | ✓ | ✓ | ✓ | ✓ (D-161 : corbeille) |
+| Dupliquer (menu, Ctrl+D) | ✓ | ✓ (D-161) | ✓ (Ctrl+D : audit 01/12, page visée ou ouverte) | ✓ (Ctrl+D : audit 01/12, carte visée ou montrée) |
+| Suppr → corbeille | ✓ | ✓ | ✓ (blocs ; page visée par son menu : audit 01/12, jamais la page ouverte) | ✓ (audit 01/12 : carte visée ou montrée) |
+| Raccourci affiché dans le menu (réglé en Paramètres › Shortcuts) | ✓ | ✓ (audit 01/12) | ✓ (audit 01/12) | ✓ (audit 01/12) |
+| Où l'élément apparaît ailleurs (Linked) | — (contacts liés) | ✓ (audit 01/12 : éléments du Vault, événements et tâches, pages de la Library) | ✓ (mentions, champs Contact) | ✓ (personnes, From Cleis) |
+| Exporter | ✓ (CSV, chiffré) | ✓ (vCard) | ✓ (page en Markdown : audit 01/12) | — (« En suspens » : .ics) |
 | Lignes de dossier repliables dans la liste | ✓ (D-161) | ✓ (D-161) | ✓ (groupes de table) | — |
 | Colonnes choisies et largeurs | ✓ | ✓ | ✓ | — |
 | Vue Table / Cartes | ✓ | ✓ | ✓ (vues) | ✓ (Day, Week, Month, Team) |

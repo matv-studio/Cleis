@@ -323,13 +323,27 @@ fn work_menu(
     }
     // A copy beside it, the same day (D-161, as the other tabs' Duplicate).
     r.row(act(
-        item("cx-work-duplicate", t, "copy", tr("Duplicate"), None, false),
+        item(
+            "cx-work-duplicate",
+            t,
+            "copy",
+            tr("Duplicate"),
+            Some(&*keys_of(s, "duplicate")),
+            false,
+        ),
         cx,
         move |this, _, cx| this.duplicate_work(event, task, cx),
     ));
     r.sep();
     r.row(act(
-        item("cx-work-delete", t, "trash", tr("Delete"), None, true),
+        item(
+            "cx-work-delete",
+            t,
+            "trash",
+            tr("Delete"),
+            Some(&*keys_of(s, "trash")),
+            true,
+        ),
         cx,
         move |this, _, cx| this.delete_work(event, task, cx),
     ));
@@ -553,7 +567,14 @@ fn lib_menu(
         ));
         if !is_file {
             r.row(act(
-                item("cx-lib-duplicate", t, "copy", tr("Duplicate"), None, false),
+                item(
+                    "cx-lib-duplicate",
+                    t,
+                    "copy",
+                    tr("Duplicate"),
+                    Some(&*keys_of(s, "duplicate")),
+                    false,
+                ),
                 cx,
                 move |this, window, cx| this.duplicate_page(p, window, cx),
             ));
@@ -572,9 +593,30 @@ fn lib_menu(
                 move |this, _, cx| this.save_as_template(p, cx),
             ));
         }
+        if n.meta.kind == NodeKind::Page {
+            r.row(act(
+                item(
+                    "cx-lib-export",
+                    t,
+                    "download",
+                    tr("Export as Markdown…"),
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| this.export_markdown(p, cx),
+            ));
+        }
         r.sep();
         r.row(act(
-            item("cx-lib-trash", t, "trash", tr("Move to trash"), None, true),
+            item(
+                "cx-lib-trash",
+                t,
+                "trash",
+                tr("Move to trash"),
+                Some(&*keys_of(s, "trash")),
+                true,
+            ),
             cx,
             move |this, _, cx| this.trash_page(p, cx),
         ));
@@ -2234,7 +2276,14 @@ fn contact_menu(
     ));
     // As an item of the Vault (D-161).
     r.row(act(
-        item("cx-cduplicate", t, "copy", tr("Duplicate"), None, false),
+        item(
+            "cx-cduplicate",
+            t,
+            "copy",
+            tr("Duplicate"),
+            Some(&*keys_of(s, "duplicate")),
+            false,
+        ),
         cx,
         move |this, _, cx| this.duplicate_contact(id, cx),
     ));
@@ -2626,7 +2675,12 @@ impl CleisApp {
     }
 
     /// Shortcuts of the selected item or contact (mockups 33, 33c). Returns whether one ran.
-    pub fn item_key(&mut self, k: &gpui_kit::Keystroke, cx: &mut Context<Self>) -> bool {
+    pub fn item_key(
+        &mut self,
+        k: &gpui_kit::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(s) = self.session() else {
             return false;
         };
@@ -2747,6 +2801,56 @@ impl CleisApp {
                 };
                 s.ctx = None;
                 self.ask_delete_contact(id, cx);
+                true
+            }
+            // The Calendar (D-161 parity): the event or task shown or aimed, as elsewhere.
+            Tab::Calendar => {
+                let dup = super::keys::pressed(k, &s.prefs.app_key("duplicate"));
+                let trash = del || super::keys::pressed(k, &s.prefs.app_key("trash"));
+                if !dup && !trash {
+                    return false;
+                }
+                let (event, task) = match aimed {
+                    Some(CtxTarget::Work(e, t)) => (e, t),
+                    _ => match s.agenda.detail {
+                        Some(super::agenda::Detail::Event(e)) => (Some(e), None),
+                        Some(super::agenda::Detail::Task(t)) => (None, Some(t)),
+                        None => return false,
+                    },
+                };
+                if s.agenda.form.is_some() || (event.is_none() && task.is_none()) {
+                    return false;
+                }
+                s.ctx = None;
+                if dup {
+                    self.duplicate_work(event, task, cx);
+                } else {
+                    self.delete_work(event, task, cx);
+                }
+                true
+            }
+            // The Library: Del sends the page aimed by its menu to the trash (never the page
+            // open: Del there belongs to its blocks).
+            Tab::Library if del || super::keys::pressed(k, &s.prefs.app_key("trash")) => {
+                let Some(CtxTarget::Lib(Some(id), _)) = aimed else {
+                    return false;
+                };
+                s.ctx = None;
+                self.trash_page(id, cx);
+                true
+            }
+            // The Library: Ctrl+D makes a copy of the page aimed or open.
+            Tab::Library if super::keys::pressed(k, &s.prefs.app_key("duplicate")) => {
+                let id = match aimed {
+                    Some(CtxTarget::Lib(Some(id), _)) => Some(id),
+                    _ if s.library.mode == super::library::LibMode::Page => s.library.open,
+                    _ => None,
+                };
+                let Some(id) = id else {
+                    return false;
+                };
+                s.ctx = None;
+                self.duplicate_page(id, window, cx);
                 true
             }
             _ => false,

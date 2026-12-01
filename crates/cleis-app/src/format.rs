@@ -210,18 +210,9 @@ pub fn when_short(ts: i64, now: i64) -> String {
     }
 }
 
-/// `184 KB`, `2.4 MB`.
+/// `184 KB`, `2.4 MB`: one way of writing a size everywhere (backups, files, D-161 audit).
 pub fn size(bytes: u64) -> String {
-    if bytes < 1024 * 1024 {
-        crate::trf!("{} KB", bytes.div_ceil(1024))
-    } else {
-        let mb = format!("{:.1}", bytes as f64 / (1024. * 1024.));
-        if crate::i18n::is_french() {
-            format!("{} Mo", mb.replace('.', ","))
-        } else {
-            format!("{mb} MB")
-        }
-    }
+    crate::screens::lib_files::size_text(bytes)
 }
 
 /// `20261125-091200` for file names.

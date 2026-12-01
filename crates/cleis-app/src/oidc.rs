@@ -194,11 +194,14 @@ pub(crate) fn wait_callback(
                 }
                 let r = parse_callback_full(&line, state);
                 let page = match &r {
-                    Ok(_) => "Signed in. You can close this tab and go back to Cleis.",
-                    Err(_) => "Sign-in refused. Go back to Cleis to try again.",
+                    Ok(_) => {
+                        crate::i18n::tr("Signed in. You can close this tab and go back to Cleis.")
+                    }
+                    Err(_) => crate::i18n::tr("Sign-in refused. Go back to Cleis to try again."),
                 };
                 let body = format!(
-                    "<!doctype html><meta charset=utf-8><title>Cleis</title><body style=\"font-family:system-ui;background:#1b1b1b;color:#eee;display:grid;place-items:center;height:90vh\"><p>{page}</p>"
+                    "<!doctype html><html lang={lang}><meta charset=utf-8><title>Cleis</title><body style=\"font-family:system-ui;background:#1b1b1b;color:#eee;display:grid;place-items:center;height:90vh\"><p>{page}</p>",
+                    lang = if crate::i18n::is_french() { "fr" } else { "en" }
                 );
                 let _ = (&stream).write_all(
                     format!(

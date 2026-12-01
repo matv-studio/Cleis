@@ -129,22 +129,21 @@ pub fn render(
                     } else {
                         m.control
                     };
-                    if k.key == "z"
-                        && cmd
-                        && !m.shift
-                        && !m.alt
+                    let redo_y =
+                        k.key == "y" && cmd && !m.shift && !m.alt && !cfg!(target_os = "macos");
+                    if (k.key == "z" && cmd && !m.alt || redo_y)
                         && this.session().is_some_and(|s| {
-                            s.tab == crate::app::Tab::Calendar && s.agenda.form.is_none()
+                            s.tab == crate::app::Tab::Calendar
+                                && s.agenda.form.is_none()
+                                && s.main_focus.is_focused(window)
                         })
-                        && this.agenda_undo(cx)
+                        && this.agenda_undo(m.shift || redo_y, cx)
                     {
                         cx.stop_propagation();
                         return;
                     }
                     // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) in the Vault and the Contacts (D-161),
                     // while no box has the keyboard (a box undoes its own typing).
-                    let redo_y =
-                        k.key == "y" && cmd && !m.shift && !m.alt && !cfg!(target_os = "macos");
                     if (k.key == "z" && cmd && !m.alt || redo_y)
                         && this.session().is_some_and(|s| {
                             matches!(s.tab, crate::app::Tab::Vault | crate::app::Tab::Contacts)
@@ -158,13 +157,11 @@ pub fn render(
                     }
                     // Ctrl+Z / Ctrl+Shift+Z on a Library page (a block being typed in handles
                     // its own).
-                    if k.key == "z"
-                        && cmd
-                        && !m.alt
+                    if (k.key == "z" && cmd && !m.alt || redo_y)
                         && this
                             .session()
                             .is_some_and(|s| s.tab == crate::app::Tab::Library)
-                        && this.lib_undo(m.shift, cx)
+                        && this.lib_undo(m.shift || redo_y, cx)
                     {
                         cx.stop_propagation();
                         return;
@@ -214,7 +211,7 @@ pub fn render(
                 if this
                     .session()
                     .is_some_and(|s| s.main_focus.is_focused(window) && s.confirm.is_none())
-                    && this.item_key(k, cx)
+                    && this.item_key(k, window, cx)
                 {
                     cx.stop_propagation();
                     return;
@@ -2479,7 +2476,8 @@ impl CleisApp {
             self.load_library();
             self.agenda_opened(cx);
         }
-        if tab == Tab::Library || tab == Tab::Settings {
+        if tab == Tab::Library || tab == Tab::Settings || tab == Tab::Contacts {
+            // The Contacts show the pages that name a contact (Linked).
             self.load_library();
         }
         if let Some(s) = self.session() {

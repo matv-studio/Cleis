@@ -682,6 +682,44 @@ impl CleisApp {
     }
 
     /// Save a copy…: the file written where the user says.
+    /// A page written as Markdown (audit 01/12/2026): its title, then its blocks with their
+    /// marks; saved where the person chooses.
+    pub fn export_markdown(&mut self, page: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&page) else {
+            return;
+        };
+        let title = if n.meta.title.is_empty() {
+            tr("Untitled").to_owned()
+        } else {
+            n.meta.title.clone()
+        };
+        let text = format!(
+            "# {title}\n\n{}",
+            cleis_core::library::blocks_markdown(&n.blocks)
+        );
+        let dir = directories::UserDirs::new()
+            .and_then(|u| u.document_dir().map(Path::to_path_buf))
+            .unwrap_or_else(std::env::temp_dir);
+        let rx = cx.prompt_for_new_path(&dir, Some(&format!("{}.md", safe_name(&title))));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = rx.await {
+                let r = std::fs::write(&path, text.as_bytes());
+                this.update(cx, |this, cx| {
+                    if let Some(s) = this.session() {
+                        s.toast = Some(match r {
+                            Ok(()) => tr("Exported").into(),
+                            Err(e) => crate::trf!("Not saved: {}", e).into(),
+                        });
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
     pub fn save_file_copy(&mut self, file: PageId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let Some((_, _, name)) = file_of(s, file) else {
@@ -844,7 +882,7 @@ fn set_content(s: &mut Session, file: PageId, c: Content) {
 }
 
 /// A name the computer accepts for a copy.
-fn safe_name(name: &str) -> String {
+pub(crate) fn safe_name(name: &str) -> String {
     let n: String = name
         .chars()
         .map(|c| {

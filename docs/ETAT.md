@@ -91,6 +91,12 @@
   partagés avec l'organisation (`ctype`), icône d'un type, Email sur Mac, icône serveur des
   dossiers médias. Essais `import_contacts_csv`, `parity_undo_pick_trash_search` (e2e),
   `contact_types_shared_with_member` (org), tests de `import_contacts` et `vcard`.
+- 01/12 : étiquette v0.3.1 lancée (commit 093a874). Audit complet (D-162,
+  `docs/AUDIT-2026-12-01.md`) : textes traduits (erreurs, kit d'urgence, page de connexion),
+  tailles, Ctrl+D / Suppr / rétablir dans le calendrier et la Library, annulation globale de la
+  Library, Linked d'un contact (événements, pages), recherche dans le texte des pages, export
+  Markdown. Va dans la 0.3.2 (`docs/notes/v0.3.2.md`). Lots B1–B4 et options Outlook / Teams à
+  décider.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support
