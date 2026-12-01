@@ -135,6 +135,10 @@ pub fn shown_people(s: &Session) -> Vec<MemberId> {
 /// Whether the grid shows `e`: mine (personal, or I am its author or one of its people), the
 /// Team calendar's, or a shown person's.
 pub fn shows_event(s: &Session, e: &Event, shown: &[MemberId]) -> bool {
+    // Outlook or a link (D-163): its calendar ticked.
+    if !super::outside::shows(s, e) {
+        return false;
+    }
     if !is_calendar(&s.agenda, e.space) {
         return true;
     }
@@ -2413,6 +2417,21 @@ impl CleisApp {
 
     /// A card dropped on `day`: moved there, or its first or last day set there.
     pub fn drop_card(&mut self, d: &CardDrag, day: i64, cx: &mut Context<Self>) {
+        // A read-only event from outside (D-163) stays where its calendar puts it.
+        if let (Some(id), Some(s)) = (d.event, self.session())
+            && s.agenda
+                .events
+                .iter()
+                .find(|e| e.id == id)
+                .and_then(|e| super::outside::cal_of(s, e))
+                .is_some_and(|c| !c.writable())
+        {
+            s.agenda.preview_at = None;
+            s.agenda.preview_event = None;
+            s.toast = Some(crate::i18n::tr("Read only").into());
+            cx.notify();
+            return;
+        }
         self.remember(d.event.into_iter().collect(), d.task.into_iter().collect());
         let Some(s) = self.session() else { return };
         let now = cleis_core::now();
@@ -2467,6 +2486,19 @@ impl CleisApp {
         task: Option<TaskId>,
         cx: &mut Context<Self>,
     ) {
+        // A read-only event from outside (D-163): its calendar decides.
+        if let (Some(id), Some(s)) = (event, self.session())
+            && s.agenda
+                .events
+                .iter()
+                .find(|e| e.id == id)
+                .and_then(|e| super::outside::cal_of(s, e))
+                .is_some_and(|c| !c.writable())
+        {
+            s.toast = Some(crate::i18n::tr("Read only").into());
+            cx.notify();
+            return;
+        }
         self.remember(event.into_iter().collect(), task.into_iter().collect());
         let Some(s) = self.session() else { return };
         // To the calendar's trash (D-161): restorable until it is emptied.
@@ -2516,5 +2548,6 @@ impl CleisApp {
         if due {
             self.publish_mirrors(cx);
         }
+        self.outside_tick(cx);
     }
 }

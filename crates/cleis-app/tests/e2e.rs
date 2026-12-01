@@ -5618,10 +5618,19 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
             .unwrap();
         assert_eq!(k.span(), 0);
     });
-    // Right-click beside the cards of a day: a new task that day.
+    // Right-click beside the cards of a day: a new task that day (the shown day with the
+    // fewest cards, so the click falls beside them).
     let day = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        s.agenda.events.iter().find(|e| e.id == doomed).unwrap().day
+        let _ = doomed;
+        let busy = |d: i64| {
+            s.agenda.events.iter().filter(|e| e.day <= d && e.end_day >= d).count()
+                + s.agenda.tasks.iter().filter(|k| k.day == Some(d)).count()
+        };
+        cleis_app::screens::agenda::shown_days(s)
+            .into_iter()
+            .min_by_key(|d| busy(*d))
+            .unwrap()
     });
     act(cx, h, |w, cx| {
         w.right_click(gpui_kit::SharedString::from(format!("drop-{day}")), cx)
@@ -8543,4 +8552,202 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
     });
     let pos = |id: &str| order.iter().position(|x| x == id);
     assert!(pos("tab-Contacts") < pos("tab-Calendar"), "{order:?}");
+}
+
+/// D-163: a calendar subscribed by its link (read from a stand-in), drawn in its colour, shown
+/// and hidden from the sidebar, read only (no form, no drag); an Outlook event's panel (Join,
+/// my answer kept for Outlook); a new event put in an Outlook calendar waits to be sent; my
+/// calendar written as an .ics without private events nor those read from outside;
+/// unsubscribed, its events leave the vault.
+#[gpui_kit::test]
+fn outside_calendars(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    let today = cleis_app::screens::agenda::today();
+    let (y, m, d) = cleis_core::work::ymd(today + 1);
+    let ics = format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Term dates\r\nBEGIN:VEVENT\r\nUID:open-day@example-school.com\r\nSUMMARY:Open day\r\nDTSTART;VALUE=DATE:{y:04}{m:02}{d:02}\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:parents@example-school.com\r\nSUMMARY:Parents' evening\r\nDTSTART:{y:04}{m:02}{d:02}T180000\r\nDTEND:{y:04}{m:02}{d:02}T193000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    );
+    app.update(cx, |a, _| a.ics_stand_in = Some(ics));
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = "Calendar";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("set-subscribe", cx));
+    assert!(window_has(cx, h, "subscribe-dialog"));
+    // A plain http:// address is refused, a webcal:// one read as https://.
+    act(cx, h, |w, cx| {
+        w.click("sub-url", cx);
+        w.input("http://calendar.example-school.com/term.ics", cx);
+    });
+    act(cx, h, |w, cx| w.click("sub-ok", cx));
+    assert!(window_has(cx, h, "sub-error"));
+    act(cx, h, |w, cx| {
+        w.click("sub-url", cx);
+        w.press("ctrl-a", cx);
+        w.input("webcal://calendar.example-school.com/term.ics", cx);
+    });
+    act(cx, h, |w, cx| w.click("sub-ok", cx));
+    cx.run_until_parked();
+    let key = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.subscribe.is_none());
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| matches!(&c.source, cleis_core::outside::Source::Link { url } if url == "https://calendar.example-school.com/term.ics"))
+            .unwrap();
+        assert!(c.read.is_some() && c.error.is_none());
+        // No name typed: the file's own name.
+        assert_eq!(c.name, "Term");
+        c.key.clone()
+    });
+    let mine = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let ids: Vec<_> = s
+                .agenda
+                .events
+                .iter()
+                .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == key))
+                .map(|e| (e.title.clone(), e.start))
+                .collect();
+            let shown = cleis_app::screens::agenda::shown_titles(s);
+            (ids, shown)
+        })
+    };
+    let (ids, shown) = mine(cx);
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&("Parents' evening".into(), Some(18 * 60))));
+    assert!(shown.contains(&"Open day".to_owned()));
+    // Read again: the same two events (their ids do not change).
+    app.update(cx, |a, cx| cleis_app::outlook::read_link(a, &key, cx));
+    cx.run_until_parked();
+    assert_eq!(mine(cx).0.len(), 2);
+    // Unticked in the sidebar: hidden.
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click(format!("out-{key}"), cx));
+    assert!(!mine(cx).1.contains(&"Open day".to_owned()));
+    act(cx, h, |w, cx| w.click(format!("out-{key}"), cx));
+    assert!(mine(cx).1.contains(&"Open day".to_owned()));
+    // Read only: no form opens.
+    let open_day = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .find(|e| e.title == "Open day")
+            .unwrap()
+            .id
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.edit_event(open_day, window, cx));
+    })
+    .unwrap();
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.agenda.form.is_none(),
+        _ => false,
+    }));
+
+    // An Outlook meeting of the demo: Join and the answer, kept to send to Outlook.
+    let teams = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .find(|e| e.outside.as_ref().is_some_and(|r| r.join.is_some()))
+            .unwrap()
+            .id
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.agenda.detail = Some(cleis_app::screens::agenda::Detail::Event(teams));
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "detail-join"));
+    act(cx, h, |w, cx| w.click("detail-answer-yes", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s.agenda.events.iter().find(|e| e.id == teams).unwrap();
+        assert_eq!(
+            e.outside.as_ref().unwrap().answer.as_deref(),
+            Some("accepted")
+        );
+        assert_eq!(s.agenda.outside_answers.len(), 1);
+    });
+
+    // A new event in an Outlook calendar, with a Teams meeting: waits to be sent.
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-event", cx));
+    act(cx, h, |w, cx| w.input("Edit review", cx));
+    act(cx, h, |w, cx| w.click("form-calendar", cx));
+    act(cx, h, |w, cx| w.click("form-cal-1", cx));
+    assert!(window_has(cx, h, "form-teams"));
+    act(cx, h, |w, cx| w.click("form-teams", cx));
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let f = s.agenda.form.as_mut().unwrap();
+        f.start = 9 * 60;
+        f.end = 10 * 60;
+    });
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| e.title == "Edit review")
+            .unwrap();
+        let r = e.outside.as_ref().unwrap();
+        assert!(r.calendar.starts_with("ms:") && r.id.is_empty() && r.teams);
+        assert_eq!(e.space, s.vault.home_space());
+        // My calendar as a file: mine, not private ones, not those read from outside.
+        let text = cleis_app::outlook::my_calendar_ics(s, cleis_core::outside::Details::Titles);
+        assert!(text.contains("SUMMARY:Call Camille Dubois"));
+        assert!(!text.contains("Dentist"));
+        assert!(!text.contains("Open day"));
+        assert!(!text.contains("Client review"));
+        let busy = cleis_app::outlook::my_calendar_ics(s, cleis_core::outside::Details::Busy);
+        assert!(busy.contains("SUMMARY:Busy") && !busy.contains("Call Camille"));
+    });
+
+    // Unsubscribed: its events leave the vault with it.
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    let row = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.prefs
+            .calendar
+            .outside
+            .iter()
+            .filter(|c| !c.is_outlook())
+            .position(|c| c.key == key)
+            .unwrap()
+    });
+    settings_bottom(cx, h, format!("set-unsubscribe-{row}").leak());
+    act(cx, h, |w, cx| w.click(format!("set-unsubscribe-{row}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.prefs.calendar.outside.iter().any(|c| c.key == key));
+        assert!(!s.vault.events().unwrap().iter().any(|e| e.id == open_day));
+    });
 }

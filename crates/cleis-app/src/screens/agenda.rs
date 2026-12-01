@@ -69,6 +69,16 @@ pub struct AgendaUi {
     pub proposal: Option<super::agenda_org::Proposal>,
     /// My published calendar is to be written again.
     pub mirror_dirty: bool,
+    /// Outside calendars (D-163): those being read, my answers to send, when each link was
+    /// last tried, when Outlook was, when my published link was checked and what it holds.
+    pub outside_busy: std::collections::BTreeSet<String>,
+    pub outside_answers: Vec<(String, String)>,
+    pub outside_tried: std::collections::BTreeMap<String, i64>,
+    pub outlook_tried: i64,
+    pub publish_checked: i64,
+    pub published: Option<String>,
+    pub out_menu: Option<super::outside::OutMenu>,
+    pub subscribe: Option<super::outside::SubscribeForm>,
     /// Groups unfolded in the Team view.
     pub team_open: std::collections::BTreeSet<cleis_core::GroupId>,
     /// A card being dragged: where, and the card as it would be dropped there (drawn instead).
@@ -162,6 +172,9 @@ pub struct WorkForm {
     pub page: Option<cleis_core::PageId>,
     pub link_block: Option<String>,
     pub require_when: bool,
+    /// The Outlook calendar it goes to (D-163; `None`: my calendar), and a Teams meeting asked.
+    pub outside: Option<String>,
+    pub teams: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -446,6 +459,11 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
     }
 }
 
+/// The titles of the events the grid shows (the tests).
+pub fn shown_titles(s: &Session) -> Vec<String> {
+    shown(s).events.iter().map(|e| e.title.clone()).collect()
+}
+
 /// What starts or runs on `day`.
 fn on_day<'a>(sh: &Shown<'a>, day: i64) -> Vec<Item<'a>> {
     let mut v: Vec<Item> = sh
@@ -564,7 +582,7 @@ pub(super) fn span_of(s: &Session) -> &str {
     &s.prefs.calendar.span
 }
 
-pub(super) fn shown_days(s: &Session) -> Vec<i64> {
+pub fn shown_days(s: &Session) -> Vec<i64> {
     let ui = &s.agenda;
     let p = &s.prefs.calendar;
     match span_of(s) {
@@ -977,7 +995,8 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(2.))
                 .child(mini_month(s, t, cx))
                 .child(div().h(px(6.)))
-                .child(super::agenda_org::sidebar_sections(s, t, cx)),
+                .child(super::agenda_org::sidebar_sections(s, t, cx))
+                .children(super::outside::sidebar_sections(s, t, cx)),
         )
         .child(div().flex_1())
         .child(
@@ -1661,7 +1680,12 @@ fn card(
 ) -> AnyElement {
     use super::agenda_org::{CardDrag, Edge, card_ghost, member};
     let (colour, people, done, private): (Colour, Vec<Person>, bool, bool) = match item {
-        Item::Event(e) => (e.colour, e.people.clone(), false, e.private),
+        Item::Event(e) => (
+            super::outside::colour_of(s, e),
+            e.people.clone(),
+            false,
+            e.private,
+        ),
         Item::Task(k) => (k.colour, k.assignees.clone(), k.done.is_some(), false),
         Item::Mirror(_, who) => (Colour::None, vec![Person::Member(who)], false, false),
     };
@@ -2922,7 +2946,7 @@ fn task_detail(
 }
 
 /// A row of a detail: its label on the left, its value.
-fn prop_row(t: &Tokens, label: &str, value: impl IntoElement) -> Div {
+pub(super) fn prop_row(t: &Tokens, label: &str, value: impl IntoElement) -> Div {
     div()
         .min_h(px(30.))
         .px(px(14.))
@@ -3141,6 +3165,8 @@ fn event_detail(
                         .test_support(),
                 ),
         )
+        // Outlook or a link (D-163): Join, where it comes from, my answer.
+        .children(super::outside::detail_rows(s, e, t, cx))
         // Its project (D-156): opens its page.
         .when_some(
             e.page.filter(|p| s.library.nodes.contains_key(p)),
@@ -4426,6 +4452,12 @@ pub fn form_dialog(
                     if event { "People" } else { "Assignees" },
                     people,
                 ))
+                .when_some(
+                    event
+                        .then(|| super::outside::form_calendar(s, f, t, cx))
+                        .flatten(),
+                    |d, c| d.child(form_row(t, "Calendar", c)),
+                )
                 .child(form_row(t, "Project", project))
                 .child(form_row(t, "Colour", swatches))
                 .child(form_row(t, "Reminder", reminder))
@@ -4749,6 +4781,14 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         s.agenda.new_menu = false;
         s.calendar = None;
+        // A new event goes where Settings › Calendar says (D-163), when that calendar is kept.
+        let new_in = s.prefs.calendar.new_in.clone().filter(|k| {
+            s.prefs
+                .calendar
+                .outside
+                .iter()
+                .any(|c| &c.key == k && c.writable())
+        });
         let wide = text.as_ref().is_some_and(|(_, n)| !n.is_empty());
         let f = match (&event, &task) {
             (Some(e), _) => WorkForm {
@@ -4780,6 +4820,8 @@ impl CleisApp {
                 page: e.page,
                 link_block: None,
                 require_when: false,
+                outside: e.outside.as_ref().map(|r| r.calendar.clone()),
+                teams: e.outside.as_ref().is_some_and(|r| r.teams),
                 _subs: subs,
             },
             (_, Some(k)) => WorkForm {
@@ -4808,6 +4850,8 @@ impl CleisApp {
                 page: k.page,
                 link_block: None,
                 require_when: false,
+                outside: None,
+                teams: false,
                 _subs: subs,
             },
             _ => WorkForm {
@@ -4836,6 +4880,8 @@ impl CleisApp {
                 page: None,
                 link_block: None,
                 require_when: false,
+                outside: new_in.clone(),
+                teams: false,
                 _subs: subs,
             },
         };
@@ -4872,6 +4918,11 @@ impl CleisApp {
         };
         if let Some(s) = self.session() {
             s.agenda.bell = false;
+            if super::outside::cal_of(s, &e).is_some_and(|c| !c.writable()) {
+                s.toast = Some(tr("Read only").into());
+                cx.notify();
+                return;
+            }
         }
         self.show_form(FormKind::Event, Some(e), None, None, window, cx);
     }
@@ -4936,6 +4987,8 @@ impl CleisApp {
             let Some(f) = s.agenda.form.as_ref() else {
                 return;
             };
+            // An Outlook event stays in my vault: Outlook shares it (D-163).
+            let outlook = f.outside.is_some() && f.kind == FormKind::Event;
             let member_org = f.people.iter().find_map(|p| match p {
                 Person::Member(id) => s
                     .all_orgs()
@@ -4957,6 +5010,7 @@ impl CleisApp {
             let org = member_org
                 .or(page_org)
                 .or_else(|| team.then(|| s.org.as_ref().map(|o| o.m.key())).flatten());
+            let org = org.filter(|_| !outlook);
             (org.clone(), org.is_some())
         };
         let shared_space = match (&shared_org, need) {
@@ -5037,6 +5091,18 @@ impl CleisApp {
                 e.invite = f.invite;
                 e.page = page;
                 e.updated = now;
+                // An Outlook calendar chosen: sent at the next reading (D-163).
+                match (&f.outside, e.outside.as_mut()) {
+                    (Some(k), Some(r)) if r.calendar == *k => r.teams = f.teams,
+                    (Some(k), _) => {
+                        e.outside = Some(cleis_core::outside::OutsideRef {
+                            calendar: k.clone(),
+                            teams: f.teams,
+                            ..Default::default()
+                        })
+                    }
+                    (None, _) => {}
+                }
                 s.vault.put_event(&e).map_err(|x| x.to_string())?;
                 match s.agenda.events.iter_mut().find(|x| x.id == e.id) {
                     Some(x) => *x = e,
@@ -5830,4 +5896,5 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
             }
             sec
         })
+        .children(super::outside::settings_sections(s, t, cx))
 }

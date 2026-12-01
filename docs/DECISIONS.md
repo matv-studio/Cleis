@@ -1881,6 +1881,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : lots B1 à B4 de l'audit (champs relation / cumul, vues Galerie / Chronologie,
     blocs colonnes, historique des versions, export .ics, intégration Outlook / Teams).
 
+- **D-163 (01/12/2026) — Outlook / Teams et liens .ics** (options 1, 3 et 4 choisies le 01/12).
+  - **Outlook par Microsoft Graph, délégué** (`Calendars.ReadWrite`, demandé à la connexion :
+    consentement incrémental, rien à changer dans l'application Entra ; une organisation peut
+    l'exiger d'un admin). Chaque agenda est relu **en entier** sur une fenêtre (−31 j, +366 j)
+    toutes les 5 minutes : `calendarView/delta` ne suit que l'agenda principal. Les changements
+    faits dans Cleis partent d'abord (création, modification, suppression, réponse), repérés par
+    l'empreinte `OutsideRef::seen`. Id d'un événement lu : UUID v5 (agenda + id Outlook), le même
+    sur tous les ordinateurs (pas de doublon à la fusion des coffres). Réunion Teams créée
+    seulement pour un compte pro (Graph ignore `isOnlineMeeting` sinon). Jetons : réglage scellé
+    `outlook:<adresse>` du coffre.
+  - **Liens .ics** (abonnements) : `https://` ou `webcal://` seulement (http refusé : un tiers
+    pourrait injecter des événements) ; lecture propre (`cleis_core::ics`) : `VTIMEZONE` du
+    fichier (noms Windows d'Outlook compris), `RRULE` (FREQ, INTERVAL, COUNT, UNTIL, BYDAY,
+    BYMONTHDAY, BYMONTH, BYSETPOS), `EXDATE`, `RECURRENCE-ID`, annulés ignorés. Lecture seule.
+  - **Publier mon calendrier** : servi par le serveur de l'organisation à `/cal/<jeton>.ics`
+    (table `published`, jeton haché ; membre révoqué : plus servi). Il quitte le chiffrement de
+    bout en bout par choix explicite ; niveaux Busy / Titles / Everything ; jamais les privés ni
+    les événements lus d'ailleurs. Outlook.com et Google doivent joindre le serveur depuis Internet
+    avec un certificat reconnu. Sans serveur : export `.ics`. Serveur 0.3.2 requis.
+  - En suspens : notifications Graph (exigent une adresse publique), Google Calendar, CalDAV.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

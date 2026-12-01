@@ -226,6 +226,18 @@ pub struct Pending {
 /// The loopback listener and the provider's address (no network). `custom` (D-110): the vault
 /// goes to a folder the person chooses (Google: its folder picker opens after the sign-in).
 pub fn prepare(cloud: Cloud, e: &Endpoints, hint: &str, custom: bool) -> Result<Pending, String> {
+    prepare_scoped(cloud, e, hint, custom, cloud.scopes(custom))
+}
+
+/// The same with the access asked given (D-163: Outlook's calendars, `Calendars.ReadWrite`,
+/// asked when the person connects them: Microsoft's consent is incremental).
+pub fn prepare_scoped(
+    cloud: Cloud,
+    e: &Endpoints,
+    hint: &str,
+    custom: bool,
+    scopes: &str,
+) -> Result<Pending, String> {
     checked(&e.auth)?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -239,7 +251,7 @@ pub fn prepare(cloud: Cloud, e: &Endpoints, hint: &str, custom: bool) -> Result<
         if e.auth.contains('?') { '&' } else { '?' },
         pct(&e.client_id),
         pct(&redirect),
-        pct(cloud.scopes(custom)),
+        pct(scopes),
     );
     match cloud {
         // A refresh token every time (Google gives one only when asked to consent).
@@ -381,6 +393,74 @@ pub fn refresh(
         form.push_str(&format!("&scope={}", pct(c.scopes(custom))));
     }
     grant_of(&post_token(e, form)?, refresh_token)
+}
+
+/// A new Microsoft access token for the access given (D-163: the calendars).
+pub fn refresh_scoped(e: &Endpoints, refresh_token: &str, scopes: &str) -> Result<Grant, String> {
+    let form = format!(
+        "grant_type=refresh_token&refresh_token={}&scope={}",
+        pct(refresh_token),
+        pct(scopes)
+    );
+    grant_of(&post_token(e, form)?, refresh_token)
+}
+
+/// One request to Graph (D-163): status and body; JSON in and out.
+pub fn graph(
+    method: &str,
+    url: &str,
+    token: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<(u16, serde_json::Value), String> {
+    let bytes = body.map(|b| serde_json::to_vec(b).unwrap_or_default());
+    let (status, out, _) = call(
+        Cloud::Microsoft,
+        method,
+        url,
+        token,
+        &[
+            ("Content-Type", "application/json"),
+            ("Accept", "application/json"),
+            ("Prefer", "outlook.timezone=\"UTC\", odata.maxpagesize=200"),
+        ],
+        Some(bytes.as_deref().unwrap_or(b"{}")),
+    )
+    .map_err(|e| match e {
+        RemoteError::Other(m) => m,
+        RemoteError::Conflict => "Outlook: changed meanwhile".to_owned(),
+        other => format!("{other:?}"),
+    })?;
+    let v = serde_json::from_slice(&out).unwrap_or(serde_json::Value::Null);
+    if status == 401 {
+        return Err("Outlook: sign in again".into());
+    }
+    if status >= 400 {
+        let msg = v["error"]["message"].as_str().unwrap_or_default();
+        return Err(format!("Outlook ({status}) {msg}").trim().to_owned());
+    }
+    Ok((status, v))
+}
+
+/// A file read from a link (D-163: a subscribed calendar), 16 MiB at most.
+pub fn fetch(url: &str) -> Result<String, String> {
+    checked(url)?;
+    let mut r = agent()
+        .get(url)
+        .header("User-Agent", "Cleis")
+        .header("Accept", "text/calendar, */*")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    if status >= 400 {
+        return Err(format!("The link answers {status}"));
+    }
+    let bytes = r
+        .body_mut()
+        .with_config()
+        .limit(16 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Takes Cleis' access away from the account (Google; every computer).

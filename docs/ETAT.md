@@ -97,6 +97,12 @@
   Library, Linked d'un contact (événements, pages), recherche dans le texte des pages, export
   Markdown. Va dans la 0.3.2 (`docs/notes/v0.3.2.md`). Lots B1–B4 et options Outlook / Teams à
   décider.
+- 01/12 (suite) : 0.3.1 publiée. D-163 : Outlook / Teams (Graph, lecture et écriture),
+  abonnements .ics, publication de mon calendrier (serveur), export .ics ; maquettes dans l'appli
+  envoyées (`subscribe`, `settings-outside`, `form-calendar`, `form-teams`,
+  `--cal detail-outlook`) ; essais `outside_calendars` (e2e) et
+  `outlook_calendars_read_and_written` (cloud, faux Graph). Move to › dans la Library. Reste :
+  maquettes Library (B1) et sélection multiple du calendrier.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

@@ -430,6 +430,12 @@ pub struct CalendarPrefs {
     /// The sidebar and the right panel shown.
     pub sidebar: bool,
     pub panel: bool,
+    /// Outlook calendars and `.ics` links shown with mine (D-163).
+    pub outside: Vec<crate::outside::OutsideCal>,
+    /// Where a new event goes: `None` my calendar, `Some(key)` an Outlook calendar.
+    pub new_in: Option<String>,
+    /// My calendar published as a link (D-163).
+    pub publish: crate::outside::Publish,
 }
 
 impl Default for CalendarPrefs {
@@ -455,6 +461,9 @@ impl Default for CalendarPrefs {
             tables: Default::default(),
             sidebar: true,
             panel: true,
+            outside: Vec::new(),
+            new_in: None,
+            publish: Default::default(),
         }
     }
 }

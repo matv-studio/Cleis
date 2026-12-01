@@ -375,6 +375,9 @@ pub fn render(
         .when_some(super::agenda::form_dialog(s, &t, window, cx), |d, dlg| {
             d.child(dlg)
         })
+        .when_some(super::outside::subscribe_dialog(s, &t, cx), |d, dlg| {
+            d.child(dlg)
+        })
         .when_some(super::ctx::outside(s, cx), |d, m| d.child(m))
         .when_some(super::ctx::render(s, &t, window, cx), |d, m| d.child(m))
         // A column's edge let go anywhere (vault, contacts): its width is kept.

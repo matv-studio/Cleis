@@ -829,6 +829,10 @@ pub struct CleisApp {
     pub cloud_after: Option<(crate::remote::RemotePlace, crate::remote::Secret)>,
     /// Where Microsoft and Google are: their own addresses, or the tests' stand-in.
     pub cloud_hosts: crate::cloud::CloudHosts,
+    /// The tests' stand-in for every subscribed link (D-163): read instead of the network.
+    pub ics_stand_in: Option<String>,
+    /// The Microsoft page opened to connect Outlook (D-163), for the tests' browser.
+    pub outlook_url: Option<String>,
     /// Theme forced on the command line (screenshots); otherwise preferences decide.
     pub forced_mode: Option<Mode>,
     /// The colour wheel's field to rewrite at the next render (it needs the window).
@@ -963,6 +967,8 @@ impl CleisApp {
             cloud: None,
             cloud_after: None,
             cloud_hosts: Default::default(),
+            ics_stand_in: None,
+            outlook_url: None,
             _ticker: ticker,
             _subs: vec![],
             _activation: None,

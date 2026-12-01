@@ -196,6 +196,9 @@ pub struct Event {
     /// The project (a page of the Library, a row of a project table) it belongs to (D-156).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<crate::PageId>,
+    /// Read from an Outlook calendar or a link (D-163): where it comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<crate::outside::OutsideRef>,
     pub created: Timestamp,
     pub updated: Timestamp,
 }
@@ -222,6 +225,7 @@ impl Default for Event {
             team: false,
             private: false,
             page: None,
+            outside: None,
             created: t,
             updated: t,
         }

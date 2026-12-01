@@ -88,6 +88,11 @@ struct Cloud {
     email: Mutex<String>,
     /// D-110: OneDrive's folders (paths from the top) for the folder list.
     od_folders: Mutex<Vec<String>>,
+    /// D-163: Outlook's calendars (id, name, can edit) and their events; answers sent.
+    calendars: Mutex<Vec<(String, String, bool)>>,
+    events: Mutex<HashMap<String, Vec<serde_json::Value>>>,
+    answers: Mutex<Vec<(String, String)>>,
+    made: AtomicU32,
 }
 
 fn id_token(email: &str) -> String {
@@ -235,6 +240,116 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                 });
                 if !ok {
                     reply(&mut stream, 401, &[], b"{}");
+                    return;
+                }
+                // D-163: Outlook's calendars through Graph.
+                if method == "GET" && path == "/me" {
+                    let email = st.email.lock().unwrap().clone();
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "mail": email })),
+                    );
+                    return;
+                }
+                if method == "GET" && path == "/me/calendars" {
+                    let v: Vec<_> = st
+                        .calendars
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (id, name, edit))| {
+                            serde_json::json!({
+                                "id": id, "name": name, "canEdit": edit,
+                                "isDefaultCalendar": i == 0,
+                                "allowedOnlineMeetingProviders": ["teamsForBusiness"],
+                            })
+                        })
+                        .collect();
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "value": v })),
+                    );
+                    return;
+                }
+                if let Some(rest) = path.strip_prefix("/me/calendars/") {
+                    let (cal, what) = rest.split_once('/').unwrap_or((rest, ""));
+                    let cal = unpct(cal);
+                    if method == "GET" && what == "calendarView" {
+                        assert!(q.contains_key("startDateTime") && q.contains_key("endDateTime"));
+                        let v = st
+                            .events
+                            .lock()
+                            .unwrap()
+                            .get(&cal)
+                            .cloned()
+                            .unwrap_or_default();
+                        reply(
+                            &mut stream,
+                            200,
+                            &[],
+                            &json(serde_json::json!({ "value": v })),
+                        );
+                        return;
+                    }
+                    if method == "POST" && what == "events" {
+                        let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        let n = st.made.fetch_add(1, Ordering::SeqCst) + 1;
+                        v["id"] = format!("ev{n}").into();
+                        v["changeKey"] = "c1".into();
+                        v["isOrganizer"] = true.into();
+                        if v["isOnlineMeeting"] == true {
+                            v["onlineMeeting"] = serde_json::json!({
+                                "joinUrl": format!("https://teams.microsoft.com/l/meetup-join/ev{n}")
+                            });
+                        }
+                        st.events
+                            .lock()
+                            .unwrap()
+                            .entry(cal)
+                            .or_default()
+                            .push(v.clone());
+                        reply(&mut stream, 201, &[], &json(v));
+                        return;
+                    }
+                }
+                if let Some(rest) = path.strip_prefix("/me/events/") {
+                    let (id, verb) = rest.split_once('/').unwrap_or((rest, ""));
+                    let id = unpct(id);
+                    let mut all = st.events.lock().unwrap();
+                    let found = all.values_mut().find_map(|v| {
+                        v.iter()
+                            .position(|e| e["id"] == id.as_str())
+                            .map(|i| (v, i))
+                    });
+                    let Some((list, i)) = found else {
+                        reply(&mut stream, 404, &[], b"{}");
+                        return;
+                    };
+                    match (method.as_str(), verb) {
+                        ("PATCH", "") => {
+                            let change: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                            for (k, v) in change.as_object().unwrap() {
+                                list[i][k] = v.clone();
+                            }
+                            list[i]["changeKey"] = "c2".into();
+                            let v = list[i].clone();
+                            reply(&mut stream, 200, &[], &json(v));
+                        }
+                        ("DELETE", "") => {
+                            list.remove(i);
+                            reply(&mut stream, 204, &[], b"");
+                        }
+                        ("POST", verb) => {
+                            st.answers.lock().unwrap().push((id, verb.to_owned()));
+                            reply(&mut stream, 202, &[], b"");
+                        }
+                        _ => reply(&mut stream, 400, &[], b"{}"),
+                    }
                     return;
                 }
                 // D-110: OneDrive's own folders (a whole-drive access).
@@ -1024,5 +1139,222 @@ fn folder_places_main_and_copy(cx: &mut TestAppContext) {
             Some(b_dir.join("demo.cleis").as_path())
         );
         assert!(s.sync.copies.is_empty());
+    });
+}
+
+/// The browser's answer to Cleis' Outlook sign-in (D-163): the calendars asked for.
+fn outlook_browser(cx: &mut TestAppContext, app: &Entity<CleisApp>) {
+    let url = app.read_with(cx, |a, _| a.outlook_url.clone().expect("Microsoft's page"));
+    let q: HashMap<String, String> = url
+        .split_once('?')
+        .unwrap()
+        .1
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| (k.to_owned(), unpct(v)))
+        .collect();
+    assert!(q["scope"].contains("Calendars.ReadWrite") && q["scope"].contains("offline_access"));
+    let (state, addr) = (
+        q["state"].clone(),
+        q["redirect_uri"].trim_start_matches("http://").to_owned(),
+    );
+    std::thread::spawn(move || {
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        let _ = s.write_all(
+            format!("GET /?code=4%2Fabc&state={state} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes(),
+        );
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+    });
+}
+
+/// Scenario (D-163): Settings › Calendar › Outlook › Connect an account; the browser comes
+/// back; the account's calendars are listed (the default one shown, one read only) and read: a
+/// Teams meeting with its link and my answer. Answered Yes, changed, a new one with a Teams
+/// meeting, deleted: each reaches Outlook. Changed or deleted in Outlook: Cleis follows.
+#[gpui_kit::test]
+fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
+    let (base, st) = fake_cloud();
+    *st.calendars.lock().unwrap() = vec![
+        ("cal-a".into(), "Calendar".into(), true),
+        ("cal-b".into(), "Holidays".into(), false),
+    ];
+    let today = cleis_app::screens::agenda::today();
+    let iso = |d: i64, h: u32| format!("{}T{h:02}:00:00.0000000", cleis_core::work::iso(d));
+    st.events.lock().unwrap().insert(
+        "cal-a".into(),
+        vec![serde_json::json!({
+            "id": "m1", "changeKey": "k1", "subject": "Client review",
+            "start": {"dateTime": iso(today + 1, 13), "timeZone": "UTC"},
+            "end": {"dateTime": iso(today + 1, 14), "timeZone": "UTC"},
+            "isAllDay": false, "isOrganizer": false, "type": "singleInstance",
+            "organizer": {"emailAddress": {"name": "Ines Moreau", "address": "ines@example-client.com"}},
+            "onlineMeeting": {"joinUrl": "https://teams.microsoft.com/l/meetup-join/m1"},
+            "responseStatus": {"response": "tentativelyAccepted"},
+        })],
+    );
+    st.events.lock().unwrap().insert(
+        "cal-b".into(),
+        vec![serde_json::json!({
+            "id": "h1", "changeKey": "k1", "subject": "Studio closed",
+            "start": {"dateTime": iso(today + 5, 0), "timeZone": "UTC"},
+            "end": {"dateTime": iso(today + 6, 0), "timeZone": "UTC"},
+            "isAllDay": true, "isOrganizer": false, "type": "singleInstance",
+        })],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    app.update(cx, |a, _| {
+        a.cloud_hosts = cleis_app::cloud::CloudHosts::stand_in(&base)
+    });
+    cx.run_until_parked();
+    unlock(cx, h);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = "Calendar";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click_now(cx, h, "set-outlook-add");
+    outlook_browser(cx, &app);
+    let key_a = "ms:lea@example-studio.com:cal-a".to_owned();
+    let key_b = "ms:lea@example-studio.com:cal-b".to_owned();
+    let local = |cx: &mut TestAppContext, title: &str| {
+        let title = title.to_owned();
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.agenda.events.iter().find(|e| e.title == title).cloned(),
+            _ => None,
+        })
+    };
+    until(cx, "the meeting read", |cx| {
+        local(cx, "Client review").is_some()
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let a_ = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key_a)
+            .unwrap();
+        let b_ = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key_b)
+            .unwrap();
+        assert!(a_.shown && a_.writable() && !b_.shown && !b_.writable());
+    });
+    let m = local(cx, "Client review").unwrap();
+    let r = m.outside.clone().unwrap();
+    assert_eq!(
+        r.join.as_deref(),
+        Some("https://teams.microsoft.com/l/meetup-join/m1")
+    );
+    assert_eq!(r.answer.as_deref(), Some("tentative"));
+    assert_eq!(r.organizer.as_deref(), Some("Ines Moreau"));
+    assert_eq!(m.id, cleis_app::outlook::event_id(&key_a, "m1"));
+    until(cx, "the holiday read", |cx| {
+        local(cx, "Studio closed").is_some()
+    });
+    let closed = local(cx, "Studio closed").unwrap();
+    assert_eq!((closed.day, closed.start), (today + 5, None));
+
+    // Yes: sent to Outlook.
+    app.update(cx, |a, cx| a.answer_outside(m.id, "accepted", cx));
+    until(cx, "the answer sent", |_| {
+        st.answers
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(id, v)| id == "m1" && v == "accept")
+    });
+    // Renamed in Cleis: Outlook follows.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            let e = s.agenda.events.iter_mut().find(|e| e.id == m.id).unwrap();
+            e.title = "Client review (cut 2)".into();
+            let e = e.clone();
+            s.vault.put_event(&e).unwrap();
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "the change sent", |_| {
+        st.events.lock().unwrap()["cal-a"]
+            .iter()
+            .any(|e| e["subject"] == "Client review (cut 2)")
+    });
+    // A new event in Outlook's calendar, with a Teams meeting.
+    let home = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.vault.home_space(),
+        _ => panic!(),
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            let e = cleis_core::work::Event {
+                space: home,
+                title: "Edit session".into(),
+                day: today + 2,
+                end_day: today + 2,
+                start: Some(10 * 60),
+                end: Some(11 * 60),
+                outside: Some(cleis_core::outside::OutsideRef {
+                    calendar: key_a.clone(),
+                    teams: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            s.vault.put_event(&e).unwrap();
+            s.agenda.events.push(e);
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "the new event in Outlook, with its Teams link", |cx| {
+        local(cx, "Edit session").is_some_and(|e| {
+            e.outside.as_ref().is_some_and(|r| {
+                !r.id.is_empty()
+                    && r.join
+                        .as_deref()
+                        .is_some_and(|j| j.contains("teams.microsoft.com"))
+                    && e.id == cleis_app::outlook::event_id(&key_a, &r.id)
+            })
+        })
+    });
+    assert!(st.events.lock().unwrap()["cal-a"].iter().any(
+        |e| e["subject"] == "Edit session" && e["onlineMeetingProvider"] == "teamsForBusiness"
+    ));
+    // Deleted in Cleis: gone from Outlook.
+    let edit = local(cx, "Edit session").unwrap();
+    app.update(cx, |a, cx| {
+        a.delete_work(Some(edit.id), None, cx);
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "the deletion sent", |_| {
+        !st.events.lock().unwrap()["cal-a"]
+            .iter()
+            .any(|e| e["subject"] == "Edit session")
+    });
+    // Changed, then deleted, in Outlook: Cleis follows.
+    st.events.lock().unwrap().get_mut("cal-a").unwrap()[0]["subject"] =
+        "Client review (final)".into();
+    app.update(cx, cleis_app::outlook::read_outlook);
+    until(cx, "the change read", |cx| {
+        local(cx, "Client review (final)").is_some()
+    });
+    st.events.lock().unwrap().get_mut("cal-a").unwrap().clear();
+    app.update(cx, cleis_app::outlook::read_outlook);
+    until(cx, "the deletion read", |cx| {
+        local(cx, "Client review (final)").is_none()
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.vault.events().unwrap().iter().any(|e| e.id == m.id));
     });
 }

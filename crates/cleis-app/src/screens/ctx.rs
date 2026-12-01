@@ -1196,6 +1196,7 @@ pub fn menu_open(s: &Session) -> bool {
         || s.agenda.bell
         || s.agenda.picker.is_some()
         || s.agenda.share_menu
+        || s.agenda.out_menu.is_some()
         || s.filter_menu
         || s.calendar.is_some()
         || s.wheel.is_some()
@@ -2680,6 +2681,7 @@ impl CleisApp {
         s.agenda.bell = false;
         s.agenda.picker = None;
         s.agenda.share_menu = false;
+        s.agenda.out_menu = None;
         s.agenda.proposal = None;
         let wheel = s.wheel.take().is_some();
         s.sync_menu = false;
@@ -2973,6 +2975,10 @@ impl CleisApp {
             true
         } else if s.library.picker.is_some() {
             s.library.picker = None;
+            true
+        } else if s.agenda.subscribe.is_some() {
+            // "Subscribe to a calendar" (D-163).
+            s.agenda.subscribe = None;
             true
         } else if s.tab == crate::app::Tab::Calendar
             && s.agenda.trash_open

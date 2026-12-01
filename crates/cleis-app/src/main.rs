@@ -241,6 +241,19 @@ fn main() {
                                                 cleis_app::screens::agenda::Detail::Event(e.id)
                                             });
                                     }
+                                    // D-163: an Outlook Teams meeting, its Join and answer.
+                                    "detail-outlook" => {
+                                        s.agenda.detail = s
+                                            .agenda
+                                            .events
+                                            .iter()
+                                            .find(|e| {
+                                                e.outside.as_ref().is_some_and(|r| r.join.is_some())
+                                            })
+                                            .map(|e| {
+                                                cleis_app::screens::agenda::Detail::Event(e.id)
+                                            });
+                                    }
                                     "detail-task" => {
                                         s.agenda.detail = s
                                             .agenda

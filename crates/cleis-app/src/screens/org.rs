@@ -5583,6 +5583,58 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.contacts_ui.tab = 1;
             }
         }
+        // D-163: Settings › Calendar with Outlook, a link and my published calendar; the
+        // "Subscribe to a calendar" dialog; the form's Calendar menu on an Outlook calendar.
+        "subscribe" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Settings;
+                s.settings_page = "Calendar";
+            }
+            app.open_subscribe(window, cx);
+            if let Some(f) = app.session().and_then(|s| s.agenda.subscribe.as_ref()) {
+                let (url, name) = (f.url.clone(), f.name.clone());
+                url.update(cx, |i, cx| {
+                    i.set_value(
+                        "webcal://calendar.example-school.com/term-dates.ics",
+                        window,
+                        cx,
+                    )
+                });
+                name.update(cx, |i, cx| i.set_value("Term dates", window, cx));
+            }
+        }
+        "settings-outside" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Settings;
+                s.settings_page = "Calendar";
+                s.scrolls
+                    .handle("settings-body")
+                    .set_offset(gpui_kit::point(px(0.), px(-560.)));
+            }
+        }
+        "form-calendar" | "form-teams" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Calendar;
+            }
+            app.open_new_on(super::agenda::FormKind::Event, None, window, cx);
+            let key = app.session().and_then(|s| {
+                s.prefs
+                    .calendar
+                    .outside
+                    .iter()
+                    .find(|c| c.writable())
+                    .map(|c| c.key.clone())
+            });
+            if let Some(f) = app.session().and_then(|s| s.agenda.form.as_mut()) {
+                let title = f.title.clone();
+                title.update(cx, |i, cx| i.set_value("Edit review with Léa", window, cx));
+                f.outside = key;
+                f.teams = m == "form-teams";
+            }
+            if m == "form-calendar" {
+                app.out_menu(Some(super::outside::OutMenu::FormCalendar), cx);
+            }
+        }
         "cal-search" => {
             if let Some(s) = app.session() {
                 s.tab = crate::app::Tab::Calendar;

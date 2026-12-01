@@ -458,6 +458,166 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Outlook and a subscribed link (D-163): a work account with two calendars it can change and
+/// one it cannot, a link read, a link in error; a Teams meeting today; my calendar published.
+fn outside_calendars(
+    v: &Vault,
+    home: cleis_core::SpaceId,
+    mon: i64,
+    today: i64,
+) -> anyhow::Result<()> {
+    use cleis_core::outside::{Details, OutsideCal, OutsideRef, Publish, Source};
+    use cleis_core::work::{Colour, Event};
+    let now = cleis_core::now();
+    let acc = "camille.martin@example-studio.com";
+    let outlook = |id: &str, name: &str, colour, can_edit, default, shown| OutsideCal {
+        key: format!("ms:{acc}:{id}"),
+        source: Source::Outlook {
+            account: acc.into(),
+            calendar: id.into(),
+            can_edit,
+            default,
+            work: true,
+        },
+        name: name.into(),
+        colour,
+        shown,
+        every: 5,
+        read: Some(now - 120),
+        error: None,
+    };
+    let link =
+        |id: &str, name: &str, url: &str, colour, every, read, error: Option<&str>| OutsideCal {
+            key: format!("ics:{id}"),
+            source: Source::Link { url: url.into() },
+            name: name.into(),
+            colour,
+            shown: true,
+            every,
+            read,
+            error: error.map(str::to_owned),
+        };
+    let cals = vec![
+        outlook("AAMkCal1", "Calendar", Colour::Blue, true, true, true),
+        outlook("AAMkCal2", "Shoots", Colour::Purple, true, false, true),
+        outlook(
+            "AAMkCal3",
+            "Company holidays",
+            Colour::Orange,
+            false,
+            false,
+            false,
+        ),
+        link(
+            "school",
+            "School holidays",
+            "https://calendar.example-school.com/holidays.ics",
+            Colour::Green,
+            1440,
+            Some(now - 3 * 3600),
+            None,
+        ),
+        link(
+            "club",
+            "Football club",
+            "https://www.example-club.com/feed/u7.ics",
+            Colour::Pink,
+            1440,
+            // Read lately: neither the captures nor the tests reach the network for it.
+            Some(now - 600),
+            Some("The link answers 404"),
+        ),
+    ];
+    let ext = |cal: &str, id: &str| OutsideRef {
+        calendar: cal.into(),
+        id: id.into(),
+        change: "1".into(),
+        ..Default::default()
+    };
+    let key = |id: &str| format!("ms:{acc}:{id}");
+    let mk = |r: OutsideRef, title: &str, day: i64, start: Option<u16>, mins: u16| {
+        let mut e = Event {
+            id: crate::outlook::event_id(&r.calendar, &r.id),
+            space: home,
+            title: title.into(),
+            day,
+            end_day: day,
+            start,
+            end: start.map(|s| s + mins),
+            created: now,
+            updated: now,
+            outside: Some(r),
+            ..Default::default()
+        };
+        let fp = crate::outlook::fingerprint(&e);
+        if let Some(r) = e.outside.as_mut() {
+            r.seen = fp;
+        }
+        e
+    };
+    let mut teams = OutsideRef {
+        join: Some("https://teams.microsoft.com/l/meetup-join/19%3ameeting_demo".into()),
+        web: Some("https://outlook.office.com/calendar/item/demo".into()),
+        organizer: Some("Léa Bernard".into()),
+        place: Some("Microsoft Teams Meeting".into()),
+        answer: Some("tentative".into()),
+        ..ext(&key("AAMkCal1"), "AAMkEv1")
+    };
+    teams.change = "2".into();
+    let mut review = mk(
+        teams,
+        "Client review — Example Client",
+        today,
+        Some(14 * 60),
+        60,
+    );
+    review.notes = "Agenda: the cut, the music, the delivery dates.".into();
+    let events = vec![
+        review,
+        mk(
+            OutsideRef {
+                organizer: Some("Hugo Petit".into()),
+                answer: Some("organizer".into()),
+                ..ext(&key("AAMkCal1"), "AAMkEv2")
+            },
+            "1:1 with Hugo",
+            mon + 3,
+            Some(10 * 60),
+            30,
+        ),
+        mk(
+            ext(&key("AAMkCal2"), "AAMkEv3"),
+            "Location scouting",
+            mon + 2,
+            Some(9 * 60),
+            180,
+        ),
+        Event {
+            end_day: mon + 4 + 14,
+            ..mk(
+                ext("ics:school", "holidays-xmas@example-school.com"),
+                "Christmas holidays",
+                mon + 4,
+                None,
+                0,
+            )
+        },
+    ];
+    for e in &events {
+        v.put_event(e)?;
+    }
+    let mut prefs = v.preferences()?;
+    prefs.calendar.outside = cals;
+    prefs.calendar.publish = Publish {
+        on: true,
+        details: Details::Titles,
+        token: "k7q2m9x4w1t8r6v3n5c0b2z7ya".into(),
+        tasks: false,
+    };
+    v.set_preferences(&prefs)?;
+    Ok(())
+}
+
 /// The demo's "today": a weekend shows the coming week (weekends hidden), so its Monday.
 fn demo_today() -> i64 {
     let real = crate::screens::agenda::today();
@@ -524,6 +684,7 @@ fn agenda(
     for e in &events {
         v.put_event(e)?;
     }
+    outside_calendars(v, home, mon, today)?;
     let task = |title: &str, day: Option<i64>, mins: Option<u32>| Task {
         space: home,
         title: title.into(),

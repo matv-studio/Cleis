@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-162,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-163,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -72,7 +72,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   RS256 (jetons Google / Microsoft, `ring`).
 - `crates/cleis-core` — modèle sans E/S : `entry`, `contact`, `column`, `formula`, `money`, `totp`,
   `contact_type` (types de contact, D-159 ; `SharedType` d'une organisation, D-161),
-  `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
+  `ics` (lecture et écriture iCalendar, événements Graph, D-163), `outside` (agendas Outlook et liens .ics, D-163), `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
   personnalisés, D-161), `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
   en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
   D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
@@ -113,6 +113,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   tiré de la maquette 51d par `design/tools/dmg_background.py`, D-109, D-116),
   `i18n.rs` + `i18n/fr.json` (traduction, D-73 : `tr`, `trf!`, `tr_owned`, `tr_dynamic`),
   `screens/agenda.rs` (onglet Calendar, formulaire Event / Task, Paramètres › Calendar, D-148),
+  `outlook.rs` + `screens/outside.rs` (Outlook par Graph, abonnements .ics, publication, D-163),
   `screens/agenda_org.rs` (calendrier de l'organisation, People, groupes, Team, cloche, réponses,
   glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
   `screens/library.rs` (onglet Library : arbre, New page, options des modèles, icônes, corbeille,
@@ -331,6 +332,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   par `save_contact_types` dans `contact_types::types_space`, relus par
   `contact_types::load_shared` après chaque rechargement ; le réglage `contact_types` ne garde
   que ceux de My contacts.
+- Agendas extérieurs (D-163) : un événement lu porte `outside` (`OutsideRef`) ; son id est
+  `outlook::event_id(agenda, id)` ; il part vers Outlook quand `fingerprint(e) != seen`. Essais :
+  `app.ics_stand_in` (texte d'un lien), `outlook_url` + faux Graph de `tests/cloud.rs` ; la démo
+  date ses liens de 10 min pour ne jamais joindre le réseau.
 - Annulation de la Library (D-162) : `undo_order` / `redo_order` donnent l'ordre des pages
   changées ; un changement qui ne passe pas par `lib_edit` n'est pas dans Ctrl+Z.
 - Corbeille du calendrier (D-161) : `delete_work` met à la corbeille (`delete_event`,
