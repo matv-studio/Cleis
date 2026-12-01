@@ -852,6 +852,8 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
     let el = div()
         .id("lib-sidebar")
         .w(crate::ui::panel_width(s, "library-side", SIDEBAR_W))
+        // Whole height whatever the tree (0.3.1: a short tree drew a short sidebar).
+        .h_full()
         .flex_none()
         .flex()
         .flex_col()

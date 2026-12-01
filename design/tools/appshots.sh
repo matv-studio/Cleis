@@ -174,6 +174,8 @@ for theme in ${THEMES:-dark}; do
   shot "calendar-$theme" --demo --unlocked --menu calendar --theme $theme
   # 30/11/2026 (0.3.0, D-152): Library sections, right-click with its submenu, My Tasks, detail.
   shot "lib-projects-$theme" --demo --unlocked --tab library --lib projects --theme $theme
+  # 0.3.1 bug: a short Library tree drew a short sidebar.
+  shot "lib-short-$theme" --demo --unlocked --no-org --tab library --theme $theme
   shot "lib-context-$theme" --demo --unlocked --tab library --lib context --theme $theme
   shot "cal-week-$theme" --demo --unlocked --tab calendar --cal week --theme $theme
   shot "cal-detail-$theme" --demo --unlocked --tab calendar --cal detail --theme $theme
