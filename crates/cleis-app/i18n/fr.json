@@ -2269,5 +2269,6 @@
   "no authorization endpoint": "aucune adresse d'autorisation",
   "no token endpoint": "aucune adresse de jeton",
   "bad request": "requête invalide",
-  "Export as Markdown…": "Exporter en Markdown…"
+  "Export as Markdown…": "Exporter en Markdown…",
+  "Top level": "Tout en haut"
 }

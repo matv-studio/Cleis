@@ -1526,16 +1526,20 @@ fn customize_bar(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
         .bg(t.accent_soft)
         .border_b_1()
         .border_color(t.line)
-        .child(icon("grip", 16., t.accent_text))
+        // As in the Vault: the explanation is a tooltip, not a sentence (charte, audit B4).
         .child(
             div()
-                .flex_1()
-                .text_size(TEXT_SM)
-                .text_color(t.accent_text)
-                .child(tr(
+                .id("cedit-bar-info")
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon("grip", 16., t.accent_text))
+                .tooltip(crate::ui::tip(tr(
                     "The eyes show or hide the shortcuts; the cross moves a contact to the trash",
-                )),
+                ))),
         )
+        .child(div().flex_1())
         .child(
             button("ccustomize-done", t, BtnKind::Primary, true)
                 .child(tr("Done"))

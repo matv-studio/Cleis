@@ -480,6 +480,7 @@ fn lib_menu(
         move |this, _, cx| this.import_notion_prompt(space, parent, cx),
     ));
     let mut prot_y = None;
+    let mut move_y = None;
     if let (Some(p), Some(n)) = (page, node) {
         // A file: open it, with its app, save a copy (D-157).
         if is_file {
@@ -519,6 +520,20 @@ fn lib_menu(
                 ),
                 cx,
                 move |this, _, cx| this.save_file_copy(p, cx),
+            ));
+        }
+        // Move to › (audit 01/12, parity with the Vault): another place in the same space.
+        if !n.meta.template && n.meta.trashed.is_none() {
+            move_y = Some(r.y);
+            r.row(parent_row(
+                "cx-lib-move",
+                t,
+                "folder",
+                "Move to",
+                Sub::Move,
+                sub == Some(Sub::Move),
+                cx,
+                |_, _, _| {},
             ));
         }
         // Protection › (D-138): a folder or a page, for everything under it.
@@ -620,6 +635,79 @@ fn lib_menu(
             cx,
             move |this, _, cx| this.trash_page(p, cx),
         ));
+    }
+    if sub == Some(Sub::Move)
+        && let (Some(p), Some(n), Some(y)) = (page, node, move_y)
+    {
+        // The places: the top of the space, then every folder or page in tree order (not the
+        // page itself, what is under it, a table or a template).
+        let mut m = Rows::new(t);
+        let here = n.meta.parent;
+        m.row(sub_act(
+            check_item("cx-lib-move-top".to_owned(), t, "Top level", here.is_none()),
+            cx,
+            move |this, _, cx| this.move_page_into(p, None, cx),
+        ));
+        let mut places = vec![];
+        fn walk(
+            ui: &super::library::LibraryUi,
+            space: cleis_core::SpaceId,
+            parent: Option<cleis_core::PageId>,
+            depth: usize,
+            skip: cleis_core::PageId,
+            out: &mut Vec<(cleis_core::PageId, usize)>,
+        ) {
+            for c in super::library::children(ui, space, parent) {
+                let Some(n) = ui.nodes.get(&c) else { continue };
+                if c == skip
+                    || n.meta.template
+                    || n.meta.trashed.is_some()
+                    || n.meta.file.is_some()
+                    || n.meta.kind == NodeKind::Table
+                {
+                    continue;
+                }
+                out.push((c, depth));
+                walk(ui, space, Some(c), depth + 1, skip, out);
+            }
+        }
+        walk(ui, n.space, None, 0, p, &mut places);
+        if !places.is_empty() {
+            m.sep();
+        }
+        for (to, depth) in places.into_iter().take(40) {
+            let Some(tn) = ui.nodes.get(&to) else {
+                continue;
+            };
+            let title = if tn.meta.title.is_empty() {
+                tr("Untitled").to_owned()
+            } else {
+                tn.meta.title.clone()
+            };
+            let ico = tn.meta.icon.clone();
+            let kind = tn.meta.kind;
+            m.row(sub_act(
+                menu_item(
+                    SharedString::from(format!("cx-lib-move-{to}")),
+                    t,
+                    None,
+                    title,
+                    false,
+                )
+                .when(here == Some(to), |d| d.text_color(t.text_muted))
+                .relative()
+                .pl(px(32. + 14. * depth as f32))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(8. + 14. * depth as f32))
+                        .child(super::library::page_icon(t, ico.as_deref(), kind, 14.)),
+                ),
+                cx,
+                move |this, _, cx| this.move_page_into(p, Some(to), cx),
+            ));
+        }
+        return Some((r.menu, Some((y, m.menu))));
     }
     if sub == Some(Sub::Protection)
         && let (Some(p), Some(y)) = (page, prot_y)
@@ -2772,7 +2860,8 @@ impl CleisApp {
                     self.copy_of(id, code.unwrap_or_default(), "Code", cx)
                 } else if on("duplicate") {
                     self.duplicate_entry(id, cx)
-                } else if on("trash") {
+                } else if on("trash") || del {
+                    // Del (Backspace on a Mac) as in the Contacts (audit 01/12, B3).
                     self.trash_entry(id, cx)
                 } else {
                     return false;

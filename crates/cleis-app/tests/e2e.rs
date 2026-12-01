@@ -8487,6 +8487,37 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
     assert!(trashed(cx));
     act(cx, h, |w, cx| w.press("ctrl-z", cx));
     assert!(!trashed(cx));
+    // Move to › (audit B3): into another folder or page of the same space, then back on top.
+    let into = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let sp = s.library.nodes[&page].space;
+        *s.library
+            .nodes
+            .iter()
+            .find(|(id, n)| {
+                **id != page
+                    && n.space == sp
+                    && n.meta.parent.is_none()
+                    && n.meta.trashed.is_none()
+                    && !n.meta.template
+                    && n.meta.file.is_none()
+                    && n.meta.kind != cleis_core::library::NodeKind::Table
+            })
+            .unwrap()
+            .0
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.hover("cx-lib-move", cx));
+    act(cx, h, |w, cx| w.click(format!("cx-lib-move-{into}"), cx));
+    let parent = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.library.nodes[&page].meta.parent,
+            _ => None,
+        })
+    };
+    assert_eq!(parent(cx), Some(into));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(parent(cx), None);
     // The search finds a page by its text, not only its title (audit 01/12).
     let kit = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
