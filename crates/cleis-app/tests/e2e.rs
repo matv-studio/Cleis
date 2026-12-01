@@ -5624,7 +5624,11 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         let _ = doomed;
         let busy = |d: i64| {
-            s.agenda.events.iter().filter(|e| e.day <= d && e.end_day >= d).count()
+            s.agenda
+                .events
+                .iter()
+                .filter(|e| e.day <= d && e.end_day >= d)
+                .count()
                 + s.agenda.tasks.iter().filter(|k| k.day == Some(d)).count()
         };
         cleis_app::screens::agenda::shown_days(s)
