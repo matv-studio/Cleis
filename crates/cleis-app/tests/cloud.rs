@@ -2132,3 +2132,118 @@ fn a_nas_by_webdav(cx: &mut TestAppContext) {
         assert!(!conf.contains("nas-pass"));
     });
 }
+
+/// 01/12/2026 ("the connection must work even without a master password"): the place holds a
+/// vault without a password. With the key kept beside it in the account (D-96) nothing is
+/// typed: merged, then open here with nothing. Without that key, its recovery key is asked.
+#[gpui_kit::test]
+fn another_vault_without_a_password(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let make_online = |name: &str| {
+        let online_dir = dir.path().join(name);
+        std::fs::create_dir_all(&online_dir).unwrap();
+        let file = online_dir.join("vault.cleis");
+        cleis_app::demo::create(&file).unwrap();
+        let mut v = cleis_store::LockedVault::open(&file)
+            .unwrap()
+            .unlock(cleis_app::demo::PASSWORD)
+            .unwrap();
+        let recovery = v.new_recovery_key().unwrap().to_string();
+        let key = cleis_app::remote::AccountKey::make(&v).unwrap();
+        let items = v.entries().unwrap().len();
+        v.remove_password().unwrap();
+        (online_dir, recovery, key, items)
+    };
+    let mine = |name: &str| {
+        let path = dir.path().join(name).join("vault.cleis");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let v = cleis_store::Vault::create(
+            &path,
+            cleis_app::demo::PASSWORD,
+            cleis_crypto::KdfParams::insecure_for_tests(),
+        )
+        .unwrap();
+        v.put_entry(&cleis_core::Entry::new(v.home_space(), "Made here"))
+            .unwrap();
+        path
+    };
+
+    // 1. The account key found: Merge, Continue, nothing typed.
+    let (online_dir, _, key, items) = make_online("online-a");
+    let path = mine("a");
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    unlock(cx, h);
+    cx.run_until_parked();
+    app.update(cx, |a, cx| {
+        a.set_sync_folder(&online_dir, cleis_app::sync::Provider::Folder, cx)
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "other-vault"));
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let ask = s.other_vault.as_mut().unwrap();
+        assert!(!ask.has_password);
+        // As read from the account beside the vault (a folder place has none: given here).
+        ask.account_key = Some(key);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(!window_has(cx, h, "ov-password"), "nothing to type");
+    act(cx, h, |w, cx| w.click("ov-go", cx));
+    until(cx, "merged and open with nothing", |cx| {
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.entries.len() == items + 1),
+        )
+    });
+    assert_eq!(
+        cleis_app::opening::mode(&path),
+        cleis_app::opening::Mode::Nothing
+    );
+
+    // 2. No account key: the recovery key is asked; a wrong one is said.
+    let (online_dir, recovery, _, items) = make_online("online-b");
+    let path = mine("b");
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    unlock(cx, h);
+    cx.run_until_parked();
+    app.update(cx, |a, cx| {
+        a.set_sync_folder(&online_dir, cleis_app::sync::Provider::Folder, cx)
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("ov-go", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.other_vault.as_ref().unwrap().error.is_some(), "asked");
+    });
+    act(cx, h, |w, cx| {
+        w.click("ov-password", cx);
+        w.input("AAAA-BBBB-CCCC", cx);
+        w.click("ov-go", cx);
+    });
+    until(cx, "a wrong key is said", |cx| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .other_vault
+                .as_ref()
+                .is_some_and(|o| !o.busy && o.error.is_some()),
+            _ => false,
+        })
+    });
+    act(cx, h, |w, cx| {
+        w.click("ov-password", cx);
+        w.press("ctrl-a", cx);
+        w.input(&recovery, cx);
+        w.click("ov-go", cx);
+    });
+    until(cx, "merged and open", |cx| {
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.entries.len() == items + 1),
+        )
+    });
+}

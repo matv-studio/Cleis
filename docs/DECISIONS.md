@@ -2094,6 +2094,11 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   du coffre en ligne. Écran `screens/other_vault.rs`.
   - Pourquoi : la fusion sans déchiffrer (D-70) suppose les mêmes clés ; deux coffres créés
     chacun de leur côté n'en ont aucune en commun.
+  - Coffre en ligne sans mot de passe (demande du 01/12) : la clé gardée à côté de lui dans le
+    compte (D-96) l'ouvre sans rien saisir ; sinon sa clé de récupération est demandée à la place
+    du mot de passe. Ensuite cet ordinateur l'ouvre avec « Rien » (réglable dans Account). Sans
+    mot de passe, ni clé de récupération, ni clé dans le compte : il faut d'abord lui donner un
+    mot de passe sur un ordinateur qui l'ouvre (le message le dit).
 - **D-173 (01/12/2026) — stockage d'une place.** (1) Une place qui n'a pas changé depuis la
   dernière synchronisation n'est pas relue (version : sha GitHub, eTag OneDrive, `id:version`
   Google, ETag WebDAV ; SFTP relit). (3) Les fichiers de la Library ne vont plus dans la copie
