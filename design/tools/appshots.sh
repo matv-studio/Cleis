@@ -206,6 +206,10 @@ for theme in ${THEMES:-dark}; do
   shot "cal-event-form-$theme" --demo --unlocked --tab calendar --menu event-form --theme $theme
   shot "cal-task-form-$theme" --demo --unlocked --tab calendar --menu task-form --theme $theme
   shot "lib-select-rows-$theme" --demo --unlocked --tab library --lib select-rows --theme $theme
+  # D-164 mockups: the new fields, the relation's picker, the kinds offered, a rollup's settings.
+  for f in fields relation-pick projects-add rollup-settings gallery list timeline; do
+    shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
+  done
   # D-161: the calendar's trash, folded headings, the sidebar's toggle and ctx menus.
   shot "cal-trash-$theme" --demo --unlocked --tab calendar --cal trash --theme $theme
   shot "ctx-contacts-sidebar-$theme" --demo --unlocked --menu ctx-contacts-sidebar --theme $theme

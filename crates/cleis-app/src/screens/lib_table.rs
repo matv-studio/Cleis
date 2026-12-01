@@ -115,6 +115,9 @@ pub fn view_icon(k: ViewKind) -> &'static str {
         ViewKind::Table => "table",
         ViewKind::Board => "kanban",
         ViewKind::Calendar => "calendar",
+        ViewKind::Gallery => "grid",
+        ViewKind::List => "list",
+        ViewKind::Timeline => "columns",
     }
 }
 
@@ -132,6 +135,13 @@ pub fn field_icon(k: &FieldKind) -> &'static str {
         FieldKind::Url => "chain",
         FieldKind::Formula { .. } => "sigma",
         FieldKind::Tasks => "check",
+        FieldKind::Multi { .. } => "tabs",
+        FieldKind::Email => "mail",
+        FieldKind::Phone => "phone",
+        FieldKind::Created => "clock",
+        FieldKind::Edited => "pen",
+        FieldKind::Relation { .. } => "link",
+        FieldKind::Rollup { .. } => "sigma",
     }
 }
 
@@ -142,6 +152,9 @@ fn default_width(k: &FieldKind) -> f32 {
         FieldKind::Date => 100.,
         FieldKind::Money { .. } | FieldKind::Formula { .. } => 110.,
         FieldKind::Choice { .. } => 130.,
+        FieldKind::Multi { .. } | FieldKind::Relation { .. } => 190.,
+        FieldKind::Created | FieldKind::Edited => 140.,
+        FieldKind::Rollup { .. } => 110.,
         FieldKind::People => 110.,
         FieldKind::Contact => 150.,
         FieldKind::LongText => 360.,
@@ -176,6 +189,13 @@ pub const KINDS: &[(&str, &str)] = &[
     ("url", "Link"),
     ("formula", "Formula"),
     ("tasks", "Tasks done"),
+    ("multi", "Tags"),
+    ("email", "E-mail"),
+    ("phone", "Phone"),
+    ("relation", "Relation"),
+    ("rollup", "Rollup"),
+    ("created", "Created"),
+    ("edited", "Last edited"),
 ];
 
 fn kind_from(key: &str, currency: &str) -> FieldKind {
@@ -195,6 +215,17 @@ fn kind_from(key: &str, currency: &str) -> FieldKind {
             expr: String::new(),
         },
         "tasks" => FieldKind::Tasks,
+        "multi" => FieldKind::Multi { options: vec![] },
+        "email" => FieldKind::Email,
+        "phone" => FieldKind::Phone,
+        "relation" => FieldKind::Relation { table: None },
+        "rollup" => FieldKind::Rollup {
+            relation: String::new(),
+            field: String::new(),
+            how: cleis_core::library::Rollup::Count,
+        },
+        "created" => FieldKind::Created,
+        "edited" => FieldKind::Edited,
         _ => FieldKind::Text,
     }
 }
@@ -258,6 +289,8 @@ fn sort_key(s: &Session, row: PageId, f: &Field) -> Option<Cell> {
     let rn = s.library.nodes.get(&row)?;
     match f.kind {
         FieldKind::Title => Some(Cell::Text(rn.meta.title.clone())),
+        FieldKind::Created => Some(Cell::Number(rn.meta.created as f64)),
+        FieldKind::Edited => Some(Cell::Number(rn.meta.updated as f64)),
         _ => rn.cells.get(&f.id).cloned(),
     }
 }
@@ -313,8 +346,10 @@ pub fn table_page(
                 .flex()
                 .child({
                     let h = s.scrolls.handle("lib-table");
-                    div()
+                    let n_ticked = ticked_in(&s.library.table, id).map_or(0, |set| set.len());
+                    let area = div()
                         .flex_1()
+                        .min_h_0()
                         .min_w_0()
                         .relative()
                         .flex()
@@ -344,7 +379,18 @@ pub fn table_page(
                                 .bottom_0()
                                 .w(px(10.))
                                 .child(crate::scroll::bar(&h, t)),
-                        )
+                        );
+                    // The bar of the ticked rows stays under the visible width, whatever
+                    // the scroll (a wide table would push its buttons out of sight).
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(area)
+                        .when(n_ticked > 0, |d| {
+                            d.child(tick_bar(id, n_ticked, n.meta.locked, t, cx))
+                        })
                 })
                 .when(s.library.table.settings == Some(id), |d| {
                     d.child(settings_panel(s, id, n, v, t, cx))
@@ -447,6 +493,12 @@ pub fn embedded(
                         .child(crate::scroll::hbar(&h, t)),
                 )
         })
+        .when_some(
+            ticked_in(&s.library.table, table)
+                .map(|set| set.len())
+                .filter(|_| v.is_none_or(|v| v.kind == ViewKind::Table)),
+            |d, k| d.child(tick_bar(table, k, n.meta.locked, t, cx)),
+        )
 }
 
 fn toolbar(
@@ -578,6 +630,9 @@ fn toolbar(
                         (ViewKind::Table, tr("Table")),
                         (ViewKind::Board, tr("Board")),
                         (ViewKind::Calendar, tr("Calendar")),
+                        (ViewKind::Gallery, tr("Gallery")),
+                        (ViewKind::List, tr("List")),
+                        (ViewKind::Timeline, tr("Timeline")),
                     ] {
                         m = m.child(
                             menu_item(
@@ -857,7 +912,360 @@ fn view_body(
             month(s, id, n, v.expect("calendar view"), &rows, t, cx).into_any_element()
         }
         ViewKind::Table => grid(s, id, n, v, &rows, embedded, t, cx).into_any_element(),
+        ViewKind::Gallery => gallery(s, id, n, v, &rows, t, cx).into_any_element(),
+        ViewKind::List => list_view(s, id, n, v, &rows, t, cx).into_any_element(),
+        ViewKind::Timeline => timeline(s, id, n, v, &rows, t, cx).into_any_element(),
     }
+}
+
+/// The picture of a row: the first image or PDF of its page (D-164).
+fn cover_of(
+    s: &Session,
+    r: PageId,
+    cx: &mut Context<CleisApp>,
+) -> Option<std::sync::Arc<gpui_kit::Image>> {
+    let rn = s.library.nodes.get(&r)?;
+    super::page_blocks::flatten(&rn.blocks)
+        .iter()
+        .filter(|b| b.kind == cleis_core::library::BlockKind::File)
+        .filter_map(|b| {
+            match b
+                .target
+                .as_deref()
+                .and_then(cleis_core::library::Target::parse)
+            {
+                Some(cleis_core::library::Target::Page(f)) => Some(f),
+                _ => None,
+            }
+        })
+        .find_map(|f| super::lib_files::thumb(s, f, cx))
+}
+
+/// Values shown on a card or a line: chosen, picked or computed ones that have a value.
+fn brief_fields<'a>(n: &'a Node, v: Option<&View>, rn: &Node) -> Vec<&'a Field> {
+    n.fields
+        .iter()
+        .filter(|f| f.id != TITLE && v.is_none_or(|v| !v.hidden.contains(&f.id)))
+        .filter(|f| {
+            matches!(
+                f.kind,
+                FieldKind::Choice { .. }
+                    | FieldKind::Multi { .. }
+                    | FieldKind::People
+                    | FieldKind::Date
+                    | FieldKind::Contact
+            ) && rn.cells.contains_key(&f.id)
+        })
+        .take(3)
+        .collect()
+}
+
+/// Gallery (D-164): cards with the row's picture (or its icon on a tint), its title, values.
+fn gallery(
+    s: &Session,
+    table: PageId,
+    n: &Node,
+    v: Option<&View>,
+    rows: &[PageId],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let mut wrap = div()
+        .id("lib-gallery")
+        .flex()
+        .flex_wrap()
+        .gap(px(12.))
+        .p(px(20.));
+    for r in rows {
+        let r = *r;
+        let Some(rn) = s.library.nodes.get(&r) else {
+            continue;
+        };
+        let cover = cover_of(s, r, cx);
+        let mut body = div().p(px(10.)).flex().flex_col().gap(px(6.)).child(
+            div()
+                .font_weight(W_STRONG)
+                .truncate()
+                .child(title_of(&s.library, r)),
+        );
+        for f in brief_fields(n, v, rn) {
+            body = body.child(
+                div()
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .child(cell_view(s, table, n, f, r, rn, true, false, t, cx)),
+            );
+        }
+        wrap = wrap.child(
+            div()
+                .id(SharedString::from(format!("lib-gcard-{r}")))
+                .w(px(220.))
+                .flex()
+                .flex_col()
+                .rounded(RADIUS_LG)
+                .overflow_hidden()
+                .bg(t.surface_raised)
+                .border_1()
+                .border_color(t.line)
+                .cursor_pointer()
+                .hover(|d| d.border_color(t.line_strong))
+                .child(
+                    div()
+                        .h(px(124.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(t.surface_active)
+                        .border_b_1()
+                        .border_color(t.line)
+                        .child(match cover {
+                            Some(img) => gpui_kit::img(img)
+                                .w_full()
+                                .h_full()
+                                .object_fit(gpui_kit::ObjectFit::Cover)
+                                .into_any_element(),
+                            None => page_icon(t, rn.meta.icon.as_deref(), NodeKind::Page, 34.)
+                                .into_any_element(),
+                        }),
+                )
+                .child(body)
+                .on_click(cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)))
+                .test_support(),
+        );
+    }
+    wrap
+}
+
+/// List (D-164): one line per row, its icon, its title, a few values on the right.
+fn list_view(
+    s: &Session,
+    table: PageId,
+    n: &Node,
+    v: Option<&View>,
+    rows: &[PageId],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let mut list = div().id("lib-list").flex().flex_col().p(px(20.)).pt(px(8.));
+    for r in rows {
+        let r = *r;
+        let Some(rn) = s.library.nodes.get(&r) else {
+            continue;
+        };
+        let mut line = div()
+            .id(SharedString::from(format!("lib-line-{r}")))
+            .h(px(36.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .border_b_1()
+            .border_color(t.line)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(page_icon(t, rn.meta.icon.as_deref(), NodeKind::Page, 14.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(W_MEDIUM)
+                    .child(title_of(&s.library, r)),
+            );
+        for f in brief_fields(n, v, rn) {
+            line = line.child(
+                div()
+                    .flex_none()
+                    .max_w(px(200.))
+                    .child(cell_view(s, table, n, f, r, rn, true, false, t, cx)),
+            );
+        }
+        list = list.child(
+            line.on_click(cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)))
+                .test_support(),
+        );
+    }
+    list
+}
+
+/// Timeline (D-164): a bar per row from its date to its end date (one day without), on weeks
+/// around today; today marked.
+fn timeline(
+    s: &Session,
+    table: PageId,
+    n: &Node,
+    v: Option<&View>,
+    rows: &[PageId],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let _ = table;
+    const DAY: f32 = 16.;
+    const LABEL: f32 = 220.;
+    let date = v.and_then(|v| v.date.clone()).or_else(|| {
+        n.fields
+            .iter()
+            .find(|f| f.kind == FieldKind::Date)
+            .map(|f| f.id.clone())
+    });
+    let until = v.and_then(|v| v.until.clone());
+    let span = |rn: &Node| -> Option<(i64, i64)> {
+        let a = match rn.cells.get(date.as_ref()?) {
+            Some(Cell::Date(d)) => *d,
+            _ => return None,
+        };
+        let b = until
+            .as_ref()
+            .and_then(|u| match rn.cells.get(u) {
+                Some(Cell::Date(d)) => Some(*d),
+                _ => None,
+            })
+            .unwrap_or(a)
+            .max(a);
+        Some((a, b))
+    };
+    let today = super::agenda::today();
+    let spans: Vec<(PageId, Option<(i64, i64)>)> = rows
+        .iter()
+        .map(|r| (*r, s.library.nodes.get(r).and_then(span)))
+        .collect();
+    let first = spans
+        .iter()
+        .filter_map(|(_, x)| x.map(|x| x.0))
+        .min()
+        .unwrap_or(today)
+        .min(today);
+    // From a fortnight before today (or the first bar, when later rows start before).
+    let from = cleis_core::work::week_start(first.max(today - 42) - 7);
+    let last = spans
+        .iter()
+        .filter_map(|(_, x)| x.map(|x| x.1))
+        .max()
+        .unwrap_or(today)
+        .max(today);
+    let to = cleis_core::work::week_start(last) + 13;
+    let days = (to - from + 1) as usize;
+    // The weeks' heads.
+    let mut head = div().flex().h(px(30.)).border_b_1().border_color(t.line);
+    head = head.child(div().w(px(LABEL)).flex_none());
+    let mut d = from;
+    while d <= to {
+        let (_, m, dd) = cleis_core::work::ymd(d);
+        head = head.child(
+            div()
+                .w(px(DAY * 7.))
+                .flex_none()
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .border_l_1()
+                .border_color(t.line)
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .child(format!("{} {dd}", tr_dyn(super::agenda::month_short(m)))),
+        );
+        d += 7;
+    }
+    let today_x = LABEL + (today - from) as f32 * DAY;
+    // Today: a thin line through the rows, drawn first so the bars cover it.
+    let mut body = div().relative().flex().flex_col().child(
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(today_x + DAY / 2.))
+            .w(px(2.))
+            .bg(t.accent_text.opacity(0.7)),
+    );
+    for (r, sp) in &spans {
+        let r = *r;
+        let Some(rn) = s.library.nodes.get(&r) else {
+            continue;
+        };
+        let tone = n
+            .fields
+            .iter()
+            .find_map(|f| match (&f.kind, rn.cells.get(&f.id)) {
+                (FieldKind::Choice { options }, Some(Cell::Choice(c))) => options
+                    .iter()
+                    .find(|o| &o.id == c)
+                    .and_then(|o| o.tone.clone()),
+                _ => None,
+            });
+        let colour = match tone.as_deref() {
+            Some("ok") => t.success_text,
+            Some("warn") => t.warning_text,
+            Some("danger") => t.danger_text,
+            Some("auto") => t.auto_text,
+            _ => t.primary,
+        };
+        let mut line = div()
+            .id(SharedString::from(format!("lib-tl-{r}")))
+            .h(px(34.))
+            .relative()
+            .flex()
+            .items_center()
+            .border_b_1()
+            .border_color(t.line)
+            .hover(|d| d.bg(t.surface_hover))
+            .child(
+                div()
+                    .w(px(LABEL))
+                    .flex_none()
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(page_icon(t, rn.meta.icon.as_deref(), NodeKind::Page, 13.))
+                    .child(div().truncate().child(title_of(&s.library, r))),
+            );
+        if let Some((a, b)) = sp.filter(|(_, b)| *b >= from) {
+            // Begun before the first week shown: from its edge.
+            let a = a.max(from);
+            let x = LABEL + (a - from) as f32 * DAY;
+            let w = ((b - a + 1) as f32 * DAY - 4.).max(DAY - 4.);
+            // Opaque under its tint: today's line passes behind the bars.
+            line = line.child(
+                div()
+                    .absolute()
+                    .left(px(x + 2.))
+                    .top(px(6.))
+                    .h(px(22.))
+                    .w(px(w))
+                    .rounded(RADIUS_SM)
+                    .bg(t.bg)
+                    .child(
+                        div()
+                            .size_full()
+                            .px(px(6.))
+                            .flex()
+                            .items_center()
+                            .rounded(RADIUS_SM)
+                            .bg(colour.opacity(0.22))
+                            .border_1()
+                            .border_color(colour.opacity(0.6))
+                            .text_size(TEXT_XS)
+                            .truncate()
+                            .child(title_of(&s.library, r)),
+                    ),
+            );
+        }
+        body = body.child(
+            line.cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)))
+                .test_support(),
+        );
+    }
+    let width = LABEL + days as f32 * DAY;
+    div()
+        .id("lib-timeline")
+        .overflow_x_scroll()
+        .px(px(20.))
+        .pt(px(8.))
+        .pb(px(24.))
+        .child(div().w(px(width)).flex().flex_col().child(head).child(body))
 }
 
 fn shown_fields<'a>(n: &'a Node, v: Option<&View>) -> Vec<&'a Field> {
@@ -1109,9 +1517,7 @@ fn grid(
         .flex_col()
         .child(head)
         .child(body)
-        .when(n_ticked > 0, |d| {
-            d.child(tick_bar(id, n_ticked, locked, t, cx))
-        })
+        // Ticked rows: their bar is drawn by the caller, outside the sideways scroll.
         .when(n_ticked == 0, |d| {
             d.child(
                 div()
@@ -1570,6 +1976,101 @@ pub fn cell_view(
             };
             div().text_size(TEXT_SM).child(out).into_any_element()
         }
+        FieldKind::Multi { options } => match value {
+            Some(Cell::Choices(ids)) if !ids.is_empty() => div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .min_w_0()
+                .overflow_hidden()
+                .when(big, |d| d.flex_wrap())
+                .children(
+                    ids.iter()
+                        .filter_map(|id| options.iter().find(|o| &o.id == id))
+                        .map(|o| choice_chip(t, o)),
+                )
+                .into_any_element(),
+            _ => div().into_any_element(),
+        },
+        FieldKind::Email | FieldKind::Phone => div()
+            .text_size(TEXT_SM)
+            .text_color(t.accent_text)
+            .truncate()
+            .child(match (&f.kind, value) {
+                (FieldKind::Phone, Some(Cell::Text(v))) => cleis_core::phone::format(v),
+                (_, v) => v.map(|c| c.display(&f.kind)).unwrap_or_default(),
+            })
+            .into_any_element(),
+        FieldKind::Created | FieldKind::Edited => {
+            let created = matches!(f.kind, FieldKind::Created);
+            let (at, who) = if created {
+                (rn.meta.created, rn.meta.author)
+            } else {
+                (rn.meta.updated, rn.meta.editor.or(rn.meta.author))
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .when_some(who, |d, m| {
+                    d.child(super::agenda::tiny_face(
+                        s,
+                        t,
+                        &cleis_core::work::Person::Member(m),
+                    ))
+                })
+                .child(div().truncate().child(crate::format::date_time(at)))
+                .into_any_element()
+        }
+        FieldKind::Relation { .. } => match value {
+            Some(Cell::Pages(ids)) if !ids.is_empty() => div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .min_w_0()
+                .overflow_hidden()
+                .when(big, |d| d.flex_wrap())
+                .children(
+                    ids.iter()
+                        .filter(|p| s.library.nodes.contains_key(p))
+                        .map(|p| {
+                            let ic = s.library.nodes.get(p).and_then(|x| x.meta.icon.clone());
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(px(4.))
+                                .h(px(22.))
+                                .px(px(6.))
+                                .rounded(RADIUS_SM)
+                                .bg(t.surface_active)
+                                .text_size(TEXT_SM)
+                                .child(page_icon(t, ic.as_deref(), NodeKind::Page, 12.))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .max_w(px(160.))
+                                        .child(title_of(&s.library, *p)),
+                                )
+                        }),
+                )
+                .into_any_element(),
+            _ => div().into_any_element(),
+        },
+        FieldKind::Rollup {
+            relation,
+            field,
+            how,
+        } => {
+            let out = rollup_text(s, n, rn, relation, field, *how);
+            div()
+                .text_size(TEXT_SM)
+                .truncate()
+                .child(out.unwrap_or_default())
+                .into_any_element()
+        }
         FieldKind::LongText => div()
             .text_size(TEXT_SM)
             .line_height(px(16.))
@@ -1617,8 +2118,14 @@ pub fn cell_view(
                     let v = Cell::Bool(!on);
                     this.set_cell(r, &fid, Some(v), cx);
                 }
-                FieldKind::Tasks | FieldKind::Formula { .. } => this.open_page(r, window, cx),
+                FieldKind::Tasks
+                | FieldKind::Formula { .. }
+                | FieldKind::Rollup { .. }
+                | FieldKind::Created
+                | FieldKind::Edited => this.open_page(r, window, cx),
                 FieldKind::Choice { .. }
+                | FieldKind::Multi { .. }
+                | FieldKind::Relation { .. }
                 | FieldKind::People
                 | FieldKind::Contact
                 | FieldKind::Date => this.open_pick(r, &fid, window, cx),
@@ -1633,6 +2140,46 @@ pub fn cell_view(
         })
         .test_support()
         .into_any_element()
+}
+
+/// A rollup's value: the rows its relation points to, their values of the other table's field.
+pub fn rollup_text(
+    s: &Session,
+    n: &Node,
+    rn: &Node,
+    relation: &str,
+    field: &str,
+    how: cleis_core::library::Rollup,
+) -> Option<String> {
+    let rel = n.fields.iter().find(|f| f.id == relation)?;
+    let FieldKind::Relation { table: Some(other) } = rel.kind else {
+        return None;
+    };
+    let rows: Vec<PageId> = match rn.cells.get(relation) {
+        Some(Cell::Pages(p)) => p
+            .iter()
+            .filter(|p| {
+                s.library
+                    .nodes
+                    .get(p)
+                    .is_some_and(|x| x.meta.trashed.is_none())
+            })
+            .copied()
+            .collect(),
+        _ => vec![],
+    };
+    let on = s.library.nodes.get(&other)?;
+    let target = on.fields.iter().find(|f| f.id == field);
+    let kind = target.map(|f| f.kind.clone()).unwrap_or(FieldKind::Title);
+    let values: Vec<Cell> = rows
+        .iter()
+        .filter_map(|r| s.library.nodes.get(r))
+        .filter_map(|x| match &kind {
+            FieldKind::Title => Some(Cell::Text(x.meta.title.clone())),
+            _ => target.and_then(|f| x.cells.get(&f.id).cloned()),
+        })
+        .collect();
+    how.apply(rows.len(), &values, &kind)
 }
 
 pub fn choice_chip(t: &Tokens, o: &Choice) -> Div {
@@ -1850,6 +2397,118 @@ fn picker(
                     }))
                     .test_support(),
                 );
+            }
+            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
+        }
+        FieldKind::Multi { options } => {
+            m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
+            let have: Vec<String> = match value {
+                Some(Cell::Choices(v)) => v.clone(),
+                _ => vec![],
+            };
+            let mut exact = false;
+            for o in options {
+                let label = cleis_core::text::fold(&o.label);
+                if !q.is_empty() && !label.contains(&q) {
+                    continue;
+                }
+                exact |= label == q;
+                let on = have.contains(&o.id);
+                let oid = o.id.clone();
+                let fid = fid.clone();
+                m =
+                    m.child(
+                        div()
+                            .id(SharedString::from(format!("lib-pick-tag-{}", o.label)))
+                            .h(px(30.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .rounded(RADIUS_SM)
+                            .cursor_pointer()
+                            .hover(|d| d.bg(t.surface_hover))
+                            .child(check_box(t, on))
+                            .child(choice_chip(t, o))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_choice(r, &fid, &oid, cx)
+                            }))
+                            .test_support(),
+                    );
+            }
+            if !q.is_empty()
+                && !exact
+                && !s.library.nodes.get(&table).is_some_and(|x| x.meta.locked)
+            {
+                let typed = p.query.read(cx).value().trim().to_string();
+                let fid = fid.clone();
+                m = m.child(
+                    menu_item(
+                        "lib-pick-create",
+                        t,
+                        Some("plus"),
+                        crate::trf!("Create “{}”", typed),
+                        false,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.create_option(table, r, &fid, &typed, cx)
+                    }))
+                    .test_support(),
+                );
+            }
+            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
+        }
+        FieldKind::Relation { table: other } => {
+            m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
+            let have: Vec<PageId> = match value {
+                Some(Cell::Pages(v)) => v.clone(),
+                _ => vec![],
+            };
+            match other.and_then(|o| s.library.nodes.get(&o).map(|n| (o, n))) {
+                None => {
+                    m = m.child(
+                        div()
+                            .p(px(8.))
+                            .text_color(t.text_faint)
+                            .child(tr("Choose its table in the field's settings")),
+                    )
+                }
+                Some((o, on)) => {
+                    let rows = view_rows(s, o, on, None);
+                    let mut n_shown = 0;
+                    for row in rows {
+                        let title = title_of(&s.library, row);
+                        if !q.is_empty() && !cleis_core::text::fold(&title).contains(&q) {
+                            continue;
+                        }
+                        n_shown += 1;
+                        if n_shown > 60 {
+                            break;
+                        }
+                        let checked = have.contains(&row);
+                        let fid = fid.clone();
+                        let ic = s.library.nodes.get(&row).and_then(|x| x.meta.icon.clone());
+                        m = m.child(
+                            div()
+                                .id(SharedString::from(format!("lib-pick-rel-{row}")))
+                                .h(px(30.))
+                                .px(px(8.))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .rounded(RADIUS_SM)
+                                .cursor_pointer()
+                                .hover(|d| d.bg(t.surface_hover))
+                                .child(check_box(t, checked))
+                                .child(page_icon(t, ic.as_deref(), NodeKind::Page, 14.))
+                                .child(div().flex_1().truncate().child(title))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_relation(r, &fid, row, cx)
+                                }))
+                                .test_support(),
+                        );
+                    }
+                }
             }
             m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
         }
@@ -2225,7 +2884,168 @@ fn field_editor(
                 .into_any_element()
         }
     });
-    if let FieldKind::Choice { options } = &f.kind {
+    // A relation's table, a rollup's parts (D-164): picked in lists.
+    let head = |label: &str| {
+        div()
+            .pt(px(4.))
+            .text_size(TEXT_XS)
+            .font_weight(W_STRONG)
+            .text_color(t.text_muted)
+            .child(crate::i18n::tr_owned(label))
+    };
+    let pick_row = |id: String, label: String, on: bool| {
+        div()
+            .id(SharedString::from(id))
+            .h(px(26.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(RADIUS_SM)
+            .cursor_pointer()
+            .when(on, |d| d.bg(t.surface_active))
+            .hover(|d| d.bg(t.surface_hover))
+            .child(
+                div()
+                    .w(px(14.))
+                    .when(on, |d| d.child(icon("check", 12., t.accent_text))),
+            )
+            .child(div().flex_1().truncate().child(label))
+    };
+    let space = s.library.nodes.get(&table).map(|n| n.space);
+    match &f.kind {
+        FieldKind::Relation { table: other } => {
+            d = d.child(head("Rows of"));
+            for (id, n) in s.library.nodes.iter().filter(|(id, n)| {
+                n.meta.kind == NodeKind::Table
+                    && **id != table
+                    && Some(n.space) == space
+                    && n.meta.trashed.is_none()
+                    && !n.meta.template
+            }) {
+                let id = *id;
+                let fid = fid.clone();
+                d = d.child(
+                    pick_row(
+                        format!("lib-rel-table-{id}"),
+                        n.meta.title.clone(),
+                        *other == Some(id),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_field_kind(
+                            table,
+                            &fid,
+                            FieldKind::Relation { table: Some(id) },
+                            cx,
+                        )
+                    }))
+                    .test_support(),
+                );
+            }
+        }
+        FieldKind::Rollup {
+            relation,
+            field,
+            how,
+        } => {
+            let n = s.library.nodes.get(&table);
+            let rels: Vec<&cleis_core::library::Field> = n
+                .map(|n| {
+                    n.fields
+                        .iter()
+                        .filter(|x| matches!(x.kind, FieldKind::Relation { .. }))
+                        .collect()
+                })
+                .unwrap_or_default();
+            d = d.child(head("Relation"));
+            if rels.is_empty() {
+                d = d.child(
+                    div()
+                        .px(px(8.))
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_faint)
+                        .child(tr("Add a relation first")),
+                );
+            }
+            for x in &rels {
+                let (fid, rid, f2, h) = (fid.clone(), x.id.clone(), field.clone(), *how);
+                d = d.child(
+                    pick_row(
+                        format!("lib-roll-rel-{}", x.id),
+                        x.name.clone(),
+                        *relation == x.id,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let k = FieldKind::Rollup {
+                            relation: rid.clone(),
+                            field: f2.clone(),
+                            how: h,
+                        };
+                        this.set_field_kind(table, &fid, k, cx)
+                    }))
+                    .test_support(),
+                );
+            }
+            let other = rels
+                .iter()
+                .find(|x| x.id == *relation)
+                .and_then(|x| match x.kind {
+                    FieldKind::Relation { table } => table,
+                    _ => None,
+                });
+            if let Some(on) = other.and_then(|o| s.library.nodes.get(&o)) {
+                d = d.child(head("Of its field"));
+                for x in on.fields.iter() {
+                    let fid = fid.clone();
+                    let (rel, xid, h) = (relation.clone(), x.id.clone(), *how);
+                    let id = if x.kind == FieldKind::Title {
+                        String::new()
+                    } else {
+                        x.id.clone()
+                    };
+                    let picked = *field == id || (field.is_empty() && x.kind == FieldKind::Title);
+                    d = d.child(
+                        pick_row(format!("lib-roll-field-{xid}"), x.name.clone(), picked)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let k = FieldKind::Rollup {
+                                    relation: rel.clone(),
+                                    field: id.clone(),
+                                    how: h,
+                                };
+                                this.set_field_kind(table, &fid, k, cx)
+                            }))
+                            .test_support(),
+                    );
+                }
+            }
+            d = d.child(head("Calculate"));
+            for h in cleis_core::library::Rollup::ALL {
+                let fid = fid.clone();
+                let (rel, f2) = (relation.clone(), field.clone());
+                d = d.child(
+                    pick_row(
+                        format!(
+                            "lib-roll-how-{}",
+                            h.label().to_lowercase().replace(' ', "-")
+                        ),
+                        tr_dyn(h.label()),
+                        *how == h,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let k = FieldKind::Rollup {
+                            relation: rel.clone(),
+                            field: f2.clone(),
+                            how: h,
+                        };
+                        this.set_field_kind(table, &fid, k, cx)
+                    }))
+                    .test_support(),
+                );
+            }
+        }
+        _ => {}
+    }
+    if let Some(options) = f.kind.options() {
         d = d.child(
             div()
                 .pt(px(4.))
@@ -3517,6 +4337,58 @@ impl CleisApp {
         self.set_cell(row, field, v, cx);
     }
 
+    /// A tag of a multiple choice ticked or unticked.
+    fn toggle_choice(&mut self, row: PageId, field: &str, id: &str, cx: &mut Context<Self>) {
+        let mut have: Vec<String> = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&row))
+            .and_then(|n| match n.cells.get(field) {
+                Some(Cell::Choices(p)) => Some(p.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        if let Some(i) = have.iter().position(|x| x == id) {
+            have.remove(i);
+        } else {
+            have.push(id.to_owned());
+        }
+        let v = (!have.is_empty()).then_some(Cell::Choices(have));
+        self.set_cell(row, field, v, cx);
+    }
+
+    /// A row of the other table linked or unlinked (a relation).
+    fn toggle_relation(&mut self, row: PageId, field: &str, to: PageId, cx: &mut Context<Self>) {
+        let mut have: Vec<PageId> = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&row))
+            .and_then(|n| match n.cells.get(field) {
+                Some(Cell::Pages(p)) => Some(p.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        if let Some(i) = have.iter().position(|x| *x == to) {
+            have.remove(i);
+        } else {
+            have.push(to);
+        }
+        let v = (!have.is_empty()).then_some(Cell::Pages(have));
+        self.set_cell(row, field, v, cx);
+    }
+
+    /// A field's settings changed (the table of a relation, a rollup's parts).
+    pub fn set_field_kind(
+        &mut self,
+        table: PageId,
+        field: &str,
+        kind: FieldKind,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(mut f) = self.field_of(table, field) {
+            f.kind = kind;
+            self.lib_change(table, |d| d.put_field(&f), cx);
+        }
+    }
+
     fn create_option(
         &mut self,
         table: PageId,
@@ -3530,12 +4402,17 @@ impl CleisApp {
         let Some(mut f) = self.field_of(table, field) else {
             return;
         };
-        if let FieldKind::Choice { options } = &mut f.kind {
+        if let Some(options) = f.kind.options_mut() {
             options.push(opt);
         }
+        let multi = matches!(f.kind, FieldKind::Multi { .. });
         self.lib_change(table, |d| d.put_field(&f), cx);
-        self.set_cell(row, field, Some(Cell::Choice(oid)), cx);
-        self.close_pick(cx);
+        if multi {
+            self.toggle_choice(row, field, &oid, cx);
+        } else {
+            self.set_cell(row, field, Some(Cell::Choice(oid)), cx);
+            self.close_pick(cx);
+        }
     }
 
     fn field_of(&mut self, table: PageId, field: &str) -> Option<Field> {
@@ -3571,7 +4448,7 @@ impl CleisApp {
         let Some(mut f) = self.field_of(table, field) else {
             return;
         };
-        if let FieldKind::Choice { options } = &mut f.kind
+        if let Some(options) = f.kind.options_mut()
             && let Some(o) = options.iter_mut().find(|o| o.id == opt)
         {
             o.tone = tone.map(str::to_owned);
@@ -3583,7 +4460,7 @@ impl CleisApp {
         let Some(mut f) = self.field_of(table, field) else {
             return;
         };
-        if let FieldKind::Choice { options } = &mut f.kind {
+        if let Some(options) = f.kind.options_mut() {
             options.retain(|o| o.id != opt);
         }
         self.lib_change(table, |d| d.put_field(&f), cx);
@@ -3601,7 +4478,7 @@ impl CleisApp {
         };
         let opt = Choice::new(tr("Option"), None);
         let oid = opt.id.clone();
-        if let FieldKind::Choice { options } = &mut f.kind {
+        if let Some(options) = f.kind.options_mut() {
             options.push(opt);
         }
         self.lib_change(table, |d| d.put_field(&f), cx);
@@ -3633,12 +4510,8 @@ impl CleisApp {
                 .nodes
                 .get(t)
                 .and_then(|n| n.fields.iter().find(|x| &x.id == f))
-                .and_then(|x| match &x.kind {
-                    FieldKind::Choice { options } => {
-                        options.iter().find(|y| &y.id == o).map(|y| y.label.clone())
-                    }
-                    _ => None,
-                }),
+                .and_then(|x| x.kind.options())
+                .and_then(|options| options.iter().find(|y| &y.id == o).map(|y| y.label.clone())),
         }
         .unwrap_or_default();
         let st = cx.new(|cx| InputState::new(window, cx));
@@ -3682,7 +4555,7 @@ impl CleisApp {
                 }
                 Renaming::Option(t, f, o) => {
                     if let Some(mut x) = this.field_of(*t, f) {
-                        if let FieldKind::Choice { options } = &mut x.kind
+                        if let Some(options) = x.kind.options_mut()
                             && let Some(y) = options.iter_mut().find(|y| &y.id == o)
                         {
                             y.label = v;
@@ -3771,6 +4644,9 @@ impl CleisApp {
                 ViewKind::Table => tr("Table"),
                 ViewKind::Board => tr("Board"),
                 ViewKind::Calendar => tr("Calendar"),
+                ViewKind::Gallery => tr("Gallery"),
+                ViewKind::List => tr("List"),
+                ViewKind::Timeline => tr("Timeline"),
             },
             k,
         );
@@ -3810,7 +4686,25 @@ impl CleisApp {
                     return;
                 }
             }
-            ViewKind::Table => {}
+            ViewKind::Timeline => {
+                // From the first date to the second, when the table has two.
+                let dates: Vec<String> = n
+                    .fields
+                    .iter()
+                    .filter(|f| f.kind == FieldKind::Date)
+                    .map(|f| f.id.clone())
+                    .collect();
+                v.date = dates.first().cloned();
+                v.until = dates.get(1).cloned();
+                if v.date.is_none() {
+                    if let Some(s) = self.session() {
+                        s.toast = Some(tr("A timeline needs a date column").into());
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
+            ViewKind::Table | ViewKind::Gallery | ViewKind::List => {}
         }
         let vid = v.id.clone();
         self.lib_change(table, |d| d.put_view(&v), cx);

@@ -446,9 +446,144 @@ pub enum FieldKind {
     },
     /// The row's tasks done out of all ("8/14").
     Tasks,
+    /// Several options at once (tags).
+    Multi {
+        options: Vec<Choice>,
+    },
+    Email,
+    Phone,
+    /// When the row was made, or last changed, and by whom (kept by the row itself).
+    Created,
+    Edited,
+    /// Rows of another table (a project's shoots, a client's projects).
+    Relation {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        table: Option<PageId>,
+    },
+    /// A value computed from the rows a relation points to.
+    Rollup {
+        /// The relation field of this table.
+        relation: String,
+        /// The field of the other table (empty: the rows themselves).
+        #[serde(default)]
+        field: String,
+        how: Rollup,
+    },
+}
+
+/// How a rollup sums up the related rows' values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rollup {
+    #[default]
+    Count,
+    Sum,
+    Average,
+    Min,
+    Max,
+    /// The share of ticked boxes (`3/4`).
+    Checked,
+    /// The values one after the other.
+    Values,
+}
+
+impl Rollup {
+    pub const ALL: [Rollup; 7] = [
+        Rollup::Count,
+        Rollup::Sum,
+        Rollup::Average,
+        Rollup::Min,
+        Rollup::Max,
+        Rollup::Checked,
+        Rollup::Values,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Rollup::Count => "Count",
+            Rollup::Sum => "Sum",
+            Rollup::Average => "Average",
+            Rollup::Min => "Smallest",
+            Rollup::Max => "Largest",
+            Rollup::Checked => "Ticked",
+            Rollup::Values => "Show values",
+        }
+    }
+
+    /// The rollup of the related rows' values (`None`: nothing to show).
+    pub fn apply(self, rows: usize, values: &[Cell], kind: &FieldKind) -> Option<String> {
+        let nums: Vec<f64> = values
+            .iter()
+            .filter_map(|c| match c {
+                Cell::Number(n) => Some(*n),
+                Cell::Money(m) => Some(m.cents as f64 / 100.),
+                _ => None,
+            })
+            .collect();
+        let money = values.iter().find_map(|c| match c {
+            Cell::Money(m) => Some(m.currency.clone()),
+            _ => None,
+        });
+        let show = |v: f64| match &money {
+            Some(cur) => crate::edit::price_text(&crate::Money {
+                cents: (v * 100.).round() as i64,
+                currency: cur.clone(),
+                period: None,
+            }),
+            None => {
+                // `+ 0.0`: no "-0" (an empty sum of floats is negative zero).
+                let r = (v * 100.).round() / 100. + 0.0;
+                if r.fract() == 0. {
+                    format!("{r:.0}")
+                } else {
+                    format!("{r}")
+                }
+            }
+        };
+        if rows == 0 && self != Rollup::Count {
+            return None;
+        }
+        match self {
+            Rollup::Count => Some(rows.to_string()),
+            Rollup::Sum => Some(show(nums.iter().sum())),
+            Rollup::Average if !nums.is_empty() => {
+                Some(show(nums.iter().sum::<f64>() / nums.len() as f64))
+            }
+            Rollup::Min => nums.iter().copied().reduce(f64::min).map(show),
+            Rollup::Max => nums.iter().copied().reduce(f64::max).map(show),
+            Rollup::Checked => {
+                let on = values
+                    .iter()
+                    .filter(|c| matches!(c, Cell::Bool(true)))
+                    .count();
+                Some(format!("{on}/{rows}"))
+            }
+            Rollup::Values => {
+                let v: Vec<String> = values
+                    .iter()
+                    .map(|c| c.display(kind))
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                (!v.is_empty()).then(|| v.join(", "))
+            }
+            Rollup::Average => None,
+        }
+    }
 }
 
 impl FieldKind {
+    /// The options of a choice or a multiple choice.
+    pub fn options(&self) -> Option<&Vec<Choice>> {
+        match self {
+            FieldKind::Choice { options } | FieldKind::Multi { options } => Some(options),
+            _ => None,
+        }
+    }
+    pub fn options_mut(&mut self) -> Option<&mut Vec<Choice>> {
+        match self {
+            FieldKind::Choice { options } | FieldKind::Multi { options } => Some(options),
+            _ => None,
+        }
+    }
     pub fn key(&self) -> &'static str {
         match self {
             FieldKind::Title => "title",
@@ -464,6 +599,13 @@ impl FieldKind {
             FieldKind::Url => "url",
             FieldKind::Formula { .. } => "formula",
             FieldKind::Tasks => "tasks",
+            FieldKind::Multi { .. } => "multi",
+            FieldKind::Email => "email",
+            FieldKind::Phone => "phone",
+            FieldKind::Created => "created",
+            FieldKind::Edited => "edited",
+            FieldKind::Relation { .. } => "relation",
+            FieldKind::Rollup { .. } => "rollup",
         }
     }
     /// Whether a value is typed in the cell (the others are picked or computed).
@@ -476,6 +618,8 @@ impl FieldKind {
                 | FieldKind::Money { .. }
                 | FieldKind::Url
                 | FieldKind::Title
+                | FieldKind::Email
+                | FieldKind::Phone
         )
     }
 }
@@ -512,6 +656,10 @@ pub enum Cell {
     People(Vec<MemberId>),
     Contact(ContactId),
     Bool(bool),
+    /// Options of a multiple choice, by id.
+    Choices(Vec<String>),
+    /// Rows of another table (a relation).
+    Pages(Vec<PageId>),
 }
 
 impl Cell {
@@ -532,6 +680,13 @@ impl Cell {
             (Cell::Date(d), _) => crate::work::iso(*d),
             (Cell::Bool(b), _) => if *b { "Yes" } else { "No" }.into(),
             (Cell::People(p), _) => p.len().to_string(),
+            (Cell::Choices(ids), FieldKind::Multi { options }) => ids
+                .iter()
+                .filter_map(|id| options.iter().find(|o| &o.id == id))
+                .map(|o| o.label.clone())
+                .collect::<Vec<_>>()
+                .join(", "),
+            (Cell::Choices(_), _) | (Cell::Pages(_), _) => String::new(),
             (Cell::Contact(_), _) | (Cell::Choice(_), _) => String::new(),
         }
     }
@@ -545,6 +700,18 @@ impl Cell {
         Ok(Some(match kind {
             FieldKind::Text | FieldKind::LongText | FieldKind::Url | FieldKind::Title => {
                 Cell::Text(text.trim_end().to_owned())
+            }
+            FieldKind::Email => {
+                if !v.contains('@') || v.contains(' ') {
+                    return Err(BadCell);
+                }
+                Cell::Text(v.to_owned())
+            }
+            FieldKind::Phone => {
+                if !v.chars().any(|c| c.is_ascii_digit()) {
+                    return Err(BadCell);
+                }
+                Cell::Text(v.to_owned())
             }
             FieldKind::Number { .. } => Cell::Number(
                 v.replace(',', ".")
@@ -615,6 +782,12 @@ pub enum ViewKind {
     Board,
     /// Rows on the month by a date field.
     Calendar,
+    /// Cards with a picture (the first image of the row's page) (D-164).
+    Gallery,
+    /// One line per row: its title and a few values (D-164).
+    List,
+    /// Bars on a time axis, from a date to another (or one day) (D-164).
+    Timeline,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -625,9 +798,12 @@ pub struct View {
     /// Field grouping the rows (table) or making the columns (board).
     #[serde(default)]
     pub group: Option<String>,
-    /// Date field of a calendar.
+    /// Date field of a calendar or a timeline.
     #[serde(default)]
     pub date: Option<String>,
+    /// A timeline's end date field (none: a bar of one day).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
     /// Field and direction (true: ascending).
     #[serde(default)]
     pub sort: Option<(String, bool)>,
@@ -646,6 +822,7 @@ impl View {
             kind,
             group: None,
             date: None,
+            until: None,
             sort: None,
             filters: vec![],
             hidden: vec![],
@@ -1804,6 +1981,52 @@ impl crate::formula::Row for FormulaRow<'_> {
             Some(Cell::Bool(b)) => Some(crate::formula::Num::plain(if *b { 1. } else { 0. })),
             _ => None,
         })
+    }
+}
+
+#[cfg(test)]
+mod rollup_tests {
+    use super::*;
+
+    #[test]
+    fn rollups() {
+        let n = |v: f64| Cell::Number(v);
+        let k = FieldKind::Number { decimals: 0 };
+        assert_eq!(
+            Rollup::Sum.apply(2, &[n(2.), n(1.5)], &k).as_deref(),
+            Some("3.5")
+        );
+        assert_eq!(Rollup::Sum.apply(0, &[], &k), None);
+        assert_eq!(Rollup::Count.apply(0, &[], &k).as_deref(), Some("0"));
+        assert_eq!(
+            Rollup::Average.apply(2, &[n(2.), n(4.)], &k).as_deref(),
+            Some("3")
+        );
+        assert_eq!(
+            Rollup::Max.apply(3, &[n(2.), n(9.), n(4.)], &k).as_deref(),
+            Some("9")
+        );
+        let b = FieldKind::Checkbox;
+        assert_eq!(
+            Rollup::Checked
+                .apply(
+                    3,
+                    &[Cell::Bool(true), Cell::Bool(false), Cell::Bool(true)],
+                    &b
+                )
+                .as_deref(),
+            Some("2/3")
+        );
+        assert_eq!(
+            Rollup::Values
+                .apply(
+                    2,
+                    &[Cell::Text("Lobby".into()), Cell::Text("Pool".into())],
+                    &FieldKind::Title
+                )
+                .as_deref(),
+            Some("Lobby, Pool")
+        );
     }
 }
 

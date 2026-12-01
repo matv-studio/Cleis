@@ -8755,3 +8755,131 @@ fn outside_calendars(cx: &mut TestAppContext) {
         assert!(!s.vault.events().unwrap().iter().any(|e| e.id == open_day));
     });
 }
+
+/// D-164: the Projects' new fields (tags, a relation to Shoots and its rollup, an e-mail, the
+/// last change) on a row's page; a shoot linked from the picker sums into the rollup; a tag
+/// ticked; the gallery, list and timeline views; a gallery added from "+".
+#[gpui_kit::test]
+fn library_new_fields_and_views(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let find = |cx: &mut TestAppContext, title: &str| {
+        let title = title.to_owned();
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            *s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == title && n.meta.trashed.is_none())
+                .unwrap()
+                .0
+        })
+    };
+    let (projects, film, interviews) = (
+        find(cx, "Projects"),
+        find(cx, "Brand film"),
+        find(cx, "Interviews"),
+    );
+    let rollup = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let n = &s.library.nodes[&projects];
+            let rn = &s.library.nodes[&film];
+            cleis_app::screens::lib_table::rollup_text(
+                s,
+                n,
+                rn,
+                "shoots",
+                "days",
+                cleis_core::library::Rollup::Sum,
+            )
+        })
+    };
+    assert_eq!(rollup(cx).as_deref(), Some("4"));
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.open_page(film, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    // The relation's picker: Interviews linked, the rollup follows.
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-cell-{film}-shoots"), cx)
+    });
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.table.pick.is_some(),
+        _ => false,
+    }));
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-pick-rel-{interviews}"), cx)
+    });
+    assert_eq!(rollup(cx).as_deref(), Some("6"));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // A tag ticked beside the one it had.
+    act(cx, h, |w, cx| w.click(format!("lib-cell-{film}-tags"), cx));
+    act(cx, h, |w, cx| w.click("lib-pick-tag-Urgent", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        match s.library.nodes[&film].cells.get("tags") {
+            Some(cleis_core::library::Cell::Choices(v)) => assert_eq!(v.len(), 2),
+            other => panic!("{other:?}"),
+        }
+    });
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // The views.
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.open_page(projects, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (name, id) in [
+        ("Gallery", format!("lib-gcard-{film}")),
+        ("List", format!("lib-line-{film}")),
+        ("Timeline", format!("lib-tl-{film}")),
+    ] {
+        let vid = app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&projects]
+                .views
+                .iter()
+                .find(|v| v.name == name)
+                .unwrap()
+                .id
+                .clone()
+        });
+        app.update(cx, |a, cx| a.pick_view(projects, &vid, cx));
+        cx.run_until_parked();
+        assert!(window_has(cx, h, &id), "{name}");
+    }
+    let n0 = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.nodes[&projects].views.len(),
+        _ => 0,
+    });
+    act(cx, h, |w, cx| w.click("lib-view-add", cx));
+    act(cx, h, |w, cx| w.click("lib-view-new-Gallery", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let views = &s.library.nodes[&projects].views;
+        assert_eq!(views.len(), n0 + 1);
+        assert_eq!(
+            views.last().unwrap().kind,
+            cleis_core::library::ViewKind::Gallery
+        );
+    });
+}

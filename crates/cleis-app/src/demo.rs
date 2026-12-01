@@ -1742,9 +1742,150 @@ pub fn library(s: &mut crate::app::Session) {
             0,
         ),
     ];
+    // D-164 mockups: a Shoots table linked from the projects (relation), its days summed
+    // (rollup), tags, the client's e-mail, the last change.
+    use cleis_core::library::{Choice, Field, FieldKind, Rollup, View, ViewKind};
+    let shoots = PageDoc::new(PageId::new(), NodeKind::Table, &tr("Shoots"), None);
+    let _ = shoots.set_icon(Some("🎬"));
+    let _ = shoots.set_order(1.5);
+    for f in [
+        Field {
+            id: cleis_core::library::TITLE.into(),
+            name: tr("Shoot"),
+            kind: FieldKind::Title,
+            width: None,
+        },
+        Field {
+            id: "days".into(),
+            name: tr("Days"),
+            kind: FieldKind::Number { decimals: 0 },
+            width: None,
+        },
+        Field {
+            id: "date".into(),
+            name: tr("Date"),
+            kind: FieldKind::Date,
+            width: None,
+        },
+        Field {
+            id: "booked".into(),
+            name: tr("Crew booked"),
+            kind: FieldKind::Checkbox,
+            width: None,
+        },
+    ] {
+        let _ = shoots.put_field(&f);
+    }
+    let _ = shoots.put_view(&View::new(&tr("Table"), ViewKind::Table));
+    let mut shoot_ids = vec![];
+    for (i, (title, days, at, booked)) in [
+        ("Hotel lobby", 2.0, 9, true),
+        ("Spa and pool", 1.0, 10, true),
+        ("Rooftop at dusk", 1.0, 16, false),
+        ("Interviews", 2.0, 23, false),
+        ("Studio packshots", 1.0, 30, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = templates::new_row(&shoots, PageId::new(), &tr(title));
+        let _ = r.set_order(i as f64);
+        let _ = r.set_cell("days", Some(&Cell::Number(days)));
+        let _ = r.set_cell("date", Some(&Cell::Date(today + at)));
+        let _ = r.set_cell("booked", Some(&Cell::Bool(booked)));
+        shoot_ids.push(r.id);
+        docs.push((general, r));
+    }
+    let tags = vec![
+        Choice::new(&tr("Video"), Some("set")),
+        Choice::new(&tr("Print"), Some("auto")),
+        Choice::new(&tr("Web"), Some("ok")),
+        Choice::new(&tr("Urgent"), Some("danger")),
+    ];
+    for f in [
+        Field {
+            id: "tags".into(),
+            name: tr("Tags"),
+            kind: FieldKind::Multi {
+                options: tags.clone(),
+            },
+            width: None,
+        },
+        Field {
+            id: "shoots".into(),
+            name: tr("Shoots"),
+            kind: FieldKind::Relation {
+                table: Some(shoots.id),
+            },
+            width: None,
+        },
+        Field {
+            id: "shoot_days".into(),
+            name: tr("Shoot days"),
+            kind: FieldKind::Rollup {
+                relation: "shoots".into(),
+                field: "days".into(),
+                how: Rollup::Sum,
+            },
+            width: None,
+        },
+        Field {
+            id: "email".into(),
+            name: tr("Client e-mail"),
+            kind: FieldKind::Email,
+            width: None,
+        },
+        Field {
+            id: "edited".into(),
+            name: tr("Last edited"),
+            kind: FieldKind::Edited,
+            width: None,
+        },
+        Field {
+            id: "start".into(),
+            name: tr("Start"),
+            kind: FieldKind::Date,
+            width: None,
+        },
+    ] {
+        let _ = projects.put_field(&f);
+    }
+    // D-164: a gallery, a list, a timeline from Start to Due.
+    for (name, kind) in [
+        ("Gallery", ViewKind::Gallery),
+        ("List", ViewKind::List),
+        ("Timeline", ViewKind::Timeline),
+    ] {
+        let mut v = View::new(&tr(name), kind);
+        if kind == ViewKind::Timeline {
+            v.date = Some("start".into());
+            v.until = Some("due".into());
+        }
+        let _ = projects.put_view(&v);
+    }
     let mut site = None;
     for (i, (no, client, kind, title, status, billing, people, due, _)) in rows.iter().enumerate() {
         let r = templates::new_row(&projects, PageId::new(), title);
+        let tag_ids: Vec<String> = match i % 4 {
+            0 => vec![tags[2].id.clone(), tags[3].id.clone()],
+            1 => vec![tags[0].id.clone()],
+            2 => vec![tags[0].id.clone(), tags[2].id.clone()],
+            _ => vec![tags[1].id.clone()],
+        };
+        let _ = r.set_cell("tags", Some(&Cell::Choices(tag_ids)));
+        if i == 1 {
+            let _ = r.set_cell("shoots", Some(&Cell::Pages(shoot_ids[..3].to_vec())));
+        }
+        if i == 2 {
+            let _ = r.set_cell("shoots", Some(&Cell::Pages(shoot_ids[3..].to_vec())));
+        }
+        let _ = r.set_cell(
+            "email",
+            Some(&Cell::Text(format!(
+                "hello@example-client{}.com",
+                client + 1
+            ))),
+        );
         let _ = r.set_order(i as f64);
         let _ = r.set_cell("no", Some(&Cell::Number(*no)));
         if let Some(c) = contacts.get(*client) {
@@ -1759,6 +1900,10 @@ pub fn library(s: &mut crate::app::Session) {
         }
         if *due != 0 {
             let _ = r.set_cell("due", Some(&Cell::Date(today + due)));
+            let _ = r.set_cell(
+                "start",
+                Some(&Cell::Date(today + due - 10 - (i as i64 % 3) * 7)),
+            );
         }
         if let Some(m) = me {
             let _ = r.set_author(m);
@@ -1801,6 +1946,7 @@ pub fn library(s: &mut crate::app::Session) {
         docs.push((general, r));
     }
     docs.push((general, projects));
+    docs.push((general, shoots));
 
     // Workflows, with two pages under it.
     let (_, wf) = page(
@@ -2398,12 +2544,24 @@ pub fn library_shot(
                 "person" => ("Projects", Some("By person")),
                 "board" => ("Projects", Some("By status")),
                 "calendar" => ("Projects", Some("Calendar")),
+                "gallery" => ("Projects", Some("Gallery")),
+                "list" => ("Projects", Some("List")),
+                "timeline" => ("Projects", Some("Timeline")),
                 "project" => ("Site redesign", None),
+                // D-164: the new fields on a row's page, the relation's picker.
+                "fields" | "relation-pick" => ("Brand film", None),
                 "workflow" => ("Workflows", None),
                 "grading" => ("Colour grading", None),
                 "social" | "social-add" | "social-columns" => ("Social media planning", None),
                 _ => ("Projects", None),
             };
+            if other == "relation-pick"
+                && let Some(p) = find(app, title)
+            {
+                app.open_page(p, window, cx);
+                app.open_pick(p, "shoots", window, cx);
+                return;
+            }
             if let Some(p) = find(app, title) {
                 if let Some(v) = v {
                     view(app, p, v, cx);
@@ -2421,6 +2579,10 @@ pub fn library_shot(
                             ));
                         }
                         "social-columns" => s.library.table.settings = Some(p),
+                        "rollup-settings" => {
+                            s.library.table.settings = Some(p);
+                            s.library.table.set_open = Some("shoot_days".into());
+                        }
                         // 30/11/2026: three rows ticked by their boxes.
                         "select-rows" => {
                             let rows: std::collections::BTreeSet<_> = s

@@ -1902,6 +1902,26 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     avec un certificat reconnu. Sans serveur : export `.ics`. Serveur 0.3.2 requis.
   - En suspens : notifications Graph (exigent une adresse publique), Google Calendar, CalDAV.
 
+- **D-164 (01/12/2026) — Library : champs et vues (lot B1, étapes A et B des maquettes)**.
+  - Champs nouveaux d'une table (`FieldKind`) : **Tags** (`Multi`, plusieurs choix d'une liste),
+    **E-mail**, **Phone**, **Created** / **Last edited** (lus de la page, non saisis),
+    **Relation** (lignes d'une autre table, `Cell::Pages`), **Rollup** (calcul sur un champ des
+    lignes liées : Count, Sum, Average, Min, Max, Checked, Values). Le calcul se fait dans
+    l'appli à l'affichage (`lib_table::rollup_text`) depuis `s.library.nodes` : rien n'est
+    enregistré, donc jamais périmé, et une fusion de deux copies n'a rien à réconcilier. Sans
+    ligne liée, un calcul autre que Count n'affiche rien (pas de « 0 » trompeur).
+  - Vues nouvelles (`ViewKind`) : **Gallery** (cartes : couverture ou icône, titre, trois champs
+    au plus), **List** (une ligne par page, champs courts à droite), **Timeline** (barres de la
+    date de début à `View::until` ; à la création, les deux premiers champs date ; aujourd'hui
+    marqué d'un trait passé sous les barres).
+  - Lignes cochées d'une table large : la barre (Duplicate, Delete, ×) est posée sous la zone
+    qui défile de côté, sur la largeur visible ; dans la table, elle sortait de l'écran.
+  - Pourquoi : parité avec Notion pour les bases (relations et rollups sont ce qui fait d'une
+    table une base) ; maquettes dans l'appli (D-159), en attente de validation.
+  - En suspens : étape C (blocs colonnes, sommaire, signet, équation, bloc synchronisé), étape D
+    (rétroliens, historique des versions par Loro, commentaires, pleine largeur, PDF), étape E
+    (extraits dans la recherche, sélection multiple du calendrier).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
