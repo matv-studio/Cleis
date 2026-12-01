@@ -2445,5 +2445,19 @@
   "The original of this synced block was deleted": "L'original de ce bloc synchronisé a été supprimé",
   "Unsync": "Désynchroniser",
   "Wireframes on Thursday, then the review.": "Maquettes fonctionnelles jeudi, puis la revue.",
-  "Write a formula in LaTeX": "Écrivez une formule en LaTeX"
+  "Write a formula in LaTeX": "Écrivez une formule en LaTeX",
+  "{} already holds a vault": "{} contient déjà un coffre",
+  "Merge both vaults": "Fusionner les deux coffres",
+  "Everything of both is kept: what is in both twice": "Tout est gardé des deux côtés : ce qui est dans les deux, en double",
+  "Merge, this computer's version replaces the same items": "Fusionner, la version de cet ordinateur remplace les éléments identiques",
+  "Items with the same name, login and address, contacts with the same name and e-mail, the same events and tasks: this computer's are kept": "Éléments de même nom, identifiant et adresse, contacts de même nom et e-mail, mêmes événements et tâches : ceux de cet ordinateur sont gardés",
+  "Use the online vault on this computer": "Utiliser le coffre en ligne sur cet ordinateur",
+  "This computer's vault goes to a dated backup (Settings › Sync & backups)": "Le coffre de cet ordinateur part dans une sauvegarde datée (Réglages › Synchro et sauvegardes)",
+  "Master password of the online vault": "Mot de passe maître du coffre en ligne",
+  "Disconnect the place": "Déconnecter l'emplacement",
+  "Nothing changes on this computer or online": "Rien ne change sur cet ordinateur ni en ligne",
+  "Working…": "En cours…",
+  "Type the master password of the online vault": "Tapez le mot de passe maître du coffre en ligne",
+  "The vault from {} is on this computer: type its master password": "Le coffre de {} est sur cet ordinateur : tapez son mot de passe maître",
+  "Not replaced: {}": "Non remplacé : {}"
 }

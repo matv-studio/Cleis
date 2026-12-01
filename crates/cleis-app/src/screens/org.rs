@@ -5762,7 +5762,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         // Mockups 49f, 49g: a main place and two copies (shown only, nothing sent); `add-place`:
         // the Add a place menu open.
-        "sync-places" | "add-place" | "place-kept" => {
+        "sync-places" | "add-place" | "place-kept" | "other-vault" => {
             let path = app.path.clone();
             if let Some(s) = app.session() {
                 let now = cleis_core::now();
@@ -5815,6 +5815,19 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 }
                 if m == "place-kept" {
                     s.place_menu = Some("demo-folder".into());
+                }
+                // D-172: the main place holds another vault.
+                if m == "other-vault" {
+                    s.other_vault = Some(super::other_vault::Ask {
+                        copy: path.clone(),
+                        place: "Google Drive".into(),
+                        empty: false,
+                        choice: super::other_vault::Choice::MergeReplace,
+                        password: None,
+                        error: None,
+                        busy: false,
+                        started: false,
+                    });
                 }
             }
         }

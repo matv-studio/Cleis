@@ -60,6 +60,7 @@ for theme in ${THEMES:-dark}; do
   shot "sync-places-$theme" --demo --unlocked --tab settings --page sync --menu sync-places --theme $theme
   shot "sync-add-place-$theme" --demo --unlocked --tab settings --page sync --menu add-place --theme $theme
   shot "sync-place-kept-$theme" --demo --unlocked --tab settings --page sync --menu place-kept --theme $theme
+  shot "sync-other-vault-$theme" --demo --unlocked --tab settings --page sync --menu other-vault --theme $theme
   shot "sync-backups-$theme" --demo --unlocked --tab settings --page sync --menu backups --theme $theme
   shot "onedrive-folders-$theme" --demo --unlocked --tab settings --page sync --menu onedrive-folders --theme $theme
   shot "leave-refused-$theme" --demo --unlocked --tab settings --page server --menu leave-refused --theme $theme

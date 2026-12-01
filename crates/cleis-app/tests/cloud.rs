@@ -1793,3 +1793,95 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
         assert!(!s.agenda.events.iter().any(|e| e.title == "Christmas"));
     });
 }
+
+/// Scenario (D-172): a vault made on this computer, then a place that already holds another
+/// vault. Nothing made here: the place's vault is taken at once and opened with its password.
+/// Items made here: merged (the same ones replaced by this computer's), opened at once.
+#[gpui_kit::test]
+fn a_place_holding_another_vault(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    // The account's vault, made on another computer.
+    let online_dir = dir.path().join("online");
+    std::fs::create_dir_all(&online_dir).unwrap();
+    // This computer: an empty vault of its own.
+    let path = dir.path().join("mine/vault.cleis");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    cleis_app::demo::create(&online_dir.join("vault.cleis")).unwrap();
+    let online_items = {
+        let v = cleis_store::LockedVault::open(&online_dir.join("vault.cleis"))
+            .unwrap()
+            .unlock(cleis_app::demo::PASSWORD)
+            .unwrap();
+        v.entries().unwrap().len()
+    };
+    cleis_store::Vault::create(
+        &path,
+        cleis_app::demo::PASSWORD,
+        cleis_crypto::KdfParams::insecure_for_tests(),
+    )
+    .unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    unlock(cx, h);
+    cx.run_until_parked();
+    app.update(cx, |a, cx| {
+        a.set_sync_folder(&online_dir, cleis_app::sync::Provider::Folder, cx)
+    });
+    until(cx, "the place's vault taken, its password asked", |cx| {
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Unlock(u) if u.error.is_some()),
+        )
+    });
+    unlock(cx, h);
+    until(cx, "open with the account's items", |cx| {
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.entries.len() == online_items),
+        )
+    });
+    // Synced with the place from now on.
+    app.update(cx, |a, cx| a.sync_now(cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.sync.last_error.is_none(), "{:?}", s.sync.last_error);
+    });
+
+    // Another computer with items of its own: asked, merged replacing the same ones.
+    let path2 = dir.path().join("other/vault.cleis");
+    std::fs::create_dir_all(path2.parent().unwrap()).unwrap();
+    {
+        let v = cleis_store::Vault::create(
+            &path2,
+            cleis_app::demo::PASSWORD,
+            cleis_crypto::KdfParams::insecure_for_tests(),
+        )
+        .unwrap();
+        v.put_entry(&cleis_core::Entry::new(v.home_space(), "Made here"))
+            .unwrap();
+    }
+    let (h2, app2) = open(cx, &path2);
+    cx.run_until_parked();
+    unlock(cx, h2);
+    cx.run_until_parked();
+    app2.update(cx, |a, cx| {
+        a.set_sync_folder(&online_dir, cleis_app::sync::Provider::Folder, cx)
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h2, "other-vault"), "asked what to do");
+    act(cx, h2, |w, cx| w.click("ov-replace", cx));
+    act(cx, h2, |w, cx| {
+        w.click("ov-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.click("ov-go", cx);
+    });
+    until(cx, "merged and open", |cx| {
+        app2.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.entries.len() == online_items + 1),
+        )
+    });
+    // A dated backup of what was here.
+    assert!(!cleis_app::sync::backups(&path2).is_empty());
+}

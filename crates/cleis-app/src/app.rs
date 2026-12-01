@@ -314,6 +314,8 @@ pub struct Session {
     pub folder: Option<FolderDialog>,
     /// Sync & backups: GitHub / SFTP place being set up (D-65).
     pub place: Option<crate::screens::places::PlaceDialog>,
+    /// The main place holds another vault (D-172): what to do with the two.
+    pub other_vault: Option<crate::screens::other_vault::Ask>,
     /// Settings › Account: the account chosen before "Sign in" (36b; none: Local).
     pub account_pick: Option<crate::sync::Provider>,
     pub folder_menu: Option<cleis_core::SpaceId>,
@@ -881,7 +883,7 @@ pub struct CleisApp {
     _activation: Option<Subscription>,
 }
 
-fn password_input(
+pub(crate) fn password_input(
     window: &mut Window,
     cx: &mut Context<CleisApp>,
     placeholder: &str,
@@ -1647,6 +1649,7 @@ impl CleisApp {
             org: None,
             folder: None,
             place: None,
+            other_vault: None,
             account_pick: None,
             folder_menu: None,
             customize: false,

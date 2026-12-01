@@ -69,10 +69,12 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
+mod adopt;
 mod org;
 mod sync;
 mod unlock;
 
+pub use adopt::Imported;
 pub use org::{open_space_info, seal_space_info};
 pub use sync::{LeftOut, SyncReport};
 pub use unlock::{format_recovery, parse_recovery};

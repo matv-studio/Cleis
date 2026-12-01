@@ -306,7 +306,7 @@ pub fn backups(vault: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
     v
 }
 
-fn stamp(ts: i64) -> String {
+pub(crate) fn stamp(ts: i64) -> String {
     let (y, m, d) = crate::format::civil(ts.div_euclid(86_400));
     let s = ts.rem_euclid(86_400);
     format!(
@@ -813,6 +813,13 @@ impl CleisApp {
                     self.sync_copies(cx);
                 }
                 cx.notify();
+                return;
+            }
+            // D-172: the place holds another vault (made on another computer before this one
+            // was connected): the person says what to do with the two.
+            Err(e) if crate::screens::other_vault::is_other_vault(&e) => {
+                s.sync.last_error = Some(e.to_string());
+                self.other_vault_found(cx);
                 return;
             }
             Err(e) => {

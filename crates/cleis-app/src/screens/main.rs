@@ -28,6 +28,8 @@ pub fn render(
     app.ensure_health_find(window, cx);
     app.ensure_library(window, cx);
     app.ensure_cal_search(window, cx);
+    app.ensure_other_vault(window, cx);
+    let other_vault = super::other_vault::dialog(app, &t, cx);
     // Updates (D-74), read before the session is borrowed.
     let update_button = super::update::top_button(app, &t, cx);
     let update_dialog = super::update::dialog(app, &t, cx);
@@ -375,6 +377,9 @@ pub fn render(
             d.child(crate::ui::dialog_in("dlg-places", dlg))
         })
         .when_some(update_dialog, |d, dlg| d.child(dlg))
+        .when_some(other_vault, |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-other-vault", dlg))
+        })
         .when_some(super::agenda::form_dialog(s, &t, window, cx), |d, dlg| {
             d.child(dlg)
         })
