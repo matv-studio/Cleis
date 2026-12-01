@@ -77,6 +77,19 @@ impl Cloud {
     /// `custom` (D-110): a folder of the person's choice. Microsoft: the whole drive
     /// (`Files.ReadWrite`, to list its folders). Google: only the files Cleis makes or that are
     /// picked in Google's own window (`drive.file`, which that window wants alone).
+    /// The vault's sign-in, with the calendars too when asked (01/12/2026); not with Google's
+    /// picker, which wants its access alone.
+    pub fn sign_in_scopes(self, custom: bool, calendar: bool) -> String {
+        let base = self.scopes(custom);
+        match (self, custom, calendar) {
+            (_, _, false) | (Cloud::Google, true, _) => base.to_owned(),
+            (Cloud::Microsoft, _, true) => format!("{base} Calendars.ReadWrite"),
+            (Cloud::Google, false, true) => format!(
+                "{base} https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events"
+            ),
+        }
+    }
+
     fn scopes(self, custom: bool) -> &'static str {
         match (self, custom) {
             (Cloud::Microsoft, false) => {
@@ -293,6 +306,9 @@ pub struct Grant {
     pub account: String,
     /// Google's folder picker (D-110): the ids of what was picked.
     pub picked: Vec<String>,
+    /// The access granted, as the provider lists it (`scope`, spaces between); empty when the
+    /// answer does not say.
+    pub scopes: String,
 }
 
 fn grant_of(v: &serde_json::Value, old_refresh: &str) -> Result<Grant, String> {
@@ -332,6 +348,7 @@ fn grant_of(v: &serde_json::Value, old_refresh: &str) -> Result<Grant, String> {
         expires,
         account,
         picked: vec![],
+        scopes: v["scope"].as_str().unwrap_or_default().to_owned(),
     })
 }
 
@@ -966,6 +983,24 @@ pub fn gdrive_picked(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 01/12/2026: the calendar asked with the vault's access, except with Google's picker.
+    #[test]
+    fn calendar_with_the_vault() {
+        let ms = Cloud::Microsoft.sign_in_scopes(false, true);
+        assert!(ms.contains("Files.ReadWrite.AppFolder") && ms.contains("Calendars.ReadWrite"));
+        let g = Cloud::Google.sign_in_scopes(false, true);
+        assert!(g.contains("drive.appdata") && g.contains("calendar.events"));
+        assert!(g.contains("calendar.calendarlist.readonly"));
+        assert_eq!(
+            Cloud::Google.sign_in_scopes(true, true),
+            "https://www.googleapis.com/auth/drive.file"
+        );
+        assert_eq!(
+            Cloud::Microsoft.sign_in_scopes(true, false),
+            Cloud::Microsoft.scopes(true)
+        );
+    }
 
     #[test]
     fn authorization_addresses() {

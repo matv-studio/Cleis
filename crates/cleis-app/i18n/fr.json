@@ -2394,5 +2394,18 @@
   "{} resolved": "{} résolus",
   "Add a comment…": "Ajouter un commentaire…",
   "Me": "Moi",
-  "ID": "ID"
+  "ID": "ID",
+  "Always kept: items, folders and settings": "Toujours gardés : éléments, dossiers et réglages",
+  "Connect my calendar too": "Connecter aussi mon agenda",
+  "Google Calendar in Cleis' Calendar, asked on the same page": "Google Agenda dans le calendrier de Cleis, demandé sur la même page",
+  "Google Calendar in Cleis' Calendar: a second page, once the vault is open": "Google Agenda dans le calendrier de Cleis : une seconde page, une fois le coffre ouvert",
+  "Kept here": "Gardé ici",
+  "Leaves out: {}": "Sans : {}",
+  "Library pages": "Pages de la Library",
+  "Opens {}'s sign-in page in your browser": "Ouvre la page de connexion de {} dans votre navigateur",
+  "Outlook's calendars in Cleis' Calendar, asked on the same page": "Les agendas Outlook dans le calendrier de Cleis, demandés sur la même page",
+  "Partial": "Partiel",
+  "Vault items": "Éléments du coffre",
+  "What it keeps, disconnect": "Ce qu'il garde, déconnecter",
+  "What it keeps, make main, disconnect": "Ce qu'il garde, rendre principal, déconnecter"
 }

@@ -5190,27 +5190,13 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             if let Some(s) = app.session() {
                 s.account_pick = Some(c.provider());
             }
-            app.cloud = Some(super::cloud::CloudSignIn {
-                cloud: c,
-                url: Some("https://login.example-studio.com/authorize".into()),
-                cancel: None,
-                error: None,
-                finishing: false,
-                round: 1,
-                custom: false,
-                pick: None,
-            });
+            // 01/12/2026: the dialog before the browser, its boxes to tick.
+            app.cloud = Some(super::cloud::CloudSignIn::ready(c, 1, false, false));
         }
         // Mockup 49k: OneDrive's folders after signing in with "Custom folder" (shown only).
         "onedrive-folders" => {
             app.cloud = Some(super::cloud::CloudSignIn {
-                cloud: crate::cloud::Cloud::Microsoft,
-                url: None,
-                cancel: None,
-                error: None,
-                finishing: false,
-                round: 1,
-                custom: true,
+                started: true,
                 pick: Some(super::cloud::FolderPick {
                     api: "https://graph.microsoft.com/v1.0".into(),
                     grant: crate::cloud::Grant {
@@ -5221,6 +5207,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     items: Some(vec!["Admin".into(), "Invoices".into(), "Personal".into()]),
                     error: None,
                 }),
+                ..super::cloud::CloudSignIn::ready(crate::cloud::Cloud::Microsoft, 1, true, false)
             });
         }
         // Mockup 46f: Spaces, Design unfolded.
@@ -5775,7 +5762,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         // Mockups 49f, 49g: a main place and two copies (shown only, nothing sent); `add-place`:
         // the Add a place menu open.
-        "sync-places" | "add-place" => {
+        "sync-places" | "add-place" | "place-kept" => {
             let path = app.path.clone();
             if let Some(s) = app.session() {
                 let now = cleis_core::now();
@@ -5805,6 +5792,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                         }),
                         last_sync: Some(now - 40),
                         last_error: None,
+                        kept: Default::default(),
                         busy: false,
                     },
                     crate::sync::CopyPlace {
@@ -5814,11 +5802,19 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                         remote: None,
                         last_sync: Some(now - 40),
                         last_error: None,
+                        // 01/12/2026: a backup disk without the Library's files.
+                        kept: crate::sync::Kept {
+                            left_out: vec!["blob".into()],
+                            at: 1,
+                        },
                         busy: false,
                     },
                 ];
                 if m == "add-place" {
                     s.place_menu = Some("add".into());
+                }
+                if m == "place-kept" {
+                    s.place_menu = Some("demo-folder".into());
                 }
             }
         }

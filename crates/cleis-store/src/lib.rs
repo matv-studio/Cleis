@@ -74,7 +74,7 @@ mod sync;
 mod unlock;
 
 pub use org::{open_space_info, seal_space_info};
-pub use sync::SyncReport;
+pub use sync::{LeftOut, SyncReport};
 pub use unlock::{format_recovery, parse_recovery};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

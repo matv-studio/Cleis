@@ -330,8 +330,60 @@ pub fn connect(app: &mut CleisApp, p: Provider, hint: &str, cx: &mut Context<Cle
         cx,
     );
     let api = e.api.clone();
+    let task = cx.background_spawn(async move { cloud::finish(pending) });
+    cx.spawn(async move |this, cx| {
+        let r = task.await;
+        this.update(cx, |app, cx| match r {
+            Ok(g) => adopt(app, p, g, api, cx),
+            Err(e) if e == "Cancelled" => {}
+            Err(e) => app.toast_for(e, 8, cx),
+        })
+        .ok();
+    })
+    .detach();
+}
+
+/// Whether a grant carries the calendars' access (the provider lists what was granted; Google
+/// lets the person untick a scope on its consent page). No list: assumed granted.
+pub fn grant_has_calendar(p: Provider, g: &cloud::Grant) -> bool {
+    if g.scopes.is_empty() {
+        return true;
+    }
+    let has = |s: &str| {
+        g.scopes
+            .split_whitespace()
+            .any(|x| x.eq_ignore_ascii_case(s))
+    };
+    match p {
+        Provider::Microsoft => has("Calendars.ReadWrite"),
+        Provider::Google => {
+            has("https://www.googleapis.com/auth/calendar.events")
+                && has("https://www.googleapis.com/auth/calendar.calendarlist.readonly")
+        }
+    }
+}
+
+/// An account signed in (by Connect, or with the vault's own sign-in that asked for the
+/// calendars too): its calendars listed, the account kept, the default calendar shown.
+pub fn adopt(
+    app: &mut CleisApp,
+    p: Provider,
+    g: cloud::Grant,
+    api: String,
+    cx: &mut Context<CleisApp>,
+) {
+    let e = app.cloud_hosts.of(cloud_of(p)).clone();
     let task = cx.background_spawn(async move {
-        let g = cloud::finish(pending)?;
+        // Granted with the vault's sign-in on the first launch: the token may be old by the
+        // time the vault is open.
+        let g = if g.expires < cleis_core::now() + 60 && !g.refresh.is_empty() {
+            match p {
+                Provider::Microsoft => cloud::refresh_scoped(&e, &g.refresh, SCOPES)?,
+                Provider::Google => cloud::refresh_google(&e, &g.refresh)?,
+            }
+        } else {
+            g
+        };
         let (account, cals) = match p {
             Provider::Microsoft => {
                 let (_, me) = cloud::graph("GET", &format!("{api}/me"), &g.token, None)?;

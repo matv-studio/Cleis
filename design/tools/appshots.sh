@@ -59,6 +59,7 @@ for theme in ${THEMES:-dark}; do
   shot "preferences-$theme" --demo --unlocked --tab settings --page preferences --theme $theme
   shot "sync-places-$theme" --demo --unlocked --tab settings --page sync --menu sync-places --theme $theme
   shot "sync-add-place-$theme" --demo --unlocked --tab settings --page sync --menu add-place --theme $theme
+  shot "sync-place-kept-$theme" --demo --unlocked --tab settings --page sync --menu place-kept --theme $theme
   shot "sync-backups-$theme" --demo --unlocked --tab settings --page sync --menu backups --theme $theme
   shot "onedrive-folders-$theme" --demo --unlocked --tab settings --page sync --menu onedrive-folders --theme $theme
   shot "leave-refused-$theme" --demo --unlocked --tab settings --page server --menu leave-refused --theme $theme
@@ -83,6 +84,7 @@ for theme in ${THEMES:-dark}; do
   # 27/11/2026 (D-104): Microsoft and Google sync.
   shot "account-pick-microsoft-$theme" --demo --unlocked --tab settings --page account --menu pick-microsoft --theme $theme
   shot "cloud-microsoft-$theme" --demo --unlocked --tab settings --page account --menu cloud-microsoft --theme $theme
+  shot "cloud-google-$theme" --demo --welcome-signin --menu cloud-google --theme $theme
   shot "cloud-google-$theme" --demo --unlocked --tab settings --page account --menu cloud-google --theme $theme
   shot "account-onedrive-$theme" --demo --unlocked --tab settings --page account --menu onedrive --theme $theme
   shot "account-gdrive-$theme" --demo --unlocked --tab settings --page account --menu gdrive --theme $theme

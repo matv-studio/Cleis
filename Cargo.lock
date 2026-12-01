@@ -1389,6 +1389,7 @@ dependencies = [
  "image",
  "qrcode",
  "raw-window-handle",
+ "rusqlite",
  "russh",
  "russh-sftp",
  "semver",

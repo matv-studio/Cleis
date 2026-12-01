@@ -121,9 +121,10 @@
   export PDF, pleine largeur, champ ID ; essai `page_links_comments_versions_and_ids`).
   D-169 : panneaux qui sortent en glissant, fenêtre de côté du calendrier qui change de largeur,
   croix d'effacement de toutes les recherches, contour 1 px, glisser des onglets à la position du
-  pointeur, Columns qui se referme. Reste avant la 0.3.2 : première connexion sans navigateur
-  ouvert d'office (dossier choisi, agenda en même temps), choix de ce qui est sauvegardé, blocs
-  de la Library (colonnes, sommaire, signet, équation, bloc synchronisé, sous-page).
+  pointeur, Columns qui se referme. D-170 : connexion Microsoft / Google sans navigateur ouvert
+  d'office (Custom folder, Connect my calendar too, Continue), ce que garde chaque place
+  (« Kept here », pastille Partial). Reste avant la 0.3.2 : blocs de la Library (colonnes,
+  sommaire, signet, équation, bloc synchronisé, sous-page).
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

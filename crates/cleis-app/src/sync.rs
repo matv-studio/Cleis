@@ -63,6 +63,8 @@ pub struct SyncConfig {
     pub key_sent: bool,
     /// Mockup 49f: the other places, kept in step after this one (the main place).
     pub copies: Vec<CopyPlace>,
+    /// What the main place keeps (01/12/2026).
+    pub kept: Kept,
     /// Last try, successful or not: paces automatic syncs (not saved).
     #[serde(skip)]
     pub last_attempt: Option<i64>,
@@ -86,9 +88,88 @@ impl Default for SyncConfig {
             remote: None,
             device: uuid::Uuid::new_v4().to_string(),
             copies: vec![],
+            kept: Kept::default(),
             last_attempt: None,
             busy: false,
         }
+    }
+}
+
+/// What a place keeps (01/12/2026): the kinds of records it leaves out, and when that was
+/// chosen. The choice is written in the place's file too: every computer syncing with it keeps
+/// the same, the newer choice winning.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub left_out: Vec<String>,
+    /// Milliseconds.
+    pub at: i64,
+}
+
+/// What can be left out of a place, by what the person sees: (key, label, kinds). The vault's
+/// items, its folders and settings always go.
+pub const KEPT_GROUPS: &[(&str, &str, &[&str])] = &[
+    ("contacts", "Contacts", &["contact", "ctype"]),
+    (
+        "calendar",
+        "Calendar",
+        &["event", "task", "reply", "group", "mirror"],
+    ),
+    ("pages", "Library pages", &["page"]),
+    ("files", "Library files", &["blob"]),
+];
+
+impl Kept {
+    pub fn left(&self) -> cleis_store::LeftOut {
+        cleis_store::LeftOut {
+            kinds: self.left_out.clone(),
+            at: self.at,
+        }
+    }
+
+    pub fn from_left(l: cleis_store::LeftOut) -> Self {
+        Kept {
+            left_out: l.kinds,
+            at: l.at,
+        }
+    }
+
+    /// A group kept (all its kinds).
+    pub fn keeps(&self, group: &str) -> bool {
+        KEPT_GROUPS
+            .iter()
+            .find(|g| g.0 == group)
+            .is_none_or(|g| g.2.iter().all(|k| !self.left_out.iter().any(|l| l == k)))
+    }
+
+    /// A group kept or left out; pages left out take their files with them (a file without its
+    /// page cannot be reached), files kept bring their pages back.
+    pub fn set(&mut self, group: &str, keep: bool) {
+        let mut groups = vec![group];
+        match (group, keep) {
+            ("pages", false) => groups.push("files"),
+            ("files", true) => groups.push("pages"),
+            _ => {}
+        }
+        for g in groups {
+            let Some((_, _, kinds)) = KEPT_GROUPS.iter().find(|x| x.0 == g) else {
+                continue;
+            };
+            self.left_out.retain(|l| !kinds.contains(&l.as_str()));
+            if !keep {
+                self.left_out.extend(kinds.iter().map(|k| (*k).to_owned()));
+            }
+        }
+        self.at = (cleis_core::now() * 1000).max(self.at + 1);
+    }
+
+    /// The groups left out, by name (for the place's tooltip).
+    pub fn left_names(&self) -> Vec<&'static str> {
+        KEPT_GROUPS
+            .iter()
+            .filter(|g| !self.keeps(g.0))
+            .map(|g| g.1)
+            .collect()
     }
 }
 
@@ -107,6 +188,9 @@ pub struct CopyPlace {
     pub last_sync: Option<i64>,
     #[serde(default)]
     pub last_error: Option<String>,
+    /// What it keeps (01/12/2026).
+    #[serde(default)]
+    pub kept: Kept,
     /// A network sync is under way (not saved).
     #[serde(skip)]
     pub busy: bool,
@@ -334,6 +418,7 @@ impl CleisApp {
                     remote: None,
                     last_sync: None,
                     last_error: None,
+                    kept: Kept::default(),
                     busy: false,
                 });
             } else {
@@ -344,6 +429,26 @@ impl CleisApp {
         }
         self.save_sync();
         self.sync_now(cx);
+    }
+
+    /// 01/12/2026: a group kept or left out of a place (`main` or a copy's id); the place is
+    /// written again at once (the rows left out taken out of it).
+    pub fn set_kept(&mut self, place: &str, group: &str, keep: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let kept = if place == "main" {
+            Some(&mut s.sync.kept)
+        } else {
+            s.sync
+                .copies
+                .iter_mut()
+                .find(|c| c.id == place)
+                .map(|c| &mut c.kept)
+        };
+        let Some(kept) = kept else { return };
+        kept.set(group, keep);
+        self.save_sync();
+        self.sync_now(cx);
+        cx.notify();
     }
 
     /// Mockup 49f: a copy place becomes the main one; the main one becomes a copy.
@@ -368,6 +473,7 @@ impl CleisApp {
             remote: s.sync.remote.take(),
             last_sync: s.sync.last_sync,
             last_error: s.sync.last_error.take(),
+            kept: std::mem::take(&mut s.sync.kept),
             busy: false,
         });
         let (main_cache, cache) = (remote_cache(&path), copy_cache(&path, &c.id));
@@ -376,6 +482,7 @@ impl CleisApp {
         let _ = std::fs::rename(&cache, &main_cache);
         let _ = std::fs::rename(&swap, &cache);
         s.sync.provider = c.provider;
+        s.sync.kept = c.kept.clone();
         s.sync.place = Some(if c.remote.is_some() {
             main_cache
         } else {
@@ -463,7 +570,15 @@ impl CleisApp {
             return;
         }
         s.sync.last_attempt = Some(cleis_core::now());
-        let r = s.vault.sync_with(&place).map_err(|e| e.to_string());
+        let left = s.sync.kept.left();
+        let r = s
+            .vault
+            .sync_with_leaving(&place, &left)
+            .map(|(r, kept)| {
+                s.sync.kept = Kept::from_left(kept);
+                r
+            })
+            .map_err(|e| e.to_string());
         self.sync_done(quiet, r, cx);
     }
 
@@ -480,16 +595,23 @@ impl CleisApp {
         };
         let secret = s.sync.secret(&s.vault);
         let key = s.sync.secret_key();
+        let left = s.sync.kept.left();
         s.sync.busy = true;
         s.sync.last_attempt = Some(cleis_core::now());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let outcome = remote_round(&this, cx, remote, secret, key, cache).await;
+            let outcome = remote_round(&this, cx, remote, secret, key, cache, left).await;
             let ok = outcome.is_ok();
             this.update(cx, |app, cx| {
                 if let Some(s) = app.session() {
                     s.sync.busy = false;
                 }
+                let outcome = outcome.map(|(r, kept)| {
+                    if let Some(s) = app.session() {
+                        s.sync.kept = Kept::from_left(kept);
+                    }
+                    r
+                });
                 app.sync_done(quiet, outcome, cx);
                 if ok {
                     app.prune_place(cx);
@@ -510,8 +632,9 @@ impl CleisApp {
         let mut remotes = vec![];
         for c in s.sync.copies.iter_mut() {
             match &c.remote {
-                None => match s.vault.sync_with(&c.place) {
-                    Ok(r) => {
+                None => match s.vault.sync_with_leaving(&c.place, &c.kept.left()) {
+                    Ok((r, kept)) => {
+                        c.kept = Kept::from_left(kept);
                         received += r.received;
                         c.last_sync = Some(cleis_core::now());
                         c.last_error = None;
@@ -538,12 +661,19 @@ impl CleisApp {
             .map(|(id, r)| {
                 let secret = s.sync.copy_secret(&s.vault, &id);
                 let key = s.sync.copy_secret_key(&id);
-                (id.clone(), r, secret, key, copy_cache(&path, &id))
+                let left = s
+                    .sync
+                    .copies
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| c.kept.left())
+                    .unwrap_or_default();
+                (id.clone(), r, secret, key, copy_cache(&path, &id), left)
             })
             .collect();
-        for (id, remote, secret, key, cache) in jobs {
+        for (id, remote, secret, key, cache, left) in jobs {
             cx.spawn(async move |this, cx| {
-                let outcome = remote_round(&this, cx, remote, secret, key, cache).await;
+                let outcome = remote_round(&this, cx, remote, secret, key, cache, left).await;
                 this.update(cx, |app, cx| {
                     let path = app.path.clone();
                     let Some(s) = app.session() else { return };
@@ -551,7 +681,8 @@ impl CleisApp {
                     if let Some(c) = s.sync.copies.iter_mut().find(|c| c.id == id) {
                         c.busy = false;
                         match outcome {
-                            Ok(r) => {
+                            Ok((r, kept)) => {
+                                c.kept = Kept::from_left(kept);
                                 got = r.received;
                                 c.last_sync = Some(cleis_core::now());
                                 c.last_error = None;
@@ -842,8 +973,10 @@ async fn remote_round(
     secret: crate::remote::Secret,
     key: String,
     cache: PathBuf,
-) -> Result<cleis_store::SyncReport, String> {
-    let mut outcome: Result<cleis_store::SyncReport, String> = Err(String::new());
+    left: cleis_store::LeftOut,
+) -> Result<(cleis_store::SyncReport, cleis_store::LeftOut), String> {
+    let mut outcome: Result<(cleis_store::SyncReport, cleis_store::LeftOut), String> =
+        Err(String::new());
     // D-101: a GitHub App token (8 hours) renewed first, kept for the next times.
     let mut secret = secret;
     let (r, sec) = (remote.clone(), secret.clone());
@@ -872,22 +1005,25 @@ async fn remote_round(
         };
         let merged = this
             .update(cx, |app, _| {
-                app.session()
-                    .map(|s| s.vault.sync_with(&cache).map_err(|e| e.to_string()))
+                app.session().map(|s| {
+                    s.vault
+                        .sync_with_leaving(&cache, &left)
+                        .map_err(|e| e.to_string())
+                })
             })
             .ok()
             .flatten()
             .ok_or_else(|| tr("Cleis is locked").to_owned())?;
-        let rep = merged?;
+        let (rep, kept) = merged?;
         if rep.sent == 0 && !rep.created {
-            return Ok(rep);
+            return Ok((rep, kept));
         }
         let (r, c, sec) = (remote.clone(), cache.clone(), secret.clone());
         match cx
             .background_spawn(async move { crate::remote::upload(&r, &sec, &c, version) })
             .await
         {
-            Ok(()) => return Ok(rep),
+            Ok(()) => return Ok((rep, kept)),
             Err(crate::remote::RemoteError::Conflict) => {
                 outcome = Err(tr("the file kept changing; try again").into());
                 continue;
@@ -909,10 +1045,21 @@ pub fn remote_sync_detached(
     match (cfg.remote.clone(), cfg.place.clone()) {
         (Some(remote), _) => {
             let secret = cfg.secret(&vault);
-            blocking_round(&mut vault, &remote, &secret, &remote_cache(vault_path))?;
+            let left = cfg.kept.left();
+            cfg.kept = Kept::from_left(blocking_round(
+                &mut vault,
+                &remote,
+                &secret,
+                &remote_cache(vault_path),
+                &left,
+            )?);
         }
         (None, Some(place)) => {
-            vault.sync_with(&place).map_err(|e| e.to_string())?;
+            let left = cfg.kept.left();
+            let (_, kept) = vault
+                .sync_with_leaving(&place, &left)
+                .map_err(|e| e.to_string())?;
+            cfg.kept = Kept::from_left(kept);
         }
         (None, None) => return Ok(()),
     }
@@ -923,16 +1070,23 @@ pub fn remote_sync_detached(
         let r = match &c.remote {
             Some(remote) => {
                 let secret = cfg.copy_secret(&vault, &c.id);
-                blocking_round(&mut vault, remote, &secret, &copy_cache(vault_path, &c.id))
+                blocking_round(
+                    &mut vault,
+                    remote,
+                    &secret,
+                    &copy_cache(vault_path, &c.id),
+                    &c.kept.left(),
+                )
             }
             None => vault
-                .sync_with(&c.place)
-                .map(|_| ())
+                .sync_with_leaving(&c.place, &c.kept.left())
+                .map(|(_, k)| k)
                 .map_err(|e| e.to_string()),
         };
         let c = &mut cfg.copies[i];
         match r {
-            Ok(()) => {
+            Ok(kept) => {
+                c.kept = Kept::from_left(kept);
                 c.last_sync = Some(cleis_core::now());
                 c.last_error = None;
             }
@@ -949,15 +1103,18 @@ fn blocking_round(
     remote: &crate::remote::RemotePlace,
     secret: &crate::remote::Secret,
     cache: &Path,
-) -> Result<(), String> {
+    left: &cleis_store::LeftOut,
+) -> Result<cleis_store::LeftOut, String> {
     for _ in 0..3 {
         let version = crate::remote::download(remote, secret, cache).map_err(|e| e.to_string())?;
-        let rep = vault.sync_with(cache).map_err(|e| e.to_string())?;
+        let (rep, kept) = vault
+            .sync_with_leaving(cache, left)
+            .map_err(|e| e.to_string())?;
         if rep.sent == 0 && !rep.created {
-            return Ok(());
+            return Ok(kept);
         }
         match crate::remote::upload(remote, secret, cache, version) {
-            Ok(()) => return Ok(()),
+            Ok(()) => return Ok(kept),
             Err(crate::remote::RemoteError::Conflict) => continue,
             Err(e) => return Err(e.to_string()),
         }

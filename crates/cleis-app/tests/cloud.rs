@@ -657,8 +657,28 @@ fn sign_in_with(
     app: &Entity<CleisApp>,
     id: &'static str,
 ) {
+    sign_in_ticking(cx, h, app, id, &[]);
+}
+
+/// The same, with boxes of the dialog ticked before Continue (01/12/2026: the browser opens
+/// on Continue only).
+fn sign_in_ticking(
+    cx: &mut TestAppContext,
+    h: WindowHandle<Root>,
+    app: &Entity<CleisApp>,
+    id: &'static str,
+    ticks: &[&'static str],
+) {
     cx.update_window(h.into(), |_, w, cx| w.click(id, cx))
         .unwrap();
+    app.read_with(cx, |a, _| {
+        let c = a.cloud.as_ref().expect("the dialog");
+        assert!(!c.started && c.url.is_none(), "no browser before Continue");
+    });
+    for t in ticks {
+        click_now(cx, h, t);
+    }
+    click_now(cx, h, "cloud-continue");
     browser_returns(cx, app);
     std::thread::sleep(std::time::Duration::from_millis(50));
     cx.run_until_parked();
@@ -683,6 +703,15 @@ fn browser_returns(cx: &mut TestAppContext, app: &Entity<CleisApp>) {
     let redirect = q["redirect_uri"].clone();
     assert!(redirect.starts_with("http://127.0.0.1:"));
     assert_eq!(q["code_challenge_method"], "S256");
+    // The calendar ticked: asked on the same page (not with Google's picker).
+    let calendar = app.read_with(cx, |a, _| a.cloud.as_ref().is_some_and(|c| c.calendar));
+    if calendar && !q.contains_key("trigger_onepick") {
+        assert!(
+            q["scope"].contains("Calendars.ReadWrite") || q["scope"].contains("calendar.events"),
+            "{}",
+            q["scope"]
+        );
+    }
     // D-110: Google's picker comes with drive.file alone, folders only.
     let picker = q.get("trigger_onepick").is_some_and(|v| v == "true");
     if picker {
@@ -799,7 +828,8 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
     let (h2, app2) = open(cx, &dir.path().join("new/vault.cleis"));
     app2.update(cx, |a, _| a.cloud_hosts = hosts.clone());
     cx.run_until_parked();
-    sign_in_with(cx, h2, &app2, "signin-microsoft");
+    // 01/12/2026: the calendar asked on the same page as the vault.
+    sign_in_ticking(cx, h2, &app2, "signin-microsoft", &["cloud-calendar"]);
     until(cx, "the vault found", |cx| {
         app2.read_with(cx, |a, _| match &a.phase {
             Phase::Welcome(w) => w.restore.as_ref().is_some_and(|r| !r.found.is_empty()),
@@ -820,6 +850,21 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
         assert!(!s.entries.is_empty());
         assert_eq!(s.sync.provider, cleis_app::sync::Provider::OneDrive);
     });
+    until(
+        cx,
+        "Outlook's calendars connected with the vault's sign-in",
+        |cx| {
+            app2.read_with(cx, |a, _| {
+                let Phase::Main(s) = &a.phase else {
+                    return false;
+                };
+                s.prefs.calendar.outside.iter().any(|c| {
+                    c.is_account() && c.provider() == Some(cleis_core::outside::Provider::Microsoft)
+                })
+            })
+        },
+    );
+    app2.read_with(cx, |a, _| assert!(a.calendar_after.is_none()));
 }
 
 /// Scenario: a new computer signs in with Google and the account has no vault yet: the vault is
@@ -1028,6 +1073,7 @@ fn chosen_folders_and_a_copy_place(cx: &mut TestAppContext) {
         assert!(window_has(cx, h, id), "{id}");
     }
     click_now(cx, h, "add-onedrive");
+    click_now(cx, h, "cloud-continue");
     let first = app.read_with(cx, |a, _| a.cloud.as_ref().unwrap().url.clone().unwrap());
     assert!(first.contains("AppFolder"), "unticked: the app folder only");
     // Closed in the browser: the dialog stays, with the box to tick.
@@ -1035,8 +1081,13 @@ fn chosen_folders_and_a_copy_place(cx: &mut TestAppContext) {
     std::thread::sleep(std::time::Duration::from_millis(50));
     cx.run_until_parked();
     assert!(window_has(cx, h, "cloud-custom") && window_has(cx, h, "cloud-retry"));
-    // Ticked: the sign-in starts again with the wider access.
+    // Ticked: back to Continue; the sign-in starts again with the wider access.
     click_now(cx, h, "cloud-custom");
+    app.read_with(cx, |a, _| {
+        let c = a.cloud.as_ref().unwrap();
+        assert!(c.custom && !c.started && c.error.is_none());
+    });
+    click_now(cx, h, "cloud-continue");
     app.read_with(cx, |a, _| {
         let c = a.cloud.as_ref().unwrap();
         assert!(c.custom);
@@ -1102,10 +1153,12 @@ fn chosen_folders_and_a_copy_place(cx: &mut TestAppContext) {
     // Google Drive, Custom folder: its picker; the place is a copy of OneDrive.
     act(cx, h, |w, cx| w.click("place-add", cx));
     click_now(cx, h, "add-gdrive");
+    click_now(cx, h, "cloud-continue");
     browser_refuses(cx, &app);
     std::thread::sleep(std::time::Duration::from_millis(50));
     cx.run_until_parked();
     click_now(cx, h, "cloud-custom");
+    click_now(cx, h, "cloud-continue");
     browser_returns(cx, &app);
     std::thread::sleep(std::time::Duration::from_millis(50));
     until(cx, "the vault sent to the folder picked", |_| {
@@ -1230,6 +1283,44 @@ fn folder_places_main_and_copy(cx: &mut TestAppContext) {
     let conf = cleis_app::sync::load_config(&path);
     assert_eq!(conf.copies.len(), 1);
     settings_sync(cx, h);
+    // 01/12/2026: the copy leaves the contacts out: its file holds none, the row says Partial;
+    // the choice is kept in the copy's file and in the settings beside the vault.
+    let contacts_in = |p: &std::path::Path| -> i64 {
+        rusqlite::Connection::open(p)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM records WHERE kind = 'contact'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert!(contacts_in(&b_dir.join("demo.cleis")) > 0);
+    let copy = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.sync.copies[0].id.clone(),
+        _ => panic!(),
+    });
+    let more: &'static str = Box::leak(format!("place-more-{copy}").into_boxed_str());
+    let item: &'static str = Box::leak(format!("kept-contacts-{copy}").into_boxed_str());
+    act(cx, h, |w, cx| w.click(more, cx));
+    assert!(window_has(cx, h, item));
+    act(cx, h, |w, cx| w.click(item, cx));
+    cx.run_until_parked();
+    assert_eq!(contacts_in(&b_dir.join("demo.cleis")), 0);
+    assert!(
+        contacts_in(&a_dir.join("demo.cleis")) > 0,
+        "the main place keeps them"
+    );
+    let partial: &'static str = Box::leak(format!("place-partial-{copy}").into_boxed_str());
+    assert!(window_has(cx, h, partial));
+    assert!(!window_has(cx, h, "place-partial-main"));
+    let conf = cleis_app::sync::load_config(&path);
+    assert!(!conf.copies[0].kept.keeps("contacts") && conf.kept.keeps("contacts"));
+    // Taken back in: sent again at once.
+    act(cx, h, |w, cx| w.click(item, cx));
+    cx.run_until_parked();
+    assert!(contacts_in(&b_dir.join("demo.cleis")) > 0);
+    act(cx, h, |w, cx| w.press("escape", cx));
     act(cx, h, |w, cx| w.click("place-more-main", cx));
     act(cx, h, |w, cx| w.click("place-off-main", cx));
     act(cx, h, |w, cx| w.click("confirm-ok", cx));

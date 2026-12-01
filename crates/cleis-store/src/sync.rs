@@ -22,8 +22,70 @@ pub struct SyncReport {
     pub created: bool,
 }
 
+/// What a sync place leaves out (01/12/2026): kinds of records not kept there (the Library's
+/// files, say), and when that was chosen (milliseconds). The choice is written in the place's
+/// file too, so every computer syncing with it keeps the same: the newer choice wins.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    pub kinds: Vec<String>,
+    pub at: i64,
+}
+
+impl LeftOut {
+    fn read(conn: &Connection) -> Result<Self> {
+        let kinds = meta_get(conn, "left_out")?
+            .map(|v| String::from_utf8_lossy(&v).into_owned())
+            .unwrap_or_default();
+        let at = meta_get(conn, "left_out_at")?
+            .and_then(|b| b.try_into().ok())
+            .map(i64::from_be_bytes)
+            .unwrap_or(0);
+        Ok(LeftOut {
+            kinds: kinds
+                .split(',')
+                .filter(|k| !k.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            at,
+        })
+    }
+
+    /// The same kinds, whatever their order.
+    fn same(&self, other: &LeftOut) -> bool {
+        let mut a = self.kinds.clone();
+        let mut b = other.kinds.clone();
+        a.sort();
+        b.sort();
+        a == b
+    }
+}
+
+/// `?, ?, ?` for an `IN (…)` of `n` values (never empty: `NULL` matches nothing).
+fn marks(n: usize) -> String {
+    if n == 0 {
+        "NULL".into()
+    } else {
+        vec!["?"; n].join(", ")
+    }
+}
+
 fn count(conn: &Connection, sql: &str) -> Result<usize> {
     Ok(conn.query_row(sql, [], |r| r.get::<_, i64>(0))? as usize)
+}
+
+/// Rows of these kinds in a copy (organization spaces aside: never in a personal copy).
+fn count_kinds(conn: &Connection, kinds: &[String]) -> Result<usize> {
+    if kinds.is_empty() {
+        return Ok(0);
+    }
+    Ok(conn.query_row(
+        &format!(
+            "SELECT count(*) FROM records WHERE kind IN ({})",
+            marks(kinds.len())
+        ),
+        rusqlite::params_from_iter(kinds.iter()),
+        |r| r.get::<_, i64>(0),
+    )? as usize)
 }
 
 impl Vault {
@@ -35,6 +97,12 @@ impl Vault {
     /// Writes a consistent copy of the vault to `dest` (backups, first copy in a sync place). The
     /// copy is made beside `dest` and renamed, so `dest` is never half written.
     pub fn copy_to(&self, dest: &Path) -> Result<()> {
+        self.copy_to_leaving(dest, None)
+    }
+
+    /// [`Vault::copy_to`] for a sync place that leaves some kinds out: they are taken out of the
+    /// copy, and the choice written in it.
+    pub fn copy_to_leaving(&self, dest: &Path, left: Option<&LeftOut>) -> Result<()> {
         let tmp = dest.with_extension(format!("part-{}", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         self.conn
@@ -48,9 +116,20 @@ impl Vault {
                  DELETE FROM purged WHERE space IN (SELECT id FROM spaces WHERE org IS NOT NULL);
                  DELETE FROM spaces WHERE org IS NOT NULL;
                  DELETE FROM meta WHERE key LIKE 'org_seq:%';
-                 DELETE FROM merges;
-                 VACUUM;",
+                 DELETE FROM merges;",
             )?;
+            if let Some(l) = left {
+                c.execute(
+                    &format!(
+                        "DELETE FROM records WHERE kind IN ({})",
+                        marks(l.kinds.len())
+                    ),
+                    rusqlite::params_from_iter(l.kinds.iter()),
+                )?;
+                meta_set(&c, "left_out", l.kinds.join(",").as_bytes())?;
+                meta_set(&c, "left_out_at", &l.at.to_be_bytes())?;
+            }
+            c.execute_batch("VACUUM;")?;
             Ok(())
         })();
         if let Err(e) = stripped {
@@ -65,15 +144,30 @@ impl Vault {
 
     /// Merges this vault with the copy at `other`, then writes the result to both.
     pub fn sync_with(&mut self, other: &Path) -> Result<SyncReport> {
+        Ok(self.sync_with_leaving(other, &LeftOut::default())?.0)
+    }
+
+    /// [`Vault::sync_with`] with a place that leaves some kinds out (`mine`: this computer's
+    /// choice for it). The newer of this choice and the one written in the place is kept, given
+    /// back; the kinds left out are neither taken from the place nor written to it. Rows the
+    /// place held of a kind now left out count as sent (the place must be written again).
+    pub fn sync_with_leaving(
+        &mut self,
+        other: &Path,
+        mine: &LeftOut,
+    ) -> Result<(SyncReport, LeftOut)> {
         if !other.exists() {
             if let Some(dir) = other.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| StoreError::Io(e.to_string()))?;
             }
-            self.copy_to(other)?;
-            return Ok(SyncReport {
-                created: true,
-                ..Default::default()
-            });
+            self.copy_to_leaving(other, Some(mine))?;
+            return Ok((
+                SyncReport {
+                    created: true,
+                    ..Default::default()
+                },
+                mine.clone(),
+            ));
         }
         // Work on a private copy of the other file: the sync tool may rewrite it meanwhile.
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -84,14 +178,33 @@ impl Vault {
             N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::copy(other, &snapshot).map_err(|e| StoreError::Io(e.to_string()))?;
-        let result = self.merge_from(&snapshot);
+        let result = (|| -> Result<(SyncReport, LeftOut)> {
+            let (theirs, held) = {
+                let o = Connection::open(&snapshot)?;
+                let theirs = LeftOut::read(&o)?;
+                let chosen = if theirs.at > mine.at { &theirs } else { mine };
+                let held = count_kinds(&o, &chosen.kinds)?;
+                (theirs, held)
+            };
+            let chosen = if theirs.at > mine.at {
+                theirs.clone()
+            } else {
+                mine.clone()
+            };
+            let mut report = self.merge_from(&snapshot, &chosen.kinds)?;
+            report.sent += held;
+            if !theirs.same(&chosen) && report.sent == 0 {
+                report.sent = 1;
+            }
+            Ok((report, chosen))
+        })();
         let _ = std::fs::remove_file(&snapshot);
-        let report = result?;
-        self.copy_to(other)?;
-        Ok(report)
+        let (report, chosen) = result?;
+        self.copy_to_leaving(other, Some(&chosen))?;
+        Ok((report, chosen))
     }
 
-    fn merge_from(&mut self, snapshot: &Path) -> Result<SyncReport> {
+    fn merge_from(&mut self, snapshot: &Path, left: &[String]) -> Result<SyncReport> {
         {
             let o = crate::LockedVault::open(snapshot)?;
             let theirs = meta_get(&o.conn, "account_public")?;
@@ -100,6 +213,13 @@ impl Vault {
             }
         }
         let c = &self.conn;
+        c.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS left_out (kind TEXT PRIMARY KEY);
+             DELETE FROM temp.left_out;",
+        )?;
+        for k in left {
+            c.execute("INSERT OR IGNORE INTO temp.left_out(kind) VALUES (?1)", [k])?;
+        }
         c.execute(
             "ATTACH DATABASE ?1 AS o",
             [snapshot.to_string_lossy().as_ref()],
@@ -111,6 +231,7 @@ impl Vault {
                 "SELECT
                    (SELECT count(*) FROM main.records m LEFT JOIN o.records t USING (kind, id)
                       WHERE (t.id IS NULL OR m.changed > t.changed)
+                        AND m.kind NOT IN (SELECT kind FROM temp.left_out)
                         AND m.space NOT IN (SELECT id FROM main.spaces WHERE org IS NOT NULL))
                  + (SELECT count(*) FROM main.spaces m LEFT JOIN o.spaces t USING (id)
                       WHERE m.org IS NULL AND (t.id IS NULL OR m.changed > t.changed))
@@ -122,7 +243,8 @@ impl Vault {
                 "SELECT
                    (SELECT count(*) FROM o.records t LEFT JOIN main.records m USING (kind, id)
                       LEFT JOIN main.purged p USING (kind, id)
-                      WHERE (m.id IS NULL OR t.changed > m.changed) AND (p.id IS NULL OR t.changed > p.at))
+                      WHERE (m.id IS NULL OR t.changed > m.changed) AND (p.id IS NULL OR t.changed > p.at)
+                        AND t.kind NOT IN (SELECT kind FROM temp.left_out))
                  + (SELECT count(*) FROM o.spaces t LEFT JOIN main.spaces m USING (id)
                       WHERE t.org IS NULL AND (m.id IS NULL OR t.changed > m.changed)
                         AND t.id NOT IN (SELECT id FROM main.purged WHERE kind = 'space'))
@@ -144,16 +266,19 @@ impl Vault {
                    SELECT m.kind, m.id, m.space, m.sealed, m.changed FROM main.records m
                      JOIN o.records t USING (kind, id)
                    WHERE m.kind = 'page' AND t.changed > m.changed AND t.sealed != m.sealed
+                     AND 'page' NOT IN (SELECT kind FROM temp.left_out)
                      AND m.space NOT IN (SELECT id FROM main.spaces WHERE org IS NOT NULL)
                    UNION ALL
                    SELECT t.kind, t.id, t.space, t.sealed, t.changed FROM o.records t
                      JOIN main.records m USING (kind, id)
                    WHERE t.kind = 'page' AND m.changed >= t.changed AND t.sealed != m.sealed
+                     AND 'page' NOT IN (SELECT kind FROM temp.left_out)
                      AND m.space NOT IN (SELECT id FROM main.spaces WHERE org IS NOT NULL);
                  INSERT INTO main.records(kind, id, space, sealed, rev, updated, deleted, changed)
                    SELECT kind, id, space, sealed, rev, updated, deleted, changed FROM o.records t
                    WHERE t.space NOT IN (SELECT id FROM o.spaces WHERE org IS NOT NULL)
                      AND t.space NOT IN (SELECT id FROM main.spaces WHERE org IS NOT NULL)
+                     AND t.kind NOT IN (SELECT kind FROM temp.left_out)
                    ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space,
                      sealed = excluded.sealed, rev = excluded.rev, updated = excluded.updated,
                      deleted = excluded.deleted, changed = excluded.changed
@@ -232,6 +357,71 @@ mod tests {
     use cleis_crypto::KdfParams;
 
     const PW: &str = "correct horse battery";
+
+    /// 01/12/2026: a place that leaves contacts out holds none; the choice travels with the
+    /// place; the newer choice wins; taking them back in sends them again.
+    #[test]
+    fn place_leaves_kinds_out() {
+        use crate::LeftOut;
+        let count = |p: &std::path::Path, kind: &str| -> i64 {
+            rusqlite::Connection::open(p)
+                .unwrap()
+                .query_row(
+                    "SELECT count(*) FROM records WHERE kind = ?1",
+                    [kind],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let d = tempfile::tempdir().unwrap();
+        let place = d.path().join("place/vault.cleis");
+        let mut a = Vault::create(
+            &d.path().join("a.cleis"),
+            PW,
+            KdfParams::insecure_for_tests(),
+        )
+        .unwrap();
+        a.put_entry(&Entry::new(a.home_space(), "GitHub")).unwrap();
+        a.put_contact(&Contact::person(a.home_space(), "Camille", "Dubois"))
+            .unwrap();
+        let no_contacts = LeftOut {
+            kinds: vec!["contact".into()],
+            at: 10,
+        };
+        let (r, kept) = a.sync_with_leaving(&place, &no_contacts).unwrap();
+        assert!(r.created);
+        assert_eq!(kept, no_contacts);
+        assert_eq!((count(&place, "entry"), count(&place, "contact")), (1, 0));
+        // Nothing new: nothing to send (the contact left out is not "missing" there).
+        let (r, _) = a.sync_with_leaving(&place, &no_contacts).unwrap();
+        assert_eq!(r.sent, 0, "{r:?}");
+
+        // B, a copy of the place with its own contact, never chose: it takes the place's choice.
+        let b_path = d.path().join("b.cleis");
+        std::fs::copy(&place, &b_path).unwrap();
+        let mut b = LockedVault::open(&b_path).unwrap().unlock(PW).unwrap();
+        b.put_contact(&Contact::person(b.home_space(), "Léa", "Fontaine"))
+            .unwrap();
+        let (r, kept) = b.sync_with_leaving(&place, &LeftOut::default()).unwrap();
+        assert_eq!(kept, no_contacts);
+        assert_eq!(r.sent, 0, "{r:?}");
+        assert_eq!(count(&place, "contact"), 0);
+        assert_eq!(b.contacts().unwrap().len(), 1, "B keeps its own");
+
+        // A takes contacts back in later: they go to the place, and B gets A's.
+        let all = LeftOut {
+            kinds: vec![],
+            at: 20,
+        };
+        let (r, kept) = a.sync_with_leaving(&place, &all).unwrap();
+        assert_eq!(kept, all);
+        assert!(r.sent >= 1, "{r:?}");
+        assert_eq!(count(&place, "contact"), 1);
+        let (_, kept) = b.sync_with_leaving(&place, &no_contacts).unwrap();
+        assert_eq!(kept, all, "the newer choice wins");
+        assert_eq!(b.contacts().unwrap().len(), 2);
+        assert_eq!(count(&place, "contact"), 2);
+    }
 
     #[test]
     fn pages_edited_on_two_devices_merge() {

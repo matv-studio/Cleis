@@ -392,6 +392,7 @@ impl CleisApp {
                                     remote: Some(place),
                                     last_sync: None,
                                     last_error: None,
+                                    kept: Default::default(),
                                     busy: false,
                                 });
                             }

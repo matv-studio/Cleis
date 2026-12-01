@@ -33,6 +33,51 @@ pub struct CloudSignIn {
     pub custom: bool,
     /// OneDrive, signed in with "Custom folder": its folders to choose from.
     pub pick: Option<FolderPick>,
+    /// 01/12/2026: the browser opens on Continue, after the boxes are ticked (not at once).
+    pub started: bool,
+    /// "Connect my calendar too": the account's calendars asked in the same consent (Google's
+    /// folder picker wants its access alone: then a second page, once the vault is open).
+    pub calendar: bool,
+}
+
+impl CloudSignIn {
+    /// The dialog before the browser: the boxes to tick, then Continue.
+    pub fn ready(cloud: Cloud, round: u64, custom: bool, calendar: bool) -> Self {
+        CloudSignIn {
+            cloud,
+            url: None,
+            cancel: None,
+            error: None,
+            finishing: false,
+            round,
+            custom,
+            pick: None,
+            started: false,
+            calendar,
+        }
+    }
+}
+
+/// The calendars to connect once a vault is open (asked with the vault's sign-in).
+pub enum CalendarAfter {
+    /// Granted with the vault's access: its calendars are listed with it.
+    Grant(cleis_core::outside::Provider, cloud::Grant),
+    /// Google with a folder of one's own: its picker is asked alone, the calendar next.
+    Connect(cleis_core::outside::Provider, String),
+}
+
+fn cloud_of_provider(p: cleis_core::outside::Provider) -> Cloud {
+    match p {
+        cleis_core::outside::Provider::Microsoft => Cloud::Microsoft,
+        cleis_core::outside::Provider::Google => Cloud::Google,
+    }
+}
+
+fn provider_of(c: Cloud) -> cleis_core::outside::Provider {
+    match c {
+        Cloud::Microsoft => cleis_core::outside::Provider::Microsoft,
+        Cloud::Google => cleis_core::outside::Provider::Google,
+    }
 }
 
 /// OneDrive's folders shown after signing in (mockup 49k).
@@ -60,67 +105,125 @@ pub fn dialog(
     }
     let name = c.cloud.name();
     let custom = c.custom;
-    // D-110: unticked, nothing changes; ticked, the sign-in starts again asking to choose.
-    let custom_row = div()
-        .id("cloud-custom")
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .cursor_pointer()
-        .child(crate::screens::org::check_box(t, custom))
-        .child(tr("Custom folder"))
-        .tooltip(tip(match c.cloud {
-            Cloud::Google => tr("Choose the folder in Google Drive's own window, in your browser"),
-            Cloud::Microsoft => tr("Choose a folder of your OneDrive after signing in"),
-        }))
-        .when(!c.finishing, |d| {
-            let which = c.cloud;
-            d.on_click(cx.listener(move |this, _, window, cx| {
-                this.start_cloud_with(which, !custom, window, cx)
+    let calendar = c.calendar;
+    let started = c.started;
+    let which = c.cloud;
+    // Before Continue, a tick only changes the box; after, it takes the dialog back to
+    // Continue (the sign-in under way is dropped: it asked for other access).
+    let tick_row = |id: &'static str, on: bool, label: &'static str, hint: &'static str| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .cursor_pointer()
+            .child(crate::screens::org::check_box(t, on))
+            .child(tr(label))
+            .tooltip(tip(tr(hint)))
+    };
+    let custom_row = tick_row(
+        "cloud-custom",
+        custom,
+        "Custom folder",
+        match which {
+            Cloud::Google => "Choose the folder in Google Drive's own window, in your browser",
+            Cloud::Microsoft => "Choose a folder of your OneDrive after signing in",
+        },
+    )
+    .when(!c.finishing, |d| {
+        d.on_click(cx.listener(move |this, _, _, cx| this.cloud_tick(!custom, calendar, cx)))
+    })
+    .test_support();
+    let calendar_row = tick_row(
+        "cloud-calendar",
+        calendar,
+        "Connect my calendar too",
+        match (which, custom) {
+            (Cloud::Microsoft, _) => {
+                "Outlook's calendars in Cleis' Calendar, asked on the same page"
+            }
+            (Cloud::Google, false) => "Google Calendar in Cleis' Calendar, asked on the same page",
+            (Cloud::Google, true) => {
+                "Google Calendar in Cleis' Calendar: a second page, once the vault is open"
+            }
+        },
+    )
+    .when(!c.finishing, |d| {
+        d.on_click(cx.listener(move |this, _, _, cx| this.cloud_tick(custom, !calendar, cx)))
+    })
+    .test_support();
+    let status = match (&c.error, c.finishing, started) {
+        (Some(e), _, _) => Some(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.danger_text)
+                .child(e.clone()),
+        ),
+        (None, true, _) => Some(waiting(t, tr("Finding your vault…").to_owned())),
+        (None, false, true) => Some(waiting(t, crate::trf!("Waiting for {}…", name))),
+        (None, false, false) => None,
+    };
+    let goes = if custom {
+        crate::trf!(
+            "Your vault goes to the folder you choose in {}",
+            which.storage()
+        )
+    } else {
+        crate::trf!(
+            "Your vault goes to {}, in a folder only Cleis uses",
+            which.storage()
+        )
+    };
+    let main_button = if c.error.is_some() {
+        button("cloud-retry", t, BtnKind::Primary, false)
+            .child(tr("Try again"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.start_cloud_with(which, custom, calendar, window, cx)
             }))
-        })
-        .test_support();
-    let status = match (&c.error, c.finishing) {
-        (Some(e), _) => div()
-            .text_size(TEXT_SM)
-            .text_color(t.danger_text)
-            .child(e.clone()),
-        (None, true) => waiting(t, tr("Finding your vault…").to_owned()),
-        (None, false) => waiting(t, crate::trf!("Waiting for {}…", name)),
+            .test_support()
+    } else if !started {
+        button("cloud-continue", t, BtnKind::Primary, false)
+            .child(icon("external", 14., t.primary_ink))
+            .child(tr("Continue"))
+            .tooltip(tip(crate::trf!(
+                "Opens {}'s sign-in page in your browser",
+                name
+            )))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.start_cloud_with(which, custom, calendar, window, cx)
+            }))
+            .test_support()
+    } else {
+        button("cloud-open", t, BtnKind::Primary, false)
+            .when(c.url.is_none() || c.finishing, |b| b.opacity(0.6))
+            .child(icon("external", 14., t.primary_ink))
+            .child(crate::trf!("Open {}", name))
+            .tooltip(tip(tr("Opens the sign-in page again in your browser")))
+            .on_click(cx.listener(|this, _, _, cx| this.open_cloud_page(cx)))
+            .test_support()
     };
     let card = dialog_box(t)
         .child(
             div()
+                .id("cloud-title")
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .child(icon(c.cloud.icon(), 18., t.text_muted))
+                .child(icon(which.icon(), 18., t.text_muted))
                 .child(
                     div()
                         .text_size(TEXT_LG)
                         .line_height(px(20.))
                         .font_weight(W_MEDIUM)
                         .child(crate::trf!("Sign in with {}", name)),
-                ),
+                )
+                .tooltip(tip(goes)),
         )
-        .child(
-            div()
-                .id("cloud-status")
-                .child(status)
-                .tooltip(tip(if custom {
-                    crate::trf!(
-                        "Your vault goes to the folder you choose in {}",
-                        c.cloud.storage()
-                    )
-                } else {
-                    crate::trf!(
-                        "Your vault goes to {}, in a folder only Cleis uses",
-                        c.cloud.storage()
-                    )
-                }))
-                .test_support(),
-        )
+        .when_some(status, |d, st| {
+            d.child(div().id("cloud-status").child(st).test_support())
+        })
         .child(custom_row)
+        .child(calendar_row)
         .child(
             div()
                 .pt(px(8.))
@@ -133,23 +236,7 @@ pub fn dialog(
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_cloud(cx)))
                         .test_support(),
                 )
-                .child(if c.error.is_some() {
-                    let which = c.cloud;
-                    button("cloud-retry", t, BtnKind::Primary, false)
-                        .child(tr("Try again"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start_cloud_with(which, custom, window, cx)
-                        }))
-                        .test_support()
-                } else {
-                    button("cloud-open", t, BtnKind::Primary, false)
-                        .when(c.url.is_none() || c.finishing, |b| b.opacity(0.6))
-                        .child(icon("external", 14., t.primary_ink))
-                        .child(crate::trf!("Open {}", name))
-                        .tooltip(tip(tr("Opens the sign-in page again in your browser")))
-                        .on_click(cx.listener(|this, _, _, cx| this.open_cloud_page(cx)))
-                        .test_support()
-                }),
+                .child(main_button),
         );
     Some(overlay(t, card))
 }
@@ -338,17 +425,39 @@ pub fn place_of(c: Cloud, api: &str, account: &str, folder: Option<DriveFolder>)
 }
 
 impl CleisApp {
-    /// Settings › Account or the first launch's "Sign in" (36b, 36d): the provider's page in the
-    /// browser, Cleis waiting on this computer for its answer.
-    pub fn start_cloud(&mut self, c: Cloud, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_cloud_with(c, false, window, cx)
+    /// Settings › Account, Sync & backups or the first launch's "Sign in" (36b, 36d): the
+    /// dialog with its boxes; the provider's page opens on Continue (01/12/2026).
+    pub fn start_cloud(&mut self, c: Cloud, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(old) = self.cloud.as_ref().and_then(|s| s.cancel.clone()) {
+            old.store(true, Ordering::Relaxed);
+        }
+        if !self.cloud_hosts.of(c).usable(c) {
+            self.toast(tr("Not available in this build"), cx);
+            return;
+        }
+        let round = self.cloud.as_ref().map_or(0, |s| s.round) + 1;
+        self.cloud = Some(CloudSignIn::ready(c, round, false, false));
+        cx.notify();
     }
 
-    /// `custom` (D-110): the person chooses the folder (Google's picker, OneDrive's folders).
+    /// A box ticked or unticked: back to Continue, the sign-in under way dropped.
+    pub fn cloud_tick(&mut self, custom: bool, calendar: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.cloud.as_mut() else { return };
+        if let Some(old) = s.cancel.take() {
+            old.store(true, Ordering::Relaxed);
+        }
+        *s = CloudSignIn::ready(s.cloud, s.round + 1, custom, calendar);
+        cx.notify();
+    }
+
+    /// Continue: the provider's page in the browser, Cleis waiting on this computer for its
+    /// answer. `custom` (D-110): the person chooses the folder (Google's picker, OneDrive's
+    /// folders); `calendar`: the account's calendars asked too.
     pub fn start_cloud_with(
         &mut self,
         c: Cloud,
         custom: bool,
+        calendar: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -361,34 +470,24 @@ impl CleisApp {
             return;
         }
         let round = self.cloud.as_ref().map_or(0, |s| s.round) + 1;
-        let pending = match cloud::prepare(c, &e, "", custom) {
+        let scopes = c.sign_in_scopes(custom, calendar);
+        let pending = match cloud::prepare_scoped(c, &e, "", custom, &scopes) {
             Ok(p) => p,
             Err(err) => {
-                self.cloud = Some(CloudSignIn {
-                    cloud: c,
-                    url: None,
-                    cancel: None,
-                    error: Some(crate::i18n::tr_dynamic(&err).into()),
-                    finishing: false,
-                    round,
-                    custom,
-                    pick: None,
-                });
+                let mut s = CloudSignIn::ready(c, round, custom, calendar);
+                s.started = true;
+                s.error = Some(crate::i18n::tr_dynamic(&err).into());
+                self.cloud = Some(s);
                 cx.notify();
                 return;
             }
         };
         let url = pending.url.clone();
-        self.cloud = Some(CloudSignIn {
-            cloud: c,
-            url: Some(url.clone()),
-            cancel: Some(pending.cancel.clone()),
-            error: None,
-            finishing: false,
-            round,
-            custom,
-            pick: None,
-        });
+        let mut s = CloudSignIn::ready(c, round, custom, calendar);
+        s.started = true;
+        s.url = Some(url.clone());
+        s.cancel = Some(pending.cancel.clone());
+        self.cloud = Some(s);
         if !cfg!(test) && !self.demo {
             cx.open_url(&url);
         }
@@ -434,6 +533,16 @@ impl CleisApp {
         folder: Option<DriveFolder>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(s) = self.cloud.as_ref().filter(|s| s.calendar) {
+            let p = provider_of(c);
+            // Google's picker came with drive.file alone: the calendar is a second page.
+            let alone = c == Cloud::Google && s.custom;
+            self.calendar_after = Some(if !alone && crate::outlook::grant_has_calendar(p, &g) {
+                CalendarAfter::Grant(p, g.clone())
+            } else {
+                CalendarAfter::Connect(p, g.account.clone())
+            });
+        }
         let place = place_of(c, api, &g.account, folder);
         let secret = Secret {
             token: g.token,
@@ -449,6 +558,23 @@ impl CleisApp {
             w.up = true;
         }
         self.connect_remote(place, secret, cx);
+        self.take_calendar_after(cx);
+    }
+
+    /// The calendars asked with the vault's sign-in, connected once a vault is open (now, or
+    /// when the first launch opens it).
+    pub fn take_calendar_after(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.phase, Phase::Main(_)) {
+            return;
+        }
+        match self.calendar_after.take() {
+            Some(CalendarAfter::Grant(p, g)) => {
+                let api = self.cloud_hosts.of(cloud_of_provider(p)).api.clone();
+                crate::outlook::adopt(self, p, g, api, cx);
+            }
+            Some(CalendarAfter::Connect(p, hint)) => crate::outlook::connect(self, p, &hint, cx),
+            None => {}
+        }
     }
 
     /// D-110: Google: the folder picked in its window is read (name, account), then used;

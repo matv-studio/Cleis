@@ -832,6 +832,8 @@ pub struct CleisApp {
     /// Signed in on the first launch with no vault in the account: the vault made next goes
     /// there (the place and its secret).
     pub cloud_after: Option<(crate::remote::RemotePlace, crate::remote::Secret)>,
+    /// The calendars asked with the vault's sign-in, connected once a vault is open.
+    pub calendar_after: Option<crate::screens::cloud::CalendarAfter>,
     /// Where Microsoft and Google are: their own addresses, or the tests' stand-in.
     pub cloud_hosts: crate::cloud::CloudHosts,
     /// The tests' stand-in for every subscribed link (D-163): read instead of the network.
@@ -974,6 +976,7 @@ impl CleisApp {
             github_hosts: Default::default(),
             cloud: None,
             cloud_after: None,
+            calendar_after: None,
             cloud_hosts: Default::default(),
             ics_stand_in: None,
             menus_closed_at: None,
@@ -1682,6 +1685,7 @@ impl CleisApp {
         self.phase = Phase::Main(Box::new(s));
         self.load_agenda();
         self.load_org(cx);
+        self.take_calendar_after(cx);
         self.roll_renewals(cx);
         // Start in a vault tab (mockup 37k): known once the organizations are loaded.
         let start = self.session().and_then(|s| {

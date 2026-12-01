@@ -109,11 +109,93 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         (None, None) => chip(t, Tone::Neutral, tr("Never synced"), false),
     };
     let open = s.place_menu.clone();
+    // A place that leaves something out says so (its tooltip names what).
+    let partial = |key: &str, kept: &crate::sync::Kept| {
+        let left = kept.left_names();
+        div().when(!left.is_empty(), |d| {
+            d.child(
+                div()
+                    .id(SharedString::from(format!("place-partial-{key}")))
+                    .child(chip(t, Tone::Neutral, tr("Partial"), false))
+                    .tooltip(crate::ui::tip(crate::trf!(
+                        "Leaves out: {}",
+                        left.iter().map(|l| tr(l)).collect::<Vec<_>>().join(", ")
+                    )))
+                    .test_support(),
+            )
+        })
+    };
     // A place's "…" and its menu (Make main for a copy, Disconnect).
     let more = |key: String, copy: bool, cx: &mut Context<CleisApp>| {
         let shown = open.as_deref() == Some(key.as_str());
         let k = key.clone();
-        let mut menu = menu_box(t).top(px(28.)).right_0().w(px(200.));
+        let kept = if copy {
+            c.copies
+                .iter()
+                .find(|p| p.id == key)
+                .map(|p| p.kept.clone())
+                .unwrap_or_default()
+        } else {
+            c.kept.clone()
+        };
+        // 01/12/2026: what the place keeps; ticked = kept. The vault's items always go.
+        let tick = |on: bool| {
+            div()
+                .ml_auto()
+                .size(px(14.))
+                .when(on, |d| d.child(icon("check", 14., t.accent_text)))
+        };
+        let mut menu = menu_box(t)
+            .top(px(28.))
+            .right_0()
+            .w(px(220.))
+            .child(
+                div()
+                    .px(px(8.))
+                    .pt(px(4.))
+                    .pb(px(2.))
+                    .text_size(TEXT_XS)
+                    .font_weight(W_MEDIUM)
+                    .text_color(t.text_muted)
+                    .child(tr("Kept here")),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("kept-vault-{key}")))
+                    .h(px(28.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(t.text_muted)
+                    .child(icon("lock", 14., t.text_muted))
+                    .child(tr("Vault items"))
+                    .child(tick(true))
+                    .tooltip(tip("Always kept: items, folders and settings"))
+                    .test_support(),
+            );
+        for (group, label, _) in crate::sync::KEPT_GROUPS {
+            let on = kept.keeps(group);
+            let (id, g) = (key.clone(), *group);
+            menu = menu.child(
+                menu_item(
+                    SharedString::from(format!("kept-{group}-{key}")),
+                    t,
+                    Some(match *group {
+                        "contacts" => "users",
+                        "calendar" => "calendar",
+                        "pages" => "file",
+                        _ => "image",
+                    }),
+                    tr(label).to_owned(),
+                    false,
+                )
+                .child(tick(on))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_kept(&id, g, !on, cx)))
+                .test_support(),
+            );
+        }
+        menu = menu.child(div().my(px(4.)).h(px(1.)).bg(t.line));
         if copy {
             let id = key.clone();
             menu = menu.child(
@@ -164,9 +246,9 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                     true,
                 )
                 .tooltip(tip(if copy {
-                    "Make main, disconnect"
+                    "What it keeps, make main, disconnect"
                 } else {
-                    "Disconnect"
+                    "What it keeps, disconnect"
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(s) = this.session() {
@@ -275,6 +357,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                                     .test_support(),
                             )
                         })
+                        .child(partial("main", &c.kept))
                         .child(status(c.busy, &c.last_error, c.last_sync))
                         .child(more("main".into(), false, cx)),
                     true,
@@ -306,6 +389,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                                     )))
                                     .test_support(),
                             )
+                            .child(partial(&cp.id, &cp.kept))
                             .child(status(cp.busy, &cp.last_error, cp.last_sync))
                             .child(more(cp.id.clone(), true, cx)),
                         false,

@@ -2021,6 +2021,35 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     menu qu'elle vient de fermer (`menus_closed_at`, `just_closed`), le bouton ne le rouvre pas
     dans la même image (Columns, couleurs et comptes de Settings › Calendar).
 
+- **D-170 (01/12/2026) — connexion sans navigateur d'office, agenda en même temps, ce que garde
+  une place**
+  - **Connexion Microsoft / Google** (premier lancement, Account, Sync & backups) : la boîte
+    s'ouvre sans ouvrir le navigateur ; on coche « Custom folder » et « Connect my calendar
+    too », puis **Continue** ouvre la page. Cocher une case après Continue ramène à Continue
+    (la connexion en cours, qui demandait d'autres droits, est abandonnée). Pourquoi : le
+    navigateur ouvert d'office passait devant la case du dossier (demande du 01/12).
+  - **Agenda avec le coffre** : Microsoft, `Calendars.ReadWrite` ajouté à la même page de
+    consentement ; Google sans dossier choisi, `calendar.calendarlist.readonly` +
+    `calendar.events` ajoutés à `drive.appdata`. Google avec dossier choisi : le sélecteur de
+    Google n'accepte que `drive.file` seul (doc. Google Picker pour applis de bureau), l'agenda
+    est donc une seconde page, ouverte une fois le coffre ouvert. Les droits reçus sont lus dans
+    la réponse (`Grant::scopes`) : Google laisse décocher un droit ; sans les droits d'agenda,
+    seconde page aussi. Le compte d'agenda reçoit le même jeton de renouvellement (gardé à part,
+    `outlook:` / `gcal:`), ses agendas listés par `outlook::adopt` (le jeton renouvelé s'il a
+    vieilli pendant la saisie du mot de passe). Au premier lancement, la demande attend l'ouverture
+    du coffre (`CleisApp::calendar_after`, repris dans `enter`).
+  - Conséquence : « Revoke access » de Google retire aussi l'agenda quand il a été donné sur la
+    même page (Google révoque toute l'autorisation).
+  - **Ce que garde une place** (menu « … » de chaque place de Sync & backups, « Kept here ») :
+    Contacts, Calendar, Library pages, Library files ; les éléments du coffre, dossiers et
+    réglages vont toujours. Pages retirées emportent leurs fichiers, fichiers remis ramènent les
+    pages. Une place partielle porte la pastille « Partial » (ce qui manque en info-bulle).
+    Mécanique (`cleis_store::LeftOut`) : les sortes laissées dehors ne sont ni prises de la place
+    ni écrites dans sa copie ; le choix est écrit dans le fichier de la place (`meta.left_out`,
+    `left_out_at`) et dans `.sync.json` (`Kept`) : le plus récent gagne, chaque ordinateur suit
+    la place. Les copies datées sur cet ordinateur restent complètes.
+  - En suspens : une 0.3.1 ou plus ancienne ignore le choix et remet tout dans la place.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
