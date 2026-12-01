@@ -220,18 +220,7 @@ pub fn spin(
             .on_scroll(
                 cx.listener(move |this, ev: &gpui_kit::ScrollEvent, window, cx| {
                     cx.stop_propagation();
-                    // A mouse wheel's notch is one step, however many lines the system scrolls
-                    // for it; a trackpad's pixels add up to a step every 24.
-                    match ev.delta {
-                        gpui_kit::ScrollDelta::Lines(l) => {
-                            if l.y != 0. {
-                                this.spin_step(f, p, l.y > 0., window, cx)
-                            }
-                        }
-                        gpui_kit::ScrollDelta::Pixels(d) => {
-                            this.spin_wheel(f, p, f32::from(d.y), window, cx)
-                        }
-                    }
+                    this.spin_scroll(f, p, ev, window, cx)
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.spin_focus(f, p, window, cx)));
@@ -281,6 +270,13 @@ pub fn spin(
                 cx.stop_propagation();
                 this.spin_step(f, p, up, window, cx)
             }))
+            // 01/12/2026: the wheel over an arrow turns the value too.
+            .on_scroll(
+                cx.listener(move |this, ev: &gpui_kit::ScrollEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.spin_scroll(f, p, ev, window, cx)
+                }),
+            )
             .test_support()
     };
     // One column per part: ▲ value ▼ while hovered (`k` = how far it has grown), the value
@@ -371,6 +367,26 @@ impl CleisApp {
         }
         w.error = None;
         cx.notify();
+    }
+
+    /// The wheel over a part or its arrows: a mouse wheel's notch is one step, however many
+    /// lines the system scrolls for it; a trackpad's pixels add up to a step every 24.
+    pub fn spin_scroll(
+        &mut self,
+        f: SpinField,
+        p: Part,
+        ev: &gpui_kit::ScrollEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev.delta {
+            gpui_kit::ScrollDelta::Lines(l) => {
+                if l.y != 0. {
+                    self.spin_step(f, p, l.y > 0., window, cx)
+                }
+            }
+            gpui_kit::ScrollDelta::Pixels(d) => self.spin_wheel(f, p, f32::from(d.y), window, cx),
+        }
     }
 
     pub fn spin_step(

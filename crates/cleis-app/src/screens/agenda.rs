@@ -221,6 +221,12 @@ pub(super) fn long_date(day: i64) -> String {
     )
 }
 
+/// A day as "December 2" (French "2 décembre"): the date under Today, Tomorrow or a weekday.
+fn month_day(day: i64) -> String {
+    let (_, m, d) = work::ymd(day);
+    crate::trf!("{} {}@@month day", tr(month_long(m)), d)
+}
+
 pub(super) fn month_short(m: u32) -> &'static str {
     [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -2472,7 +2478,11 @@ fn task_check(
 /// The groups of My Tasks: late, today, then each later day of the coming week, later, no date.
 /// The groups of My Tasks over its own span: late ones (when the span reaches today), each day
 /// (today always, the others when they hold something), those without a date.
-fn task_groups(s: &Session) -> Vec<(String, Vec<&Task>)> {
+/// A group of My Tasks: its date (or Overdue, No date) and, smaller, Today, Tomorrow or the
+/// weekday.
+type TaskGroup<'a> = ((String, Option<String>), Vec<&'a Task>);
+
+fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
     let now = today();
     let ui = &s.agenda;
     let mine: Vec<&Task> = ui
@@ -2504,7 +2514,7 @@ fn task_groups(s: &Session) -> Vec<(String, Vec<&Task>)> {
             .collect();
         late.sort_by_key(|t| (t.day, t.time));
         if !late.is_empty() {
-            out.push((tr("Overdue").to_owned(), late));
+            out.push(((tr("Overdue").to_owned(), None), late));
         }
     }
     for &day in &days {
@@ -2524,14 +2534,15 @@ fn task_groups(s: &Session) -> Vec<(String, Vec<&Task>)> {
         if v.is_empty() && day != now && days.len() > 1 {
             continue;
         }
+        // 01/12/2026: the date first; Today, Tomorrow or the weekday smaller and grey beside it.
         let name = if day == now {
-            crate::trf!("Today · {}", long_date(day))
+            tr("Today").to_owned()
         } else if day == now + 1 {
-            crate::trf!("Tomorrow · {}", long_date(day))
+            tr("Tomorrow").to_owned()
         } else {
-            long_date(day)
+            tr(work::WEEKDAYS_LONG[work::weekday(day) as usize]).to_owned()
         };
-        out.push((name, v));
+        out.push(((month_day(day), Some(name)), v));
     }
     let mut undated: Vec<&Task> = mine
         .iter()
@@ -2540,7 +2551,7 @@ fn task_groups(s: &Session) -> Vec<(String, Vec<&Task>)> {
         .collect();
     undated.sort_by_key(|t| t.created);
     if !undated.is_empty() {
-        out.push((tr("No date").to_owned(), undated));
+        out.push(((tr("No date").to_owned(), None), undated));
     }
     out
 }
@@ -2576,7 +2587,7 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                 ),
         );
     }
-    for (name, tasks) in groups {
+    for ((name, date), tasks) in groups {
         let total: u32 = tasks.iter().filter_map(|t| t.duration).sum();
         list = list.child(
             div()
@@ -2585,11 +2596,30 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                 .flex()
                 .items_center()
                 .px(px(14.))
-                .bg(t.surface)
+                // 01/12/2026: the days' lines on a light grey, apart from the tasks.
+                .bg(t.surface_active)
                 .border_b_1()
                 .border_color(t.line)
                 .font_weight(W_MEDIUM)
-                .child(div().flex_1().child(name))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(6.))
+                        .child(name)
+                        .when_some(date, |d, date| {
+                            d.child(
+                                div()
+                                    .text_size(TEXT_XS)
+                                    .font_weight(gpui_kit::FontWeight::NORMAL)
+                                    .text_color(t.text_muted)
+                                    .whitespace_nowrap()
+                                    .child(date),
+                            )
+                        }),
+                )
                 .child(
                     div()
                         .text_size(TEXT_XS)
@@ -4008,11 +4038,31 @@ pub fn form_dialog(
                     }))
                     .test_support(),
                 );
-                for (i, (pid, name, table)) in super::page_blocks::projects(s, &q)
-                    .into_iter()
-                    .take(40)
-                    .enumerate()
+                let found = super::page_blocks::projects(s, &q);
+                // 01/12/2026: a name of one's own: a new project, a row of the project table.
+                let typed = q.trim().to_owned();
+                if !typed.is_empty()
+                    && !found.iter().any(|(_, n, _)| {
+                        cleis_core::text::fold(n) == cleis_core::text::fold(&typed)
+                    })
+                    && project_table(s).is_some()
                 {
+                    let name = typed.clone();
+                    list = list.child(
+                        menu_item(
+                            "project-new",
+                            t,
+                            Some("plus"),
+                            crate::trf!("New project “{}”", typed),
+                            false,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.form_new_project(&name, cx)),
+                        )
+                        .test_support(),
+                    );
+                }
+                for (i, (pid, name, table)) in found.into_iter().take(40).enumerate() {
                     let on = f.page == Some(pid);
                     list = list.child(
                         menu_item(
@@ -4363,6 +4413,21 @@ pub fn form_dialog(
     let card = div()
         .id("work-form")
         .occlude()
+        // 01/12/2026: Tab switches a new one between Event and Task, from its title box (an
+        // action of the box) or from anywhere else in the form (a key).
+        .capture_action(cx.listener(
+            |this, _: &gpui_kit::component::input::IndentInline, _, cx| {
+                cx.stop_propagation();
+                this.form_tab(cx);
+            },
+        ))
+        .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, cx| {
+            let k = &ev.keystroke;
+            if k.key == "tab" && !k.modifiers.shift && !k.modifiers.control {
+                cx.stop_propagation();
+                this.form_tab(cx);
+            }
+        }))
         .w(px(width))
         .bg(t.surface_raised)
         .border_1()
@@ -4916,6 +4981,48 @@ impl CleisApp {
             return;
         };
         self.show_form(FormKind::Task, None, Some(k), None, window, cx);
+    }
+
+    /// The form's project: a new row named `name` in the project table (01/12/2026).
+    pub fn form_new_project(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(table) = self.session().and_then(|s| project_table(s)) else {
+            return;
+        };
+        let Some(row) = self.new_row(table, vec![], cx) else {
+            return;
+        };
+        let name = name.to_owned();
+        self.lib_change(row, |d| d.set_title(&name), cx);
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            f.page = Some(row);
+            f.menu = None;
+        }
+        cx.notify();
+    }
+
+    /// Tab in the form of a new event or task: the other kind (01/12/2026). One Tab may reach
+    /// both the box's action and the form's key: the second within 80 ms is the same press.
+    pub fn form_tab(&mut self, cx: &mut Context<Self>) {
+        thread_local! {
+            static LAST: std::cell::Cell<Option<std::time::Instant>> =
+                const { std::cell::Cell::new(None) };
+        }
+        if LAST.with(|l| l.get().is_some_and(|t| t.elapsed().as_millis() < 80)) {
+            return;
+        }
+        LAST.with(|l| l.set(Some(std::time::Instant::now())));
+        let Some(f) = self.session().and_then(|s| s.agenda.form.as_ref()) else {
+            return;
+        };
+        if f.editing() {
+            return;
+        }
+        let other = if f.kind == FormKind::Event {
+            FormKind::Task
+        } else {
+            FormKind::Event
+        };
+        self.form_kind(other, cx);
     }
 
     fn form_kind(&mut self, kind: FormKind, cx: &mut Context<Self>) {
@@ -5822,4 +5929,21 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
             sec
         })
         .children(super::outside::settings_sections(s, t, cx))
+}
+
+/// Where a project typed in the form goes: the table its projects are in (one named like
+/// "Projects" first), if the Library has one.
+pub fn project_table(s: &Session) -> Option<cleis_core::PageId> {
+    let mut tables: Vec<cleis_core::PageId> = super::page_blocks::projects(s, "")
+        .into_iter()
+        .filter_map(|(row, _, _)| s.library.nodes.get(&row)?.meta.parent)
+        .collect();
+    tables.dedup();
+    tables
+        .iter()
+        .copied()
+        .find(|t| {
+            cleis_core::text::fold(&super::library::title_of(&s.library, *t)).contains("project")
+        })
+        .or_else(|| tables.first().copied())
 }

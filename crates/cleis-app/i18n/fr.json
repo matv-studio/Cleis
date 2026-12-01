@@ -2514,5 +2514,7 @@
   "Recovery key of the online vault": "Clé de récupération du coffre en ligne",
   "Type the recovery key of the online vault": "Tapez la clé de récupération du coffre en ligne",
   "The vault from {} is on this computer: type its recovery key": "Le coffre de {} est sur cet ordinateur : tapez sa clé de récupération",
-  "This vault has no password nor recovery key: give it a password on a computer that opens it": "Ce coffre n'a ni mot de passe ni clé de récupération : donnez-lui un mot de passe sur un ordinateur qui l'ouvre"
+  "This vault has no password nor recovery key: give it a password on a computer that opens it": "Ce coffre n'a ni mot de passe ni clé de récupération : donnez-lui un mot de passe sur un ordinateur qui l'ouvre",
+  "New project “{}”": "Nouveau projet « {} »",
+  "{} {}@@month day": "{1} {0}"
 }

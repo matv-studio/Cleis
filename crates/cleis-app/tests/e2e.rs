@@ -9617,3 +9617,47 @@ fn several_accounts_for_one_app(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("set-Autofill", cx));
     assert!(window_has(cx, h, "unlink-0") && window_has(cx, h, "unlink-1"));
 }
+
+/// 01/12/2026: in the form of a new event or task, Tab switches Event / Task; a project typed
+/// that does not exist is made, a row of the project table; My Tasks names its days first,
+/// their dates smaller beside them.
+#[gpui_kit::test]
+fn work_form_tab_and_own_project(cx: &mut TestAppContext) {
+    use cleis_app::screens::agenda::FormKind;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-task", cx));
+    let kind = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.agenda.form.as_ref().unwrap().kind,
+            _ => panic!(),
+        })
+    };
+    assert_eq!(kind(cx), FormKind::Task);
+    act(cx, h, |w, cx| w.press("tab", cx));
+    assert_eq!(kind(cx), FormKind::Event);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    act(cx, h, |w, cx| w.press("tab", cx));
+    assert_eq!(kind(cx), FormKind::Task);
+    // Project: one of one's own.
+    act(cx, h, |w, cx| w.click("form-project", cx));
+    act(cx, h, |w, cx| w.input("Winter catalogue", cx));
+    act(cx, h, |w, cx| w.click("project-new", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let page = s
+            .agenda
+            .form
+            .as_ref()
+            .unwrap()
+            .page
+            .expect("the new project");
+        assert_eq!(
+            cleis_app::screens::library::title_of(&s.library, page),
+            "Winter catalogue"
+        );
+        let table = s.library.nodes.get(&page).unwrap().meta.parent.unwrap();
+        assert_eq!(cleis_app::screens::agenda::project_table(s), Some(table));
+    });
+}
