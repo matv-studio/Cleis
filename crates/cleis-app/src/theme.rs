@@ -366,14 +366,17 @@ mod tests {
 
     #[test]
     fn default_accent_kept_in_both_themes() {
-        // D-81: the bronze default already passes 3.6:1 on both pages, so neither theme moves it.
+        // D-178: the violet default fills the buttons as it is, with white ink; its lines and
+        // text are lifted to 3.6:1 on both pages.
         let a = parse_hex(cleis_core::settings::DEFAULT_ACCENT).unwrap();
-        let dark: Rgba = Tokens::for_mode(Mode::Dark).bg.into();
-        let light: Rgba = Tokens::for_mode(Mode::Light).bg.into();
-        assert_eq!(fit_contrast(a, dark, MIN_ACCENT_CONTRAST), a);
-        assert_eq!(fit_contrast(a, light, MIN_ACCENT_CONTRAST), a);
-        assert!(contrast(a, dark) >= 4.0 && contrast(a, light) >= 3.8);
-        assert_eq!(ink_for(a), gpui_kit::black());
+        for mode in [Mode::Dark, Mode::Light] {
+            let page: Rgba = Tokens::for_mode(mode).bg.into();
+            let lifted = fit_contrast(a, page, MIN_ACCENT_CONTRAST);
+            assert!(contrast(lifted, page) >= MIN_ACCENT_CONTRAST - 0.01);
+            let t = Tokens::for_mode(mode).with_accent(Some(a), AccentScope::Extended);
+            assert_eq!(Rgba::from(t.primary), a);
+        }
+        assert_eq!(ink_for(a), gpui_kit::white());
     }
 
     #[test]

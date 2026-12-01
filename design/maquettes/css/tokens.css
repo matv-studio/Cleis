@@ -88,8 +88,9 @@
 
 /* Accent par défaut de Cleis (D-81, 27/11/2026) : bronze #977327, le même dans les deux thèmes (4:1 sur la page sombre #191919, 3,8:1 sur la claire #efefef : au-dessus du seuil 3,6:1, aucune teinte calculée). Avant : ocre #e0a93b (D-51), teinte approfondie
    #a17419 en clair (3,6:1 sur la page, l'appli la calcule) ; étendue « Étendue ». « Aucune » retire --accent. */
-:root, .theme-dark { --accent: #977327; --accent-ink: #000000; }
-.theme-light { --accent: #977327; --accent-ink: #000000; }
+/* D-178 (01/12/2026) : violet #494a6a par défaut (encre blanche ; traits et texte d'accent relevés à 3,6:1 par l'appli). */
+:root, .theme-dark { --accent: #494a6a; --accent-ink: #ffffff; }
+.theme-light { --accent: #494a6a; --accent-ink: #ffffff; }
 
 /* Jetons dérivés, recalculés dans chaque thème (les classes de thème du canevas comprises). */
 :root, .theme-dark, .theme-light {

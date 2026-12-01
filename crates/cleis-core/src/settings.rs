@@ -11,10 +11,10 @@ pub enum Theme {
     System,
 }
 
-/// Default accent colour (D-81, 27/11/2026): bronze, calmer than the ochre of D-51. It keeps
-/// 4:1 on the dark page and 3.8:1 on the light one, above the 3.6:1 every accent is held to
-/// (WCAG 1.4.11 ≥ 3:1), so both themes show it as is.
-pub const DEFAULT_ACCENT: &str = "#977327";
+/// Default accent colour (D-178, 01/12/2026): the violet the user gave (D-99), for new vaults.
+/// Its filled parts (primary buttons) keep it; lines and accent text are lifted to 3.6:1 on the
+/// page (`with_accent`). Before: bronze `#977327` (D-81), kept for vaults that have it.
+pub const DEFAULT_ACCENT: &str = "#494a6a";
 
 /// The default before D-81: a vault that still has it (never chosen, only defaulted) moves to the
 /// new one.
@@ -23,9 +23,9 @@ pub const OLD_DEFAULT_ACCENT: &str = "#e0a93b";
 /// Accent colours offered in Preferences, after "None": muted, as the bronze (D-99, 27/11/2026,
 /// the violet given by the user, `#494A6A`; the others at its saturation and lightness).
 pub const ACCENTS: [(&str, &str); 6] = [
+    ("#494a6a", "Violet"),
     ("#977327", "Bronze"),
     ("#3f5a75", "Blue"),
-    ("#494a6a", "Violet"),
     ("#48664f", "Green"),
     ("#3f6766", "Teal"),
     ("#7a4646", "Red"),

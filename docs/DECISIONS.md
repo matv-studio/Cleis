@@ -2163,6 +2163,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     comptes, « Fill best match » ouvre Quick Access avec eux en tête. Settings › Autofill les
     groupe sous l'app (« 2 accounts »).
 
+- **D-178 (01/12/2026) — violet par défaut, README.** Accent par défaut : le violet `#494a6a`
+  donné par l'utilisateur (D-99), premier de la liste ; les boutons pleins le gardent (encre
+  blanche), traits et texte d'accent relevés à 3,6:1 (`with_accent`). Les coffres qui ont déjà
+  un accent le gardent (on ne distingue pas un bronze choisi d'un bronze par défaut). README en
+  anglais seulement, illustré : bannière tirée de la capture du Vault
+  (`design/tools/readme_banner.py`), captures en thème sombre quantifiées à 256 couleurs dans
+  `docs/images/` (données fictives). La licence du dépôt n'est pas libre (`LicenseRef-Proprietary`) :
+  le README ne dit pas « open source ».
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
