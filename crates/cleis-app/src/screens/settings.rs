@@ -765,6 +765,30 @@ fn preferences(
                         )),
                 ),
         )
+        // D-179: what Cleis tells by itself.
+        .child(
+            section(t)
+                .child(section_title(t, tr("Notifications")))
+                .child(
+                    row(t, true)
+                        .child(
+                            div()
+                                .id("renewal-notice-label")
+                                .flex_1()
+                                .child(tr("Yearly renewals"))
+                                .tooltip(crate::ui::tip(tr(
+                                    "A notification two weeks before a yearly subscription renews",
+                                ))),
+                        )
+                        .child(toggle(
+                            "renewal-notice",
+                            t,
+                            p.renewal_notice,
+                            |p| p.renewal_notice = !p.renewal_notice,
+                            cx,
+                        )),
+                ),
+        )
         .child(
             section(t)
                 .child(section_title(t, tr("Startup")))

@@ -2177,6 +2177,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   `docs/images/` (données fictives). La licence du dépôt n'est pas libre (`LicenseRef-Proprietary`) :
   le README ne dit pas « open source ».
 
+- **D-179 (01/12/2026) — retouches du soir et rappel des renouvellements annuels.**
+  - Formulaire Event / Task : Tab passe de l'un à l'autre (nouvel élément ; l'action Tab de la
+    boîte et la touche du formulaire, une seule bascule par appui) ; projet : un nom tapé qui
+    n'existe pas devient une ligne de la table des projets (« New project “…” »). Molette sur
+    les flèches des cases heures / minutes. My Tasks : la date d'abord, « Today », « Tomorrow »
+    ou le jour en petit gris à côté ; lignes des jours sur un gris léger (`surface_active`).
+  - Rappel : 14 jours avant le renouvellement d'un abonnement annuel en cours (Active, Renew
+    soon), une notification dans la cloche (montrée même sans l'onglet Calendar), Open montre
+    l'élément, « Tomorrow » la repousse d'un jour, la croix l'écarte. Désactivable : Settings ›
+    General › Notifications › Yearly renewals (allumé par défaut). Off, Pending et mensuels non
+    rappelés.
+  - Transfert d'une organisation vers un autre serveur : prévu pour la 0.3.3, maquette d'abord
+    (accord du 01/12).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

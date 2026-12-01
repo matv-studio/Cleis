@@ -9661,3 +9661,69 @@ fn work_form_tab_and_own_project(cx: &mut TestAppContext) {
         assert_eq!(cleis_app::screens::agenda::project_table(s), Some(table));
     });
 }
+
+/// D-179 (01/12/2026): two weeks before a yearly subscription renews, the bell says so (also
+/// with the Calendar tab hidden); Open shows the item; Settings › General › Notifications
+/// turns it off. Off, Pending and monthly subscriptions are not said.
+#[gpui_kit::test]
+fn yearly_renewal_notice(cx: &mut TestAppContext) {
+    use cleis_core::entry::Subscription;
+    use cleis_core::money::{Money, Period};
+    let (_dir, h, app) = demo_open(cx);
+    let today = cleis_core::entry::today_days();
+    let iso = |d: i64| {
+        let (y, m, dd) = cleis_core::work::ymd(d);
+        format!("{y:04}-{m:02}-{dd:02}")
+    };
+    let id = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        for e in s.entries.iter_mut() {
+            e.renewal = None;
+            e.more_plans.clear();
+        }
+        let e = &mut s.entries[0];
+        e.subscription = Subscription::Active;
+        e.price = Some(Money::new(12_000, "EUR", Some(Period::Year)));
+        e.renewal = Some(iso(today + 10));
+        let id = e.id;
+        let mut monthly = s.entries[1].clone();
+        monthly.subscription = Subscription::Active;
+        monthly.price = Some(Money::new(1_000, "EUR", Some(Period::Month)));
+        monthly.renewal = Some(iso(today + 5));
+        s.entries[1] = monthly;
+        let mut off = s.entries[2].clone();
+        off.subscription = Subscription::Off;
+        off.price = Some(Money::new(9_000, "EUR", Some(Period::Year)));
+        off.renewal = Some(iso(today + 3));
+        s.entries[2] = off;
+        s.prefs.tabs.calendar = false;
+        cx.notify();
+        id
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "bell"), "shown for the renewal");
+    act(cx, h, |w, cx| w.click("bell", cx));
+    let renewals = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::agenda_org::notes(s)
+                .into_iter()
+                .filter(|n| n.key.starts_with("renew:"))
+                .count()
+        })
+    };
+    assert_eq!(renewals(cx), 1, "the yearly one only");
+    act(cx, h, |w, cx| w.click(format!("renew-open-{id}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.selected, Some(id));
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Notifications", cx));
+    act(cx, h, |w, cx| w.click("renewal-notice", cx));
+    assert_eq!(renewals(cx), 0);
+    assert!(!window_has(cx, h, "bell"));
+}

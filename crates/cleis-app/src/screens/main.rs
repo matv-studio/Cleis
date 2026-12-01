@@ -755,9 +755,11 @@ fn topbar(
                 .children(update)
                 .child(sync_status(s, t, cx))
                 // The calendar's notifications (D-137): in Cleis only.
-                .when(s.prefs.tabs.calendar, |d| {
-                    d.child(super::agenda_org::bell(s, t, cx))
-                })
+                // D-179: also for a yearly renewal coming, with the Calendar tab hidden.
+                .when(
+                    s.prefs.tabs.calendar || super::agenda_org::renewal_due(s),
+                    |d| d.child(super::agenda_org::bell(s, t, cx)),
+                )
                 .child(super::profile::top_right(s, t, cx))
                 .when(s.tab == Tab::Calendar, |d| {
                     d.child(super::agenda::new_button(s, t, cx))

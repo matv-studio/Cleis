@@ -134,7 +134,9 @@
   bout en bout par défaut), D-176 (réglages réorganisés avec sous-sections, Devices du coffre,
   totaux sans Off / Pending), D-177 (presse-papiers vidé après le collage, plusieurs comptes par
   app), D-178 (violet par défaut, README illustré). À essayer sur les machines de
-  l'utilisateur : collage unique (Windows, macOS), NAS réel.
+  l'utilisateur : collage unique (Windows, macOS), NAS réel. D-179 : retouches du soir et
+  rappel des renouvellements annuels. Prochaine : 0.3.3, transfert d'une organisation vers un
+  autre serveur (maquette d'abord).
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

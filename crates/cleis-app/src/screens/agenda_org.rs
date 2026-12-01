@@ -1326,6 +1326,61 @@ pub enum NoteKind {
     Added(Option<EventId>, Option<TaskId>),
     /// An event of mine is about to start (its reminder).
     Soon(EventId),
+    /// D-179: a yearly subscription renews within two weeks: the item, its subscription's
+    /// name, the day (days since 1970), its price.
+    Renewal(
+        cleis_core::EntryId,
+        String,
+        i64,
+        Option<cleis_core::money::Money>,
+    ),
+}
+
+/// D-179: a yearly renewal is said now (the bell shows even without the Calendar tab).
+pub fn renewal_due(s: &Session) -> bool {
+    notes(s)
+        .iter()
+        .any(|n| matches!(n.kind, NoteKind::Renewal(..)))
+}
+
+/// D-179: how long before a yearly renewal it is said.
+pub const RENEWAL_NOTICE_DAYS: i64 = 14;
+
+/// The yearly subscriptions renewing within two weeks (running ones, of the items one sees).
+fn renewal_notes(s: &Session, today: i64, out: &mut Vec<Note>) {
+    if !s.prefs.renewal_notice {
+        return;
+    }
+    for e in &s.entries {
+        for (i, p) in e.plans().into_iter().enumerate() {
+            let yearly = p
+                .price
+                .as_ref()
+                .and_then(|m| m.period)
+                .is_some_and(|per| per == cleis_core::money::Period::Year);
+            let running = matches!(
+                p.status_on(today),
+                cleis_core::entry::Subscription::Active
+                    | cleis_core::entry::Subscription::RenewSoon
+            );
+            let Some(day) = p.renewal.as_deref().and_then(cleis_core::entry::iso_days) else {
+                continue;
+            };
+            if !yearly || !running || !(0..=RENEWAL_NOTICE_DAYS).contains(&(day - today)) {
+                continue;
+            }
+            let name = if p.name.is_empty() {
+                e.name.clone()
+            } else {
+                format!("{} · {}", e.name, p.name)
+            };
+            out.push(Note {
+                key: format!("renew:{}:{i}:{day}", e.id),
+                at: local_ts(day - RENEWAL_NOTICE_DAYS, 9 * 60),
+                kind: NoteKind::Renewal(e.id, name, day, p.price.clone()),
+            });
+        }
+    }
 }
 
 /// Unix seconds of `minutes` after midnight on `day`, here.
@@ -1406,13 +1461,17 @@ pub fn notes(s: &Session) -> Vec<Note> {
             });
         }
     }
+    renewal_notes(s, today, &mut out);
     out.retain(|n| {
         !p.dismissed.contains(&n.key) && p.snoozed.get(&n.key).is_none_or(|t| *t <= now)
     });
     out.sort_by_key(|n| std::cmp::Reverse(n.at));
     // Answers and additions older than two weeks are no longer news.
     out.retain(|n| {
-        matches!(n.kind, NoteKind::Invite(_) | NoteKind::Soon(_)) || n.at > now - 14 * 86_400
+        matches!(
+            n.kind,
+            NoteKind::Invite(_) | NoteKind::Soon(_) | NoteKind::Renewal(..)
+        ) || n.at > now - 14 * 86_400
     });
     out
 }
@@ -1447,7 +1506,13 @@ pub fn unread(s: &Session) -> usize {
     let seen = s.prefs.calendar.seen;
     notes(s)
         .iter()
-        .filter(|n| n.at > seen || matches!(n.kind, NoteKind::Soon(_) | NoteKind::Invite(_)))
+        .filter(|n| {
+            n.at > seen
+                || matches!(
+                    n.kind,
+                    NoteKind::Soon(_) | NoteKind::Invite(_) | NoteKind::Renewal(..)
+                )
+        })
         .count()
 }
 
@@ -1522,7 +1587,9 @@ fn bell_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         );
     }
     for n in all.iter().take(30) {
-        let sec = if n.at >= start_of_day || matches!(n.kind, NoteKind::Soon(_)) {
+        let sec = if n.at >= start_of_day
+            || matches!(n.kind, NoteKind::Soon(_) | NoteKind::Renewal(..))
+        {
             "Today"
         } else {
             "Earlier"
@@ -1879,6 +1946,53 @@ fn note_row(
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.snooze(k1.clone(), 5, cx)),
                             )
+                            .test_support(),
+                    ),
+            )
+        }
+        NoteKind::Renewal(entry, name, day, price) => {
+            let entry = *entry;
+            let left = day - today();
+            let title = match left {
+                0 => crate::trf!("{} renews today", name),
+                1 => crate::trf!("{} renews tomorrow", name),
+                n => crate::trf!("{} renews in {} days", name, n),
+            };
+            let line = match price {
+                Some(m) => format!("{} · {}", short_date(*day), crate::format::money(m, false)),
+                None => short_date(*day),
+            };
+            let k1 = key.clone();
+            (
+                div()
+                    .size(px(26.))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(t.surface_active)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon("repeat", 13., t.text_muted)),
+                title,
+                line,
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(
+                        small_btn(format!("renew-open-{entry}"), t, "Open", false)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some(s) = this.session() {
+                                    s.agenda.bell = false;
+                                }
+                                this.fix_from_health(entry, false, window, cx)
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        small_btn(format!("renew-later-{entry}"), t, "Tomorrow", false)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.snooze(k1.clone(), 24 * 60, cx)
+                            }))
                             .test_support(),
                     ),
             )

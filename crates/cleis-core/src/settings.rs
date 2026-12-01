@@ -14,6 +14,10 @@ pub enum Theme {
 /// Default accent colour (D-178, 01/12/2026): the violet the user gave (D-99), for new vaults.
 /// Its filled parts (primary buttons) keep it; lines and accent text are lifted to 3.6:1 on the
 /// page (`with_accent`). Before: bronze `#977327` (D-81), kept for vaults that have it.
+fn yes() -> bool {
+    true
+}
+
 pub const DEFAULT_ACCENT: &str = "#494a6a";
 
 /// The default before D-81: a vault that still has it (never chosen, only defaulted) moves to the
@@ -296,6 +300,9 @@ pub struct Preferences {
     /// D-177: a copied secret goes away just after its first paste.
     #[serde(default)]
     pub clipboard_after_paste: bool,
+    /// D-179: a notification two weeks before a yearly subscription renews.
+    #[serde(default = "yes")]
+    pub renewal_notice: bool,
     pub open_at_login: bool,
     /// View shown after unlocking: `all`, `favorites` or `contacts`.
     pub start_in: String,
@@ -483,6 +490,7 @@ impl Default for Preferences {
             autofill: Autofill::default(),
             clipboard_clear_secs: Some(30),
             clipboard_after_paste: false,
+            renewal_notice: true,
             open_at_login: true,
             not_duplicates: Default::default(),
             start_in: "all".into(),

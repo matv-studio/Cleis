@@ -2516,5 +2516,9 @@
   "The vault from {} is on this computer: type its recovery key": "Le coffre de {} est sur cet ordinateur : tapez sa clé de récupération",
   "This vault has no password nor recovery key: give it a password on a computer that opens it": "Ce coffre n'a ni mot de passe ni clé de récupération : donnez-lui un mot de passe sur un ordinateur qui l'ouvre",
   "New project “{}”": "Nouveau projet « {} »",
-  "{} {}@@month day": "{1} {0}"
+  "{} {}@@month day": "{1} {0}",
+  "Yearly renewals": "Renouvellements annuels",
+  "A notification two weeks before a yearly subscription renews": "Une notification deux semaines avant le renouvellement d'un abonnement annuel",
+  "{} renews tomorrow": "{} se renouvelle demain",
+  "{} renews in {} days": "{} se renouvelle dans {} jours"
 }
