@@ -25,6 +25,7 @@ pub mod lib_table;
 pub mod library;
 pub mod main;
 pub mod org;
+pub mod org_move;
 pub mod other_vault;
 pub mod outside;
 pub mod page_blocks;

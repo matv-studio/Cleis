@@ -176,6 +176,10 @@ pub struct OrgUi {
     pub access_pw: Option<AccessPwForm>,
     /// Server › Delete (mockup 42j, Super Admin).
     pub delete_org: Option<DeleteOrgForm>,
+    /// Server › Move (mockup 54, D-180): the move under way.
+    pub moving: Option<super::org_move::MoveState>,
+    /// D-180: this organization moved and the app followed: where it is now, and when.
+    pub moved_to: Option<(String, i64)>,
 }
 
 /// The organization's password typed twice (mockup 42f, D-98).
@@ -1916,6 +1920,10 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let Some(o) = s.org.as_ref() else {
         return join_page(s, t, cx);
     };
+    // Mockup 54 (D-180): a move under way takes the page.
+    if let Some(m) = &o.ui.moving {
+        return super::org_move::page(s, m, t, cx);
+    }
     let status: gpui_kit::AnyElement = if o.busy {
         chip(t, Tone::Neutral, tr("Syncing…"), false).into_any_element()
     } else if let Some(e) = &o.error {
@@ -2085,6 +2093,10 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 ),
         )
         .children(server_keys(s, t, cx))
+        // Mockup 54 (D-180): the Super Admin moves the organization to another place.
+        .when(o.role().is_some_and(|r| r.is_super()), |d| {
+            d.child(super::org_move::entry(t, cx))
+        })
         // Mockups 42i, 42j (D-98): the Super Admin deletes the organization.
         .when(o.role().is_some_and(|r| r.is_super()), |d| {
             d.child(
@@ -2326,7 +2338,7 @@ fn create_section(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 }
 
 /// Mockups 47b, 47c: where the server runs, then what that place needs.
-fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+pub(crate) fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     const WHERE: [(OrgPlace, &str, &str, &str); 3] = [
         (
             OrgPlace::Nas,
@@ -2552,7 +2564,7 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 
 /// Shared folder (mockup 36i): SharePoint, Google shared drive, NAS share or SFTP; the one chosen
 /// shows its folder.
-fn folder_places(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+pub(crate) fn folder_places(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     const PLACES: [(&str, &str, &str); 3] = [
         ("cloud", "SharePoint", "Library synced by the OneDrive app"),
         (
@@ -4517,7 +4529,10 @@ impl CleisApp {
             a.update(cx, |i, cx| i.set_value(fill, window, cx));
         }
         let Some(s) = self.session() else { return };
-        let joining = s.org.is_none() || s.settings_page == "Add an organization";
+        // D-180: moving the organization chooses its new place with the same boxes.
+        let joining = s.org.is_none()
+            || s.settings_page == "Add an organization"
+            || s.org.as_ref().is_some_and(|o| o.ui.moving.is_some());
         if joining && s.join.address.is_none() {
             // D-101: you, as your profile says (name, e-mail), when joining or creating.
             let me = super::profile::effective(s);
@@ -5113,6 +5128,64 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 } else {
                     OrgPlace::Here
                 };
+            }
+        }
+        // Mockup 54 (D-180): moving the organization, step by step.
+        "move-where" | "move-copy" | "move-switch" => {
+            use super::org_move::{CopyProgress, MoveState, MoveStep};
+            if let Some(j) = app.join_form_mut() {
+                j.place = OrgPlace::Nas;
+            }
+            let members: Vec<MemberId> = org_mut(app)
+                .and_then(|o| o.state.as_ref())
+                .map(|st| st.members.iter().map(|m| m.id).collect())
+                .unwrap_or_default();
+            if let Some(o) = org_mut(app) {
+                let mut mv = MoveState::new();
+                let total = CopyProgress {
+                    spaces: 4,
+                    members: members.len() as u32,
+                    items: (0, 1920),
+                    bytes: (0, 3_400_000_000),
+                    log: 3210,
+                    done: false,
+                };
+                match m {
+                    "move-where" => mv.copy = None,
+                    "move-copy" => {
+                        mv.step = MoveStep::Copy;
+                        mv.to = Some("NAS · nas.example-studio.lan".into());
+                        mv.copy = Some(CopyProgress {
+                            items: (1284, 1920),
+                            bytes: (2_100_000_000, 3_400_000_000),
+                            ..total
+                        });
+                    }
+                    _ => {
+                        mv.step = MoveStep::Switch;
+                        mv.to = Some("NAS · nas.example-studio.lan".into());
+                        mv.copy = Some(CopyProgress {
+                            items: (1920, 1920),
+                            bytes: (3_400_000_000, 3_400_000_000),
+                            done: true,
+                            ..total
+                        });
+                        mv.moved = members.iter().take(3).copied().collect();
+                    }
+                }
+                o.ui.moving = Some(mv);
+            }
+        }
+        // Mockup 54 (D-180): a member's app followed the move; the bell says so.
+        "move-notice" => {
+            if let Some(o) = org_mut(app) {
+                o.ui.moved_to = Some((
+                    "nas.example-studio.lan:8443".into(),
+                    cleis_core::now() - 120,
+                ));
+            }
+            if let Some(s) = app.session() {
+                s.agenda.bell = true;
             }
         }
         // D-78: Shared folder, a SharePoint library chosen (mockup 36i).

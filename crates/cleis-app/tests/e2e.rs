@@ -9057,6 +9057,114 @@ fn calendar_picks_and_search_lines(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, &format!("lib-found-{found}")));
 }
 
+/// 01/12/2026: "Full width" in a page's right-click menu is a box to tick, and the menu stays
+/// open when it is ticked; a page shows no comments until "/" › Comments places them.
+#[gpui_kit::test]
+fn full_width_box_and_comments_block(cx: &mut TestAppContext) {
+    use cleis_app::screens::page_blocks::{Pick, slash_kinds};
+    use cleis_core::library::BlockKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    // A page of the tree (not a row of a table), without comments.
+    let site = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.kind == cleis_core::library::NodeKind::Page
+                    && n.meta.parent.is_none()
+                    && !n.meta.template
+                    && n.meta.trashed.is_none()
+                    && n.doc.comments().is_empty()
+                    && !n.blocks.is_empty()
+            })
+            .unwrap()
+            .0
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.open_page(site, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let wide = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.library.nodes[&site].meta.wide,
+            _ => panic!(),
+        })
+    };
+    // Full width: ticked, the menu still open; unticked.
+    assert!(!wide(cx));
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{site}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-wide", cx));
+    assert!(wide(cx));
+    assert!(window_has(cx, h, "cx-lib-wide"), "the menu stays open");
+    act(cx, h, |w, cx| w.click("cx-lib-wide", cx));
+    assert!(!wide(cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // No comments under the page by default.
+    assert!(!window_has(cx, h, "lib-comment-box"));
+    // "/" offers Comments; chosen, the page shows its comments there.
+    assert!(
+        slash_kinds("comm")
+            .iter()
+            .any(|(p, _, _)| *p == Pick::Kind(BlockKind::Comments))
+    );
+    let last = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.nodes[&site].blocks.last().unwrap().id.clone(),
+        _ => panic!(),
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            a.add_block_after(site, &last, BlockKind::Text, true, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let line = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.nodes[&site].blocks.last().unwrap().id.clone(),
+        _ => panic!(),
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            a.choose_pick(site, &line, Pick::Kind(BlockKind::Comments), window, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) =>
+            cleis_app::screens::library::has_comments_block(&s.library.nodes[&site].blocks),
+        _ => false,
+    }));
+    assert!(window_has(cx, h, "lib-comment-box"));
+    app.update(cx, |a, cx| a.add_comment(site, "Check the footer", cx));
+    cx.run_until_parked();
+    let c = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.nodes[&site].doc.comments()[0].id.clone(),
+        _ => panic!(),
+    });
+    assert!(window_has(cx, h, &format!("lib-comment-{c}")));
+}
+
 /// D-168: a page's "Linked from", its comments (written, resolved), its version history
 /// (a rename taken back), full width, and an ID field that numbers the rows, new ones after.
 #[gpui_kit::test]
@@ -9529,7 +9637,8 @@ fn clipboard_after_paste(cx: &mut TestAppContext) {
 /// D-177 (01/12/2026, "linked apps: several accounts"): a second Figma account chosen in Quick
 /// Access for the Figma app is linked too (it matches the app by its name); an unrelated item
 /// found by a search is filled, not linked. With two linked, "Fill best match" does not pick one:
-/// Quick Access lists both first. Settings › Autofill shows them under the app.
+/// Quick Access lists both first. Settings › Autofill shows them under the app. Accounts whose
+/// name is not in the window's title are linked by their likeness to the first (01/12/2026).
 #[gpui_kit::test]
 fn several_accounts_for_one_app(cx: &mut TestAppContext) {
     use cleis_autofill::{Foreground, WindowRef};
@@ -9612,6 +9721,71 @@ fn several_accounts_for_one_app(cx: &mut TestAppContext) {
         );
         let items = cleis_app::screens::quick_access::items(a, &fg, "");
         assert!(items[..2].iter().all(|i| i.matched == Some(Reason::Linked)));
+    });
+    // 01/12/2026: accounts whose name is not in the window's title ("Riot - EU" in "Riot
+    // Client"): the first one picked is linked, the others too since they bear its name; an
+    // unrelated item stays unlinked.
+    let riots: Vec<cleis_core::EntryId> = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let space = s.entries[0].space;
+        let ids = ["Shaddh", "Zhyrafa", "Road2Dirt1"]
+            .iter()
+            .map(|user| {
+                let mut e = cleis_core::Entry::new(space, "Riot - EU");
+                e.username = (*user).into();
+                s.vault.put_entry(&e).unwrap();
+                s.entries.push(e.clone());
+                e.id
+            })
+            .collect();
+        s.refilter();
+        ids
+    });
+    let riot = Foreground {
+        window: WindowRef(43),
+        monitor: None,
+        context: Context {
+            program: "Riot Client.exe".into(),
+            app_name: "Riot Client".into(),
+            title: "Riot Client".into(),
+            url: None,
+        },
+    };
+    let pick_in = |cx: &mut TestAppContext, fg: &Foreground, id: cleis_core::EntryId| {
+        let fg2 = fg.clone();
+        app.update(cx, |a, cx| a.open_quick_access(fg2, cx));
+        cx.run_until_parked();
+        let at = app.read_with(cx, |a, _| {
+            cleis_app::screens::quick_access::items(a, fg, "")
+                .iter()
+                .position(|i| i.id == id)
+                .unwrap()
+        });
+        let qa = app.read_with(cx, |a, _| a.autofill.quick_access).unwrap();
+        let qa = qa.downcast::<Root>().unwrap();
+        for _ in 0..at {
+            act(cx, qa, |w, cx| w.press("down", cx));
+        }
+        act(cx, qa, |w, cx| w.press("enter", cx));
+    };
+    for id in &riots {
+        pick_in(cx, &riot, *id);
+    }
+    pick_in(cx, &riot, slack);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let linked: Vec<_> = s
+            .entries
+            .iter()
+            .filter(|e| e.linked_apps.iter().any(|l| l.program == "Riot Client.exe"))
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(linked.len(), 3, "the three Riot accounts, not Slack");
+        assert!(riots.iter().all(|r| linked.contains(r)));
+        let items = cleis_app::screens::quick_access::items(a, &riot, "");
+        assert!(items[..3].iter().all(|i| i.matched == Some(Reason::Linked)));
     });
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Autofill", cx));

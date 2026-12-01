@@ -2565,6 +2565,65 @@ pub fn library_shot(
                 }
             }
         }
+        // 01/12/2026: a page's menu, Full width ticked (a box, the menu stays open).
+        "context-page" => {
+            if let Some(p) = find(app, "Studio handbook") {
+                app.open_page(p, window, cx);
+                app.lib_change(p, |d| d.set_wide(true), cx);
+                let space = app
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&p).map(|n| n.space));
+                app.open_ctx(
+                    crate::screens::ctx::CtxTarget::Lib(Some(p), space),
+                    gpui_kit::point(gpui_kit::px(150.), gpui_kit::px(290.)),
+                    window,
+                    cx,
+                );
+            }
+        }
+        // 01/12/2026: "/" › Comments placed at the end of a page, two comments in it.
+        "comments-block" => {
+            if let Some(p) = find(app, "Camera kit") {
+                app.open_page(p, window, cx);
+                // Before the file's preview, to be seen without scrolling.
+                let last = app
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&p))
+                    .and_then(|n| {
+                        n.blocks
+                            .iter()
+                            .find(|b| b.kind == cleis_core::library::BlockKind::File)
+                            .or(n.blocks.last())
+                            .map(|b| b.id.clone())
+                    });
+                if let Some(last) = last {
+                    app.lib_change(
+                        p,
+                        |d| {
+                            d.insert(
+                                cleis_core::library::Place::Before(last.clone()),
+                                &cleis_core::library::Block::new(
+                                    cleis_core::library::BlockKind::Comments,
+                                    "",
+                                ),
+                            )
+                            .map(|_| ())
+                        },
+                        cx,
+                    );
+                }
+                app.add_comment(
+                    p,
+                    crate::i18n::tr("Add the spare batteries to the list"),
+                    cx,
+                );
+                app.add_comment(
+                    p,
+                    crate::i18n::tr("The 35 mm is at the shop until Friday"),
+                    cx,
+                );
+            }
+        }
         "edit" | "mention" | "select" => {
             if let Some(p) = find(app, "Camera kit") {
                 app.open_page(p, window, cx);

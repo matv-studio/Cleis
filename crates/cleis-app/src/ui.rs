@@ -1978,3 +1978,37 @@ pub fn measure_row(
 pub fn slide_track(key: &str, to: [f32; 2]) -> ([f32; 2], [f32; 2]) {
     SEG_MOVES.with(|m| m.track(key, to))
 }
+
+/// A box to tick, 14 px (rows of a table, on / off entries of a menu); `some`: a part of the
+/// rows ticked (a dash).
+pub fn tick_box_some(t: &Tokens, on: bool, some: bool) -> Div {
+    tick_box_with(t, on, some, t.line_strong)
+}
+
+fn tick_box_with(t: &Tokens, on: bool, some: bool, off_border: Hsla) -> Div {
+    div()
+        .size(px(14.))
+        .flex_none()
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if on || some {
+            t.accent_text
+        } else {
+            off_border
+        })
+        .when(on, |d| d.bg(t.accent_text))
+        .flex()
+        .items_center()
+        .justify_center()
+        // The tick grows in (D-161).
+        .when(on, |d| d.child(tick_in(t.bg, 11.)))
+        .when(some && !on, |d| {
+            d.child(div().w(px(7.)).h(px(2.)).rounded_full().bg(t.accent_text))
+        })
+}
+
+/// The box of an on / off entry of a menu: its border drawn in `text_faint`, to be seen on
+/// the menu's raised surface.
+pub fn tick_box(t: &Tokens, on: bool) -> Div {
+    tick_box_with(t, on, false, t.text_faint)
+}

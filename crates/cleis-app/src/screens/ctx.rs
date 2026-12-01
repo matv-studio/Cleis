@@ -249,6 +249,22 @@ fn sub_act(
     .into_any_element()
 }
 
+/// A row that switches something on or off and leaves the menu open (charter 6: a check
+/// changed in a menu leaves it open).
+fn toggle(
+    el: Stateful<Div>,
+    cx: &mut Context<CleisApp>,
+    f: impl Fn(&mut CleisApp, &mut Window, &mut Context<CleisApp>) + 'static,
+) -> AnyElement {
+    plain(el, cx)
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            f(this, window, cx);
+            cx.notify();
+        }))
+        .test_support()
+        .into_any_element()
+}
+
 /// A greyed row with the reason in its tooltip.
 fn off(el: Stateful<Div>, why: &'static str, cx: &mut Context<CleisApp>) -> AnyElement {
     plain(el, cx)
@@ -608,8 +624,10 @@ fn lib_menu(
         }
         if n.meta.kind == NodeKind::Page {
             let wide = n.meta.wide;
-            r.row(act(
-                check_item("cx-lib-wide".to_owned(), t, "Full width", wide),
+            // 01/12/2026: a box to tick, the menu stays open (charter 6, a check changed in a
+            // menu leaves it open).
+            r.row(toggle(
+                toggle_item("cx-lib-wide", t, "Full width", wide),
                 cx,
                 move |this, _, cx| {
                     this.lib_change(p, |d| d.set_wide(!wide), cx);
@@ -950,8 +968,8 @@ fn block_menu(
         ] {
             r.row(act_row(id, ico, label, act, page, t, cx));
         }
-        r.row(act(
-            check_item("cx-grid-header", t, "Header row", g.checked),
+        r.row(toggle(
+            toggle_item("cx-grid-header", t, "Header row", g.checked),
             cx,
             move |this, window, cx| this.grid_action(page, GridAct::Header, window, cx),
         ));
@@ -1637,6 +1655,24 @@ fn check_item(id: impl Into<SharedString>, t: &Tokens, label: &str, on: bool) ->
                 .flex_none()
                 .when(on, |d| d.child(icon("check", 14., t.accent_text))),
         )
+        .child(crate::i18n::tr_owned(label))
+}
+
+/// A row with a box to tick in the place of its icon (an on / off setting: Full width,
+/// Header row), unlike [`check_item`], whose tick marks the one chosen among several.
+fn toggle_item(id: &'static str, t: &Tokens, label: &str, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(ROW))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(RADIUS_SM)
+        .cursor_pointer()
+        .text_color(t.text)
+        .hover(|d| d.bg(t.surface_hover))
+        .child(crate::ui::tick_box(t, on))
         .child(crate::i18n::tr_owned(label))
 }
 

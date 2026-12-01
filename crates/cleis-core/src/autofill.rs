@@ -178,6 +178,27 @@ pub fn rank(entries: &[Entry], ctx: &Context) -> Vec<Candidate> {
         .collect()
 }
 
+/// Whether `entry` looks like another account of an app already linked to `program`
+/// (01/12/2026: six "Riot - EU" items, one per account, were never linked after the first one,
+/// their name not being in the window's title): the same name as a linked item, or the same
+/// website.
+pub fn like_linked(entries: &[Entry], entry: &Entry, program: &str) -> bool {
+    let name = fold(entry.name.trim());
+    let host = entry.host();
+    entries
+        .iter()
+        .filter(|e| e.id != entry.id)
+        .filter(|e| {
+            e.linked_apps
+                .iter()
+                .any(|l| l.program.eq_ignore_ascii_case(program))
+        })
+        .any(|e| {
+            (!name.is_empty() && fold(e.name.trim()) == name)
+                || host.as_ref().is_some_and(|h| e.host().as_ref() == Some(h))
+        })
+}
+
 /// `needle` appears in `hay` on word boundaries (`figma` in `figma — design`, not `figmatic`).
 fn contains_word(hay: &str, needle: &str) -> bool {
     let is_word = |c: char| c.is_alphanumeric();
@@ -381,6 +402,36 @@ mod tests {
             title: title.into(),
             url: url.map(Into::into),
         }
+    }
+
+    #[test]
+    fn another_account_of_a_linked_app() {
+        let link = |e: &mut Entry| {
+            e.linked_apps.push(LinkedApp {
+                program: "RiotClientUx.exe".into(),
+                display_name: "Riot Client".into(),
+            })
+        };
+        let mut first = entry("Riot - EU", "");
+        link(&mut first);
+        let second = entry("riot - eu", "");
+        let site = entry("Riot account", "https://account.example-riot.com");
+        let mut by_site = entry("Riot web", "https://example-riot.com/login");
+        let other = entry("Slack", "");
+        let all = vec![first.clone(), second.clone(), site.clone(), other.clone()];
+        assert!(like_linked(&all, &second, "riotclientux.exe"));
+        assert!(!like_linked(&all, &other, "riotclientux.exe"));
+        assert!(!like_linked(&all, &second, "slack.exe"), "another app");
+        assert!(!like_linked(&all, &first, "riotclientux.exe"), "not itself");
+        // The same website as a linked item.
+        link(&mut by_site);
+        let all = vec![by_site, site.clone()];
+        assert!(
+            !like_linked(&all, &site, "riotclientux.exe"),
+            "account. vs bare"
+        );
+        let same = entry("Riot (second)", "https://example-riot.com/");
+        assert!(like_linked(&all, &same, "riotclientux.exe"));
     }
 
     #[test]

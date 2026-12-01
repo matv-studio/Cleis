@@ -194,10 +194,14 @@ pub fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div>
 
 /// Under a page (D-168): its comments, oldest first, each with who and when; resolved ones
 /// folded under "N resolved"; a box to write one (Enter sends).
+///
+/// `block`: shown by a Comments block placed with "/" (01/12/2026), in the page's flow; else at
+/// the foot of a page commented before there was a block, under a line.
 pub fn comments(
     s: &Session,
     page: PageId,
     n: &super::library::Node,
+    block: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
@@ -205,10 +209,10 @@ pub fn comments(
     let open: Vec<_> = all.iter().filter(|c| !c.resolved).collect();
     let resolved: Vec<_> = all.iter().filter(|c| c.resolved).collect();
     let mut d = div()
-        .mt(px(32.))
-        .pt(px(16.))
-        .border_t_1()
-        .border_color(t.line)
+        .when(!block, |d| {
+            d.mt(px(32.)).pt(px(16.)).border_t_1().border_color(t.line)
+        })
+        .when(block, |d| d.w_full().py(px(4.)))
         .flex()
         .flex_col()
         .gap(px(6.))

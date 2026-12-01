@@ -191,6 +191,15 @@ for theme in ${THEMES:-dark}; do
   shot "lib-search-$theme" --demo --unlocked --tab library --lib search --theme $theme
   shot "lib-short-$theme" --demo --unlocked --no-org --tab library --theme $theme
   shot "lib-context-$theme" --demo --unlocked --tab library --lib context --theme $theme
+  # 01/12/2026: Full width as a box in a page's menu; comments placed by "/".
+  shot "lib-context-page-$theme" --demo --unlocked --tab library --lib context-page --theme $theme
+  shot "lib-comments-$theme" --demo --unlocked --tab library --lib comments-block --theme $theme
+  # Mockup 54 (D-180, 0.3.3): moving the organization; a member's bell after the move.
+  shot "move-entry-$theme" --demo --unlocked --tab settings --page server --theme $theme
+  shot "move-where-$theme" --demo --unlocked --tab settings --page server --menu move-where --theme $theme
+  shot "move-copy-$theme" --demo --unlocked --tab settings --page server --menu move-copy --theme $theme
+  shot "move-switch-$theme" --demo --unlocked --tab settings --page server --menu move-switch --theme $theme
+  shot "move-notice-$theme" --demo --unlocked --menu move-notice --theme $theme
   shot "cal-week-$theme" --demo --unlocked --tab calendar --cal week --theme $theme
   shot "cal-detail-$theme" --demo --unlocked --tab calendar --cal detail --theme $theme
   shot "cal-detail-task-$theme" --demo --unlocked --tab calendar --cal detail-task --theme $theme

@@ -2191,6 +2191,37 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - Transfert d'une organisation vers un autre serveur : prévu pour la 0.3.3, maquette d'abord
     (accord du 01/12).
 
+- **D-180 (01/12/2026, soir) — retours sur la 0.3.2.**
+  - Library, clic droit d'une page : « Full width » est une case à cocher (case de 14 px à la
+    place de l'icône, `ui::tick_box`), le menu reste ouvert quand on la coche (charte § 6) ;
+    « Header row » d'un tableau simple de même. Les coches qui désignent un choix parmi
+    plusieurs (tri, « Top level », genre de bloc) restent des coches.
+  - Commentaires d'une page : plus affichés par défaut ; ils se placent par « / » › Comments
+    (bloc `BlockKind::Comments`, `comments` dans le document Loro : une version plus ancienne le
+    lit comme une ligne de texte vide), où le fil s'affiche avec sa case de saisie. Une page déjà
+    commentée sans ce bloc garde ses commentaires en pied (rien ne disparaît).
+  - Apps liées, plusieurs comptes (complète D-177) : un compte choisi dans Quick Access pour une
+    app déjà liée est lié aussi quand il ressemble aux comptes liés (même nom, ou même site), en
+    plus de ceux qui correspondent à l'app par eux-mêmes (`autofill::like_linked`). Relevé :
+    six éléments « Riot - EU » (un par compte) dont seul le premier était lié, leur nom n'étant
+    pas dans le titre « Riot Client ». Un élément sans rapport rempli depuis Quick Access reste
+    non lié.
+- **D-181 (01/12/2026) — déplacer une organisation (0.3.3), maquette 54 à valider.** Settings ›
+  Server › Move (Super Admin) › « Move… » : la page Server devient « Move <nom> » en trois
+  étapes (charte § 6, assistant) :
+  1. Where to : la place actuelle, puis les mêmes choix qu'à la création (Cleis server : NAS,
+     Linux server, This computer ; Shared folder, no server), mêmes champs.
+  2. Copy : tout est copié tel quel, scellé (espaces, membres, éléments, fichiers de la Library,
+     journal), puis compté et vérifié sur la nouvelle place ; barre et comptes ; « Stop ».
+  3. Switch members : l'ancienne place passe en lecture seule et indique à chaque appli la
+     nouvelle (message signé, nouvelle empreinte) ; chaque appli suit à sa prochaine
+     synchronisation ; liste des membres « Moved » / « Waiting » (vu pour la dernière fois) ;
+     ancienne place gardée en lecture seule 30 jours, « Retire now ».
+  Côté membre : rien à faire ; la cloche dit « <organisation> moved · Now on <adresse> ».
+  Maquettes dans l'appli : `--tab settings --page server [--menu move-where|move-copy|
+  move-switch]`, `--menu move-notice` (`screens/org_move.rs`). Code de la copie et du message
+  signé après validation.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

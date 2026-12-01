@@ -1334,6 +1334,9 @@ pub enum NoteKind {
         i64,
         Option<cleis_core::money::Money>,
     ),
+    /// D-180 (mockup 54): an organization moved; the app followed at its sync. Its name, where
+    /// it is now.
+    Moved(String, String),
 }
 
 /// D-179: a yearly renewal is said now (the bell shows even without the Calendar tab).
@@ -1462,6 +1465,16 @@ pub fn notes(s: &Session) -> Vec<Note> {
         }
     }
     renewal_notes(s, today, &mut out);
+    // D-180: the organizations that moved (their app followed by itself).
+    for o in s.all_orgs() {
+        if let Some((to, at)) = &o.ui.moved_to {
+            out.push(Note {
+                key: format!("moved:{}:{at}", o.m.key()),
+                at: *at,
+                kind: NoteKind::Moved(o.m.name.clone(), to.clone()),
+            });
+        }
+    }
     out.retain(|n| {
         !p.dismissed.contains(&n.key) && p.snoozed.get(&n.key).is_none_or(|t| *t <= now)
     });
@@ -1950,6 +1963,20 @@ fn note_row(
                     ),
             )
         }
+        NoteKind::Moved(org, to) => (
+            div()
+                .size(px(26.))
+                .flex_none()
+                .rounded_full()
+                .bg(t.surface_active)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon("server", 13., t.text_muted)),
+            crate::trf!("{} moved", org),
+            crate::trf!("Now on {}", to),
+            div(),
+        ),
         NoteKind::Renewal(entry, name, day, price) => {
             let entry = *entry;
             let left = day - today();

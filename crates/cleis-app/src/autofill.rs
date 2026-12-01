@@ -487,9 +487,11 @@ impl CleisApp {
     /// First fill of a desktop app from Quick Access links it to the item (screen 16).
     ///
     /// D-177 (several accounts): an app may be linked to several items. Once one is linked,
-    /// another is linked only when it matches the app by itself (its name in the window's
-    /// title, its website): an item found by a search is filled, not linked behind the user's
-    /// back. With several linked, "Fill best match" opens Quick Access with them first.
+    /// another is linked when it matches the app by itself (its name in the window's title,
+    /// its website) or looks like the linked ones (same name, same website; 01/12/2026: the
+    /// other "Riot - EU" accounts were never linked): an unrelated item found by a search is
+    /// filled, not linked behind the user's back. With several linked, "Fill best match" opens
+    /// Quick Access with them first.
     fn learn_link(&mut self, entry: EntryId, fg: &Foreground, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let program = &fg.context.program;
@@ -502,6 +504,11 @@ impl CleisApp {
             && !logic::rank(&s.entries, &fg.context)
                 .iter()
                 .any(|c| c.entry == entry)
+            && !s
+                .entries
+                .iter()
+                .find(|e| e.id == entry)
+                .is_some_and(|e| logic::like_linked(&s.entries, e, program))
         {
             return;
         }

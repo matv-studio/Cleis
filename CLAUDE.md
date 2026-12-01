@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-179,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-181,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -18,7 +18,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    profile|devices|spaces|server-here|shortcuts] [--menu filter|columns|new-column|open-code|invite|invite-code|
    new-role|new-space|rekey|server-code|super-admin|rename-space|delete-space|new-folder|folder-menu|
    delete-folder|create-elsewhere|create-folder|server-sms|server-email|server-identity|place-github|place-sftp|
-   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-transfer|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar]
+   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-transfer|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
@@ -27,7 +27,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    `--tab settings --page calendar`, `--cal detail|detail-task|detail-outlook|detail-google|cleis-open|picked` ; Library : `--tab library
    [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
    emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select|files|viewer|viewer-sheet|
-   viewer-doc|protection|uploading|media|media-sub|media-folder|select-rows]`, `--tab settings --page files`). Serveur : `cargo run -p cleis-server -- init --data DIR
+   viewer-doc|protection|uploading|media|media-sub|media-folder|select-rows|context-page|comments-block]`, `--tab settings --page files`). Serveur : `cargo run -p cleis-server -- init --data DIR
    --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` (code du premier admin affiché) ;
    `install [--print]`, `backup`, `restore`, `invite`, `status` ; configuration `cleis-server.toml`,
    Docker et guide dans `deploy/`. Captures de l'appli : `design/tools/appshots.sh` (`UI_LANG=fr` :
@@ -118,7 +118,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
   `screens/library.rs` (onglet Library : arbre, New page, options des modèles, icônes, corbeille,
   D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_files.rs` (fichiers :
-  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `screens/lib_blocks.rs` (colonnes, sommaire, signet, équation, bloc synchronisé, aperçu, D-171), `math.rs` (LaTeX par RaTeX, SVG et contours pour le PDF, D-171), `webdav.rs` (place NAS par WebDAV, D-174), `screens/other_vault.rs` (place qui tient un autre coffre, D-172), `screens/devices.rs` (ordinateurs du coffre, D-176), `cleis-autofill/src/platform/{windows,macos}_clip.rs` (collage unique, D-177), `cleis-store/src/adopt.rs` (import rescellé d'un autre coffre, D-172), `page_pdf.rs` (page en PDF,
+  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `screens/lib_blocks.rs` (colonnes, sommaire, signet, équation, bloc synchronisé, aperçu, D-171), `math.rs` (LaTeX par RaTeX, SVG et contours pour le PDF, D-171), `webdav.rs` (place NAS par WebDAV, D-174), `screens/other_vault.rs` (place qui tient un autre coffre, D-172), `screens/org_move.rs` (déplacer une organisation, maquette 54, D-181), `screens/devices.rs` (ordinateurs du coffre, D-176), `cleis-autofill/src/platform/{windows,macos}_clip.rs` (collage unique, D-177), `cleis-store/src/adopt.rs` (import rescellé d'un autre coffre, D-172), `page_pdf.rs` (page en PDF,
   Geist embarquée, D-168), `screens/lib_table.rs`
   (tables, vues, valeurs, page de ligne, cases de sélection D-159), `screens/contact_types.rs` (types de
   contact, D-159), `screens/contact_import.rs` (import des contacts en trois étapes, D-161), `screens/emoji.rs`,
@@ -376,3 +376,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `no_shortcuts` est mis (essais, démo), la copie ordinaire.
 - NAS (D-174) : essais contre `fake_webdav` de `tests/cloud.rs` (TLS rcgen, Basic, ETag) ;
   jamais un vrai serveur.
+- Entrée de menu qui allume ou éteint (D-180) : `toggle_item` + `toggle` de `screens/ctx.rs` (case
+  `ui::tick_box`, menu laissé ouvert) ; `check_item` + `act` pour un choix parmi plusieurs.
+- Commentaires d'une page (D-180) : affichés par le bloc `Comments` (`library::has_comments_block`) ;
+  en pied seulement pour une page commentée sans ce bloc.

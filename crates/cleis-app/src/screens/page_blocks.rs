@@ -134,6 +134,12 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "table tableau grid simple grille",
     ),
     (
+        Pick::Kind(BlockKind::Comments),
+        "Comments",
+        "note",
+        "comments commentaires comment remarque discussion note",
+    ),
+    (
         Pick::Kind(BlockKind::Toc),
         "Table of contents",
         "list",
@@ -1003,6 +1009,11 @@ fn block_row(
             super::lib_blocks::columns_block(s, page, space, b, depth, t, cx).into_any_element()
         }
         BlockKind::Toc => super::lib_blocks::toc_block(s, page, b, t, cx).into_any_element(),
+        // 01/12/2026: the page's comments, where "/" put them.
+        BlockKind::Comments => match s.library.nodes.get(&page) {
+            Some(n) => super::lib_history::comments(s, page, n, true, t, cx).into_any_element(),
+            None => div().into_any_element(),
+        },
         BlockKind::Bookmark => super::lib_blocks::bookmark_block(b, t, cx),
         BlockKind::Equation => super::lib_blocks::equation_block(s, page, b, editing, t, cx),
         BlockKind::Synced => super::lib_blocks::synced_block(s, page, space, b, depth, t, cx),
@@ -1170,6 +1181,7 @@ fn block_row(
         BlockKind::Tabs => (0., 32.),
         BlockKind::Columns => (4., line),
         BlockKind::Toc => (4., 26.),
+        BlockKind::Comments => (8., line),
         BlockKind::Bookmark => (12., 20.),
         BlockKind::Equation => (6., 32.),
         BlockKind::Synced => (4., line),
@@ -3887,7 +3899,8 @@ impl CleisApp {
             | BlockKind::Tabs
             | BlockKind::Tasks
             | BlockKind::Pages
-            | BlockKind::Toc => {
+            | BlockKind::Toc
+            | BlockKind::Comments => {
                 self.lib_change(
                     page,
                     |d| {

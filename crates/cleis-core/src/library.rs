@@ -217,10 +217,13 @@ pub enum BlockKind {
     /// The same blocks in several pages (D-171): the original holds them (`children`); a copy
     /// points at it (`target` = `block:<page>/<block>`) and shows and edits them there.
     Synced,
+    /// The page's comments, where the block stands (01/12/2026: no comments under a page
+    /// unless asked for by "/"; a page commented before keeps them at its foot).
+    Comments,
 }
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 26] = [
+    pub const ALL: [BlockKind; 27] = [
         BlockKind::Text,
         BlockKind::H1,
         BlockKind::H2,
@@ -247,6 +250,7 @@ impl BlockKind {
         BlockKind::Bookmark,
         BlockKind::Equation,
         BlockKind::Synced,
+        BlockKind::Comments,
     ];
     pub fn key(self) -> &'static str {
         match self {
@@ -276,6 +280,7 @@ impl BlockKind {
             BlockKind::Bookmark => "bookmark",
             BlockKind::Equation => "equation",
             BlockKind::Synced => "synced",
+            BlockKind::Comments => "comments",
         }
     }
     pub fn from_key(k: &str) -> Self {
@@ -302,6 +307,7 @@ impl BlockKind {
                 | BlockKind::Toc
                 | BlockKind::Bookmark
                 | BlockKind::Synced
+                | BlockKind::Comments
         )
     }
 

@@ -73,25 +73,7 @@ fn ticked_in(ui: &TableUi, table: PageId) -> Option<&BTreeSet<PageId>> {
 
 /// The box that ticks a row (or, in the head, all of them).
 fn tick_box(t: &Tokens, on: bool, some: bool) -> Div {
-    div()
-        .size(px(14.))
-        .flex_none()
-        .rounded(px(3.))
-        .border_1()
-        .border_color(if on || some {
-            t.accent_text
-        } else {
-            t.line_strong
-        })
-        .when(on, |d| d.bg(t.accent_text))
-        .flex()
-        .items_center()
-        .justify_center()
-        // The tick grows in (D-161).
-        .when(on, |d| d.child(crate::ui::tick_in(t.bg, 11.)))
-        .when(some && !on, |d| {
-            d.child(div().w(px(7.)).h(px(2.)).rounded_full().bg(t.accent_text))
-        })
+    crate::ui::tick_box_some(t, on, some)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

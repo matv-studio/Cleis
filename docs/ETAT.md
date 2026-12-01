@@ -142,6 +142,17 @@
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support
   102445). En attente du choix de l'utilisateur, puis `design/tools/dmg_background.py`.
 
+## 01/12/2026 soir (0.3.3 en cours)
+- D-180 : « Full width » (et « Header row ») en case à cocher, menu laissé ouvert ; commentaires
+  placés par « / » › Comments (aucun par défaut ; une page déjà commentée les garde en pied) ;
+  plusieurs comptes d'une app liés par ressemblance (même nom ou même site qu'un compte lié).
+  Essais `full_width_box_and_comments_block`, `several_accounts_for_one_app` (cas « Riot - EU »),
+  `autofill::tests::another_account_of_a_linked_app`. Captures `lib-context-page`,
+  `lib-comments`.
+- D-181 : maquette 54, déplacer une organisation (Settings › Server › Move) : captures
+  `move-entry`, `move-where`, `move-copy`, `move-switch`, `move-notice`. À valider avant le code.
+- Charte : version du 01/12 (autre compte) remise dans le document du projet.
+
 ## 29/11/2026 (après le brouillon 0.2.5)
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
   `docs/CONCEPTION-travail.md` (socle commun d'objets scellés reliés par `ObjectRef` /
@@ -391,8 +402,8 @@
   Preferences, captures `UI_LANG=fr design/tools/appshots.sh`). L'audit est terminé.
 
 ## Prochaines étapes
-1. 0.3.2 en brouillon (e4d76db, tous les fichiers) : l'utilisateur publie.
-2. 0.3.3 : transfert d'une organisation vers un autre serveur (maquette d'abord, D-179).
+1. 0.3.2 publiée le 01/12.
+2. 0.3.3 : validation de la maquette 54 (D-181), puis la copie et le message signé ; essais.
 3. Essais sur les machines de l'utilisateur : collage unique (Windows, macOS, D-177), NAS réel
    (D-174), Windows Hello / Touch ID, SMTP, passerelle SMS.
 4. Google : déclarer `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de

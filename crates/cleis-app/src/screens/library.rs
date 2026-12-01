@@ -1652,7 +1652,11 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
             col = col.child(folder_list(s, id, n, t, cx));
         } else {
             col = col.child(super::page_blocks::blocks(s, id, n, t, cx));
-            col = col.child(super::lib_history::comments(s, id, n, t, cx));
+            // 01/12/2026: no comments unless "/" › Comments placed them; a page commented
+            // before keeps them at its foot.
+            if !has_comments_block(&n.blocks) && !n.doc.comments().is_empty() {
+                col = col.child(super::lib_history::comments(s, id, n, false, t, cx));
+            }
         }
         let space = n.space;
         let scroll = div()
@@ -4665,4 +4669,14 @@ impl CleisApp {
         let _ = s.vault.set_preferences(&s.prefs);
         cx.notify();
     }
+}
+
+/// Whether a page shows its comments in a block of its own (01/12/2026), in columns and tabs
+/// too.
+pub fn has_comments_block(blocks: &[cleis_core::library::Block]) -> bool {
+    blocks.iter().any(|b| {
+        b.kind == cleis_core::library::BlockKind::Comments
+            || has_comments_block(&b.children)
+            || b.tabs.iter().any(|t| has_comments_block(&t.children))
+    })
 }
