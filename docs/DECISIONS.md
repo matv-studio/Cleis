@@ -1954,6 +1954,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : vérification Google des droits sensibles (utilisateur) ; notifications push
     (Graph, Google `watch`) qui demandent une adresse publique ; CalDAV (iCloud).
 
+- **D-166 (01/12/2026) — retours sur les maquettes D-165** (toutes validées).
+  - **Plus de corbeille dans le calendrier** (remplace la partie corbeille de D-161, demande de
+    l'utilisateur) : Supprimer efface l'événement ou la tâche, Ctrl+Z le remet. Exception
+    invisible : un événement d'un compte (Outlook, Google) déjà connu du compte attend dans
+    `trash_events` que sa suppression parte, puis est effacé. Ce que la 0.3.1 avait mis à la
+    corbeille est effacé au chargement.
+  - **From Cleis** : volet du bas, une ligne fine replié (en-tête 24 px, rouage gardé), flèche vers
+    le haut replié et vers le bas ouvert (`ui::panel_head`) ; il se déroule de haut en bas
+    (hauteur qui grandit en 180 ms).
+  - **Going?** : la commande entoure ses trois options au lieu de prendre toute la largeur.
+  - **Tables de projets** (modèle Project table) : No. › Project › Client ; Type proposé dans les
+    options du modèle mais décoché. Les tables existantes gardent leurs colonnes.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -1401,6 +1401,56 @@ pub fn fold_head(
         }))
 }
 
+/// The heading of a panel pinned at the bottom of a sidebar (From Cleis, 01/12/2026): its
+/// arrow always shown, up while folded (the panel opens upward), down while open; the panel
+/// unrolls from the heading down. `key` in `Preferences::folded_sections` means open.
+pub fn panel_head(
+    id: impl Into<SharedString>,
+    key: &str,
+    label: &str,
+    open: bool,
+    t: &Tokens,
+    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
+) -> Stateful<Div> {
+    let k = key.to_owned();
+    div()
+        .id(id.into())
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .h(px(24.))
+        .px(px(10.))
+        .rounded(RADIUS_MD)
+        .cursor_pointer()
+        .text_size(TEXT_XS)
+        .font_weight(W_MEDIUM)
+        .text_color(t.text_muted)
+        .hover(|d| d.bg(t.surface_hover))
+        .child(crate::i18n::tr_owned(label))
+        .child(icon(
+            if open { "chevron" } else { "chevronU" },
+            12.,
+            t.text_muted,
+        ))
+        .child(div().flex_1())
+        .tooltip(tip(if open {
+            crate::i18n::tr("Click to fold")
+        } else {
+            crate::i18n::tr("Click to unfold")
+        }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let k = k.clone();
+            this.update_prefs(
+                |p| {
+                    if !p.folded_sections.remove(&k) {
+                        p.folded_sections.insert(k);
+                    }
+                },
+                cx,
+            );
+        }))
+}
+
 thread_local! {
     /// Where each option of a sliding segmented control lies (D-161): its left edge from the
     /// first option's, and its width, read at the last frame.

@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-165,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-166,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -24,7 +24,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
    `--tab calendar [--cal week|day|month|month-weekends|tasks|team|trash] [--menu new-work|event-form|
    task-form|bell|people|share]` (`tasks` : fenêtre My Tasks ouverte),
-   `--tab settings --page calendar`, `--cal detail|detail-task|detail-outlook|detail-google` ; Library : `--tab library
+   `--tab settings --page calendar`, `--cal detail|detail-task|detail-outlook|detail-google|cleis-open` ; Library : `--tab library
    [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
    emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select|files|viewer|viewer-sheet|
    viewer-doc|protection|uploading|media|media-sub|media-folder|select-rows]`, `--tab settings --page files`). Serveur : `cargo run -p cleis-server -- init --data DIR
@@ -347,6 +347,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Champs Relation / Rollup (D-164) : un rollup est calculé au rendu (`lib_table::rollup_text`),
   jamais enregistré. La barre des lignes cochées est posée par `table_page` / `embedded`, hors
   de la zone qui défile de côté (pas par `grid`).
-- Corbeille du calendrier (D-161) : `delete_work` met à la corbeille (`delete_event`,
-  `delete_task`) ; `agenda_undo` restaure d'abord ce qui est à la corbeille (`restore_event`).
+- Pas de corbeille dans le calendrier (D-166, remplace D-161) : `delete_work` efface
+  (`purge_event` / `purge_task`) ; Ctrl+Z remet l'enregistrement (`remember` avant). Seul un
+  événement d'un compte (Outlook, Google) déjà connu de lui va, caché, dans `trash_events`, le
+  temps que sa suppression parte ; `agenda_org::reload` efface le reste de la corbeille de 0.3.1.
+  Volet du bas d'une barre latérale : `ui::panel_head` (flèche haut / bas).
 

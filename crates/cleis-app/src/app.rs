@@ -81,8 +81,6 @@ pub enum ConfirmAction {
     DeleteContact(cleis_core::ContactId),
     /// The contacts' trash emptied (30/11/2026).
     EmptyContactTrash,
-    /// The calendar's trash emptied (D-161).
-    EmptyCalTrash,
     // Audit U-1: the organization's actions that cannot be undone from this window.
     RemoveMember(cleis_core::MemberId),
     TransferSuper(cleis_core::MemberId),

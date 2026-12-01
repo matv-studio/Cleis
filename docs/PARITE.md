@@ -13,8 +13,8 @@ Légende : ✓ présent · — sans objet (avec la raison) · ✗ manque (lot et
 | Raccourcis masquables (œil en Customize, clic droit, Préférences) | ✓ | ✓ (clic droit ajouté D-161) | — (Favorites est une section repliable) | — (couches From Cleis cochables) |
 | Mode Customize | ✓ | ✓ | — (ordre par glisser dans l'arbre) | — |
 | Sections repliables | ✓ | ✓ (D-161, sections, étiquettes) | ✓ | ✓ (D-161 : Calendars, People, From Cleis) |
-| Corbeille (restaurer, supprimer, vider) | ✓ | ✓ | ✓ | ✓ (D-161) |
-| Menu clic droit de la corbeille | ✓ | ✓ (D-161) | ✓ | ✓ (D-161) |
+| Corbeille (restaurer, supprimer, vider) | ✓ | ✓ | ✓ | — (D-166 : retirée à la demande de l'utilisateur ; suppression définitive, Ctrl+Z) |
+| Menu clic droit de la corbeille | ✓ | ✓ (D-161) | ✓ | — (D-166) |
 | Import | ✓ (CSV, Bitwarden) | ✓ (D-161 : 3 étapes comme le Vault) | ✓ (Notion) | — (agenda Outlook en lecture : « En suspens » 17) |
 | Barre masquable (bouton + Ctrl+\\) | ✓ (D-161) | ✓ (D-161) | ✓ | ✓ |
 | Largeur réglable par son bord | ✓ (D-161) | ✓ | ✓ | ✓ (D-161) |
@@ -24,12 +24,12 @@ Légende : ✓ présent · — sans objet (avec la raison) · ✗ manque (lot et
 
 | Fonction | Vault | Contacts | Library | Calendar |
 |---|---|---|---|---|
-| Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y sous Windows) | ✓ (D-161) | ✓ (D-161) | ✓ (audit 01/12 : dernier changement de la Library, quelle que soit la page ; Ctrl+Y) | ✓ (audit 01/12 : rétablir ajouté, corbeille comprise) |
+| Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y sous Windows) | ✓ (D-161) | ✓ (D-161) | ✓ (audit 01/12 : dernier changement de la Library, quelle que soit la page ; Ctrl+Y) | ✓ (audit 01/12 : rétablir ajouté) |
 | Ctrl+F : la recherche de l'onglet | ✓ | ✓ (D-161) | ✓ (D-161) | ✓ (D-161 : boîte de recherche) |
 | Ctrl+N : nouvel élément | ✓ | ✓ | ✓ | ✓ |
 | Sélection multiple et actions groupées | ✓ (D-161 : Ctrl/Maj+clic) | ✓ (D-161) | ✓ (cases des tables) | — (une carte à la fois, glisser) |
 | Dupliquer (menu, Ctrl+D) | ✓ | ✓ (D-161) | ✓ (Ctrl+D : audit 01/12, page visée ou ouverte) | ✓ (Ctrl+D : audit 01/12, carte visée ou montrée) |
-| Suppr → corbeille | ✓ | ✓ | ✓ (blocs ; page visée par son menu : audit 01/12, jamais la page ouverte) | ✓ (audit 01/12 : carte visée ou montrée) |
+| Suppr → corbeille | ✓ | ✓ | ✓ (blocs ; page visée par son menu : audit 01/12, jamais la page ouverte) | Suppr efface (D-166), Ctrl+Z la rend |
 | Raccourci affiché dans le menu (réglé en Paramètres › Shortcuts) | ✓ | ✓ (audit 01/12) | ✓ (audit 01/12) | ✓ (audit 01/12) |
 | Où l'élément apparaît ailleurs (Linked) | — (contacts liés) | ✓ (audit 01/12 : éléments du Vault, événements et tâches, pages de la Library) | ✓ (mentions, champs Contact) | ✓ (personnes, From Cleis) |
 | Exporter | ✓ (CSV, chiffré) | ✓ (vCard) | ✓ (page en Markdown : audit 01/12) | ✓ (.ics, lien publié : D-163) |

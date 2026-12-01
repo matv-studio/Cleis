@@ -109,6 +109,7 @@ const P = {
   starFill: '<path fill="currentColor" d="m8 2 1.8 3.8 4.1.5-3 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1-3-2.9 4.1-.5Z"/>',
   autoscroll: '<circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r=".8" fill="currentColor"/><path d="m6 5.3 2-2 2 2M6 10.7l2 2 2-2"/>',
   chevronL: '<path d="m10 4-4 4 4 4"/>',
+  chevronU: '<path d="m4 10 4-4 4 4"/>',
   panelLeft: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/>',
   panelRight: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/>',
   repeat: '<path d="M2.5 7V6a2 2 0 0 1 2-2h9l-2-2M13.5 9v1a2 2 0 0 1-2 2h-9l2 2"/>',

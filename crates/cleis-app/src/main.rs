@@ -285,23 +285,9 @@ fn main() {
                                                 cleis_app::screens::agenda::Detail::Task(t.id)
                                             });
                                     }
-                                    // D-161: two events and a task in the calendar's trash.
-                                    "trash" => {
-                                        let ev: Vec<_> =
-                                            s.agenda.events.iter().take(2).cloned().collect();
-                                        let tk: Vec<_> =
-                                            s.agenda.tasks.iter().take(1).cloned().collect();
-                                        for e in ev {
-                                            let _ = s.vault.delete_event(e.id);
-                                            s.agenda.events.retain(|x| x.id != e.id);
-                                            s.agenda.trash_events.push(e);
-                                        }
-                                        for k in tk {
-                                            let _ = s.vault.delete_task(k.id);
-                                            s.agenda.tasks.retain(|x| x.id != k.id);
-                                            s.agenda.trash_tasks.push(k);
-                                        }
-                                        s.agenda.trash_open = true;
+                                    // 01/12: the From Cleis panel open.
+                                    "cleis-open" => {
+                                        s.prefs.folded_sections.insert("cal-sec-cleis-open".into());
                                     }
                                     "month-weekends" => {
                                         s.prefs.calendar.span = "month".into();

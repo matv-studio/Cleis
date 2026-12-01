@@ -113,6 +113,9 @@
   modifiable dans Settings), From Cleis replié par défaut, barre latérale du calendrier qui
   défile. Captures : `settings-connect`, `settings-colour`, `settings-wheel`, `subscribe-wheel`,
   `--cal detail-google`. À faire par l'utilisateur : droits Google sensibles + vérification.
+- 01/12 (suite) : D-166, maquettes D-165 validées ; corbeille du calendrier retirée (Suppr
+  efface, Ctrl+Z), From Cleis en volet fin (flèche haut / bas), Going? ajusté, tables de projets
+  No. › Project › Client sans Type. Suite : Library étapes D, C, E.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

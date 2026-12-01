@@ -45,8 +45,6 @@ pub enum CtxTarget {
     LibTrash,
     /// The contacts' Trash (D-161, as the Vault's).
     ContactTrash,
-    /// The calendar's Trash (D-161).
-    CalTrash,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1441,45 +1439,6 @@ pub fn render(
                     ),
                     cx,
                     |this, _, cx| this.ask_empty_contact_trash(cx),
-                )
-            });
-            (r.menu, None)
-        }
-        CtxTarget::CalTrash => {
-            let mut r = Rows::new(t);
-            r.row(act(
-                item("cx-caltrash-open", t, "trash", tr("Open"), None, false),
-                cx,
-                |this, _, cx| this.open_cal_trash(cx),
-            ));
-            r.sep();
-            let empty = s.agenda.trash_events.is_empty() && s.agenda.trash_tasks.is_empty();
-            r.row(if empty {
-                plain(
-                    item(
-                        "cx-caltrash-empty",
-                        t,
-                        "trash",
-                        tr("Empty trash…"),
-                        None,
-                        true,
-                    )
-                    .opacity(0.45),
-                    cx,
-                )
-                .into_any_element()
-            } else {
-                act(
-                    item(
-                        "cx-caltrash-empty",
-                        t,
-                        "trash",
-                        tr("Empty trash…"),
-                        None,
-                        true,
-                    ),
-                    cx,
-                    |this, _, cx| this.ask_empty_cal_trash(cx),
                 )
             });
             (r.menu, None)
@@ -2979,14 +2938,6 @@ impl CleisApp {
         } else if s.agenda.subscribe.is_some() {
             // "Subscribe to a calendar" (D-163).
             s.agenda.subscribe = None;
-            true
-        } else if s.tab == crate::app::Tab::Calendar
-            && s.agenda.trash_open
-            && s.agenda.form.is_none()
-            && s.agenda.detail.is_none()
-        {
-            // The calendar's trash (D-161): Esc goes back to the days.
-            s.agenda.trash_open = false;
             true
         } else if s.tab == crate::app::Tab::Library && s.library.files.viewer.is_some() {
             // The file viewer (D-157), over the Library.

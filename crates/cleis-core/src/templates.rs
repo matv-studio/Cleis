@@ -119,13 +119,14 @@ pub fn options(t: Template, currency: &str, tr: &dyn Fn(&str) -> String) -> Opti
                     true,
                 ),
                 (field("client", tr("Client"), FieldKind::Contact), true),
+                // Offered, off by default (01/12/2026).
                 (
                     field(
                         "type",
                         tr("Type"),
                         choice(tr, &[("Project", None), ("Tender", None)]),
                     ),
-                    true,
+                    false,
                 ),
                 (
                     field(
@@ -302,13 +303,13 @@ pub fn build(
                     let _ = p.put_field(f);
                 }
             }
-            // The title goes after the "No." and the client (mockup Lib-Projects).
+            // No. › Project › Client (01/12/2026): the title right after the number.
             if t == Template::ProjectTable {
                 let at = p
                     .fields()
                     .iter()
                     .filter(|f| f.id != TITLE)
-                    .take_while(|f| f.id == "no" || f.id == "client" || f.id == "type")
+                    .take_while(|f| f.id == "no")
                     .count();
                 let _ = p.move_field(TITLE, at);
             } else {
@@ -424,8 +425,7 @@ mod tests {
                 assert_eq!(
                     ids,
                     [
-                        "no", "client", "type", TITLE, "status", "billing", "people", "due",
-                        "tasks"
+                        "no", TITLE, "client", "status", "billing", "people", "due", "tasks"
                     ]
                 );
                 assert_eq!(p.views().len(), 3);

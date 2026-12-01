@@ -8411,22 +8411,34 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("contacts-sidebar", cx));
     assert!(window_has(cx, h, "cf-import"));
 
-    // Calendar: an event deleted goes to its trash; restored; found by the search.
+    // Calendar (no trash, 01/12/2026): an event deleted is erased; Ctrl+Z brings it back; found
+    // by the search.
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    assert!(!window_has(cx, h, "cal-trash"));
     let (ev, title, e0) = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        let e = &s.agenda.events[0];
+        let e = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| e.outside.is_none())
+            .unwrap();
         (e.id, e.title.clone(), s.agenda.events.len())
     });
     app.update(cx, |a, cx| a.delete_work(Some(ev), None, cx));
-    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 1);
-    act(cx, h, |w, cx| w.click("cal-trash", cx));
-    let restore: &'static str = format!("calrestore-{ev}").leak();
-    assert!(window_has(cx, h, restore));
-    act(cx, h, |w, cx| w.click(restore, cx));
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0 - 1);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.trash_events.is_empty());
+        assert!(!s.vault.trashed_events().unwrap().iter().any(|e| e.id == ev));
+        assert!(!s.vault.events().unwrap().iter().any(|e| e.id == ev));
+    });
+    assert!(app.update(cx, |a, cx| a.agenda_undo(false, cx)));
     assert_eq!(read(cx, &|s| s.agenda.events.len()), e0);
-    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 0);
-    act(cx, h, |w, cx| w.click("cal-trash-close", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.vault.events().unwrap().iter().any(|e| e.id == ev));
+    });
     act(cx, h, |w, cx| {
         w.click("cal-search", cx);
         w.input(&title, cx);
@@ -8460,15 +8472,13 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.press("delete", cx));
     assert_eq!(read(cx, &|s| s.agenda.events.len()), e0 - 1);
-    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 1);
     act(cx, h, |w, cx| w.press("ctrl-z", cx));
     assert_eq!(read(cx, &|s| s.agenda.events.len()), e0);
-    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 0);
     act(cx, h, |w, cx| w.press("ctrl-shift-z", cx));
-    assert_eq!(read(cx, &|s| s.agenda.trash_events.len()), 1);
+    assert_eq!(read(cx, &|s| s.agenda.events.len()), e0 - 1);
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(s.vault.trashed_events().unwrap().iter().any(|e| e.id == ev));
+        assert!(!s.vault.events().unwrap().iter().any(|e| e.id == ev));
     });
     act(cx, h, |w, cx| w.press("ctrl-z", cx));
     assert_eq!(read(cx, &|s| s.agenda.events.len()), e0);

@@ -421,7 +421,12 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
                     .test_support(),
             );
         }
-        d = d.child(super::agenda::prop_row(t, tr("Going?"), seg));
+        // Wrapped around its three options, not stretched to the panel's width.
+        d = d.child(super::agenda::prop_row(
+            t,
+            tr("Going?"),
+            div().flex().child(seg),
+        ));
     }
     if !c.writable() {
         d = d.child(

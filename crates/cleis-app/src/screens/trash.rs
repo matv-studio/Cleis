@@ -420,7 +420,6 @@ impl CleisApp {
             ConfirmAction::DeleteBackups => self.delete_backups(cx),
             ConfirmAction::EmptyLibTrash => self.empty_lib_trash(cx),
             ConfirmAction::EmptyContactTrash => self.empty_contact_trash(cx),
-            ConfirmAction::EmptyCalTrash => self.empty_cal_trash(cx),
             ConfirmAction::EmptyTrash => {
                 s.forget_records();
                 let ids: Vec<_> = s.trash.iter().map(|e| e.id).collect();

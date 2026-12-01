@@ -55,6 +55,27 @@ pub fn reload(s: &mut Session) {
     s.agenda.tasks = v.tasks().unwrap_or_default();
     s.agenda.trash_events = v.trashed_events().unwrap_or_default();
     s.agenda.trash_tasks = v.trashed_tasks().unwrap_or_default();
+    // No trash in the calendar (01/12/2026): what 0.3.1 put there is erased, but for the
+    // deletions still to reach an account.
+    let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut s.agenda.trash_events)
+        .into_iter()
+        .partition(|e| {
+            e.outside.as_ref().is_some_and(|r| {
+                !r.id.is_empty()
+                    && s.prefs
+                        .calendar
+                        .outside
+                        .iter()
+                        .any(|c| c.key == r.calendar && c.writable())
+            })
+        });
+    for e in gone {
+        let _ = v.purge_event(e.id);
+    }
+    s.agenda.trash_events = keep;
+    for k in std::mem::take(&mut s.agenda.trash_tasks) {
+        let _ = v.purge_task(k.id);
+    }
     s.agenda.replies = v.replies().unwrap_or_default();
     s.agenda.groups = v.groups().unwrap_or_default();
     s.agenda.mirrors = v.mirrors().unwrap_or_default();
@@ -2501,9 +2522,15 @@ impl CleisApp {
         }
         self.remember(event.into_iter().collect(), task.into_iter().collect());
         let Some(s) = self.session() else { return };
-        // To the calendar's trash (D-161): restorable until it is emptied.
+        // Deleted for good (01/12/2026: no trash in the calendar; Ctrl+Z brings it back). An
+        // event of an account waits, hidden, until its deletion reaches the account.
         let r = if let Some(id) = event {
-            if let Some(e) = s.agenda.events.iter().find(|x| x.id == id).cloned() {
+            let e = s.agenda.events.iter().find(|x| x.id == id).cloned();
+            let pending = e.as_ref().is_some_and(|e| {
+                e.outside.as_ref().is_some_and(|r| !r.id.is_empty())
+                    && super::outside::cal_of(s, e).is_some_and(|c| c.writable())
+            });
+            if let (true, Some(e)) = (pending, e) {
                 s.agenda.trash_events.push(e);
             }
             s.agenda.events.retain(|x| x.id != id);
@@ -2519,21 +2546,22 @@ impl CleisApp {
                 let _ = s.vault.purge_reply(id, m);
             }
             s.agenda.replies.retain(|r| r.event != id);
-            s.vault.delete_event(id)
-        } else if let Some(id) = task {
-            if let Some(k) = s.agenda.tasks.iter().find(|x| x.id == id).cloned() {
-                s.agenda.trash_tasks.push(k);
+            if pending {
+                s.vault.delete_event(id)
+            } else {
+                s.vault.purge_event(id)
             }
+        } else if let Some(id) = task {
             s.agenda.tasks.retain(|x| x.id != id);
             if s.agenda.task == Some(id) {
                 s.agenda.task = None;
             }
-            s.vault.delete_task(id)
+            s.vault.purge_task(id)
         } else {
             return;
         };
         s.toast = Some(match r {
-            Ok(_) => tr("Moved to the trash").into(),
+            Ok(_) => tr("Deleted · Ctrl+Z to undo").into(),
             Err(e) => crate::trf!("Not saved: {}", e).into(),
         });
         s.agenda.mirror_dirty = true;

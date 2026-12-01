@@ -1926,7 +1926,8 @@ pub fn library(s: &mut crate::app::Session) {
         let _ = projects.put_view(&v);
     }
     let mut site = None;
-    for (i, (no, client, kind, title, status, billing, people, due, _)) in rows.iter().enumerate() {
+    for (i, (no, client, _kind, title, status, billing, people, due, _)) in rows.iter().enumerate()
+    {
         let r = templates::new_row(&projects, PageId::new(), title);
         let tag_ids: Vec<String> = match i % 4 {
             0 => vec![tags[2].id.clone(), tags[3].id.clone()],
@@ -1953,7 +1954,7 @@ pub fn library(s: &mut crate::app::Session) {
         if let Some(c) = contacts.get(*client) {
             let _ = r.set_cell("client", Some(&Cell::Contact(*c)));
         }
-        for (f, l) in [("type", *kind), ("status", *status), ("billing", *billing)] {
+        for (f, l) in [("status", *status), ("billing", *billing)] {
             let _ = r.set_cell(f, choice(f, l).as_ref());
         }
         let ppl: Vec<_> = people.iter().filter_map(|p| who(p)).collect();
