@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-166,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-167,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -24,7 +24,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
    `--tab calendar [--cal week|day|month|month-weekends|tasks|team|trash] [--menu new-work|event-form|
    task-form|bell|people|share]` (`tasks` : fenêtre My Tasks ouverte),
-   `--tab settings --page calendar`, `--cal detail|detail-task|detail-outlook|detail-google|cleis-open` ; Library : `--tab library
+   `--tab settings --page calendar`, `--cal detail|detail-task|detail-outlook|detail-google|cleis-open|picked` ; Library : `--tab library
    [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
    emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select|files|viewer|viewer-sheet|
    viewer-doc|protection|uploading|media|media-sub|media-folder|select-rows]`, `--tab settings --page files`). Serveur : `cargo run -p cleis-server -- init --data DIR

@@ -2860,6 +2860,12 @@ impl CleisApp {
                 if !dup && !trash {
                     return false;
                 }
+                // Several cards picked (D-167): together.
+                if !s.agenda.several.is_empty() && s.agenda.form.is_none() {
+                    s.ctx = None;
+                    self.picked_do(trash, cx);
+                    return true;
+                }
                 let (event, task) = match aimed {
                     Some(CtxTarget::Work(e, t)) => (e, t),
                     _ => match s.agenda.detail {
@@ -2934,6 +2940,10 @@ impl CleisApp {
             true
         } else if s.library.picker.is_some() {
             s.library.picker = None;
+            true
+        } else if s.tab == crate::app::Tab::Calendar && !s.agenda.several.is_empty() {
+            // Cards picked together (D-167): Esc lets them go.
+            s.agenda.several.clear();
             true
         } else if s.agenda.subscribe.is_some() {
             // "Subscribe to a calendar" (D-163).

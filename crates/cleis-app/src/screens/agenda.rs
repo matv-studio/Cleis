@@ -72,6 +72,8 @@ pub struct AgendaUi {
     /// Outside calendars (D-163): those being read, my answers to send, when each link was
     /// last tried, when Outlook was, when my published link was checked and what it holds.
     pub outside_busy: std::collections::BTreeSet<String>,
+    /// Cards picked by Ctrl+click or Shift+click (D-167): (event, task), in the order picked.
+    pub several: Vec<(Option<EventId>, Option<TaskId>)>,
     /// Answers to send: (calendar key, event id there, answer).
     pub outside_answers: Vec<(String, String, String)>,
     pub outside_tried: std::collections::BTreeMap<String, i64>,
@@ -860,7 +862,10 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                         crate::ui::tab_in(key, dir, body).into_any_element()
                                     }
                                 })
-                                .children(above.map(|a| over(a, t))),
+                                .children(above.map(|a| over(a, t)))
+                                .when(!s.agenda.several.is_empty(), |d| {
+                                    d.child(picked_bar(s, t, cx))
+                                }),
                         ),
                 )
                 .children(beside),
@@ -1582,6 +1587,12 @@ fn card(
         (Item::Task(k), Some(Detail::Task(i))) => k.id == i,
         _ => false,
     };
+    // One of several picked (D-167): the accent around it, a hint of it inside.
+    let in_several = match &item {
+        Item::Event(e) => s.agenda.several.contains(&(Some(e.id), None)),
+        Item::Task(k) => s.agenda.several.contains(&(None, Some(k.id))),
+        Item::Mirror(..) => false,
+    };
     let mut d = div()
         .id(id.clone())
         .group(group.clone())
@@ -1600,6 +1611,9 @@ fn card(
         .pl(px(if bar.is_some() { 11. } else { 8. }))
         .pr(px(if line { 6. } else { 8. }))
         .when(done || mirror, |d| d.opacity(0.55))
+        .when(in_several, |d| {
+            d.border_color(t.accent_text).bg(t.accent_soft)
+        })
         .when_some(bar, |d, c| {
             d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(c))
         });
@@ -1726,14 +1740,83 @@ fn card(
             gpui_kit::MouseButton::Right,
             super::ctx::on_right(card_target, cx),
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
-            this.show_work(event, task, cx);
-        }))
+        .on_click(
+            cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                cx.stop_propagation();
+                let m = ev.modifiers();
+                if !mirror && (m.secondary(cx) || m.shift) {
+                    this.pick_work(event, task, window, cx);
+                } else {
+                    this.clear_picks(cx);
+                    this.show_work(event, task, cx);
+                }
+            }),
+        )
         .child(handle(Edge::Start))
         .child(handle(Edge::End))
         .test_support()
         .into_any_element()
+}
+
+/// The cards picked together (D-167): how many, Duplicate, Delete, the cross that lets them go;
+/// floating at the bottom of the days.
+fn picked_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let n = s.agenda.several.len();
+    let keys = |name: &str| s.prefs.app_key(name);
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(16.))
+        .flex()
+        .justify_center()
+        .child(crate::ui::drop_in(
+            div()
+                .id("cal-picked")
+                .occlude()
+                .h(px(40.))
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .rounded(RADIUS_LG)
+                .bg(t.surface_raised)
+                .border_1()
+                .border_color(t.line_strong)
+                .shadow_lg()
+                .child(
+                    div()
+                        .px(px(10.))
+                        .text_size(TEXT_SM)
+                        .font_weight(W_MEDIUM)
+                        .child(crate::trf!("{} selected", n)),
+                )
+                .child(div().w(px(1.)).h(px(20.)).bg(t.line))
+                .child(
+                    button("cal-picked-dup", t, BtnKind::Ghost, true)
+                        .child(icon("copy", 13., t.text_muted))
+                        .child(tr("Duplicate"))
+                        .tooltip(tip(keys("duplicate")))
+                        .on_click(cx.listener(|this, _, _, cx| this.picked_do(false, cx)))
+                        .test_support(),
+                )
+                .child(
+                    button("cal-picked-delete", t, BtnKind::Ghost, true)
+                        .text_color(t.danger_text)
+                        .child(icon("trash", 13., t.danger_text))
+                        .child(tr("Delete"))
+                        .tooltip(tip(keys("trash")))
+                        .on_click(cx.listener(|this, _, _, cx| this.picked_do(true, cx)))
+                        .test_support(),
+                )
+                .child(
+                    icon_button("cal-picked-clear", t, "x", true)
+                        .tooltip(tip(tr("Clear the selection")))
+                        .on_click(cx.listener(|this, _, _, cx| this.clear_picks(cx)))
+                        .test_support(),
+                )
+                .test_support(),
+        ))
 }
 
 /// "All day" in the reader's language inside a card's meta.
@@ -5163,9 +5246,84 @@ impl CleisApp {
         cx.notify();
     }
 
+    /// Ctrl+click or Shift+click on a card (D-167): added to the cards picked, or taken out; the
+    /// card shown joins them. The keyboard goes to the calendar (Del, Ctrl+D, Esc).
+    pub fn pick_work(
+        &mut self,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        if s.agenda.several.is_empty() {
+            match s.agenda.detail.take() {
+                Some(Detail::Event(e)) => s.agenda.several.push((Some(e), None)),
+                Some(Detail::Task(k)) => s.agenda.several.push((None, Some(k))),
+                None => {}
+            }
+        }
+        let key = (event, task);
+        if let Some(i) = s.agenda.several.iter().position(|x| *x == key) {
+            s.agenda.several.remove(i);
+        } else {
+            s.agenda.several.push(key);
+        }
+        s.agenda.detail = None;
+        let focus = s.main_focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub fn clear_picks(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session()
+            && !s.agenda.several.is_empty()
+        {
+            s.agenda.several.clear();
+            cx.notify();
+        }
+    }
+
+    /// The cards picked, deleted or duplicated together: one Ctrl+Z takes it all back.
+    pub fn picked_do(&mut self, delete: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let picks = std::mem::take(&mut s.agenda.several);
+        let before = s.agenda.undo.len();
+        for (e, k) in &picks {
+            if delete {
+                self.delete_work(*e, *k, cx);
+            } else {
+                self.duplicate_work(*e, *k, cx);
+            }
+        }
+        let Some(s) = self.session() else { return };
+        // The steps made one by one, merged into one.
+        if s.agenda.undo.len() > before + 1 {
+            let mut all = UndoStep::default();
+            for st in s.agenda.undo.drain(before..) {
+                all.events.extend(st.events);
+                all.tasks.extend(st.tasks);
+                all.trashed_events.extend(st.trashed_events);
+                all.trashed_tasks.extend(st.trashed_tasks);
+            }
+            s.agenda.undo.push(all);
+        }
+        let n = picks.len();
+        s.toast = Some(if delete {
+            crate::trf!("{} deleted · Ctrl+Z to undo", n).into()
+        } else {
+            crate::trf!("{} duplicated", n).into()
+        });
+        cx.notify();
+    }
+
     /// A click in the void of the calendar: the card shown closes (30/11/2026).
     pub fn close_work_detail(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        if !s.agenda.several.is_empty() {
+            s.agenda.several.clear();
+            cx.notify();
+        }
         if s.agenda.detail.is_some() {
             s.agenda.detail = None;
             s.agenda.subtask = None;

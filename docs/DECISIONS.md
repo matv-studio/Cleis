@@ -1967,6 +1967,16 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - **Tables de projets** (modèle Project table) : No. › Project › Client ; Type proposé dans les
     options du modèle mais décoché. Les tables existantes gardent leurs colonnes.
 
+- **D-167 (01/12/2026) — avant la 0.3.2 : recherche et sélection du calendrier** (audit B1.5,
+  B2.3 ; « tout ce qui manque avant la nouvelle release »).
+  - Recherche de la Library : sous une page trouvée par son texte ou ses valeurs, la ligne où sont
+    les mots, eux surlignés (`text::find_folded` : la place des mots dans le texte d'origine,
+    accents et casse ignorés ; `text::snippet`).
+  - Calendrier : Ctrl+clic (Cmd sur Mac) ou Maj+clic ajoute une carte à la sélection (la carte
+    montrée la rejoint) ; barre flottante « N selected · Duplicate · Delete · × » ; Suppr et
+    Ctrl+D agissent sur toutes ; un seul Ctrl+Z les rend ; Échap ou un clic dans le vide les
+    laisse.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -2343,6 +2343,12 @@ pub fn library_shot(
         .session()
         .and_then(|s| crate::screens::library::sections(s).first().map(|x| x.0));
     match what {
+        // D-167: a search found in the pages' text, the words highlighted.
+        "search" => {
+            if let Some(s) = app.session() {
+                s.library.query = "calendar".into();
+            }
+        }
         "trash" => app.lib_mode(crate::screens::library::LibMode::Trash, cx),
         "templates" => app.lib_mode(crate::screens::library::LibMode::Templates, cx),
         "new" | "options" => {

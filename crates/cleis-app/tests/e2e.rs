@@ -8941,3 +8941,108 @@ fn library_new_fields_and_views(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// D-167: cards picked together in the calendar (Ctrl+click), deleted with one click and back
+/// with one Ctrl+Z; duplicated by Ctrl+D; Esc lets them go. The Library's search shows the line
+/// where the words are, highlighted.
+#[gpui_kit::test]
+fn calendar_picks_and_search_lines(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let mine: Vec<_> = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .filter(|e| e.outside.is_none() && e.space == s.vault.home_space())
+            .take(2)
+            .map(|e| e.id)
+            .collect()
+    });
+    assert_eq!(mine.len(), 2);
+    let count = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.agenda.events.len(),
+            _ => 0,
+        })
+    };
+    let n0 = count(cx);
+    let h2 = h;
+    for id in &mine {
+        let id = *id;
+        let a2 = app.clone();
+        cx.update_window(h2.into(), move |_, window, cx| {
+            a2.update(cx, |a, cx| a.pick_work(Some(id), None, window, cx));
+        })
+        .unwrap();
+    }
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "cal-picked"));
+    act(cx, h, |w, cx| w.click("cal-picked-delete", cx));
+    assert_eq!(count(cx), n0 - 2);
+    assert!(!window_has(cx, h, "cal-picked"));
+    // One Ctrl+Z: both back.
+    assert!(app.update(cx, |a, cx| a.agenda_undo(false, cx)));
+    assert_eq!(count(cx), n0);
+    // Picked again: Ctrl+D duplicates both, Esc lets go.
+    for id in &mine {
+        let id = *id;
+        let a2 = app.clone();
+        cx.update_window(h.into(), move |_, window, cx| {
+            a2.update(cx, |a, cx| a.pick_work(Some(id), None, window, cx));
+        })
+        .unwrap();
+    }
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.press("ctrl-d", cx));
+    assert_eq!(count(cx), n0 + 2);
+    for id in &mine {
+        let id = *id;
+        let a2 = app.clone();
+        cx.update_window(h.into(), move |_, window, cx| {
+            a2.update(cx, |a, cx| a.pick_work(Some(id), None, window, cx));
+        })
+        .unwrap();
+    }
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.agenda.several.is_empty(),
+        _ => false,
+    }));
+
+    // The Library's search: a page found by its text shows the line.
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    act(cx, h, |w, cx| {
+        w.click("lib-search", cx);
+        w.input("goals, pages", cx);
+    });
+    let found = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.blocks
+                    .iter()
+                    .any(|b| b.text.to_lowercase().contains("goals, pages"))
+            })
+            .map(|(id, _)| *id)
+            .expect("the kick-off notes")
+    });
+    assert!(window_has(cx, h, &format!("lib-found-{found}")));
+}

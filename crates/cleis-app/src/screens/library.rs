@@ -751,8 +751,32 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
                     .child(tr("No page found")),
             );
         }
-        for (id, _) in found {
+        for (id, n) in found {
             list = list.child(node_row(s, id, 0, false, t, cx));
+            // Where the words are, in the page's text or values (D-167), highlighted.
+            if let Some((line, r)) = found_line(n, &q) {
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("lib-found-{id}")))
+                        // Under the title's first letter.
+                        .pl(px(50.))
+                        .pr(px(8.))
+                        .pb(px(4.))
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .truncate()
+                        .child(gpui_kit::StyledText::new(line).with_highlights(vec![(
+                            r,
+                            gpui_kit::HighlightStyle {
+                                color: Some(t.text),
+                                font_weight: Some(gpui_kit::FontWeight::SEMIBOLD),
+                                background_color: Some(t.accent_soft),
+                                ..Default::default()
+                            },
+                        )]))
+                        .test_support(),
+                );
+            }
         }
     } else {
         let favs: Vec<PageId> = s
@@ -1167,6 +1191,24 @@ impl gpui_kit::Render for PageGhost {
             .text_color(gpui_kit::hsla(0., 0., 0.95, 1.))
             .child(self.0.clone())
     }
+}
+
+/// The line of a page where the search's words are (its title aside): a block's text, else a
+/// value of its table; the words' range in it.
+fn found_line(n: &Node, q: &str) -> Option<(String, std::ops::Range<usize>)> {
+    let snip = |text: &str| cleis_core::text::snippet(text, q, 18, 60);
+    if cleis_core::text::fold(&n.meta.title).contains(q) {
+        return None;
+    }
+    n.blocks
+        .iter()
+        .find_map(|b| snip(&cleis_core::inline::parse(&b.text).text))
+        .or_else(|| {
+            n.cells.values().find_map(|c| match c {
+                cleis_core::library::Cell::Text(t) => snip(t),
+                _ => None,
+            })
+        })
 }
 
 fn node_row(
@@ -2987,7 +3029,11 @@ impl CleisApp {
             return;
         }
         if s.library.search.is_none() {
+            let start = s.library.query.clone();
             let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+            if !start.is_empty() {
+                st.update(cx, |i, cx| i.set_value(start, window, cx));
+            }
             let sub = cx.subscribe_in(&st, window, |this, input, ev: &InputEvent, _, cx| {
                 if let InputEvent::Change = ev {
                     let q = input.read(cx).value().to_string();

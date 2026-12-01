@@ -285,6 +285,22 @@ fn main() {
                                                 cleis_app::screens::agenda::Detail::Task(t.id)
                                             });
                                     }
+                                    // D-167: three cards picked together.
+                                    "picked" => {
+                                        let today = cleis_app::screens::agenda::today();
+                                        let picks: Vec<_> = s
+                                            .agenda
+                                            .events
+                                            .iter()
+                                            .filter(|e| {
+                                                e.outside.is_none()
+                                                    && (today..today + 3).contains(&e.day)
+                                            })
+                                            .take(3)
+                                            .map(|e| (Some(e.id), None))
+                                            .collect();
+                                        s.agenda.several = picks;
+                                    }
                                     // 01/12: the From Cleis panel open.
                                     "cleis-open" => {
                                         s.prefs.folded_sections.insert("cal-sec-cleis-open".into());
