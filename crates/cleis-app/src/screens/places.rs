@@ -61,6 +61,19 @@ impl CleisApp {
                 make("", "main", false, window, cx),
                 make("github_pat_…", "", true, window, cx),
             ],
+            // D-174: address of the folder, user, password, file.
+            Provider::WebDav => vec![
+                make(
+                    "https://nas.example-studio.com:5006/home/Cleis",
+                    "",
+                    false,
+                    window,
+                    cx,
+                ),
+                make("", "", false, window, cx),
+                make("", "", true, window, cx),
+                make("", &vault_name, false, window, cx),
+            ],
             _ => vec![
                 make("files.example-studio.com", "", false, window, cx),
                 make("", "22", false, window, cx),
@@ -116,7 +129,10 @@ impl CleisApp {
         };
         if let Some(d) = self.place_mut() {
             d.org_backups = true;
-            let n = if kind == Provider::GitHub { 1 } else { 3 };
+            let n = match kind {
+                Provider::GitHub => 1,
+                _ => 3,
+            };
             let input = d.inputs[n].clone();
             input.update(cx, |i, cx| i.set_value(folder, window, cx));
         }
@@ -190,6 +206,18 @@ impl CleisApp {
                     },
                 )
             }
+            Provider::WebDav => (
+                RemotePlace::WebDav {
+                    url: v[0].trim_end_matches('/').to_owned(),
+                    user: v[1].clone(),
+                    path: v[3].clone(),
+                    cert: d.host_key.clone().unwrap_or_default(),
+                },
+                Secret {
+                    token: v[2].clone(),
+                    ..Default::default()
+                },
+            ),
             _ => (
                 RemotePlace::Sftp {
                     host: v[0].clone(),
@@ -226,11 +254,12 @@ impl CleisApp {
         let kind = match &place {
             RemotePlace::GitHub { .. } => Provider::GitHub,
             RemotePlace::Sftp { .. } => Provider::Sftp,
+            RemotePlace::WebDav { .. } => Provider::WebDav,
             RemotePlace::OneDrive { .. } => Provider::OneDrive,
             RemotePlace::GoogleDrive { .. } => Provider::GoogleDrive,
         };
-        let first_sftp =
-            matches!(&place, RemotePlace::Sftp { host_key, .. } if host_key.is_empty());
+        let first_sftp = matches!(&place, RemotePlace::Sftp { host_key, .. } if host_key.is_empty())
+            || matches!(&place, RemotePlace::WebDav { cert, .. } if cert.is_empty());
         let cache = crate::sync::remote_cache(&self.path);
         let org_backups = self.place_ref().is_some_and(|d| d.org_backups);
         if org_backups && !first_sftp {
@@ -257,7 +286,14 @@ impl CleisApp {
         let c2 = cache.clone();
         let task = cx.background_spawn(async move {
             if first_sftp {
+                // D-174: a server of one's own shows its certificate first (pinned once trusted).
+                if let RemotePlace::WebDav { url, .. } = &p {
+                    return crate::webdav::first_sight(url).map(|k| (Some(k), None));
+                }
                 return crate::sftp::server_key(&p, &sec).map(|k| (Some(k), None));
+            }
+            if matches!(p, RemotePlace::WebDav { .. }) {
+                crate::remote::check(&p, &sec)?;
             }
             crate::remote::download(&p, &sec, &c2)?;
             // D-96: restoring, the key kept beside a vault without a password, if any.
@@ -495,6 +531,53 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         )),
                 );
             "GitHub"
+        }
+        Provider::WebDav => {
+            body = body
+                .child(
+                    div()
+                        .id("dav-address")
+                        .child(field(t, tr("Address of the folder"), inp(0, "dav-url")))
+                        .tooltip(tip(
+                            "Synology: WebDAV Server package, HTTPS port 5006; QNAP: WebDAV in File Services; Nextcloud: its WebDAV address",
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(div().flex_1().child(field(t, tr("User"), inp(1, "dav-user"))))
+                        .child(div().flex_1().child(field(
+                            t,
+                            if d.org_backups { tr("Folder") } else { tr("File") },
+                            inp(3, "dav-file"),
+                        ))),
+                )
+                .child(field(t, tr("Password"), inp(2, "dav-pass")))
+                .when_some(d.host_key.clone(), |b, k| {
+                    b.child(
+                        row(t, false)
+                            .child(
+                                div()
+                                    .id("dav-cert-label")
+                                    .flex_1()
+                                    .tooltip(tip(
+                                        "Checked at each connection; a change stops the sync. Compare it with the one in your server's settings.",
+                                    ))
+                                    .child(tr("Certificate"))
+                                    .test_support(),
+                            )
+                            .child(
+                                div()
+                                    .font_family(FONT_MONO)
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_muted)
+                                    .child(short_key(&crate::webdav::shown(&k))),
+                            )
+                            .child(chip(t, Tone::Neutral, tr("Connect to trust"), false)),
+                    )
+                });
+            "NAS"
         }
         _ => {
             let pick: super::org::Pick = std::rc::Rc::new(|this, i, cx| {

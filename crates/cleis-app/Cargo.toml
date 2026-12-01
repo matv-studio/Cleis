@@ -79,6 +79,9 @@ embed-resource = "3"
 gpui-kit = { version = "=0.11.0", features = ["test-support"] }
 tempfile = "3"
 rusqlite.workspace = true
+# D-174: the tests' WebDAV server (a NAS's certificate of its own).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto", "pem"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }
 
 [lints]

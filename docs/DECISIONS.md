@@ -2084,6 +2084,43 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : largeur des colonnes à la main ; glisser un bloc à côté d'un autre pour créer
     des colonnes (comme Notion) ; image d'aperçu des signets.
 
+- **D-172 (01/12/2026) — la place tient un autre coffre.** Ajouter un compte à synchroniser
+  après un coffre local bloquait (`OtherVault` : identités différentes). Désormais : coffre local
+  vide → la copie en ligne remplace celui-ci sans question ; sinon une boîte demande
+  **Fusionner** (tout est rescellé avec les clés de ce coffre, `Vault::import_from`),
+  **Fusionner, remplacer les identiques** (même identité : nom + utilisateur + adresse, nom +
+  e-mail, titre + jour) ou **Utiliser la copie en ligne** (celui-ci gardé en sauvegarde datée,
+  puis ouverture avec le mot de passe de l'autre). Les deux premiers demandent le mot de passe
+  du coffre en ligne. Écran `screens/other_vault.rs`.
+  - Pourquoi : la fusion sans déchiffrer (D-70) suppose les mêmes clés ; deux coffres créés
+    chacun de leur côté n'en ont aucune en commun.
+- **D-173 (01/12/2026) — stockage d'une place.** (1) Une place qui n'a pas changé depuis la
+  dernière synchronisation n'est pas relue (version : sha GitHub, eTag OneDrive, `id:version`
+  Google, ETag WebDAV ; SFTP relit). (3) Les fichiers de la Library ne vont plus dans la copie
+  du coffre : un fichier par morceau à côté (`<coffre>.f.<id>.<n>.<sha16>`), table
+  `files_apart` dans la copie ; seuls les morceaux nouveaux partent, seuls ceux qui manquent
+  viennent. (5) L'historique d'une page est réduit à 90 jours (instantané Loro « shallow »)
+  quand au moins 50 changements sont plus anciens ; une copie reçue plus ancienne est prise
+  telle quelle si elle couvre la nôtre. Écartés par l'utilisateur : (2) compression, (4)
+  déduplication.
+- **D-174 (01/12/2026) — NAS par WebDAV.** Place « NAS » (Synology : paquet WebDAV Server,
+  HTTPS 5006 ; QNAP ; Nextcloud) : adresse du dossier, utilisateur, mot de passe scellé dans le
+  coffre. HTTPS seulement ; le certificat du NAS (souvent auto-signé) est montré à la première
+  connexion puis épinglé (comme la clé SFTP). Écritures conditionnelles (`If-Match`,
+  `If-None-Match: *`) : deux ordinateurs ne s'écrasent pas. Aussi pour restaurer et pour les
+  sauvegardes de l'organisation.
+  - Noms (demande du 01/12) : menu « Add a place » : Google Drive, OneDrive, NAS, SFTP,
+    GitHub, Folder, chacun expliqué par une info-bulle, jamais de parenthèse dans un libellé.
+    Création d'organisation : « Cleis server » (Install on : NAS, Linux server, This computer)
+    et « Shared folder, no server ».
+  - En suspens : HTTP simple refusé (un NAS sans certificat doit activer HTTPS).
+- **D-175 (01/12/2026) — chiffrement de bout en bout par défaut.** Tout espace créé (boîte
+  New space, imports, contacts de l'organisation, « Uncategorized », calendrier) l'est en
+  End-to-end ; Standard reste un choix. Pourquoi : demande de l'utilisateur ; le serveur ne
+  peut alors rien ouvrir, même avec la clé de l'organisation. Contrepartie : un admin qui n'est
+  pas membre d'un espace ne peut pas y rendre l'accès ; la clé de récupération hors ligne reste
+  la voie de secours.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

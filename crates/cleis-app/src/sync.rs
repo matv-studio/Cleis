@@ -25,6 +25,9 @@ pub enum Provider {
     GitHub,
     /// File on an SSH server (D-65).
     Sftp,
+    /// File on a server of one's own by WebDAV: a NAS, Nextcloud (D-174).
+    #[serde(rename = "webdav")]
+    WebDav,
 }
 
 impl Provider {
@@ -35,6 +38,7 @@ impl Provider {
             Provider::GoogleDrive => "Google Drive",
             Provider::GitHub => "GitHub",
             Provider::Sftp => "SFTP",
+            Provider::WebDav => "NAS",
         }
     }
 }

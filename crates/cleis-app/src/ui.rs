@@ -1546,9 +1546,13 @@ pub fn seg_option(id: impl Into<ElementId>, t: &Tokens, on: bool) -> Stateful<Di
 /// `slide_seg` for a segmented box built by hand (`p(2)`, `border_1`, its options without a
 /// background of their own): the highlight is drawn under the options and slides (D-161).
 pub fn slide_under(key: &str, t: &Tokens, selected: usize, el: Div) -> Div {
-    slide_layer(key, selected, el, 3., t.accent_soft, RADIUS_SM)
-        .bg(t.bg)
-        .rounded(RADIUS_MD)
+    // 01/12/2026: in a column the wrapper would stretch and its background run past the
+    // border; a row around it keeps it to the options' width.
+    div().flex().child(
+        slide_layer(key, selected, el, 3., t.accent_soft, RADIUS_SM)
+            .bg(t.bg)
+            .rounded(RADIUS_MD),
+    )
 }
 
 /// The sliding highlight under the children of `el` (D-161): `inset` from `el`'s edge to its

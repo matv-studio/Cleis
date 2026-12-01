@@ -2635,7 +2635,8 @@ impl CleisApp {
     pub fn org_new_space_quiet(&mut self, name: String, cx: &mut Context<Self>) -> Option<SpaceId> {
         self.org_create_space(
             name,
-            SpaceMode::Standard,
+            // 01/12/2026: end-to-end by default; only members hold the key.
+            SpaceMode::EndToEnd,
             false,
             (false, false, false),
             false,
@@ -2653,7 +2654,8 @@ impl CleisApp {
     ) -> Option<SpaceId> {
         self.org_create_space(
             name,
-            SpaceMode::Standard,
+            // 01/12/2026: end-to-end by default; only members hold the key.
+            SpaceMode::EndToEnd,
             false,
             (true, unfiled, false),
             true,
@@ -2666,7 +2668,8 @@ impl CleisApp {
     pub fn org_new_calendar_space(&mut self, cx: &mut Context<Self>) -> Option<SpaceId> {
         self.org_create_space(
             "Calendar".into(),
-            SpaceMode::Standard,
+            // 01/12/2026: end-to-end by default; only members hold the key.
+            SpaceMode::EndToEnd,
             false,
             (false, false, true),
             false,

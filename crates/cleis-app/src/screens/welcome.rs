@@ -93,16 +93,28 @@ fn restore_card(r: &Restore, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .on_click(cx.listener(move |this, _, _, cx| this.restore_choose(p, cx)))
             .test_support()
     };
-    let remote =
-        |id: &'static str, ico: &str, label: &str, p: Provider, cx: &mut Context<CleisApp>| {
-            tile(id, t, ico, label, r.provider == Some(p))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_place(p, window, cx)))
-                .test_support()
-        };
+    let remote = |id: &'static str,
+                  ico: &str,
+                  label: &str,
+                  p: Provider,
+                  tip_text: &'static str,
+                  cx: &mut Context<CleisApp>| {
+        tile(id, t, ico, label, r.provider == Some(p))
+            .tooltip(tip(tip_text))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_place(p, window, cx)))
+            .test_support()
+    };
     let tiles = div()
         .flex()
         .gap(px(8.))
-        .child(remote("t-github", "repo", "GitHub", Provider::GitHub, cx))
+        .child(remote(
+            "t-github",
+            "repo",
+            "GitHub",
+            Provider::GitHub,
+            "A private repository of your GitHub account",
+            cx,
+        ))
         .child(pick(
             "t-onedrive",
             "cloud",
@@ -127,7 +139,22 @@ fn restore_card(r: &Restore, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             "Network share, Dropbox, USB drive",
             cx,
         ))
-        .child(remote("t-sftp", "server", "SFTP", Provider::Sftp, cx));
+        .child(remote(
+            "t-webdav",
+            "server",
+            "NAS",
+            Provider::WebDav,
+            "Synology, QNAP, Nextcloud (WebDAV)",
+            cx,
+        ))
+        .child(remote(
+            "t-sftp",
+            "window",
+            "SFTP",
+            Provider::Sftp,
+            "Any server or NAS you reach over SSH",
+            cx,
+        ));
     let vault_box = match r.found.get(r.chosen) {
         Some(p) => {
             let when = std::fs::metadata(p)

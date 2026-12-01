@@ -29,6 +29,18 @@ pub enum RemotePlace {
         #[serde(default)]
         host_key: String,
     },
+    /// D-174: a file in a folder of a server of one's own (WebDAV: a Synology or QNAP NAS,
+    /// Nextcloud); the password is the secret's token.
+    WebDav {
+        /// The folder: `https://host:port/path`.
+        url: String,
+        user: String,
+        /// The file's name in the folder.
+        path: String,
+        /// Hex SHA-256 of the server's certificate, pinned at the first connection.
+        #[serde(default)]
+        cert: String,
+    },
     /// The app folder of the Microsoft account's OneDrive (D-104), or a folder the person chose
     /// (D-110).
     OneDrive {
@@ -90,6 +102,9 @@ impl RemotePlace {
             RemotePlace::Sftp {
                 host, user, path, ..
             } => format!("{user}@{host}:{path}"),
+            RemotePlace::WebDav { url, path, .. } => {
+                format!("{} › {path}", url.trim_start_matches("https://"))
+            }
             RemotePlace::OneDrive {
                 path,
                 account,
@@ -262,6 +277,15 @@ pub fn download(place: &RemotePlace, secret: &Secret, to: &Path) -> Result<Versi
             }
         }
         RemotePlace::Sftp { .. } => crate::sftp::download(place, secret, to),
+        RemotePlace::WebDav {
+            url,
+            user,
+            path,
+            cert,
+        } => stored(
+            crate::webdav::read(url, user, &secret.token, cert, path)?,
+            to,
+        ),
         RemotePlace::OneDrive {
             path, api, folder, ..
         } => stored(
@@ -307,6 +331,12 @@ pub fn upload(
             api,
         } => GitHub::new(api, repo, path, branch, &secret.token)?.write(&bytes, version),
         RemotePlace::Sftp { .. } => crate::sftp::upload(place, secret, &bytes),
+        RemotePlace::WebDav {
+            url,
+            user,
+            path,
+            cert,
+        } => crate::webdav::write(url, user, &secret.token, cert, path, &bytes, version),
         RemotePlace::OneDrive {
             path, api, folder, ..
         } => {
@@ -367,6 +397,7 @@ pub fn key_place(place: &RemotePlace) -> RemotePlace {
     match &mut k {
         RemotePlace::GitHub { path, .. }
         | RemotePlace::Sftp { path, .. }
+        | RemotePlace::WebDav { path, .. }
         | RemotePlace::OneDrive { path, .. }
         | RemotePlace::GoogleDrive { name: path, .. } => *path = swap(path),
     }
@@ -421,6 +452,12 @@ pub fn remove(place: &RemotePlace, secret: &Secret) -> Result<(), RemoteError> {
             api,
         } => GitHub::new(api, repo, path, branch, &secret.token)?.delete(),
         RemotePlace::Sftp { .. } => crate::sftp::remove(place, secret),
+        RemotePlace::WebDav {
+            url,
+            user,
+            path,
+            cert,
+        } => crate::webdav::delete(url, user, &secret.token, cert, path),
         RemotePlace::OneDrive {
             path, api, folder, ..
         } => crate::cloud::onedrive_delete(api, folder.as_ref(), path, &secret.token),
@@ -480,6 +517,17 @@ impl RemotePlace {
                 account,
                 folder,
             },
+            RemotePlace::WebDav {
+                url,
+                user,
+                path,
+                cert,
+            } => RemotePlace::WebDav {
+                url,
+                user,
+                path: join(&path),
+                cert,
+            },
             // The app data folder has no folders: the name carries the path.
             RemotePlace::GoogleDrive {
                 name: dir,
@@ -499,6 +547,9 @@ impl RemotePlace {
 /// Checks a folder place can be reached with its secret (GitHub: the repository is visible).
 pub fn check(place: &RemotePlace, secret: &Secret) -> Result<(), RemoteError> {
     match place {
+        RemotePlace::WebDav {
+            url, user, cert, ..
+        } => crate::webdav::check(url, user, &secret.token, cert),
         RemotePlace::GitHub { repo, api, .. } => {
             let gh = GitHub::new(api, repo, "", "main", &secret.token)?;
             let url = format!(
@@ -930,6 +981,7 @@ pub fn piece_place(place: &RemotePlace, name: &str) -> RemotePlace {
     match &mut k {
         RemotePlace::GitHub { path, .. }
         | RemotePlace::Sftp { path, .. }
+        | RemotePlace::WebDav { path, .. }
         | RemotePlace::OneDrive { path, .. }
         | RemotePlace::GoogleDrive { name: path, .. } => *path = swap(path),
     }
@@ -1026,6 +1078,12 @@ pub fn current_version(place: &RemotePlace, secret: &Secret) -> Result<Version, 
             api,
         } => GitHub::new(api, repo, path, branch, &secret.token)?.sha(),
         RemotePlace::Sftp { .. } => Ok(None),
+        RemotePlace::WebDav {
+            url,
+            user,
+            path,
+            cert,
+        } => crate::webdav::version(url, user, &secret.token, cert, path),
         RemotePlace::OneDrive {
             path, api, folder, ..
         } => crate::cloud::onedrive_version(api, folder.as_ref(), path, &secret.token),

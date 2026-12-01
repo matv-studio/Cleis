@@ -1930,3 +1930,205 @@ fn a_place_holding_another_vault(cx: &mut TestAppContext) {
     // A dated backup of what was here.
     assert!(!cleis_app::sync::backups(&path2).is_empty());
 }
+
+/// D-174: a NAS's WebDAV server for the tests: HTTPS with a certificate of its own, Basic
+/// sign-in, files with ETags (If-Match / If-None-Match), PROPFIND on the folder.
+/// The NAS's files: path → (version, content).
+type DavFiles = Arc<Mutex<HashMap<String, (u32, Vec<u8>)>>>;
+
+fn fake_webdav() -> (String, DavFiles) {
+    let files: DavFiles = Arc::default();
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let der = cert.cert.der().clone();
+    let key = rustls::pki_types::PrivateKeyDer::try_from(cert.signing_key.serialize_der()).unwrap();
+    let config = Arc::new(
+        rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![der], key)
+        .unwrap(),
+    );
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let f2 = files.clone();
+    std::thread::spawn(move || {
+        for stream in l.incoming() {
+            let Ok(tcp) = stream else { continue };
+            let (config, files) = (config.clone(), f2.clone());
+            std::thread::spawn(move || {
+                let conn = rustls::ServerConnection::new(config).unwrap();
+                let mut tls = rustls::StreamOwned::new(conn, tcp);
+                let mut r = BufReader::new(&mut tls);
+                let mut line = String::new();
+                if r.read_line(&mut line).is_err() {
+                    return;
+                }
+                let mut parts = line.split_whitespace();
+                let method = parts.next().unwrap_or("").to_owned();
+                let path = unpct(parts.next().unwrap_or(""));
+                let mut headers: HashMap<String, String> = HashMap::new();
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).is_err() || h.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = h.trim_end().split_once(':') {
+                        headers.insert(k.to_ascii_lowercase(), v.trim().to_owned());
+                    }
+                }
+                let len: usize = headers
+                    .get("content-length")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0u8; len];
+                let _ = r.read_exact(&mut body);
+                drop(r);
+                let send = |tls: &mut rustls::StreamOwned<
+                    rustls::ServerConnection,
+                    std::net::TcpStream,
+                >,
+                            status: u16,
+                            etag: Option<String>,
+                            body: &[u8]| {
+                    let mut head =
+                        format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\n", body.len());
+                    if let Some(e) = etag {
+                        head.push_str(&format!("ETag: {e}\r\n"));
+                    }
+                    head.push_str("Connection: close\r\n\r\n");
+                    let _ = tls.write_all(head.as_bytes());
+                    if method != "HEAD" {
+                        let _ = tls.write_all(body);
+                    }
+                    let _ = tls.flush();
+                    tls.conn.send_close_notify();
+                    let _ = tls.flush();
+                };
+                // Basic lea:nas-pass.
+                let good = format!("Basic {}", data_encoding::BASE64.encode(b"lea:nas-pass"));
+                if headers.get("authorization") != Some(&good) {
+                    return send(&mut tls, 401, None, b"");
+                }
+                let mut files = files.lock().unwrap();
+                match method.as_str() {
+                    "PROPFIND" if path.trim_end_matches('/') == "/home/Cleis" => {
+                        send(&mut tls, 207, None, b"<multistatus/>")
+                    }
+                    "PROPFIND" => send(&mut tls, 404, None, b""),
+                    "GET" | "HEAD" => match files.get(&path) {
+                        Some((v, b)) => {
+                            let b = b.clone();
+                            send(&mut tls, 200, Some(format!("\"v{v}\"")), &b)
+                        }
+                        None => send(&mut tls, 404, None, b""),
+                    },
+                    "PUT" => {
+                        let now = files.get(&path).map(|(v, _)| format!("\"v{v}\""));
+                        let fine =
+                            match (headers.get("if-match"), headers.get("if-none-match"), &now) {
+                                (Some(m), _, Some(n)) => m == n,
+                                (Some(_), _, None) => false,
+                                (None, Some(_), Some(_)) => false,
+                                _ => true,
+                            };
+                        if !fine {
+                            return send(&mut tls, 412, None, b"");
+                        }
+                        let v = files.get(&path).map_or(1, |(v, _)| v + 1);
+                        files.insert(path, (v, body));
+                        send(&mut tls, 201, Some(format!("\"v{v}\"")), b"")
+                    }
+                    "DELETE" => {
+                        files.remove(&path);
+                        send(&mut tls, 204, None, b"")
+                    }
+                    _ => send(&mut tls, 405, None, b""),
+                }
+            });
+        }
+    });
+    (
+        format!("https://127.0.0.1:{}/home/Cleis", addr.port()),
+        files,
+    )
+}
+
+/// Scenario (D-174): Settings › Sync & backups › Add a place › NAS (WebDAV): the NAS's address,
+/// user and password; Connect shows its certificate, Connect again trusts it; the vault and the
+/// Library's pieces go there and sync; a wrong password is said.
+#[gpui_kit::test]
+fn a_nas_by_webdav(cx: &mut TestAppContext) {
+    let (url, files) = fake_webdav();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    unlock(cx, h);
+    let file = cleis_core::PageId::new();
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let space = s.vault.home_space();
+        let key = s.vault.blob_key(space).unwrap();
+        let sealed = key.seal(file, 0, b"a scan").unwrap();
+        s.vault.put_sealed_blob(space, file, 0, &sealed).unwrap();
+    });
+    settings_sync(cx, h);
+    act(cx, h, |w, cx| w.click("place-add", cx));
+    act(cx, h, |w, cx| w.click("add-webdav", cx));
+    let fill = |cx: &mut TestAppContext, pass: &'static str| {
+        let u = url.clone();
+        act(cx, h, move |w, cx| {
+            w.click("dav-url", cx);
+            w.press("ctrl-a", cx);
+            w.input(&u, cx);
+            w.click("dav-user", cx);
+            w.press("ctrl-a", cx);
+            w.input("lea", cx);
+            w.click("dav-pass", cx);
+            w.press("ctrl-a", cx);
+            w.input(pass, cx);
+        });
+    };
+    fill(cx, "wrong");
+    act(cx, h, |w, cx| w.click("place-connect", cx));
+    until(cx, "the certificate shown", |cx| {
+        window_has(cx, h, "dav-cert-label")
+    });
+    act(cx, h, |w, cx| w.click("place-connect", cx));
+    until(cx, "the password refused", |cx| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.place.as_ref().is_some_and(|d| d.error.is_some()),
+            _ => false,
+        })
+    });
+    fill(cx, "nas-pass");
+    act(cx, h, |w, cx| w.click("place-connect", cx));
+    until(cx, "the vault and its piece on the NAS", |_| {
+        let f = files.lock().unwrap();
+        f.contains_key("/home/Cleis/demo.cleis")
+            && f.keys()
+                .any(|k| k.starts_with(&format!("/home/Cleis/demo.f.{file}.0.")))
+    });
+    until(cx, "synced", |cx| {
+        app.read_with(cx, |a, _| {
+            matches!(&a.phase, Phase::Main(s) if s.sync.provider == cleis_app::sync::Provider::WebDav
+                && !s.sync.busy && s.sync.last_sync.is_some() && s.sync.last_error.is_none())
+        })
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let r = s.sync.remote.as_ref().unwrap();
+        assert!(
+            matches!(r, cleis_app::remote::RemotePlace::WebDav { cert, .. } if cert.len() == 64)
+        );
+        // The password is sealed in the vault, never in the settings beside it.
+        let conf = std::fs::read_to_string(cleis_app::sync::config_path(&path)).unwrap();
+        assert!(!conf.contains("nas-pass"));
+    });
+}

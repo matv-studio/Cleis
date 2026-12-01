@@ -2255,8 +2255,8 @@ fn create_section(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             "create-server",
             server,
             OrgPlace::Nas,
-            "Server",
-            "Access changes at once; members reach it over the network or your VPN",
+            "Cleis server",
+            "Cleis installs its server: access changes at once; members reach it over the network or your VPN",
             "server",
             server_extra,
             cx,
@@ -2265,8 +2265,8 @@ fn create_section(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             "create-folder",
             j.place == OrgPlace::Folder,
             OrgPlace::Folder,
-            "Shared folder",
-            "No server: SharePoint, Google shared drive, NAS share or SFTP; access changes at the next sync",
+            "Shared folder, no server",
+            "SharePoint, Google shared drive, NAS share or SFTP; access changes at the next sync",
             "folder",
             folder_extra,
             cx,
@@ -2282,7 +2282,7 @@ fn create_section(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .when(busy || planned, |b| b.opacity(0.45))
                         .when(planned, |b| {
                             b.tooltip(tip(tr(if unchosen {
-                                "Choose Server or Shared folder"
+                                "Choose Cleis server or Shared folder"
                             } else {
                                 "Choose the shared folder first"
                             })))
@@ -2304,7 +2304,7 @@ fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             OrgPlace::Nas,
             "server",
             "NAS",
-            "Cleis installs the server on your NAS over SSH (QNAP, Synology, other Linux NAS)",
+            "Cleis installs its server on your NAS over SSH (QNAP, Synology, other Linux NAS); to keep only your own vault there, Sync & backups › NAS",
         ),
         (
             OrgPlace::Linux,
@@ -2391,7 +2391,7 @@ fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .child(div().flex_1().child(tr("Where")))
+                .child(div().flex_1().child(tr("Install on")))
                 .child(seg),
         )
         .child(body)
@@ -2996,6 +2996,16 @@ pub fn backups(s: &Session, path: &std::path::Path, t: &Tokens, cx: &mut Context
                                 .child(tr("GitHub"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_org_backup_place(crate::sync::Provider::GitHub, window, cx)
+                                }))
+                                .test_support(),
+                        )
+                        .child(
+                            button("obk-webdav", t, BtnKind::Default, true)
+                                .child(icon("server", 14., t.text))
+                                .child(tr("NAS"))
+                                .tooltip(crate::ui::tip(tr("Synology, QNAP, Nextcloud over WebDAV: the NAS keeps the file, no Cleis server to install")))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_org_backup_place(crate::sync::Provider::WebDav, window, cx)
                                 }))
                                 .test_support(),
                         )
@@ -4895,7 +4905,8 @@ impl CleisApp {
         if let Some(o) = org_mut(self) {
             o.ui.new_space = Some(SpaceForm {
                 name,
-                mode: SpaceMode::Standard,
+                // 01/12/2026: end-to-end by default.
+                mode: SpaceMode::EndToEnd,
                 reserved: false,
             });
         }

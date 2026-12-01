@@ -543,6 +543,7 @@ impl Local for Shared {
             status: a.status,
             body: a.body,
             cert: [0; 32],
+            etag: None,
         }
     }
 }

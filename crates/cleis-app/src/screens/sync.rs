@@ -98,7 +98,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
     );
     let ico = |p: Provider| match p {
         Provider::GitHub => "repo",
-        Provider::Sftp => "server",
+        Provider::Sftp | Provider::WebDav => "server",
         Provider::Folder => "folder",
         _ => "cloud",
     };
@@ -267,8 +267,14 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
     // "Add a place" and its menu (mockup 49g).
     let add = |first: bool, cx: &mut Context<CleisApp>| {
         let shown = open.as_deref() == Some("add");
-        let item = |id: &'static str, icon_name: &'static str, label: &'static str, p: Provider| {
+        // 01/12/2026: each place says what it is; what it needs is in its tooltip.
+        let item = |id: &'static str,
+                    icon_name: &'static str,
+                    label: &'static str,
+                    tip_text: &'static str,
+                    p: Provider| {
             menu_item(id, t, Some(icon_name), tr(label).to_owned(), false)
+                .tooltip(tip(tip_text))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(s) = this.session() {
                         s.place_menu = None;
@@ -281,7 +287,9 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                             this.start_cloud(crate::cloud::Cloud::Microsoft, window, cx)
                         }
                         Provider::Folder => this.choose_sync_folder(Provider::Folder, cx),
-                        Provider::GitHub | Provider::Sftp => this.open_place(p, window, cx),
+                        Provider::GitHub | Provider::Sftp | Provider::WebDav => {
+                            this.open_place(p, window, cx)
+                        }
                     }
                 }))
                 .test_support()
@@ -289,22 +297,49 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         let menu = menu_box(t)
             .top(px(32.))
             .right_0()
-            .w(px(220.))
+            .w(px(240.))
             .child(item(
                 "add-gdrive",
                 "cloud",
                 "Google Drive",
+                "Your Google account; Cleis sees only its own files",
                 Provider::GoogleDrive,
             ))
             .child(item(
                 "add-onedrive",
                 "cloud",
                 "OneDrive",
+                "Your Microsoft account; Cleis sees only its own folder",
                 Provider::OneDrive,
             ))
-            .child(item("add-folder", "folder", "Folder", Provider::Folder))
-            .child(item("add-github", "repo", "GitHub", Provider::GitHub))
-            .child(item("add-sftp", "server", "SFTP", Provider::Sftp));
+            .child(item(
+                "add-webdav",
+                "server",
+                "NAS",
+                "Synology, QNAP, Nextcloud over WebDAV: the NAS keeps the file, no Cleis server to install",
+                Provider::WebDav,
+            ))
+            .child(item(
+                "add-sftp",
+                "window",
+                "SFTP",
+                "Any server or NAS you reach over SSH",
+                Provider::Sftp,
+            ))
+            .child(item(
+                "add-github",
+                "repo",
+                "GitHub",
+                "A private repository of your GitHub account",
+                Provider::GitHub,
+            ))
+            .child(item(
+                "add-folder",
+                "folder",
+                "Folder",
+                "A folder on this computer, a network share, or one kept in step by Dropbox or iCloud",
+                Provider::Folder,
+            ));
         div()
             .relative()
             .child(
