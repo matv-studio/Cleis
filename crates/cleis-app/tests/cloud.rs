@@ -352,6 +352,107 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                     }
                     return;
                 }
+                // D-165: Google Calendar (the calendars of `calendars`, the first primary).
+                if method == "GET" && path == "/calendar/v3/users/me/calendarList" {
+                    let v: Vec<_> = st
+                        .calendars
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (id, name, edit))| {
+                            serde_json::json!({
+                                "id": id, "summary": name, "primary": i == 0,
+                                "accessRole": if *edit { "owner" } else { "reader" },
+                            })
+                        })
+                        .collect();
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "items": v })),
+                    );
+                    return;
+                }
+                if let Some(rest) = path.strip_prefix("/calendar/v3/calendars/") {
+                    let (cal, rest) = rest.split_once('/').unwrap_or((rest, ""));
+                    let cal = unpct(cal);
+                    let id = rest.strip_prefix("events/").map(unpct);
+                    let mut all = st.events.lock().unwrap();
+                    match (method.as_str(), id) {
+                        ("GET", None) => {
+                            assert_eq!(q.get("singleEvents").map(String::as_str), Some("true"));
+                            assert!(q.contains_key("timeMin") && q.contains_key("timeMax"));
+                            let v = all.get(&cal).cloned().unwrap_or_default();
+                            reply(
+                                &mut stream,
+                                200,
+                                &[],
+                                &json(serde_json::json!({ "items": v })),
+                            );
+                        }
+                        ("POST", None) => {
+                            let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                            let n = st.made.fetch_add(1, Ordering::SeqCst) + 1;
+                            v["id"] = format!("gev{n}").into();
+                            v["etag"] = "\"e1\"".into();
+                            v["organizer"] = serde_json::json!({ "self": true });
+                            if v["conferenceData"]["createRequest"].is_object() {
+                                assert_eq!(
+                                    q.get("conferenceDataVersion").map(String::as_str),
+                                    Some("1")
+                                );
+                                v["hangoutLink"] =
+                                    format!("https://meet.google.com/new-{n}").into();
+                            }
+                            all.entry(cal).or_default().push(v.clone());
+                            reply(&mut stream, 200, &[], &json(v));
+                        }
+                        (m, Some(id)) => {
+                            let Some(list) = all.get_mut(&cal) else {
+                                reply(&mut stream, 404, &[], b"{}");
+                                return;
+                            };
+                            let Some(i) = list.iter().position(|e| e["id"] == id.as_str()) else {
+                                reply(&mut stream, 404, &[], b"{}");
+                                return;
+                            };
+                            match m {
+                                "GET" => {
+                                    let v = list[i].clone();
+                                    reply(&mut stream, 200, &[], &json(v));
+                                }
+                                "PATCH" => {
+                                    let change: serde_json::Value =
+                                        serde_json::from_slice(&body).unwrap();
+                                    for (k, v) in change.as_object().unwrap() {
+                                        list[i][k] = v.clone();
+                                    }
+                                    if let Some(me) = change["attendees"]
+                                        .as_array()
+                                        .and_then(|a| a.iter().find(|x| x["self"] == true))
+                                    {
+                                        st.answers.lock().unwrap().push((
+                                            id.clone(),
+                                            me["responseStatus"].as_str().unwrap().to_owned(),
+                                        ));
+                                    }
+                                    list[i]["etag"] = "\"e2\"".into();
+                                    let v = list[i].clone();
+                                    reply(&mut stream, 200, &[], &json(v));
+                                }
+                                "DELETE" => {
+                                    list.remove(i);
+                                    reply(&mut stream, 204, &[], b"");
+                                }
+                                _ => reply(&mut stream, 400, &[], b"{}"),
+                            }
+                        }
+                        _ => reply(&mut stream, 400, &[], b"{}"),
+                    }
+                    return;
+                }
                 // D-110: OneDrive's own folders (a whole-drive access).
                 if path == "/me/drive/root" {
                     reply(&mut stream, 200, &[], b"{}");
@@ -1144,6 +1245,11 @@ fn folder_places_main_and_copy(cx: &mut TestAppContext) {
 
 /// The browser's answer to Cleis' Outlook sign-in (D-163): the calendars asked for.
 fn outlook_browser(cx: &mut TestAppContext, app: &Entity<CleisApp>) {
+    account_browser(cx, app, "Calendars.ReadWrite");
+}
+
+/// The browser's answer to an account's sign-in (Outlook, Google): `scope` asked for.
+fn account_browser(cx: &mut TestAppContext, app: &Entity<CleisApp>, scope: &str) {
     let url = app.read_with(cx, |a, _| a.outlook_url.clone().expect("Microsoft's page"));
     let q: HashMap<String, String> = url
         .split_once('?')
@@ -1153,7 +1259,7 @@ fn outlook_browser(cx: &mut TestAppContext, app: &Entity<CleisApp>) {
         .filter_map(|kv| kv.split_once('='))
         .map(|(k, v)| (k.to_owned(), unpct(v)))
         .collect();
-    assert!(q["scope"].contains("Calendars.ReadWrite") && q["scope"].contains("offline_access"));
+    assert!(q["scope"].contains(scope));
     let (state, addr) = (
         q["state"].clone(),
         q["redirect_uri"].trim_start_matches("http://").to_owned(),
@@ -1219,7 +1325,8 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    click_now(cx, h, "set-outlook-add");
+    act(cx, h, |w, cx| w.click("set-outlook-add", cx));
+    click_now(cx, h, "set-connect-microsoft");
     outlook_browser(cx, &app);
     let key_a = "ms:lea@example-studio.com:cal-a".to_owned();
     let key_b = "ms:lea@example-studio.com:cal-b".to_owned();
@@ -1356,5 +1463,242 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.vault.events().unwrap().iter().any(|e| e.id == m.id));
+    });
+}
+
+/// Scenario (D-165): Settings › Calendar › Accounts › Connect an account › Google; the browser
+/// comes back; the calendars are listed (the primary shown, one read only) and read: a Meet call
+/// with my answer. Answered Yes, renamed, a new one with a Meet, deleted: each reaches Google.
+/// Changed or cancelled in Google: Cleis follows. Its colour: one's own, then Default.
+#[gpui_kit::test]
+fn google_calendars_read_and_written(cx: &mut TestAppContext) {
+    let (base, st) = fake_cloud();
+    *st.email.lock().unwrap() = "lea@example-mail.com".into();
+    *st.calendars.lock().unwrap() = vec![
+        ("lea@example-mail.com".into(), "Léa".into(), true),
+        (
+            "fr#holiday@group.v.calendar.google.com".into(),
+            "Holidays".into(),
+            false,
+        ),
+    ];
+    let today = cleis_app::screens::agenda::today();
+    let at = |d: i64, h: u32| format!("{}T{h:02}:00:00Z", cleis_core::work::iso(d));
+    st.events.lock().unwrap().insert(
+        "lea@example-mail.com".into(),
+        vec![serde_json::json!({
+            "id": "g1", "etag": "\"1\"", "status": "confirmed", "summary": "Agency call",
+            "start": {"dateTime": at(today + 1, 13)}, "end": {"dateTime": at(today + 1, 14)},
+            "hangoutLink": "https://meet.google.com/abc-defg-hij",
+            "organizer": {"email": "ana@example-agency.com", "displayName": "Ana Lopez"},
+            "attendees": [
+                {"email": "ana@example-agency.com", "organizer": true, "responseStatus": "accepted"},
+                {"email": "lea@example-mail.com", "self": true, "responseStatus": "needsAction"}
+            ]
+        })],
+    );
+    st.events.lock().unwrap().insert(
+        "fr#holiday@group.v.calendar.google.com".into(),
+        vec![serde_json::json!({
+            "id": "h1", "summary": "Christmas", "status": "confirmed",
+            "start": {"date": cleis_core::work::iso(today + 5)},
+            "end": {"date": cleis_core::work::iso(today + 6)},
+        })],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    app.update(cx, |a, _| {
+        a.cloud_hosts = cleis_app::cloud::CloudHosts::stand_in(&base)
+    });
+    cx.run_until_parked();
+    unlock(cx, h);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = "Calendar";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("set-outlook-add", cx));
+    click_now(cx, h, "set-connect-google");
+    account_browser(cx, &app, "auth/calendar.events");
+    let key = "g:lea@example-mail.com:lea@example-mail.com".to_owned();
+    let hol = "g:lea@example-mail.com:fr#holiday@group.v.calendar.google.com".to_owned();
+    let local = |cx: &mut TestAppContext, title: &str| {
+        let title = title.to_owned();
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.agenda.events.iter().find(|e| e.title == title).cloned(),
+            _ => None,
+        })
+    };
+    until(cx, "the call read", |cx| local(cx, "Agency call").is_some());
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let cal = |k: &str| {
+            s.prefs
+                .calendar
+                .outside
+                .iter()
+                .find(|c| c.key == k)
+                .cloned()
+                .unwrap()
+        };
+        let (a_, b_) = (cal(&key), cal(&hol));
+        assert!(a_.shown && a_.writable() && a_.is_default() && a_.meetings());
+        assert!(!b_.shown && !b_.writable());
+    });
+    let m = local(cx, "Agency call").unwrap();
+    let r = m.outside.clone().unwrap();
+    assert_eq!(
+        r.join.as_deref(),
+        Some("https://meet.google.com/abc-defg-hij")
+    );
+    assert_eq!(r.answer.as_deref(), Some("none"));
+    assert_eq!(r.organizer.as_deref(), Some("Ana Lopez"));
+    assert_eq!(m.id, cleis_app::outlook::event_id(&key, "g1"));
+    // The read-only calendar is read even hidden; its all-day event keeps its day.
+    until(cx, "the holiday read", |cx| {
+        local(cx, "Christmas").is_some()
+    });
+    let x = local(cx, "Christmas").unwrap();
+    assert_eq!((x.day, x.end_day, x.start), (today + 5, today + 5, None));
+
+    // Yes: my line among the guests changed in Google.
+    app.update(cx, |a, cx| a.answer_outside(m.id, "accepted", cx));
+    until(cx, "the answer sent", |_| {
+        st.answers
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(id, v)| id == "g1" && v == "accepted")
+    });
+    // Renamed in Cleis: Google follows.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            let e = s.agenda.events.iter_mut().find(|e| e.id == m.id).unwrap();
+            e.title = "Agency call (moved)".into();
+            let e = e.clone();
+            s.vault.put_event(&e).unwrap();
+        }
+        cleis_app::outlook::read_accounts(a, cx);
+    });
+    until(cx, "the change sent", |_| {
+        st.events.lock().unwrap()["lea@example-mail.com"]
+            .iter()
+            .any(|e| e["summary"] == "Agency call (moved)")
+    });
+    // A new event with a Meet.
+    let home = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.vault.home_space(),
+        _ => panic!(),
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            let e = cleis_core::work::Event {
+                space: home,
+                title: "Mood board".into(),
+                day: today + 2,
+                end_day: today + 2,
+                start: Some(10 * 60),
+                end: Some(11 * 60),
+                outside: Some(cleis_core::outside::OutsideRef {
+                    calendar: key.clone(),
+                    teams: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            s.vault.put_event(&e).unwrap();
+            s.agenda.events.push(e);
+        }
+        cleis_app::outlook::read_accounts(a, cx);
+    });
+    until(cx, "the new event in Google, with its Meet", |cx| {
+        local(cx, "Mood board").is_some_and(|e| {
+            e.outside.as_ref().is_some_and(|r| {
+                !r.id.is_empty()
+                    && r.join
+                        .as_deref()
+                        .is_some_and(|j| j.starts_with("https://meet.google.com/"))
+                    && e.id == cleis_app::outlook::event_id(&key, &r.id)
+            })
+        })
+    });
+    // Deleted in Cleis: gone from Google.
+    let mood = local(cx, "Mood board").unwrap();
+    app.update(cx, |a, cx| {
+        a.delete_work(Some(mood.id), None, cx);
+        cleis_app::outlook::read_accounts(a, cx);
+    });
+    until(cx, "the deletion sent", |_| {
+        !st.events.lock().unwrap()["lea@example-mail.com"]
+            .iter()
+            .any(|e| e["summary"] == "Mood board")
+    });
+    // Cancelled in Google: gone from Cleis.
+    st.events
+        .lock()
+        .unwrap()
+        .get_mut("lea@example-mail.com")
+        .unwrap()[0]["status"] = "cancelled".into();
+    app.update(cx, cleis_app::outlook::read_accounts);
+    until(cx, "the cancellation read", |cx| {
+        local(cx, "Agency call (moved)").is_none()
+    });
+    // Its colour: one's own from the wheel, then Default (none).
+    app.update(cx, |a, cx| {
+        a.set_outside_colour(
+            &key,
+            cleis_core::work::Colour::None,
+            Some("#d9a05b".into()),
+            cx,
+        )
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key)
+            .unwrap();
+        assert_eq!(c.own.as_deref(), Some("#d9a05b"));
+    });
+    app.update(cx, |a, cx| {
+        a.set_outside_colour(&key, cleis_core::work::Colour::None, None, cx)
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key)
+            .unwrap();
+        assert!(c.own.is_none() && c.colour == cleis_core::work::Colour::None);
+    });
+    // Disconnected: its calendars and their events leave.
+    app.update(cx, |a, cx| {
+        a.disconnect_account(
+            cleis_core::outside::Provider::Google,
+            "lea@example-mail.com",
+            cx,
+        )
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            !s.prefs
+                .calendar
+                .outside
+                .iter()
+                .any(|c| c.key == key || c.key == hol)
+        );
+        assert!(!s.agenda.events.iter().any(|e| e.title == "Christmas"));
     });
 }

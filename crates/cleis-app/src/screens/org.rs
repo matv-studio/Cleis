@@ -5603,13 +5603,43 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 name.update(cx, |i, cx| i.set_value("Term dates", window, cx));
             }
         }
-        "settings-outside" => {
+        "settings-outside" | "settings-connect" | "settings-colour" | "settings-wheel" => {
             if let Some(s) = app.session() {
                 s.tab = crate::app::Tab::Settings;
                 s.settings_page = "Calendar";
                 s.scrolls
                     .handle("settings-body")
                     .set_offset(gpui_kit::point(px(0.), px(-560.)));
+            }
+            // D-165: Connect an account (Outlook, Google); a calendar's colours, the wheel.
+            let fam = "g:camille@example-mail.com:family-example@group.calendar.google.com";
+            match m {
+                "settings-connect" => app.out_menu(Some(super::outside::OutMenu::Connect), cx),
+                "settings-colour" | "settings-wheel" => {
+                    app.out_menu(Some(super::outside::OutMenu::Colour(fam.into())), cx);
+                    if m == "settings-wheel"
+                        && let Some(s) = app.session()
+                    {
+                        s.wheel = Some(super::wheel::Wheel::for_target(
+                            crate::theme::parse_hex("#d9a05b"),
+                            super::wheel::WheelFor::Calendar(fam.into()),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+        "subscribe-wheel" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Settings;
+                s.settings_page = "Calendar";
+            }
+            app.open_subscribe(window, cx);
+            if let Some(s) = app.session() {
+                s.wheel = Some(super::wheel::Wheel::for_target(
+                    crate::theme::parse_hex("#5b8def"),
+                    super::wheel::WheelFor::Subscribe,
+                ));
             }
         }
         "form-calendar" | "form-teams" => {

@@ -7494,6 +7494,9 @@ fn calendar_layers_from_settings_and_tables(cx: &mut TestAppContext) {
             k
         })
     };
+    // From Cleis starts folded (01/12/2026): unfolded by its heading.
+    assert!(!window_has(cx, h, "layer-birthdays"));
+    act(cx, h, |w, cx| w.click("cal-sec-cleis", cx));
     // Birthdays ticked in the sidebar, then turned off in Settings: gone from both.
     assert!(window_has(cx, h, "layer-birthdays"));
     let on = app.read_with(cx, |a, _| {
@@ -8589,8 +8592,31 @@ fn outside_calendars(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
+    // Connect an account: Outlook or Google, offered as the address joined with.
+    act(cx, h, |w, cx| w.click("set-outlook-add", cx));
+    assert!(window_has(cx, h, "set-connect-microsoft") && window_has(cx, h, "set-connect-google"));
+    act(cx, h, |w, cx| w.click("set-outlook-add", cx));
+    assert!(!window_has(cx, h, "set-connect-google"));
+    settings_bottom(cx, h, "set-outlook-add");
     act(cx, h, |w, cx| w.click("set-subscribe", cx));
     assert!(window_has(cx, h, "subscribe-dialog"));
+    // Default (no colour), then one's own from the wheel, then Default again.
+    act(cx, h, |w, cx| w.click("sub-colour-own", cx));
+    assert!(app.read_with(cx, |a, _| {
+        match &a.phase {
+            Phase::Main(s) => s
+                .wheel
+                .as_ref()
+                .is_some_and(|w| w.target == cleis_app::screens::wheel::WheelFor::Subscribe),
+            _ => false,
+        }
+    }));
+    app.update(cx, |a, cx| a.wheel_use(cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.agenda.subscribe.as_ref().is_some_and(|f| f.own.is_some()),
+        _ => false,
+    }));
+    act(cx, h, |w, cx| w.click("sub-colour-none", cx));
     // A plain http:// address is refused, a webcal:// one read as https://.
     act(cx, h, |w, cx| {
         w.click("sub-url", cx);
@@ -8616,8 +8642,9 @@ fn outside_calendars(cx: &mut TestAppContext) {
             .find(|c| matches!(&c.source, cleis_core::outside::Source::Link { url } if url == "https://calendar.example-school.com/term.ics"))
             .unwrap();
         assert!(c.read.is_some() && c.error.is_none());
-        // No name typed: the file's own name.
+        // No name typed: the file's own name; Default: no colour.
         assert_eq!(c.name, "Term");
+        assert!(c.colour == cleis_core::work::Colour::None && c.own.is_none());
         c.key.clone()
     });
     let mine = |cx: &mut TestAppContext| {
@@ -8743,10 +8770,31 @@ fn outside_calendars(cx: &mut TestAppContext) {
             .calendar
             .outside
             .iter()
-            .filter(|c| !c.is_outlook())
+            .filter(|c| !c.is_account())
             .position(|c| c.key == key)
             .unwrap()
     });
+    // Its colour changed afterwards: Purple from its dot in Settings.
+    settings_bottom(cx, h, format!("set-colour-{key}").leak());
+    act(cx, h, |w, cx| w.click(format!("set-colour-{key}"), cx));
+    act(cx, h, |w, cx| w.click("set-col-purple", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key)
+            .unwrap();
+        assert_eq!(c.colour, cleis_core::work::Colour::Purple);
+        assert!(s.agenda.out_menu.is_some());
+    });
+    act(cx, h, |w, cx| w.click(format!("set-colour-{key}"), cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.agenda.out_menu.is_none(),
+        _ => false,
+    }));
     settings_bottom(cx, h, format!("set-unsubscribe-{row}").leak());
     act(cx, h, |w, cx| w.click(format!("set-unsubscribe-{row}"), cx));
     app.read_with(cx, |a, _| {

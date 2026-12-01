@@ -1237,6 +1237,183 @@ pub fn to_graph(e: &crate::work::Event, to_utc: ToUtc, teams: bool) -> serde_jso
     v
 }
 
+// ---------------------------------------------------------------- Google Calendar (D-165)
+
+/// An RFC 3339 time (`2026-12-03T10:00:00+01:00`, `…Z`, with or without seconds' fractions) in
+/// Unix seconds.
+pub fn rfc3339(s: &str) -> Option<i64> {
+    let day = crate::work::parse_iso(s.get(0..10)?)?;
+    if s.as_bytes()
+        .get(10)
+        .is_none_or(|c| *c != b'T' && *c != b't')
+    {
+        return None;
+    }
+    let h: i64 = s.get(11..13)?.parse().ok()?;
+    let m: i64 = s.get(14..16)?.parse().ok()?;
+    let mut rest = s.get(16..)?;
+    let mut sec = 0;
+    if let Some(r) = rest.strip_prefix(':') {
+        sec = r.get(0..2)?.parse().ok()?;
+        rest = &r[2..];
+        if let Some(r) = rest.strip_prefix('.') {
+            rest = r.trim_start_matches(|c: char| c.is_ascii_digit());
+        }
+    }
+    let offset = match rest {
+        "Z" | "z" | "" => 0,
+        o => {
+            let sign = match o.as_bytes().first()? {
+                b'+' => 1,
+                b'-' => -1,
+                _ => return None,
+            };
+            let oh: i64 = o.get(1..3)?.parse().ok()?;
+            let om: i64 = o.get(4..6).or(o.get(3..5))?.parse().ok()?;
+            sign * (oh * 3600 + om * 60)
+        }
+    };
+    Some(day * 86_400 + h * 3600 + m * 60 + sec - offset)
+}
+
+/// One event of Google's `events.list` (`singleEvents=true`) in this computer's time; `None` for
+/// a cancelled one.
+pub fn from_google(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
+    if v["status"].as_str() == Some("cancelled") {
+        return None;
+    }
+    let id = v["id"].as_str()?.to_owned();
+    let (day, start, end_day, end) = match (v["start"]["date"].as_str(), v["end"]["date"].as_str())
+    {
+        // All day: its dates, the end one excluded.
+        (Some(a), b) => {
+            let d0 = crate::work::parse_iso(a)?;
+            let d1 = b
+                .and_then(crate::work::parse_iso)
+                .map_or(d0, |d| (d - 1).max(d0));
+            (d0, None, d1, None)
+        }
+        (None, _) => {
+            let a = rfc3339(v["start"]["dateTime"].as_str()?)?;
+            let b = v["end"]["dateTime"]
+                .as_str()
+                .and_then(rfc3339)
+                .unwrap_or(a + 3600);
+            let (d0, m0) = local(a);
+            let (mut d1, mut m1) = local(b);
+            if m1 == 0 && d1 > d0 {
+                d1 -= 1;
+                m1 = 1439;
+            }
+            (d0, Some(m0), d1, Some(m1))
+        }
+    };
+    let notes = v["description"].as_str().unwrap_or_default().to_owned();
+    let place = v["location"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned);
+    let join = v["hangoutLink"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| {
+            v["conferenceData"]["entryPoints"]
+                .as_array()?
+                .iter()
+                .find(|p| p["entryPointType"] == "video")?["uri"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .or_else(|| meeting_link(&notes))
+        .or_else(|| place.as_deref().and_then(meeting_link));
+    let organizer_me = v["organizer"]["self"].as_bool() == Some(true);
+    let organizer = v["organizer"]["displayName"]
+        .as_str()
+        .or(v["organizer"]["email"].as_str())
+        .map(str::to_owned);
+    let mine = v["attendees"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["self"].as_bool() == Some(true)));
+    let answer = if organizer_me {
+        Some("organizer".to_owned())
+    } else {
+        mine.and_then(|m| m["responseStatus"].as_str())
+            .map(|r| match r {
+                "needsAction" => "none".to_owned(),
+                o => o.to_owned(),
+            })
+    };
+    Some(Instance {
+        id,
+        title: v["summary"].as_str().unwrap_or_default().to_owned(),
+        notes,
+        place,
+        organizer,
+        join,
+        web: v["htmlLink"].as_str().map(str::to_owned),
+        day,
+        end_day,
+        start,
+        end,
+        change: v["etag"].as_str().unwrap_or_default().to_owned(),
+        answer,
+    })
+}
+
+/// An event written for Google (a new one, or the fields changed of one): times in UTC; `meet`:
+/// a Google Meet made with it (sent with `conferenceDataVersion=1`).
+pub fn to_google(e: &crate::work::Event, to_utc: ToUtc, meet: bool) -> serde_json::Value {
+    let iso = |unix: i64| {
+        let d = unix.div_euclid(86_400);
+        let s = unix.rem_euclid(86_400);
+        format!(
+            "{}T{:02}:{:02}:00Z",
+            crate::work::iso(d),
+            s / 3600,
+            (s / 60) % 60
+        )
+    };
+    let (start, end) = match (e.start, e.end) {
+        (Some(a), b) => {
+            let b = b.unwrap_or(a.saturating_add(60).min(1439));
+            (
+                serde_json::json!({ "dateTime": iso(to_utc(e.day, a)) }),
+                serde_json::json!({ "dateTime": iso(to_utc(e.end_day.max(e.day), b)) }),
+            )
+        }
+        (None, _) => (
+            serde_json::json!({ "date": crate::work::iso(e.day) }),
+            serde_json::json!({ "date": crate::work::iso(e.end_day.max(e.day) + 1) }),
+        ),
+    };
+    let mut v = serde_json::json!({
+        "summary": e.title,
+        "description": e.notes,
+        "start": start,
+        "end": end,
+        "visibility": if e.private { "private" } else { "default" },
+        "reminders": match e.reminder {
+            Some(m) => serde_json::json!({
+                "useDefault": false,
+                "overrides": [{ "method": "popup", "minutes": m }],
+            }),
+            None => serde_json::json!({ "useDefault": true }),
+        },
+    });
+    if let Some(p) = e.outside.as_ref().and_then(|o| o.place.clone()) {
+        v["location"] = serde_json::Value::String(p);
+    }
+    if meet {
+        v["conferenceData"] = serde_json::json!({
+            "createRequest": {
+                "requestId": e.id.to_string(),
+                "conferenceSolutionKey": { "type": "hangoutsMeet" },
+            }
+        });
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1470,5 +1647,79 @@ mod tests {
         let g = to_graph(&e, &to_utc, true);
         assert_eq!(g["start"]["dateTime"], "2026-12-02T08:00:00");
         assert_eq!(g["onlineMeetingProvider"], "teamsForBusiness");
+    }
+
+    #[test]
+    fn google_events() {
+        assert_eq!(
+            rfc3339("2026-12-01T09:00:00+01:00"),
+            rfc3339("2026-12-01T08:00:00Z")
+        );
+        assert_eq!(
+            rfc3339("2026-12-01T08:00:00.123Z"),
+            Some(crate::work::days(2026, 12, 1) * 86_400 + 8 * 3600)
+        );
+        assert_eq!(
+            rfc3339("2026-12-01T03:30:00-04:30"),
+            rfc3339("2026-12-01T08:00:00Z")
+        );
+        let local = |u: i64| {
+            let t = u + 3600;
+            (t.div_euclid(86_400), (t.rem_euclid(86_400) / 60) as u16)
+        };
+        let v = serde_json::json!({
+            "id": "g1", "etag": "\"3\"", "status": "confirmed", "summary": "Client call",
+            "start": {"dateTime": "2026-12-01T09:00:00+01:00", "timeZone": "Europe/Paris"},
+            "end": {"dateTime": "2026-12-01T10:00:00+01:00"},
+            "description": "Agenda", "htmlLink": "https://calendar.google.com/event?eid=1",
+            "hangoutLink": "https://meet.google.com/abc-defg-hij",
+            "organizer": {"email": "lea@example-client.com", "displayName": "Léa Bernard"},
+            "attendees": [
+                {"email": "lea@example-client.com", "organizer": true, "responseStatus": "accepted"},
+                {"email": "camille@example-studio.com", "self": true, "responseStatus": "tentative"}
+            ]
+        });
+        let i = from_google(&v, &local).unwrap();
+        assert_eq!((i.start, i.end), (Some(9 * 60), Some(10 * 60)));
+        assert_eq!(i.answer.as_deref(), Some("tentative"));
+        assert_eq!(
+            i.join.as_deref(),
+            Some("https://meet.google.com/abc-defg-hij")
+        );
+        assert_eq!(i.organizer.as_deref(), Some("Léa Bernard"));
+        let all_day = serde_json::json!({
+            "id": "g2", "summary": "Holidays",
+            "start": {"date": "2026-12-21"}, "end": {"date": "2026-12-24"},
+            "organizer": {"email": "me@example-studio.com", "self": true}
+        });
+        let i = from_google(&all_day, &local).unwrap();
+        assert_eq!(i.day, crate::work::days(2026, 12, 21));
+        assert_eq!(i.end_day, crate::work::days(2026, 12, 23));
+        assert_eq!(i.start, None);
+        assert_eq!(i.answer.as_deref(), Some("organizer"));
+        let mut gone = v.clone();
+        gone["status"] = "cancelled".into();
+        assert!(from_google(&gone, &local).is_none());
+        let e = crate::work::Event {
+            title: "Shoot".into(),
+            day: crate::work::days(2026, 12, 2),
+            end_day: crate::work::days(2026, 12, 2),
+            start: Some(9 * 60),
+            end: Some(10 * 60),
+            ..Default::default()
+        };
+        let to_utc = |d: i64, m: u16| d * 86_400 + i64::from(m) * 60 - 3600;
+        let g = to_google(&e, &to_utc, true);
+        assert_eq!(g["start"]["dateTime"], "2026-12-02T08:00:00Z");
+        assert_eq!(
+            g["conferenceData"]["createRequest"]["conferenceSolutionKey"]["type"],
+            "hangoutsMeet"
+        );
+        let mut whole = e.clone();
+        whole.start = None;
+        whole.end = None;
+        let g = to_google(&whole, &to_utc, false);
+        assert_eq!(g["end"]["date"], "2026-12-03");
+        assert!(g.get("conferenceData").is_none());
     }
 }

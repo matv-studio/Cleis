@@ -32,6 +32,10 @@ pub enum WheelFor {
     NewLabel,
     /// …or an existing one, by name.
     Label(String),
+    /// The "Subscribe to a calendar" dialog (D-165)…
+    Subscribe,
+    /// …or a calendar already added (Settings › Calendar), by key.
+    Calendar(String),
 }
 
 /// The wheel open in Preferences › Appearance, or for a sign-in label.
@@ -463,6 +467,15 @@ impl CleisApp {
                 }
             }
             WheelFor::Label(name) => self.recolor_sign_label(&name, &hex, cx),
+            WheelFor::Subscribe => {
+                if let Some(f) = self.session().and_then(|s| s.agenda.subscribe.as_mut()) {
+                    f.own = Some(hex);
+                }
+            }
+            WheelFor::Calendar(key) => {
+                let colour = cleis_core::work::Colour::None;
+                self.set_outside_colour(&key, colour, Some(hex), cx)
+            }
         }
         cx.notify();
     }

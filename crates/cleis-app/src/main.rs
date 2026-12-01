@@ -248,7 +248,28 @@ fn main() {
                                             .events
                                             .iter()
                                             .find(|e| {
-                                                e.outside.as_ref().is_some_and(|r| r.join.is_some())
+                                                e.outside.as_ref().is_some_and(|r| {
+                                                    r.join.as_deref().is_some_and(|j| {
+                                                        j.contains("teams.microsoft.com")
+                                                    })
+                                                })
+                                            })
+                                            .map(|e| {
+                                                cleis_app::screens::agenda::Detail::Event(e.id)
+                                            });
+                                    }
+                                    // D-165: a Google Meet call, its Join and answer.
+                                    "detail-google" => {
+                                        s.agenda.detail = s
+                                            .agenda
+                                            .events
+                                            .iter()
+                                            .find(|e| {
+                                                e.outside.as_ref().is_some_and(|r| {
+                                                    r.join.as_deref().is_some_and(|j| {
+                                                        j.contains("meet.google.com")
+                                                    })
+                                                })
                                             })
                                             .map(|e| {
                                                 cleis_app::screens::agenda::Detail::Event(e.id)

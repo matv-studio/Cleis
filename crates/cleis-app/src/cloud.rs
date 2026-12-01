@@ -412,33 +412,72 @@ pub fn graph(
     token: &str,
     body: Option<&serde_json::Value>,
 ) -> Result<(u16, serde_json::Value), String> {
+    json_call(Cloud::Microsoft, method, url, token, body)
+}
+
+/// One request to the Google Calendar API (D-165), as [`graph`].
+pub fn google(
+    method: &str,
+    url: &str,
+    token: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<(u16, serde_json::Value), String> {
+    json_call(Cloud::Google, method, url, token, body)
+}
+
+fn json_call(
+    c: Cloud,
+    method: &str,
+    url: &str,
+    token: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<(u16, serde_json::Value), String> {
+    let name = match c {
+        Cloud::Microsoft => "Outlook",
+        Cloud::Google => "Google Calendar",
+    };
     let bytes = body.map(|b| serde_json::to_vec(b).unwrap_or_default());
+    let prefer = [
+        ("Content-Type", "application/json"),
+        ("Accept", "application/json"),
+        ("Prefer", "outlook.timezone=\"UTC\", odata.maxpagesize=200"),
+    ];
+    let headers = match c {
+        Cloud::Microsoft => &prefer[..],
+        Cloud::Google => &prefer[..2],
+    };
     let (status, out, _) = call(
-        Cloud::Microsoft,
+        c,
         method,
         url,
         token,
-        &[
-            ("Content-Type", "application/json"),
-            ("Accept", "application/json"),
-            ("Prefer", "outlook.timezone=\"UTC\", odata.maxpagesize=200"),
-        ],
+        headers,
         Some(bytes.as_deref().unwrap_or(b"{}")),
     )
     .map_err(|e| match e {
         RemoteError::Other(m) => m,
-        RemoteError::Conflict => "Outlook: changed meanwhile".to_owned(),
+        RemoteError::Conflict => format!("{name}: changed meanwhile"),
         other => format!("{other:?}"),
     })?;
     let v = serde_json::from_slice(&out).unwrap_or(serde_json::Value::Null);
     if status == 401 {
-        return Err("Outlook: sign in again".into());
+        return Err(format!("{name}: sign in again"));
     }
     if status >= 400 {
         let msg = v["error"]["message"].as_str().unwrap_or_default();
-        return Err(format!("Outlook ({status}) {msg}").trim().to_owned());
+        return Err(format!("{name} ({status}) {msg}").trim().to_owned());
     }
     Ok((status, v))
+}
+
+/// A new access token for a Google account (D-165): Google keeps the scopes granted, and its
+/// token endpoint is asked without any.
+pub fn refresh_google(e: &Endpoints, refresh_token: &str) -> Result<Grant, String> {
+    let form = format!(
+        "grant_type=refresh_token&refresh_token={}",
+        pct(refresh_token)
+    );
+    grant_of(&post_token(e, form)?, refresh_token)
 }
 
 /// A file read from a link (D-163: a subscribed calendar), 16 MiB at most.

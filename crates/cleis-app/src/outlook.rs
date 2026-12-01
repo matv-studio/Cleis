@@ -1,10 +1,11 @@
-//! Outlook calendars and `.ics` links kept in step with the calendar (D-163), and my calendar
-//! published as a link. The network runs in the background; the vault is changed on the
-//! interface's thread when the answers come.
+//! Calendars of an account (Outlook by Microsoft Graph, D-163; Google Calendar, D-165) and `.ics`
+//! links kept in step with the calendar, and my calendar published as a link. The network runs in
+//! the background; the vault is changed on the interface's thread when the answers come.
 //!
-//! Outlook: the account's calendars are read whole over a window of days (Graph's delta only
-//! follows the primary calendar), every five minutes and on demand; a change made in Cleis to
-//! one of their events is sent first (created, changed, deleted), then the calendar read again.
+//! An account: its calendars are read whole over a window of days (Graph's delta only follows
+//! the primary calendar; Google's sync token cannot be bounded by dates), every five minutes and
+//! on demand; a change made in Cleis to one of their events is sent first (created, changed,
+//! deleted, answered), then the calendar read again.
 //! An event read from outside has an id made from its calendar and its id there (UUID v5), so
 //! two computers reading the same event make the same event, and their vaults merge it.
 
@@ -13,7 +14,7 @@ use crate::cloud::{self, Cloud};
 use crate::i18n::tr;
 use cleis_core::EventId;
 use cleis_core::ics::{self, Instance};
-use cleis_core::outside::{Details, OutsideCal, OutsideRef, Source};
+use cleis_core::outside::{Details, OutsideCal, OutsideRef, Provider, Source};
 use cleis_core::work::{Colour, Event};
 use gpui_kit::Context;
 use gpui_kit::prelude::*;
@@ -21,23 +22,55 @@ use serde::{Deserialize, Serialize};
 
 /// What Cleis asks Microsoft for to keep Outlook's calendars.
 pub const SCOPES: &str = "openid profile email offline_access User.Read Calendars.ReadWrite";
-/// Seconds between two readings of Outlook.
+/// What Cleis asks Google for: the list of calendars, and their events read and written (both
+/// "sensitive" scopes: declared on the consent screen and verified by Google).
+pub const GOOGLE_SCOPES: &str = "openid email https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events";
+/// Seconds between two readings of an account.
 pub const OUTLOOK_EVERY: i64 = 300;
 /// The days read around today (a month back, a year ahead).
 const BACK: i64 = 31;
 const AHEAD: i64 = 366;
 
-/// An Outlook account, kept sealed in the vault (`outlook:<address>`).
+/// An account, kept sealed in the vault (`outlook:<address>`, `gcal:<address>`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Account {
+    #[serde(default)]
+    pub provider: Provider,
     pub account: String,
     pub refresh: String,
-    /// Graph's address (a stand-in in the tests).
+    /// Graph's address, or Google's (`https://www.googleapis.com`; stand-ins in the tests).
     pub api: String,
 }
 
-fn setting_key(account: &str) -> String {
-    format!("outlook:{account}")
+fn setting_key(p: Provider, account: &str) -> String {
+    match p {
+        Provider::Microsoft => format!("outlook:{account}"),
+        Provider::Google => format!("gcal:{account}"),
+    }
+}
+
+fn cloud_of(p: Provider) -> Cloud {
+    match p {
+        Provider::Microsoft => Cloud::Microsoft,
+        Provider::Google => Cloud::Google,
+    }
+}
+
+/// The Calendar API under Google's address.
+fn gcal(api: &str) -> String {
+    format!("{}/calendar/v3", api.trim_end_matches('/'))
+}
+
+/// A part of a Google address (calendar ids hold `@` and `#`).
+fn seg(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// The id of an event read from outside: the same on every computer.
@@ -265,14 +298,20 @@ pub fn read_link(app: &mut CleisApp, key: &str, cx: &mut Context<CleisApp>) {
     .detach();
 }
 
-/// Connect an Outlook account: the browser asks the person, then the calendars are listed.
-pub fn connect(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
-    let e = app.cloud_hosts.of(Cloud::Microsoft).clone();
-    if !e.usable(Cloud::Microsoft) {
+/// Connect an account (Outlook or Google): the browser asks the person, then the calendars are
+/// listed. `hint`: the address to offer (the one the person joined the organization with).
+pub fn connect(app: &mut CleisApp, p: Provider, hint: &str, cx: &mut Context<CleisApp>) {
+    let c = cloud_of(p);
+    let e = app.cloud_hosts.of(c).clone();
+    if !e.usable(c) {
         app.toast(tr("Not available in this build"), cx);
         return;
     }
-    let pending = match cloud::prepare_scoped(Cloud::Microsoft, &e, "", false, SCOPES) {
+    let scopes = match p {
+        Provider::Microsoft => SCOPES,
+        Provider::Google => GOOGLE_SCOPES,
+    };
+    let pending = match cloud::prepare_scoped(c, &e, hint, false, scopes) {
         Ok(p) => p,
         Err(err) => {
             app.toast_for(err, 6, cx);
@@ -280,79 +319,155 @@ pub fn connect(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
         }
     };
     app.outlook_url = Some(pending.url.clone());
-    if !cfg!(test)
-        && !app.demo
-        && app.cloud_hosts.of(Cloud::Microsoft).api
-            == cloud::Endpoints::official(Cloud::Microsoft).api
-    {
+    if !cfg!(test) && !app.demo && app.cloud_hosts.of(c).api == cloud::Endpoints::official(c).api {
         cx.open_url(&pending.url);
     }
-    app.toast(tr("Sign in to Microsoft in the browser"), cx);
+    app.toast(
+        match p {
+            Provider::Microsoft => tr("Sign in to Microsoft in the browser"),
+            Provider::Google => tr("Sign in to Google in the browser"),
+        },
+        cx,
+    );
     let api = e.api.clone();
     let task = cx.background_spawn(async move {
         let g = cloud::finish(pending)?;
-        let (_, me) = cloud::graph("GET", &format!("{api}/me"), &g.token, None)?;
-        let account = me["mail"]
-            .as_str()
-            .or(me["userPrincipalName"].as_str())
-            .map(str::to_owned)
-            .unwrap_or(g.account.clone());
-        let (_, cals) = cloud::graph("GET", &format!("{api}/me/calendars"), &g.token, None)?;
-        // A work or school account has an organization (tenant): Teams meetings can be made.
-        let work = !account.ends_with("@outlook.com")
-            && !account.ends_with("@hotmail.com")
-            && !account.ends_with("@live.com")
-            && cals["value"].as_array().is_some_and(|v| {
-                v.iter().any(|c| {
-                    c["allowedOnlineMeetingProviders"]
-                        .as_array()
-                        .is_some_and(|p| p.iter().any(|x| x == "teamsForBusiness"))
-                })
-            });
-        Ok::<_, String>((g, account, cals, work, api))
+        let (account, cals) = match p {
+            Provider::Microsoft => {
+                let (_, me) = cloud::graph("GET", &format!("{api}/me"), &g.token, None)?;
+                let account = me["mail"]
+                    .as_str()
+                    .or(me["userPrincipalName"].as_str())
+                    .map(str::to_owned)
+                    .unwrap_or(g.account.clone());
+                let (_, v) = cloud::graph("GET", &format!("{api}/me/calendars"), &g.token, None)?;
+                // A work or school account has an organization (tenant): Teams meetings.
+                let work = !account.ends_with("@outlook.com")
+                    && !account.ends_with("@hotmail.com")
+                    && !account.ends_with("@live.com")
+                    && v["value"].as_array().is_some_and(|v| {
+                        v.iter().any(|c| {
+                            c["allowedOnlineMeetingProviders"]
+                                .as_array()
+                                .is_some_and(|p| p.iter().any(|x| x == "teamsForBusiness"))
+                        })
+                    });
+                let cals: Vec<(String, String, Source, bool)> = v["value"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| {
+                        let id = c["id"].as_str()?.to_owned();
+                        let default = c["isDefaultCalendar"].as_bool().unwrap_or(false);
+                        Some((
+                            format!("ms:{account}:{id}"),
+                            c["name"].as_str().unwrap_or("Calendar").to_owned(),
+                            Source::Outlook {
+                                account: account.clone(),
+                                calendar: id,
+                                can_edit: c["canEdit"].as_bool().unwrap_or(false),
+                                default,
+                                work,
+                            },
+                            default,
+                        ))
+                    })
+                    .collect();
+                (account, cals)
+            }
+            Provider::Google => {
+                let mut cals = vec![];
+                let mut account = g.account.clone();
+                let mut url = format!("{}/users/me/calendarList?maxResults=250", gcal(&api));
+                for _ in 0..20 {
+                    let (_, v) = cloud::google("GET", &url, &g.token, None)?;
+                    for c in v["items"].as_array().into_iter().flatten() {
+                        let Some(id) = c["id"].as_str() else { continue };
+                        let primary = c["primary"].as_bool() == Some(true);
+                        if primary && account.is_empty() {
+                            account = id.to_owned();
+                        }
+                        let role = c["accessRole"].as_str().unwrap_or("reader");
+                        if role == "freeBusyReader" {
+                            continue;
+                        }
+                        cals.push((
+                            id.to_owned(),
+                            c["summaryOverride"]
+                                .as_str()
+                                .or(c["summary"].as_str())
+                                .unwrap_or("Calendar")
+                                .to_owned(),
+                            matches!(role, "owner" | "writer"),
+                            primary,
+                        ));
+                    }
+                    match v["nextPageToken"].as_str() {
+                        Some(t) => {
+                            url = format!(
+                                "{}/users/me/calendarList?maxResults=250&pageToken={}",
+                                gcal(&api),
+                                seg(t)
+                            )
+                        }
+                        None => break,
+                    }
+                }
+                let cals = cals
+                    .into_iter()
+                    .map(|(id, name, can_edit, primary)| {
+                        (
+                            format!("g:{account}:{id}"),
+                            name,
+                            Source::Google {
+                                account: account.clone(),
+                                calendar: id,
+                                can_edit,
+                                default: primary,
+                            },
+                            primary,
+                        )
+                    })
+                    .collect();
+                (account, cals)
+            }
+        };
+        Ok::<_, String>((g, account, cals, api))
     });
     cx.spawn(async move |this, cx| {
         let r = task.await;
         this.update(cx, |app, cx| match r {
-            Ok((g, account, cals, work, api)) => {
+            Ok((g, account, cals, api)) => {
                 let Some(s) = app.session() else { return };
                 let acc = Account {
+                    provider: p,
                     account: account.clone(),
                     refresh: g.refresh,
                     api,
                 };
-                if let Err(e) = s.vault.set_org_setting(&setting_key(&account), &Some(acc)) {
+                if let Err(e) = s
+                    .vault
+                    .set_org_setting(&setting_key(p, &account), &Some(acc))
+                {
                     app.toast_for(crate::trf!("Not saved: {}", e), 6, cx);
                     return;
                 }
                 let colours = [Colour::Blue, Colour::Purple, Colour::Teal, Colour::Orange];
                 let have = s.prefs.calendar.outside.clone();
+                let taken = have.iter().filter(|c| c.is_account()).count();
                 let mut list = vec![];
-                for (n, c) in cals["value"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .iter()
-                    .enumerate()
-                {
-                    let Some(id) = c["id"].as_str() else { continue };
-                    let key = format!("ms:{account}:{id}");
+                for (n, (key, name, source, default)) in cals.into_iter().enumerate() {
                     if have.iter().any(|h| h.key == key) {
                         continue;
                     }
                     list.push(OutsideCal {
                         key,
-                        source: Source::Outlook {
-                            account: account.clone(),
-                            calendar: id.to_owned(),
-                            can_edit: c["canEdit"].as_bool().unwrap_or(false),
-                            default: c["isDefaultCalendar"].as_bool().unwrap_or(false),
-                            work,
-                        },
-                        name: c["name"].as_str().unwrap_or("Calendar").to_owned(),
-                        colour: colours[n % colours.len()],
+                        source,
+                        name,
+                        colour: colours[(taken + n) % colours.len()],
+                        own: None,
                         // The default calendar shown; the others ticked by the person.
-                        shown: c["isDefaultCalendar"].as_bool().unwrap_or(n == 0),
+                        shown: default,
                         every: 5,
                         read: None,
                         error: None,
@@ -360,7 +475,7 @@ pub fn connect(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                 }
                 app.calendar_prefs_with(move |p| p.outside.extend(list), cx);
                 app.toast(crate::trf!("{} connected", account), cx);
-                read_outlook(app, cx);
+                read_accounts(app, cx);
             }
             Err(e) if e == "Cancelled" => {}
             Err(e) => app.toast_for(e, 8, cx),
@@ -370,69 +485,296 @@ pub fn connect(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
     .detach();
 }
 
-/// The account given back: its keys forgotten on this vault (Microsoft keeps Cleis allowed
+/// The account given back: its keys forgotten on this vault (the provider keeps Cleis allowed
 /// until the person removes it from their account's apps).
-pub fn forget_account(app: &mut CleisApp, account: &str) {
+pub fn forget_account(app: &mut CleisApp, p: Provider, account: &str) {
     if let Some(s) = app.session() {
         let _ = s
             .vault
-            .set_org_setting::<Option<Account>>(&setting_key(account), &None);
+            .set_org_setting::<Option<Account>>(&setting_key(p, account), &None);
     }
 }
 
 fn accounts(s: &Session) -> Vec<Account> {
-    let mut names: Vec<String> = s
+    let mut names: Vec<(Provider, String)> = s
         .prefs
         .calendar
         .outside
         .iter()
-        .filter_map(|c| c.account().map(str::to_owned))
+        .filter_map(|c| Some((c.provider()?, c.account()?.to_owned())))
         .collect();
     names.sort();
     names.dedup();
     names
         .iter()
-        .filter_map(|n| {
+        .filter_map(|(p, n)| {
             s.vault
-                .org_setting::<Option<Account>>(&setting_key(n))
+                .org_setting::<Option<Account>>(&setting_key(*p, n))
                 .ok()
                 .flatten()
                 .flatten()
+                .map(|mut a| {
+                    a.provider = *p;
+                    a
+                })
         })
         .collect()
 }
 
-/// An event sent to Outlook: its id there, its change key, its Teams link.
+/// An event sent to its account: its id there, its change key (etag), its meeting link.
 type Sent = (String, String, Option<String>);
 
-/// A change to send to Outlook.
+/// A change to send to an account. `cal`: the calendar's id there (Google's addresses need it).
 enum Send {
     Create {
         cal: String,
         event: Event,
-        teams: bool,
+        meeting: bool,
     },
     Change {
+        cal: String,
         id: String,
         event: Event,
     },
     Delete {
+        cal: String,
         id: String,
         event: EventId,
     },
     Answer {
+        cal: String,
         id: String,
         answer: String,
     },
 }
 
-/// Every Outlook account read now: Cleis' changes sent first, then each calendar read.
-pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
+/// One change sent to Graph.
+fn send_graph(api: &str, token: &str, x: &Send) -> Result<Option<(EventId, Option<Sent>)>, String> {
+    match x {
+        Send::Create {
+            cal,
+            event,
+            meeting,
+        } => cloud::graph(
+            "POST",
+            &format!("{api}/me/calendars/{cal}/events"),
+            token,
+            Some(&ics::to_graph(event, &to_utc, *meeting)),
+        )
+        .map(|(_, v)| {
+            Some((
+                event.id,
+                Some((
+                    v["id"].as_str().unwrap_or_default().to_owned(),
+                    v["changeKey"].as_str().unwrap_or_default().to_owned(),
+                    v["onlineMeeting"]["joinUrl"].as_str().map(str::to_owned),
+                )),
+            ))
+        }),
+        Send::Change { id, event, .. } => cloud::graph(
+            "PATCH",
+            &format!("{api}/me/events/{id}"),
+            token,
+            Some(&ics::to_graph(event, &to_utc, false)),
+        )
+        .map(|(_, v)| {
+            Some((
+                event.id,
+                Some((
+                    id.clone(),
+                    v["changeKey"].as_str().unwrap_or_default().to_owned(),
+                    None,
+                )),
+            ))
+        }),
+        Send::Delete { id, event, .. } => gone_ok(cloud::graph(
+            "DELETE",
+            &format!("{api}/me/events/{id}"),
+            token,
+            None,
+        ))
+        .map(|_| Some((*event, None))),
+        Send::Answer { id, answer, .. } => {
+            let verb = match answer.as_str() {
+                "accepted" => "accept",
+                "tentative" => "tentativelyAccept",
+                _ => "decline",
+            };
+            cloud::graph(
+                "POST",
+                &format!("{api}/me/events/{id}/{verb}"),
+                token,
+                Some(&serde_json::json!({ "sendResponse": true })),
+            )
+            .map(|_| None)
+        }
+    }
+}
+
+/// One change sent to Google Calendar: the organizer's guests told (`sendUpdates=all`).
+fn send_google(
+    api: &str,
+    token: &str,
+    x: &Send,
+) -> Result<Option<(EventId, Option<Sent>)>, String> {
+    let base = gcal(api);
+    let sent = |event: EventId, id: String, v: &serde_json::Value| {
+        let join = v["hangoutLink"].as_str().map(str::to_owned);
+        Some((
+            event,
+            Some((id, v["etag"].as_str().unwrap_or_default().to_owned(), join)),
+        ))
+    };
+    match x {
+        Send::Create {
+            cal,
+            event,
+            meeting,
+        } => cloud::google(
+            "POST",
+            &format!(
+                "{base}/calendars/{}/events?conferenceDataVersion=1&sendUpdates=all",
+                seg(cal)
+            ),
+            token,
+            Some(&ics::to_google(event, &to_utc, *meeting)),
+        )
+        .map(|(_, v)| {
+            let id = v["id"].as_str().unwrap_or_default().to_owned();
+            sent(event.id, id, &v)
+        }),
+        Send::Change { cal, id, event } => cloud::google(
+            "PATCH",
+            &format!(
+                "{base}/calendars/{}/events/{}?sendUpdates=all",
+                seg(cal),
+                seg(id)
+            ),
+            token,
+            Some(&ics::to_google(event, &to_utc, false)),
+        )
+        .map(|(_, v)| sent(event.id, id.clone(), &v)),
+        Send::Delete { cal, id, event } => gone_ok(cloud::google(
+            "DELETE",
+            &format!(
+                "{base}/calendars/{}/events/{}?sendUpdates=all",
+                seg(cal),
+                seg(id)
+            ),
+            token,
+            None,
+        ))
+        .map(|_| Some((*event, None))),
+        Send::Answer { cal, id, answer } => {
+            // Google has no "answer" call: my line among the guests is changed, the others kept.
+            let url = format!("{base}/calendars/{}/events/{}", seg(cal), seg(id));
+            let (_, v) = cloud::google("GET", &url, token, None)?;
+            let mut guests = v["attendees"].as_array().cloned().unwrap_or_default();
+            let status = match answer.as_str() {
+                "accepted" => "accepted",
+                "tentative" => "tentative",
+                _ => "declined",
+            };
+            for g in guests.iter_mut() {
+                if g["self"].as_bool() == Some(true) {
+                    g["responseStatus"] = serde_json::Value::String(status.into());
+                }
+            }
+            cloud::google(
+                "PATCH",
+                &format!("{url}?sendUpdates=all"),
+                token,
+                Some(&serde_json::json!({ "attendees": guests })),
+            )
+            .map(|_| None)
+        }
+    }
+}
+
+/// A deletion of what is already gone (404, 410) is done.
+fn gone_ok(
+    r: Result<(u16, serde_json::Value), String>,
+) -> Result<(u16, serde_json::Value), String> {
+    r.or_else(|e| {
+        if e.contains("(404)") || e.contains("(410)") {
+            Ok((404, serde_json::Value::Null))
+        } else {
+            Err(e)
+        }
+    })
+}
+
+/// A calendar read whole over the window, page after page.
+fn read_calendar(
+    p: Provider,
+    api: &str,
+    token: &str,
+    calendar: &str,
+    from: i64,
+    to: i64,
+) -> Result<Vec<Instance>, String> {
+    let mut got = vec![];
+    let mut url = match p {
+        Provider::Microsoft => {
+            let iso = |d: i64| format!("{}T00:00:00", cleis_core::work::iso(d));
+            format!(
+                "{api}/me/calendars/{calendar}/calendarView?startDateTime={}&endDateTime={}&$top=200",
+                iso(from),
+                iso(to + 1)
+            )
+        }
+        Provider::Google => {
+            let iso = |d: i64| format!("{}T00:00:00Z", cleis_core::work::iso(d));
+            format!(
+                "{}/calendars/{}/events?singleEvents=true&maxResults=2500&timeMin={}&timeMax={}",
+                gcal(api),
+                seg(calendar),
+                iso(from),
+                iso(to + 1)
+            )
+        }
+    };
+    let first = url.clone();
+    for _ in 0..50 {
+        let (_, v) = match p {
+            Provider::Microsoft => cloud::graph("GET", &url, token, None)?,
+            Provider::Google => cloud::google("GET", &url, token, None)?,
+        };
+        let items = match p {
+            Provider::Microsoft => &v["value"],
+            Provider::Google => &v["items"],
+        };
+        for ev in items.as_array().into_iter().flatten() {
+            let i = match p {
+                Provider::Microsoft => ics::from_graph(ev, &to_local),
+                Provider::Google => ics::from_google(ev, &to_local),
+            };
+            if let Some(i) = i {
+                got.push(i);
+            }
+        }
+        match p {
+            Provider::Microsoft => match v["@odata.nextLink"].as_str() {
+                Some(n) => url = n.to_owned(),
+                None => break,
+            },
+            Provider::Google => match v["nextPageToken"].as_str() {
+                Some(t) => url = format!("{first}&pageToken={}", seg(t)),
+                None => break,
+            },
+        }
+    }
+    Ok(got)
+}
+
+/// Every account read now (Outlook and Google): Cleis' changes sent first, then each calendar.
+pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
     let Some(s) = app.session() else { return };
     let today = crate::screens::agenda::today();
     let (from, to) = (today - BACK, today + AHEAD);
     for acc in accounts(s) {
-        let busy_key = format!("outlook:{}", acc.account);
+        let p = acc.provider;
+        let busy_key = setting_key(p, &acc.account);
         if !s.agenda.outside_busy.insert(busy_key.clone()) {
             continue;
         }
@@ -441,33 +783,29 @@ pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
             .calendar
             .outside
             .iter()
-            .filter(|c| c.account() == Some(acc.account.as_str()))
+            .filter(|c| c.provider() == Some(p) && c.account() == Some(acc.account.as_str()))
             .cloned()
             .collect();
         // Changes made in Cleis: new events, changed ones, deleted ones, answers.
         let mut sends = vec![];
         for c in &cals {
-            let Source::Outlook {
-                calendar,
-                can_edit,
-                work,
-                ..
-            } = &c.source
-            else {
+            let Some(calendar) = c.remote_id() else {
                 continue;
             };
+            let can_edit = c.writable();
             for e in &s.agenda.events {
                 let Some(r) = e.outside.as_ref().filter(|r| r.calendar == c.key) else {
                     continue;
                 };
-                if r.id.is_empty() && *can_edit {
+                if r.id.is_empty() && can_edit {
                     sends.push(Send::Create {
-                        cal: calendar.clone(),
+                        cal: calendar.to_owned(),
                         event: e.clone(),
-                        teams: *work && r.teams,
+                        meeting: c.meetings() && r.teams,
                     });
-                } else if *can_edit && r.seen != fingerprint(e) {
+                } else if can_edit && r.seen != fingerprint(e) {
                     sends.push(Send::Change {
+                        cal: calendar.to_owned(),
                         id: r.id.clone(),
                         event: e.clone(),
                     });
@@ -478,117 +816,62 @@ pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     .outside
                     .as_ref()
                     .filter(|r| r.calendar == c.key && !r.id.is_empty())
-                    && *can_edit
+                    && can_edit
                 {
                     sends.push(Send::Delete {
+                        cal: calendar.to_owned(),
                         id: r.id.clone(),
                         event: e.id,
                     });
                 }
             }
         }
-        for (id, answer) in std::mem::take(&mut s.agenda.outside_answers) {
-            sends.push(Send::Answer { id, answer });
+        let keys: Vec<&str> = cals.iter().map(|c| c.key.as_str()).collect();
+        let (mine, others): (Vec<_>, Vec<_>) = std::mem::take(&mut s.agenda.outside_answers)
+            .into_iter()
+            .partition(|(k, _, _)| keys.contains(&k.as_str()));
+        s.agenda.outside_answers = others;
+        for (k, id, answer) in mine {
+            if let Some(cal) = cals.iter().find(|c| c.key == k).and_then(|c| c.remote_id()) {
+                sends.push(Send::Answer {
+                    cal: cal.to_owned(),
+                    id,
+                    answer,
+                });
+            }
         }
-        let e = cloud::Endpoints::of_api(Cloud::Microsoft, &acc.api);
+        let e = cloud::Endpoints::of_api(cloud_of(p), &acc.api);
         let api = acc.api.clone();
         let account = acc.account.clone();
         let task = cx.background_spawn(async move {
-            let g = cloud::refresh_scoped(&e, &acc.refresh, SCOPES)?;
+            let g = match p {
+                Provider::Microsoft => cloud::refresh_scoped(&e, &acc.refresh, SCOPES)?,
+                Provider::Google => cloud::refresh_google(&e, &acc.refresh)?,
+            };
             let token = g.token.clone();
             // Sent: (local event, its new outside id and change key) or a deletion done.
             let mut sent: Vec<(EventId, Option<Sent>)> = vec![];
             let mut errors = vec![];
             for x in sends {
-                let r = match &x {
-                    Send::Create { cal, event, teams } => cloud::graph(
-                        "POST",
-                        &format!("{api}/me/calendars/{cal}/events"),
-                        &token,
-                        Some(&ics::to_graph(event, &to_utc, *teams)),
-                    )
-                    .map(|(_, v)| {
-                        sent.push((
-                            event.id,
-                            Some((
-                                v["id"].as_str().unwrap_or_default().to_owned(),
-                                v["changeKey"].as_str().unwrap_or_default().to_owned(),
-                                v["onlineMeeting"]["joinUrl"].as_str().map(str::to_owned),
-                            )),
-                        ))
-                    }),
-                    Send::Change { id, event } => cloud::graph(
-                        "PATCH",
-                        &format!("{api}/me/events/{id}"),
-                        &token,
-                        Some(&ics::to_graph(event, &to_utc, false)),
-                    )
-                    .map(|(_, v)| {
-                        sent.push((
-                            event.id,
-                            Some((
-                                id.clone(),
-                                v["changeKey"].as_str().unwrap_or_default().to_owned(),
-                                None,
-                            )),
-                        ))
-                    }),
-                    Send::Delete { id, event } => {
-                        cloud::graph("DELETE", &format!("{api}/me/events/{id}"), &token, None)
-                            .or_else(|e| if e.contains("(404)") { Ok((404, serde_json::Value::Null)) } else { Err(e) })
-                            .map(|_| sent.push((*event, None)))
-                    }
-                    Send::Answer { id, answer } => {
-                        let verb = match answer.as_str() {
-                            "accepted" => "accept",
-                            "tentative" => "tentativelyAccept",
-                            _ => "decline",
-                        };
-                        cloud::graph(
-                            "POST",
-                            &format!("{api}/me/events/{id}/{verb}"),
-                            &token,
-                            Some(&serde_json::json!({ "sendResponse": true })),
-                        )
-                        .map(|_| ())
-                    }
+                let r = match p {
+                    Provider::Microsoft => send_graph(&api, &token, &x),
+                    Provider::Google => send_google(&api, &token, &x),
                 };
-                if let Err(e) = r {
-                    errors.push(e);
+                match r {
+                    Ok(Some(done)) => sent.push(done),
+                    Ok(None) => {}
+                    Err(e) => errors.push(e),
                 }
             }
-            // Every calendar read whole over the window, page after page.
-            let iso = |d: i64| format!("{}T00:00:00", cleis_core::work::iso(d));
             let mut read = vec![];
             for c in &cals {
-                let Source::Outlook { calendar, .. } = &c.source else { continue };
-                let mut url = format!(
-                    "{api}/me/calendars/{calendar}/calendarView?startDateTime={}&endDateTime={}&$top=200",
-                    iso(from),
-                    iso(to + 1)
-                );
-                let mut got = vec![];
-                let mut err = None;
-                for _ in 0..50 {
-                    match cloud::graph("GET", &url, &token, None) {
-                        Ok((_, v)) => {
-                            for ev in v["value"].as_array().into_iter().flatten() {
-                                if let Some(i) = ics::from_graph(ev, &to_local) {
-                                    got.push(i);
-                                }
-                            }
-                            match v["@odata.nextLink"].as_str() {
-                                Some(n) => url = n.to_owned(),
-                                None => break,
-                            }
-                        }
-                        Err(e) => {
-                            err = Some(e);
-                            break;
-                        }
-                    }
+                let Some(calendar) = c.remote_id() else {
+                    continue;
+                };
+                match read_calendar(p, &api, &token, calendar, from, to) {
+                    Ok(got) => read.push((c.key.clone(), got, None)),
+                    Err(e) => read.push((c.key.clone(), vec![], Some(e))),
                 }
-                read.push((c.key.clone(), got, err));
             }
             Ok::<_, String>((g.refresh, sent, errors, read))
         });
@@ -602,11 +885,14 @@ pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     Ok((refresh, sent, errors, read)) => {
                         if let Some(s) = app.session() {
                             let acc = Account {
+                                provider: p,
                                 account: account.clone(),
                                 refresh,
-                                api: api_of(s, &account),
+                                api: api_of(s, p, &account),
                             };
-                            let _ = s.vault.set_org_setting(&setting_key(&account), &Some(acc));
+                            let _ = s
+                                .vault
+                                .set_org_setting(&setting_key(p, &account), &Some(acc));
                             for (id, done) in sent {
                                 match done {
                                     Some((gid, ck, join)) => {
@@ -634,7 +920,7 @@ pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                 }
                             }
                         }
-                        // New events made in Cleis now have their Outlook ids: those read are
+                        // New events made in Cleis now have their ids there: those read are
                         // the same events (made again under their stable id below).
                         for (key, got, err) in read {
                             let today = crate::screens::agenda::today();
@@ -653,7 +939,10 @@ pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                     .calendar
                                     .outside
                                     .iter()
-                                    .filter(|c| c.account() == Some(account.as_str()))
+                                    .filter(|c| {
+                                        c.provider() == Some(p)
+                                            && c.account() == Some(account.as_str())
+                                    })
                                     .map(|c| c.key.clone())
                                     .collect()
                             })
@@ -671,17 +960,22 @@ pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
     }
 }
 
-fn api_of(s: &Session, account: &str) -> String {
+/// The Outlook accounts and the Google ones: one reading (kept for the tests' names).
+pub fn read_outlook(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
+    read_accounts(app, cx);
+}
+
+fn api_of(s: &Session, p: Provider, account: &str) -> String {
     s.vault
-        .org_setting::<Option<Account>>(&setting_key(account))
+        .org_setting::<Option<Account>>(&setting_key(p, account))
         .ok()
         .flatten()
         .flatten()
         .map(|a| a.api)
-        .unwrap_or_else(|| cloud::Endpoints::official(Cloud::Microsoft).api)
+        .unwrap_or_else(|| cloud::Endpoints::official(cloud_of(p)).api)
 }
 
-/// An event made in Cleis, now known to Outlook, takes the id every computer gives it.
+/// An event made in Cleis, now known to its account, takes the id every computer gives it.
 fn rekey(app: &mut CleisApp, key: &str) {
     let Some(s) = app.session() else { return };
     let moves: Vec<(EventId, EventId)> = s
@@ -709,7 +1003,7 @@ fn rekey(app: &mut CleisApp, key: &str) {
     }
 }
 
-/// My answer to an Outlook invitation, shown at once and sent at the next reading.
+/// My answer to an invitation (Outlook, Google), shown at once and sent at the next reading.
 pub fn answer(app: &mut CleisApp, id: EventId, answer: &str, cx: &mut Context<CleisApp>) {
     let Some(s) = app.session() else { return };
     let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == id) else {
@@ -717,10 +1011,13 @@ pub fn answer(app: &mut CleisApp, id: EventId, answer: &str, cx: &mut Context<Cl
     };
     let Some(r) = e.outside.as_mut() else { return };
     r.answer = Some(answer.to_owned());
-    let gid = r.id.clone();
+    let (cal, gid) = (r.calendar.clone(), r.id.clone());
     let _ = s.vault.put_event(e);
-    s.agenda.outside_answers.push((gid, answer.to_owned()));
-    read_outlook(app, cx);
+    s.agenda
+        .outside_answers
+        .retain(|(c, g, _)| (c, g) != (&cal, &gid));
+    s.agenda.outside_answers.push((cal, gid, answer.to_owned()));
+    read_accounts(app, cx);
     cx.notify();
 }
 
@@ -813,7 +1110,7 @@ pub fn publish(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
 }
 
 impl CleisApp {
-    /// Every second (from `agenda_tick`): Outlook read every five minutes, each link at its
+    /// Every second (from `agenda_tick`): accounts read every five minutes, each link at its
     /// interval, my published calendar sent again when it changed (checked every minute).
     pub fn outside_tick(&mut self, cx: &mut Context<Self>) {
         if self.demo {
@@ -822,14 +1119,17 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         let now = cleis_core::now();
         let p = &s.prefs.calendar;
-        let outlook_due = p.outside.iter().filter(|c| c.is_outlook()).any(|c| {
+        let outlook_due = p.outside.iter().filter(|c| c.is_account()).any(|c| {
             c.read.is_none_or(|r| now - r >= OUTLOOK_EVERY)
-                && c.error.as_deref() != Some("Outlook: sign in again")
+                && !c
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.ends_with("sign in again"))
         });
         let links: Vec<String> = p
             .outside
             .iter()
-            .filter(|c| !c.is_outlook())
+            .filter(|c| !c.is_account())
             .filter(|c| {
                 let every = i64::from(c.every.max(15)) * 60;
                 // After an error, again in a quarter of an hour.
@@ -849,7 +1149,7 @@ impl CleisApp {
         }
         if outlook_due && now - s.agenda.outlook_tried >= 60 {
             s.agenda.outlook_tried = now;
-            read_outlook(self, cx);
+            read_accounts(self, cx);
         }
         for k in links {
             read_link(self, &k, cx);

@@ -72,7 +72,8 @@ pub struct AgendaUi {
     /// Outside calendars (D-163): those being read, my answers to send, when each link was
     /// last tried, when Outlook was, when my published link was checked and what it holds.
     pub outside_busy: std::collections::BTreeSet<String>,
-    pub outside_answers: Vec<(String, String)>,
+    /// Answers to send: (calendar key, event id there, answer).
+    pub outside_answers: Vec<(String, String, String)>,
     pub outside_tried: std::collections::BTreeMap<String, i64>,
     pub outlook_tried: i64,
     pub publish_checked: i64,
@@ -245,7 +246,7 @@ pub fn hue(t: &Tokens, c: Colour) -> Option<Hsla> {
     Some(fit_contrast(gpui_kit::rgb(hex), t.bg.into(), 3.).into())
 }
 
-fn colour_name(c: Colour) -> &'static str {
+pub(super) fn colour_name(c: Colour) -> &'static str {
     match c {
         Colour::None => "No colour",
         Colour::Accent => "Accent",
@@ -950,7 +951,8 @@ pub(super) fn check(t: &Tokens, on: bool, colour: Hsla) -> Div {
 fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     // Each heading folds what follows it (D-161).
-    let layers_folded = s.prefs.folded_sections.contains("cal-sec-cleis");
+    // Folded until opened (01/12/2026): the key records it open.
+    let layers_folded = !s.prefs.folded_sections.contains("cal-sec-cleis-open");
     let layers = div()
         .flex()
         .flex_col()
@@ -987,18 +989,45 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .border_color(t.line)
         .flex()
         .flex_col()
-        .child(
+        // The month and the calendars scroll when they outgrow the window; From Cleis and the
+        // trash stay at the bottom.
+        .child({
+            let h = s.scrolls.handle("cal-side");
             div()
-                .p(px(8.))
+                .flex_1()
+                .min_h_0()
+                .relative()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
-                .child(mini_month(s, t, cx))
-                .child(div().h(px(6.)))
-                .child(super::agenda_org::sidebar_sections(s, t, cx))
-                .children(super::outside::sidebar_sections(s, t, cx)),
-        )
-        .child(div().flex_1())
+                .child(
+                    div()
+                        .id("cal-side-top")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&h)
+                        .child(
+                            div()
+                                .p(px(8.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(mini_month(s, t, cx))
+                                .child(div().h(px(6.)))
+                                .child(super::agenda_org::sidebar_sections(s, t, cx))
+                                .children(super::outside::sidebar_sections(s, t, cx)),
+                        ),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .bottom_0()
+                        .w(px(10.))
+                        .child(crate::scroll::bar(&h, t)),
+                )
+        })
         .child(
             div()
                 .p(px(8.))
@@ -1010,7 +1039,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .child(
                     crate::ui::fold_head(
                         "cal-sec-cleis",
-                        "cal-sec-cleis",
+                        "cal-sec-cleis-open",
                         "From Cleis",
                         layers_folded,
                         t,
@@ -1680,17 +1709,16 @@ fn card(
 ) -> AnyElement {
     use super::agenda_org::{CardDrag, Edge, card_ghost, member};
     let (colour, people, done, private): (Colour, Vec<Person>, bool, bool) = match item {
-        Item::Event(e) => (
-            super::outside::colour_of(s, e),
-            e.people.clone(),
-            false,
-            e.private,
-        ),
+        Item::Event(e) => (e.colour, e.people.clone(), false, e.private),
         Item::Task(k) => (k.colour, k.assignees.clone(), k.done.is_some(), false),
         Item::Mirror(_, who) => (Colour::None, vec![Person::Member(who)], false, false),
     };
     let mirror = matches!(item, Item::Mirror(..));
-    let bar = hue(t, colour);
+    // An event read from outside takes its calendar's colour (one's own included).
+    let bar = match item {
+        Item::Event(e) => super::outside::hue_of(s, t, e),
+        _ => hue(t, colour),
+    };
     let meta = match item {
         Item::Event(e) if line => e.start.map(work::clock).unwrap_or_default(),
         Item::Event(e) => tr_meta(&e.meta()),

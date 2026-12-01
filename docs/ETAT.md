@@ -106,7 +106,13 @@
 - 01/12 (suite) : D-164, maquettes de la Library dans l'appli, étapes A et B : champs Tags,
   E-mail, Phone, Created, Last edited, Relation, Rollup ; vues Gallery, List, Timeline
   (`--lib fields|relation-pick|projects-add|rollup-settings|gallery|list|timeline`). Essai
-  `library_new_fields_and_views`. En attente de validation ; ensuite étapes D, C, E.
+  `library_new_fields_and_views`. Validées le 01/12 ; ensuite étapes D, C, E.
+- 01/12 (suite) : D-165, Google Calendar (lecture, écriture, Meet, réponses ; essai
+  `google_calendars_read_and_written` contre un faux Google), section Accounts (Outlook + Google,
+  menu Connect avec l'adresse de l'organisation), couleur des agendas (Default, palette, roue ;
+  modifiable dans Settings), From Cleis replié par défaut, barre latérale du calendrier qui
+  défile. Captures : `settings-connect`, `settings-colour`, `settings-wheel`, `subscribe-wheel`,
+  `--cal detail-google`. À faire par l'utilisateur : droits Google sensibles + vérification.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

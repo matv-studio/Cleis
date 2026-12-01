@@ -179,6 +179,7 @@ for theme in ${THEMES:-dark}; do
   shot "cal-detail-$theme" --demo --unlocked --tab calendar --cal detail --theme $theme
   shot "cal-detail-task-$theme" --demo --unlocked --tab calendar --cal detail-task --theme $theme
   shot "cal-detail-outlook-$theme" --demo --unlocked --tab calendar --cal detail-outlook --theme $theme
+  shot "cal-detail-google-$theme" --demo --unlocked --tab calendar --cal detail-google --theme $theme
   shot "cal-tasks-$theme" --demo --unlocked --tab calendar --cal tasks --theme $theme
   # 30/11/2026 (D-153): text shown as it looks, its bar, a simple table, the emoji picker.
   shot "lib-rich-$theme" --demo --unlocked --tab library --lib rich --theme $theme
@@ -213,7 +214,7 @@ for theme in ${THEMES:-dark}; do
   # D-161: the calendar's trash, folded headings, the sidebar's toggle and ctx menus.
   shot "cal-trash-$theme" --demo --unlocked --tab calendar --cal trash --theme $theme
   shot "ctx-contacts-sidebar-$theme" --demo --unlocked --menu ctx-contacts-sidebar --theme $theme
-  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-import contact-import-review contact-import-file vault-picked contacts-picked contact-type-menu cal-search contact-linked subscribe settings-outside form-calendar form-teams; do
+  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-import contact-import-review contact-import-file vault-picked contacts-picked contact-type-menu cal-search contact-linked subscribe settings-outside form-calendar form-teams settings-connect settings-colour settings-wheel subscribe-wheel; do
     shot "$m-$theme" --demo --unlocked --menu $m --theme $theme
   done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme

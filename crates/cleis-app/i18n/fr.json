@@ -2359,5 +2359,20 @@
   "Web": "Web",
   "Urgent": "Urgent",
   "Shoot days": "Jours de tournage",
-  "Client e-mail": "E-mail du client"
+  "Client e-mail": "E-mail du client",
+  "Accounts": "Comptes",
+  "Sign in to Google in the browser": "Connectez-vous à Google dans le navigateur",
+  "Google Calendar: sign in again": "Google Agenda : reconnectez-vous",
+  "Google Calendar: changed meanwhile": "Google Agenda : modifié entre-temps",
+  "Outlook or Microsoft 365": "Outlook ou Microsoft 365",
+  "Google": "Google",
+  "As {}": "En tant que {}",
+  "Outlook, Microsoft 365 or Google: their calendars, Teams and Meet meetings": "Outlook, Microsoft 365 ou Google : leurs agendas, réunions Teams et Meet",
+  "{} does not let this account change this calendar": "{} ne permet pas à ce compte de modifier cet agenda",
+  "Open in Google Calendar": "Ouvrir dans Google Agenda",
+  "Join with Google Meet": "Rejoindre avec Google Meet",
+  "Default: no colour": "Par défaut : sans couleur",
+  "Google Meet": "Google Meet",
+  "Google adds the Meet link to join": "Google ajoute le lien Meet pour rejoindre",
+  "An event already in an account stays in its calendar": "Un événement déjà dans un compte reste dans son agenda"
 }

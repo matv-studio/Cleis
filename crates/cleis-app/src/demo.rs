@@ -458,8 +458,10 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Outlook and a subscribed link (D-163): a work account with two calendars it can change and
-/// one it cannot, a link read, a link in error; a Teams meeting today; my calendar published.
+/// Accounts and subscribed links (D-163, D-165): a Microsoft work account with two calendars it
+/// can change and one it cannot, a Google account (one's own colour, a read-only calendar left
+/// without colour), a link read, a link in error; a Teams meeting today, a Meet call; my calendar
+/// published.
 fn outside_calendars(
     v: &Vault,
     home: cleis_core::SpaceId,
@@ -481,9 +483,27 @@ fn outside_calendars(
         },
         name: name.into(),
         colour,
+        own: None,
         shown,
         every: 5,
         read: Some(now - 120),
+        error: None,
+    };
+    let gacc = "camille@example-mail.com";
+    let google = |id: &str, name: &str, colour, own: Option<&str>, can_edit, default| OutsideCal {
+        key: format!("g:{gacc}:{id}"),
+        source: Source::Google {
+            account: gacc.into(),
+            calendar: id.into(),
+            can_edit,
+            default,
+        },
+        name: name.into(),
+        colour,
+        own: own.map(str::to_owned),
+        shown: true,
+        every: 5,
+        read: Some(now - 180),
         error: None,
     };
     let link =
@@ -492,6 +512,7 @@ fn outside_calendars(
             source: Source::Link { url: url.into() },
             name: name.into(),
             colour,
+            own: None,
             shown: true,
             every,
             read,
@@ -505,6 +526,23 @@ fn outside_calendars(
             "Company holidays",
             Colour::Orange,
             false,
+            false,
+            false,
+        ),
+        google(gacc, "Camille", Colour::Teal, None, true, true),
+        google(
+            "family-example@group.calendar.google.com",
+            "Family",
+            Colour::None,
+            Some("#d9a05b"),
+            true,
+            false,
+        ),
+        google(
+            "en.french#holiday@group.v.calendar.google.com",
+            "Holidays in France",
+            Colour::None,
+            None,
             false,
             false,
         ),
@@ -535,6 +573,7 @@ fn outside_calendars(
         ..Default::default()
     };
     let key = |id: &str| format!("ms:{acc}:{id}");
+    let gkey = |id: &str| format!("g:{gacc}:{id}");
     let mk = |r: OutsideRef, title: &str, day: i64, start: Option<u16>, mins: u16| {
         let mut e = Event {
             id: crate::outlook::event_id(&r.calendar, &r.id),
@@ -591,6 +630,29 @@ fn outside_calendars(
             mon + 2,
             Some(9 * 60),
             180,
+        ),
+        mk(
+            OutsideRef {
+                join: Some("https://meet.google.com/abc-defg-hij".into()),
+                web: Some("https://calendar.google.com/calendar/event?eid=demo".into()),
+                organizer: Some("Ana Lopez".into()),
+                answer: Some("accepted".into()),
+                ..ext(&gkey(gacc), "g-demo-1")
+            },
+            "Call with the agency",
+            mon + 1,
+            Some(16 * 60),
+            45,
+        ),
+        mk(
+            ext(
+                &gkey("family-example@group.calendar.google.com"),
+                "g-demo-2",
+            ),
+            "Dentist",
+            mon + 3,
+            Some(17 * 60 + 30),
+            30,
         ),
         Event {
             end_day: mon + 4 + 14,

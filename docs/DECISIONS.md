@@ -1922,6 +1922,38 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     (rétroliens, historique des versions par Loro, commentaires, pleine largeur, PDF), étape E
     (extraits dans la recherche, sélection multiple du calendrier).
 
+- **D-165 (01/12/2026) — Comptes Outlook et Google, couleur des agendas, From Cleis replié**
+  (retours du 01/12 : maquettes D-163 et D-164 validées).
+  - **Google Calendar** en lecture et écriture, sur le modèle d'Outlook : `Source::Google`,
+    `Provider` (Microsoft, Google). Droits demandés : `calendar.calendarlist.readonly` et
+    `calendar.events` (les plus étroits qui suffisent ; « sensibles » pour Google : à déclarer
+    sur l'écran de consentement du projet Google Cloud et à faire vérifier par Google, 3 à 5 jours
+    ouvrés ; sans cela, écran « application non vérifiée » et 100 utilisateurs au plus. Réglage
+    fait par l'utilisateur, pas par la session). Lecture : `events.list` avec `singleEvents=true`,
+    `timeMin` / `timeMax` (même fenêtre qu'Outlook ; le jeton de synchronisation de Google ne
+    se borne pas par dates), toutes les 5 minutes. Écriture : création (`conferenceDataVersion=1`
+    pour un lien **Meet**), modification, suppression (404 / 410 = déjà fait), réponse (Google n'a
+    pas d'appel « répondre » : ma ligne dans `attendees` est changée, les autres gardées),
+    `sendUpdates=all`. Jeton : `gcal:<adresse>` scellé ; rafraîchi sans `scope`.
+  - Section **Accounts** (au lieu d'« Outlook ») dans la barre latérale et Settings › Calendar :
+    tous les comptes, avec l'adresse au-dessus de leurs agendas quand il y en a plusieurs.
+    « Connect an account » ouvre un menu Outlook ou Microsoft 365 / Google ; l'adresse avec
+    laquelle la personne a rejoint l'organisation est passée en `login_hint` (un clic).
+    Pas de liaison automatique profil Cleis ↔ compte Microsoft : chacun se connecte une fois ;
+    un admin Microsoft 365 peut donner l'accord pour tout le tenant (`/adminconsent`), ce qui
+    supprime l'écran d'accord, pas la connexion.
+  - Jetons : chaque connexion a les siens (`outlook:`, `gcal:`, synchronisation du coffre,
+    organisation) ; Microsoft ne révoque pas un ancien jeton de rafraîchissement quand il en
+    délivre un autre ; Google garde 100 jetons par compte et par client (le plus ancien tombe
+    au-delà).
+  - **Couleur d'un agenda** (compte ou lien) : Default (aucune, comme mes événements), la palette,
+    ou la sienne par la roue (`OutsideCal::own`, `WheelFor::Subscribe`, `WheelFor::Calendar`) ;
+    choisie dans « Subscribe to a calendar » et changée ensuite par la pastille dans Settings.
+  - **From Cleis** replié par défaut (clé `cal-sec-cleis-open` : ouvert quand elle est là) ; le
+    haut de la barre latérale du calendrier défile, From Cleis et la corbeille restent en bas.
+  - En suspens : vérification Google des droits sensibles (utilisateur) ; notifications push
+    (Graph, Google `watch`) qui demandent une adresse publique ; CalDAV (iCloud).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
@@ -1938,7 +1970,8 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
 10 à 14. ~~Choix de fin d'audit~~ (D-71).
 15. Format monétaire régional en français (`69,99 €`) : aujourd'hui `€69.99` dans les deux
     langues (D-73).
-17. Agenda Outlook / Teams en lecture (§ 13 de la conception) : permission `Calendars.Read`
-    à ajouter par l'utilisateur à l'application Microsoft de Cleis, ou lien `.ics` publié.
+17. ~~Agenda Outlook / Teams~~ (D-163) et Google (D-165) ; reste : déclarer
+    `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de consentement Google
+    et demander la vérification (utilisateur).
 16. Signature des paquets de mise à jour (D-74) : clé Ed25519 gardée dans les secrets du dépôt,
     à créer par l'utilisateur.

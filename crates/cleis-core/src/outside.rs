@@ -1,6 +1,6 @@
-//! Calendars from outside Cleis (D-163): the Outlook calendars of a Microsoft account, read and
-//! written through Microsoft Graph, and calendars published as an `.ics` link, read on a
-//! schedule. Their events are kept in the vault as ordinary events carrying an [`OutsideRef`], so
+//! Calendars from outside Cleis (D-163, D-165): the calendars of a Microsoft account (Outlook,
+//! through Microsoft Graph) or of a Google account (Google Calendar API), read and written, and
+//! calendars published as an `.ics` link, read on a schedule. Their events are kept in the vault as ordinary events carrying an [`OutsideRef`], so
 //! the calendar draws them offline; Cleis' own calendar can in turn be published as a link.
 
 use crate::ids::Timestamp;
@@ -27,8 +27,51 @@ pub enum Source {
         #[serde(default)]
         work: bool,
     },
+    /// A Google calendar (Gmail, Google Workspace: Meet links included).
+    Google {
+        /// The account's address.
+        account: String,
+        /// The Calendar API's id of the calendar (`primary` is never kept: its real id is).
+        calendar: String,
+        /// `accessRole` writer or owner: an event of it can be changed from Cleis.
+        can_edit: bool,
+        /// The account's primary calendar.
+        #[serde(default)]
+        default: bool,
+    },
     /// A calendar published as a link (`https://`, `webcal://`): read only.
     Link { url: String },
+}
+
+/// Whose account a calendar belongs to.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    #[default]
+    Microsoft,
+    Google,
+}
+
+impl Provider {
+    pub const ALL: [Provider; 2] = [Provider::Microsoft, Provider::Google];
+
+    /// Shown in the interface: "Outlook" (Outlook.com and Microsoft 365) or "Google".
+    pub fn label(self) -> &'static str {
+        match self {
+            Provider::Microsoft => "Outlook",
+            Provider::Google => "Google",
+        }
+    }
+
+    /// The meeting a new event can carry: Teams or Meet.
+    pub fn meeting(self) -> &'static str {
+        match self {
+            Provider::Microsoft => "Teams meeting",
+            Provider::Google => "Google Meet",
+        }
+    }
 }
 
 /// One outside calendar, as listed in Settings › Calendar and the calendar's sidebar.
@@ -39,6 +82,9 @@ pub struct OutsideCal {
     pub source: Source,
     pub name: String,
     pub colour: Colour,
+    /// One's own colour (`#rrggbb`, from the wheel), over `colour`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<String>,
     /// Ticked in the sidebar (drawn in the grid).
     #[serde(default = "yes")]
     pub shown: bool,
@@ -65,14 +111,56 @@ impl OutsideCal {
         matches!(self.source, Source::Outlook { .. })
     }
 
-    /// An event of this calendar can be changed in Cleis (written back to Outlook).
+    /// A calendar of an account (Outlook or Google), not a link.
+    pub fn is_account(&self) -> bool {
+        self.provider().is_some()
+    }
+
+    pub fn provider(&self) -> Option<Provider> {
+        match &self.source {
+            Source::Outlook { .. } => Some(Provider::Microsoft),
+            Source::Google { .. } => Some(Provider::Google),
+            Source::Link { .. } => None,
+        }
+    }
+
+    /// An event of this calendar can be changed in Cleis (written back to its account).
     pub fn writable(&self) -> bool {
-        matches!(self.source, Source::Outlook { can_edit: true, .. })
+        matches!(
+            self.source,
+            Source::Outlook { can_edit: true, .. } | Source::Google { can_edit: true, .. }
+        )
+    }
+
+    /// The account's default calendar (where new events and meetings go first).
+    pub fn is_default(&self) -> bool {
+        matches!(
+            self.source,
+            Source::Outlook { default: true, .. } | Source::Google { default: true, .. }
+        )
+    }
+
+    /// The calendar's id at its provider.
+    pub fn remote_id(&self) -> Option<&str> {
+        match &self.source {
+            Source::Outlook { calendar, .. } | Source::Google { calendar, .. } => Some(calendar),
+            Source::Link { .. } => None,
+        }
+    }
+
+    /// A meeting (Teams, Meet) can be made with a new event of it: Meet for any Google
+    /// calendar one can write to, Teams for a work or school Microsoft account.
+    pub fn meetings(&self) -> bool {
+        match &self.source {
+            Source::Outlook { work, can_edit, .. } => *work && *can_edit,
+            Source::Google { can_edit, .. } => *can_edit,
+            Source::Link { .. } => false,
+        }
     }
 
     pub fn account(&self) -> Option<&str> {
         match &self.source {
-            Source::Outlook { account, .. } => Some(account),
+            Source::Outlook { account, .. } | Source::Google { account, .. } => Some(account),
             Source::Link { .. } => None,
         }
     }
@@ -89,7 +177,7 @@ impl OutsideCal {
                         .to_owned(),
                 )
             }
-            Source::Outlook { .. } => None,
+            Source::Outlook { .. } | Source::Google { .. } => None,
         }
     }
 }
@@ -100,16 +188,15 @@ impl OutsideCal {
 pub struct OutsideRef {
     /// The calendar's [`OutsideCal::key`].
     pub calendar: String,
-    /// Graph's event id, or the link's `UID` (with `RECURRENCE-ID` for one occurrence).
+    /// Graph's or Google's event id, or the link's `UID` (with `RECURRENCE-ID` for one occurrence).
     pub id: String,
-    /// Graph's `changeKey` (sent back with a change: a change made meanwhile in Outlook wins and
-    /// is read again), or the link's `SEQUENCE` / `LAST-MODIFIED`.
+    /// Graph's `changeKey`, Google's `etag`, or the link's `SEQUENCE` / `LAST-MODIFIED`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub change: String,
     /// The Teams (or other online meeting) address to join.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub join: Option<String>,
-    /// The event in Outlook on the web.
+    /// The event in Outlook on the web or Google Calendar.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web: Option<String>,
     /// Who organizes it, and where it takes place, as Outlook says.
@@ -124,7 +211,7 @@ pub struct OutsideRef {
     /// and sends it at the next reading.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub seen: String,
-    /// A Teams meeting asked when it was made in Cleis (a work or school account).
+    /// A meeting (Teams, Meet) asked when it was made in Cleis.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub teams: bool,
 }
@@ -169,6 +256,7 @@ mod tests {
             },
             name: "School".into(),
             colour: Colour::Teal,
+            own: None,
             shown: true,
             every: 60,
             read: None,

@@ -1,25 +1,29 @@
-//! Calendars from outside Cleis (D-163): Outlook calendars (Microsoft Graph, read and written),
-//! calendars published as an `.ics` link (read), and my calendar published as a link. This file
+//! Calendars from outside Cleis (D-163, D-165): the calendars of an account (Outlook by
+//! Microsoft Graph, Google Calendar; read and written), calendars published as an `.ics` link
+//! (read), and my calendar published as a link. This file
 //! draws them: Settings › Calendar, the calendar's sidebar, an event's panel, the form's
 //! Calendar row and the "Subscribe to a calendar" dialog.
 
 use super::agenda::{Detail, check, hue};
+use super::wheel::{Wheel, WheelFor};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
-use cleis_core::outside::{Details, OutsideCal, Source};
+use cleis_core::outside::{Details, OutsideCal, Provider, Source};
 use cleis_core::work::{Colour, Event};
 use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, Entity, SharedString, Subscription, Window, div, px};
+use gpui_kit::{Context, Div, Entity, Hsla, SharedString, Subscription, Window, div, px};
 
 /// The "Subscribe to a calendar" dialog.
 pub struct SubscribeForm {
     pub url: Entity<InputState>,
     pub name: Entity<InputState>,
     pub colour: Colour,
+    /// One's own colour from the wheel (`#rrggbb`), over `colour`.
+    pub own: Option<String>,
     pub every: u32,
     pub error: Option<SharedString>,
     _subs: Vec<Subscription>,
@@ -55,11 +59,40 @@ pub fn shows(s: &Session, e: &Event) -> bool {
     e.outside.is_none() || cal_of(s, e).is_some_and(|c| c.shown)
 }
 
+/// A calendar's colour on screen: its own (the wheel's), else the one picked; `None`: default
+/// (no colour, as an event of my calendar).
+pub fn cal_hue(t: &Tokens, c: &OutsideCal) -> Option<Hsla> {
+    own_hue(t, c.own.as_deref()).or_else(|| hue(t, c.colour))
+}
+
+/// One's own colour made readable on the background, as the palette's are.
+fn own_hue(t: &Tokens, own: Option<&str>) -> Option<Hsla> {
+    own.and_then(parse_hex)
+        .map(|c| fit_contrast(c, t.bg.into(), 3.).into())
+}
+
 /// An event's colour: its own, else its outside calendar's.
-pub fn colour_of(s: &Session, e: &Event) -> Colour {
+pub fn hue_of(s: &Session, t: &Tokens, e: &Event) -> Option<Hsla> {
     match (e.colour, cal_of(s, e)) {
-        (Colour::None, Some(c)) => c.colour,
-        (c, _) => c,
+        (Colour::None, Some(c)) => cal_hue(t, c),
+        (c, _) => hue(t, c),
+    }
+}
+
+/// "Outlook", "Google" or "Link", for the labels.
+fn kind_label(c: &OutsideCal) -> &'static str {
+    c.provider().map_or("Link", Provider::label)
+}
+
+/// The icon of where a calendar comes from.
+fn kind_icon(c: &OutsideCal) -> &'static str {
+    c.provider().map_or("link", provider_icon)
+}
+
+fn provider_icon(p: Provider) -> &'static str {
+    match p {
+        Provider::Microsoft => "window",
+        Provider::Google => "globe",
     }
 }
 
@@ -83,35 +116,155 @@ fn read_text(c: &OutsideCal) -> String {
     }
 }
 
-/// A dot in a calendar's colour.
-fn dot(t: &crate::theme::Tokens, c: Colour) -> Div {
-    div()
-        .size(px(10.))
-        .flex_none()
-        .rounded_full()
-        .bg(hue(t, c).unwrap_or(t.text_faint))
+/// A dot in a calendar's colour; a ring for the default (no colour).
+fn dot(t: &crate::theme::Tokens, c: Option<Hsla>) -> Div {
+    let d = div().size(px(10.)).flex_none().rounded_full();
+    match c {
+        Some(c) => d.bg(c),
+        None => d.border_1().border_color(t.text_muted),
+    }
+}
+
+/// The colours offered for a calendar: Default (none), the palette, one's own (the wheel).
+/// `current`: the colour picked and one's own, if any.
+fn palette(
+    prefix: &str,
+    current: (Colour, Option<&str>),
+    target: WheelFor,
+    s: &Session,
+    t: &Tokens,
+    pick: impl Fn(&mut CleisApp, Colour, Option<String>, &mut Context<CleisApp>) + Clone + 'static,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let (colour, own) = current;
+    let wheel_here = s.wheel.as_ref().filter(|w| w.target == target);
+    let mut row = div().relative().flex().items_center().gap(px(4.));
+    let ring = |id: String, on: bool, inner: Div| {
+        div()
+            .id(SharedString::from(id))
+            .size(px(24.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_2()
+            .border_color(if on {
+                t.text
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .cursor_pointer()
+            .child(inner)
+    };
+    for c in Colour::ALL {
+        let on = own.is_none() && wheel_here.is_none() && colour == c;
+        let p = pick.clone();
+        let inner = match hue(t, c) {
+            Some(h) => div().size(px(14.)).rounded_full().bg(h),
+            // Default: no colour, as my calendar's events.
+            None => div()
+                .size(px(14.))
+                .rounded_full()
+                .border_1()
+                .border_color(t.text_muted),
+        };
+        row = row.child(
+            ring(format!("{prefix}-{c:?}").to_lowercase(), on, inner)
+                .tooltip(tip(tr(if c == Colour::None {
+                    "Default: no colour"
+                } else {
+                    super::agenda::colour_name(c)
+                })))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.wheel = None;
+                    }
+                    p(this, c, None, cx)
+                }))
+                .test_support(),
+        );
+    }
+    // One's own colour: shown in its swatch, the wheel live while it is open.
+    let shown = wheel_here
+        .map(|w| w.rgba())
+        .or_else(|| own.and_then(parse_hex));
+    let start = own.and_then(parse_hex);
+    let target2 = target.clone();
+    row = row.child(
+        ring(
+            format!("{prefix}-own"),
+            shown.is_some(),
+            super::wheel::own_swatch_sized(shown, t, 14.),
+        )
+        .tooltip(tip(tr("Your own color")))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(s) = this.session() {
+                s.wheel = match s.wheel.take() {
+                    Some(w) if w.target == target2 => None,
+                    _ => Some(Wheel::for_target(start, target2.clone())),
+                };
+            }
+            cx.notify();
+        }))
+        .test_support(),
+    );
+    if let Some(w) = wheel_here {
+        // Below the colours: the row stays in sight while the wheel turns.
+        row = row.child(super::wheel::render(w, t, cx));
+    }
+    row
 }
 
 // ---------------------------------------------------------------- sidebar
 
-/// The sidebar's Outlook and Links sections, under the calendars (folded like the others).
+/// The sidebar's Accounts (Outlook, Google) and Subscriptions sections, under the calendars
+/// (folded like the others).
 pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div> {
     let cals = &s.prefs.calendar.outside;
     let mut out = vec![];
-    for (key, title, outlook) in [
-        ("cal-sec-outlook", "Outlook", true),
+    let several = {
+        let mut a: Vec<_> = cals.iter().filter_map(|c| c.account()).collect();
+        a.sort();
+        a.dedup();
+        a.len() > 1
+    };
+    for (key, title, accounts) in [
+        ("cal-sec-accounts", "Accounts", true),
         ("cal-sec-links", "Subscriptions", false),
     ] {
-        let list: Vec<&OutsideCal> = cals.iter().filter(|c| c.is_outlook() == outlook).collect();
+        let list: Vec<&OutsideCal> = cals.iter().filter(|c| c.is_account() == accounts).collect();
         if list.is_empty() {
             continue;
         }
         let folded = s.prefs.folded_sections.contains(key);
         let mut rows = div().flex().flex_col().gap(px(2.));
+        let mut last: Option<&str> = None;
         for c in list {
+            // Several accounts: each one's address above its calendars.
+            if accounts && several && c.account() != last {
+                last = c.account();
+                rows = rows.child(
+                    div()
+                        .h(px(22.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(icon(kind_icon(c), 11., t.text_faint))
+                        .child(
+                            div()
+                                .truncate()
+                                .child(c.account().unwrap_or_default().to_owned()),
+                        ),
+                );
+            }
             let k = c.key.clone();
-            let colour = hue(t, c.colour).unwrap_or(t.primary);
+            let colour = cal_hue(t, c).unwrap_or(t.text_muted);
             let warn = c.error.is_some();
+            let tip_text = read_text(c);
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!("out-{}", c.key)))
@@ -133,10 +286,10 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                             .child(c.name.clone()),
                     )
                     .when(warn, |d| d.child(icon("warn", 13., t.warning_text)))
-                    .when(outlook && !c.writable(), |d| {
+                    .when(accounts && !c.writable(), |d| {
                         d.child(icon("lock", 12., t.text_faint))
                     })
-                    .tooltip(tip(read_text(c)))
+                    .tooltip(tip(tip_text))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside(&k, cx)))
                     .test_support(),
             );
@@ -152,7 +305,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .tooltip(tip(tr("Read again now")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.read_outside_now(outlook, cx)
+                    this.read_outside_now(accounts, cx)
                 }))
                 .test_support(),
             )
@@ -177,12 +330,12 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
 // ---------------------------------------------------------------- event panel
 
 /// The rows of an event's panel that say where it comes from: the calendar, Join, Open in
-/// Outlook, the organizer, my answer (an Outlook invitation), "Read only" for a link.
+/// Outlook or Google Calendar, the organizer, my answer (an invitation), "Read only".
 pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
     let r = e.outside.as_ref()?;
     let c = cal_of(s, e)?;
     let id = e.id;
-    let colour = colour_of(s, e);
+    let colour = hue_of(s, t, e);
     let mut d = div()
         .px(px(14.))
         .py(px(10.))
@@ -194,6 +347,7 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
     // Join first: what is wanted a minute before a meeting.
     if let Some(join) = r.join.clone() {
         let teams = join.contains("teams.microsoft.com") || join.contains("teams.live.com");
+        let meet = join.contains("meet.google.com");
         d = d.child(
             button("detail-join", t, BtnKind::Primary, false)
                 .w_full()
@@ -201,6 +355,8 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
                 .child(icon("video", 14., t.primary_ink))
                 .child(if teams {
                     tr("Join the Teams meeting")
+                } else if meet {
+                    tr("Join with Google Meet")
                 } else {
                     tr("Join the meeting")
                 })
@@ -213,11 +369,7 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
         .items_center()
         .gap(px(8.))
         .child(dot(t, colour))
-        .child(icon(
-            if c.is_outlook() { "window" } else { "link" },
-            13.,
-            t.text_muted,
-        ))
+        .child(icon(kind_icon(c), 13., t.text_muted))
         .child(
             div()
                 .flex_1()
@@ -231,7 +383,10 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
         .when_some(r.web.clone(), |d, web| {
             d.child(
                 icon_button("detail-web", t, "external", true)
-                    .tooltip(tip(tr("Open in Outlook")))
+                    .tooltip(tip(match c.provider() {
+                        Some(Provider::Google) => tr("Open in Google Calendar"),
+                        _ => tr("Open in Outlook"),
+                    }))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_link(&web, cx)))
                     .test_support(),
             )
@@ -251,9 +406,9 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
             div().truncate().child(p.clone()),
         ));
     }
-    // My answer to an Outlook invitation, changed here (sent to Outlook).
+    // My answer to an invitation, changed here (sent to its account).
     let answer = r.answer.as_deref().unwrap_or("");
-    if c.is_outlook() && !matches!(answer, "" | "organizer") {
+    if c.is_account() && !matches!(answer, "" | "organizer") {
         let mut seg = super::agenda::seg_box(t);
         for (v, label, key) in [
             ("accepted", "Yes", "detail-answer-yes"),
@@ -279,10 +434,13 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
                 .text_color(t.text_muted)
                 .child(icon("lock", 12., t.text_faint))
                 .child(tr("Read only"))
-                .tooltip(tip(if c.is_outlook() {
-                    tr("Outlook does not let this account change this calendar")
+                .tooltip(tip(if c.is_account() {
+                    crate::trf!(
+                        "{} does not let this account change this calendar",
+                        tr(kind_label(c))
+                    )
                 } else {
-                    tr("A subscribed link is read only: change it where it is published")
+                    tr("A subscribed link is read only: change it where it is published").to_owned()
                 })),
         );
     }
@@ -296,23 +454,78 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     let p = &s.prefs.calendar;
     let mut out = vec![];
 
-    // Outlook: the accounts, each with its calendars.
-    let mut accounts: Vec<&str> = p.outside.iter().filter_map(|c| c.account()).collect();
+    // Accounts (Outlook, Google): each with its calendars.
+    let mut accounts: Vec<(Provider, &str)> = p
+        .outside
+        .iter()
+        .filter_map(|c| Some((c.provider()?, c.account()?)))
+        .collect();
+    accounts.sort();
     accounts.dedup();
+    // The address the person joined the organization with: offered to the sign-in.
+    let mine = s
+        .org
+        .as_ref()
+        .and_then(|o| o.me())
+        .map(|m| m.email.clone())
+        .filter(|e| e.contains('@'))
+        .unwrap_or_default();
+    let open = s.agenda.out_menu == Some(OutMenu::Connect);
+    let mut m = menu_box(t).relative().w(px(280.));
+    if !mine.is_empty() {
+        m = m.child(
+            div()
+                .px(px(10.))
+                .py(px(6.))
+                .text_size(TEXT_XS)
+                .text_color(t.text_faint)
+                .truncate()
+                .child(crate::trf!("As {}", mine)),
+        );
+    }
+    for (pv, label, key) in [
+        (
+            Provider::Microsoft,
+            "Outlook or Microsoft 365",
+            "set-connect-microsoft",
+        ),
+        (Provider::Google, "Google", "set-connect-google"),
+    ] {
+        let hint = mine.clone();
+        m = m.child(
+            menu_item(key, t, Some(provider_icon(pv)), tr(label), false)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.out_menu(None, cx);
+                    this.connect_account(pv, &hint, cx)
+                }))
+                .test_support(),
+        );
+    }
     let mut sec = section(t).child(
         div()
             .flex()
             .items_center()
-            .child(section_title(t, "Outlook").flex_1())
+            .child(section_title(t, "Accounts").flex_1())
             .child(
-                button("set-outlook-add", t, BtnKind::Default, true)
-                    .child(icon("plus", 13., t.text_muted))
-                    .child(tr("Connect an account"))
-                    .tooltip(tip(tr(
-                        "Outlook.com or Microsoft 365: Teams meetings are in its calendar",
-                    )))
-                    .on_click(cx.listener(|this, _, _, cx| this.connect_outlook(cx)))
-                    .test_support(),
+                div()
+                    .relative()
+                    .child(
+                        button("set-outlook-add", t, BtnKind::Default, true)
+                            .child(icon("plus", 13., t.text_muted))
+                            .child(tr("Connect an account"))
+                            .child(icon("chevron", 12., t.text_muted))
+                            .tooltip(tip(tr(
+                                "Outlook, Microsoft 365 or Google: their calendars, Teams and Meet meetings",
+                            )))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.out_menu(Some(OutMenu::Connect), cx)
+                            }))
+                            .test_support(),
+                    )
+                    .when(open, |d| {
+                        d.child(popup_below(menu_in("set-connect-menu", m), CONTROL_SM))
+                    }),
             ),
     );
     if accounts.is_empty() {
@@ -323,18 +536,18 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 .child(tr("No account connected")),
         );
     }
-    for (ai, acc) in accounts.iter().enumerate() {
+    for (ai, (pv, acc)) in accounts.iter().copied().enumerate() {
         let acc_owned = acc.to_string();
         let cals: Vec<&OutsideCal> = p
             .outside
             .iter()
-            .filter(|c| c.account() == Some(acc))
+            .filter(|c| c.provider() == Some(pv) && c.account() == Some(acc))
             .collect();
         let read = cals.first().map(|c| read_text(c)).unwrap_or_default();
         sec = sec.child(
             row(t, true)
                 .when(ai > 0, |d| d.border_t_1().border_color(t.line).pt(px(12.)))
-                .child(icon("window", 16., t.text_muted))
+                .child(icon(provider_icon(pv), 16., t.text_muted))
                 .child(
                     div()
                         .flex_1()
@@ -346,7 +559,8 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                             div()
                                 .text_size(TEXT_SM)
                                 .text_color(t.text_muted)
-                                .child(read),
+                                .truncate()
+                                .child(format!("{} · {read}", tr(pv.label()))),
                         ),
                 )
                 .child(
@@ -368,17 +582,17 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         true,
                     )
                     .child(tr("Disconnect"))
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.disconnect_outlook(&acc_owned, cx)),
-                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.disconnect_account(pv, &acc_owned, cx)
+                    }))
                     .test_support(),
                 ),
         );
         for c in cals {
-            sec = sec.child(cal_row(t, c, cx));
+            sec = sec.child(cal_row(s, t, c, cx));
         }
     }
-    // Where new events go: my calendar or a writable Outlook calendar.
+    // Where new events go: my calendar or a calendar of an account one can write to.
     let writable: Vec<&OutsideCal> = p.outside.iter().filter(|c| c.writable()).collect();
     if !writable.is_empty() {
         let current = p
@@ -390,11 +604,12 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
         let open = s.agenda.out_menu == Some(OutMenu::NewIn);
         let mut m = menu_box(t).relative().w(px(240.));
         let mut choices: Vec<(Option<String>, String)> = vec![(None, tr("My calendar").to_owned())];
-        choices.extend(
-            writable
-                .iter()
-                .map(|c| (Some(c.key.clone()), format!("Outlook › {}", c.name))),
-        );
+        choices.extend(writable.iter().map(|c| {
+            (
+                Some(c.key.clone()),
+                format!("{} › {}", tr(kind_label(c)), c.name),
+            )
+        }));
         for (i, (key, label)) in choices.into_iter().enumerate() {
             let on = p.new_in == key;
             m = m.child(
@@ -445,7 +660,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     out.push(sec);
 
     // Subscriptions: .ics links read on a schedule.
-    let links: Vec<&OutsideCal> = p.outside.iter().filter(|c| !c.is_outlook()).collect();
+    let links: Vec<&OutsideCal> = p.outside.iter().filter(|c| !c.is_account()).collect();
     let mut sec = section(t).child(
         div()
             .flex()
@@ -496,7 +711,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
         }
         sec = sec.child(
             row(t, false)
-                .child(dot(t, c.colour))
+                .child(colour_button(s, t, c, cx))
                 .child(
                     div()
                         .flex_1()
@@ -691,25 +906,70 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     out
 }
 
-/// One Outlook calendar in Settings: colour, name, read only, shown.
-fn cal_row(t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) -> Div {
+/// One calendar of an account in Settings: colour, name, read only, default, shown.
+fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) -> Div {
     let k = c.key.clone();
     row(t, false)
         .pl(px(28.))
-        .child(dot(t, c.colour))
+        .child(colour_button(s, t, c, cx))
         .child(div().flex_1().min_w_0().truncate().child(c.name.clone()))
         .when(!c.writable(), |d| {
             d.child(chip(t, Tone::Neutral, tr("Read only"), false))
         })
-        .when(
-            matches!(c.source, Source::Outlook { default: true, .. }),
-            |d| d.child(chip(t, Tone::Set, tr("Default"), false)),
-        )
+        .when(c.is_default(), |d| {
+            d.child(chip(t, Tone::Set, tr("Default"), false))
+        })
         .child(
             switch(SharedString::from(format!("set-out-{}", c.key)), t, c.shown)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside(&k, cx)))
                 .test_support(),
         )
+}
+
+/// A calendar's colour in Settings: its dot, a click opens the colours (Default, the palette,
+/// the wheel).
+fn colour_button(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) -> Div {
+    let k = c.key.clone();
+    let open = s.agenda.out_menu == Some(OutMenu::Colour(c.key.clone()));
+    let id = SharedString::from(format!("set-colour-{}", c.key));
+    div()
+        .relative()
+        .flex_none()
+        .child(
+            div()
+                .id(id)
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(RADIUS_MD)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .when(open, |d| d.bg(t.surface_active))
+                .child(dot(t, cal_hue(t, c)).size(px(12.)))
+                .tooltip(tip(tr("Colour")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(s) = this.session() {
+                        s.wheel = None;
+                    }
+                    this.out_menu(Some(OutMenu::Colour(k.clone())), cx)
+                }))
+                .test_support(),
+        )
+        .when(open, |d| {
+            let key = c.key.clone();
+            let body = menu_box(t).relative().p(px(8.)).child(palette(
+                "set-col",
+                (c.colour, c.own.as_deref()),
+                WheelFor::Calendar(c.key.clone()),
+                s,
+                t,
+                move |this, colour, own, cx| this.set_outside_colour(&key, colour, own, cx),
+                cx,
+            ));
+            d.child(popup_below_left(menu_in("set-colour-menu", body), px(22.)))
+        })
 }
 
 /// The address of my published calendar on the organization's server.
@@ -727,6 +987,10 @@ pub fn publish_link(server: &str, token: &str) -> String {
 pub enum OutMenu {
     NewIn,
     Every(String),
+    /// Settings: "Connect an account" (Outlook, Google).
+    Connect,
+    /// Settings: a calendar's colours.
+    Colour(String),
     /// The form's Calendar row.
     FormCalendar,
 }
@@ -735,36 +999,21 @@ pub enum OutMenu {
 
 pub fn subscribe_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
     let f = s.agenda.subscribe.as_ref()?;
-    let mut colours = div().flex().gap(px(6.));
-    for c in Colour::ALL.into_iter().filter(|c| *c != Colour::None) {
-        let on = f.colour == c;
-        colours = colours.child(
-            div()
-                .id(SharedString::from(
-                    format!("sub-colour-{c:?}").to_lowercase(),
-                ))
-                .size(px(22.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .border_2()
-                .border_color(if on {
-                    t.text
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .child(dot(t, c).size(px(14.)))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut()) {
-                        f.colour = c;
-                    }
-                    cx.notify();
-                }))
-                .test_support(),
-        );
-    }
+    let colours = palette(
+        "sub-colour",
+        (f.colour, f.own.as_deref()),
+        WheelFor::Subscribe,
+        s,
+        t,
+        |this, colour, own, cx| {
+            if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut()) {
+                f.colour = colour;
+                f.own = own;
+            }
+            cx.notify();
+        },
+        cx,
+    );
     let mut every = super::agenda::seg_box(t);
     for (v, label) in EVERY {
         let short = match v {
@@ -954,7 +1203,27 @@ impl CleisApp {
         );
     }
 
-    pub fn disconnect_outlook(&mut self, account: &str, cx: &mut Context<Self>) {
+    /// A calendar's colour: one of the palette (`Colour::None`: default), or one's own.
+    pub fn set_outside_colour(
+        &mut self,
+        key: &str,
+        colour: Colour,
+        own: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let key = key.to_owned();
+        self.calendar_prefs_with(
+            move |p| {
+                if let Some(c) = p.outside.iter_mut().find(|c| c.key == key) {
+                    c.colour = colour;
+                    c.own = own;
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn disconnect_account(&mut self, p: Provider, account: &str, cx: &mut Context<Self>) {
         let keys: Vec<String> = self
             .session()
             .map(|s| {
@@ -962,7 +1231,7 @@ impl CleisApp {
                     .calendar
                     .outside
                     .iter()
-                    .filter(|c| c.account() == Some(account))
+                    .filter(|c| c.provider() == Some(p) && c.account() == Some(account))
                     .map(|c| c.key.clone())
                     .collect()
             })
@@ -970,7 +1239,7 @@ impl CleisApp {
         for k in keys {
             self.remove_outside(&k, cx);
         }
-        crate::outlook::forget_account(self, account);
+        crate::outlook::forget_account(self, p, account);
     }
 
     pub fn open_subscribe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1008,6 +1277,7 @@ impl CleisApp {
                 url,
                 name,
                 colour: Colour::Teal,
+                own: None,
                 every: 60,
                 error: None,
                 _subs: subs,
@@ -1051,6 +1321,7 @@ impl CleisApp {
             },
             source: Source::Link { url },
             colour: f.colour,
+            own: f.own.clone(),
             shown: true,
             every: f.every,
             read: None,
@@ -1062,7 +1333,8 @@ impl CleisApp {
         crate::outlook::read_link(self, &key, cx);
     }
 
-    pub fn read_outside_now(&mut self, outlook: bool, cx: &mut Context<Self>) {
+    /// Read again now: the accounts' calendars, or the links.
+    pub fn read_outside_now(&mut self, accounts: bool, cx: &mut Context<Self>) {
         let keys: Vec<String> = self
             .session()
             .map(|s| {
@@ -1070,13 +1342,13 @@ impl CleisApp {
                     .calendar
                     .outside
                     .iter()
-                    .filter(|c| c.is_outlook() == outlook)
+                    .filter(|c| c.is_account() == accounts)
                     .map(|c| c.key.clone())
                     .collect()
             })
             .unwrap_or_default();
-        if outlook {
-            crate::outlook::read_outlook(self, cx);
+        if accounts {
+            crate::outlook::read_accounts(self, cx);
         } else {
             for k in keys {
                 crate::outlook::read_link(self, &k, cx);
@@ -1084,8 +1356,9 @@ impl CleisApp {
         }
     }
 
-    pub fn connect_outlook(&mut self, cx: &mut Context<Self>) {
-        crate::outlook::connect(self, cx);
+    /// Connect an account; `hint`: the address offered to the sign-in.
+    pub fn connect_account(&mut self, p: Provider, hint: &str, cx: &mut Context<Self>) {
+        crate::outlook::connect(self, p, hint, cx);
     }
 
     pub fn answer_outside(
@@ -1149,8 +1422,9 @@ impl CleisApp {
     }
 }
 
-/// The form's Calendar row (an event): my calendar or a writable Outlook calendar, and a Teams
-/// meeting for a work or school account. An event already in Outlook stays in its calendar.
+/// The form's Calendar row (an event): my calendar or a calendar of an account one can write to,
+/// and a meeting (Teams for a work or school Microsoft account, Meet for Google). An event
+/// already in an account stays in its calendar.
 pub fn form_calendar(
     s: &Session,
     f: &super::agenda::WorkForm,
@@ -1171,19 +1445,19 @@ pub fn form_calendar(
         .as_ref()
         .and_then(|k| p.outside.iter().find(|c| &c.key == k));
     let label = current
-        .map(|c| format!("Outlook › {}", c.name))
+        .map(|c| format!("{} › {}", tr(kind_label(c)), c.name))
         .unwrap_or_else(|| tr("My calendar").to_owned());
-    let colour = current.map_or(Colour::None, |c| c.colour);
-    let work = current.is_some_and(|c| matches!(c.source, Source::Outlook { work: true, .. }));
+    let colour = current.and_then(|c| cal_hue(t, c));
+    let meeting = current.filter(|c| c.meetings()).and_then(|c| c.provider());
     let open = s.agenda.out_menu == Some(OutMenu::FormCalendar);
     let mut m = menu_box(t).relative().w(px(260.));
-    let mut choices: Vec<(Option<String>, String, Colour)> =
-        vec![(None, tr("My calendar").to_owned(), Colour::None)];
+    let mut choices: Vec<(Option<String>, String, Option<Hsla>)> =
+        vec![(None, tr("My calendar").to_owned(), None)];
     choices.extend(writable.iter().map(|c| {
         (
             Some(c.key.clone()),
-            format!("Outlook › {}", c.name),
-            c.colour,
+            format!("{} › {}", tr(kind_label(c)), c.name),
+            cal_hue(t, c),
         )
     }));
     for (i, (key, name, col)) in choices.into_iter().enumerate() {
@@ -1198,7 +1472,7 @@ pub fn form_calendar(
             )
             .when(!on, |d| d.pl(px(30.)))
             .child(div().flex_1())
-            .when(col != Colour::None, |d| d.child(dot(t, col)))
+            .when(col.is_some(), |d| d.child(dot(t, col)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let key = key.clone();
                 if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
@@ -1214,12 +1488,13 @@ pub fn form_calendar(
         .relative()
         .child(
             button("form-calendar", t, BtnKind::Default, false)
-                .when(colour != Colour::None, |d| d.child(dot(t, colour)))
+                .when(colour.is_some(), |d| d.child(dot(t, colour)))
                 .child(label)
                 .when(!fixed, |d| d.child(icon("chevron", 12., t.text_muted)))
                 .when(fixed, |d| {
-                    d.opacity(0.7)
-                        .tooltip(tip(tr("An event already in Outlook stays in its calendar")))
+                    d.opacity(0.7).tooltip(tip(tr(
+                        "An event already in an account stays in its calendar",
+                    )))
                 })
                 .when(!fixed, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
@@ -1238,7 +1513,7 @@ pub fn form_calendar(
             .items_center()
             .gap(px(12.))
             .child(picker)
-            .when(work, |d| {
+            .when_some(meeting, |d, pv| {
                 d.child(
                     div()
                         .id("form-teams-row")
@@ -1258,8 +1533,11 @@ pub fn form_calendar(
                                 .test_support(),
                         )
                         .child(icon("video", 14., t.text_muted))
-                        .child(tr("Teams meeting"))
-                        .tooltip(tip(tr("Outlook adds the link to join"))),
+                        .child(tr(pv.meeting()))
+                        .tooltip(tip(match pv {
+                            Provider::Microsoft => tr("Outlook adds the link to join"),
+                            Provider::Google => tr("Google adds the Meet link to join"),
+                        })),
                 )
             }),
     )
