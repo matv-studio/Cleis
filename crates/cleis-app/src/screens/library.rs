@@ -607,6 +607,9 @@ pub fn files_follow(s: &mut Session, page: PageId) {
     }
 }
 
+/// D-173: how long a page's versions are kept.
+pub const HISTORY_KEPT_DAYS: i64 = 90;
+
 pub fn save(s: &mut Session, id: PageId) {
     let Some(n) = s.library.nodes.get(&id) else {
         return;
@@ -3113,10 +3116,22 @@ impl CleisApp {
             return;
         }
         s.library.loaded = true;
+        let now = cleis_core::now();
+        let mut trimmed = vec![];
         for (id, space, bytes) in s.vault.pages().unwrap_or_default() {
-            if let Ok(doc) = PageDoc::from_bytes(id, &bytes) {
+            if let Ok(mut doc) = PageDoc::from_bytes(id, &bytes) {
+                // D-173: versions older than 90 days dropped once 50 changes are that old.
+                if doc
+                    .trim_history(now, HISTORY_KEPT_DAYS * 86_400, 50)
+                    .unwrap_or(false)
+                {
+                    trimmed.push(id);
+                }
                 s.library.nodes.insert(id, Node::new(space, doc));
             }
+        }
+        for id in trimmed {
+            save(s, id);
         }
         take_merges(s);
         if s.library.open.is_none() {

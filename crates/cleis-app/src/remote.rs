@@ -627,6 +627,18 @@ impl GitHub {
         Ok(Some((o.sha, bytes)))
     }
 
+    /// The file's sha, without its bytes.
+    fn sha(&self) -> Result<Version, RemoteError> {
+        let (status, body) = self.get("application/vnd.github.object")?;
+        match status {
+            200 => {}
+            404 => return Ok(None),
+            s => return Err(github_error(s, &body)),
+        }
+        let o: Object = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+        Ok(Some(o.sha))
+    }
+
     fn delete(&self) -> Result<(), RemoteError> {
         let Some((sha, _)) = self.read()? else {
             return Ok(());
@@ -899,6 +911,128 @@ pub fn github_repo(text: &str) -> (String, String) {
 /// Page creating a fine-grained token limited to one repository's contents.
 pub fn github_token_page() -> &'static str {
     "https://github.com/settings/personal-access-tokens/new"
+}
+
+// ---------- The Library's pieces beside the vault (D-173) ----------
+
+/// The place of a piece of the Library's files: beside the vault, `<vault stem>.f.<name>` (flat:
+/// Google's app folder has no folders).
+pub fn piece_place(place: &RemotePlace, name: &str) -> RemotePlace {
+    let swap = |p: &str| {
+        let (dir, file) = match p.rsplit_once('/') {
+            Some((d, f)) => (format!("{d}/"), f),
+            None => (String::new(), p),
+        };
+        let stem = file.rsplit_once('.').map_or(file, |x| x.0);
+        format!("{dir}{stem}.f.{name}")
+    };
+    let mut k = place.clone();
+    match &mut k {
+        RemotePlace::GitHub { path, .. }
+        | RemotePlace::Sftp { path, .. }
+        | RemotePlace::OneDrive { path, .. }
+        | RemotePlace::GoogleDrive { name: path, .. } => *path = swap(path),
+    }
+    k
+}
+
+/// The same beside a vault in a folder.
+pub fn piece_path(vault: &Path, name: &str) -> std::path::PathBuf {
+    let stem = vault
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "vault".into());
+    vault.with_file_name(format!("{stem}.f.{name}"))
+}
+
+fn temp_piece() -> std::path::PathBuf {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::env::temp_dir().join(format!(
+        "cleis-piece-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ))
+}
+
+/// The pieces written, taken away and read as a sync's plan says; what was read given back
+/// (id, space, sealed). A piece already there (same name: same content) is fine.
+pub fn carry_out(
+    place: &RemotePlace,
+    secret: &Secret,
+    plan: &cleis_store::FilesPlan,
+) -> Result<Vec<(String, String, Vec<u8>)>, RemoteError> {
+    for (name, _, sealed) in &plan.put {
+        let tmp = temp_piece();
+        write_atomic(&tmp, sealed)?;
+        let r = upload(&piece_place(place, name), secret, &tmp, None);
+        let _ = std::fs::remove_file(&tmp);
+        match r {
+            Ok(()) | Err(RemoteError::Conflict) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    for name in &plan.drop {
+        let _ = remove(&piece_place(place, name), secret);
+    }
+    let mut got = vec![];
+    for (id, space, name) in &plan.get {
+        let tmp = temp_piece();
+        let read = download(&piece_place(place, name), secret, &tmp);
+        let bytes = std::fs::read(&tmp).ok();
+        let _ = std::fs::remove_file(&tmp);
+        // Not there yet (another computer still sending): read at a later sync.
+        if let (Ok(Some(_)), Some(b)) = (read, bytes) {
+            got.push((id.clone(), space.clone(), b));
+        }
+    }
+    Ok(got)
+}
+
+/// The same for a vault in a folder (this computer's disk, a NAS share, a synced folder).
+pub fn carry_out_folder(
+    vault: &Path,
+    plan: &cleis_store::FilesPlan,
+) -> Result<Vec<(String, String, Vec<u8>)>, String> {
+    for (name, _, sealed) in &plan.put {
+        let to = piece_path(vault, name);
+        if !to.exists() {
+            write_atomic(&to, sealed)?;
+        }
+    }
+    for name in &plan.drop {
+        let _ = std::fs::remove_file(piece_path(vault, name));
+    }
+    Ok(plan
+        .get
+        .iter()
+        .filter_map(|(id, space, name)| {
+            Some((
+                id.clone(),
+                space.clone(),
+                std::fs::read(piece_path(vault, name)).ok()?,
+            ))
+        })
+        .collect())
+}
+
+/// The vault file's version at the place without reading it (D-173: a file unchanged since
+/// the last sync is not read again); `None`: cannot tell.
+pub fn current_version(place: &RemotePlace, secret: &Secret) -> Result<Version, RemoteError> {
+    match place {
+        RemotePlace::GitHub {
+            repo,
+            path,
+            branch,
+            api,
+        } => GitHub::new(api, repo, path, branch, &secret.token)?.sha(),
+        RemotePlace::Sftp { .. } => Ok(None),
+        RemotePlace::OneDrive {
+            path, api, folder, ..
+        } => crate::cloud::onedrive_version(api, folder.as_ref(), path, &secret.token),
+        RemotePlace::GoogleDrive {
+            name, api, folder, ..
+        } => crate::cloud::gdrive_version(api, folder.as_ref(), name, &secret.token),
+    }
 }
 
 #[cfg(test)]

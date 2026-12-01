@@ -1351,11 +1351,58 @@ impl PageDoc {
     /// something of ours)`: the first redraws, the second saves and sends.
     pub fn merge(&mut self, bytes: &[u8]) -> R<(bool, bool)> {
         let before = self.doc.oplog_vv();
-        let theirs = LoroDoc::new();
+        let theirs = history_doc();
         theirs.import(bytes)?;
-        self.doc.import(bytes)?;
+        if let Err(e) = self.doc.import(bytes) {
+            // D-173: this copy's old history was trimmed and the other holds changes made
+            // beside it long ago; when the other copy holds all of this one, it is taken whole
+            // (it merged this one's changes itself), else the error goes up.
+            let theirs_vv = theirs.oplog_vv();
+            let covers = before
+                .iter()
+                .all(|(peer, n)| theirs_vv.get(peer).is_some_and(|m| m >= n));
+            if covers {
+                self.doc = theirs;
+                return Ok((true, false));
+            }
+            return Err(e.into());
+        }
         let after = self.doc.oplog_vv();
         Ok((after != before, after != theirs.oplog_vv()))
+    }
+
+    /// D-173: the history older than `keep_secs` (seconds before `now`) dropped, once at least
+    /// `min_old` changes are that old: the page as it is stays whole, its versions start there.
+    /// Whether the page changed.
+    pub fn trim_history(&mut self, now: i64, keep_secs: i64, min_old: usize) -> R<bool> {
+        let cutoff = now - keep_secs;
+        let heads: Vec<loro::ID> = self.doc.oplog_frontiers().iter().collect();
+        let mut old = 0usize;
+        let mut cut: Option<(i64, loro::ID)> = None;
+        let _ = self.doc.travel_change_ancestors(&heads, &mut |c| {
+            if c.timestamp <= cutoff {
+                old += 1;
+                let last = loro::ID::new(c.id.peer, c.id.counter + c.len as i32 - 1);
+                if cut.is_none_or(|(t, _)| c.timestamp > t) {
+                    cut = Some((c.timestamp, last));
+                }
+            }
+            std::ops::ControlFlow::Continue(())
+        });
+        let Some((_, id)) = cut.filter(|_| old >= min_old) else {
+            return Ok(false);
+        };
+        self.doc.commit();
+        let bytes = self
+            .doc
+            .export(loro::ExportMode::shallow_snapshot(
+                &loro::Frontiers::from_id(id),
+            ))
+            .map_err(|e| PageError::Doc(format!("{e:?}")))?;
+        let doc = history_doc();
+        doc.import(&bytes)?;
+        self.doc = doc;
+        Ok(true)
     }
 
     /// Ctrl+Z on this page: the changes made here, typing grouped.
@@ -2356,6 +2403,32 @@ mod tests {
         let mut a2 = PageDoc::from_bytes(id, &a.to_bytes()).unwrap();
         let (_, send) = a2.merge(&b.to_bytes()).unwrap();
         assert!(!send, "a now holds all of b");
+    }
+
+    /// D-173: old history dropped, the page whole; a copy with all of it merges back into the
+    /// trimmed one by being taken whole.
+    #[test]
+    fn history_trimmed() {
+        let mut p = PageDoc::new(PageId::new(), NodeKind::Page, "Notes", None);
+        let b = p
+            .insert(Place::End, &Block::new(BlockKind::Text, "one"))
+            .unwrap();
+        for i in 0..5 {
+            p.set_text(&b, &format!("one {i}")).unwrap();
+        }
+        let other = PageDoc::from_bytes(p.id, &p.to_bytes()).unwrap();
+        // Everything is "old" an hour from now: trimmed (and only once).
+        let later = crate::now() + 3600;
+        assert!(p.trim_history(later, 60, 1).unwrap());
+        assert_eq!(p.blocks()[0].text, "one 4");
+        assert!(
+            !p.trim_history(later, 60, 2).unwrap(),
+            "nothing old enough left"
+        );
+        // A full copy with a newer change still merges.
+        other.set_text(&b, "from the other").unwrap();
+        p.merge(&other.to_bytes()).unwrap();
+        assert_eq!(p.blocks()[0].text, "from the other");
     }
 
     /// D-171: columns side by side (Markdown one after the other), a column taken away, the

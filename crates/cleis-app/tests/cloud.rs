@@ -93,6 +93,8 @@ struct Cloud {
     events: Mutex<HashMap<String, Vec<serde_json::Value>>>,
     answers: Mutex<Vec<(String, String)>>,
     made: AtomicU32,
+    /// D-173: OneDrive files read (downloads).
+    reads: AtomicU32,
 }
 
 fn id_token(email: &str) -> String {
@@ -222,6 +224,7 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                 }
                 // The download address OneDrive gives is signed: no token.
                 if let Some(name) = path.strip_prefix("/dl/") {
+                    st.reads.fetch_add(1, Ordering::SeqCst);
                     let name = unpct(name);
                     match st.onedrive.lock().unwrap().get(&name) {
                         Some((_, b)) => reply(&mut stream, 200, &[], b),
@@ -797,6 +800,17 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
     unlock(cx, h);
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Account", cx));
+    // D-173: a file of the Library (one piece), kept beside the vault at the place.
+    let file = cleis_core::PageId::new();
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let space = s.vault.home_space();
+        let key = s.vault.blob_key(space).unwrap();
+        let sealed = key.seal(file, 0, b"a photo").unwrap();
+        s.vault.put_sealed_blob(space, file, 0, &sealed).unwrap();
+    });
     // Choosing does not sign in yet; Sign in opens Microsoft's page.
     act(cx, h, |w, cx| w.click("acc-microsoft", cx));
     app.read_with(cx, |a, _| assert!(a.cloud.is_none() && a.github.is_none()));
@@ -823,6 +837,31 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
         assert_eq!(s.sync.secret(&s.vault).refresh, "rt1");
     });
     assert!(window_has(cx, h, "acc-revoke"));
+    until(cx, "the piece beside the vault", |_| {
+        st.onedrive
+            .lock()
+            .unwrap()
+            .keys()
+            .any(|k| k.starts_with(&format!("vault.f.{file}.0.")))
+    });
+    // Nothing changed since: the place's file is not read again.
+    app.update(cx, |a, cx| a.sync_now(cx));
+    until(cx, "synced", |cx| {
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if !s.sync.busy),
+        )
+    });
+    let reads = st.reads.load(Ordering::SeqCst);
+    app.update(cx, |a, cx| a.sync_now(cx));
+    until(cx, "synced again", |cx| {
+        app.read_with(cx, |a, _| matches!(&a.phase, Phase::Main(s) if !s.sync.busy && s.sync.last_error.is_none()))
+    });
+    assert_eq!(
+        st.reads.load(Ordering::SeqCst),
+        reads,
+        "not downloaded again"
+    );
 
     // A new computer: Sign in › Microsoft, the vault of the account comes; its password opens it.
     let (h2, app2) = open(cx, &dir.path().join("new/vault.cleis"));
@@ -849,6 +888,12 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.entries.is_empty());
         assert_eq!(s.sync.provider, cleis_app::sync::Provider::OneDrive);
+    });
+    app2.update(cx, |a, cx| a.sync_now(cx));
+    until(cx, "the piece read from the place", |cx| {
+        app2.read_with(cx, |a, _| {
+            matches!(&a.phase, Phase::Main(s) if s.vault.sealed_blob(file, 0).ok().flatten().is_some())
+        })
     });
     until(
         cx,

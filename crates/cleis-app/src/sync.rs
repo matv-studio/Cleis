@@ -65,6 +65,8 @@ pub struct SyncConfig {
     pub copies: Vec<CopyPlace>,
     /// What the main place keeps (01/12/2026).
     pub kept: Kept,
+    /// D-173: the place's file version as last read or written (not read again unchanged).
+    pub version: Option<String>,
     /// Last try, successful or not: paces automatic syncs (not saved).
     #[serde(skip)]
     pub last_attempt: Option<i64>,
@@ -89,6 +91,7 @@ impl Default for SyncConfig {
             device: uuid::Uuid::new_v4().to_string(),
             copies: vec![],
             kept: Kept::default(),
+            version: None,
             last_attempt: None,
             busy: false,
         }
@@ -191,6 +194,9 @@ pub struct CopyPlace {
     /// What it keeps (01/12/2026).
     #[serde(default)]
     pub kept: Kept,
+    /// D-173: its file's version as last read or written.
+    #[serde(default)]
+    pub version: Option<String>,
     /// A network sync is under way (not saved).
     #[serde(skip)]
     pub busy: bool,
@@ -203,6 +209,25 @@ impl CopyPlace {
             .as_ref()
             .map_or_else(|| self.place.display().to_string(), |r| r.label())
     }
+}
+
+/// A folder place (D-173): merged, then the Library's pieces moved beside its vault file.
+pub fn folder_round(
+    vault: &mut cleis_store::Vault,
+    place: &Path,
+    left: &cleis_store::LeftOut,
+) -> Result<(cleis_store::SyncReport, cleis_store::LeftOut), String> {
+    let (r, kept, plan) = vault
+        .sync_with_place(place, left, true)
+        .map_err(|e| e.to_string())?;
+    if !plan.is_empty() {
+        for (id, space, sealed) in crate::remote::carry_out_folder(place, &plan)? {
+            vault
+                .put_piece(&id, &space, &sealed)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok((r, kept))
 }
 
 /// Local copy of a copy place's remote file.
@@ -419,6 +444,7 @@ impl CleisApp {
                     last_sync: None,
                     last_error: None,
                     kept: Kept::default(),
+                    version: None,
                     busy: false,
                 });
             } else {
@@ -474,6 +500,7 @@ impl CleisApp {
             last_sync: s.sync.last_sync,
             last_error: s.sync.last_error.take(),
             kept: std::mem::take(&mut s.sync.kept),
+            version: s.sync.version.take(),
             busy: false,
         });
         let (main_cache, cache) = (remote_cache(&path), copy_cache(&path, &c.id));
@@ -483,6 +510,7 @@ impl CleisApp {
         let _ = std::fs::rename(&swap, &cache);
         s.sync.provider = c.provider;
         s.sync.kept = c.kept.clone();
+        s.sync.version = c.version.clone();
         s.sync.place = Some(if c.remote.is_some() {
             main_cache
         } else {
@@ -571,14 +599,10 @@ impl CleisApp {
         }
         s.sync.last_attempt = Some(cleis_core::now());
         let left = s.sync.kept.left();
-        let r = s
-            .vault
-            .sync_with_leaving(&place, &left)
-            .map(|(r, kept)| {
-                s.sync.kept = Kept::from_left(kept);
-                r
-            })
-            .map_err(|e| e.to_string());
+        let r = folder_round(&mut s.vault, &place, &left).map(|(r, kept)| {
+            s.sync.kept = Kept::from_left(kept);
+            r
+        });
         self.sync_done(quiet, r, cx);
     }
 
@@ -596,19 +620,21 @@ impl CleisApp {
         let secret = s.sync.secret(&s.vault);
         let key = s.sync.secret_key();
         let left = s.sync.kept.left();
+        let known = s.sync.version.clone();
         s.sync.busy = true;
         s.sync.last_attempt = Some(cleis_core::now());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let outcome = remote_round(&this, cx, remote, secret, key, cache, left).await;
+            let outcome = remote_round(&this, cx, remote, secret, key, cache, left, known).await;
             let ok = outcome.is_ok();
             this.update(cx, |app, cx| {
                 if let Some(s) = app.session() {
                     s.sync.busy = false;
                 }
-                let outcome = outcome.map(|(r, kept)| {
+                let outcome = outcome.map(|(r, kept, version)| {
                     if let Some(s) = app.session() {
                         s.sync.kept = Kept::from_left(kept);
+                        s.sync.version = version;
                     }
                     r
                 });
@@ -632,7 +658,7 @@ impl CleisApp {
         let mut remotes = vec![];
         for c in s.sync.copies.iter_mut() {
             match &c.remote {
-                None => match s.vault.sync_with_leaving(&c.place, &c.kept.left()) {
+                None => match folder_round(&mut s.vault, &c.place, &c.kept.left()) {
                     Ok((r, kept)) => {
                         c.kept = Kept::from_left(kept);
                         received += r.received;
@@ -661,19 +687,28 @@ impl CleisApp {
             .map(|(id, r)| {
                 let secret = s.sync.copy_secret(&s.vault, &id);
                 let key = s.sync.copy_secret_key(&id);
-                let left = s
+                let (left, known) = s
                     .sync
                     .copies
                     .iter()
                     .find(|c| c.id == id)
-                    .map(|c| c.kept.left())
+                    .map(|c| (c.kept.left(), c.version.clone()))
                     .unwrap_or_default();
-                (id.clone(), r, secret, key, copy_cache(&path, &id), left)
+                (
+                    id.clone(),
+                    r,
+                    secret,
+                    key,
+                    copy_cache(&path, &id),
+                    left,
+                    known,
+                )
             })
             .collect();
-        for (id, remote, secret, key, cache, left) in jobs {
+        for (id, remote, secret, key, cache, left, known) in jobs {
             cx.spawn(async move |this, cx| {
-                let outcome = remote_round(&this, cx, remote, secret, key, cache, left).await;
+                let outcome =
+                    remote_round(&this, cx, remote, secret, key, cache, left, known).await;
                 this.update(cx, |app, cx| {
                     let path = app.path.clone();
                     let Some(s) = app.session() else { return };
@@ -681,8 +716,9 @@ impl CleisApp {
                     if let Some(c) = s.sync.copies.iter_mut().find(|c| c.id == id) {
                         c.busy = false;
                         match outcome {
-                            Ok((r, kept)) => {
+                            Ok((r, kept, version)) => {
                                 c.kept = Kept::from_left(kept);
+                                c.version = version;
                                 got = r.received;
                                 c.last_sync = Some(cleis_core::now());
                                 c.last_error = None;
@@ -973,6 +1009,7 @@ impl CleisApp {
 /// One round with a remote place (D-65, D-104): its token renewed if due (kept under `key`),
 /// then up to three times: read into `cache`, merged, sent back when this vault had something
 /// new (another device's copy sent meanwhile: read and merge again).
+#[allow(clippy::too_many_arguments)]
 async fn remote_round(
     this: &gpui_kit::WeakEntity<CleisApp>,
     cx: &mut gpui_kit::AsyncApp,
@@ -981,9 +1018,24 @@ async fn remote_round(
     key: String,
     cache: PathBuf,
     left: cleis_store::LeftOut,
-) -> Result<(cleis_store::SyncReport, cleis_store::LeftOut), String> {
-    let mut outcome: Result<(cleis_store::SyncReport, cleis_store::LeftOut), String> =
-        Err(String::new());
+    known: Option<String>,
+) -> Result<
+    (
+        cleis_store::SyncReport,
+        cleis_store::LeftOut,
+        Option<String>,
+    ),
+    String,
+> {
+    let mut outcome: Result<
+        (
+            cleis_store::SyncReport,
+            cleis_store::LeftOut,
+            Option<String>,
+        ),
+        String,
+    > = Err(String::new());
+    let mut known = known;
     // D-101: a GitHub App token (8 hours) renewed first, kept for the next times.
     let mut secret = secret;
     let (r, sec) = (remote.clone(), secret.clone());
@@ -1002,9 +1054,9 @@ async fn remote_round(
         secret = next;
     }
     for _ in 0..3 {
-        let (r, c, sec) = (remote.clone(), cache.clone(), secret.clone());
+        let (r, c, sec, k) = (remote.clone(), cache.clone(), secret.clone(), known.clone());
         let version = match cx
-            .background_spawn(async move { crate::remote::download(&r, &sec, &c) })
+            .background_spawn(async move { read_place(&r, &sec, &c, k.as_deref()) })
             .await
         {
             Ok(v) => v,
@@ -1014,25 +1066,44 @@ async fn remote_round(
             .update(cx, |app, _| {
                 app.session().map(|s| {
                     s.vault
-                        .sync_with_leaving(&cache, &left)
+                        .sync_with_place(&cache, &left, true)
                         .map_err(|e| e.to_string())
                 })
             })
             .ok()
             .flatten()
             .ok_or_else(|| tr("Cleis is locked").to_owned())?;
-        let (rep, kept) = merged?;
+        let (rep, kept, plan) = merged?;
+        // D-173: the Library's pieces moved beside the vault before it is written.
+        if !plan.is_empty() {
+            let (r, sec) = (remote.clone(), secret.clone());
+            let got = cx
+                .background_spawn(async move { crate::remote::carry_out(&r, &sec, &plan) })
+                .await
+                .map_err(|e| e.to_string())?;
+            if !got.is_empty() {
+                this.update(cx, |app, _| {
+                    if let Some(s) = app.session() {
+                        for (id, space, sealed) in &got {
+                            let _ = s.vault.put_piece(id, space, sealed);
+                        }
+                    }
+                })
+                .ok();
+            }
+        }
         if rep.sent == 0 && !rep.created {
-            return Ok((rep, kept));
+            return Ok((rep, kept, version));
         }
         let (r, c, sec) = (remote.clone(), cache.clone(), secret.clone());
         match cx
             .background_spawn(async move { crate::remote::upload(&r, &sec, &c, version) })
             .await
         {
-            Ok(()) => return Ok((rep, kept)),
+            Ok(()) => return Ok((rep, kept, None)),
             Err(crate::remote::RemoteError::Conflict) => {
                 outcome = Err(tr("the file kept changing; try again").into());
+                known = None;
                 continue;
             }
             Err(e) => return Err(e.to_string()),
@@ -1053,19 +1124,20 @@ pub fn remote_sync_detached(
         (Some(remote), _) => {
             let secret = cfg.secret(&vault);
             let left = cfg.kept.left();
-            cfg.kept = Kept::from_left(blocking_round(
+            let (kept, version) = blocking_round(
                 &mut vault,
                 &remote,
                 &secret,
                 &remote_cache(vault_path),
                 &left,
-            )?);
+                cfg.version.clone(),
+            )?;
+            cfg.kept = Kept::from_left(kept);
+            cfg.version = version;
         }
         (None, Some(place)) => {
             let left = cfg.kept.left();
-            let (_, kept) = vault
-                .sync_with_leaving(&place, &left)
-                .map_err(|e| e.to_string())?;
+            let (_, kept) = folder_round(&mut vault, &place, &left)?;
             cfg.kept = Kept::from_left(kept);
         }
         (None, None) => return Ok(()),
@@ -1083,17 +1155,16 @@ pub fn remote_sync_detached(
                     &secret,
                     &copy_cache(vault_path, &c.id),
                     &c.kept.left(),
+                    c.version.clone(),
                 )
             }
-            None => vault
-                .sync_with_leaving(&c.place, &c.kept.left())
-                .map(|(_, k)| k)
-                .map_err(|e| e.to_string()),
+            None => folder_round(&mut vault, &c.place, &c.kept.left()).map(|(_, k)| (k, None)),
         };
         let c = &mut cfg.copies[i];
         match r {
-            Ok(kept) => {
+            Ok((kept, version)) => {
                 c.kept = Kept::from_left(kept);
+                c.version = version;
                 c.last_sync = Some(cleis_core::now());
                 c.last_error = None;
             }
@@ -1104,25 +1175,57 @@ pub fn remote_sync_detached(
     Ok(())
 }
 
-/// [`remote_round`] without the interface: read, merge, send back (three tries).
+/// The place's file in `cache`: read again only when its version changed since `known`
+/// (D-173). Its version given back.
+fn read_place(
+    remote: &crate::remote::RemotePlace,
+    secret: &crate::remote::Secret,
+    cache: &Path,
+    known: Option<&str>,
+) -> Result<crate::remote::Version, crate::remote::RemoteError> {
+    if let Some(k) = known
+        && cache.exists()
+        && crate::remote::current_version(remote, secret)?.as_deref() == Some(k)
+    {
+        return Ok(Some(k.to_owned()));
+    }
+    crate::remote::download(remote, secret, cache)
+}
+
+/// [`remote_round`] without the interface: read, merge, the pieces moved, send back (three
+/// tries); the file's version given back (`None` once written: read again next time).
 fn blocking_round(
     vault: &mut cleis_store::Vault,
     remote: &crate::remote::RemotePlace,
     secret: &crate::remote::Secret,
     cache: &Path,
     left: &cleis_store::LeftOut,
-) -> Result<cleis_store::LeftOut, String> {
+    known: Option<String>,
+) -> Result<(cleis_store::LeftOut, Option<String>), String> {
+    let mut known = known;
     for _ in 0..3 {
-        let version = crate::remote::download(remote, secret, cache).map_err(|e| e.to_string())?;
-        let (rep, kept) = vault
-            .sync_with_leaving(cache, left)
+        let version =
+            read_place(remote, secret, cache, known.as_deref()).map_err(|e| e.to_string())?;
+        let (rep, kept, plan) = vault
+            .sync_with_place(cache, left, true)
             .map_err(|e| e.to_string())?;
+        if !plan.is_empty() {
+            let got = crate::remote::carry_out(remote, secret, &plan).map_err(|e| e.to_string())?;
+            for (id, space, sealed) in got {
+                vault
+                    .put_piece(&id, &space, &sealed)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
         if rep.sent == 0 && !rep.created {
-            return Ok(kept);
+            return Ok((kept, version));
         }
         match crate::remote::upload(remote, secret, cache, version) {
-            Ok(()) => return Ok(kept),
-            Err(crate::remote::RemoteError::Conflict) => continue,
+            Ok(()) => return Ok((kept, None)),
+            Err(crate::remote::RemoteError::Conflict) => {
+                known = None;
+                continue;
+            }
             Err(e) => return Err(e.to_string()),
         }
     }

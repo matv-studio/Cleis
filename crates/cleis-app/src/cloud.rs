@@ -754,6 +754,37 @@ pub fn onedrive_read(
     Ok(Some((etag, bytes)))
 }
 
+/// The file's eTag, without its bytes (D-173); `None` when there is no file.
+pub fn onedrive_version(
+    api: &str,
+    folder: Option<&DriveFolder>,
+    path: &str,
+    token: &str,
+) -> Result<Option<String>, RemoteError> {
+    let c = Cloud::Microsoft;
+    let (st, body, _) = call(c, "GET", &od_item(api, folder, path), token, &[], None)?;
+    match st {
+        404 => Ok(None),
+        200 => {
+            let meta: serde_json::Value =
+                serde_json::from_slice(&body).map_err(|e| RemoteError::Other(e.to_string()))?;
+            Ok(meta["eTag"].as_str().map(str::to_owned))
+        }
+        _ => Err(status_error(c, st, &body)),
+    }
+}
+
+/// The file's id and version, without its bytes (D-173).
+pub fn gdrive_version(
+    api: &str,
+    folder: Option<&DriveFolder>,
+    name: &str,
+    token: &str,
+) -> Result<Option<String>, RemoteError> {
+    Ok(gd_find(api.trim_end_matches('/'), folder, name, token)?
+        .map(|(id, version)| format!("{id}:{version}")))
+}
+
 pub fn onedrive_write(
     api: &str,
     folder: Option<&DriveFolder>,

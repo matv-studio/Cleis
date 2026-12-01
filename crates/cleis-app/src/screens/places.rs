@@ -393,6 +393,7 @@ impl CleisApp {
                                     last_sync: None,
                                     last_error: None,
                                     kept: Default::default(),
+                                    version: None,
                                     busy: false,
                                 });
                             }

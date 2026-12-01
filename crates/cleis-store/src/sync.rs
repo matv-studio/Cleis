@@ -7,6 +7,7 @@
 //! The merged file then replaces the other copy in one step (written beside it, then renamed).
 
 use crate::{Result, StoreError, Vault, meta_get, meta_set};
+use cleis_core::SpaceId;
 use rusqlite::OptionalExtension;
 use rusqlite::{Connection, params};
 use std::path::Path;
@@ -60,6 +61,33 @@ impl LeftOut {
     }
 }
 
+/// D-173: the Library's files kept beside the vault at a place, a file per piece (named by
+/// its id and the hash of its sealed bytes), listed in the copy's `files_apart` table. What a
+/// sync has to move once the vault is merged.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FilesPlan {
+    /// To write at the place: (name, the space, the sealed piece).
+    pub put: Vec<(String, String, Vec<u8>)>,
+    /// To read from the place and keep here: (piece id, space, name).
+    pub get: Vec<(String, String, String)>,
+    /// Names to take away from the place (erased here, or an older content).
+    pub drop: Vec<String>,
+}
+
+impl FilesPlan {
+    pub fn is_empty(&self) -> bool {
+        self.put.is_empty() && self.get.is_empty() && self.drop.is_empty()
+    }
+}
+
+/// The name of a piece kept beside the vault.
+pub fn piece_name(id: &str, sealed: &[u8]) -> String {
+    format!(
+        "{id}.{}",
+        &cleis_crypto::hex(&cleis_crypto::sha256(sealed))[..16]
+    )
+}
+
 /// `?, ?, ?` for an `IN (…)` of `n` values (never empty: `NULL` matches nothing).
 fn marks(n: usize) -> String {
     if n == 0 {
@@ -71,6 +99,46 @@ fn marks(n: usize) -> String {
 
 fn count(conn: &Connection, sql: &str) -> Result<usize> {
     Ok(conn.query_row(sql, [], |r| r.get::<_, i64>(0))? as usize)
+}
+
+/// The list of the pieces kept beside a place's vault (none in a copy without it).
+fn read_index(c: &Connection) -> Result<Vec<(String, String, String)>> {
+    let has: bool = c.query_row(
+        "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'files_apart'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has {
+        return Ok(vec![]);
+    }
+    let mut st = c.prepare("SELECT id, space, name FROM files_apart")?;
+    let out = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .filter_map(|x| x.ok())
+        .collect();
+    Ok(out)
+}
+
+/// The list once the plan is carried out (pieces not read yet stay listed).
+fn index_after(
+    index: &[(String, String, String)],
+    plan: &FilesPlan,
+) -> Vec<(String, String, String)> {
+    let dropped: std::collections::HashSet<&str> = plan.drop.iter().map(String::as_str).collect();
+    let mut out: Vec<(String, String, String)> = index
+        .iter()
+        .filter(|x| !dropped.contains(x.2.as_str()))
+        .cloned()
+        .collect();
+    for (name, space, _) in &plan.put {
+        let id = name
+            .rsplit_once('.')
+            .map_or(name.as_str(), |x| x.0)
+            .to_owned();
+        out.retain(|x| x.0 != id);
+        out.push((id, space.clone(), name.clone()));
+    }
+    out
 }
 
 /// Rows of these kinds in a copy (organization spaces aside: never in a personal copy).
@@ -103,6 +171,16 @@ impl Vault {
     /// [`Vault::copy_to`] for a sync place that leaves some kinds out: they are taken out of the
     /// copy, and the choice written in it.
     pub fn copy_to_leaving(&self, dest: &Path, left: Option<&LeftOut>) -> Result<()> {
+        self.copy_to_place(dest, left, None)
+    }
+
+    /// The copy of a place: `apart` (D-173): the files' pieces are not in it, their list is.
+    pub fn copy_to_place(
+        &self,
+        dest: &Path,
+        left: Option<&LeftOut>,
+        apart: Option<&[(String, String, String)]>,
+    ) -> Result<()> {
         let tmp = dest.with_extension(format!("part-{}", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         self.conn
@@ -128,6 +206,20 @@ impl Vault {
                 )?;
                 meta_set(&c, "left_out", l.kinds.join(",").as_bytes())?;
                 meta_set(&c, "left_out_at", &l.at.to_be_bytes())?;
+            }
+            if let Some(list) = apart {
+                c.execute_batch(
+                    "DELETE FROM records WHERE kind = 'blob';
+                     CREATE TABLE IF NOT EXISTS files_apart (id TEXT PRIMARY KEY, space TEXT NOT NULL, name TEXT NOT NULL) STRICT;
+                     DELETE FROM files_apart;",
+                )?;
+                for (id, space, name) in list {
+                    c.execute(
+                        "INSERT OR REPLACE INTO files_apart(id, space, name) VALUES (?1, ?2, ?3)",
+                        params![id, space, name],
+                    )?;
+                }
+                meta_set(&c, "files_apart", b"1")?;
             }
             c.execute_batch("VACUUM;")?;
             Ok(())
@@ -156,17 +248,37 @@ impl Vault {
         other: &Path,
         mine: &LeftOut,
     ) -> Result<(SyncReport, LeftOut)> {
+        let (r, l, _) = self.sync_with_place(other, mine, false)?;
+        Ok((r, l))
+    }
+
+    /// [`Vault::sync_with_leaving`], the Library's files kept beside the vault when `apart`
+    /// (D-173): the pieces the copy of an older Cleis still holds are taken in, then none is
+    /// written in the copy; what to move is given back (write the pieces, then the copy).
+    pub fn sync_with_place(
+        &mut self,
+        other: &Path,
+        mine: &LeftOut,
+        apart: bool,
+    ) -> Result<(SyncReport, LeftOut, FilesPlan)> {
         if !other.exists() {
             if let Some(dir) = other.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| StoreError::Io(e.to_string()))?;
             }
-            self.copy_to_leaving(other, Some(mine))?;
+            let plan = if apart {
+                self.files_plan(&[], mine)?
+            } else {
+                FilesPlan::default()
+            };
+            let index = apart.then(|| index_after(&[], &plan));
+            self.copy_to_place(other, Some(mine), index.as_deref())?;
             return Ok((
                 SyncReport {
                     created: true,
                     ..Default::default()
                 },
                 mine.clone(),
+                plan,
             ));
         }
         // Work on a private copy of the other file: the sync tool may rewrite it meanwhile.
@@ -178,30 +290,154 @@ impl Vault {
             N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::copy(other, &snapshot).map_err(|e| StoreError::Io(e.to_string()))?;
-        let result = (|| -> Result<(SyncReport, LeftOut)> {
-            let (theirs, held) = {
+        type Done = (
+            SyncReport,
+            LeftOut,
+            FilesPlan,
+            Vec<(String, String, String)>,
+        );
+        let result = (|| -> Result<Done> {
+            let (theirs, held, index, legacy) = {
                 let o = Connection::open(&snapshot)?;
                 let theirs = LeftOut::read(&o)?;
                 let chosen = if theirs.at > mine.at { &theirs } else { mine };
                 let held = count_kinds(&o, &chosen.kinds)?;
-                (theirs, held)
+                let index = read_index(&o)?;
+                let legacy = if apart {
+                    count_kinds(&o, &["blob".to_owned()])?
+                } else {
+                    0
+                };
+                (theirs, held, index, legacy)
             };
             let chosen = if theirs.at > mine.at {
                 theirs.clone()
             } else {
                 mine.clone()
             };
-            let mut report = self.merge_from(&snapshot, &chosen.kinds)?;
-            report.sent += held;
+            let mut quiet = chosen.kinds.clone();
+            if apart {
+                // Pieces an older Cleis wrote in the copy: taken in here, then moved apart.
+                if legacy > 0 {
+                    self.take_legacy_pieces(&snapshot)?;
+                }
+                quiet.push("blob".into());
+            }
+            let mut report = self.merge_from(&snapshot, &quiet)?;
+            report.sent += held + legacy;
             if !theirs.same(&chosen) && report.sent == 0 {
                 report.sent = 1;
             }
-            Ok((report, chosen))
+            let plan = if apart {
+                self.files_plan(&index, &chosen)?
+            } else {
+                FilesPlan::default()
+            };
+            // Pieces written or taken away change the list: the copy is written again.
+            report.sent += plan.put.len() + plan.drop.len();
+            report.received += plan.get.len();
+            Ok((report, chosen, plan, index))
         })();
         let _ = std::fs::remove_file(&snapshot);
-        let (report, chosen) = result?;
-        self.copy_to_leaving(other, Some(&chosen))?;
-        Ok((report, chosen))
+        let (report, chosen, plan, index) = result?;
+        let list = apart.then(|| index_after(&index, &plan));
+        self.copy_to_place(other, Some(&chosen), list.as_deref())?;
+        Ok((report, chosen, plan))
+    }
+
+    /// Pieces in a copy written by an older Cleis: kept here (the copy is checked as any
+    /// merge's: the same vault).
+    fn take_legacy_pieces(&mut self, snapshot: &Path) -> Result<()> {
+        let c = &self.conn;
+        c.execute(
+            "ATTACH DATABASE ?1 AS legacy",
+            [snapshot.to_string_lossy().as_ref()],
+        )?;
+        let same: bool = c.query_row(
+            "SELECT (SELECT value FROM legacy.meta WHERE key = 'account_public')
+                 IS (SELECT value FROM main.meta WHERE key = 'account_public')",
+            [],
+            |r| r.get(0),
+        )?;
+        let r = if same {
+            c.execute_batch(
+                "INSERT OR IGNORE INTO main.records(kind, id, space, sealed, rev, updated, deleted, changed)
+                   SELECT kind, id, space, sealed, rev, updated, deleted, changed FROM legacy.records t
+                   WHERE t.kind = 'blob' AND t.deleted IS NULL
+                     AND t.space IN (SELECT id FROM main.spaces WHERE org IS NULL)
+                     AND t.id NOT IN (SELECT id FROM main.purged WHERE kind = 'blob');",
+            )
+        } else {
+            Ok(())
+        };
+        c.execute("DETACH DATABASE legacy", [])?;
+        r?;
+        Ok(())
+    }
+
+    /// What to move between this vault's pieces and the list of the place's.
+    fn files_plan(&self, index: &[(String, String, String)], left: &LeftOut) -> Result<FilesPlan> {
+        let mut plan = FilesPlan::default();
+        let files_left_out = left.kinds.iter().any(|k| k == "blob");
+        let mine: Vec<(String, String, Vec<u8>)> = if files_left_out {
+            vec![]
+        } else {
+            let mut st = self.conn.prepare(
+                "SELECT id, space, sealed FROM records WHERE kind = 'blob' AND deleted IS NULL
+                   AND space IN (SELECT id FROM spaces WHERE org IS NULL)",
+            )?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .filter_map(|x| x.ok())
+                .collect()
+        };
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM purged WHERE kind = 'blob'")?;
+        let purged: std::collections::HashSet<String> = st
+            .query_map([], |r| r.get(0))?
+            .filter_map(|x| x.ok())
+            .collect();
+        let listed: std::collections::HashMap<&str, &(String, String, String)> =
+            index.iter().map(|x| (x.0.as_str(), x)).collect();
+        for (id, space, sealed) in &mine {
+            let name = piece_name(id, sealed);
+            match listed.get(id.as_str()) {
+                Some(x) if x.2 == name => {}
+                Some(x) => {
+                    plan.drop.push(x.2.clone());
+                    plan.put.push((name, space.clone(), sealed.clone()));
+                }
+                None => plan.put.push((name, space.clone(), sealed.clone())),
+            }
+        }
+        let have: std::collections::HashSet<&str> = mine.iter().map(|x| x.0.as_str()).collect();
+        for (id, space, name) in index {
+            if have.contains(id.as_str()) {
+                continue;
+            }
+            if files_left_out || purged.contains(id) {
+                plan.drop.push(name.clone());
+            } else {
+                plan.get.push((id.clone(), space.clone(), name.clone()));
+            }
+        }
+        Ok(plan)
+    }
+
+    /// A piece read from the place, kept as it was sealed (same vault, same keys).
+    pub fn put_piece(&self, id: &str, space: &str, sealed: &[u8]) -> Result<()> {
+        let sid = SpaceId(
+            space
+                .parse()
+                .map_err(|_| StoreError::Corrupt("piece space"))?,
+        );
+        self.conn.execute(
+            "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed)
+               VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?4)
+             ON CONFLICT(kind, id) DO NOTHING",
+            params![id, sid.to_string(), sealed, crate::now_ms()],
+        )?;
+        Ok(())
     }
 
     fn merge_from(&mut self, snapshot: &Path, left: &[String]) -> Result<SyncReport> {
@@ -357,6 +593,86 @@ mod tests {
     use cleis_crypto::KdfParams;
 
     const PW: &str = "correct horse battery";
+
+    /// D-173: the Library's pieces beside the vault: written apart (not in the copy), read by
+    /// the other computer, taken away once erased; a copy of an older Cleis is moved apart.
+    #[test]
+    fn files_kept_apart() {
+        use crate::LeftOut;
+        let d = tempfile::tempdir().unwrap();
+        let place = d.path().join("place/vault.cleis");
+        let mut a = Vault::create(
+            &d.path().join("a.cleis"),
+            PW,
+            KdfParams::insecure_for_tests(),
+        )
+        .unwrap();
+        let space = a.home_space();
+        let file = cleis_core::PageId::new();
+        let key = a.blob_key(space).unwrap();
+        for n in 0..2u32 {
+            let sealed = key.seal(file, n, format!("piece {n}").as_bytes()).unwrap();
+            a.put_sealed_blob(space, file, n, &sealed).unwrap();
+        }
+        let none = LeftOut::default();
+        let (r, _, plan) = a.sync_with_place(&place, &none, true).unwrap();
+        assert!(r.created);
+        assert_eq!(plan.put.len(), 2);
+        let blobs = |p: &std::path::Path| -> i64 {
+            rusqlite::Connection::open(p)
+                .unwrap()
+                .query_row(
+                    "SELECT count(*) FROM records WHERE kind = 'blob'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(blobs(&place), 0, "no piece in the copy");
+        // Nothing new: nothing to move, nothing to send.
+        let (r, _, plan) = a.sync_with_place(&place, &none, true).unwrap();
+        assert!(plan.is_empty() && r.sent == 0, "{r:?} {plan:?}");
+
+        // B, from the place: the pieces to read.
+        let b_path = d.path().join("b.cleis");
+        std::fs::copy(&place, &b_path).unwrap();
+        let mut b = LockedVault::open(&b_path).unwrap().unlock(PW).unwrap();
+        let (r, _, plan) = b.sync_with_place(&place, &none, true).unwrap();
+        assert_eq!(plan.get.len(), 2);
+        assert_eq!(r.received, 2);
+        for (id, space, name) in &plan.get {
+            let (_, _, sealed) = a_piece(&a, id);
+            assert_eq!(*name, crate::piece_name(id, &sealed));
+            b.put_piece(id, space, &sealed).unwrap();
+        }
+        assert!(b.sealed_blob(file, 1).unwrap().is_some());
+        let (_, _, plan) = b.sync_with_place(&place, &none, true).unwrap();
+        assert!(plan.is_empty(), "{plan:?}");
+
+        // Erased on A: taken away from the place.
+        a.purge_blobs(file, 1).unwrap();
+        let (_, _, plan) = a.sync_with_place(&place, &none, true).unwrap();
+        assert_eq!(plan.drop.len(), 1, "{plan:?}");
+
+        // A copy written by an older Cleis (pieces inside): moved apart.
+        let old = d.path().join("old/vault.cleis");
+        a.sync_with(&old).unwrap();
+        assert_eq!(blobs(&old), 1);
+        let (r, _, plan) = a.sync_with_place(&old, &none, true).unwrap();
+        assert_eq!(blobs(&old), 0);
+        assert_eq!(plan.put.len(), 1);
+        assert!(r.sent >= 1);
+    }
+
+    fn a_piece(v: &Vault, id: &str) -> (String, String, Vec<u8>) {
+        v.conn
+            .query_row(
+                "SELECT id, space, sealed FROM records WHERE kind = 'blob' AND id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    }
 
     /// 01/12/2026: a place that leaves contacts out holds none; the choice travels with the
     /// place; the newer choice wins; taking them back in sends them again.

@@ -5793,6 +5793,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                         last_sync: Some(now - 40),
                         last_error: None,
                         kept: Default::default(),
+                        version: None,
                         busy: false,
                     },
                     crate::sync::CopyPlace {
@@ -5807,6 +5808,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                             left_out: vec!["blob".into()],
                             at: 1,
                         },
+                        version: None,
                         busy: false,
                     },
                 ];
