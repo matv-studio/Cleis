@@ -127,6 +127,14 @@
   bloc synchronisé, aperçu d'une page liée ; essai `columns_formulas_bookmarks_and_synced_blocks`.
   Tout ce qui était prévu pour la 0.3.2 est fait ; reste la validation des maquettes D-170 /
   D-171 et l'étiquette.
+- 01/12 (fin) : demandes du 01/12 faites, 0.3.2 lancée en brouillon. D-172 (place qui tient
+  un autre coffre : fusion, remplacement, copie en ligne), D-173 (stockage : pas de relecture
+  d'une place inchangée, fichiers de la Library à côté du coffre, historique réduit à 90 jours),
+  D-174 (NAS par WebDAV, noms des places et de la création d'organisation), D-175 (espaces en
+  bout en bout par défaut), D-176 (réglages réorganisés avec sous-sections, Devices du coffre,
+  totaux sans Off / Pending), D-177 (presse-papiers vidé après le collage, plusieurs comptes par
+  app), D-178 (violet par défaut, README illustré). À essayer sur les machines de
+  l'utilisateur : collage unique (Windows, macOS), NAS réel.
 - Logo sombre v7 (30/11, `design/tools/logo.sh`). Image disque Mac : maquettes 51c (variante a,
   étape 1 « Allow Cleis » + note « No button? ») et 51f (variante b, « Open Cleis once, then allow
   it ») ; Apple ne montre Open Anyway qu'après une première tentative d'ouverture (support

@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-171,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-178,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -118,7 +118,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
   `screens/library.rs` (onglet Library : arbre, New page, options des modèles, icônes, corbeille,
   D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_files.rs` (fichiers :
-  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `screens/lib_blocks.rs` (colonnes, sommaire, signet, équation, bloc synchronisé, aperçu, D-171), `math.rs` (LaTeX par RaTeX, SVG et contours pour le PDF, D-171), `page_pdf.rs` (page en PDF,
+  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `screens/lib_blocks.rs` (colonnes, sommaire, signet, équation, bloc synchronisé, aperçu, D-171), `math.rs` (LaTeX par RaTeX, SVG et contours pour le PDF, D-171), `webdav.rs` (place NAS par WebDAV, D-174), `screens/other_vault.rs` (place qui tient un autre coffre, D-172), `screens/devices.rs` (ordinateurs du coffre, D-176), `cleis-autofill/src/platform/{windows,macos}_clip.rs` (collage unique, D-177), `cleis-store/src/adopt.rs` (import rescellé d'un autre coffre, D-172), `page_pdf.rs` (page en PDF,
   Geist embarquée, D-168), `screens/lib_table.rs`
   (tables, vues, valeurs, page de ligne, cases de sélection D-159), `screens/contact_types.rs` (types de
   contact, D-159), `screens/contact_import.rs` (import des contacts en trois étapes, D-161), `screens/emoji.rs`,
@@ -366,3 +366,13 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   PDF / Markdown passent par `lib_blocks::with_synced`. Signet : `app.web_stand_in` dans les
   essais (jamais le réseau). Boutons de survol : dans la zone du groupe, sans se recouvrir
   (deux `on_click` superposés partent tous les deux).
+- Sous-sections des réglages (D-176) : `ui::section` prend une place et `section_title` la nomme
+  pendant le rendu d'une page (`ui::subs`, commencé par `main.rs` avant la carte Updates) ; une
+  carte sans `section_title` n'est pas listée. Essais : `w.click("sub-<titre>")` fait défiler
+  jusqu'à la carte ; `ui::subs::flashing()` donne la carte entourée.
+- Appareils (D-176) : chaque ordinateur écrit sa ligne `device` au plus une fois par heure
+  (`note_device`) ; son id est dans `<coffre>.device`, jamais dans le coffre.
+- Collage unique (D-177) : `cleis_autofill::copy_once` (Windows, macOS) ; ailleurs, et quand
+  `no_shortcuts` est mis (essais, démo), la copie ordinaire.
+- NAS (D-174) : essais contre `fake_webdav` de `tests/cloud.rs` (TLS rcgen, Basic, ETag) ;
+  jamais un vrai serveur.
