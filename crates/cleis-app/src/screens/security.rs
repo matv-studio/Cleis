@@ -235,6 +235,29 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                     }))
                     .test_support(),
             ),
+    )
+    // D-177: gone just after the first paste (Windows, macOS).
+    .child(
+        row(t, false)
+            .child(
+                div()
+                    .id("clip-paste-label")
+                    .flex_1()
+                    .child(tr("Clear after the first paste"))
+                    .tooltip(tip(tr(
+                        "Windows and macOS: what you copy is given to one paste, then the clipboard is emptied",
+                    ))),
+            )
+            .child(
+                switch("clip-paste", t, p.clipboard_after_paste)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.update_prefs(
+                            |p| p.clipboard_after_paste = !p.clipboard_after_paste,
+                            cx,
+                        )
+                    }))
+                    .test_support(),
+            ),
     );
     let changed = match p.password_changed {
         Some(ts) => crate::trf!("Changed {}", crate::format::date(ts)),

@@ -4,6 +4,10 @@
 //! buffers owned here; each block says what it relies on.
 #![allow(unsafe_code)]
 
+#[path = "windows_clip.rs"]
+mod clip;
+pub use clip::copy_once;
+
 use super::keyboard::Keyboard;
 use crate::{Driver, FillError, Foreground, WindowRef};
 use cleis_core::autofill::{Context, Focus, Key};

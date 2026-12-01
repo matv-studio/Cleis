@@ -335,6 +335,15 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     act(cx, lh, |w, cx| w.click("set-Security policy", cx));
     act(cx, lh, |w, cx| w.click("code-req-1", cx));
     sync(cx, &lea);
+    // D-177: the organization's items given to one paste only, for every member.
+    act(cx, lh, |w, cx| w.click("sub-Autofill and clipboard", cx));
+    act(cx, lh, |w, cx| w.click("pol-paste", cx));
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        let p = s.org.as_ref().unwrap().policy().unwrap();
+        assert!(p.clear_after_paste);
+    });
     hugo.update(cx, |a, _| {
         if let Phase::Main(s) = &mut a.phase
             && let Some(o) = s.org.as_mut()

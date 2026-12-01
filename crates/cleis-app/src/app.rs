@@ -1849,10 +1849,33 @@ impl CleisApp {
 
     /// Copies a secret and clears the clipboard after the preference delay, if unchanged.
     pub fn copy(&mut self, text: String, what: &str, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        let delay = if let Phase::Main(s) = &mut self.phase {
-            s.toast = Some(crate::trf!("{} copied", crate::i18n::tr_owned(what)).into());
+        let once = matches!(&self.phase, Phase::Main(s) if s.prefs.clipboard_after_paste);
+        self.copy_with(text, what, once, cx);
+    }
+
+    /// [`Self::copy`]; `once` (D-177): given to the first paste only, then cleared, where the
+    /// system allows it (Windows, macOS); elsewhere the usual copy and its delay.
+    pub fn copy_with(&mut self, text: String, what: &str, once: bool, cx: &mut Context<Self>) {
+        let delay = if let Phase::Main(s) = &self.phase {
             s.prefs.clipboard_clear_secs
+        } else {
+            None
+        };
+        let given_once = once
+            && !self.no_shortcuts
+            && cleis_autofill::copy_once(&text, delay.map(|d| Duration::from_secs(u64::from(d))))
+                .is_ok();
+        if !given_once {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        }
+        let delay = if let Phase::Main(s) = &mut self.phase {
+            s.toast = Some(if given_once {
+                crate::trf!("{} copied for one paste", crate::i18n::tr_owned(what)).into()
+            } else {
+                crate::trf!("{} copied", crate::i18n::tr_owned(what)).into()
+            });
+            // The system clears it itself (after the paste, or after the delay).
+            delay.filter(|_| !given_once)
         } else {
             None
         };
@@ -1908,7 +1931,17 @@ impl CleisApp {
                 cx,
             );
         }
-        self.copy(text, what, cx);
+        // D-177: the organization asks that its items go away after the first paste.
+        let once = self.session().is_some_and(|s| {
+            s.prefs.clipboard_after_paste
+                || s.entries
+                    .iter()
+                    .find(|e| e.id == entry)
+                    .and_then(|e| s.org_of(e.space))
+                    .and_then(|o| o.policy())
+                    .is_some_and(|p| p.clear_after_paste)
+        });
+        self.copy_with(text, what, once, cx);
     }
 
     /// D-122: passed renewal dates of running subscriptions move to the next cycle, once a

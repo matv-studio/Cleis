@@ -1538,8 +1538,8 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let autofill = section(t)
         .child(titled(
             t,
-            tr("Autofill"),
-            Some(tr("Ways members may fill passwords outside Cleis.")),
+            tr("Autofill and clipboard"),
+            Some(tr("Ways members may fill and copy passwords outside Cleis.")),
         ))
         .child(
             div()
@@ -1563,13 +1563,32 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             cx,
                         )),
                 )
-                .child(div().flex_1().child(opt(
-                    "Read browser addresses",
-                    p.read_addresses,
-                    "pol-addr",
-                    |p| p.read_addresses = !p.read_addresses,
-                    cx,
-                ))),
+                .child(
+                    div()
+                        .flex_1()
+                        .child(opt(
+                            "Read browser addresses",
+                            p.read_addresses,
+                            "pol-addr",
+                            |p| p.read_addresses = !p.read_addresses,
+                            cx,
+                        ))
+                        // D-177: the organization's items given to one paste only.
+                        .child(
+                            div()
+                                .id("pol-paste-tip")
+                                .tooltip(tip(tr(
+                                    "Windows and macOS: a copied item of the organization is given to one paste, then the clipboard is emptied",
+                                )))
+                                .child(opt(
+                                    "Clear the clipboard after a paste",
+                                    p.clear_after_paste,
+                                    "pol-paste",
+                                    |p| p.clear_after_paste = !p.clear_after_paste,
+                                    cx,
+                                )),
+                        ),
+                ),
         );
     div()
         .flex()

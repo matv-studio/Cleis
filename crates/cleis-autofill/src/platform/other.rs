@@ -109,3 +109,8 @@ pub fn animations_enabled() -> bool {
 pub fn front_program() -> Option<String> {
     foreground().map(|f| f.context.program)
 }
+
+/// D-177: not on this system; the caller copies the usual way.
+pub fn copy_once(_: &str, _: Option<Duration>) -> Result<(), String> {
+    Err("not on this system".into())
+}

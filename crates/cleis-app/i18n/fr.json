@@ -2502,5 +2502,13 @@
   "General": "Général",
   "Language & region": "Langue et région",
   "Sidebar shortcuts": "Raccourcis de la barre latérale",
-  "Keyboard shortcuts": "Raccourcis clavier"
+  "Keyboard shortcuts": "Raccourcis clavier",
+  "Clear after the first paste": "Vider après le premier collage",
+  "Windows and macOS: what you copy is given to one paste, then the clipboard is emptied": "Windows et macOS : ce que vous copiez sert à un seul collage, puis le presse-papiers est vidé",
+  "Windows and macOS: a copied item of the organization is given to one paste, then the clipboard is emptied": "Windows et macOS : un élément copié de l'organisation sert à un seul collage, puis le presse-papiers est vidé",
+  "Clear the clipboard after a paste": "Vider le presse-papiers après un collage",
+  "Autofill and clipboard": "Remplissage et presse-papiers",
+  "Ways members may fill and copy passwords outside Cleis.": "Comment les membres peuvent remplir et copier les mots de passe hors de Cleis.",
+  "{} copied for one paste": "{} copié pour un seul collage",
+  "{} is another account of {}": "{} est un autre compte de {}"
 }

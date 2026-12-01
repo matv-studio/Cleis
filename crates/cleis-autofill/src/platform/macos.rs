@@ -7,6 +7,9 @@
 
 #[path = "macos_ax.rs"]
 mod ax;
+#[path = "macos_clip.rs"]
+mod clip;
+pub use clip::copy_once;
 
 use super::keyboard::Keyboard;
 use crate::{Driver, FillError, Foreground, WindowRef};

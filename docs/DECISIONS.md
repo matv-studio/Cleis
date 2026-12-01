@@ -2144,6 +2144,25 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - Totaux de la liste (signalé le 01/12) : un abonnement Off ou Pending n'est plus compté
     dans le total par mois / par an ni dans le prix d'un groupe de noms identiques.
 
+- **D-177 (01/12/2026) — presse-papiers vidé après le collage ; plusieurs comptes par app.**
+  - Réglage personnel (Account › Clipboard › « Clear after the first paste ») et règle
+    d'organisation (Security policy › « Clear the clipboard after a paste », pour ses
+    éléments) : la valeur copiée sert à un seul collage. Windows : rendu différé
+    (`SetClipboardData` sans données, `WM_RENDERFORMAT` au collage, presse-papiers vidé 0,8 s
+    après si Cleis en est toujours propriétaire), avec les formats qui l'excluent de
+    l'historique et du presse-papiers cloud. macOS : élément promis (`NSPasteboardItem` +
+    fournisseur, `pasteboard:item:provideDataForType:`), marqué « concealed », vidé 0,8 s après
+    si `changeCount` n'a pas bougé. Le délai habituel reste la limite s'il n'est jamais collé.
+    Linux : copie ordinaire. Code dans `cleis-autofill/src/platform/{windows,macos}_clip.rs`,
+    vérifié par clippy pour les deux cibles, à essayer sur les machines de l'utilisateur.
+    Limite connue : une app qui lit le texte pour décider d'activer « Coller » consomme le seul
+    collage (cas rare : la plupart testent seulement la présence du format).
+  - Apps liées : une app peut avoir plusieurs comptes. Le premier élément choisi dans Quick
+    Access pour une app est lié ; un autre l'est aussi s'il correspond à l'app par lui-même
+    (nom dans le titre, site), jamais un élément trouvé par une recherche. Avec plusieurs
+    comptes, « Fill best match » ouvre Quick Access avec eux en tête. Settings › Autofill les
+    groupe sous l'app (« 2 accounts »).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

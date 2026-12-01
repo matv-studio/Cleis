@@ -1217,7 +1217,21 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
             })
         })
         .collect();
-    links.sort_by_key(|l| cleis_core::text::fold(&l.0));
+    // D-177: an app's accounts together, under its name.
+    links.sort_by_key(|l| {
+        (
+            cleis_core::text::fold(&l.0),
+            l.1.to_lowercase(),
+            cleis_core::text::fold(&l.2),
+        )
+    });
+    let accounts = |program: &str| {
+        links
+            .iter()
+            .filter(|l| l.1.eq_ignore_ascii_case(program))
+            .count()
+    };
+    let counts: Vec<usize> = links.iter().map(|l| accounts(&l.1)).collect();
     let mut table = div().flex().flex_col();
     let head = |label: &str, w: Option<f32>| {
         let d = div()
@@ -1244,9 +1258,19 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
             .child(head("Space", Some(120.)))
             .child(div().w(px(28.)).flex_none()),
     );
+    let mut last_program = String::new();
     for (i, (app, program, item, space, id)) in links.into_iter().enumerate() {
         let letter = app.chars().next().unwrap_or('?');
         let prog = program.clone();
+        // The app's name and program on its first account only; the others under it.
+        let first = !last_program.eq_ignore_ascii_case(&program);
+        last_program = program.clone();
+        let n = counts[i];
+        let (app, program) = if first {
+            (app, program)
+        } else {
+            (String::new(), String::new())
+        };
         table = table.child(
             div()
                 .flex()
@@ -1262,8 +1286,18 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(site_icon(t, letter, 20.))
-                        .child(app),
+                        .when(first, |d| {
+                            d.child(site_icon(t, letter, 20.))
+                                .child(app)
+                                .when(n > 1, |d| {
+                                    d.child(chip(
+                                        t,
+                                        Tone::Neutral,
+                                        crate::trf!("{} accounts", n),
+                                        false,
+                                    ))
+                                })
+                        }),
                 )
                 .child(
                     div()

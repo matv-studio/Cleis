@@ -486,16 +486,23 @@ impl CleisApp {
 
     /// First fill of a desktop app from Quick Access links it to the item (screen 16).
     ///
-    /// Only the first item chosen for an app is linked: picking another one later (a second
-    /// account, a search) does not add links behind the user's back.
+    /// D-177 (several accounts): an app may be linked to several items. Once one is linked,
+    /// another is linked only when it matches the app by itself (its name in the window's
+    /// title, its website): an item found by a search is filled, not linked behind the user's
+    /// back. With several linked, "Fill best match" opens Quick Access with them first.
     fn learn_link(&mut self, entry: EntryId, fg: &Foreground, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let program = &fg.context.program;
-        if s.entries.iter().any(|e| {
+        let linked_before = s.entries.iter().any(|e| {
             e.linked_apps
                 .iter()
                 .any(|l| l.program.eq_ignore_ascii_case(program))
-        }) {
+        });
+        if linked_before
+            && !logic::rank(&s.entries, &fg.context)
+                .iter()
+                .any(|c| c.entry == entry)
+        {
             return;
         }
         let Some(e) = s.entries.iter_mut().find(|e| e.id == entry) else {
@@ -505,6 +512,13 @@ impl CleisApp {
             e.touch(None);
             if let Err(err) = s.vault.put_entry(e) {
                 s.toast = Some(crate::trf!("Link not saved: {}", err).into());
+            } else if linked_before {
+                let app = e
+                    .linked_apps
+                    .last()
+                    .map(|l| l.display_name.clone())
+                    .unwrap_or_default();
+                s.toast = Some(crate::trf!("{} is another account of {}", e.name, app).into());
             }
             cx.notify();
         }

@@ -9502,3 +9502,118 @@ fn devices_of_the_vault(cx: &mut TestAppContext) {
         assert_eq!(s.vault.devices().unwrap(), before);
     });
 }
+
+/// D-177 (01/12/2026): "clear the clipboard after each paste": Settings › Account › Clipboard
+/// for one's own copies (the organization's Security policy for its items: `tests/org.rs`). (The paste itself is
+/// the system's: Windows delayed rendering, macOS promised item; not on Linux, where a copy
+/// stays the usual one.)
+#[gpui_kit::test]
+fn clipboard_after_paste(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Account", cx));
+    act(cx, h, |w, cx| w.click("sub-Clipboard", cx));
+    act(cx, h, |w, cx| w.click("clip-paste", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.clipboard_after_paste);
+    });
+    // Here (Linux, shortcuts off in the tests) the usual copy is made.
+    app.update(cx, |a, cx| a.copy("Bk-2026!".into(), "Password", cx));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("Bk-2026!")
+    );
+}
+
+/// D-177 (01/12/2026, "linked apps: several accounts"): a second Figma account chosen in Quick
+/// Access for the Figma app is linked too (it matches the app by its name); an unrelated item
+/// found by a search is filled, not linked. With two linked, "Fill best match" does not pick one:
+/// Quick Access lists both first. Settings › Autofill shows them under the app.
+#[gpui_kit::test]
+fn several_accounts_for_one_app(cx: &mut TestAppContext) {
+    use cleis_autofill::{Foreground, WindowRef};
+    use cleis_core::autofill::{Context, Reason};
+    let (_dir, h, app) = demo_open(cx);
+    let second = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let figma = s
+            .entries
+            .iter()
+            .find(|e| e.name == "Figma")
+            .unwrap()
+            .clone();
+        let mut e = cleis_core::Entry::new(figma.space, "Figma");
+        e.username = "lea.personal@example-mail.com".into();
+        s.vault.put_entry(&e).unwrap();
+        s.entries.push(e.clone());
+        s.refilter();
+        e.id
+    });
+    let fg = Foreground {
+        window: WindowRef(42),
+        monitor: None,
+        context: Context {
+            program: "figma.exe".into(),
+            app_name: "Figma".into(),
+            title: "Figma".into(),
+            url: None,
+        },
+    };
+    let pick = |cx: &mut TestAppContext, id: cleis_core::EntryId| {
+        let fg2 = fg.clone();
+        app.update(cx, |a, cx| a.open_quick_access(fg2, cx));
+        cx.run_until_parked();
+        let at = app.read_with(cx, |a, _| {
+            cleis_app::screens::quick_access::items(a, &fg, "")
+                .iter()
+                .position(|i| i.id == id)
+                .unwrap()
+        });
+        let qa = app.read_with(cx, |a, _| a.autofill.quick_access).unwrap();
+        let qa = qa.downcast::<Root>().unwrap();
+        for _ in 0..at {
+            act(cx, qa, |w, cx| w.press("down", cx));
+        }
+        act(cx, qa, |w, cx| w.press("enter", cx));
+    };
+    let first = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.entries
+            .iter()
+            .find(|e| e.name == "Figma" && e.id != second)
+            .unwrap()
+            .id
+    });
+    pick(cx, first);
+    pick(cx, second);
+    let slack = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.entries.iter().find(|e| e.name == "Slack").unwrap().id
+    });
+    pick(cx, slack);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let linked: Vec<_> = s
+            .entries
+            .iter()
+            .filter(|e| e.linked_apps.iter().any(|l| l.program == "figma.exe"))
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(linked.len(), 2, "both Figma accounts, not Slack");
+        assert!(linked.contains(&first) && linked.contains(&second));
+        let ranked = cleis_core::autofill::rank(&s.entries, &fg.context);
+        assert_eq!(
+            cleis_core::autofill::best(&ranked, true),
+            None,
+            "asks which"
+        );
+        let items = cleis_app::screens::quick_access::items(a, &fg, "");
+        assert!(items[..2].iter().all(|i| i.matched == Some(Reason::Linked)));
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Autofill", cx));
+    assert!(window_has(cx, h, "unlink-0") && window_has(cx, h, "unlink-1"));
+}

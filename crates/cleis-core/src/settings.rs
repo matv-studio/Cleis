@@ -293,6 +293,9 @@ pub struct Preferences {
     pub autofill: Autofill,
     /// Clipboard cleared after this many seconds; `None` = never.
     pub clipboard_clear_secs: Option<u32>,
+    /// D-177: a copied secret goes away just after its first paste.
+    #[serde(default)]
+    pub clipboard_after_paste: bool,
     pub open_at_login: bool,
     /// View shown after unlocking: `all`, `favorites` or `contacts`.
     pub start_in: String,
@@ -479,6 +482,7 @@ impl Default for Preferences {
             tabs: Tabs::default(),
             autofill: Autofill::default(),
             clipboard_clear_secs: Some(30),
+            clipboard_after_paste: false,
             open_at_login: true,
             not_duplicates: Default::default(),
             start_in: "all".into(),

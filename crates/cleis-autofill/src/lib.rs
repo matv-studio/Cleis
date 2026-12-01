@@ -22,6 +22,13 @@ use zeroize::Zeroizing;
 
 pub use platform::{accessibility_allowed, front_program, request_accessibility, retire_view};
 
+/// D-177: `text` on the clipboard for the first paste only, cleared just after it (and after
+/// `keep` if it is never pasted). Windows: delayed rendering; macOS: a promised pasteboard
+/// item. Elsewhere an error: the caller copies the usual way.
+pub fn copy_once(text: &str, keep: Option<Duration>) -> Result<(), String> {
+    platform::copy_once(text, keep)
+}
+
 /// Whether `mailto:` links open in a web browser rather than a mail app (30/11/2026): the
 /// program chosen for them is a browser's (Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc,
 /// Internet Explorer). `None`: not known (no choice, or not Windows).
