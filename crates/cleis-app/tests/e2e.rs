@@ -9046,3 +9046,133 @@ fn calendar_picks_and_search_lines(cx: &mut TestAppContext) {
     });
     assert!(window_has(cx, h, &format!("lib-found-{found}")));
 }
+
+/// D-168: a page's "Linked from", its comments (written, resolved), its version history
+/// (a rename taken back), full width, and an ID field that numbers the rows, new ones after.
+#[gpui_kit::test]
+fn page_links_comments_versions_and_ids(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let find = |cx: &mut TestAppContext, title: &str| {
+        let title = title.to_owned();
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            *s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == title)
+                .unwrap()
+                .0
+        })
+    };
+    let site = find(cx, "Site redesign");
+    let notes = find(cx, "Kick-off — notes");
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.open_page(site, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    // Linked from the notes that mention it.
+    act(cx, h, |w, cx| w.click("lib-backlinks", cx));
+    assert!(window_has(cx, h, &format!("lib-backlink-{notes}")));
+    // A comment written, then resolved.
+    app.update(cx, |a, cx| a.add_comment(site, "Check the footer", cx));
+    let c = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let cs = s.library.nodes[&site].doc.comments();
+        cs.iter()
+            .find(|c| c.text == "Check the footer")
+            .unwrap()
+            .id
+            .clone()
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, &format!("lib-comment-{c}")));
+    app.update(cx, |a, cx| a.resolve_comment(site, &c, true, cx));
+    assert!(app.read_with(cx, |a, _| {
+        match &a.phase {
+            Phase::Main(s) => s.library.nodes[&site]
+                .doc
+                .comments()
+                .iter()
+                .any(|x| x.id == c && x.resolved),
+            _ => false,
+        }
+    }));
+    // Full width.
+    app.update(cx, |a, cx| {
+        a.lib_change(site, |d| d.set_wide(true), cx);
+    });
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.nodes[&site].meta.wide,
+        _ => false,
+    }));
+    // The version history: the page as it was, brought back.
+    app.update(cx, |a, cx| a.open_history(site, cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "lib-history"));
+    let n = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.history.as_ref().unwrap().versions.len(),
+        _ => 0,
+    });
+    assert!(n >= 1);
+    app.update(cx, |a, cx| a.close_history(cx));
+    // An ID field: the rows numbered oldest first, a new row next.
+    let projects = find(cx, "Projects");
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            a.add_table_field(projects, "auto_id", window, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let (fid, max) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.library.nodes[&projects]
+            .fields
+            .iter()
+            .find(|f| matches!(f.kind, cleis_core::library::FieldKind::AutoId { .. }))
+            .unwrap()
+            .id
+            .clone();
+        let ids: Vec<f64> = s
+            .library
+            .nodes
+            .values()
+            .filter(|n| n.meta.parent == Some(projects))
+            .filter_map(|n| match n.cells.get(&f) {
+                Some(cleis_core::library::Cell::Number(v)) => Some(*v),
+                _ => None,
+            })
+            .collect();
+        assert!(!ids.is_empty());
+        (f, ids.iter().cloned().fold(0., f64::max))
+    });
+    let row = app
+        .update(cx, |a, cx| a.new_row(projects, vec![], cx))
+        .unwrap();
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => matches!(
+            s.library.nodes[&row].cells.get(&fid),
+            Some(cleis_core::library::Cell::Number(v)) if *v == max + 1.
+        ),
+        _ => false,
+    }));
+}

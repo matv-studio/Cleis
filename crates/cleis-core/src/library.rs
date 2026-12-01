@@ -455,6 +455,11 @@ pub enum FieldKind {
     /// When the row was made, or last changed, and by whom (kept by the row itself).
     Created,
     Edited,
+    /// A number given to each row as it is made, never reused (`PRJ-12`; D-168).
+    AutoId {
+        #[serde(default)]
+        prefix: String,
+    },
     /// Rows of another table (a project's shoots, a client's projects).
     Relation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -606,6 +611,7 @@ impl FieldKind {
             FieldKind::Edited => "edited",
             FieldKind::Relation { .. } => "relation",
             FieldKind::Rollup { .. } => "rollup",
+            FieldKind::AutoId { .. } => "auto_id",
         }
     }
     /// Whether a value is typed in the cell (the others are picked or computed).
@@ -675,6 +681,10 @@ impl Cell {
             (Cell::Number(n), FieldKind::Number { decimals }) => {
                 format!("{n:.*}", usize::from(*decimals))
             }
+            (Cell::Number(n), FieldKind::AutoId { prefix }) if prefix.is_empty() => {
+                format!("{n:.0}")
+            }
+            (Cell::Number(n), FieldKind::AutoId { prefix }) => format!("{prefix}-{n:.0}"),
             (Cell::Number(n), _) => n.to_string(),
             (Cell::Money(m), _) => crate::edit::price_text(m),
             (Cell::Date(d), _) => crate::work::iso(*d),
@@ -907,9 +917,50 @@ pub struct PageDoc {
     doc: LoroDoc,
 }
 
+/// A document that keeps when each change was made (version history, D-168): changes a minute
+/// apart or less make one version.
+fn history_doc() -> LoroDoc {
+    let doc = LoroDoc::new();
+    doc.set_record_timestamp(true);
+    doc.set_change_merge_interval(60);
+    doc
+}
+
+/// A comment on a page (D-168): who, when, what; resolved ones fold away.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<MemberId>,
+    pub at: i64,
+    pub text: String,
+    #[serde(default)]
+    pub resolved: bool,
+}
+
+impl Comment {
+    pub fn new(author: Option<MemberId>, text: &str) -> Self {
+        Self {
+            id: new_id(),
+            author,
+            at: crate::now(),
+            text: text.to_owned(),
+            resolved: false,
+        }
+    }
+}
+
+/// A version of a page (D-168): when, and the state it names.
+#[derive(Clone, Debug)]
+pub struct Version {
+    /// Unix seconds; 0 for what was written before versions were kept (0.3.1 and earlier).
+    pub at: i64,
+    pub frontiers: loro::Frontiers,
+}
+
 impl Clone for PageDoc {
     fn clone(&self) -> Self {
-        let doc = LoroDoc::new();
+        let doc = history_doc();
         if let Ok(b) = self.doc.export(ExportMode::Snapshot) {
             let _ = doc.import(&b);
         }
@@ -1170,6 +1221,8 @@ pub struct Meta {
     pub protection: Option<Protection>,
     /// A media folder (D-159): files and media folders only, as in a file browser.
     pub media: bool,
+    /// Shown across the whole width of the window (D-168).
+    pub wide: bool,
     /// A media folder shown as a list rather than as tiles.
     pub as_list: bool,
 }
@@ -1179,7 +1232,7 @@ impl PageDoc {
     pub fn new(id: PageId, kind: NodeKind, title: &str, parent: Option<PageId>) -> Self {
         let p = Self {
             id,
-            doc: LoroDoc::new(),
+            doc: history_doc(),
         };
         let m = p.meta();
         let now = crate::now();
@@ -1197,8 +1250,45 @@ impl PageDoc {
         p
     }
 
+    /// The page's versions, newest first (at most `max`): one per change kept by the document,
+    /// a change being every edit made within a minute.
+    pub fn versions(&self, max: usize) -> Vec<Version> {
+        let mut out = vec![];
+        let heads: Vec<loro::ID> = self.doc.oplog_frontiers().iter().collect();
+        let _ = self.doc.travel_change_ancestors(&heads, &mut |c| {
+            let last = loro::ID::new(c.id.peer, c.id.counter + c.len as i32 - 1);
+            out.push(Version {
+                at: c.timestamp,
+                frontiers: loro::Frontiers::from_id(last),
+            });
+            if out.len() >= max {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+        out.sort_by_key(|v| std::cmp::Reverse(v.at));
+        out
+    }
+
+    /// The page as it was at a version (read only: a copy).
+    pub fn at_version(&self, v: &Version) -> R<PageDoc> {
+        Ok(PageDoc {
+            id: self.id,
+            doc: self.doc.fork_at(&v.frontiers)?,
+        })
+    }
+
+    /// The page brought back to a version, as a new change on top of the others: nothing is
+    /// lost, and another computer merges it as any edit.
+    pub fn restore_version(&self, v: &Version) -> R<()> {
+        self.doc.revert_to(&v.frontiers)?;
+        self.doc.commit();
+        Ok(())
+    }
+
     pub fn from_bytes(id: PageId, bytes: &[u8]) -> R<Self> {
-        let doc = LoroDoc::new();
+        let doc = history_doc();
         doc.import(bytes)?;
         Ok(Self { id, doc })
     }
@@ -1267,6 +1357,7 @@ impl PageDoc {
             file: read_file(&m),
             protection: get_str(&m, "protection").and_then(|k| Protection::from_key(&k)),
             media: get_bool(&m, "media"),
+            wide: get_bool(&m, "wide"),
             as_list: get_str(&m, "view").is_some_and(|v| v == "list"),
         }
     }
@@ -1315,6 +1406,9 @@ impl PageDoc {
     }
     pub fn set_template(&self, on: bool) -> R<()> {
         self.set_meta("template", on)
+    }
+    pub fn set_wide(&self, on: bool) -> R<()> {
+        self.set_meta("wide", on)
     }
     pub fn set_locked(&self, on: bool) -> R<()> {
         self.set_meta("locked", on)
@@ -1787,6 +1881,34 @@ impl PageDoc {
         self.set_meta("row_blocks", s.join(",").as_str())
     }
 
+    /// The page's comments (D-168), oldest first.
+    pub fn comments(&self) -> Vec<Comment> {
+        let m = self.doc.get_map("comments");
+        let mut v: Vec<Comment> = m
+            .keys()
+            .filter_map(|k| serde_json::from_str(&get_str(&m, &k)?).ok())
+            .collect();
+        v.sort_by(|a: &Comment, b: &Comment| (a.at, &a.id).cmp(&(b.at, &b.id)));
+        v
+    }
+    /// A comment written or changed (resolved, its text edited); each is its own key, so two
+    /// people commenting at once both keep theirs.
+    pub fn put_comment(&self, c: &Comment) -> R<()> {
+        self.doc.get_map("comments").insert(
+            &c.id,
+            serde_json::to_string(c)
+                .map_err(|e| PageError::Doc(e.to_string()))?
+                .as_str(),
+        )?;
+        self.doc.commit();
+        Ok(())
+    }
+    pub fn delete_comment(&self, id: &str) -> R<()> {
+        self.doc.get_map("comments").delete(id)?;
+        self.doc.commit();
+        Ok(())
+    }
+
     /// A row's values.
     pub fn cells(&self) -> BTreeMap<String, Cell> {
         let m = self.doc.get_map("cells");
@@ -2033,6 +2155,48 @@ mod rollup_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comments_from_two_copies() {
+        let id = PageId::new();
+        let mut a = PageDoc::new(id, NodeKind::Page, "Brief", None);
+        let b = a.clone();
+        a.put_comment(&Comment::new(None, "Shorter intro?"))
+            .unwrap();
+        let mut c = Comment::new(None, "Logo is final");
+        b.put_comment(&c).unwrap();
+        a.merge(&b.to_bytes()).unwrap();
+        assert_eq!(a.comments().len(), 2);
+        c.resolved = true;
+        a.put_comment(&c).unwrap();
+        assert!(a.comments().iter().any(|x| x.resolved));
+        a.delete_comment(&c.id).unwrap();
+        assert_eq!(a.comments().len(), 1);
+    }
+
+    #[test]
+    fn versions_kept_and_restored() {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, "Draft", None);
+        // Each edit its own version here (the app merges those a minute apart).
+        p.doc.set_change_merge_interval(-1);
+        p.set_title("Plan").unwrap();
+        p.doc.commit();
+        p.set_title("Plan v2").unwrap();
+        p.doc.commit();
+        let v = p.versions(50);
+        assert!(v.len() >= 3, "{}", v.len());
+        assert!(v.iter().all(|x| x.at > 0));
+        // The version where the title was "Plan": read, then brought back.
+        let old = v
+            .iter()
+            .find(|x| p.at_version(x).unwrap().title() == "Plan")
+            .unwrap()
+            .clone();
+        p.restore_version(&old).unwrap();
+        assert_eq!(p.title(), "Plan");
+        // The restoring is itself a version: the later one can still come back.
+        assert!(p.versions(50).len() > v.len());
+    }
 
     #[test]
     fn two_copies_merge_without_losing_words() {

@@ -1977,6 +1977,29 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     Ctrl+D agissent sur toutes ; un seul Ctrl+Z les rend ; Échap ou un clic dans le vide les
     laisse.
 
+- **D-168 (01/12/2026) — avant la 0.3.2 : la page** (audit B1.1, B1.4).
+  - **Liée depuis** : sous le titre, « Linked from N pages » (mention ou lien dans le texte, bloc
+    qui la montre, relation d'une table), déplié en lignes ouvrables.
+  - **Pleine largeur** (menu de la page) : `Meta::wide`, la page suit la fenêtre.
+  - **Export PDF** (menu de la page) : écrit directement (`page_pdf.rs`), A4, Geist embarquée en
+    police CID TrueType (Identity-H, carte ToUnicode : tout caractère de la police s'imprime, se
+    cherche et se copie ; les emoji, absents de Geist, sont laissés), titres, listes, cases,
+    citations, encadrés, code, séparateurs, tableaux simples, numéros de page. Vérifié par
+    `qpdf --check` et `pdftotext`. Pourquoi pas une bibliothèque : `printpdf` ou `krilla`
+    ajoutaient une mise en page à apprendre pour ces quelques blocs ; `ttf-parser` et `flate2`
+    étaient déjà dans l'arbre.
+  - **Historique des versions** : Loro garde la date de chaque changement
+    (`set_record_timestamp`, les changements à moins d'une minute fusionnés) ; panneau à droite :
+    versions, auteur, aperçu ; « Restore this version » = `revert_to` (un nouveau changement :
+    rien n'est perdu, Ctrl+Z le défait, un autre ordinateur le fusionne). Les pages d'avant la
+    0.3.2 n'ont pas de dates : « Before versions were kept ».
+  - **Commentaires** : sous la page, chacun sa clé dans la carte `comments` du document (deux
+    personnes commentant en même temps gardent les deux), résolus repliés, Entrée envoie.
+  - **Champ ID** : numéro donné à la création de la ligne, jamais réutilisé (au-dessus de tous
+    ceux de la table, corbeille comprise) ; ajouté à une table, il numérote les lignes de la plus
+    ancienne à la plus récente. Created / Last edited montrent déjà qui (visage) : pas de champs
+    « by » à part.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

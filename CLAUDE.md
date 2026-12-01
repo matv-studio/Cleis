@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-167,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-168,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -118,7 +118,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
   `screens/library.rs` (onglet Library : arbre, New page, options des modèles, icônes, corbeille,
   D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_files.rs` (fichiers :
-  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_table.rs`
+  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `page_pdf.rs` (page en PDF,
+  Geist embarquée, D-168), `screens/lib_table.rs`
   (tables, vues, valeurs, page de ligne, cases de sélection D-159), `screens/contact_types.rs` (types de
   contact, D-159), `screens/contact_import.rs` (import des contacts en trois étapes, D-161), `screens/emoji.rs`,
   `screens/` (un fichier par écran ; `org.rs` : Members, Security policy, Encryption,

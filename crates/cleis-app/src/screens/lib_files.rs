@@ -720,6 +720,46 @@ impl CleisApp {
         .detach();
     }
 
+    /// A page as a PDF (D-168): what a block points at named by its title.
+    pub fn export_pdf(&mut self, page: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&page) else {
+            return;
+        };
+        let title = if n.meta.title.is_empty() {
+            tr("Untitled").to_owned()
+        } else {
+            n.meta.title.clone()
+        };
+        let ui = &s.library;
+        let label = |b: &cleis_core::library::Block| -> Option<String> {
+            let t = b.target.as_deref()?;
+            let id = t.rsplit(':').next()?.parse().ok().map(PageId)?;
+            ui.nodes.get(&id).map(|_| super::library::title_of(ui, id))
+        };
+        let bytes = crate::page_pdf::page_pdf(&title, &n.blocks, &label);
+        let dir = directories::UserDirs::new()
+            .and_then(|u| u.document_dir().map(Path::to_path_buf))
+            .unwrap_or_else(std::env::temp_dir);
+        let rx = cx.prompt_for_new_path(&dir, Some(&format!("{}.pdf", safe_name(&title))));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = rx.await {
+                let r = std::fs::write(&path, &bytes);
+                this.update(cx, |this, cx| {
+                    if let Some(s) = this.session() {
+                        s.toast = Some(match r {
+                            Ok(()) => tr("Exported").into(),
+                            Err(e) => crate::trf!("Not saved: {}", e).into(),
+                        });
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
     pub fn save_file_copy(&mut self, file: PageId, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let Some((_, _, name)) = file_of(s, file) else {

@@ -25,6 +25,7 @@ pub mod oidc;
 pub mod opening;
 pub mod org;
 pub mod outlook;
+pub mod page_pdf;
 pub mod remote;
 pub mod screens;
 pub mod scroll;

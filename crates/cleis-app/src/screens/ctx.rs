@@ -607,6 +607,14 @@ fn lib_menu(
             ));
         }
         if n.meta.kind == NodeKind::Page {
+            let wide = n.meta.wide;
+            r.row(act(
+                check_item("cx-lib-wide".to_owned(), t, "Full width", wide),
+                cx,
+                move |this, _, cx| {
+                    this.lib_change(p, |d| d.set_wide(!wide), cx);
+                },
+            ));
             r.row(act(
                 item(
                     "cx-lib-export",
@@ -618,6 +626,23 @@ fn lib_menu(
                 ),
                 cx,
                 move |this, _, cx| this.export_markdown(p, cx),
+            ));
+            r.row(act(
+                item(
+                    "cx-lib-history",
+                    t,
+                    "clock",
+                    tr("Version history…"),
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| this.open_history(p, cx),
+            ));
+            r.row(act(
+                item("cx-lib-pdf", t, "file", tr("Export as PDF…"), None, false),
+                cx,
+                move |this, _, cx| this.export_pdf(p, cx),
             ));
         }
         r.sep();

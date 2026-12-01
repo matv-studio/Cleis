@@ -224,6 +224,14 @@ pub struct LibraryUi {
     pub open: Option<PageId>,
     pub mode: LibMode,
     pub search: Option<(Entity<InputState>, Subscription)>,
+    /// The open page's "Linked from" list unfolded (D-168).
+    pub backlinks_open: bool,
+    /// The box where a comment is written, for the page open (D-168).
+    pub comment_box: Option<(PageId, Entity<InputState>, Subscription)>,
+    /// Resolved comments shown.
+    pub resolved_open: bool,
+    /// The version history open on a page (D-168).
+    pub history: Option<super::lib_history::History>,
     pub query: String,
     pub editing: Option<Editing>,
     /// The open page's title box.
@@ -674,7 +682,15 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .bg(t.bg)
                         .child(main),
                 )
-                .when_some(options_panel(s, t, cx), |d, p| d.child(p)),
+                .when_some(options_panel(s, t, cx), |d, p| d.child(p))
+                .when_some(
+                    s.library
+                        .history
+                        .as_ref()
+                        .filter(|h| s.library.open == Some(h.page))
+                        .and_then(|_| super::lib_history::panel(s, t, cx)),
+                    |d, p| d.child(crate::ui::side_in("lib-history-in", true, p)),
+                ),
         )
         .child(status_bar(t, status))
         .when_some(new_page_dialog(s, t, cx), |d, dlg| d.child(dlg))
@@ -1598,7 +1614,8 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
     } else {
         let mut col = div()
             .w_full()
-            .max_w(px(PAGE_W))
+            // Full width (D-168): the page follows the window.
+            .when(!n.meta.wide, |d| d.max_w(px(PAGE_W)))
             .mx_auto()
             .px(px(48.))
             .pb(px(120.))
@@ -1612,6 +1629,7 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
             col = col.child(folder_list(s, id, n, t, cx));
         } else {
             col = col.child(super::page_blocks::blocks(s, id, n, t, cx));
+            col = col.child(super::lib_history::comments(s, id, n, t, cx));
         }
         let space = n.space;
         let scroll = div()
@@ -1766,6 +1784,98 @@ fn header(
                     }
                 })),
         )
+        // Under the title (D-168): the pages that point here.
+        .when_some(backlinks_line(s, id, t, cx), |d, b| d.child(b))
+}
+
+/// The pages that point at `id` (D-168): a mention or a link in their text, a block shown from
+/// it, a relation of their table; in title order.
+pub fn backlinks(ui: &LibraryUi, id: PageId) -> Vec<PageId> {
+    let key = id.to_string();
+    let mut out: Vec<PageId> = ui
+        .nodes
+        .iter()
+        .filter(|(p, n)| {
+            **p != id
+                && !trashed(ui, **p)
+                && !n.meta.template
+                && (n.blocks.iter().any(|b| {
+                    b.text.contains(&key) || b.target.as_deref().is_some_and(|t| t.contains(&key))
+                }) || n
+                    .cells
+                    .values()
+                    .any(|c| matches!(c, cleis_core::library::Cell::Pages(v) if v.contains(&id))))
+        })
+        .map(|(p, _)| *p)
+        .collect();
+    out.sort_by_key(|p| cleis_core::text::fold(&title_of(ui, *p)));
+    out
+}
+
+/// Under the title: "Linked from N pages", unfolded into the pages, each one click away.
+fn backlinks_line(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let ui = &s.library;
+    let from = backlinks(ui, id);
+    if from.is_empty() {
+        return None;
+    }
+    let open = ui.backlinks_open;
+    let n = from.len();
+    let mut d = div().flex().flex_col().gap(px(2.)).child(
+        div()
+            .id("lib-backlinks")
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .h(px(24.))
+            .text_size(TEXT_SM)
+            .text_color(t.text_muted)
+            .cursor_pointer()
+            .hover(|d| d.text_color(t.text))
+            .child(icon("link", 13., t.text_muted))
+            .child(if n == 1 {
+                tr("Linked from 1 page").to_owned()
+            } else {
+                crate::trf!("Linked from {} pages", n)
+            })
+            .child(icon(
+                if open { "chevron" } else { "chevronR" },
+                11.,
+                t.text_faint,
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(s) = this.session() {
+                    s.library.backlinks_open = !s.library.backlinks_open;
+                }
+                cx.notify();
+            }))
+            .test_support(),
+    );
+    if open {
+        let mut list = div().flex().flex_col().pl(px(18.));
+        for p in from {
+            let Some(pn) = ui.nodes.get(&p) else { continue };
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("lib-backlink-{p}")))
+                    .h(px(26.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(RADIUS_MD)
+                    .text_size(TEXT_SM)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(meta_icon(t, &pn.meta, 14.))
+                    .child(div().truncate().child(title_of(ui, p)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_page(p, window, cx)))
+                    .test_support(),
+            );
+        }
+        d = d.child(crate::ui::unfold("lib-backlinks-in", list));
+    }
+    Some(d)
 }
 
 fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
@@ -3004,6 +3114,7 @@ impl CleisApp {
     pub fn ensure_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The calendar shows a task's page: the pages are read as soon as the vault is open.
         self.load_library();
+        self.ensure_comment_box(window, cx);
         // An organization's section is its calendar space: an admin opening the Library makes
         // it for everyone, once.
         let missing: Vec<String> = match self.session() {

@@ -2377,5 +2377,22 @@
   "An event already in an account stays in its calendar": "Un événement déjà dans un compte reste dans son agenda",
   "Deleted · Ctrl+Z to undo": "Supprimé · Ctrl+Z pour annuler",
   "{} deleted · Ctrl+Z to undo": "{} supprimés · Ctrl+Z pour annuler",
-  "{} duplicated": "{} dupliqués"
+  "{} duplicated": "{} dupliqués",
+  "Linked from 1 page": "Lié depuis 1 page",
+  "Linked from {} pages": "Lié depuis {} pages",
+  "Full width": "Pleine largeur",
+  "Export as PDF…": "Exporter en PDF…",
+  "Version history…": "Historique des versions…",
+  "Version history": "Historique des versions",
+  "Before versions were kept": "Avant l'historique",
+  "Now · {}": "Maintenant · {}",
+  "Restore this version": "Restaurer cette version",
+  "Version restored · Ctrl+Z to undo": "Version restaurée · Ctrl+Z pour annuler",
+  "Comments": "Commentaires",
+  "Reopen": "Rouvrir",
+  "Resolve": "Résoudre",
+  "{} resolved": "{} résolus",
+  "Add a comment…": "Ajouter un commentaire…",
+  "Me": "Moi",
+  "ID": "ID"
 }

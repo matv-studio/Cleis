@@ -142,13 +142,17 @@ pub fn field_icon(k: &FieldKind) -> &'static str {
         FieldKind::Edited => "pen",
         FieldKind::Relation { .. } => "link",
         FieldKind::Rollup { .. } => "sigma",
+        FieldKind::AutoId { .. } => "hash",
     }
 }
 
 fn default_width(k: &FieldKind) -> f32 {
     match k {
         FieldKind::Title => 230.,
-        FieldKind::Number { .. } | FieldKind::Tasks | FieldKind::Checkbox => 80.,
+        FieldKind::Number { .. }
+        | FieldKind::Tasks
+        | FieldKind::Checkbox
+        | FieldKind::AutoId { .. } => 80.,
         FieldKind::Date => 100.,
         FieldKind::Money { .. } | FieldKind::Formula { .. } => 110.,
         FieldKind::Choice { .. } => 130.,
@@ -196,6 +200,7 @@ pub const KINDS: &[(&str, &str)] = &[
     ("rollup", "Rollup"),
     ("created", "Created"),
     ("edited", "Last edited"),
+    ("auto_id", "ID"),
 ];
 
 fn kind_from(key: &str, currency: &str) -> FieldKind {
@@ -226,6 +231,9 @@ fn kind_from(key: &str, currency: &str) -> FieldKind {
         },
         "created" => FieldKind::Created,
         "edited" => FieldKind::Edited,
+        "auto_id" => FieldKind::AutoId {
+            prefix: String::new(),
+        },
         _ => FieldKind::Text,
     }
 }
@@ -283,6 +291,20 @@ pub fn view_rows(s: &Session, table: PageId, n: &Node, v: Option<&View>) -> Vec<
         }
     }
     rows
+}
+
+/// The next number of an ID field: above every one given in the table, its trash included.
+fn next_id(s: &Session, table: PageId, field: &str) -> f64 {
+    s.library
+        .nodes
+        .values()
+        .filter(|n| n.meta.parent == Some(table))
+        .filter_map(|n| match n.cells.get(field) {
+            Some(Cell::Number(v)) => Some(*v),
+            _ => None,
+        })
+        .fold(0., f64::max)
+        + 1.
 }
 
 fn sort_key(s: &Session, row: PageId, f: &Field) -> Option<Cell> {
@@ -1992,6 +2014,13 @@ pub fn cell_view(
                 .into_any_element(),
             _ => div().into_any_element(),
         },
+        // Given when the row was made (D-168): read, never typed.
+        FieldKind::AutoId { .. } => div()
+            .text_size(TEXT_SM)
+            .text_color(t.text_muted)
+            .font_family(FONT_MONO)
+            .child(value.map(|c| c.display(&f.kind)).unwrap_or_default())
+            .into_any_element(),
         FieldKind::Email | FieldKind::Phone => div()
             .text_size(TEXT_SM)
             .text_color(t.accent_text)
@@ -2122,7 +2151,8 @@ pub fn cell_view(
                 | FieldKind::Formula { .. }
                 | FieldKind::Rollup { .. }
                 | FieldKind::Created
-                | FieldKind::Edited => this.open_page(r, window, cx),
+                | FieldKind::Edited
+                | FieldKind::AutoId { .. } => this.open_page(r, window, cx),
                 FieldKind::Choice { .. }
                 | FieldKind::Multi { .. }
                 | FieldKind::Relation { .. }
@@ -4039,6 +4069,14 @@ impl CleisApp {
                 let _ = doc.set_cell("no", Some(&Cell::Number(m + 1.)));
             }
         }
+        // An ID field (D-168): the next number, never one given before.
+        for f in tn
+            .fields
+            .iter()
+            .filter(|f| matches!(f.kind, FieldKind::AutoId { .. }))
+        {
+            let _ = doc.set_cell(&f.id, Some(&Cell::Number(next_id(s, table, &f.id))));
+        }
         for (f, c) in &values {
             let _ = doc.set_cell(f, Some(c));
         }
@@ -4754,7 +4792,7 @@ impl CleisApp {
         cx.notify();
     }
 
-    fn add_table_field(
+    pub fn add_table_field(
         &mut self,
         table: PageId,
         key: &str,
@@ -4778,7 +4816,24 @@ impl CleisApp {
             width: None,
         };
         let fid = f.id.clone();
+        let auto = matches!(f.kind, FieldKind::AutoId { .. });
         self.lib_change(table, |d| d.put_field(&f), cx);
+        // A new ID field numbers the rows already there, oldest first.
+        if auto && let Some(s) = self.session() {
+            let mut rows: Vec<(i64, PageId)> = rows_of(&s.library, table)
+                .into_iter()
+                .filter_map(|r| Some((s.library.nodes.get(&r)?.meta.created, r)))
+                .collect();
+            rows.sort();
+            for (i, (_, r)) in rows.into_iter().enumerate() {
+                let v = Cell::Number((i + 1) as f64);
+                if let Some(n) = s.library.nodes.get_mut(&r) {
+                    let _ = n.doc.set_cell(&fid, Some(&v));
+                    n.refresh();
+                    super::library::save(s, r);
+                }
+            }
+        }
         if let Some(s) = self.session() {
             s.library.table.add_field = None;
             // The new column is the last: the table slides to it, so it is named in sight.

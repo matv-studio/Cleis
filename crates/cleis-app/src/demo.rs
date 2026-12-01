@@ -1987,14 +1987,42 @@ pub fn library(s: &mut crate::app::Session) {
             if let Some(b) = blocks.get(1) {
                 let _ = notes.set_text(&b.id, &tr("Goals, pages, calendar"));
             }
-            docs.push((general, notes));
-            docs.push(page(
+            // D-168: a mention of the project (its "Linked from"), comments on it.
+            if let Some(b) = blocks.get(2) {
+                let label = tr("Site redesign");
+                let text = format!("{} {label}", tr("Scope agreed for"));
+                let mut rich = cleis_core::inline::Rich::from_source(&text);
+                let from = text.len() - label.len();
+                rich.set(
+                    from..text.len(),
+                    &cleis_core::inline::Mark::Link(Some(format!("cleis:page:{}", r.id))),
+                    true,
+                );
+                let _ = notes.set_text(&b.id, &rich.to_source());
+            }
+            let mut c1 = cleis_core::library::Comment::new(
+                who("Ines"),
+                &tr("The client wants the home page first."),
+            );
+            c1.at -= 2 * 3600;
+            let brief = page(
                 general,
                 NodeKind::Page,
                 &tr("Wireframe brief"),
                 None,
                 Some(r.id),
+            );
+            let _ = brief.1.put_comment(&c1);
+            let _ = brief.1.put_comment(&cleis_core::library::Comment::new(
+                who("Hugo"),
+                &tr("Wireframes on Thursday, then the review."),
             ));
+            let mut done = cleis_core::library::Comment::new(me, &tr("Hosting checked."));
+            done.resolved = true;
+            done.at -= 86_400;
+            let _ = brief.1.put_comment(&done);
+            docs.push((general, notes));
+            docs.push(brief);
             let first = r.blocks().first().map(|b| b.id.clone());
             if let Some(f) = first {
                 let _ = r.insert(
@@ -2347,6 +2375,24 @@ pub fn library_shot(
         "search" => {
             if let Some(s) = app.session() {
                 s.library.query = "calendar".into();
+            }
+        }
+        // D-168: a page's links, comments and version history.
+        "page-extras" | "history" | "comments" => {
+            let name = if what == "comments" {
+                "Wireframe brief"
+            } else {
+                "Site redesign"
+            };
+            if let Some(p) = find(app, name) {
+                app.open_page(p, window, cx);
+                if let Some(s) = app.session() {
+                    s.library.backlinks_open = true;
+                    s.library.resolved_open = true;
+                }
+                if what == "history" {
+                    app.open_history(p, cx);
+                }
             }
         }
         "trash" => app.lib_mode(crate::screens::library::LibMode::Trash, cx),
