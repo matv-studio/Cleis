@@ -12,14 +12,18 @@ use gpui_kit::TestSupportExt;
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, SharedString, div, px};
 
-// Account holds what Security and Profile were (27/11/2026, mockups 39a, 39b).
-const ACCOUNT: [(&str, &str); 6] = [
+// Account holds what Security was (27/11/2026, mockups 39a, 39b). 01/12/2026 (D-176): the
+// pages reordered, each card a sub-section in the navigation; Navigation out of Preferences
+// (shown as General), the organization's profile on the organization's own page.
+const ACCOUNT: [(&str, &str); 8] = [
     ("cloud", "Account"),
+    ("laptop", "Devices"),
     ("gear", "Preferences"),
+    ("tabs", "Navigation"),
     ("fill", "Autofill"),
-    ("sync", "Sync & backups"),
     // Mockup 38: every keyboard shortcut, the system-wide ones included.
     ("keyboard", "Shortcuts"),
+    ("sync", "Sync & backups"),
     // 0.3.0 (mockup Settings-Calendar): the week, the layers From Cleis.
     ("calendar", "Calendar"),
 ];
@@ -28,6 +32,9 @@ const ACCOUNT: [(&str, &str); 6] = [
 /// organization, Import & export stays under My account with a page to join one (D-54); with
 /// several, each has its group (D-69).
 type Group = (String, Option<String>, Vec<(&'static str, &'static str)>);
+
+/// The organization's page about the member (01/12/2026, from Account).
+pub const ORG_PROFILE: &str = "Profile";
 
 fn groups(s: &Session) -> Vec<Group> {
     let mut account: Vec<_> = ACCOUNT.to_vec();
@@ -41,10 +48,9 @@ fn groups(s: &Session) -> Vec<Group> {
         account.push(("server", "Organization"));
         return vec![(tr("My account").into(), None, account)];
     }
-    account.insert(1, ("laptop", "Devices"));
     let mut out = vec![(tr("My account").into(), None, account)];
     for o in s.all_orgs() {
-        let mut org = vec![];
+        let mut org = vec![("user", ORG_PROFILE)];
         if o.can(cleis_core::org::Perm::Manage) {
             org.extend([
                 ("users", "Members"),
@@ -64,6 +70,28 @@ fn groups(s: &Session) -> Vec<Group> {
     out
 }
 
+/// What a page is called in the navigation (its id stays).
+fn shown_name(name: &str) -> &str {
+    match name {
+        n if n == super::import::ORG_PAGE => "Import & export",
+        n if n == super::org::SYNC_PAGE => "Sync & backups",
+        "Preferences" => "General",
+        "Shortcuts" => "Keyboard shortcuts",
+        "Library files" => "Library",
+        "Server" => "Server",
+        n => n,
+    }
+}
+
+/// The page shown, for its sub-sections: the organization's pages are each organization's.
+pub fn page_key(s: &Session) -> String {
+    format!(
+        "{}|{}",
+        s.org.as_ref().map(|o| o.m.key()).unwrap_or_default(),
+        s.settings_page
+    )
+}
+
 pub fn page(
     s: &Session,
     af: &AutofillState,
@@ -73,6 +101,43 @@ pub fn page(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
+    // The page first: its cards name the sub-sections listed under it in the navigation
+    // (01/12/2026, as in Revel).
+    // Begun by the window, which drew the Updates card before (`page_key`).
+    crate::ui::subs::resume();
+    // D-67: the organization's backups need the Backups right.
+    let manage = s
+        .org
+        .as_ref()
+        .is_some_and(|o| o.can(cleis_core::org::Perm::Backups));
+    let body = match s.settings_page {
+        "Autofill" => autofill(s, s.ax_state, t, cx),
+        "Shortcuts" => super::keys::page(s, af, t, cx),
+        "Calendar" => super::agenda::settings_page(s, t, cx),
+        "Library files" => super::lib_files::settings_page(s, t, cx),
+        "Import & export" => super::import::page(s, t, cx),
+        p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
+        "Security" => super::account::page(s, s.account_pick, hosts, t, cx),
+        p if p == super::org::SYNC_PAGE && manage => super::org::sync_page(s, path, t, cx),
+        "Sync & backups" => super::sync::page(s, t, s.sync_menu, cx),
+        "Account" => super::account::page(s, s.account_pick, hosts, t, cx),
+        "Members" => super::org::members(s, t, cx),
+        "Navigation" => navigation_page(s, &s.prefs, t, cx),
+        ORG_PROFILE => super::org::profile_page(s, t, cx),
+        "Spaces" => super::org::spaces(s, t, cx),
+        "Devices" => super::devices::page(s, path, t, cx),
+        "Security policy" => super::org::policy(s, t, cx),
+        "Encryption" => super::org::encryption(s, t, cx),
+        "Server" | "Organization" => super::org::server(s, t, cx),
+        "Add an organization" => super::org::join_page(s, t, cx),
+        _ => preferences(s, &s.prefs, s.pref_menu, t, cx).children(updates),
+    };
+    let subs = crate::ui::subs::end();
+    let current = if subs.len() > 1 {
+        crate::ui::subs::current(s.scrolls.handle("settings-body").bounds().origin.y)
+    } else {
+        None
+    };
     let mut nav = div()
         .w(px(220.))
         .flex_none()
@@ -123,22 +188,26 @@ pub fn page(
                         16.,
                         if active { t.accent_text } else { t.text_muted },
                     ))
-                    .child(crate::i18n::tr_owned(match name {
-                        n if n == super::import::ORG_PAGE => "Import & export",
-                        n if n == super::org::SYNC_PAGE => "Sync & backups",
-                        n => n,
-                    }))
+                    .child(crate::i18n::tr_owned(shown_name(name)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(k) = &key {
                             this.activate_org(k);
                         }
                         if let Some(s) = this.session() {
+                            if s.settings_page != name {
+                                s.scrolls
+                                    .handle("settings-body")
+                                    .set_offset(gpui_kit::point(px(0.), px(0.)));
+                            }
                             s.settings_page = name;
                         }
                         cx.notify();
                     }))
                     .test_support(),
             );
+            if active && subs.len() > 1 {
+                nav = nav.child(sub_list(&subs, current.as_deref(), t, cx));
+            }
         }
     }
     // Mockup 32c: another organization, joined or created from here.
@@ -174,31 +243,6 @@ pub fn page(
                 .test_support(),
         );
     }
-    // D-67: the organization's backups need the Backups right.
-    let manage = s
-        .org
-        .as_ref()
-        .is_some_and(|o| o.can(cleis_core::org::Perm::Backups));
-    let body = match s.settings_page {
-        "Autofill" => autofill(s, s.ax_state, t, cx),
-        "Shortcuts" => super::keys::page(s, af, t, cx),
-        "Calendar" => super::agenda::settings_page(s, t, cx),
-        "Library files" => super::lib_files::settings_page(s, t, cx),
-        "Import & export" => super::import::page(s, t, cx),
-        p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
-        "Security" | "Profile" => super::account::page(s, s.account_pick, hosts, t, cx),
-        p if p == super::org::SYNC_PAGE && manage => super::org::sync_page(s, path, t, cx),
-        "Sync & backups" => super::sync::page(s, t, s.sync_menu, cx),
-        "Account" => super::account::page(s, s.account_pick, hosts, t, cx),
-        "Members" => super::org::members(s, t, cx),
-        "Spaces" => super::org::spaces(s, t, cx),
-        "Devices" => super::org::devices(s, t, cx),
-        "Security policy" => super::org::policy(s, t, cx),
-        "Encryption" => super::org::encryption(s, t, cx),
-        "Server" | "Organization" => super::org::server(s, t, cx),
-        "Add an organization" => super::org::join_page(s, t, cx),
-        _ => preferences(s, &s.prefs, s.pref_menu, t, cx).children(updates),
-    };
     div()
         .flex_1()
         .min_h_0()
@@ -273,8 +317,8 @@ fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context
         .child(
             div()
                 .id("navigation-title")
-                .child(section_title(t, tr("Navigation")))
-                .tooltip(tip(tr("Tabs at the top, shortcuts in the sidebar")))
+                .child(section_title(t, tr("Tabs")))
+                .tooltip(tip(tr("The tabs at the top of the window")))
                 .test_support(),
         )
         // Without an organization there is one vault: no tab of its own to offer.
@@ -351,7 +395,6 @@ fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context
                 cx,
             ))
         })
-        .child(shortcut_rows(s, p, t, cx))
 }
 
 /// Mockups 45a, 45b (27/11/2026): the sidebar's shortcuts as a grid, one row per shortcut, one
@@ -503,21 +546,15 @@ fn shortcut_rows(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<Clei
     div()
         .flex()
         .flex_col()
-        .child(
-            row(t, false)
-                .child(
-                    div()
-                        .id("shortcuts-label")
-                        .flex_1()
-                        .tooltip(tip(tr("At the top of the sidebar")))
-                        .child(tr("Shortcuts")),
-                )
-                // Mockup 37i: per vault also with one Vault tab, as soon as there is more than one.
-                .when(!orgs.is_empty(), |r| {
-                    r.child(
+        // Mockup 37i: per vault also with one Vault tab, as soon as there is more than one.
+        .when(!orgs.is_empty(), |d| {
+            d.child(
+                row(t, true)
+                    .child(
                         div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
+                            .id("shortcuts-label")
+                            .flex_1()
+                            .tooltip(tip(tr("At the top of the sidebar")))
                             .child(tr("Same for every vault")),
                     )
                     .child(toggle(
@@ -529,9 +566,9 @@ fn shortcut_rows(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<Clei
                             p.shortcuts.toggle_same(tabs)
                         },
                         cx,
-                    ))
-                }),
-        )
+                    )),
+            )
+        })
         .child(grid)
 }
 
@@ -615,7 +652,7 @@ fn preferences(
                 .text_size(TEXT_XL)
                 .line_height(px(26.))
                 .font_weight(W_STRONG)
-                .child(tr("Preferences")),
+                .child(tr("General")),
         )
         // Mockup 49d: Appearance first (the folder lines, the language and the currency
         // there too), Startup second, Navigation third.
@@ -691,9 +728,14 @@ fn preferences(
                             cx,
                         )),
                 )
+        )
+        // 01/12/2026: the language and the currency in a card of their own.
+        .child(
+            section(t)
+                .child(section_title(t, tr("Language & region")))
                 .child(
                     // Audit U-9: English or French, applied at once.
-                    row(t, false)
+                    row(t, true)
                         .child(div().flex_1().child(tr("Language")))
                         .child(pref_select(
                             "lang",
@@ -750,7 +792,29 @@ fn preferences(
                         )),
                 ),
         )
+}
+
+/// Settings › Navigation (01/12/2026, out of Preferences): the tabs, the personal vault's tab,
+/// the sidebar's shortcuts.
+fn navigation_page(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(
+            div()
+                .text_size(TEXT_XL)
+                .line_height(px(26.))
+                .font_weight(W_STRONG)
+                .child(tr("Navigation")),
+        )
         .child(navigation_section(s, p, t, cx))
+        // 01/12/2026: the sidebar's shortcuts in a card of their own.
+        .child(
+            section(t)
+                .child(section_title(t, tr("Sidebar shortcuts")))
+                .child(shortcut_rows(s, p, t, cx)),
+        )
 }
 
 const CURRENCIES: [(&str, &str); 5] = [
@@ -1513,5 +1577,81 @@ impl CleisApp {
         if !self.no_shortcuts {
             self.sync_autofill(cx);
         }
+    }
+}
+
+/// The sub-sections of the page shown, under its name: a click scrolls to the card, which is
+/// outlined for a second (01/12/2026, as in Revel); the card at the top is marked.
+fn sub_list(
+    subs: &[(String, String)],
+    current: Option<&str>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let mut d = div().flex().flex_col().pb(px(4.));
+    for (key, title) in subs {
+        let on = current == Some(key.as_str());
+        let k = key.clone();
+        d = d.child(
+            div()
+                .id(SharedString::from(format!("sub-{key}")))
+                .flex()
+                .items_center()
+                .h(px(26.))
+                .pl(px(32.))
+                .pr(px(8.))
+                .rounded(RADIUS_MD)
+                .cursor_pointer()
+                .text_size(TEXT_SM)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_color(if on { t.text } else { t.text_muted })
+                .hover(|d| d.bg(t.surface_hover).text_color(t.text))
+                .child(crate::i18n::tr_owned(title))
+                .on_click(cx.listener(move |this, _, _, cx| this.go_to_sub(&k, cx)))
+                .test_support(),
+        );
+    }
+    d
+}
+
+impl CleisApp {
+    /// Settings: the page scrolls (smoothly, unless the system asks for less motion) so that
+    /// the card `key` sits at its top, then the card is outlined.
+    pub fn go_to_sub(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(y) = crate::ui::subs::top_of(key) else {
+            return;
+        };
+        let Some(s) = self.session() else { return };
+        let handle = s.scrolls.handle("settings-body");
+        let top = f32::from(handle.bounds().origin.y);
+        let from = handle.offset();
+        let max = f32::from(handle.max_offset().y);
+        // 24 px: the page's own top padding.
+        let to = (f32::from(from.y) - (y - top - 24.)).clamp(-max, 0.);
+        crate::ui::subs::flash(key);
+        if cx.reduce_motion() || (to - f32::from(from.y)).abs() < 2. {
+            handle.set_offset(gpui_kit::point(from.x, px(to)));
+            cx.notify();
+            return;
+        }
+        let start = f32::from(from.y);
+        cx.spawn(async move |this, cx| {
+            const STEPS: u32 = 14;
+            for i in 1..=STEPS {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let k = i as f32 / STEPS as f32;
+                // Ease out: fast at first, settling on the card.
+                let e = 1. - (1. - k).powi(3);
+                handle.set_offset(gpui_kit::point(from.x, px(start + (to - start) * e)));
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 }

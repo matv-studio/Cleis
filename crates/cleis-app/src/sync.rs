@@ -848,6 +848,7 @@ impl CleisApp {
                     s.toast = Some(m.into());
                 }
                 let copies = !s.sync.copies.is_empty();
+                self.note_device();
                 self.save_sync();
                 if copies {
                     self.sync_copies(cx);

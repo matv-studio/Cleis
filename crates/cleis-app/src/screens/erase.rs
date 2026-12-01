@@ -21,54 +21,31 @@ pub struct EraseAccount {
     pub busy: bool,
 }
 
-/// The "Delete" section, last on the page.
-pub fn section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+/// Settings › Sync & backups › Backups, last row (01/12/2026): the dated copies deleted.
+pub fn backups_row(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let n = crate::sync::backups(&s.vault.path().unwrap_or_default()).len();
-    crate::ui::section(t)
-        .child(section_title(t, tr("Delete")))
+    row(t, false)
         .child(
-            row(t, true)
-                .child(
-                    div()
-                        .id("erase-backups-label")
-                        .flex_1()
-                        .child(tr("All backups"))
-                        .tooltip(tip(crate::trf!(
-                            "The {} dated copies on this computer; the vault stays",
-                            n
-                        ))),
-                )
-                .child(
-                    button("erase-backups", t, BtnKind::DangerGhost, true)
-                        .when(n == 0, |b| b.opacity(0.45))
-                        .child(icon("trash", 14., t.danger_text))
-                        .child(tr("Delete all backups"))
-                        .when(n > 0, |b| {
-                            b.on_click(cx.listener(|this, _, _, cx| {
-                                this.ask_action(ConfirmAction::DeleteBackups, cx)
-                            }))
-                        })
-                        .test_support(),
-                ),
+            div()
+                .id("erase-backups-label")
+                .flex_1()
+                .child(tr("All backups"))
+                .tooltip(tip(crate::trf!(
+                    "The {} dated copies on this computer; the vault stays",
+                    n
+                ))),
         )
         .child(
-            row(t, false)
-                .child(
-                    div()
-                        .id("erase-account-label")
-                        .flex_1()
-                        .child(tr("Account and its data"))
-                        .tooltip(tip(tr(
-                            "Vault, backups, settings and this computer's unlock; Cleis starts again from the first launch",
-                        ))),
-                )
-                .child(
-                    button("erase-account", t, BtnKind::Danger, true)
-                        .child(icon("trash", 14., gpui_kit::white()))
-                        .child(tr("Delete account"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_erase(window, cx)))
-                        .test_support(),
-                ),
+            button("erase-backups", t, BtnKind::DangerGhost, true)
+                .when(n == 0, |b| b.opacity(0.45))
+                .child(icon("trash", 14., t.danger_text))
+                .child(tr("Delete all backups"))
+                .when(n > 0, |b| {
+                    b.on_click(cx.listener(|this, _, _, cx| {
+                        this.ask_action(ConfirmAction::DeleteBackups, cx)
+                    }))
+                })
+                .test_support(),
         )
 }
 
@@ -80,7 +57,7 @@ pub fn account_section(t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             row(t, true)
                 .child(
                     div()
-                        .id("erase-account-label-2")
+                        .id("erase-account-label")
                         .flex_1()
                         .child(tr("Account and its data"))
                         .tooltip(tip(tr(
@@ -88,7 +65,7 @@ pub fn account_section(t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         ))),
                 )
                 .child(
-                    button("erase-account-2", t, BtnKind::Danger, true)
+                    button("erase-account", t, BtnKind::Danger, true)
                         .child(icon("trash", 14., gpui_kit::white()))
                         .child(tr("Delete account"))
                         .on_click(cx.listener(|this, _, window, cx| this.open_erase(window, cx)))

@@ -858,6 +858,18 @@ impl Vault {
         self.load_all("event", true)
     }
 
+    /// D-176: this computer's line among the vault's devices (in My vault's home space).
+    pub fn put_device(&self, d: &cleis_core::device::Device) -> Result<()> {
+        self.put("device", &d.id, self.home_space(), d.last_seen, d)
+    }
+    pub fn devices(&self) -> Result<Vec<cleis_core::device::Device>> {
+        self.load_all("device", false)
+    }
+    /// A computer forgotten: it writes itself back at its next sync if it still has the vault.
+    pub fn purge_device(&self, id: &str) -> Result<bool> {
+        self.purge("device", id)
+    }
+
     pub fn put_task(&self, t: &Task) -> Result<()> {
         self.put("task", &t.id.to_string(), t.space, t.updated, t)
     }

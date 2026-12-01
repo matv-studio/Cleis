@@ -2121,6 +2121,29 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   pas membre d'un espace ne peut pas y rendre l'accès ; la clé de récupération hors ligne reste
   la voie de secours.
 
+- **D-176 (01/12/2026) — réglages réorganisés, sous-sections, appareils.** Demande : « tout est
+  désordonné ». My account : Account (connexion, ouverture, 2FA, verrouillage, presse-papiers,
+  suppression du compte), Devices, General (apparence, langue et région, démarrage, mises à
+  jour), Navigation (onglets, raccourcis de la barre latérale), Autofill, Keyboard shortcuts,
+  Sync & backups (sans export ni suppression du compte, déjà ailleurs), Calendar, Library,
+  Import & export. Organisation : Profile (identité, clé de compte, sortie de Account),
+  Members, Spaces, Security policy, Encryption (la clé du serveur part dans Server), Server
+  (clés du serveur, « Delete organization »), Sync & backups, Import & export. Ids internes
+  gardés (`Preferences`, `Shortcuts`, `Library files`) ; seuls les noms montrés changent.
+  - **Sous-sections** (comme Revel) : chaque carte titrée d'une page est listée sous le nom de
+    la page ; un clic fait défiler jusqu'à elle (220 ms, sans animation si le système demande
+    moins de mouvement) et l'entoure d'un trait de 1 px à la couleur d'accent, tenu 1 s puis
+    effacé en 0,4 s ; la carte en haut de la zone est marquée. Mécanisme générique
+    (`ui::subs`) : `section` prend une place, `section_title` la nomme, une marque dans la
+    carte retient sa position et dessine le trait ; l'ordre est celui des positions dessinées.
+  - **Devices** : l'onglet était vide pour un coffre synchronisé sur trois PC (il ne montrait
+    que les sessions d'un serveur d'organisation, aucune dans un dossier partagé). Chaque
+    ordinateur écrit sa ligne dans le coffre (`device` : nom, système, version, vu le…), au
+    plus une fois par heure ; la synchronisation la porte aux autres. « Forget » l'ôte (elle
+    revient si l'ordinateur ouvre encore le coffre). Les sessions du serveur suivent.
+  - Totaux de la liste (signalé le 01/12) : un abonnement Off ou Pending n'est plus compté
+    dans le total par mois / par an ni dans le prix d'un groupe de noms identiques.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

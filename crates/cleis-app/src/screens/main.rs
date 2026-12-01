@@ -33,8 +33,15 @@ pub fn render(
     // Updates (D-74), read before the session is borrowed.
     let update_button = super::update::top_button(app, &t, cx);
     let update_dialog = super::update::dialog(app, &t, cx);
-    let update_section = matches!(&app.phase, Phase::Main(s) if s.tab == Tab::Settings)
+    // Settings: the sub-sections are gathered from here (the Updates card is one).
+    if let Phase::Main(s) = &app.phase
+        && s.tab == Tab::Settings
+    {
+        crate::ui::subs::begin(&super::settings::page_key(s));
+    }
+    let update_section = matches!(&app.phase, Phase::Main(s) if s.tab == Tab::Settings && s.settings_page == "Preferences")
         .then(|| super::update::section_of(app, &t, cx));
+    crate::ui::subs::pause();
     // Settings › Autofill on a Mac: whether Accessibility works (asked only there).
     let on_autofill = matches!(&app.phase, Phase::Main(s) if s.tab == Tab::Settings && s.settings_page == "Autofill");
     let ax = (
@@ -1150,8 +1157,10 @@ fn group_line(
     };
     // The prices as their lines show them, added up in one period.
     let price_col = all_cols.iter().find(|c| c.id.0 == "price");
+    // 01/12/2026: Off and Pending subscriptions are not added up.
     let shown: Vec<cleis_core::money::Money> = members
         .iter()
+        .filter(|(_, _, e)| e.running_yearly_cents().is_some())
         .filter_map(|(_, _, e)| match price_col.and_then(|c| e.cell(c)) {
             Some(cleis_core::column::Value::Money(m)) => Some(m),
             _ => None,
@@ -1989,7 +1998,7 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
         .iter()
         .filter_map(|i| {
             s.entries[*i]
-                .yearly_cents_total()
+                .running_yearly_cents()
                 // Yearly total in the currency of the preferences (others are not converted);
                 // every subscription of an item (D-121).
                 .filter(|(_, cur)| *cur == s.prefs.currency)

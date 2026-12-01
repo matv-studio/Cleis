@@ -668,6 +668,33 @@ fn outside_calendars(
     for e in &events {
         v.put_event(e)?;
     }
+    // D-176: the two other computers that open this vault (this one writes itself at opening).
+    let now = cleis_core::now();
+    for (id, name, os, version, ago) in [
+        (
+            "demo-pc-studio-0000",
+            "PC-STUDIO",
+            "Windows",
+            "0.3.2",
+            3600 * 3,
+        ),
+        (
+            "demo-mac-home-00000",
+            "MAC-HOME",
+            "macOS",
+            "0.3.1",
+            86_400 * 4,
+        ),
+    ] {
+        v.put_device(&cleis_core::device::Device {
+            id: id.into(),
+            name: name.into(),
+            os: os.into(),
+            version: version.into(),
+            first_seen: now - 86_400 * 60,
+            last_seen: now - ago,
+        })?;
+    }
     let mut prefs = v.preferences()?;
     prefs.calendar.outside = cals;
     prefs.calendar.publish = Publish {

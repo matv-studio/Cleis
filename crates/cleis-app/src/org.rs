@@ -200,39 +200,41 @@ pub fn save_memberships(s: &crate::app::Session) {
     let _ = s.vault.set_org_setting(SETTING, &all.first());
 }
 
-/// This computer's name (Settings › Organization › Server › This computer).
+/// This computer's name (Settings › Organization › Server › This computer, Settings › Devices).
 pub fn computer_name() -> String {
     std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
         .filter(|h| !h.trim().is_empty())
         .or_else(|| {
-            std::fs::read_to_string("/etc/hostname")
+            // macOS and Linux: the system's host name, without the ".local" of Bonjour.
+            let h = gethostname::gethostname()
+                .to_string_lossy()
+                .trim()
+                .to_owned();
+            let h = h.strip_suffix(".local").unwrap_or(&h).to_owned();
+            (!h.is_empty() && h != "localhost").then_some(h)
+        })
+        .or_else(|| {
+            std::env::var("HOSTNAME")
                 .ok()
-                .map(|s| s.trim().to_owned())
+                .filter(|h| !h.trim().is_empty())
         })
         .unwrap_or_else(|| tr("Computer").into())
 }
 
-/// Name shown in the activity log: computer name and system.
-pub fn device_name() -> String {
-    let host = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .ok()
-        .filter(|h| !h.trim().is_empty())
-        .or_else(|| {
-            std::fs::read_to_string("/etc/hostname")
-                .ok()
-                .map(|s| s.trim().to_owned())
-        })
-        .unwrap_or_else(|| tr("Computer").into());
-    let os = match std::env::consts::OS {
+/// The system's name: Windows, macOS, Linux.
+pub fn os_name() -> &'static str {
+    match std::env::consts::OS {
         "windows" => "Windows",
         "macos" => "macOS",
         "linux" => "Linux",
         o => o,
-    };
-    format!("{} · {os}", host.to_uppercase())
+    }
+}
+
+/// Name shown in the activity log: computer name and system.
+pub fn device_name() -> String {
+    format!("{} · {}", computer_name().to_uppercase(), os_name())
 }
 
 // ---------- Network (off the interface thread) ----------

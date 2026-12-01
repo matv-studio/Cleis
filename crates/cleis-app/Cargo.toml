@@ -21,6 +21,8 @@ cleis-store.workspace = true
 cleis-autofill.workspace = true
 cleis-net.workspace = true
 uuid.workspace = true
+# D-176: the computer's name on macOS (no COMPUTERNAME there).
+gethostname = "1"
 data-encoding.workspace = true
 # Local time of the activity log and history.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

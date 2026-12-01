@@ -57,7 +57,6 @@ pub fn page(
         .child(head)
         .child(account)
         .children(super::security::sections(s, t, cx))
-        .children(super::org::profile_sections(s, t, cx))
         .child(super::erase::account_section(t, cx))
 }
 

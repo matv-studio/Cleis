@@ -1816,6 +1816,44 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     ),
             )
         });
+    // D-67: recovery and server keys need the Keys right (Super Admin, or delegated).
+    let can_keys = o.can(Perm::Keys);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(head(t, tr("Encryption")))
+        .child(modes)
+        .when(can_keys, |d| d.child(recovery))
+        .when(!can_keys, |d| {
+            d.child(
+                section(t)
+                    .id("keys-locked")
+                    .tooltip(tip("A Super Admin keeps the recovery key"))
+                    .child(titled(t, tr("Recovery key"), None))
+                    .child(
+                        row(t, true)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_color(t.text_muted)
+                                    .child(tr("Super Admin")),
+                            )
+                            .child(icon("lock", 14., t.text_muted)),
+                    ),
+            )
+        })
+}
+
+// ---------- Server / organization ----------
+
+/// Settings › Server (01/12/2026, from Encryption): the server's certificate and its rotation.
+fn server_keys(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let o = s.org.as_ref()?;
+    let st = o.state.as_ref()?;
+    if !o.can(Perm::Keys) || o.m.in_folder() {
+        return None;
+    }
     let fp = cleis_crypto::fingerprint_of_hash(&st.org.cert);
     let fp_copy = fp.clone();
     let keys = section(t)
@@ -1851,38 +1889,8 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .test_support(),
                 ),
         );
-    // D-67: recovery and server keys need the Keys right (Super Admin, or delegated).
-    let can_keys = o.can(Perm::Keys);
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
-        .child(head(t, tr("Encryption")))
-        .child(modes)
-        .when(can_keys, |d| d.child(recovery).child(keys))
-        .when(!can_keys, |d| {
-            d.child(
-                section(t)
-                    .id("keys-locked")
-                    .tooltip(tip(
-                        "A Super Admin keeps the recovery key and the server key",
-                    ))
-                    .child(titled(t, tr("Recovery and server keys"), None))
-                    .child(
-                        row(t, true)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_color(t.text_muted)
-                                    .child(tr("Super Admin")),
-                            )
-                            .child(icon("lock", 14., t.text_muted)),
-                    ),
-            )
-        })
+    Some(keys)
 }
-
-// ---------- Server / organization ----------
 
 /// Settings › Server: where the organization is reached, how this vault belongs to it.
 pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
@@ -2057,6 +2065,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         ),
                 ),
         )
+        .children(server_keys(s, t, cx))
         // Mockups 42i, 42j (D-98): the Super Admin deletes the organization.
         .when(o.role().is_some_and(|r| r.is_super()), |d| {
             d.child(
@@ -2066,15 +2075,15 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             div()
                                 .id("del-org-l")
                                 .flex_1()
-                                .child(tr("Server and its data"))
+                                .child(tr("The organization and its data"))
                                 .tooltip(tip(tr(
-                                    "Its spaces, members, log and backups. Members' copies go at their next sync.",
+                                    "Its server, spaces, members, log and backups. Members' copies go at their next sync.",
                                 ))),
                         )
                         .child(
                             button("del-org", t, BtnKind::Danger, true)
                                 .child(icon("trash", 14., gpui_kit::white()))
-                                .child(tr("Delete server"))
+                                .child(tr("Delete organization"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_delete_org(window, cx)
                                 }))
@@ -4170,7 +4179,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         let spaces = st.map_or(0, |x| x.spaces.len());
         let typed = f.name.read(cx).value().trim() == o.m.name.trim();
         let export = f.export;
-        let body = card(t, tr("Delete the server?"))
+        let body = card(t, tr("Delete the organization?"))
             .child(
                 div()
                     .id("del-org-what")
@@ -4251,7 +4260,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                             .child(if f.busy {
                                 tr("Deleting…")
                             } else {
-                                tr("Delete server")
+                                tr("Delete organization")
                             })
                             .when(typed && !f.busy, |b| {
                                 b.on_click(
@@ -6233,6 +6242,17 @@ pub fn profile(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 
 /// What the organization knows of you (was Settings › Profile): in Settings › Account since
 /// 27/11/2026 (mockup 39b), one place for the account.
+/// Settings › the organization › Profile (01/12/2026, out of Account): how the others see you,
+/// your account key and its two-step verification.
+pub fn profile_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(head(t, tr("Profile")))
+        .children(profile_sections(s, t, cx))
+}
+
 pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div> {
     let Some(o) = s.org.as_ref() else {
         return vec![];
@@ -6246,7 +6266,7 @@ pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     let mut identity = section(t)
         .child(titled(
             t,
-            &o.m.name,
+            tr("Identity"),
             Some(tr("Shown to the other members.")),
         ))
         .child(
@@ -6352,10 +6372,13 @@ pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     ]
 }
 
-pub fn devices(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    let Some(o) = s.org.as_ref() else {
-        return div();
-    };
+/// Settings › Devices, under the vault's computers (D-176): where this member is signed in to
+/// the organization's server. None for a shared folder (no server, no sessions).
+pub fn devices_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let o = s.org.as_ref()?;
+    if o.m.in_folder() {
+        return None;
+    }
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
     let mut table = div().flex().flex_col().child(
         cols(div())
@@ -6449,12 +6472,20 @@ pub fn devices(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             }
         }
     }
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
-        .child(head(t, tr("Devices")))
-        .child(section(t).p_0().overflow_hidden().child(table))
+    Some(
+        section(t)
+            .p_0()
+            .gap_0()
+            .overflow_hidden()
+            .child(div().px(px(20.)).pt(px(16.)).pb(px(8.)).child(titled(
+                t,
+                &crate::trf!("Signed in to {}", o.m.name),
+                Some(tr(
+                    "The computers holding a session on the organization's server",
+                )),
+            )))
+            .child(table),
+    )
 }
 
 trait IntoDiv {

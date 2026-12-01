@@ -1691,6 +1691,8 @@ impl CleisApp {
         self.phase = Phase::Main(Box::new(s));
         self.load_agenda();
         self.load_org(cx);
+        // D-176: this computer among the vault's devices.
+        self.note_device();
         self.take_calendar_after(cx);
         self.roll_renewals(cx);
         // Start in a vault tab (mockup 37k): known once the organizations are loaded.

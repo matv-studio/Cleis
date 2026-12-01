@@ -111,6 +111,11 @@ impl Plan {
             .as_ref()
             .map(|p| p.yearly_cents() * i64::from(self.licenses.unwrap_or(1)))
     }
+    /// Whether it is paid for now (01/12/2026): an Off or Pending subscription is not in the
+    /// totals of the list.
+    pub fn counts(&self) -> bool {
+        !matches!(self.subscription, Subscription::Off | Subscription::Pending)
+    }
 }
 
 impl Subscription {
@@ -602,6 +607,23 @@ impl Entry {
         Some((sum, cur))
     }
 
+    /// What its running subscriptions cost over a year (Off and Pending left out), in the
+    /// first priced one's currency: the totals of the list (01/12/2026).
+    pub fn running_yearly_cents(&self) -> Option<(i64, String)> {
+        let plans: Vec<Plan> = self.plans().into_iter().filter(Plan::counts).collect();
+        let cur = plans
+            .iter()
+            .find_map(|p| p.price.as_ref())?
+            .currency
+            .clone();
+        let sum = plans
+            .iter()
+            .filter(|p| p.price.as_ref().is_some_and(|m| m.currency == cur))
+            .filter_map(Plan::yearly_cents)
+            .sum();
+        Some((sum, cur))
+    }
+
     /// The next renewal among its subscriptions (the latest passed one when none is ahead).
     pub fn next_renewal_on(&self, today: i64) -> Option<String> {
         let mut dates: Vec<(i64, String)> = self
@@ -790,6 +812,31 @@ mod plan_tests {
     use crate::column::default_vault_columns;
 
     /// D-121 (mockup 53a): Cloudflare's Workers plan and a domain name.
+    /// 01/12/2026: an Off or Pending subscription is not in the list's totals.
+    #[test]
+    fn totals_leave_out_off_and_pending() {
+        let mut e = Entry::new(SpaceId::new(), "Cloudflare");
+        e.subscription = Subscription::Off;
+        e.price = Some(Money::new(500, "EUR", Some(Period::Month)));
+        assert_eq!(e.running_yearly_cents(), None);
+        e.subscription = Subscription::Pending;
+        assert_eq!(e.running_yearly_cents(), None);
+        e.more_plans.push(Plan {
+            name: "example-studio.com".into(),
+            subscription: Subscription::Active,
+            price: Some(Money::new(1044, "EUR", Some(Period::Year))),
+            licenses: None,
+            renewal: None,
+        });
+        assert_eq!(e.running_yearly_cents(), Some((1044, "EUR".into())));
+        e.subscription = Subscription::Active;
+        assert_eq!(e.running_yearly_cents(), Some((7044, "EUR".into())));
+        // A price without a subscription state still counts.
+        let mut one = Entry::new(SpaceId::new(), "Font");
+        one.price = Some(Money::new(3000, "EUR", Some(Period::Year)));
+        assert_eq!(one.running_yearly_cents(), Some((3000, "EUR".into())));
+    }
+
     #[test]
     fn several_subscriptions() {
         let cols = default_vault_columns("EUR");

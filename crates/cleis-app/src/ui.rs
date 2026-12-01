@@ -286,7 +286,7 @@ pub fn switch(id: impl Into<ElementId>, t: &Tokens, on: bool) -> Stateful<Div> {
 
 /// `.section`: raised card with title and rows.
 pub fn section(t: &Tokens) -> Div {
-    div()
+    let d = div()
         .flex()
         .flex_col()
         .gap(px(12.))
@@ -295,16 +295,233 @@ pub fn section(t: &Tokens) -> Div {
         .bg(t.surface_raised)
         .border_1()
         .border_color(t.line)
-        .rounded(RADIUS_LG)
+        .rounded(RADIUS_LG);
+    match subs::open_slot() {
+        Some(slot) => d.relative().child(subs::mark(slot, t.accent_text)),
+        None => d,
+    }
 }
 
 pub fn section_title(t: &Tokens, title: &str) -> Div {
+    subs::name_slot(title);
     div()
         .text_size(TEXT_LG)
         .line_height(px(20.))
         .font_weight(W_MEDIUM)
         .text_color(t.text)
         .child(crate::i18n::tr_owned(title))
+}
+
+/// The sub-sections of a settings page (01/12/2026, as in Revel): while a page is drawn, each
+/// card (`section`) takes a slot and its title (`section_title`) names it; a mark inside the card
+/// keeps its place and draws the 1 px highlight when it is gone to from the navigation.
+pub mod subs {
+    use gpui_kit::{Hsla, Pixels, px};
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+
+    #[derive(Default)]
+    struct State {
+        collecting: bool,
+        /// This frame's cards: their title (if any).
+        slots: Vec<Option<String>>,
+        /// The cards' tops last drawn (window coordinates), by slot.
+        tops: Vec<f32>,
+        /// The card gone to and when.
+        flash: Option<(String, Instant)>,
+        /// The page whose cards these are.
+        page: String,
+    }
+
+    thread_local! {
+        static S: RefCell<State> = RefCell::default();
+    }
+
+    /// The highlight stays this long, then fades.
+    pub const HOLD: Duration = Duration::from_millis(1000);
+    pub const FADE: Duration = Duration::from_millis(400);
+
+    /// Starts gathering the cards of `page` (another page's places are forgotten).
+    pub fn begin(page: &str) {
+        S.with(|s| {
+            let mut s = s.borrow_mut();
+            s.collecting = true;
+            s.slots.clear();
+            if s.page != page {
+                s.page = page.to_owned();
+                s.tops.clear();
+                s.flash = None;
+            }
+        });
+    }
+
+    /// Gathering stops for a while (what is drawn between is not the page's).
+    pub fn pause() {
+        S.with(|s| s.borrow_mut().collecting = false);
+    }
+
+    /// Gathering goes on, after `begin` and `pause`.
+    pub fn resume() {
+        S.with(|s| s.borrow_mut().collecting = true);
+    }
+
+    /// Stops gathering; the titles of the page, from top to bottom as last drawn (a key for
+    /// each: the title, with `#2`, `#3`… for repeated ones).
+    pub fn end() -> Vec<(String, String)> {
+        S.with(|s| {
+            let mut s = s.borrow_mut();
+            s.collecting = false;
+            let mut out: Vec<(f32, usize, String, String)> = (0..s.slots.len())
+                .filter_map(|i| {
+                    let title = s.slots[i].clone()?;
+                    let key = key_of(&s, i)?;
+                    let top = s.tops.get(i).copied().unwrap_or(f32::MAX);
+                    Some((top, i, key, title))
+                })
+                .collect();
+            // Cards made in another order than shown: the places drawn decide.
+            out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            out.into_iter().map(|(_, _, k, t)| (k, t)).collect()
+        })
+    }
+
+    pub(super) fn open_slot() -> Option<usize> {
+        S.with(|s| {
+            let mut s = s.borrow_mut();
+            s.collecting.then(|| {
+                s.slots.push(None);
+                s.slots.len() - 1
+            })
+        })
+    }
+
+    pub(super) fn name_slot(title: &str) {
+        S.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.collecting
+                && let Some(last @ None) = s.slots.last_mut()
+            {
+                *last = Some(title.to_owned());
+            }
+        })
+    }
+
+    /// The key of slot `slot` (as `end` gives them).
+    fn key_of(s: &State, slot: usize) -> Option<String> {
+        let title = s.slots.get(slot)?.as_ref()?;
+        let n = s.slots[..=slot]
+            .iter()
+            .filter(|t| t.as_deref() == Some(title.as_str()))
+            .count();
+        Some(if n == 1 {
+            title.clone()
+        } else {
+            format!("{title}#{n}")
+        })
+    }
+
+    /// Inside the card: keeps its top and draws the highlight.
+    pub(super) fn mark(slot: usize, accent: Hsla) -> impl gpui_kit::IntoElement {
+        use gpui_kit::Styled;
+        gpui_kit::canvas(
+            move |bounds, window, _| {
+                let moved = S.with(|s| {
+                    let mut s = s.borrow_mut();
+                    if s.tops.len() <= slot {
+                        s.tops.resize(slot + 1, f32::MAX);
+                    }
+                    let y = f32::from(bounds.origin.y);
+                    let moved = (s.tops[slot] - y).abs() > 0.5;
+                    s.tops[slot] = y;
+                    moved
+                });
+                // The navigation follows: its order and the card at the top.
+                if moved {
+                    window.refresh();
+                }
+            },
+            move |bounds, _, window, _| {
+                let a = S.with(|s| {
+                    let s = s.borrow();
+                    let (k, at) = s.flash.as_ref()?;
+                    (key_of(&s, slot).as_ref() == Some(k)).then(|| alpha(at.elapsed()))
+                });
+                if let Some(a) = a.filter(|a| *a > 0.) {
+                    window.paint_quad(gpui_kit::quad(
+                        bounds,
+                        crate::theme::RADIUS_LG,
+                        gpui_kit::transparent_black(),
+                        px(1.),
+                        accent.opacity(a),
+                        gpui_kit::BorderStyle::Solid,
+                    ));
+                    window.request_animation_frame();
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// The highlight's strength `d` after it started.
+    pub fn alpha(d: Duration) -> f32 {
+        if d <= HOLD {
+            1.
+        } else {
+            (1. - (d - HOLD).as_secs_f32() / FADE.as_secs_f32()).max(0.)
+        }
+    }
+
+    /// The top of the card `key` last drawn.
+    pub fn top_of(key: &str) -> Option<f32> {
+        S.with(|s| {
+            let s = s.borrow();
+            (0..s.slots.len())
+                .find(|i| key_of(&s, *i).as_deref() == Some(key))
+                .and_then(|i| s.tops.get(i).copied())
+                .filter(|y| *y < f32::MAX)
+        })
+    }
+
+    /// The card at the top of the area that starts at `area_top` (window y): the last one whose
+    /// top is above a line a little below it.
+    pub fn current(area_top: Pixels) -> Option<String> {
+        let line = f32::from(area_top) + 48.;
+        S.with(|s| {
+            let s = s.borrow();
+            let mut cards: Vec<(f32, String)> = (0..s.slots.len())
+                .filter_map(|i| {
+                    let k = key_of(&s, i)?;
+                    Some((s.tops.get(i).copied().unwrap_or(f32::MAX), k))
+                })
+                .collect();
+            cards.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let first = cards.first().map(|c| c.1.clone());
+            cards
+                .into_iter()
+                .rev()
+                .find(|(y, _)| *y <= line)
+                .map(|c| c.1)
+                .or(first)
+        })
+    }
+
+    pub fn flash(key: &str) {
+        S.with(|s| s.borrow_mut().flash = Some((key.to_owned(), Instant::now())));
+    }
+
+    /// The card highlighted now, if any (for the tests).
+    pub fn flashing() -> Option<String> {
+        S.with(|s| {
+            let s = s.borrow();
+            s.flash
+                .as_ref()
+                .filter(|(_, at)| alpha(at.elapsed()) > 0.)
+                .map(|(k, _)| k.clone())
+        })
+    }
 }
 
 /// `.row`: label on the left, controls on the right, divider above (except the first).

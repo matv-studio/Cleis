@@ -664,23 +664,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                 ),
         )
         .when(!list.is_empty(), |d| d.child(history))
-        .child(
-            row(t, false)
-                .child(
-                    div()
-                        .id("export-label")
-                        .flex_1()
-                        .child(tr("Encrypted export"))
-                        .tooltip(tip(tr("Copy of your vault, opened with your password"))),
-                )
-                .child(
-                    button("export", t, BtnKind::Default, true)
-                        .child(icon("download", 14., t.text))
-                        .child(tr("Export"))
-                        .on_click(cx.listener(|this, _, _, cx| this.export_vault(cx)))
-                        .test_support(),
-                ),
-        );
+        .child(super::erase::backups_row(s, t, cx));
     div()
         .flex()
         .flex_col()
@@ -689,8 +673,6 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         .child(sync)
         .child(device)
         .child(backups_sec)
-        // Mockup 37l: the deletions, at the very bottom (not on the organization's page).
-        .child(super::erase::section(s, t, cx))
 }
 
 /// "Show N more" / "Show fewer" under a list of backups (mockups 49i, 50f).

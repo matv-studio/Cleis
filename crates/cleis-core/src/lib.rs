@@ -9,6 +9,7 @@ pub mod contact;
 pub mod contact_edit;
 pub mod contact_type;
 pub mod dedupe;
+pub mod device;
 pub mod edit;
 pub mod entry;
 pub mod formula;
