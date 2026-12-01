@@ -1,6 +1,6 @@
 # Cleis — état
 
-## 30/11/2026 (0.3.0, lot 4 codé)
+## 30/11 – 01/12/2026 (0.3.0 à 0.3.2 ; 0.3.2 en brouillon le 01/12)
 - Maquettes du travail validées (D-147) ; développement commencé, builds d'essai **Windows
   seulement** (demande de l'utilisateur).
 - Lot 1 codé (D-148) : `cleis_core::work` (Event, Task, sous-tâches, répétitions, dates,
@@ -391,12 +391,12 @@
   Preferences, captures `UI_LANG=fr design/tools/appshots.sh`). L'audit est terminé.
 
 ## Prochaines étapes
-1. Version `v0.2.1` : build Windows vérifié sur `build/full-app`, installateur posé sur le PC de
-   l'utilisateur pour essai ; script d'étiquette et notes EN + FR préparés dans
-   `C:\MATV_LOCAL\_Interne\Cleis\`. L'utilisateur décide quand la pousser.
-2. Essayer Windows Hello sur une vraie machine (D-76 : seulement compilé ici).
-3. Discussion : une seule appli (bureau) sans serveur à installer.
-4. Essais sur machines réelles : e-mail SMTP, passerelle SMS, clients OAuth Google / Microsoft.
+1. 0.3.2 en brouillon (e4d76db, tous les fichiers) : l'utilisateur publie.
+2. 0.3.3 : transfert d'une organisation vers un autre serveur (maquette d'abord, D-179).
+3. Essais sur les machines de l'utilisateur : collage unique (Windows, macOS, D-177), NAS réel
+   (D-174), Windows Hello / Touch ID, SMTP, passerelle SMS.
+4. Google : déclarer `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de
+   consentement et demander la vérification (utilisateur, D-165).
 5. Format monétaire régional en français (`69,99 €`, « En suspens » 15).
 
 ## Historique
