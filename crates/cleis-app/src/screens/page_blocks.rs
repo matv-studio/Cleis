@@ -110,10 +110,34 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "tabs onglets étapes steps",
     ),
     (
+        Pick::Kind(BlockKind::Columns),
+        "Columns",
+        "columns",
+        "columns colonnes côte à côte side by side deux two",
+    ),
+    (
+        Pick::Kind(BlockKind::Equation),
+        "Equation",
+        "sigma",
+        "equation équation formule formula math maths latex katex",
+    ),
+    (
+        Pick::Kind(BlockKind::Synced),
+        "Synced block",
+        "refresh",
+        "synced bloc synchronisé sync copie partout same everywhere",
+    ),
+    (
         Pick::Kind(BlockKind::Grid),
         "Table",
         "table",
         "table tableau grid simple grille",
+    ),
+    (
+        Pick::Kind(BlockKind::Toc),
+        "Table of contents",
+        "list",
+        "table of contents toc sommaire table des matières headings titres",
     ),
     (
         Pick::SubPage,
@@ -156,6 +180,12 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "Link to a page, task, contact…",
         "chain",
         "link lien page task contact @",
+    ),
+    (
+        Pick::Kind(BlockKind::Bookmark),
+        "Bookmark",
+        "globe",
+        "bookmark signet web site url aperçu preview lien link page",
     ),
     (
         Pick::Kind(BlockKind::File),
@@ -721,7 +751,7 @@ pub fn blocks(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cl
     )
 }
 
-fn list(
+pub(crate) fn list(
     s: &Session,
     page: PageId,
     space: cleis_core::SpaceId,
@@ -968,6 +998,20 @@ fn block_row(
             .child(div().h(px(1.)).w_full().bg(t.line_strong))
             .into_any_element(),
         BlockKind::Tabs => tabs_block(s, page, space, b, depth, t, cx).into_any_element(),
+        // D-171.
+        BlockKind::Columns => {
+            super::lib_blocks::columns_block(s, page, space, b, depth, t, cx).into_any_element()
+        }
+        BlockKind::Toc => super::lib_blocks::toc_block(s, page, b, t, cx).into_any_element(),
+        BlockKind::Bookmark => super::lib_blocks::bookmark_block(b, t, cx),
+        BlockKind::Equation => super::lib_blocks::equation_block(s, page, b, editing, t, cx),
+        BlockKind::Synced => super::lib_blocks::synced_block(s, page, space, b, depth, t, cx),
+        BlockKind::Link
+            if b.view.as_deref() == Some("preview")
+                && let Some(Target::Page(p)) = b.target.as_deref().and_then(Target::parse) =>
+        {
+            super::lib_blocks::page_preview(s, p, b, t, cx)
+        }
         BlockKind::TableView => super::lib_table::embedded(s, page, b, t, cx).into_any_element(),
         BlockKind::Link => link_block(s, page, b, t, cx).into_any_element(),
         // Its own right-click: Open, Show as a line, Save a copy… (D-157).
@@ -1124,12 +1168,22 @@ fn block_row(
         BlockKind::Folder => (0., 40.),
         BlockKind::Tasks | BlockKind::Pages => (16., 32.),
         BlockKind::Tabs => (0., 32.),
+        BlockKind::Columns => (4., line),
+        BlockKind::Toc => (4., 26.),
+        BlockKind::Bookmark => (12., 20.),
+        BlockKind::Equation => (6., 32.),
+        BlockKind::Synced => (4., line),
         _ => (0., line),
     };
     let row = div()
         .id(SharedString::from(format!("blk-{id}")))
         .group(group.clone())
         .relative()
+        // The table of contents scrolls to a heading by where it was drawn (D-171).
+        .when(
+            matches!(b.kind, BlockKind::H1 | BlockKind::H2 | BlockKind::H3),
+            |d| d.child(super::lib_blocks::heading_mark(&id)),
+        )
         .ml(px(-GUTTER))
         .pl(px(GUTTER))
         .pt(px(top))
@@ -1495,7 +1549,7 @@ const EDIT_INSET: f32 = 4.;
 
 /// A block's text: the box when typed in, the text with its marks otherwise.
 #[allow(clippy::too_many_arguments)]
-fn text_view(
+pub(crate) fn text_view(
     s: &Session,
     page: PageId,
     b: &Block,
@@ -2359,7 +2413,7 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
                         | BlockKind::Tasks
                         | BlockKind::Pages,
                     ) => tr("Tables and views"),
-                    Pick::Kind(BlockKind::Link) => tr("Links"),
+                    Pick::Kind(BlockKind::Link | BlockKind::Bookmark) => tr("Links"),
                     Pick::Kind(BlockKind::File) | Pick::MediaFolder => tr("Files"),
                     _ => tr("Text"),
                 };
@@ -2466,6 +2520,103 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
                 );
             }
         }
+        SlashMode::Bookmark => {
+            let page = sl.page;
+            let block = sl.block.clone();
+            match super::lib_blocks::bookmark_hint(&query) {
+                Some(url) => {
+                    let typed = query.clone();
+                    chosen_child = Some(0);
+                    m = m.child(
+                        menu_item("slash-bookmark", t, Some("globe"), url, false)
+                            .bg(t.surface_hover)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.choose_bookmark(page, &block, &typed, window, cx)
+                            }))
+                            .test_support(),
+                    );
+                }
+                None => {
+                    m = m.child(
+                        div()
+                            .px(px(8.))
+                            .py(px(6.))
+                            .text_color(t.text_faint)
+                            .child(tr("Paste or type a web address")),
+                    )
+                }
+            }
+        }
+        SlashMode::Synced => {
+            let page = sl.page;
+            let block = sl.block.clone();
+            if sl.sel == 0 {
+                chosen_child = Some(0);
+            }
+            m = m.child(
+                menu_item(
+                    "slash-synced-new",
+                    t,
+                    Some("plus"),
+                    tr("New synced block").to_owned(),
+                    false,
+                )
+                .when(sl.sel == 0, |d| d.bg(t.surface_hover))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.choose_synced(page, &block, None, window, cx)
+                }))
+                .test_support(),
+            );
+            let found = super::lib_blocks::synced_originals(s, &query);
+            if !found.is_empty() {
+                m = m.child(
+                    div()
+                        .px(px(8.))
+                        .pt(px(6.))
+                        .pb(px(2.))
+                        .text_size(TEXT_XS)
+                        .font_weight(W_STRONG)
+                        .text_color(t.text_muted)
+                        .child(tr("Synced blocks of the Library")),
+                );
+            }
+            for (i, (src, id, title, first)) in found.into_iter().enumerate() {
+                let block = sl.block.clone();
+                if i + 1 == sl.sel {
+                    chosen_child = Some(i + 2);
+                }
+                m = m.child(
+                    menu_item(
+                        format!("slash-synced-{i}"),
+                        t,
+                        Some("refresh"),
+                        if first.is_empty() {
+                            tr("Empty").to_owned()
+                        } else {
+                            first
+                        },
+                        false,
+                    )
+                    .child(
+                        div()
+                            .ml_auto()
+                            .pl(px(8.))
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .truncate()
+                            .child(title),
+                    )
+                    .when(i + 1 == sl.sel, |d| d.bg(t.surface_hover))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.choose_synced(page, &block, Some((src, id.clone())), window, cx)
+                    }))
+                    .test_support(),
+                );
+            }
+        }
         SlashMode::Table => {
             let found = table_targets(s, &query);
             if found.is_empty() {
@@ -2546,6 +2697,8 @@ fn slash_count(s: &Session, sl: &Slash, query: &str) -> usize {
         SlashMode::Link => link_targets(s, query).len(),
         SlashMode::Table => table_targets(s, query).len(),
         SlashMode::Mention => mention_list(s, sl, query).len(),
+        SlashMode::Bookmark => 1,
+        SlashMode::Synced => 1 + super::lib_blocks::synced_originals(s, query).len(),
     }
 }
 
@@ -2888,7 +3041,9 @@ impl CleisApp {
         })
     }
 
-    fn editing_of(&mut self) -> Option<(PageId, String, gpui_kit::Entity<TextareaState>)> {
+    pub(crate) fn editing_of(
+        &mut self,
+    ) -> Option<(PageId, String, gpui_kit::Entity<TextareaState>)> {
         let e = self.session()?.library.editing.as_ref()?;
         Some((e.page, e.block.clone(), e.input.clone()))
     }
@@ -3005,6 +3160,22 @@ impl CleisApp {
                     if let Some(tg) = hit {
                         self.choose_link(page, &block, tg, window, cx);
                     }
+                    return;
+                }
+                SlashMode::Bookmark => {
+                    self.choose_bookmark(page, &block, &query, window, cx);
+                    return;
+                }
+                SlashMode::Synced => {
+                    let hit = if sl.sel == 0 {
+                        None
+                    } else {
+                        self.session()
+                            .map(|s| super::lib_blocks::synced_originals(s, &query))
+                            .and_then(|v| v.into_iter().nth(sl.sel - 1))
+                            .map(|(p, id, _, _)| (p, id))
+                    };
+                    self.choose_synced(page, &block, hit, window, cx);
                     return;
                 }
                 SlashMode::Table => {
@@ -3658,7 +3829,65 @@ impl CleisApp {
                     });
                 }
             }
-            BlockKind::Divider | BlockKind::Tabs | BlockKind::Tasks | BlockKind::Pages => {
+            // D-171: two columns, the first one's line typed in.
+            BlockKind::Columns => {
+                self.lib_change(
+                    page,
+                    |d| {
+                        d.set_text(block, "")?;
+                        d.set_kind(block, k)
+                    },
+                    cx,
+                );
+                if let Some(s) = self.session() {
+                    s.library.editing = None;
+                }
+                let first = self
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&page))
+                    .and_then(|n| n.doc.block(block))
+                    .and_then(|b| b.tabs.first()?.children.first().map(|c| c.id.clone()));
+                if let Some(first) = first {
+                    self.edit_block(page, &first, Some(0), window, cx);
+                }
+            }
+            // The line becomes the address, or the search among synced blocks (D-171).
+            BlockKind::Bookmark | BlockKind::Synced => {
+                self.lib_change(page, |d| d.set_text(block, ""), cx);
+                if let Some(s) = self.session() {
+                    s.library.slash = Some(Slash {
+                        page,
+                        block: block.to_owned(),
+                        mode: if k == BlockKind::Bookmark {
+                            SlashMode::Bookmark
+                        } else {
+                            SlashMode::Synced
+                        },
+                        sel: 0,
+                        plus: false,
+                        from: 0,
+                    });
+                }
+                if let Some((_, _, input)) = self.editing_of() {
+                    input.update(cx, |i, cx| {
+                        i.set_value("", window, cx);
+                        i.set_placeholder(
+                            if k == BlockKind::Bookmark {
+                                tr("Paste or type a web address")
+                            } else {
+                                tr("Search")
+                            },
+                            window,
+                            cx,
+                        );
+                    });
+                }
+            }
+            BlockKind::Divider
+            | BlockKind::Tabs
+            | BlockKind::Tasks
+            | BlockKind::Pages
+            | BlockKind::Toc => {
                 self.lib_change(
                     page,
                     |d| {

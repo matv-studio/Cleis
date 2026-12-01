@@ -205,10 +205,22 @@ pub enum BlockKind {
     /// A folder of the Library shown in the page (D-159): `target` = `page:<folder>`; its files
     /// as tiles when the folder is a media folder (`Meta::media`), else as lines.
     Folder,
+    /// Blocks side by side (D-171): each column is a `BlockTab` (its title unused).
+    Columns,
+    /// The page's headings, each a line that scrolls to it (D-171).
+    Toc,
+    /// A web page shown as a card (D-171): `target` = its address; `text` its title, `view` its
+    /// description, `icon` its site's name, as read when it was added.
+    Bookmark,
+    /// A formula written in LaTeX (D-171), shown typeset.
+    Equation,
+    /// The same blocks in several pages (D-171): the original holds them (`children`); a copy
+    /// points at it (`target` = `block:<page>/<block>`) and shows and edits them there.
+    Synced,
 }
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 21] = [
+    pub const ALL: [BlockKind; 26] = [
         BlockKind::Text,
         BlockKind::H1,
         BlockKind::H2,
@@ -230,6 +242,11 @@ impl BlockKind {
         BlockKind::Row,
         BlockKind::File,
         BlockKind::Folder,
+        BlockKind::Columns,
+        BlockKind::Toc,
+        BlockKind::Bookmark,
+        BlockKind::Equation,
+        BlockKind::Synced,
     ];
     pub fn key(self) -> &'static str {
         match self {
@@ -254,6 +271,11 @@ impl BlockKind {
             BlockKind::Row => "row",
             BlockKind::File => "file",
             BlockKind::Folder => "folder",
+            BlockKind::Columns => "columns",
+            BlockKind::Toc => "toc",
+            BlockKind::Bookmark => "bookmark",
+            BlockKind::Equation => "equation",
+            BlockKind::Synced => "synced",
         }
     }
     pub fn from_key(k: &str) -> Self {
@@ -276,7 +298,16 @@ impl BlockKind {
                 | BlockKind::Row
                 | BlockKind::File
                 | BlockKind::Folder
+                | BlockKind::Columns
+                | BlockKind::Toc
+                | BlockKind::Bookmark
+                | BlockKind::Synced
         )
+    }
+
+    /// Blocks that hold their blocks in columns or tabs (`Block::tabs`).
+    pub fn has_tabs(self) -> bool {
+        matches!(self, BlockKind::Tabs | BlockKind::Columns)
     }
     /// Enter at the end of such a block makes another of the same kind (a list goes on).
     pub fn continues(self) -> bool {
@@ -310,6 +341,22 @@ pub fn blocks_markdown(blocks: &[Block]) -> String {
                 BlockKind::Quote => format!("> {}", b.text),
                 BlockKind::Callout => format!("> {} {}", b.icon.as_deref().unwrap_or("💡"), b.text),
                 BlockKind::Code => format!("```\n{}\n```", b.text),
+                BlockKind::Equation => format!("$$\n{}\n$$", b.text),
+                BlockKind::Bookmark => match &b.target {
+                    Some(url) if b.text.is_empty() => format!("<{url}>"),
+                    Some(url) => format!("[{}]({url})", b.text.replace(']', "\\]")),
+                    None => continue,
+                },
+                BlockKind::Columns => {
+                    for col in &b.tabs {
+                        walk(out, &col.children, depth);
+                    }
+                    continue;
+                }
+                BlockKind::Synced => {
+                    walk(out, &b.children, depth);
+                    continue;
+                }
                 BlockKind::Divider => "---".into(),
                 BlockKind::Grid => {
                     let mut rows = vec![];
@@ -1102,7 +1149,8 @@ fn write_block(list: &LoroMovableList, at: usize, b: &Block) -> R<LoroMap> {
     let m = list.insert_container(at.min(list.len()), LoroMap::new())?;
     m.insert("id", b.id.as_str())?;
     m.insert("type", b.kind.key())?;
-    if b.kind.has_text() {
+    // A bookmark keeps the title read from its page (D-171).
+    if b.kind.has_text() || (b.kind == BlockKind::Bookmark && !b.text.is_empty()) {
         let t = m.ensure_mergeable_text("text")?;
         if !b.text.is_empty() {
             t.insert(0, &b.text)?;
@@ -1130,7 +1178,7 @@ fn write_block(list: &LoroMovableList, at: usize, b: &Block) -> R<LoroMap> {
             write_block(&c, i, ch)?;
         }
     }
-    if matches!(b.kind, BlockKind::Tabs) {
+    if b.kind.has_tabs() {
         let tabs = m.ensure_mergeable_movable_list("tabs")?;
         for (i, tab) in b.tabs.iter().enumerate() {
             let tm = tabs.insert_container(i, LoroMap::new())?;
@@ -1592,6 +1640,26 @@ impl PageDoc {
                 }
             }
         }
+        // D-171: two columns, a line to write in each.
+        if kind == BlockKind::Columns {
+            let tabs = list_in(&m, "tabs")?;
+            if tabs.is_empty() {
+                for i in 0..2 {
+                    let tm = tabs.insert_container(i, LoroMap::new())?;
+                    tm.insert("id", new_id().as_str())?;
+                    tm.ensure_mergeable_text("title")?;
+                    let c = tm.ensure_mergeable_movable_list("children")?;
+                    write_block(&c, 0, &Block::new(BlockKind::Text, ""))?;
+                }
+            }
+        }
+        // D-171: an original synced block starts with a line to write in.
+        if kind == BlockKind::Synced && m.get("target").is_none() {
+            let c = list_in(&m, "children")?;
+            if c.is_empty() {
+                write_block(&c, 0, &Block::new(BlockKind::Text, ""))?;
+            }
+        }
         self.doc.commit();
         Ok(())
     }
@@ -1755,6 +1823,70 @@ impl PageDoc {
         self.doc.commit();
         Ok(id)
     }
+    /// D-171: a column added at the right of a columns block, a line to write in; its id.
+    pub fn add_column(&self, columns: &str) -> R<String> {
+        let m = self.block_map(columns)?;
+        let tabs = list_in(&m, "tabs")?;
+        let id = new_id();
+        let tm = tabs.insert_container(tabs.len(), LoroMap::new())?;
+        tm.insert("id", id.as_str())?;
+        tm.ensure_mergeable_text("title")?;
+        let c = tm.ensure_mergeable_movable_list("children")?;
+        write_block(&c, 0, &Block::new(BlockKind::Text, ""))?;
+        self.doc.commit();
+        Ok(id)
+    }
+
+    /// D-171: a column taken away; its blocks go after the columns block. One column left: the
+    /// columns give way to its blocks.
+    pub fn remove_column(&self, column: &str) -> R<()> {
+        let blocks = self.blocks();
+        fn holder_of<'a>(blocks: &'a [Block], column: &str) -> Option<&'a Block> {
+            blocks.iter().find_map(|b| {
+                if b.kind == BlockKind::Columns && b.tabs.iter().any(|t| t.id == column) {
+                    return Some(b);
+                }
+                holder_of(&b.children, column)
+                    .or_else(|| b.tabs.iter().find_map(|t| holder_of(&t.children, column)))
+            })
+        }
+        let holder = holder_of(&blocks, column)
+            .cloned()
+            .ok_or(PageError::NoBlock)?;
+        let left: Vec<&BlockTab> = holder.tabs.iter().filter(|t| t.id != column).collect();
+        let last = left.len() <= 1;
+        // The blocks that leave: those of the column, and of the one left when it is the last.
+        let mut leaving: Vec<String> = vec![];
+        if last {
+            leaving.extend(
+                left.iter()
+                    .flat_map(|t| t.children.iter().map(|b| b.id.clone())),
+            );
+        }
+        if let Some(t) = holder.tabs.iter().find(|t| t.id == column) {
+            leaving.extend(t.children.iter().map(|b| b.id.clone()));
+        }
+        let empty = |id: &str| {
+            holder
+                .tabs
+                .iter()
+                .flat_map(|t| t.children.iter())
+                .any(|b| b.id == id && b.kind == BlockKind::Text && b.text.is_empty())
+        };
+        let mut after = holder.id.clone();
+        for id in leaving.iter().filter(|id| !empty(id)) {
+            self.move_to(id, Place::After(after.clone()))?;
+            after = id.clone();
+        }
+        if last {
+            self.remove(&holder.id)?;
+        } else {
+            self.remove_tab(column)?;
+        }
+        self.doc.commit();
+        Ok(())
+    }
+
     pub fn rename_tab(&self, tab: &str, title: &str) -> R<()> {
         let (_, _, t) = find_tab(&self.blocks_list(), tab).ok_or(PageError::NoBlock)?;
         text_in(&t, "title")?
@@ -2224,6 +2356,56 @@ mod tests {
         let mut a2 = PageDoc::from_bytes(id, &a.to_bytes()).unwrap();
         let (_, send) = a2.merge(&b.to_bytes()).unwrap();
         assert!(!send, "a now holds all of b");
+    }
+
+    /// D-171: columns side by side (Markdown one after the other), a column taken away, the
+    /// last one giving way to its blocks; an equation and a bookmark in Markdown.
+    #[test]
+    fn columns_equation_bookmark() {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, "Notes", None);
+        let c = p
+            .insert(Place::End, &Block::new(BlockKind::Text, ""))
+            .unwrap();
+        p.set_kind(&c, BlockKind::Columns).unwrap();
+        let cols = p.blocks()[0].tabs.clone();
+        assert_eq!(cols.len(), 2);
+        assert_eq!(cols[0].children[0].kind, BlockKind::Text);
+        p.set_text(&cols[0].children[0].id, "Left").unwrap();
+        p.set_text(&cols[1].children[0].id, "Right").unwrap();
+        let third = p.add_column(&c).unwrap();
+        assert_eq!(p.blocks()[0].tabs.len(), 3);
+        assert_eq!(blocks_markdown(&p.blocks()), "Left\nRight\n");
+        p.remove_column(&third).unwrap();
+        assert_eq!(p.blocks()[0].tabs.len(), 2);
+        p.remove_column(&cols[0].id).unwrap();
+        let b = p.blocks();
+        assert_eq!(b.len(), 2, "{b:?}");
+        assert_eq!((b[0].text.as_str(), b[1].text.as_str()), ("Right", "Left"));
+
+        let e = p
+            .insert(
+                Place::End,
+                &Block::new(BlockKind::Equation, "e^{i\\pi}+1=0"),
+            )
+            .unwrap();
+        let mut bm = Block::new(BlockKind::Bookmark, "Example");
+        bm.target = Some("https://example-studio.com/".into());
+        p.insert(Place::After(e), &bm).unwrap();
+        let md = blocks_markdown(&p.blocks());
+        assert!(md.contains("$$\ne^{i\\pi}+1=0\n$$"), "{md}");
+        assert!(
+            md.contains("[Example](https://example-studio.com/)"),
+            "{md}"
+        );
+        let s = p
+            .insert(Place::End, &Block::new(BlockKind::Text, ""))
+            .unwrap();
+        p.set_kind(&s, BlockKind::Synced).unwrap();
+        assert_eq!(
+            p.block(&s).unwrap().children.len(),
+            1,
+            "an original starts with a line"
+        );
     }
 
     #[test]

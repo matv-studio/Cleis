@@ -215,6 +215,10 @@ pub enum SlashMode {
     Table,
     /// "@": a contact, a page, a task or an item of the vault named in the text (D-155).
     Mention,
+    /// The address of a bookmark typed (D-171).
+    Bookmark,
+    /// A synced block: a new one, or one of the Library's (D-171).
+    Synced,
 }
 
 #[derive(Default)]
@@ -290,6 +294,8 @@ pub struct LibraryUi {
     pub grid_resize: Option<(PageId, String, usize, f32, Vec<f32>, f32)>,
     /// The "/" menu scrolls to the line chosen with the arrows.
     pub slash_scroll: gpui_kit::ScrollHandle,
+    /// The open page's scroll (the table of contents moves it, D-171).
+    pub page_scroll: gpui_kit::ScrollHandle,
     pub slash_scrolled: std::cell::Cell<Option<usize>>,
 }
 
@@ -1650,6 +1656,7 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
             .id("lib-page-scroll")
             .flex_1()
             .min_h_0()
+            .track_scroll(&s.library.page_scroll)
             .overflow_y_scroll()
             .pt(px(28.))
             // A click on nothing ends the typing and the selection of blocks, as in Notion
@@ -3292,7 +3299,7 @@ impl CleisApp {
         self.lib_edit(id, false, f, cx)
     }
 
-    fn lib_edit<T>(
+    pub(crate) fn lib_edit<T>(
         &mut self,
         id: PageId,
         step: bool,

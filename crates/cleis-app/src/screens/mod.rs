@@ -17,6 +17,7 @@ pub mod health;
 pub mod import;
 pub mod inspector;
 pub mod keys;
+pub mod lib_blocks;
 pub mod lib_files;
 pub mod lib_history;
 pub mod lib_table;

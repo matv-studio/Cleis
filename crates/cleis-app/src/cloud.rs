@@ -519,6 +519,33 @@ pub fn fetch(url: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// A web page's head, for its card (D-171: a bookmark): 1 MiB at most, read as UTF-8.
+pub fn fetch_page(url: &str) -> Result<String, String> {
+    checked(url)?;
+    let mut r = agent()
+        .get(url)
+        // Sites answer browsers; some send nothing to an unknown agent.
+        .header("User-Agent", "Mozilla/5.0 (compatible; Cleis)")
+        .header(
+            "Accept",
+            "text/html, application/xhtml+xml;q=0.9, */*;q=0.5",
+        )
+        .call()
+        .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    if status >= 400 {
+        return Err(format!("The page answers {status}"));
+    }
+    let mut bytes = vec![];
+    use std::io::Read;
+    let _ = r
+        .body_mut()
+        .as_reader()
+        .take(1024 * 1024)
+        .read_to_end(&mut bytes);
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// Takes Cleis' access away from the account (Google; every computer).
 pub fn revoke(e: &Endpoints, token: &str) -> Result<(), String> {
     if e.revoke.is_empty() || token.is_empty() {

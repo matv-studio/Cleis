@@ -9180,3 +9180,278 @@ fn page_links_comments_versions_and_ids(cx: &mut TestAppContext) {
         _ => false,
     }));
 }
+
+/// Scenario (D-171): in a new page, "/" › Columns, Equation, Bookmark, Table of contents,
+/// Synced block; the columns grow and shrink; the handbook's synced contact block, copied into
+/// the brief, edited from there, then unsynced; the handbook shown as a preview.
+#[gpui_kit::test]
+fn columns_formulas_bookmarks_and_synced_blocks(cx: &mut TestAppContext) {
+    use cleis_core::library::{BlockKind, Target};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+        a.web_stand_in = Some(
+            "<html><head><title>Ignored</title><meta property=\"og:title\" content=\"Example Studio\">\
+             <meta name=\"description\" content=\"Posters &amp; sites\"></head></html>"
+                .into(),
+        )
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Blocks", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let blocks = |cx: &mut TestAppContext, p| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&p].blocks.clone()
+        })
+    };
+    // A heading, then the table of contents above it lists it.
+    act(cx, h, |w, cx| w.input("# Plan", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("/contents", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let b = blocks(cx, page);
+    let head = b
+        .iter()
+        .find(|x| x.kind == BlockKind::H1)
+        .unwrap()
+        .id
+        .clone();
+    let toc = b
+        .iter()
+        .find(|x| x.kind == BlockKind::Toc)
+        .expect("a table of contents");
+    assert!(window_has(cx, h, &format!("toc-line-{head}")));
+    let line: &'static str = Box::leak(format!("toc-line-{head}").into_boxed_str());
+    act(cx, h, |w, cx| w.click(line, cx));
+    let _ = toc;
+    // Columns: two, typed in the first; a third added, then taken away.
+    act(cx, h, |w, cx| w.input("/columns", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("Left side", cx));
+    let cols = blocks(cx, page)
+        .into_iter()
+        .find(|x| x.kind == BlockKind::Columns)
+        .expect("columns");
+    assert_eq!(cols.tabs.len(), 2);
+    assert_eq!(cols.tabs[0].children[0].text, "Left side");
+    let add: &'static str = Box::leak(format!("col-add-{}", cols.id).into_boxed_str());
+    act(cx, h, |w, cx| w.hover(format!("cols-{}", cols.id), cx));
+    act(cx, h, |w, cx| w.hover(add, cx));
+    act(cx, h, |w, cx| w.click(add, cx));
+    let cols = blocks(cx, page)
+        .into_iter()
+        .find(|x| x.kind == BlockKind::Columns)
+        .unwrap();
+    assert_eq!(cols.tabs.len(), 3);
+    let third = cols.tabs[2].id.clone();
+    app.update(cx, |a, cx| {
+        a.lib_change(page, |d| d.remove_column(&third), cx);
+    });
+    assert_eq!(
+        blocks(cx, page)
+            .into_iter()
+            .find(|x| x.kind == BlockKind::Columns)
+            .unwrap()
+            .tabs
+            .len(),
+        2
+    );
+    // A formula, typed in LaTeX, typeset once left.
+    let last = blocks(cx, page).last().unwrap().id.clone();
+    app.update(cx, |a, cx| {
+        let p = page;
+        a.lib_change(
+            p,
+            |d| {
+                d.insert(
+                    cleis_core::library::Place::After(last.clone()),
+                    &cleis_core::library::Block::new(BlockKind::Text, ""),
+                )
+            },
+            cx,
+        );
+    });
+    let line = blocks(cx, page).last().unwrap().id.clone();
+    let a2 = app.clone();
+    let l2 = line.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.edit_block(page, &l2, Some(0), window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.input("/equation", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("a^2+b^2=c^2", cx));
+    let eq = blocks(cx, page)
+        .into_iter()
+        .find(|x| x.kind == BlockKind::Equation)
+        .expect("a formula");
+    assert_eq!(eq.text, "a^2+b^2=c^2");
+    assert!(
+        window_has(cx, h, &format!("eq-live-{}", eq.id)),
+        "typeset as it is typed"
+    );
+    act(cx, h, |w, cx| w.press("escape", cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, &format!("eq-{}", eq.id)));
+    // A bookmark: the address typed, its page's card read.
+    app.update(cx, |a, cx| {
+        let eq_id = eq.id.clone();
+        a.lib_change(
+            page,
+            |d| {
+                d.insert(
+                    cleis_core::library::Place::After(eq_id),
+                    &cleis_core::library::Block::new(BlockKind::Text, ""),
+                )
+            },
+            cx,
+        );
+    });
+    let line = blocks(cx, page).last().unwrap().id.clone();
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.edit_block(page, &line, Some(0), window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.input("/bookmark", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("example-studio.com", cx));
+    assert!(window_has(cx, h, "slash-bookmark"));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    cx.run_until_parked();
+    let bm = blocks(cx, page)
+        .into_iter()
+        .find(|x| x.kind == BlockKind::Bookmark)
+        .expect("a bookmark");
+    assert_eq!(bm.target.as_deref(), Some("https://example-studio.com"));
+    assert_eq!(bm.text, "Example Studio");
+    assert_eq!(bm.view.as_deref(), Some("Posters & sites"));
+    assert_eq!(bm.icon.as_deref(), Some("example-studio.com"));
+    assert!(window_has(cx, h, &format!("bookmark-{}", bm.id)));
+
+    // The handbook's contact block, synced here: "/" › Synced block › the one of the Library.
+    let (handbook, brief) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let find = |t: &str| {
+            *s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == t)
+                .unwrap()
+                .0
+        };
+        (find("Studio handbook"), find("Wireframe brief"))
+    });
+    act(cx, h, |w, cx| w.input("/synced", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    assert!(window_has(cx, h, "slash-synced-new") && window_has(cx, h, "slash-synced-0"));
+    act(cx, h, |w, cx| w.press("down", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let original = blocks(cx, handbook)
+        .into_iter()
+        .find(|x| x.kind == BlockKind::Synced)
+        .unwrap();
+    let copy = blocks(cx, page)
+        .into_iter()
+        .find(|x| x.kind == BlockKind::Synced)
+        .expect("a synced copy");
+    assert_eq!(
+        copy.target,
+        Some(cleis_app::screens::lib_blocks::synced_key(
+            handbook,
+            &original.id
+        ))
+    );
+    // Shown here with the original's lines; written here, changed there.
+    let first = original.children[0].id.clone();
+    settings_down(cx, h, "lib-page-scroll", 2000.);
+    assert!(window_has(cx, h, &format!("synced-{}", copy.id)));
+    let cid = copy.id.clone();
+    act(cx, h, move |w, _| {
+        let f = w.find(format!("synced-{cid}"));
+        assert!(
+            f.bounds().size.height > px(48.),
+            "the original's two lines here"
+        );
+    });
+    app.update(cx, |a, cx| {
+        a.lib_change(
+            handbook,
+            |d| d.set_text(&first, "**Studio**: +33 1 99 00 00 00"),
+            cx,
+        );
+    });
+    let in_brief = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let b = s.library.nodes[&brief]
+            .blocks
+            .iter()
+            .find(|x| x.kind == BlockKind::Synced)
+            .cloned()
+            .unwrap();
+        cleis_app::screens::lib_blocks::synced_original(s, &b)
+            .map(|(_, _, o)| o.children[0].text.clone())
+    });
+    assert_eq!(in_brief.as_deref(), Some("**Studio**: +33 1 99 00 00 00"));
+    // Unsynced: its own copy of the lines, no longer following.
+    let copy_id = copy.id.clone();
+    app.update(cx, |a, cx| a.unsync_block(page, &copy_id, cx));
+    let b = blocks(cx, page);
+    assert!(!b.iter().any(|x| x.kind == BlockKind::Synced));
+    assert!(
+        b.iter()
+            .any(|x| x.text == "**Studio**: +33 1 99 00 00 00" && x.id != first)
+    );
+    // The brief shows the handbook as a preview; one line again from its menu.
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.open_page(brief, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let link = blocks(cx, brief)
+        .into_iter()
+        .find(|x| {
+            x.kind == BlockKind::Link
+                && x.target.as_deref().and_then(Target::parse) == Some(Target::Page(handbook))
+        })
+        .unwrap();
+    assert!(window_has(cx, h, &format!("preview-{}", link.id)));
+    app.update(cx, |a, cx| a.link_view(brief, &link.id, false, cx));
+    cx.run_until_parked();
+    assert!(!window_has(cx, h, &format!("preview-{}", link.id)));
+    // Markdown and PDF carry the formula and the synced lines.
+    let md = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_core::library::blocks_markdown(&cleis_app::screens::lib_blocks::with_synced(
+            s,
+            &s.library.nodes[&brief].blocks,
+        ))
+    });
+    assert!(md.contains("+33 1 99 00 00 00"), "{md}");
+}

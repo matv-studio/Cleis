@@ -19,6 +19,7 @@ pub mod host;
 pub mod i18n;
 pub mod instance;
 pub mod kit;
+pub mod math;
 pub mod nas;
 pub mod nav;
 pub mod oidc;

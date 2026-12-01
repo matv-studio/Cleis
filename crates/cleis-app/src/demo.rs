@@ -2021,6 +2021,75 @@ pub fn library(s: &mut crate::app::Session) {
             done.resolved = true;
             done.at -= 86_400;
             let _ = brief.1.put_comment(&done);
+            // D-171: a handbook with the new blocks; the brief shows its contact block,
+            // synced, and the handbook as a preview.
+            let (_, hb) = page(
+                general,
+                NodeKind::Page,
+                &tr("Studio handbook"),
+                Some("emoji:📘"),
+                None,
+            );
+            let add = |b: Block| {
+                let _ = hb.insert(Place::End, &b);
+            };
+            add(Block::new(BlockKind::Toc, ""));
+            add(Block::new(BlockKind::H2, &tr("Rates")));
+            let mut cols = Block::new(BlockKind::Columns, "");
+            for (head, text) in [
+                (
+                    tr("Print"),
+                    tr("Posters, flyers and books: priced by the sheet, proofs included."),
+                ),
+                (
+                    tr("Web"),
+                    tr("Sites and shops: priced by the day, hosting billed apart."),
+                ),
+            ] {
+                cols.tabs.push(cleis_core::library::BlockTab {
+                    id: Block::new(BlockKind::Text, "").id,
+                    title: String::new(),
+                    children: vec![
+                        Block::new(BlockKind::H3, &head),
+                        Block::new(BlockKind::Text, &text),
+                    ],
+                });
+            }
+            add(cols);
+            add(Block::new(
+                BlockKind::Equation,
+                r"\text{Price} = \sum_{i=1}^{n} h_i \, r_i \times (1 + \tau)",
+            ));
+            add(Block::new(BlockKind::H2, &tr("Suppliers")));
+            let mut bm = Block::new(BlockKind::Bookmark, "Example Print — Posters and prints");
+            bm.target = Some("https://example-print.com/".into());
+            bm.view = Some(tr(
+                "Offset and digital printing for studios: posters, books, packaging. Proofs in 48 hours.",
+            ));
+            bm.icon = Some("Example Print".into());
+            add(bm);
+            add(Block::new(BlockKind::H2, &tr("Contacts")));
+            let mut sync = Block::new(BlockKind::Synced, "");
+            sync.children = vec![
+                Block::new(
+                    BlockKind::Text,
+                    &tr("**Studio**: +33 1 99 00 12 34 · hello@example-studio.com"),
+                ),
+                Block::new(
+                    BlockKind::Text,
+                    &tr("Open Monday to Friday, 9:00 to 18:00."),
+                ),
+            ];
+            let sync_key = crate::screens::lib_blocks::synced_key(hb.id, &sync.id);
+            add(sync);
+            let mut copy = Block::new(BlockKind::Synced, "");
+            copy.target = Some(sync_key);
+            let _ = brief.1.insert(Place::End, &copy);
+            let mut prev = Block::new(BlockKind::Link, "");
+            prev.target = Some(format!("page:{}", hb.id));
+            prev.view = Some("preview".into());
+            let _ = brief.1.insert(Place::End, &prev);
+            docs.push((general, hb));
             docs.push((general, notes));
             docs.push(brief);
             let first = r.blocks().first().map(|b| b.id.clone());
@@ -2392,6 +2461,44 @@ pub fn library_shot(
                 }
                 if what == "history" {
                     app.open_history(p, cx);
+                }
+            }
+        }
+        // D-171: columns, table of contents, formula, bookmark, synced block; a synced copy
+        // and a page's preview; "/" › Synced block.
+        "blocks" | "synced" | "slash-synced" => {
+            let name = if what == "blocks" {
+                "Studio handbook"
+            } else {
+                "Wireframe brief"
+            };
+            if let Some(p) = find(app, name) {
+                app.open_page(p, window, cx);
+                if what == "slash-synced" {
+                    let last = app
+                        .session()
+                        .and_then(|s| s.library.nodes.get(&p))
+                        .and_then(|n| n.blocks.last().map(|b| b.id.clone()));
+                    if let Some(last) = last {
+                        app.add_block_after(
+                            p,
+                            &last,
+                            cleis_core::library::BlockKind::Text,
+                            true,
+                            window,
+                            cx,
+                        );
+                        let line = app.editing_of().map(|(_, b, _)| b);
+                        if let Some(line) = line {
+                            app.choose_kind(
+                                p,
+                                &line,
+                                cleis_core::library::BlockKind::Synced,
+                                window,
+                                cx,
+                            );
+                        }
+                    }
                 }
             }
         }

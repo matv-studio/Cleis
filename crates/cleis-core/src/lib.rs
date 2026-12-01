@@ -33,6 +33,7 @@ pub mod templates;
 pub mod text;
 pub mod totp;
 pub mod vcard;
+pub mod web;
 pub mod work;
 
 /// The kinds of sealed records an organization's server keeps and its members exchange (D-148:

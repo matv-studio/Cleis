@@ -696,7 +696,7 @@ impl CleisApp {
         };
         let text = format!(
             "# {title}\n\n{}",
-            cleis_core::library::blocks_markdown(&n.blocks)
+            cleis_core::library::blocks_markdown(&super::lib_blocks::with_synced(s, &n.blocks))
         );
         let dir = directories::UserDirs::new()
             .and_then(|u| u.document_dir().map(Path::to_path_buf))
@@ -737,7 +737,9 @@ impl CleisApp {
             let id = t.rsplit(':').next()?.parse().ok().map(PageId)?;
             ui.nodes.get(&id).map(|_| super::library::title_of(ui, id))
         };
-        let bytes = crate::page_pdf::page_pdf(&title, &n.blocks, &label);
+        // A synced copy prints its original's blocks (D-171).
+        let blocks = super::lib_blocks::with_synced(s, &n.blocks);
+        let bytes = crate::page_pdf::page_pdf(&title, &blocks, &label);
         let dir = directories::UserDirs::new()
             .and_then(|u| u.document_dir().map(Path::to_path_buf))
             .unwrap_or_else(std::env::temp_dir);

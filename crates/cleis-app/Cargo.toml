@@ -59,6 +59,11 @@ sha2.workspace = true
 calamine = "0.39"
 hayro = "0.9"
 
+# Formulas of the Library (D-171): LaTeX typeset in pure Rust (KaTeX fonts embedded).
+ratex-parser = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
+
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 # Reads window handles: Quick Access brought in front without GPUI's simulated Alt, main window
 # hidden to the notification area (Windows); Quick Access let go before it closes (Mac).

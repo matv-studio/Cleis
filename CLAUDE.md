@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-170,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-171,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -75,7 +75,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `ics` (lecture et écriture iCalendar, événements Graph, D-163), `outside` (agendas Outlook et Google, liens .ics, D-163, D-165), `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
   personnalisés, D-161), `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
   en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
-  D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
+  D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `web` (carte d'une page web : titre, description, site, D-171), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
   (correspondance fenêtre ↔ éléments, séquences de remplissage), `edit` / `contact_edit` (saisie dans
   les inspecteurs), `open_code` (code à l'ouverture).
 - `crates/cleis-autofill` — système : raccourcis globaux (`hotkeys.rs`), fenêtre au premier plan, adresse
@@ -118,7 +118,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   glisser des cartes, D-149), `screens/spin.rs` (cases heures / minutes en minuteur),
   `screens/library.rs` (onglet Library : arbre, New page, options des modèles, icônes, corbeille,
   D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_files.rs` (fichiers :
-  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `page_pdf.rs` (page en PDF,
+  téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `screens/lib_blocks.rs` (colonnes, sommaire, signet, équation, bloc synchronisé, aperçu, D-171), `math.rs` (LaTeX par RaTeX, SVG et contours pour le PDF, D-171), `page_pdf.rs` (page en PDF,
   Geist embarquée, D-168), `screens/lib_table.rs`
   (tables, vues, valeurs, page de ligne, cases de sélection D-159), `screens/contact_types.rs` (types de
   contact, D-159), `screens/contact_import.rs` (import des contacts en trois étapes, D-161), `screens/emoji.rs`,
@@ -361,3 +361,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `cloud-continue` (`start_cloud_with(c, custom, calendar, …)`) ; essais : `sign_in_ticking`.
   Places (D-170) : `Vault::sync_with_leaving` / `copy_to_leaving` avec le `Kept` de la place
   (`KEPT_GROUPS`) ; ne jamais appeler `sync_with` seul pour une place (le choix serait perdu).
+- Blocs D-171 : colonnes dans `Block::tabs` (`BlockKind::has_tabs`) ; copie synchronisée
+  `target = block:<page>/<bloc>`, rendue avec la page de l'original (`list(s, src, …)`) ;
+  PDF / Markdown passent par `lib_blocks::with_synced`. Signet : `app.web_stand_in` dans les
+  essais (jamais le réseau). Boutons de survol : dans la zone du groupe, sans se recouvrir
+  (deux `on_click` superposés partent tous les deux).

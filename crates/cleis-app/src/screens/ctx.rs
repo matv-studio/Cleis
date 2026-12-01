@@ -1018,6 +1018,87 @@ fn block_menu(
             move |this, window, cx| this.block_to_task(page, window, cx),
         ));
     }
+    // D-171: a page linked: one line or its preview; a synced copy: its original, unsynced;
+    // a bookmark: opened, read again.
+    if b.kind == BlockKind::Link
+        && let Some(cleis_core::library::Target::Page(_)) = b
+            .target
+            .as_deref()
+            .and_then(cleis_core::library::Target::parse)
+    {
+        let preview = b.view.as_deref() == Some("preview");
+        let bid2 = bid.clone();
+        r.row(act(
+            item(
+                "cx-blk-link-view",
+                t,
+                if preview { "list" } else { "file" },
+                if preview {
+                    tr("Show as a line")
+                } else {
+                    tr("Show its preview")
+                },
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.link_view(page, &bid2, !preview, cx),
+        ));
+        r.sep();
+    }
+    if b.kind == BlockKind::Synced
+        && let Some((src, _)) = b
+            .target
+            .as_deref()
+            .and_then(super::lib_blocks::synced_source)
+    {
+        let bid2 = bid.clone();
+        r.row(act(
+            item(
+                "cx-blk-sync-open",
+                t,
+                "expand",
+                tr("Go to the original"),
+                None,
+                false,
+            ),
+            cx,
+            move |this, window, cx| this.open_page(src, window, cx),
+        ));
+        r.row(act(
+            item("cx-blk-unsync", t, "copy", tr("Unsync"), None, false),
+            cx,
+            move |this, _, cx| this.unsync_block(page, &bid2, cx),
+        ));
+        r.sep();
+    }
+    if b.kind == BlockKind::Bookmark
+        && let Some(url) = b.target.clone()
+    {
+        let bid2 = bid.clone();
+        r.row(act(
+            item("cx-blk-bm-open", t, "external", tr("Open"), None, false),
+            cx,
+            move |this, _, cx| {
+                if !this.demo && !cfg!(test) {
+                    cx.open_url(&url);
+                }
+            },
+        ));
+        r.row(act(
+            item(
+                "cx-blk-bm-read",
+                t,
+                "refresh",
+                tr("Read the page again"),
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.read_bookmark(page, &bid2, cx),
+        ));
+        r.sep();
+    }
     // A file shown in the page (D-157): open it, one line or its preview, a copy.
     if b.kind == BlockKind::File
         && let Some(cleis_core::library::Target::Page(f)) = b

@@ -61,10 +61,13 @@ for i in sorted(seen, key=lambda i: (pkgs[i]["name"], pkgs[i]["version"])):
             f
             for f in d.iterdir()
             if f.is_file()
-            and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE"))
+            and f.name.upper().startswith(
+                ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "OFL", "FONT_NOTICE")
+            )
         ]
 
-    # Also the licences of what a crate bundles one folder down (hayro-font: the Foxit fonts).
+    # Also the licences of what a crate bundles one folder down (hayro-font: the Foxit fonts;
+    # ratex-katex-fonts: the KaTeX fonts, SIL OFL).
     files = sorted(licences(folder)) + sorted(
         f
         for sub in folder.iterdir()

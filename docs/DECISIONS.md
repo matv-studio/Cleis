@@ -2050,6 +2050,40 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     la place. Les copies datées sur cet ordinateur restent complètes.
   - En suspens : une 0.3.1 ou plus ancienne ignore le choix et remet tout dans la place.
 
+- **D-171 (01/12/2026) — Library, étape C : colonnes, sommaire, signet, équation, bloc
+  synchronisé, aperçu d'une page** (`screens/lib_blocks.rs`, `math.rs`, `cleis_core::web`).
+  - **Colonnes** (`BlockKind::Columns`) : rangées dans `Block::tabs` comme les onglets (une
+    colonne = un `BlockTab`, titre vide), donc fusionnées par Loro de la même façon. « / »
+    Columns en fait deux, une ligne dans chacune ; au survol, « + » dans la marge droite ajoute
+    une colonne, « × » d'une colonne la retire, ses blocs passent sous les colonnes (la dernière
+    colonne restante laisse place à ses blocs). Les boutons de survol restent dans la zone de
+    survol de leur groupe et ne se recouvrent pas (deux clics partaient sinon).
+  - **Sommaire** (`Toc`) : calculé au rendu depuis les titres H1–H3 de la page ; un clic fait
+    défiler la page jusqu'au titre (position relevée au dessin, `heading_mark`,
+    `LibraryUi::page_scroll`).
+  - **Signet** (`Bookmark`) : l'adresse tapée après « / » Bookmark ; la page est lue hors du fil
+    de l'interface (1 Mio au plus, HTTPS), son titre, sa description et le nom du site tirés de
+    `og:*`, `twitter:*`, `description`, `<title>` (`cleis_core::web::card`) et gardés dans le
+    bloc (`text`, `view`, `icon`) : la carte s'affiche sans réseau ensuite ; « Read the page
+    again » la relit. Sans image d'aperçu (une image distante chargée à chaque affichage
+    révélerait la lecture ; à voir si demandé).
+  - **Équation** (`Equation`) : LaTeX composé par RaTeX (moteur compatible KaTeX en Rust pur,
+    polices KaTeX embarquées, MIT / OFL), dessiné en SVG aux glyphes vectorisés, à la couleur
+    du texte du thème ; en saisie, le LaTeX en police mono et le résultat dessous ; LaTeX non
+    compris : en rouge. Dans le PDF, la formule est tracée en contours (pas en image) ; en
+    Markdown, `$$…$$`. Pourquoi RaTeX : pur Rust (pas de moteur JavaScript ni de WebView),
+    couverture KaTeX, sortie vectorielle réutilisable pour le PDF.
+  - **Bloc synchronisé** (`Synced`) : l'original garde ses blocs (`children`) ; une copie
+    pointe dessus (`target = block:<page>/<bloc>`) et montre et modifie ses blocs dans la page
+    où elle est (les modifications vont à la page de l'original). « / » Synced block : nouveau,
+    ou un des blocs synchronisés de la Library (recherche). Menu : « Go to the original »,
+    « Unsync » (copie ordinaire des blocs). Original supprimé : la copie le dit. PDF et
+    Markdown impriment les blocs de l'original (`with_synced`).
+  - **Aperçu d'une page liée** : un lien vers une page peut se montrer en carte (titre, icône,
+    quatre premières lignes) ; menu « Show its preview » / « Show as a line » (`view = preview`).
+  - En suspens : largeur des colonnes à la main ; glisser un bloc à côté d'un autre pour créer
+    des colonnes (comme Notion) ; image d'aperçu des signets.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

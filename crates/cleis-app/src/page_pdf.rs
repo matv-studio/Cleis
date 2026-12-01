@@ -87,6 +87,8 @@ enum Op {
         y2: f32,
         grey: f32,
     },
+    /// A formula's outline (D-171), already in page coordinates: `m`, `l`, `c`, `h`.
+    Path { ops: String, fill: bool },
 }
 
 struct Layout {
@@ -365,6 +367,31 @@ fn blocks_into(
                     blocks_into(l, &tab.children, depth, label);
                 }
             }
+            // D-171: columns one after the other (a page is narrow); a synced copy arrives
+            // with its original's blocks (`with_synced`).
+            BlockKind::Columns => {
+                for col in &b.tabs {
+                    blocks_into(l, &col.children, depth, label);
+                }
+            }
+            BlockKind::Equation => formula(l, &b.text, left, width),
+            BlockKind::Bookmark => {
+                let title = if b.text.is_empty() {
+                    b.target.clone().unwrap_or_default()
+                } else {
+                    b.text.clone()
+                };
+                l.y -= 2.;
+                l.para(Face::Bold, 11., 0., left, width, &title);
+                if let Some(d) = b.view.as_deref().filter(|d| !d.is_empty()) {
+                    l.para(Face::Regular, 10., 0.35, left, width, d);
+                }
+                if let Some(u) = &b.target {
+                    l.para(Face::Regular, 9., 0.5, left, width, u);
+                }
+                l.y -= 6.;
+            }
+            BlockKind::Toc => {}
             BlockKind::Text => {
                 if text.trim().is_empty() {
                     l.y -= 8.;
@@ -384,6 +411,85 @@ fn blocks_into(
             blocks_into(l, &b.children, depth + 1, label);
         }
     }
+}
+
+/// A formula, typeset as RaTeX draws it (outlines, not text), centred; its LaTeX when it is not
+/// understood.
+fn formula(l: &mut Layout, latex: &str, left: f32, width: f32) {
+    let Some((w, h, shapes)) = crate::math::shapes(latex) else {
+        if !latex.trim().is_empty() {
+            l.para(Face::Mono, 9.5, 0.3, left, width, latex);
+        }
+        return;
+    };
+    // Pixels at `math::EM` per em, to the page's 11 pt text: a formula a little larger.
+    let k = 13.5 / crate::math::EM as f32;
+    let k = if w * k > width { width / w } else { k };
+    let (pw, ph) = (w * k, h * k);
+    l.room(ph + 8.);
+    l.y -= 4.;
+    let (x0, top) = (left + (width - pw) / 2., l.y);
+    let at = |x: f32, y: f32| (x0 + x * k, top - y * k);
+    for s in shapes {
+        match s {
+            crate::math::Shape::Rect { x, y, w, h } => {
+                let (px_, py) = at(x, y + h);
+                l.page().push(Op::Rect {
+                    x: px_,
+                    y: py,
+                    w: w * k,
+                    h: h * k,
+                    grey: 0.,
+                    fill: true,
+                });
+            }
+            crate::math::Shape::Path { cmds, fill } => {
+                use std::fmt::Write;
+                let mut ops = String::new();
+                let mut cur = (0., 0.);
+                for (c, v) in cmds {
+                    match (c, v.as_slice()) {
+                        ('M', [x, y]) => {
+                            let (a, b) = at(*x, *y);
+                            let _ = write!(ops, "{a:.2} {b:.2} m ");
+                            cur = (*x, *y);
+                        }
+                        ('L', [x, y]) => {
+                            let (a, b) = at(*x, *y);
+                            let _ = write!(ops, "{a:.2} {b:.2} l ");
+                            cur = (*x, *y);
+                        }
+                        // A quadratic curve as the cubic PDF draws.
+                        ('Q', [x1, y1, x, y]) => {
+                            let c1 = (
+                                cur.0 + 2. / 3. * (x1 - cur.0),
+                                cur.1 + 2. / 3. * (y1 - cur.1),
+                            );
+                            let c2 = (x + 2. / 3. * (x1 - x), y + 2. / 3. * (y1 - y));
+                            let (a1, b1) = at(c1.0, c1.1);
+                            let (a2, b2) = at(c2.0, c2.1);
+                            let (a, b) = at(*x, *y);
+                            let _ = write!(ops, "{a1:.2} {b1:.2} {a2:.2} {b2:.2} {a:.2} {b:.2} c ");
+                            cur = (*x, *y);
+                        }
+                        ('C', [x1, y1, x2, y2, x, y]) => {
+                            let (a1, b1) = at(*x1, *y1);
+                            let (a2, b2) = at(*x2, *y2);
+                            let (a, b) = at(*x, *y);
+                            let _ = write!(ops, "{a1:.2} {b1:.2} {a2:.2} {b2:.2} {a:.2} {b:.2} c ");
+                            cur = (*x, *y);
+                        }
+                        ('Z' | 'z', _) => ops.push_str("h "),
+                        _ => {}
+                    }
+                }
+                if !ops.is_empty() {
+                    l.page().push(Op::Path { ops, fill });
+                }
+            }
+        }
+    }
+    l.y = top - ph - 8.;
 }
 
 /// A simple table: equal columns, each cell wrapped, lines between the rows; the first row in
@@ -551,6 +657,9 @@ fn write_pdf(mut l: Layout) -> Vec<u8> {
                 } => {
                     let _ = writeln!(c, "{grey:.2} G 0.8 w {x1:.2} {y1:.2} m {x2:.2} {y2:.2} l S");
                 }
+                Op::Path { ops, fill } => {
+                    let _ = writeln!(c, "0 g 0 G 0.6 w {ops} {}", if *fill { "f" } else { "S" });
+                }
             }
         }
         contents.push(deflate(c.as_bytes()));
@@ -671,6 +780,7 @@ mod tests {
             Block::new(BlockKind::Bullet, "Camera kit"),
             Block::new(BlockKind::Task, "Book the van"),
             Block::new(BlockKind::Code, "let x = 1;"),
+            Block::new(BlockKind::Equation, r"\frac{a}{b} = \sqrt{x^2 + 1}"),
         ];
         blocks[3].checked = true;
         for i in 0..80 {
@@ -685,6 +795,28 @@ mod tests {
         assert!(text.contains("/Count 3") || text.contains("/Count 2"));
         assert!(text.contains("/Identity-H") && text.contains("beginbfchar"));
         assert!(text.trim_end().ends_with("%%EOF"));
+        // The formula drawn as outlines (D-171): curves and filled shapes on the first page.
+        let mut found = false;
+        let mut at = 0;
+        while let Some(i) = pdf[at..].windows(6).position(|w| w == b"stream") {
+            let start = at + i + 7;
+            let Some(end) = pdf[start..].windows(9).position(|w| w == b"endstream") else {
+                break;
+            };
+            let mut out = String::new();
+            use std::io::Read;
+            if flate2::read::ZlibDecoder::new(&pdf[start..start + end])
+                .read_to_string(&mut out)
+                .is_ok()
+                && out.contains(" c ")
+                && out.contains("h  f")
+            {
+                found = true;
+                break;
+            }
+            at = start + end + 9;
+        }
+        assert!(found, "the formula's outlines");
         // The cross-reference offsets point at their objects (bytes: the streams are binary).
         let xref = pdf.windows(5).rposition(|w| w == b"xref\n").unwrap();
         let table = String::from_utf8_lossy(&pdf[xref..]).into_owned();
