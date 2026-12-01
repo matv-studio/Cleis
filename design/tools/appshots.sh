@@ -60,6 +60,10 @@ for theme in ${THEMES:-dark}; do
   shot "sync-places-$theme" --demo --unlocked --tab settings --page sync --menu sync-places --theme $theme
   shot "sync-add-place-$theme" --demo --unlocked --tab settings --page sync --menu add-place --theme $theme
   shot "sync-place-kept-$theme" --demo --unlocked --tab settings --page sync --menu place-kept --theme $theme
+  # 01/12/2026 (D-174, D-176): a NAS place, the vault's devices, the Navigation page.
+  shot "place-nas-$theme" --demo --unlocked --tab settings --page sync --menu place-nas --theme $theme
+  shot "devices-$theme" --demo --unlocked --tab settings --page devices --theme $theme
+  shot "navigation-$theme" --demo --unlocked --tab settings --page navigation --theme $theme
   shot "sync-other-vault-$theme" --demo --unlocked --tab settings --page sync --menu other-vault --theme $theme
   shot "sync-backups-$theme" --demo --unlocked --tab settings --page sync --menu backups --theme $theme
   shot "onedrive-folders-$theme" --demo --unlocked --tab settings --page sync --menu onedrive-folders --theme $theme

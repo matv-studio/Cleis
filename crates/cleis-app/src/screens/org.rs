@@ -5062,17 +5062,22 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 }
             }
         }
-        "place-github" | "place-sftp" => {
-            let kind = if m == "place-github" {
-                crate::sync::Provider::GitHub
-            } else {
-                crate::sync::Provider::Sftp
+        "place-github" | "place-sftp" | "place-nas" => {
+            let kind = match m {
+                "place-github" => crate::sync::Provider::GitHub,
+                "place-nas" => crate::sync::Provider::WebDav,
+                _ => crate::sync::Provider::Sftp,
             };
             app.open_place(kind, window, cx);
-            let values: &[(usize, &str)] = if m == "place-github" {
-                &[(0, "lea-example/cleis-vault"), (3, "github_pat_11AEXAMPLE")]
-            } else {
-                &[(0, "files.example-studio.com"), (2, "lea"), (4, "example")]
+            let values: &[(usize, &str)] = match m {
+                "place-github" => &[(0, "lea-example/cleis-vault"), (3, "github_pat_11AEXAMPLE")],
+                // D-174: a Synology's WebDAV Server package, its HTTPS port.
+                "place-nas" => &[
+                    (0, "https://nas.example-studio.com:5006/home/Cleis"),
+                    (1, "lea"),
+                    (2, "example"),
+                ],
+                _ => &[(0, "files.example-studio.com"), (2, "lea"), (4, "example")],
             };
             let inputs = app
                 .place_slot()
@@ -5084,10 +5089,14 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     i.update(cx, |i, cx| i.set_value(*v, window, cx));
                 }
             }
-            if m == "place-sftp"
+            if m != "place-github"
                 && let Some(Some(d)) = app.place_slot()
             {
-                d.host_key = Some(tr("SHA256:pT4bW1x0c9QeRk2v7mZ3yJ5nL8aF6hD4sG1oU9QcE").into());
+                d.host_key = Some(if m == "place-nas" {
+                    "3f9a1c07b2e54d886a0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69".into()
+                } else {
+                    tr("SHA256:pT4bW1x0c9QeRk2v7mZ3yJ5nL8aF6hD4sG1oU9QcE").into()
+                });
             }
         }
         "create-elsewhere" => {
