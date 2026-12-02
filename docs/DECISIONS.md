@@ -2324,6 +2324,8 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - Vault : un abonnement à None avec un prix n'entre plus dans les totaux (`Plan::counts`).
   - Customize (Vault, Contacts) : sa barre (poignée, Done) passe en bas, comme celle des lignes
     cochées de la Library ; la barre d'outils reste en haut.
+  - Vue Team : dans le volet des tâches, les petits visages de qui la fait (l'auteur quand
+    personne n'est choisi), les noms au survol.
   - Ligne nouvelle d'une table : Ctrl+Z la retire, Ctrl+Shift+Z la remet (`new_row` la crée
     « à la corbeille » avec la date 0, puis l'en sort par un pas d'annulation ; la date 0 ne se
     montre pas dans la corbeille, Empty trash l'efface).

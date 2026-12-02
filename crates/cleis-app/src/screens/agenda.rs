@@ -2803,6 +2803,7 @@ fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
 
 fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let now = today();
+    let team = s.prefs.calendar.view == "team";
     let mut list = div()
         .id("my-tasks")
         .flex_1()
@@ -2963,6 +2964,38 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                                 .child(icon("subtask", 13., t.text_muted))
                                 .child(format!("{n_done}/{n}")),
                         )
+                    })
+                    // D-184: in the Team view, whose task it is: their small faces, the names
+                    // under the pointer.
+                    .when(team, |d| {
+                        // No one chosen: its author's (D-144).
+                        let who: Vec<Person> = if task.assignees.is_empty() && task.named.is_empty()
+                        {
+                            task.author
+                                .or_else(|| s.org.as_ref().and_then(|o| o.me()).map(|m| m.id))
+                                .map(Person::Member)
+                                .into_iter()
+                                .collect()
+                        } else {
+                            task.assignees.clone()
+                        };
+                        if who.is_empty() && task.named.is_empty() {
+                            return d;
+                        }
+                        {
+                            let names: Vec<String> = who
+                                .iter()
+                                .map(|p| person_name(s, p))
+                                .chain(task.named.iter().cloned())
+                                .collect();
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("task-who-{id}")))
+                                    .flex_none()
+                                    .child(faces_named(s, t, &who, &task.named))
+                                    .tooltip(tip(names.join(", "))),
+                            )
+                        }
                     })
                     .child(
                         div()
