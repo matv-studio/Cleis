@@ -60,6 +60,9 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 sha2.workspace = true
 calamine = "0.39"
 hayro = "0.9"
+# Previews of SVG files drawn small, away from the interface (02/12/2026): GPUI's own resvg,
+# with its features (nothing more is built).
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 
 # Formulas of the Library (D-171): LaTeX typeset in pure Rust (KaTeX fonts embedded).
 ratex-parser = "0.1.16"

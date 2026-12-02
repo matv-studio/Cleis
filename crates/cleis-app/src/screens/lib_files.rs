@@ -90,6 +90,8 @@ pub struct Files {
     pub viewer: Option<Viewer>,
     pub selected: Option<PageId>,
     pub thumbs: std::cell::RefCell<HashMap<(PageId, String), Thumb>>,
+    /// Previews being read: a few at a time, so a folder of photos never holds the interface.
+    pub thumbs_busy: std::cell::Cell<usize>,
     pub temp: Vec<PathBuf>,
     /// A media folder shown in a page (D-159): the folder under it being browsed there (block
     /// id → folder), without leaving the page.
@@ -1252,6 +1254,29 @@ pub fn used_in(s: &Session, file: PageId) -> Vec<PageId> {
 }
 
 /// The protection that holds for `id`: its own, or the nearest above, or Readable (D-138).
+/// Every file shown in a page, with those pages: read once for a list of files (02/12/2026:
+/// `used_in` row by row read every page's blocks for each row, and froze long lists).
+pub fn uses_index(s: &Session) -> HashMap<PageId, Vec<PageId>> {
+    let mut out: HashMap<PageId, Vec<PageId>> = HashMap::new();
+    for (id, n) in &s.library.nodes {
+        if n.meta.trashed.is_some() || n.blocks.is_empty() {
+            continue;
+        }
+        for b in super::page_blocks::flatten(&n.blocks) {
+            if b.kind != BlockKind::File {
+                continue;
+            }
+            if let Some(Target::Page(f)) = b.target.as_deref().and_then(Target::parse) {
+                let v = out.entry(f).or_default();
+                if !v.contains(id) {
+                    v.push(*id);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn protection_of(s: &Session, id: PageId) -> (Protection, Option<PageId>) {
     let mut cur = Some(id);
     let mut depth = 0;
@@ -1310,8 +1335,14 @@ fn one_decimal(v: f64) -> String {
     }
 }
 
-/// A file's preview picture (images, a PDF's first page), read once then kept; `None` for the
-/// other kinds or a file too big.
+/// Previews read at the same time (each file's pieces are read on this thread first).
+const THUMBS_AT_ONCE: usize = 3;
+/// Longest side of a preview, in pixels: small to keep in memory and on the GPU.
+const THUMB_SIDE: u32 = 480;
+
+/// A file's preview picture (images, a PDF's first page), made small once then kept; `None`
+/// for the other kinds, a file too big, or while it is made (02/12/2026: full-size photos
+/// held the interface and the memory).
 pub fn thumb(
     s: &Session,
     file: PageId,
@@ -1329,21 +1360,28 @@ pub fn thumb(
             _ => None,
         };
     }
+    // Asked again at the next frame, once one under way is done.
+    let busy = &s.library.files.thumbs_busy;
+    if busy.get() >= THUMBS_AT_ONCE {
+        return None;
+    }
+    busy.set(busy.get() + 1);
     s.library
         .files
         .thumbs
         .borrow_mut()
         .insert(key.clone(), Thumb::Loading);
     let Ok(sealed) = sealed_of(s, file) else {
+        busy.set(busy.get() - 1);
         s.library.files.thumbs.borrow_mut().insert(key, Thumb::None);
         return None;
     };
-    // Opened (and a PDF's first page drawn) away from the interface, shown at the next frame.
+    // Opened and drawn small away from the interface, shown at the next frame.
     let ext = info.ext.clone();
     let task = cx.background_spawn(async move {
         let bytes = open_sealed(sealed).ok()?;
         if ty == FileType::Image {
-            image_format(&ext).map(|f| Arc::new(gpui_kit::Image::from_bytes(f, bytes)))
+            small_image(&ext, bytes)
         } else {
             pdf_first_page(bytes)
         }
@@ -1352,6 +1390,8 @@ pub fn thumb(
         let img = task.await;
         this.update(cx, |this, cx| {
             if let Some(s) = this.session() {
+                let busy = &s.library.files.thumbs_busy;
+                busy.set(busy.get().saturating_sub(1));
                 s.library
                     .files
                     .thumbs
@@ -1364,6 +1404,80 @@ pub fn thumb(
     })
     .detach();
     None
+}
+
+/// A picture's preview: at most `THUMB_SIDE` on its longest side, as a PNG. A format Cleis
+/// does not decode itself is kept as it is.
+pub fn small_image(ext: &str, bytes: Vec<u8>) -> Option<Arc<gpui_kit::Image>> {
+    let png = |img: image::DynamicImage| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+        Some(Arc::new(gpui_kit::Image::from_bytes(
+            gpui_kit::ImageFormat::Png,
+            out.into_inner(),
+        )))
+    };
+    let decoded = match ext {
+        "svg" => return svg_small(&bytes).and_then(png),
+        "png" => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png),
+        "jpg" | "jpeg" => image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg),
+        "webp" => image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP),
+        // A GIF moves: kept whole when it is small.
+        "gif" if bytes.len() <= 2 << 20 => {
+            return Some(Arc::new(gpui_kit::Image::from_bytes(
+                gpui_kit::ImageFormat::Gif,
+                bytes,
+            )));
+        }
+        "gif" => image::load_from_memory_with_format(&bytes, image::ImageFormat::Gif),
+        _ => {
+            return image_format(ext).map(|f| Arc::new(gpui_kit::Image::from_bytes(f, bytes)));
+        }
+    };
+    let img = decoded.ok()?;
+    if img.width() <= THUMB_SIDE && img.height() <= THUMB_SIDE {
+        return png(img);
+    }
+    png(img.thumbnail(THUMB_SIDE, THUMB_SIDE))
+}
+
+/// An SVG drawn at most `THUMB_SIDE` wide or high (the system's fonts loaded once).
+fn svg_small(bytes: &[u8]) -> Option<image::DynamicImage> {
+    use resvg::{tiny_skia, usvg};
+    static FONTS: std::sync::OnceLock<Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
+    let fonts = FONTS.get_or_init(|| {
+        let mut db = usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        Arc::new(db)
+    });
+    let opt = usvg::Options {
+        fontdb: fonts.clone(),
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_data(bytes, &opt).ok()?;
+    let size = tree.size();
+    let scale = (THUMB_SIDE as f32 / size.width().max(size.height())).min(4.);
+    let (w, h) = (
+        ((size.width() * scale).ceil() as u32).max(1),
+        ((size.height() * scale).ceil() as u32).max(1),
+    );
+    let mut pix = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pix.as_mut(),
+    );
+    // tiny-skia keeps premultiplied colours.
+    let mut rgba = pix.take();
+    for px in rgba.as_chunks_mut::<4>().0 {
+        let a = u32::from(px[3]);
+        if a > 0 && a < 255 {
+            for c in &mut px[..3] {
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    image::RgbaImage::from_raw(w, h, rgba).map(image::DynamicImage::ImageRgba8)
 }
 
 // ---------- drawing ----------
@@ -1438,7 +1552,14 @@ pub fn name_col() -> gpui_kit::Div {
     div().flex_1().min_w(px(150.))
 }
 
-pub fn file_row(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+/// `uses`: where each file is shown (`uses_index`, made once for the whole list).
+pub fn file_row(
+    s: &Session,
+    id: PageId,
+    uses: &HashMap<PageId, Vec<PageId>>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
     let Some(n) = s.library.nodes.get(&id) else {
         return div().into_any_element();
     };
@@ -1447,7 +1568,7 @@ pub fn file_row(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>)
     };
     let ty = FileType::of(&info.ext);
     let selected = s.library.files.selected == Some(id);
-    let used = used_in(s, id);
+    let used = uses.get(&id).map_or(&[][..], Vec::as_slice);
     let by = n
         .meta
         .author
@@ -2350,12 +2471,18 @@ pub fn media_items(s: &Session, folder: PageId) -> Vec<PageId> {
 /// "6 files · 486 MB" (and its folders), everything under the folder counted.
 pub fn media_summary(s: &Session, folder: PageId) -> String {
     let (mut files, mut bytes, mut folders) = (0usize, 0u64, 0usize);
+    // The nodes grouped by parent once (not every node read again for each folder).
+    let mut under: HashMap<PageId, Vec<(PageId, &Node)>> = HashMap::new();
+    for (id, n) in &s.library.nodes {
+        if let Some(p) = n.meta.parent
+            && n.meta.trashed.is_none()
+        {
+            under.entry(p).or_default().push((*id, n));
+        }
+    }
     let mut todo = vec![folder];
     while let Some(f) = todo.pop() {
-        for (id, n) in &s.library.nodes {
-            if n.meta.parent != Some(f) || n.meta.trashed.is_some() {
-                continue;
-            }
+        for (id, n) in under.get(&f).map_or(&[][..], Vec::as_slice) {
             match n.meta.kind {
                 NodeKind::File => {
                     files += 1;
@@ -3194,6 +3321,20 @@ mod tests {
         assert!(
             matches!(&parts[2], DocPart::Table(r) if r == &vec![vec!["A".to_string(), "B".to_string()]])
         );
+    }
+
+    #[test]
+    fn previews_are_small() {
+        let big = image::RgbImage::from_pixel(2000, 1000, image::Rgb([200, 30, 30]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        big.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let t = super::small_image("png", png.into_inner()).unwrap();
+        let back = image::load_from_memory(t.bytes()).unwrap();
+        assert_eq!((back.width(), back.height()), (480, 240));
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/></svg>"#;
+        let t = super::small_image("svg", svg.to_vec()).unwrap();
+        let back = image::load_from_memory(t.bytes()).unwrap();
+        assert_eq!((back.width(), back.height()), (160, 80));
     }
 
     #[test]

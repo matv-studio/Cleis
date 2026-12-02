@@ -404,3 +404,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `410 moved` à tout sauf `/v1/hello` et `/v1/moved` ; l'appli suit par `Outcome::Moved`. Une
   copie remise par `cleis-server restore` efface `moved_to`. Wizard : `move_continue`,
   `move_copy`, `move_switch` (`screens/org_move.rs`).
+- Kit d'urgence (D-186) : `kit::Kit` rempli par `sync::kit_of` ; la clé de récupération n'y
+  est que passée par la boîte qui vient de la montrer (`save_emergency_kit(Some(clé))`).
+  Regarder le PDF : `CLEIS_KIT_OUT=dossier cargo test -p cleis-app --lib kit::` puis
+  `pdftoppm`. E-mails : `delivery::Invite` / `CodeMail` (texte + HTML).
+- Library (D-186) : un aperçu passe par `lib_files::thumb` (réduit, trois à la fois) ; une
+  liste de fichiers prend `uses_index` une fois ; l'arbre lit `kids_of` (index du dessin de la
+  barre latérale), jamais `children` par ligne.

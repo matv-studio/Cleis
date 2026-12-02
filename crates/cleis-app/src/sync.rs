@@ -976,20 +976,17 @@ impl CleisApp {
         .detach();
     }
 
-    /// Emergency kit (PDF to print): where the vault is and room for the master password.
-    pub fn save_emergency_kit(&mut self, cx: &mut Context<Self>) {
+    /// Emergency kit (PDF to print, mockups 56b and 56b2): everything to note and keep. The
+    /// recovery key is printed only when it was just made (`recovery`): Cleis does not keep it.
+    pub fn save_emergency_kit(
+        &mut self,
+        recovery: Option<zeroize::Zeroizing<String>>,
+        cx: &mut Context<Self>,
+    ) {
         let vault = self.path.clone();
         let Some(s) = self.session() else { return };
-        let place = s.sync.place.as_ref().map(|p| {
-            // Audit L-7: GitHub / SFTP: the repository or server, not the local copy.
-            let at = s
-                .sync
-                .remote
-                .as_ref()
-                .map_or_else(|| p.display().to_string(), |r| r.label());
-            format!("{} · {at}", s.sync.provider.name())
-        });
-        let pdf = crate::kit::emergency_kit(&vault, place.as_deref(), cleis_core::now());
+        let kit = kit_of(s, &vault, recovery.as_ref().map(|k| k.to_string()));
+        let pdf = crate::kit::emergency_kit(&kit);
         let dir = directories::UserDirs::new()
             .and_then(|d| d.download_dir().map(|p| p.to_owned()))
             .unwrap_or_else(std::env::temp_dir);
@@ -1009,6 +1006,144 @@ impl CleisApp {
         })
         .detach();
     }
+}
+
+/// What the emergency kit prints, read from the session.
+pub fn kit_of(s: &Session, vault: &Path, recovery: Option<String>) -> crate::kit::Kit {
+    use crate::kit::{KitOrg, KitPlace};
+    use crate::remote::RemotePlace;
+    let computer = crate::org::computer_name();
+    let has_password = s.vault.has_password().unwrap_or(true);
+    let opens_with = match crate::opening::mode(vault) {
+        _ if !has_password => tr("Recovery key").to_owned(),
+        crate::opening::Mode::Password => tr("Master password").to_owned(),
+        crate::opening::Mode::Hello => {
+            crate::trf!("Master password, or Windows Hello on {}", computer)
+        }
+        crate::opening::Mode::Pin => crate::trf!("Master password, or a PIN on {}", computer),
+        crate::opening::Mode::Nothing => {
+            crate::trf!("Master password; nothing asked on {}", computer)
+        }
+    };
+    let place_of = |role: &str,
+                    provider: Provider,
+                    place: &Path,
+                    remote: Option<&RemotePlace>,
+                    secret: crate::remote::Secret| {
+        let mut p = KitPlace {
+            role: role.to_owned(),
+            kind: tr(provider.name()).to_owned(),
+            at: remote.map_or_else(|| place.display().to_string(), |r| r.label()),
+            ..Default::default()
+        };
+        match remote {
+            Some(RemotePlace::GitHub { branch, .. }) => {
+                p.fields.push((tr("Branch").to_owned(), branch.clone()));
+                if !secret.token.is_empty() && secret.expires == 0 {
+                    p.secret = Some((tr("Token").to_owned(), secret.token));
+                } else {
+                    p.note = Some(tr("Signs in with your GitHub account: no key to note").into());
+                }
+            }
+            Some(RemotePlace::Sftp { host_key, .. }) => {
+                if !host_key.is_empty() {
+                    p.fields
+                        .push((tr("Server key").to_owned(), host_key.clone()));
+                }
+                if !secret.key.is_empty() {
+                    if !secret.token.is_empty() {
+                        p.fields
+                            .push((tr("Key passphrase").to_owned(), secret.token));
+                    }
+                    p.secret = Some((tr("Private key").to_owned(), secret.key));
+                } else if !secret.token.is_empty() {
+                    p.secret = Some((tr("Password").to_owned(), secret.token));
+                }
+            }
+            Some(RemotePlace::WebDav { user, cert, .. }) => {
+                p.fields.push((tr("User").to_owned(), user.clone()));
+                if let Ok(h) = data_encoding::HEXLOWER.decode(cert.as_bytes()) {
+                    p.fields.push((
+                        tr("Server key").to_owned(),
+                        cleis_crypto::fingerprint_of_hash(&h),
+                    ));
+                }
+                if !secret.token.is_empty() {
+                    p.secret = Some((tr("Password").to_owned(), secret.token));
+                }
+            }
+            Some(RemotePlace::OneDrive { .. } | RemotePlace::GoogleDrive { .. }) => {
+                p.note =
+                    Some(tr("Signs in with this account in the browser: no key to note").into());
+            }
+            None => {}
+        }
+        p
+    };
+    let mut places = vec![];
+    if let Some(place) = &s.sync.place {
+        places.push(place_of(
+            tr("Main place"),
+            s.sync.provider,
+            place,
+            s.sync.remote.as_ref(),
+            s.sync.secret(&s.vault),
+        ));
+    }
+    for c in &s.sync.copies {
+        places.push(place_of(
+            tr("Copy"),
+            c.provider,
+            &c.place,
+            c.remote.as_ref(),
+            s.sync.copy_secret(&s.vault, &c.id),
+        ));
+    }
+    let orgs = s
+        .all_orgs()
+        .map(|o| {
+            let role = o.role();
+            KitOrg {
+                name: o.m.name.clone(),
+                address: crate::org::server_shown(&o.m),
+                server_keys: crate::org::server_keys(&o.m),
+                role: role.map(|r| tr_role(&r.name)).unwrap_or_default(),
+                recovery: role.is_some_and(|r| r.is_super())
+                    && o.state
+                        .as_ref()
+                        .is_some_and(|st| st.org.recovery_public.is_some()),
+            }
+        })
+        .collect();
+    let backup_key = s
+        .vault
+        .org_setting::<Vec<u8>>("org_backup_key")
+        .ok()
+        .flatten()
+        .map(|b| data_encoding::BASE32_NOPAD.encode(&b));
+    crate::kit::Kit {
+        owner: s.prefs.profile.name.clone(),
+        computer,
+        made: cleis_core::now(),
+        vault: vault.display().to_string(),
+        opens_with,
+        has_password,
+        recovery,
+        recovery_made: s.vault.recovery_saved().ok().flatten().map(|ms| ms / 1000),
+        open_code: s
+            .prefs
+            .open_code
+            .as_ref()
+            .map(|c| (c.secret.clone(), c.recovery.clone())),
+        places,
+        orgs,
+        backup_key,
+    }
+}
+
+/// A role's name as shown (the built-in ones translated).
+fn tr_role(name: &str) -> String {
+    crate::i18n::tr_dynamic(name)
 }
 
 /// One round with a remote place (D-65, D-104): its token renewed if due (kept under `key`),

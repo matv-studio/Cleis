@@ -10256,3 +10256,134 @@ fn new_table_row_is_undone(cx: &mut TestAppContext) {
     });
     assert_eq!(rows(cx), before + 1, "done again");
 }
+
+/// Scenario (02/12/2026): a folder of folders with pictures, SVGs, PDFs and web pages imported
+/// into the Library; opening it and moving around stays quick (it froze the window).
+#[gpui_kit::test]
+fn many_imported_files_stay_quick(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::UploadTo;
+    use cleis_core::library::NodeKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let src = tempfile::tempdir().unwrap();
+    let top = src.path().join("Agency");
+    let mut seed = 7u32;
+    for f in 0..6 {
+        let d = top.join(format!("Client {f}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let photos: usize = std::env::var("CLEIS_PERF_PHOTOS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(8);
+        for i in 0..photos {
+            // A photo-sized picture of noise (does not compress).
+            let img = image::RgbImage::from_fn(1600, 1200, |_, _| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let b = seed.to_le_bytes();
+                image::Rgb([b[1], b[2], b[3]])
+            });
+            img.save(d.join(format!("photo {i}.png"))).unwrap();
+        }
+        for i in 0..20 {
+            let mut svg =
+                String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">"#);
+            for k in 0..400 {
+                svg.push_str(&format!(
+                    r#"<circle cx="{}" cy="{}" r="{}" fill="hsl({} 60% 50%)"/>"#,
+                    (k * 37) % 400,
+                    (k * 91) % 400,
+                    3 + k % 20,
+                    k % 360
+                ));
+            }
+            svg.push_str("</svg>");
+            std::fs::write(d.join(format!("logo {i}.svg")), svg).unwrap();
+        }
+        let pages: usize = std::env::var("CLEIS_PERF_PAGES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(100);
+        for i in 0..pages {
+            std::fs::write(
+                d.join(format!("page {i}.html")),
+                format!("<html><body><h1>Page {i}</h1></body></html>"),
+            )
+            .unwrap();
+        }
+    }
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    app.update(cx, |a, cx| {
+        a.upload_paths(
+            UploadTo {
+                space,
+                parent: None,
+                blocks: None,
+            },
+            vec![top.clone()],
+            cx,
+        )
+    });
+    let t = std::time::Instant::now();
+    cx.run_until_parked();
+    eprintln!("import: {:?}", t.elapsed());
+    let folders: Vec<_> = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let mut v: Vec<_> = s
+            .library
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.meta.kind == NodeKind::Folder)
+            .map(|(id, n)| (n.meta.title.clone(), *id))
+            .collect();
+        v.sort();
+        v
+    });
+    assert!(folders.len() >= 7, "{folders:?}");
+    let mut worst = std::time::Duration::ZERO;
+    for (name, id) in &folders {
+        let t = std::time::Instant::now();
+        let (a, id) = (app.clone(), *id);
+        cx.update_window(h.into(), |_, w, cx| {
+            a.update(cx, |a, cx| a.open_page(id, w, cx))
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let _ = cx.update_window(h.into(), |_, w, cx| w.draw(cx).clear(cx));
+        let took = t.elapsed();
+        eprintln!("{name}: {took:?}");
+        worst = worst.max(took);
+    }
+    // Moving the pointer over the window redraws it: quick once the previews are made.
+    let t = std::time::Instant::now();
+    for _ in 0..10 {
+        let _ = cx.update_window(h.into(), |_, w, cx| w.draw(cx).clear(cx));
+    }
+    eprintln!("10 frames: {:?}", t.elapsed());
+    eprintln!("worst open: {worst:?}");
+    // The previews are made small, whatever the pictures' size.
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let thumbs = s.library.files.thumbs.borrow();
+        let made: Vec<usize> = thumbs
+            .values()
+            .filter_map(|t| match t {
+                cleis_app::screens::lib_files::Thumb::Image(i) => Some(i.bytes().len()),
+                _ => None,
+            })
+            .collect();
+        eprintln!("previews: {} made of {}", made.len(), thumbs.len());
+        assert!(made.iter().all(|n| *n < 1 << 20), "{made:?}");
+    });
+}

@@ -1419,6 +1419,7 @@ dependencies = [
  "ratex-svg",
  "raw-window-handle",
  "rcgen",
+ "resvg 0.46.0",
  "rusqlite",
  "russh",
  "russh-sftp",

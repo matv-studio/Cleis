@@ -2926,7 +2926,7 @@ impl CleisApp {
         let dir = directories::UserDirs::new()
             .and_then(|u| u.document_dir().map(Path::to_path_buf))
             .unwrap_or_else(std::env::temp_dir);
-        let rx = cx.prompt_for_new_path(&dir, Some(&crate::trf!("{} recovery key.txt", name)));
+        let rx = cx.prompt_for_new_path(&dir, Some(&crate::trf!("{} recovery key.pdf", name)));
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(path))) = rx.await {
                 this.update(cx, |app, cx| app.org_recovery_to(&path, cx))
@@ -2941,11 +2941,20 @@ impl CleisApp {
         let Some(o) = s.org.as_ref() else { return };
         let Some(st) = o.state.as_ref() else { return };
         let Ok(kp) = KeyPair::generate() else { return };
-        let text = format!(
-            "Cleis recovery key — {}\nKeep it outside Cleis. Anyone holding it can open the organization's spaces.\n\n{}\n",
-            o.m.name,
-            recovery_text(&kp)
-        );
+        // Mockup 56b3: a sheet to print (a `.txt` path still gets the key as text).
+        let text = if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+        {
+            format!(
+                "Cleis recovery key — {}\nKeep it outside Cleis. Anyone holding it can open the organization's spaces.\n\n{}\n",
+                o.m.name,
+                recovery_text(&kp)
+            )
+            .into_bytes()
+        } else {
+            crate::kit::org_recovery_sheet(&org_sheet(s, o, st, recovery_text(&kp)))
+        };
         if let Err(e) = std::fs::write(path, text) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
             cx.notify();
@@ -2999,9 +3008,9 @@ impl CleisApp {
     }
 
     pub fn org_recovery_from(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let Some(kp) = std::fs::read_to_string(path)
+        let Some(kp) = std::fs::read(path)
             .ok()
-            .and_then(|t| parse_recovery(&t))
+            .and_then(|b| parse_recovery(&String::from_utf8_lossy(&b)))
         else {
             self.toast(tr("Not a Cleis recovery key"), cx);
             return;
@@ -3521,6 +3530,43 @@ pub fn org_backups(vault: &Path, m: &Membership) -> Vec<(PathBuf, u64, i64)> {
 }
 
 /// The recovery key as typed or printed: base32 of the X25519 private key, in groups.
+/// What the organization recovery key's sheet shows (56b3).
+fn org_sheet(s: &Session, o: &OrgSession, st: &State, key: String) -> crate::kit::OrgSheet {
+    let supers = st
+        .members
+        .iter()
+        .filter(|m| m.role == SUPER_ADMIN && !m.revoked)
+        .map(|m| m.name.clone())
+        .collect();
+    crate::kit::OrgSheet {
+        org: o.m.name.clone(),
+        by: s.prefs.profile.name.clone(),
+        made: cleis_core::now(),
+        key,
+        address: server_shown(&o.m),
+        server_keys: server_keys(&o.m),
+        supers,
+    }
+}
+
+/// The address as printed: the server, or "Shared folder".
+pub fn server_shown(m: &Membership) -> String {
+    if m.in_folder() {
+        tr("Shared folder").to_owned()
+    } else {
+        m.address.clone()
+    }
+}
+
+/// The server's pinned certificates, as fingerprints.
+pub fn server_keys(m: &Membership) -> Vec<String> {
+    m.pins
+        .iter()
+        .filter_map(|p| data_encoding::HEXLOWER.decode(p.as_bytes()).ok())
+        .map(|h| cleis_crypto::fingerprint_of_hash(&h))
+        .collect()
+}
+
 pub fn recovery_text(kp: &KeyPair) -> String {
     let s = data_encoding::BASE32_NOPAD.encode(&kp.secret_bytes()[..]);
     s.as_bytes()
@@ -3530,8 +3576,11 @@ pub fn recovery_text(kp: &KeyPair) -> String {
         .join("-")
 }
 
+/// The organization recovery key from a text file, or from the sheet Cleis printed (56b3): its
+/// key is a PDF string, `(XXXX-…)`.
 pub fn parse_recovery(text: &str) -> Option<KeyPair> {
-    text.lines().find_map(|l| {
+    let pieces = text.split(['(', ')']).filter(|p| p.len() < 120);
+    text.lines().chain(pieces).find_map(|l| {
         let s: String = l.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
         let b = data_encoding::BASE32_NOPAD
             .decode(s.to_ascii_uppercase().as_bytes())

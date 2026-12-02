@@ -514,7 +514,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                     button("kit", t, BtnKind::Default, true)
                         .child(icon("download", 14., t.text))
                         .child(tr("Download"))
-                        .on_click(cx.listener(|this, _, _, cx| this.save_emergency_kit(cx)))
+                        .on_click(cx.listener(|this, _, _, cx| this.save_emergency_kit(None, cx)))
                         .test_support(),
                 ),
         );

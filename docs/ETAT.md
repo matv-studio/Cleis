@@ -435,11 +435,11 @@
 
 ## Prochaines étapes
 1. Brouillon 0.3.3 non publié. Brouillon 0.3.4 (D-184, D-185) lancé le 02/12 : publication par l'utilisateur.
-2. Maquettes 56 (canevas, page « 56 · Emergency kit & e-mails ») à valider : kit d'urgence qui
-   imprime les clés (clé de récupération du compte à sa création, cases à remplir sinon ; clé des
-   sauvegardes de l'organisation ; adresse et empreinte des serveurs), feuille de la clé de
-   récupération de l'organisation (à la place du .txt), e-mails HTML d'invitation et de code.
-   Puis mise en place réelle d'un serveur d'organisation avec l'utilisateur ; En suspens 20.
+2. Maquettes 56 validées et codées (D-186) : kit d'urgence complet, feuille de la clé
+   d'organisation, e-mails HTML ; Library plus rapide avec beaucoup de fichiers. Si de très
+   gros dossiers restent lents : listes virtualisées (fichiers d'un dossier, arbre). Ensuite
+   mise en place réelle d'un serveur d'organisation sur le QNAP de l'utilisateur (SMTP OVH),
+   puis déplacement vers Windows ; En suspens 20.
 3. Essais sur les machines de l'utilisateur : collage unique (Windows, macOS, D-177), NAS réel
    (D-174), Windows Hello / Touch ID, SMTP, passerelle SMS.
 4. Google : déclarer `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de

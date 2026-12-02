@@ -223,8 +223,14 @@ pub enum SlashMode {
     Synced,
 }
 
+/// The tree's children by space and parent (`kids_of`).
+pub type KidsIndex = std::collections::HashMap<(SpaceId, Option<PageId>), Vec<PageId>>;
+
 #[derive(Default)]
 pub struct LibraryUi {
+    /// The tree's children by parent, made once per drawing of the sidebar (02/12/2026: each
+    /// row read every node again; slow with thousands of imported files).
+    pub kids_cache: std::cell::RefCell<Option<KidsIndex>>,
     pub loaded: bool,
     pub nodes: BTreeMap<PageId, Node>,
     pub open: Option<PageId>,
@@ -395,6 +401,43 @@ pub fn children(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<P
             .then_with(|| a.1.meta.created.cmp(&b.1.meta.created))
     });
     v.into_iter().map(|(id, _)| *id).collect()
+}
+
+/// `children`, read from the sidebar's index (made at its first use in this drawing).
+fn kids_of(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<PageId> {
+    let mut cache = ui.kids_cache.borrow_mut();
+    let index = cache.get_or_insert_with(|| {
+        // The same rule as `children`, all parents at once.
+        type Group<'a> = Vec<(&'a Node, PageId)>;
+        let mut by: std::collections::HashMap<(SpaceId, Option<PageId>), Group> =
+            Default::default();
+        for (id, n) in &ui.nodes {
+            if n.meta.trashed.is_some() || n.meta.template {
+                continue;
+            }
+            let parent = n.meta.parent.filter(|p| ui.nodes.contains_key(p));
+            if parent
+                .and_then(|p| ui.nodes.get(&p))
+                .is_some_and(|p| p.meta.kind == NodeKind::Table)
+            {
+                continue;
+            }
+            by.entry((n.space, parent)).or_default().push((n, *id));
+        }
+        by.into_iter()
+            .map(|(k, mut v)| {
+                v.sort_by(|a, b| {
+                    a.0.meta
+                        .order
+                        .partial_cmp(&b.0.meta.order)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.0.meta.created.cmp(&b.0.meta.created))
+                });
+                (k, v.into_iter().map(|(_, id)| id).collect())
+            })
+            .collect()
+    });
+    index.get(&(space, parent)).cloned().unwrap_or_default()
 }
 
 /// A table's rows (pages under it), in creation order.
@@ -809,6 +852,14 @@ fn status_bar(t: &Tokens, status: String) -> Div {
 // ---------- sidebar ----------
 
 fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    // The tree's index is made for this drawing only (never kept past it).
+    s.library.kids_cache.replace(None);
+    let el = sidebar_tree(s, t, cx);
+    s.library.kids_cache.replace(None);
+    el
+}
+
+fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let ui = &s.library;
     let mut list = div().flex().flex_col().px(px(8.)).pb(px(8.));
     let q = cleis_core::text::fold(ui.query.trim());
@@ -938,7 +989,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElem
             {
                 continue;
             }
-            let roots = children(ui, space, None);
+            let roots = kids_of(ui, space, None);
             let mut sec = div().flex().flex_col();
             if roots.is_empty() {
                 sec = sec.child(
@@ -1230,7 +1281,7 @@ fn tree(
     let under_page = parent
         .and_then(|p| s.library.nodes.get(&p))
         .is_some_and(|n| n.meta.kind != NodeKind::Folder);
-    let kids: Vec<PageId> = children(&s.library, space, parent)
+    let kids: Vec<PageId> = kids_of(&s.library, space, parent)
         .into_iter()
         .filter(|id| {
             !under_page
@@ -1322,7 +1373,7 @@ fn node_row(
     let Some(n) = ui.nodes.get(&id) else {
         return div().into_any_element();
     };
-    let has_kids = children(ui, n.space, Some(id)).iter().any(|k| {
+    let has_kids = kids_of(ui, n.space, Some(id)).iter().any(|k| {
         n.meta.kind == NodeKind::Folder
             || ui
                 .nodes
@@ -2073,11 +2124,16 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                     d.child(super::lib_files::list_col(150.).child(tr("Used in")))
                 }),
         );
+    let uses = if has_files {
+        super::lib_files::uses_index(s)
+    } else {
+        Default::default()
+    };
     for k in kids {
         let Some(c) = ui.nodes.get(&k) else { continue };
         // A file (D-157): its size, where it is shown; a click chooses it, two open it.
         if c.meta.kind == NodeKind::File {
-            list = list.child(super::lib_files::file_row(s, k, t, cx));
+            list = list.child(super::lib_files::file_row(s, k, &uses, t, cx));
             continue;
         }
         list = list.child(

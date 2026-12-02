@@ -776,6 +776,19 @@ pub fn dialog(s: &Session, d: &SecDialog, t: &Tokens, cx: &mut Context<CleisApp>
                                 }))
                                 .test_support(),
                         )
+                        .child({
+                            let k = key.clone();
+                            button("recovery-key-kit", t, BtnKind::Default, false)
+                                .child(icon("printer", 14., t.text))
+                                .child(tr("Emergency kit"))
+                                .tooltip(tip(tr(
+                                    "A PDF to print with this key and every other key to keep",
+                                )))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.save_emergency_kit(Some(k.clone()), cx)
+                                }))
+                                .test_support()
+                        })
                         .child(
                             button("recovery-key-done", t, BtnKind::Primary, false)
                                 .child(tr("I saved it"))

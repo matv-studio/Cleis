@@ -2353,6 +2353,38 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     faite par un administrateur porte déjà l'adresse.
   - Pourquoi : demandes du 02/12 (11:38).
 
+- **D-186 (02/12/2026) — kit d'urgence complet, feuille de la clé d'organisation, e-mails
+  HTML (maquettes 56 validées), Library rapide avec beaucoup de fichiers.**
+  - Kit (56b, 56b2, `kit.rs`) : pages A4 écrites à la main (Helvetica, Courier ; plusieurs
+    pages si besoin, pied « Kept at »). Il imprime tout ce qui est à garder : coffre et comment
+    il s'ouvre ; ligne pour le mot de passe maître (jamais imprimé) ; clé de récupération du
+    compte imprimée seulement quand le kit est fait depuis la boîte qui vient de la montrer
+    (bouton Emergency kit, `save_emergency_kit(Some(clé))`), sinon 13 cases à remplir (Cleis ne
+    la garde pas) ; clé et codes de secours du code à l'ouverture ; chaque emplacement de
+    synchronisation (principal, copies) avec ce que Cleis garde pour l'atteindre (mot de passe
+    SFTP / NAS, clé privée SSH et sa phrase, jeton GitHub qui n'expire pas ; OneDrive, Google et
+    l'appli GitHub : connexion par le navigateur, rien à noter) ; organisations (adresse,
+    empreintes du serveur, rôle ; cases pour la clé de récupération de l'organisation chez un
+    Super Admin) ; clé des sauvegardes d'organisation (gardée dans le coffre) ; étapes sur un
+    nouvel ordinateur. Pourquoi : demande de l'utilisateur (« tous les codes et clés à noter »,
+    « les clés des comptes de sync »).
+  - Feuille de la clé de récupération de l'organisation (56b3) : un PDF à la place du `.txt`
+    (un chemin en `.txt` garde le texte) ; « Use the recovery key » lit la clé dans ce PDF
+    (`parse_recovery` essaie aussi les chaînes du PDF).
+  - E-mails (56d, 56e) : texte et HTML (`multipart/alternative`, tableaux et styles en ligne).
+    Invitation : qui invite (`created_by` = l'appelant), rôle, nombre d'espaces (leurs noms sont
+    scellés), date de fin (UTC), trois étapes, code sur deux lignes. Code : sujet « 482 913 — … »,
+    10 minutes, adresse IP qui l'a demandé (`Peer`) ; pas d'heure exacte (fuseau du serveur
+    inconnu des membres).
+  - Library (signalé le 02/12 : dossiers importés avec images, SVG, PDF, HTML → « Cleis ne
+    répond plus ») : aperçus réduits à 480 px en tâche de fond (`small_image`, SVG par resvg
+    de GPUI, PNG), trois à la fois au plus (`thumbs_busy`, la lecture des morceaux se fait sur
+    le fil de l'interface) ; « Used in » d'une liste de fichiers lu une fois (`uses_index`, au
+    lieu de toutes les pages relues pour chaque ligne) ; `media_summary` groupe les nœuds une
+    fois ; l'arbre lit un index des enfants fait une fois par dessin (`kids_of`,
+    `LibraryUi::kids_cache`, vidé avant et après la barre latérale). Essai
+    `many_imported_files_stay_quick` (`CLEIS_PERF_PAGES`, `CLEIS_PERF_PHOTOS` pour grossir).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
