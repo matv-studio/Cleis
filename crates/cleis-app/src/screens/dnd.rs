@@ -365,8 +365,15 @@ impl CleisApp {
         if group(moved) != group(onto) {
             return;
         }
+        // D-184: the Contacts' folders are ordered too, apart from the Vault's.
+        let contacts = s.spaces.iter().any(|x| x.id == moved && x.for_contacts);
         let mut order: Vec<SpaceId> =
-            super::sidebar::ordered(s, s.spaces.iter().filter(|x| !x.for_contacts))
+            super::sidebar::ordered(s, s.spaces.iter().filter(|x| x.for_contacts == contacts))
+                .iter()
+                .map(|x| x.id)
+                .collect();
+        let others: Vec<SpaceId> =
+            super::sidebar::ordered(s, s.spaces.iter().filter(|x| x.for_contacts != contacts))
                 .iter()
                 .map(|x| x.id)
                 .collect();
@@ -378,6 +385,7 @@ impl CleisApp {
         };
         let id = order.remove(from);
         order.insert(to.min(order.len()), id);
+        order.extend(others);
         self.update_prefs(|p| p.space_order = order, cx);
         cx.notify();
     }

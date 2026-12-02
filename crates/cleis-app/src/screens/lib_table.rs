@@ -343,63 +343,54 @@ pub fn table_page(
         .flex()
         .flex_col()
         .child(toolbar(s, id, n, v, t, cx))
-        .child(
-            div()
+        .child(div().flex_1().min_h_0().flex().child({
+            let h = s.scrolls.handle("lib-table");
+            let n_ticked = ticked_in(&s.library.table, id).map_or(0, |set| set.len());
+            let area = div()
                 .flex_1()
                 .min_h_0()
+                .min_w_0()
+                .relative()
                 .flex()
-                .child({
-                    let h = s.scrolls.handle("lib-table");
-                    let n_ticked = ticked_in(&s.library.table, id).map_or(0, |set| set.len());
-                    let area = div()
-                        .flex_1()
-                        .min_h_0()
-                        .min_w_0()
-                        .relative()
-                        .flex()
-                        .child(
-                            div()
-                                .id("lib-table-scroll")
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_scroll()
-                                .track_scroll(&h)
-                                .child(view_body(s, id, n, v, false, t, cx)),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom_0()
-                                .h(px(10.))
-                                .child(crate::scroll::hbar(&h, t)),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .right_0()
-                                .bottom_0()
-                                .w(px(10.))
-                                .child(crate::scroll::bar(&h, t)),
-                        );
-                    // The bar of the ticked rows stays under the visible width, whatever
-                    // the scroll (a wide table would push its buttons out of sight).
+                .child(
                     div()
+                        .id("lib-table-scroll")
                         .flex_1()
                         .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(area)
-                        .when(n_ticked > 0, |d| {
-                            d.child(tick_bar(id, n_ticked, n.meta.locked, t, cx))
-                        })
+                        .overflow_scroll()
+                        .track_scroll(&h)
+                        .child(view_body(s, id, n, v, false, t, cx)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(10.))
+                        .child(crate::scroll::hbar(&h, t)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .bottom_0()
+                        .w(px(10.))
+                        .child(crate::scroll::bar(&h, t)),
+                );
+            // The bar of the ticked rows stays under the visible width, whatever
+            // the scroll (a wide table would push its buttons out of sight).
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(area)
+                .when(n_ticked > 0, |d| {
+                    d.child(tick_bar(id, n_ticked, n.meta.locked, t, cx))
                 })
-                .when(s.library.table.settings == Some(id), |d| {
-                    d.child(settings_panel(s, id, n, v, t, cx))
-                }),
-        )
+        }))
 }
 
 /// A table shown in a page (block "Table of a list").
@@ -742,10 +733,18 @@ fn toolbar(
         .child(
             div()
                 .relative()
+                // D-184: "Filter" and "Columns" as in the Vault and the Contacts.
                 .child(
-                    icon_button("lib-filter", t, "filter", true)
-                        .tooltip(tip(tr("Filter")))
-                        .when(filters > 0, |d| d.bg(t.accent_soft))
+                    button("lib-filter", t, BtnKind::Ghost, true)
+                        .child(icon("filter", 14., t.text_muted))
+                        .child(if filters > 0 {
+                            crate::trf!("Filter · {}", filters)
+                        } else {
+                            tr("Filter").to_owned()
+                        })
+                        .when(filters > 0 || ui.filter_menu == Some(id), |d| {
+                            d.bg(t.surface_active)
+                        })
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 0, cx)),
                         )
@@ -778,11 +777,27 @@ fn toolbar(
             ),
         })
         .child(
-            icon_button("lib-table-settings", t, "gear", true)
-                .tooltip(tip(tr("Columns and views")))
-                .when(ui.settings == Some(id), |d| d.bg(t.surface_active))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)))
-                .test_support(),
+            div()
+                .relative()
+                .child(
+                    button("lib-table-settings", t, BtnKind::Ghost, true)
+                        .child(icon("columns", 14., t.text_muted))
+                        .child(tr("Columns"))
+                        .when(ui.settings == Some(id), |d| d.bg(t.surface_active))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)),
+                        )
+                        .test_support(),
+                )
+                .when(ui.settings == Some(id), |d| {
+                    d.child(popup_below(
+                        menu_in(
+                            "lib-settings-in",
+                            div().child(settings_panel(s, id, n, v, t, cx)),
+                        ),
+                        px(24.),
+                    ))
+                }),
         )
         .child(
             button("lib-row-new", t, BtnKind::Primary, true)
@@ -2274,11 +2289,10 @@ fn picker(
     };
     let q = cleis_core::text::fold(p.query.read(cx).value().trim());
     let fid = f.id.clone();
+    s.nav.begin(&format!("pick {r} {fid} {q}"));
     let mut m = menu_box(t)
         .w(px(260.))
-        .max_h(px(380.))
         .id("lib-pick")
-        .overflow_y_scroll()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         // Tab from a picker's search box too: on to the next value.
         .capture_action({
@@ -2396,65 +2410,16 @@ fn picker(
                 .child(div().h(px(1.)).my(px(4.)).bg(t.line))
                 .child(clear);
         }
-        FieldKind::Choice { options } => {
-            m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
-            let mut exact = false;
-            for o in options {
-                let label = cleis_core::text::fold(&o.label);
-                if !q.is_empty() && !label.contains(&q) {
-                    continue;
-                }
-                exact |= label == q;
-                let on = matches!(value, Some(Cell::Choice(c)) if c == &o.id);
-                let oid = o.id.clone();
-                let fid = fid.clone();
-                m = m.child(
-                    div()
-                        .id(SharedString::from(format!("lib-pick-opt-{}", o.label)))
-                        .h(px(30.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .rounded(RADIUS_SM)
-                        .cursor_pointer()
-                        .when(on, |d| d.bg(t.surface_active))
-                        .hover(|d| d.bg(t.surface_hover))
-                        .child(choice_chip(t, o))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_cell(r, &fid, Some(Cell::Choice(oid.clone())), cx);
-                            this.close_pick(cx);
-                        }))
-                        .test_support(),
-                );
-            }
-            if !q.is_empty()
-                && !exact
-                && !s.library.nodes.get(&table).is_some_and(|x| x.meta.locked)
-            {
-                let typed = p.query.read(cx).value().trim().to_string();
-                let fid = fid.clone();
-                m = m.child(
-                    menu_item(
-                        "lib-pick-create",
-                        t,
-                        Some("plus"),
-                        crate::trf!("Create “{}”", typed),
-                        false,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.create_option(table, r, &fid, &typed, cx)
-                    }))
-                    .test_support(),
-                );
-            }
-            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
-        }
-        FieldKind::Multi { options } => {
+        FieldKind::Choice { options } | FieldKind::Multi { options } => {
+            let multi = matches!(f.kind, FieldKind::Multi { .. });
             m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
             let have: Vec<String> = match value {
                 Some(Cell::Choices(v)) => v.clone(),
+                Some(Cell::Choice(c)) => vec![c.clone()],
                 _ => vec![],
             };
+            let mut list = nav_list(s);
+            let mut k = 0;
             let mut exact = false;
             for o in options {
                 let label = cleis_core::text::fold(&o.label);
@@ -2465,25 +2430,39 @@ fn picker(
                 let on = have.contains(&o.id);
                 let oid = o.id.clone();
                 let fid = fid.clone();
-                m =
-                    m.child(
-                        div()
-                            .id(SharedString::from(format!("lib-pick-tag-{}", o.label)))
-                            .h(px(30.))
-                            .px(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .rounded(RADIUS_SM)
-                            .cursor_pointer()
-                            .hover(|d| d.bg(t.surface_hover))
-                            .child(check_box(t, on))
-                            .child(choice_chip(t, o))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_choice(r, &fid, &oid, cx)
-                            }))
-                            .test_support(),
-                    );
+                let act: NavAct = std::rc::Rc::new(move |this, _, cx| {
+                    if multi {
+                        this.toggle_choice(r, &fid, &oid, cx)
+                    } else {
+                        this.set_cell(r, &fid, Some(Cell::Choice(oid.clone())), cx);
+                        this.close_pick(cx);
+                    }
+                });
+                let sel = s.nav.line(Some(k), act.clone());
+                k += 1;
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "lib-pick-{}-{}",
+                            if multi { "tag" } else { "opt" },
+                            o.label
+                        )))
+                        .h(px(30.))
+                        .flex_none()
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .when(on && !multi, |d| d.bg(t.surface_active))
+                        .when(sel, |d| d.bg(t.surface_hover))
+                        .hover(|d| d.bg(t.surface_hover))
+                        .when(multi, |d| d.child(check_box(t, on)))
+                        .child(choice_chip(t, o))
+                        .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
+                        .test_support(),
+                );
             }
             if !q.is_empty()
                 && !exact
@@ -2491,7 +2470,12 @@ fn picker(
             {
                 let typed = p.query.read(cx).value().trim().to_string();
                 let fid = fid.clone();
-                m = m.child(
+                let act: NavAct = std::rc::Rc::new(move |this, _, cx| {
+                    this.create_option(table, r, &fid, &typed, cx)
+                });
+                let sel = s.nav.line(Some(k), act.clone());
+                let typed = p.query.read(cx).value().trim().to_string();
+                list = list.child(
                     menu_item(
                         "lib-pick-create",
                         t,
@@ -2499,13 +2483,15 @@ fn picker(
                         crate::trf!("Create “{}”", typed),
                         false,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.create_option(table, r, &fid, &typed, cx)
-                    }))
+                    .when(sel, |d| d.bg(t.surface_hover))
+                    .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
                     .test_support(),
                 );
             }
-            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
+            m = m
+                .child(list)
+                .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                .child(nav_clear(s, &fid, r, t, cx));
         }
         FieldKind::Relation { table: other } => {
             m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
@@ -2524,42 +2510,50 @@ fn picker(
                 }
                 Some((o, on)) => {
                     let rows = view_rows(s, o, on, None);
-                    let mut n_shown = 0;
+                    let mut list = nav_list(s);
+                    let mut k = 0;
                     for row in rows {
                         let title = title_of(&s.library, row);
                         if !q.is_empty() && !cleis_core::text::fold(&title).contains(&q) {
                             continue;
                         }
-                        n_shown += 1;
-                        if n_shown > 60 {
+                        if k >= 60 {
                             break;
                         }
                         let checked = have.contains(&row);
                         let fid = fid.clone();
                         let ic = s.library.nodes.get(&row).and_then(|x| x.meta.icon.clone());
-                        m = m.child(
+                        let act: NavAct = std::rc::Rc::new(move |this, _, cx| {
+                            this.toggle_relation(r, &fid, row, cx)
+                        });
+                        let sel = s.nav.line(Some(k), act.clone());
+                        k += 1;
+                        list = list.child(
                             div()
                                 .id(SharedString::from(format!("lib-pick-rel-{row}")))
                                 .h(px(30.))
+                                .flex_none()
                                 .px(px(8.))
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
                                 .rounded(RADIUS_SM)
                                 .cursor_pointer()
+                                .when(sel, |d| d.bg(t.surface_hover))
                                 .hover(|d| d.bg(t.surface_hover))
                                 .child(check_box(t, checked))
                                 .child(page_icon(t, ic.as_deref(), NodeKind::Page, 14.))
                                 .child(div().flex_1().truncate().child(title))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_relation(r, &fid, row, cx)
-                                }))
+                                .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
                                 .test_support(),
                         );
                     }
+                    m = m.child(list);
                 }
             }
-            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
+            m = m
+                .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                .child(nav_clear(s, &fid, r, t, cx));
         }
         FieldKind::People => {
             let people = people_of(s, space);
@@ -2584,22 +2578,30 @@ fn picker(
             } else {
                 m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
             }
+            let mut list = nav_list(s);
+            let mut k = 0;
             for (mid, name) in people {
                 if !q.is_empty() && !cleis_core::text::fold(&name).contains(&q) {
                     continue;
                 }
                 let on = have.contains(&mid);
                 let fid = fid.clone();
-                m = m.child(
+                let act: NavAct =
+                    std::rc::Rc::new(move |this, _, cx| this.toggle_person(r, &fid, mid, cx));
+                let sel = s.nav.line(Some(k), act.clone());
+                k += 1;
+                list = list.child(
                     div()
                         .id(SharedString::from(format!("lib-pick-person-{mid}")))
                         .h(px(30.))
+                        .flex_none()
                         .px(px(8.))
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .rounded(RADIUS_SM)
                         .cursor_pointer()
+                        .when(sel, |d| d.bg(t.surface_hover))
                         .hover(|d| d.bg(t.surface_hover))
                         .child(check_box(t, on))
                         .child(super::agenda::tiny_face(
@@ -2608,29 +2610,19 @@ fn picker(
                             &cleis_core::work::Person::Member(mid),
                         ))
                         .child(name)
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.toggle_person(r, &fid, mid, cx)),
-                        )
+                        .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
                         .test_support(),
                 );
             }
+            m = m.child(list);
         }
         FieldKind::Contact => {
             m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
+            let mut list = nav_list(s);
+            let mut k = 0;
             // Not in the contacts: the name typed is the value (a brand, a company…).
             let typed = p.query.read(cx).value().trim().to_owned();
-            if !typed.is_empty() {
-                let fid = fid.clone();
-                let label = crate::trf!("Use “{}”", typed);
-                m = m.child(
-                    menu_item("lib-pick-contact-typed", t, Some("plus"), label, false)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_cell(r, &fid, Some(Cell::Text(typed.clone())), cx);
-                            this.close_pick(cx);
-                        }))
-                        .test_support(),
-                );
-            }
+            // D-184: a contact found comes first (Enter takes it), the name typed after.
             let mut shown = 0;
             for c in &s.contacts {
                 let name = c.display_name();
@@ -2643,7 +2635,13 @@ fn picker(
                 }
                 let cid = c.id;
                 let fid = fid.clone();
-                m = m.child(
+                let act: NavAct = std::rc::Rc::new(move |this, _, cx| {
+                    this.set_cell(r, &fid, Some(Cell::Contact(cid)), cx);
+                    this.close_pick(cx);
+                });
+                let sel = s.nav.line(Some(k), act.clone());
+                k += 1;
+                list = list.child(
                     menu_item(
                         format!("lib-pick-contact-{cid}"),
                         t,
@@ -2651,18 +2649,65 @@ fn picker(
                         name,
                         false,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_cell(r, &fid, Some(Cell::Contact(cid)), cx);
-                        this.close_pick(cx);
-                    }))
+                    .when(sel, |d| d.bg(t.surface_hover))
+                    .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
                     .test_support(),
                 );
             }
-            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(clear);
+            if !typed.is_empty() {
+                let fid = fid.clone();
+                let label = crate::trf!("Use “{}”", typed);
+                let act: NavAct = std::rc::Rc::new(move |this, _, cx| {
+                    this.set_cell(r, &fid, Some(Cell::Text(typed.clone())), cx);
+                    this.close_pick(cx);
+                });
+                let sel = s.nav.line(Some(k), act.clone());
+                list = list.child(
+                    menu_item("lib-pick-contact-typed", t, Some("plus"), label, false)
+                        .when(sel, |d| d.bg(t.surface_hover))
+                        .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
+                        .test_support(),
+                );
+            }
+            m = m
+                .child(list)
+                .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                .child(nav_clear(s, &fid, r, t, cx));
         }
         _ => {}
     }
-    m.into_any_element()
+    key_nav(m, cx).into_any_element()
+}
+
+/// The lines of a cell's picker, scrolled by the keyboard (D-184).
+fn nav_list(s: &Session) -> gpui_kit::Stateful<Div> {
+    div()
+        .id("lib-pick-list")
+        .flex()
+        .flex_col()
+        .max_h(px(300.))
+        .overflow_y_scroll()
+        .track_scroll(&s.nav.scroll)
+}
+
+/// Clear, reached by the keyboard too (last line).
+fn nav_clear(
+    s: &Session,
+    fid: &str,
+    r: PageId,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let fid = fid.to_owned();
+    let act: NavAct = std::rc::Rc::new(move |this, _, cx| {
+        this.set_cell(r, &fid, None, cx);
+        this.close_pick(cx);
+    });
+    let sel = s.nav.line(None, act.clone());
+    menu_item("lib-pick-clear", t, Some("x"), tr("Clear"), false)
+        .when(sel, |d| d.bg(t.surface_hover))
+        .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
+        .test_support()
 }
 
 fn tr_dyn(s: &str) -> String {
@@ -3230,6 +3275,34 @@ fn field_editor(
     d
 }
 
+/// A table's column dragged in its Columns menu (D-184).
+#[derive(Clone)]
+pub struct FieldDrag {
+    pub table: PageId,
+    pub field: String,
+    pub name: SharedString,
+}
+
+impl gpui_kit::Render for FieldDrag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = crate::theme::tokens(cx).clone();
+        div()
+            .px(px(8.))
+            .h(px(28.))
+            .flex()
+            .items_center()
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .rounded(RADIUS_MD)
+            .shadow_lg()
+            .child(self.name.clone())
+    }
+}
+
+/// Columns (D-184, mockup 55a): the menu under its button, as in the Vault and the Contacts —
+/// Shown then Hidden, dragged by their handle, a box to show or hide, › for a column's
+/// settings, Add a column at the end.
 fn settings_panel(
     s: &Session,
     id: PageId,
@@ -3238,116 +3311,145 @@ fn settings_panel(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .rounded(RADIUS_MD)
-        .border_1()
-        .border_color(t.line);
-    let count = n.fields.len();
-    for (i, f) in n.fields.iter().enumerate() {
-        let shown = v.is_none_or(|v| !v.hidden.contains(&f.id));
-        let fid = f.id.clone();
-        let vid = v.map(|v| v.id.clone()).unwrap_or_default();
-        list = list.child(
-            div()
-                .h(px(36.))
-                .px(px(8.))
+    let locked = n.meta.locked;
+    let vid = v.map(|v| v.id.clone()).unwrap_or_default();
+    let is_shown = |f: &Field| v.is_none_or(|v| !v.hidden.contains(&f.id));
+    let head = |label: &str| {
+        div()
+            .px(px(8.))
+            .pt(px(6.))
+            .pb(px(2.))
+            .text_size(TEXT_XS)
+            .font_weight(W_MEDIUM)
+            .text_color(t.text_muted)
+            .child(crate::i18n::tr_owned(label))
+    };
+    let mut m = menu_box(t)
+        .relative()
+        .w(px(290.))
+        .max_h(px(560.))
+        .id("lib-table-settings-panel")
+        .overflow_y_scroll()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    for shown_part in [true, false] {
+        let part: Vec<(usize, &Field)> = n
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| is_shown(f) == shown_part)
+            .collect();
+        if part.is_empty() {
+            continue;
+        }
+        if !shown_part {
+            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line));
+        }
+        m = m.child(head(if shown_part { "Shown" } else { "Hidden" }));
+        for (i, f) in part {
+            let fid = f.id.clone();
+            let title = f.id == TITLE;
+            let open = s.library.table.set_open.as_deref() == Some(f.id.as_str());
+            let drag = FieldDrag {
+                table: id,
+                field: f.id.clone(),
+                name: f.name.clone().into(),
+            };
+            let row = div()
+                .id(SharedString::from(format!("lib-set-row-{}", f.id)))
+                .group("lib-set-row")
+                .h(px(28.))
+                .flex_none()
+                .px(px(6.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .when(i > 0, |d| d.border_t_1().border_color(t.line))
-                .child(icon(field_icon(&f.kind), 13., t.text_muted))
-                .child(
+                .rounded(RADIUS_SM)
+                .hover(|d| d.bg(t.surface_hover))
+                .when(open, |d| d.bg(t.surface_hover))
+                .when(!locked, |d| {
+                    d.on_drag(drag, |d: &FieldDrag, _, _, cx| cx.new(|_| d.clone()))
+                        .drag_over::<FieldDrag>(|d, _, _, cx| {
+                            d.bg(crate::theme::tokens(cx).selection)
+                        })
+                        .on_drop(cx.listener(move |this, d: &FieldDrag, _, cx| {
+                            if d.table == id {
+                                this.move_field(id, &d.field, i, cx);
+                            }
+                        }))
+                })
+                .child(icon("grip", 14., t.text_faint))
+                .child({
+                    let (fid, vid) = (fid.clone(), vid.clone());
+                    let shown = shown_part;
+                    div()
+                        .id(SharedString::from(format!("lib-set-show-{}", f.id)))
+                        .size(px(16.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(RADIUS_SM)
+                        .border_1()
+                        .border_color(if shown { t.primary } else { t.line_strong })
+                        .when(shown, |d| {
+                            d.bg(t.primary).child(icon("check", 12., t.primary_ink))
+                        })
+                        .when(title, |d| d.opacity(0.5))
+                        .when(!title, |d| {
+                            d.cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.hide_field(id, &vid, &fid, shown, cx)
+                                }))
+                        })
+                        .test_support()
+                })
+                .child(icon(field_icon(&f.kind), 14., t.text_muted))
+                .child({
+                    let fid = fid.clone();
                     div()
                         .id(SharedString::from(format!("lib-set-open-{}", f.id)))
                         .flex_1()
                         .min_w_0()
+                        .h_full()
                         .flex()
                         .items_center()
                         .gap(px(4.))
                         .cursor_pointer()
                         .child(div().flex_1().truncate().child(f.name.clone()))
-                        .child(icon(
-                            if s.library.table.set_open.as_deref() == Some(f.id.as_str()) {
-                                "chevron"
-                            } else {
-                                "chevronR"
-                            },
-                            11.,
-                            t.text_faint,
-                        ))
-                        .on_click({
-                            let fid = fid.clone();
-                            cx.listener(move |this, _, _, cx| {
-                                if let Some(s) = this.session() {
-                                    let ui = &mut s.library.table;
-                                    ui.set_open = if ui.set_open.as_deref() == Some(fid.as_str()) {
-                                        None
-                                    } else {
-                                        Some(fid.clone())
-                                    };
-                                }
-                                cx.notify();
-                            })
+                        .when(title, |d| d.child(icon("lock", 12., t.text_faint)))
+                        .when(!locked, |d| {
+                            d.child(icon(
+                                if open { "chevron" } else { "chevronR" },
+                                12.,
+                                t.text_faint,
+                            ))
                         })
-                        .test_support(),
-                )
-                .child(
-                    icon_button(
-                        SharedString::from(format!("lib-set-up-{}", f.id)),
-                        t,
-                        "chevronL",
-                        true,
-                    )
-                    .tooltip(tip(tr("Further left")))
-                    .when(i == 0, |d| d.opacity(0.3))
-                    .on_click({
-                        let fid = fid.clone();
-                        cx.listener(move |this, _, _, cx| {
-                            this.move_field(id, &fid, i.saturating_sub(1), cx)
-                        })
-                    })
-                    .test_support(),
-                )
-                .child(
-                    icon_button(
-                        SharedString::from(format!("lib-set-down-{}", f.id)),
-                        t,
-                        "chevronR",
-                        true,
-                    )
-                    .tooltip(tip(tr("Further right")))
-                    .when(i + 1 == count, |d| d.opacity(0.3))
-                    .on_click({
-                        let fid = fid.clone();
-                        cx.listener(move |this, _, _, cx| this.move_field(id, &fid, i + 1, cx))
-                    })
-                    .test_support(),
-                )
-                // The title has no switch (always shown): its room kept, so the arrows line up.
-                .when(f.id == TITLE, |d| d.child(div().w(px(26.)).flex_none()))
-                .when(f.id != TITLE, |d| {
-                    d.child(
-                        switch(
-                            SharedString::from(format!("lib-set-show-{}", f.id)),
-                            t,
-                            shown,
-                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.hide_field(id, &vid, &fid, shown, cx)
+                            if let Some(s) = this.session() {
+                                let ui = &mut s.library.table;
+                                ui.set_open = if ui.set_open.as_deref() == Some(fid.as_str()) {
+                                    None
+                                } else {
+                                    Some(fid.clone())
+                                };
+                            }
+                            cx.notify();
                         }))
-                        .test_support(),
-                    )
-                }),
-        );
-        if s.library.table.set_open.as_deref() == Some(f.id.as_str()) && !n.meta.locked {
-            list = list.child(field_editor(s, id, f, t, cx));
+                        .test_support()
+                });
+            m = m.child(row.test_support());
+            if open && !locked {
+                m = m.child(
+                    div()
+                        .px(px(6.))
+                        .pb(px(6.))
+                        .child(field_editor(s, id, f, t, cx)),
+                );
+            }
         }
     }
     let menus_open = s.library.table.add_field.is_some() || s.ctx.is_some();
-    div()
-        .id("lib-table-settings-panel")
+    m = m
         // A click elsewhere closes it (30/11/2026), not while one of its menus is open.
         .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
             if menus_open {
@@ -3360,79 +3462,45 @@ fn settings_panel(
                 s.library.table.settings_closed = Some((id, std::time::Instant::now()));
                 cx.notify();
             }
-        }))
-        .w(px(320.))
-        .flex_none()
-        .border_l_1()
-        .border_color(t.line)
-        .bg(t.chrome)
-        .p(px(16.))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .overflow_y_scroll()
-        .child(
+        }));
+    if !locked {
+        m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
             div()
-                .flex()
-                .items_center()
-                .child(div().flex_1().font_weight(W_STRONG).child(tr("Columns")))
+                .relative()
                 .child(
-                    icon_button("lib-set-close", t, "x", true)
-                        .tooltip(tip(tr("Close")))
+                    menu_item("lib-set-add", t, Some("plus"), tr("Add a column"), false)
                         .on_click(
-                            cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)),
+                            cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 2, cx)),
                         )
                         .test_support(),
-                ),
-        )
-        .child(
-            div()
-                .text_size(TEXT_XS)
-                .text_color(t.text_muted)
-                .child(tr("Shown in this view, in this order")),
-        )
-        .child(list)
-        .when(!n.meta.locked, |d| {
-            d.child(
-                div()
-                    .relative()
-                    .child(
-                        button("lib-set-add", t, BtnKind::Default, true)
-                            .child(icon("plus", 13., t.text))
-                            .child(tr("Add a column"))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 2, cx)),
+                )
+                .when(s.library.table.add_field == Some(id), |d| {
+                    let mut am = menu_box(t).w(px(200.)).id("lib-add-field-menu");
+                    for (k, label) in KINDS {
+                        let k = *k;
+                        let kind = kind_from(k, "EUR");
+                        am = am.child(
+                            menu_item(
+                                format!("lib-add-field-{k}"),
+                                t,
+                                Some(field_icon(&kind)),
+                                *label,
+                                false,
                             )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.add_table_field(id, k, window, cx)
+                            }))
                             .test_support(),
-                    )
-                    .when(s.library.table.add_field == Some(id), |d| {
-                        let mut m = menu_box(t).w(px(200.)).id("lib-add-field-menu");
-                        for (k, label) in KINDS {
-                            let k = *k;
-                            let kind = kind_from(k, "EUR");
-                            m = m.child(
-                                menu_item(
-                                    format!("lib-add-field-{k}"),
-                                    t,
-                                    Some(field_icon(&kind)),
-                                    *label,
-                                    false,
-                                )
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.add_table_field(id, k, window, cx)
-                                }))
-                                .test_support(),
-                            );
-                        }
-                        d.child(popup_below_left(
-                            menu_in("lib-menu-in", div().child(m)),
-                            px(28.),
-                        ))
-                    }),
-            )
-        })
-        .test_support()
-        .into_any_element()
+                        );
+                    }
+                    d.child(popup_below_left(
+                        menu_in("lib-menu-in", div().child(am)),
+                        px(28.),
+                    ))
+                }),
+        );
+    }
+    m.test_support().into_any_element()
 }
 
 /// The menu of a table's "+": the kinds of column, under it, its right edge on the "+"'s.
@@ -4360,24 +4428,33 @@ impl CleisApp {
         });
         st.update(cx, |i, cx| i.focus(window, cx));
         let fid = field.to_owned();
-        let sub = cx.subscribe_in(&st, window, move |this, input, ev: &InputEvent, _, cx| {
-            // A date typed, then Enter: kept.
-            if is_date && matches!(ev, InputEvent::PressEnter { .. }) {
-                let v = input.read(cx).value().to_string();
-                match Cell::parse(&FieldKind::Date, &v) {
-                    Ok(Some(c)) => {
-                        this.set_cell(row, &fid, Some(c), cx);
-                        this.close_pick(cx);
-                    }
-                    _ => {
-                        if let Some(s) = this.session() {
-                            s.toast = Some(tr("Not a date").into());
+        let sub = cx.subscribe_in(
+            &st,
+            window,
+            move |this, input, ev: &InputEvent, window, cx| {
+                // D-184: Enter takes the line chosen (the top result while typing).
+                if !is_date && matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.nav_enter(window, cx);
+                    return;
+                }
+                // A date typed, then Enter: kept.
+                if is_date && matches!(ev, InputEvent::PressEnter { .. }) {
+                    let v = input.read(cx).value().to_string();
+                    match Cell::parse(&FieldKind::Date, &v) {
+                        Ok(Some(c)) => {
+                            this.set_cell(row, &fid, Some(c), cx);
+                            this.close_pick(cx);
+                        }
+                        _ => {
+                            if let Some(s) = this.session() {
+                                s.toast = Some(tr("Not a date").into());
+                            }
                         }
                     }
                 }
-            }
-            cx.notify()
-        });
+                cx.notify()
+            },
+        );
         let month = self
             .session()
             .and_then(|s| s.library.nodes.get(&row))
@@ -4403,6 +4480,7 @@ impl CleisApp {
     pub fn close_pick(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             s.library.table.pick = None;
+            s.nav.reset();
         }
         cx.notify();
     }

@@ -2532,7 +2532,7 @@ pub fn library_shot(
         }
         "trash" => app.lib_mode(crate::screens::library::LibMode::Trash, cx),
         "templates" => app.lib_mode(crate::screens::library::LibMode::Templates, cx),
-        "new" | "options" => {
+        "new" | "options" | "new-wide" | "new-in" => {
             if let Some(p) = find(app, "Projects") {
                 app.open_page(p, window, cx);
             }
@@ -2546,6 +2546,13 @@ pub fn library_shot(
                 );
                 if what == "options" {
                     app.new_page_options(cx);
+                }
+                if what == "new-wide" {
+                    app.pick_template(cleis_core::templates::Template::MeetingNotes, None, cx);
+                    app.toggle_new_previews(cx);
+                }
+                if what == "new-in" {
+                    app.toggle_new_page_in(cx);
                 }
             }
         }

@@ -2278,6 +2278,48 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   même mise en page Activity / Health / Settings ; la grille de New page ; le déplacement d'une
   organisation (D-181).
 
+- **D-184 (02/12/2026) — maquettes 55 validées, demandes du 02/12 au matin.** Maquettes 55
+  (canevas, page « 55 · Consistency ») validées par l'utilisateur : 55a A, 55b, 55c, 55d A, 55e A+B.
+  - Colonnes (55a A) : Library › Columns devient le menu sous son bouton, comme Vault et Contacts
+    (Shown puis Hidden, poignée pour glisser `FieldDrag`, case, › pour régler la colonne sur place,
+    Add a column) ; les boutons « Filter » et « Columns » de la Library prennent la forme texte du
+    Vault (Filter · n). Les filtres étaient déjà en menu dans Vault et Library ; les Contacts n'ont
+    pas de filtre (en suspens 19).
+  - Customize des Contacts (55b) : poignée et croix sur les lignes, poignée et croix sur les
+    dossiers (glisser = ordre, `space_order` tient aussi les dossiers de contacts), croix au rouge
+    doux (`danger_text`, croix sombre) partout, Vault compris. Étiquettes : pas d'ordre à glisser.
+  - Corbeille commune (55c) : `trash::common` (Trash, nombre, Empty trash ; Name, From, Deleted ;
+    Restore et Delete au survol ; même état vide) pour Vault, Contacts, Library. Date = `updated`
+    pour un élément ou un contact (pas de date de suppression propre).
+  - Health et Activity dans le cadre de Settings (55d A, `ui::tool_frame`) : à gauche les sortes
+    (Health : Summary, Weak, Reused, Over a year old, No 2FA ; coffres ; espaces — Activity :
+    les actions, les membres), au milieu titre, recherche, filtres restants, liste.
+  - Change (55d) : la carte de la maquette 43 sert partout : le mot de passe actuel (œil), le
+    nouveau proposé (modifiable, ↻), « Change it on the site » (`https://hôte/.well-known/
+    change-password`, URL normalisée par le W3C), Cancel, Apply. Le bouton Generate du champ est
+    retiré : clic droit › Generate a password ouvre la même carte.
+  - New page (55e) : liste compacte par défaut (nom, description, Entrée sur le choisi) ; l'icône
+    `widen` passe à liste + aperçu de la structure du modèle (`template_preview`), largeur animée
+    (`Moves`), aperçu en fondu (`ui::fade_in`). Choix gardé le temps de la session. « In » choisit
+    la section (organisation ou Private) : `new_page_in`.
+  - Library : icône `widen` / `narrow` en haut à droite d'une page pour la pleine largeur ; onglet
+    Cleis icons d'abord et ouvert par défaut, recherche dans les deux onglets, ~50 icônes Cleis de
+    plus (dessinées pour Cleis, `icons.js`).
+  - Saisie à choix (cellules de la Library) : `ui::KeyNav` — flèches haut / bas (la liste défile
+    jusqu'à la ligne), Entrée = la ligne choisie, la première tant qu'on tape. Le formulaire Task
+    prenait déjà le premier trouvé à l'Entrée ; ses flèches restent à faire.
+  - Calendrier : volets From Cleis et Reminders se replient en animation (`ui::fold_out`) ; la
+    fiche d'une tâche se ferme au clic ailleurs ; toutes les cartes ont la même hauteur (titre puis
+    durée et visages), la carte fine seulement quand le jour du mois manque de place (`TALL_H`) ;
+    vue Team : le volet de droite reste, avec mes tâches et celles des personnes et groupes
+    montrés ; une tâche nouvelle sans personne choisie est à son auteur (son visage) ; People d'une
+    tâche = membres (soi compris, « (you) ») et un nom libre (« Use “…” », `Task::named`), plus les
+    contacts (gardés pour un événement).
+  - Sélection au rectangle (`marquee.rs`) : glisser depuis une zone vide trace un rectangle à
+    l'accent ; cartes du calendrier (`several`), blocs d'une page (`blocks_selected`).
+  - Vault : un abonnement à None avec un prix n'entre plus dans les totaux (`Plan::counts`).
+  - Pourquoi : demandes de l'utilisateur du 02/12 (09:54 à 10:24).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
@@ -2298,6 +2340,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     et demander la vérification (utilisateur).
 16. Signature des paquets de mise à jour (D-74) : clé Ed25519 gardée dans les secrets du dépôt,
     à créer par l'utilisateur.
-18. Maquettes à faire (D-183) : panneau Columns commun, Customize des Contacts, page de
-    corbeille commune, mise en page commune Activity / Health / Settings, grille de New page ;
-    puis le déplacement d'une organisation (D-181, maquette 54 à valider).
+18. ~~Maquettes de cohérence~~ (D-184). Reste : le déplacement d'une organisation (D-181,
+    maquette 54 à valider).
+19. Filtres des Contacts (Vault et Library en ont, en menu) ; flèches du clavier dans les menus
+    People / Project du formulaire Task (Entrée y prend déjà le premier).

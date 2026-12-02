@@ -207,7 +207,7 @@ for theme in ${THEMES:-dark}; do
   for m in bell new-work people share; do
     shot "cal-$m-$theme" --demo --unlocked --tab calendar --menu $m --theme $theme
   done
-  for f in board calendar grading insert new options person project social templates trash workflow; do
+  for f in board calendar grading insert new new-wide new-in options person project social templates trash workflow; do
     shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
   done
   shot "account-pick-google-$theme" --demo --unlocked --tab settings --page account --menu pick-google --theme $theme

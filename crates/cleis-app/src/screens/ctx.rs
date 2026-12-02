@@ -2016,7 +2016,8 @@ fn password_field_menu(
             false,
         ),
         cx,
-        move |this, window, cx| this.generate_password(id, window, cx),
+        // D-184: through the card of Health's Change (see it, change it on the site, Apply).
+        move |this, window, cx| this.open_health_change(id, window, cx),
     ));
     if !e.password_history.is_empty() {
         r.row(act(

@@ -112,9 +112,12 @@ impl Plan {
             .map(|p| p.yearly_cents() * i64::from(self.licenses.unwrap_or(1)))
     }
     /// Whether it is paid for now (01/12/2026): an Off or Pending subscription is not in the
-    /// totals of the list.
+    /// totals of the list, nor one set to None with a price typed (D-184).
     pub fn counts(&self) -> bool {
-        !matches!(self.subscription, Subscription::Off | Subscription::Pending)
+        !matches!(
+            self.subscription,
+            Subscription::None | Subscription::Off | Subscription::Pending
+        )
     }
 }
 
@@ -831,9 +834,11 @@ mod plan_tests {
         assert_eq!(e.running_yearly_cents(), Some((1044, "EUR".into())));
         e.subscription = Subscription::Active;
         assert_eq!(e.running_yearly_cents(), Some((7044, "EUR".into())));
-        // A price without a subscription state still counts.
+        // D-184: a price typed with the subscription at None is not counted either.
         let mut one = Entry::new(SpaceId::new(), "Font");
         one.price = Some(Money::new(3000, "EUR", Some(Period::Year)));
+        assert_eq!(one.running_yearly_cents(), None);
+        one.subscription = Subscription::Active;
         assert_eq!(one.running_yearly_cents(), Some((3000, "EUR".into())));
     }
 

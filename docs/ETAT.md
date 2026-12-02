@@ -153,6 +153,17 @@
   `move-entry`, `move-where`, `move-copy`, `move-switch`, `move-notice`. À valider avant le code.
 - Charte : version du 01/12 (autre compte) remise dans le document du projet.
 
+## 02/12/2026 matin (maquettes 55 validées, D-184)
+- Maquettes 55 (cohérence) publiées sur le canevas, validées : Columns en menu partout, Customize
+  des Contacts, corbeille commune, Health / Activity dans le cadre de Settings, New page compact
+  ou étendu. Codé avec les demandes du matin (pleine largeur, icônes Cleis, saisie à choix au
+  clavier, volets animés, cartes de même hauteur, volet Team, assignation par défaut, rectangle
+  de sélection, total sans abonnement None, carte Change). Détail : D-184.
+- Vérifié : format, clippy, essais de `cleis-core` et `e2e` ; les essais `org`, `cloud`, `lang`
+  et ceux du serveur passent par la CI (disque du conteneur trop plein pour les relier ici).
+- Restent : « En suspens » 18 (maquette 54) et 19 (filtres des Contacts, flèches du formulaire
+  Task) ; essais e2e des nouveautés à écrire.
+
 ## 02/12/2026 nuit (corrections de l'audit, D-183, 0.3.3)
 - Lots A à E de `docs/AUDIT-2026-12-02.md` corrigés en autonomie (demande de l'utilisateur),
   vérifiés lot par lot (format, analyse, essais, captures EN/FR/1100×700) ; Reminders se replie

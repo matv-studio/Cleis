@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-183,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-184,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -392,3 +392,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `Session::side_flip`, `library.flip`). Une largeur qui change : `move_to` + `Moves::track`.
 - Pluriels : `i18n::plural(n, "{} contact", "{} contacts")` (jamais « item(s) »). Un contact
   ouvert depuis ailleurs : `show_contact`. Mode démo connu partout : `org_move::shown()`.
+- Menus à saisie (D-184) : `ui::KeyNav` (`s.nav`) — au rendu `begin(clé)` puis `line(enfant, act)`
+  par ligne ; la boîte passe par `key_nav(el, cx)` (Haut / Bas) et l'Entrée de sa recherche par
+  `nav_enter` ; `reset` à la fermeture. La liste qui défile : `track_scroll(&s.nav.scroll)`.
+- Rectangle de sélection (D-184) : `marquee::begin(zone)` au rendu, `marquee::mark(zone, clé)` dans
+  chaque élément (parent `relative`), `marquee::area(s, el, zone, t, pick, cx)` sur le conteneur ;
+  le clic qui finit un rectangle : `marquee::just_drawn`.
+- Corbeilles (D-184) : `trash::common` + `TrashLine` ; Restore / Delete au survol (essais :
+  `w.hover(row_id)` avant le clic). Health et Activity : `ui::tool_frame`.

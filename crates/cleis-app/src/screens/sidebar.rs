@@ -703,9 +703,10 @@ pub fn remove_badge(
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(t.danger_solid)
+        // D-184 (mockup 55b): the softer red, its cross dark.
+        .bg(t.danger_text)
         .cursor_pointer()
-        .child(icon("x", 10., gpui_kit::white()))
+        .child(icon("x", 10., t.bg))
         .tooltip(tip(tooltip))
         .on_click(on_click)
         .test_support()

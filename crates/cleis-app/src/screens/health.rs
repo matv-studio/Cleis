@@ -9,7 +9,7 @@ use cleis_core::health::{Issue, Policy, scan_by};
 use cleis_core::{EntryId, SpaceId};
 use gpui_kit::TestSupportExt;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Hsla, SharedString, Window, deferred, div, px};
+use gpui_kit::{Context, SharedString, Window, div, px};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IssueKind {
@@ -117,45 +117,6 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             .map(|sp| crate::i18n::space(&sp.name))
             .unwrap_or_default()
     };
-    let stat = |id: &'static str,
-                n: usize,
-                label: &str,
-                color: Hsla,
-                kind: IssueKind,
-                cx: &mut Context<CleisApp>| {
-        let on = ui.only == kind && kind != IssueKind::Any;
-        section(t)
-            .gap(px(2.))
-            .when(on, |d| d.border_color(t.accent_text))
-            .child(
-                div()
-                    .text_size(TEXT_XL)
-                    .line_height(px(26.))
-                    .font_weight(W_STRONG)
-                    .text_color(color)
-                    .child(n.to_string()),
-            )
-            .child(
-                div()
-                    .text_size(TEXT_SM)
-                    .text_color(t.text_muted)
-                    .child(crate::i18n::tr_owned(label)),
-            )
-            .id(id)
-            .flex_1()
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(s) = this.session() {
-                    s.health.only = if s.health.only == kind {
-                        IssueKind::Any
-                    } else {
-                        kind
-                    };
-                }
-                cx.notify();
-            }))
-            .test_support()
-    };
     let head_cell = |w: f32, label: &str| {
         let d = div()
             .px(px(12.))
@@ -227,33 +188,6 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
         let users = cleis_core::health::using_password(&entries, &typed);
         found_card(s, &users, &findings, t, cx)
     });
-    let label = ui
-        .space
-        .map(space_name)
-        .unwrap_or_else(|| tr("All spaces").into());
-    let mut menu = menu_box(t).top(px(32.)).right_0().w(px(220.)).child(
-        menu_item("hs-all", t, None, tr("All spaces"), false)
-            .on_click(cx.listener(|this, _, _, cx| this.health_space(None, cx)))
-            .test_support(),
-    );
-    for sp in s
-        .spaces
-        .iter()
-        .filter(|sp| !sp.for_contacts && ui.vault.as_ref().is_none_or(|v| s.scope_has(v, sp.id)))
-    {
-        let id = sp.id;
-        menu = menu.child(
-            menu_item(
-                format!("hs-{id}"),
-                t,
-                None,
-                crate::i18n::space(&sp.name),
-                false,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.health_space(Some(id), cx)))
-            .test_support(),
-        );
-    }
     // Mockup 32e: with an organization, the vault comes first (personal, then each one).
     use crate::app::Scope;
     let mut vaults: Vec<(Option<Scope>, String, Option<&str>, String)> =
@@ -272,184 +206,137 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             format!("hv-{key}"),
         ));
     }
-    let vault_label = vaults
-        .iter()
-        .find(|v| v.0 == ui.vault)
-        .map(|v| v.1.clone())
-        .unwrap_or_default();
-    let mut vmenu = menu_box(t).top(px(32.)).left_0().w(px(220.));
-    for (scope, name, ico, id) in vaults {
-        let on = scope == ui.vault;
-        vmenu = vmenu.child(
-            menu_item(id, t, ico, name, false)
-                .child(div().flex_1())
-                .when(on, |d| d.child(icon("check", 14., t.text)))
-                .on_click(cx.listener(move |this, _, _, cx| this.health_vault(scope.clone(), cx)))
+    // D-184 (mockup 55d A): Settings' frame. On the left, what the report shows: its kinds
+    // (their numbers), the vault, the space; in the middle, the list.
+    use super::contacts::{group_head, side_item};
+    let kinds: [(&'static str, &str, &str, usize, IssueKind); 5] = [
+        ("st-all", "pulse", "Summary", shown.len(), IssueKind::Any),
+        ("st-weak", "warn", "Weak", sum.weak, IssueKind::Weak),
+        ("st-reused", "copy", "Reused", sum.reused, IssueKind::Reused),
+        (
+            "st-old",
+            "clock",
+            "Over a year old",
+            sum.old,
+            IssueKind::Old,
+        ),
+        (
+            "st-2fa",
+            "totp",
+            "No 2FA",
+            sum.no_two_factor,
+            IssueKind::NoTwoFactor,
+        ),
+    ];
+    let mut nav = div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(group_head(t, "Report"));
+    for (id, ico, label, n, kind) in kinds {
+        nav = nav.child(
+            side_item(id, t, Some(ico), label, Some(n), ui.only == kind)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.health.only = kind;
+                    }
+                    cx.notify();
+                }))
                 .test_support(),
         );
     }
-    let vault_select = (s.org.is_some()).then(|| {
-        div()
-            .relative()
-            .child(
-                div()
-                    .id("health-vault")
-                    .tooltip(tip(tr("Vault")))
-                    .child(
-                        value_box(t)
-                            .w(px(170.))
-                            .cursor_pointer()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(vault_label),
-                            )
-                            .child(icon("chevron", 14., t.text_muted)),
+    if s.org.is_some() {
+        nav = nav.child(group_head(t, "Vaults"));
+        for (scope, name, ico, id) in vaults {
+            let on = scope == ui.vault;
+            nav = nav.child(
+                side_item(id, t, Some(ico.unwrap_or("list")), name, None, on)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.health_vault(scope.clone(), cx)),
                     )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(s) = this.session() {
-                            s.health.vault_menu = !s.health.vault_menu;
-                            s.health.space_menu = false;
-                        }
-                        cx.notify();
-                    }))
+                    .test_support(),
+            );
+        }
+    }
+    nav = nav.child(group_head(t, "Spaces")).child(
+        side_item(
+            "hs-all",
+            t,
+            Some("folder"),
+            tr("All spaces"),
+            None,
+            ui.space.is_none(),
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.health_space(None, cx)))
+        .test_support(),
+    );
+    for sp in s
+        .spaces
+        .iter()
+        .filter(|sp| !sp.for_contacts && ui.vault.as_ref().is_none_or(|v| s.scope_has(v, sp.id)))
+    {
+        let id = sp.id;
+        nav = nav.child(
+            side_item(
+                format!("hs-{id}"),
+                t,
+                Some(crate::ui::folder_icon(sp.icon.as_deref())),
+                crate::i18n::space(&sp.name),
+                None,
+                ui.space == Some(id),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.health_space(Some(id), cx)))
+            .test_support(),
+        );
+    }
+    let title = match ui.only {
+        IssueKind::Weak => tr("Weak passwords"),
+        IssueKind::Reused => tr("Reused passwords"),
+        IssueKind::Old => tr("Passwords over a year old"),
+        IssueKind::NoTwoFactor => tr("Without 2FA"),
+        _ => tr("Health report"),
+    };
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(TEXT_XL)
+                        .line_height(px(26.))
+                        .font_weight(W_STRONG)
+                        .child(title),
+                )
+                .child(
+                    button("health-scan", t, BtnKind::Default, false)
+                        .child(icon("refresh", 16., t.text))
+                        .child(tr("Scan"))
+                        .tooltip(tip(tr("Check again (the report also updates by itself)")))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toast(tr("Scanned"), cx);
+                        }))
+                        .test_support(),
+                ),
+        )
+        .child(find_box(ui, t, cx))
+        .when_some(found, |d, card| d.child(card))
+        .when(typed.is_empty(), |d| {
+            d.child(
+                section(t)
+                    .p_0()
+                    .overflow_hidden()
+                    .child(table)
+                    .id("health-list")
                     .test_support(),
             )
-            .when(ui.vault_menu, |d| {
-                d.child(deferred(crate::ui::drop_in(vmenu)))
-            })
-    });
-    crate::scroll::area(
-        "health",
-        &s.scrolls,
-        div()
-            .id("health")
-            .flex_1()
-            .overflow_y_scroll()
-            .px(px(32.))
-            .py(px(24.))
-            .child(
-                div()
-                    .max_w(px(1280.))
-                    .mx_auto()
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(TEXT_XL)
-                                    .line_height(px(26.))
-                                    .font_weight(W_STRONG)
-                                    .child(tr("Health report")),
-                            )
-                            .children(vault_select)
-                            .child(
-                                div()
-                                    .relative()
-                                    .child(
-                                        div()
-                                            .id("health-space")
-                                            .child(
-                                                value_box(t)
-                                                    .w(px(170.))
-                                                    .cursor_pointer()
-                                                    .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .overflow_hidden()
-                                                            .text_ellipsis()
-                                                            .child(crate::i18n::tr_owned(&label)),
-                                                    )
-                                                    .child(icon("chevron", 14., t.text_muted)),
-                                            )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if let Some(s) = this.session() {
-                                                    s.health.space_menu = !s.health.space_menu;
-                                                    s.health.vault_menu = false;
-                                                }
-                                                cx.notify();
-                                            }))
-                                            .test_support(),
-                                    )
-                                    .when(ui.space_menu, |d| {
-                                        d.child(deferred(crate::ui::drop_in(menu)))
-                                    }),
-                            )
-                            .child(
-                                button("health-scan", t, BtnKind::Default, false)
-                                    .child(icon("refresh", 16., t.text))
-                                    .child(tr("Scan"))
-                                    .tooltip(tip(tr(
-                                        "Check again (the report also updates by itself)",
-                                    )))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toast(tr("Scanned"), cx);
-                                    }))
-                                    .test_support(),
-                            ),
-                    )
-                    .child(find_box(ui, t, cx))
-                    .when_some(found, |d, card| d.child(card))
-                    .when(typed.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .gap(px(12.))
-                                .child(stat(
-                                    "st-weak",
-                                    sum.weak,
-                                    "Weak",
-                                    t.danger_text,
-                                    IssueKind::Weak,
-                                    cx,
-                                ))
-                                .child(stat(
-                                    "st-reused",
-                                    sum.reused,
-                                    "Reused",
-                                    t.warning_text,
-                                    IssueKind::Reused,
-                                    cx,
-                                ))
-                                .child(stat(
-                                    "st-old",
-                                    sum.old,
-                                    "Over a year old",
-                                    t.warning_text,
-                                    IssueKind::Old,
-                                    cx,
-                                ))
-                                .child(stat(
-                                    "st-2fa",
-                                    sum.no_two_factor,
-                                    "No 2FA",
-                                    t.text,
-                                    IssueKind::NoTwoFactor,
-                                    cx,
-                                ))
-                                .child(stat(
-                                    "st-ok",
-                                    sum.ok,
-                                    "No issue",
-                                    t.success_text,
-                                    IssueKind::Any,
-                                    cx,
-                                )),
-                        )
-                        .child(section(t).p_0().overflow_hidden().child(table))
-                    }),
-            ),
-        t,
-        cx,
-    )
+        });
+    crate::ui::tool_frame("health", s, t, nav, body, cx)
 }
 
 impl CleisApp {
@@ -562,11 +449,28 @@ impl CleisApp {
 pub fn change_card(
     e: &cleis_core::Entry,
     field: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    reveal: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
     use crate::ui::Input;
     let len = field.read(cx).value().chars().count();
+    // D-184: where the site changes it (W3C "A Well-Known URL for Changing Passwords": the
+    // site sends it on to its own page when it has one).
+    let change_url = e.urls.first().and_then(|u| {
+        let u = if u.contains("://") {
+            u.clone()
+        } else {
+            format!("https://{u}")
+        };
+        let host = u.split("://").nth(1)?.split('/').next()?.to_owned();
+        (!host.is_empty()).then(|| format!("https://{host}/.well-known/change-password"))
+    });
+    let current = if reveal {
+        e.password.clone()
+    } else {
+        "•".repeat(e.password.chars().count().clamp(8, 16))
+    };
     gpui_kit::deferred(crate::ui::drop_in(
         menu_box(t)
             .id("health-change")
@@ -591,6 +495,38 @@ pub fn change_card(
                             .child(crate::trf!("{} characters", len)),
                     ),
             )
+            // The password now, shown on request.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_none()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(tr("Now")),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(FONT_MONO)
+                            .text_color(t.text_muted)
+                            .child(current),
+                    )
+                    .child(
+                        icon_button("health-change-reveal", t, "eye", true)
+                            .tooltip(crate::ui::tip(if reveal { tr("Hide") } else { tr("Show") }))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_reveal(!reveal, window, cx)
+                            }))
+                            .test_support(),
+                    ),
+            )
             .child(
                 Input::new(field)
                     .id("health-new-password")
@@ -607,8 +543,22 @@ pub fn change_card(
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .justify_end()
                     .gap(px(8.))
+                    .when_some(change_url, |d, url| {
+                        d.child(
+                            button("health-change-site", t, BtnKind::Ghost, true)
+                                .child(icon("external", 13., t.text_muted))
+                                .child(tr("Change it on the site"))
+                                .tooltip(crate::ui::tip(tr(
+                                    "Opens the site's page for changing the password, when it has one",
+                                )))
+                                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
+                                .test_support(),
+                        )
+                        .child(div().flex_1().min_w(px(8.)))
+                    })
                     .child(
                         button("health-change-cancel", t, BtnKind::Default, true)
                             .child(tr("Cancel"))

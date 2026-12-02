@@ -337,15 +337,9 @@ fn details(
                     }))
                     .test_support(),
             )
-            .child(copy("ip", e.password.clone(), "Password", cx))
-            .child(
-                icon_button("gen", t, "refresh", true)
-                    .tooltip(tip(tr("Generate a password")))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.generate_password(id, window, cx)
-                    }))
-                    .test_support(),
-            );
+            // D-184: no Generate button: a new password goes through the card (right-click ›
+            // Generate a password, or Health › Change).
+            .child(copy("ip", e.password.clone(), "Password", cx));
         let inp = Input::new(&st).id("edit-password").suffix(actions);
         // Mockup 37o: a right-click on the box opens its menu, in the charter's style (caught
         // before the box, whose own menu is the system's).
@@ -374,7 +368,7 @@ fn details(
                         .child(strength(t, &e.password)),
                 )
                 .when_some(change, |d, f| {
-                    d.child(super::health::change_card(e, &f, t, cx))
+                    d.child(super::health::change_card(e, &f, s.reveal, t, cx))
                 })
                 .test_support(),
         );

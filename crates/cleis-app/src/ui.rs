@@ -1127,6 +1127,18 @@ pub fn drop_in<E: Styled + IntoElement + 'static>(el: E) -> gpui_kit::AnimationE
     )
 }
 
+/// Something that replaces another in place (a preview, D-184): fades in. `key` changes with
+/// what is shown, so each new one fades in.
+pub fn fade_in(key: &str, el: Div) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    el.with_animation(
+        ElementId::Name(key.to_owned().into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(MENU_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        |d, v| d.opacity(v),
+    )
+}
+
 /// A menu or popup opened: fades in and drops into place.
 pub fn menu_in(key: impl Into<SharedString>, el: Div) -> gpui_kit::AnimationElement<Div> {
     use gpui_kit::AnimationExt;
@@ -1747,7 +1759,7 @@ pub fn fold_head(
 /// unrolls from the heading down. `key` in `Preferences::folded_sections` means open.
 pub fn panel_head(
     id: impl Into<SharedString>,
-    key: &str,
+    key: &'static str,
     label: &str,
     open: bool,
     t: &Tokens,
@@ -1780,6 +1792,10 @@ pub fn panel_head(
             crate::i18n::tr("Click to unfold")
         }))
         .on_click(cx.listener(move |this, _, _, cx| {
+            // D-184: folded, its lines roll up (`fold_out`) rather than vanish.
+            if open {
+                this.mark_leaving(key, cx);
+            }
             let k = k.clone();
             this.update_prefs(
                 |p| {
@@ -1790,6 +1806,17 @@ pub fn panel_head(
                 cx,
             );
         }))
+}
+
+/// A section's lines folding (D-184): rolled up into the heading, `full` high at the start.
+pub fn fold_out(key: &str, full: f32, el: Div) -> gpui_kit::AnimationElement<Div> {
+    use gpui_kit::AnimationExt;
+    el.overflow_hidden().with_animation(
+        ElementId::Name(format!("{key}-out").into()),
+        gpui_kit::Animation::new(std::time::Duration::from_millis(LEAVE_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        move |d, v| d.max_h(px(full * (1. - v))).opacity(1. - v),
+    )
 }
 
 thread_local! {
@@ -2132,4 +2159,154 @@ fn tick_box_with(t: &Tokens, on: bool, some: bool, off_border: Hsla) -> Div {
 /// the menu's raised surface.
 pub fn tick_box(t: &Tokens, on: bool) -> Div {
     tick_box_with(t, on, false, t.text_faint)
+}
+
+/// What Enter does on a line of a picker.
+pub type NavAct = std::rc::Rc<
+    dyn Fn(&mut crate::app::CleisApp, &mut Window, &mut gpui_kit::Context<crate::app::CleisApp>),
+>;
+
+/// The lines of the open picker (a search box over a list) that the keyboard reaches (D-184):
+/// Up and Down move the line chosen, the list scrolls to it, Enter does what a click does. The
+/// first line is chosen while typing, so Enter takes the top result. Filled at each render.
+#[derive(Default)]
+pub struct KeyNav {
+    sel: std::cell::Cell<usize>,
+    acts: std::cell::RefCell<Vec<(Option<usize>, NavAct)>>,
+    query: std::cell::RefCell<String>,
+    /// The list that scrolls (its children are the lines, from 0).
+    pub scroll: gpui_kit::ScrollHandle,
+}
+
+impl KeyNav {
+    /// A render of the picker starts; a new search chooses the first line again.
+    pub fn begin(&self, key: &str) {
+        if *self.query.borrow() != key {
+            *self.query.borrow_mut() = key.to_owned();
+            self.sel.set(0);
+        }
+        self.acts.borrow_mut().clear();
+    }
+
+    /// A line: `child` its place in the scrolled list (`None`: outside it). Whether it is the
+    /// line chosen.
+    pub fn line(&self, child: Option<usize>, act: NavAct) -> bool {
+        let mut a = self.acts.borrow_mut();
+        a.push((child, act));
+        a.len() - 1 == self.sel.get()
+    }
+
+    /// Up (-1) or Down (+1): the next line, the list scrolled to it.
+    pub fn step(&self, by: i32) {
+        let n = self.acts.borrow().len();
+        if n == 0 {
+            return;
+        }
+        let i = (self.sel.get() as i32 + by).rem_euclid(n as i32) as usize;
+        self.sel.set(i);
+        if let Some(Some(c)) = self.acts.borrow().get(i).map(|x| x.0) {
+            self.scroll.scroll_to_item(c);
+        }
+    }
+
+    /// What Enter does now.
+    pub fn chosen(&self) -> Option<NavAct> {
+        self.acts.borrow().get(self.sel.get()).map(|x| x.1.clone())
+    }
+
+    /// A picker closed: the next one starts at its top.
+    pub fn reset(&self) {
+        self.sel.set(0);
+        self.query.borrow_mut().clear();
+        self.acts.borrow_mut().clear();
+    }
+}
+
+/// A picker's box that Up and Down reach (the search box inside it keeps the keyboard).
+pub fn key_nav<E: gpui_kit::InteractiveElement>(
+    el: E,
+    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
+) -> E {
+    el.capture_action(
+        cx.listener(|this, _: &gpui_kit::component::input::MoveUp, _, cx| {
+            if let Some(s) = this.session() {
+                cx.stop_propagation();
+                s.nav.step(-1);
+            }
+            cx.notify();
+        }),
+    )
+    .capture_action(
+        cx.listener(|this, _: &gpui_kit::component::input::MoveDown, _, cx| {
+            if let Some(s) = this.session() {
+                cx.stop_propagation();
+                s.nav.step(1);
+            }
+            cx.notify();
+        }),
+    )
+}
+
+impl crate::app::CleisApp {
+    /// Enter in a picker's search box: what a click on the line chosen does.
+    pub fn nav_enter(&mut self, window: &mut Window, cx: &mut gpui_kit::Context<Self>) {
+        let act = self.session().and_then(|s| s.nav.chosen());
+        if let Some(act) = act {
+            act(self, window, cx);
+            cx.notify();
+        }
+    }
+}
+
+/// Health and Activity (D-184, mockup 55d): Settings' frame, a list on the left (what to show)
+/// and the page in the middle.
+pub fn tool_frame(
+    id: &'static str,
+    s: &crate::app::Session,
+    t: &Tokens,
+    nav: Div,
+    body: impl IntoElement,
+    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
+) -> Div {
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .child(
+            div()
+                .id(SharedString::from(format!("{id}-nav")))
+                .w(px(220.))
+                .flex_none()
+                .h_full()
+                .overflow_y_scroll()
+                .bg(t.surface)
+                .border_r_1()
+                .border_color(t.line)
+                .p(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(nav),
+        )
+        .child(crate::scroll::area(
+            id,
+            &s.scrolls,
+            div()
+                .id(id)
+                .flex_1()
+                .overflow_y_scroll()
+                .px(px(32.))
+                .py(px(24.))
+                .child(
+                    div()
+                        .max_w(px(1100.))
+                        .mx_auto()
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .child(body),
+                ),
+            t,
+            cx,
+        ))
 }

@@ -13,8 +13,10 @@ Légende : ✓ présent · — sans objet (avec la raison) · ✗ manque (lot et
 | Raccourcis masquables (œil en Customize, clic droit, Préférences) | ✓ | ✓ (clic droit ajouté D-161) | — (Favorites est une section repliable) | — (couches From Cleis cochables) |
 | Mode Customize | ✓ | ✓ | — (ordre par glisser dans l'arbre) | — |
 | Sections repliables | ✓ | ✓ (D-161, sections, étiquettes) | ✓ | ✓ (D-161 : Calendars, People, From Cleis) |
-| Corbeille (restaurer, supprimer, vider) | ✓ | ✓ | ✓ | — (D-166 : retirée à la demande de l'utilisateur ; suppression définitive, Ctrl+Z) |
+| Corbeille (restaurer, supprimer, vider ; même page, `trash::common`, D-184) | ✓ | ✓ | ✓ | — (D-166 : retirée à la demande de l'utilisateur ; suppression définitive, Ctrl+Z) |
 | Menu clic droit de la corbeille | ✓ | ✓ (D-161) | ✓ | — (D-166) |
+| Columns en menu sous son bouton (glisser, case, Shown / Hidden ; D-184) | ✓ | ✓ | ✓ | — |
+| Sélection au rectangle (D-184) | — | — | ✓ (blocs) | ✓ (cartes) |
 | Import | ✓ (CSV, Bitwarden) | ✓ (D-161 : 3 étapes comme le Vault) | ✓ (Notion) | — (agenda Outlook en lecture : « En suspens » 17) |
 | Barre masquable (bouton + Ctrl+\\) | ✓ (D-161) | ✓ (D-161) | ✓ | ✓ |
 | Largeur réglable par son bord | ✓ (D-161) | ✓ | ✓ | ✓ (D-161) |

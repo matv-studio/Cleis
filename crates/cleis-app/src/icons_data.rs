@@ -347,4 +347,116 @@ pub const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/slash.svg"),
     ),
     ("icons/pen.svg", include_bytes!("../assets/icons/pen.svg")),
+    (
+        "icons/widen.svg",
+        include_bytes!("../assets/icons/widen.svg"),
+    ),
+    (
+        "icons/narrow.svg",
+        include_bytes!("../assets/icons/narrow.svg"),
+    ),
+    (
+        "icons/rocket.svg",
+        include_bytes!("../assets/icons/rocket.svg"),
+    ),
+    (
+        "icons/target.svg",
+        include_bytes!("../assets/icons/target.svg"),
+    ),
+    (
+        "icons/trophy.svg",
+        include_bytes!("../assets/icons/trophy.svg"),
+    ),
+    ("icons/bulb.svg", include_bytes!("../assets/icons/bulb.svg")),
+    (
+        "icons/chart.svg",
+        include_bytes!("../assets/icons/chart.svg"),
+    ),
+    ("icons/pie.svg", include_bytes!("../assets/icons/pie.svg")),
+    ("icons/pin.svg", include_bytes!("../assets/icons/pin.svg")),
+    ("icons/send.svg", include_bytes!("../assets/icons/send.svg")),
+    (
+        "icons/coffee.svg",
+        include_bytes!("../assets/icons/coffee.svg"),
+    ),
+    ("icons/film.svg", include_bytes!("../assets/icons/film.svg")),
+    (
+        "icons/headphones.svg",
+        include_bytes!("../assets/icons/headphones.svg"),
+    ),
+    ("icons/cake.svg", include_bytes!("../assets/icons/cake.svg")),
+    ("icons/bag.svg", include_bytes!("../assets/icons/bag.svg")),
+    ("icons/tag.svg", include_bytes!("../assets/icons/tag.svg")),
+    (
+        "icons/bookmark.svg",
+        include_bytes!("../assets/icons/bookmark.svg"),
+    ),
+    ("icons/box.svg", include_bytes!("../assets/icons/box.svg")),
+    (
+        "icons/truck.svg",
+        include_bytes!("../assets/icons/truck.svg"),
+    ),
+    ("icons/clip.svg", include_bytes!("../assets/icons/clip.svg")),
+    (
+        "icons/anchor.svg",
+        include_bytes!("../assets/icons/anchor.svg"),
+    ),
+    ("icons/sun.svg", include_bytes!("../assets/icons/sun.svg")),
+    ("icons/moon.svg", include_bytes!("../assets/icons/moon.svg")),
+    (
+        "icons/umbrella.svg",
+        include_bytes!("../assets/icons/umbrella.svg"),
+    ),
+    ("icons/paw.svg", include_bytes!("../assets/icons/paw.svg")),
+    (
+        "icons/megaphone.svg",
+        include_bytes!("../assets/icons/megaphone.svg"),
+    ),
+    (
+        "icons/board.svg",
+        include_bytes!("../assets/icons/board.svg"),
+    ),
+    (
+        "icons/database.svg",
+        include_bytes!("../assets/icons/database.svg"),
+    ),
+    (
+        "icons/scissors.svg",
+        include_bytes!("../assets/icons/scissors.svg"),
+    ),
+    ("icons/map.svg", include_bytes!("../assets/icons/map.svg")),
+    (
+        "icons/compass.svg",
+        include_bytes!("../assets/icons/compass.svg"),
+    ),
+    ("icons/bolt.svg", include_bytes!("../assets/icons/bolt.svg")),
+    (
+        "icons/flame.svg",
+        include_bytes!("../assets/icons/flame.svg"),
+    ),
+    (
+        "icons/award.svg",
+        include_bytes!("../assets/icons/award.svg"),
+    ),
+    (
+        "icons/message.svg",
+        include_bytes!("../assets/icons/message.svg"),
+    ),
+    (
+        "icons/inbox.svg",
+        include_bytes!("../assets/icons/inbox.svg"),
+    ),
+    (
+        "icons/printer.svg",
+        include_bytes!("../assets/icons/printer.svg"),
+    ),
+    ("icons/tree.svg", include_bytes!("../assets/icons/tree.svg")),
+    (
+        "icons/ticket.svg",
+        include_bytes!("../assets/icons/ticket.svg"),
+    ),
+    (
+        "icons/hourglass.svg",
+        include_bytes!("../assets/icons/hourglass.svg"),
+    ),
 ];

@@ -9,15 +9,67 @@ use gpui_kit::TestSupportExt;
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, SharedString, Window, div, px};
 
-pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    let mut items: Vec<_> = s.trash.iter().collect();
-    items.sort_by_key(|e| cleis_core::text::fold(&e.name));
+/// What one line of a trash shows and does (D-184: the same trash in the Vault, the Contacts
+/// and the Library, mockup 55c).
+pub struct TrashLine {
+    pub row_id: String,
+    pub restore_id: String,
+    pub purge_id: String,
+    pub icon: gpui_kit::AnyElement,
+    pub name: String,
+    /// Where it was: its folder, its section.
+    pub from: String,
+    /// When it went to the trash (seconds), when known.
+    pub deleted: Option<i64>,
+    pub restore: Act,
+    pub purge: Act,
+}
+
+pub type Act = std::rc::Rc<dyn Fn(&mut CleisApp, &mut Context<CleisApp>)>;
+
+/// A trash: its heading (Trash, how many, Empty trash), its columns, its lines with Restore
+/// and Delete under the pointer, the same empty state.
+#[allow(clippy::too_many_arguments)]
+pub fn common(
+    s: &Session,
+    t: &Tokens,
+    list_id: &'static str,
+    empty_id: &'static str,
+    lines: Vec<TrashLine>,
+    count: String,
+    on_empty: Act,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let n = lines.len();
+    let col = |w: f32| div().w(px(w)).flex_none().truncate();
     let mut list = div().flex().flex_col();
-    for (i, e) in items.iter().enumerate() {
-        let id = e.id;
-        let name = e.name.clone();
+    if n > 0 {
         list = list.child(
             div()
+                .h(px(30.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .border_b_1()
+                .border_color(t.line)
+                .text_size(TEXT_XS)
+                .font_weight(W_MEDIUM)
+                .text_color(t.text_muted)
+                .child(div().w(px(22.)).flex_none())
+                .child(div().flex_1().min_w_0().child(tr("Name")))
+                .child(col(220.).child(tr("From")))
+                .child(col(150.).child(tr("Deleted")))
+                .child(div().w(px(170.)).flex_none()),
+        );
+    }
+    for l in lines {
+        let group = SharedString::from(format!("{}-g", l.row_id));
+        let (restore, purge) = (l.restore.clone(), l.purge.clone());
+        list = list.child(
+            div()
+                .id(SharedString::from(l.row_id.clone()))
+                .group(group.clone())
                 .h(ROW_H)
                 .px(px(12.))
                 .flex()
@@ -25,54 +77,60 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(12.))
                 .border_b_1()
                 .border_color(t.line)
-                .child(site_icon(t, e.name.chars().next().unwrap_or('?'), 20.))
-                .child(div().flex_1().min_w_0().child(e.name.clone()))
+                .hover(|d| d.bg(t.surface_hover))
                 .child(
                     div()
-                        .w(px(220.))
+                        .w(px(22.))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .child(l.icon),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(l.name),
+                )
+                .child(col(220.).text_color(t.text_muted).child(l.from))
+                .child(
+                    col(150.)
                         .text_color(t.text_muted)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(e.username.clone()),
+                        .child(l.deleted.map(super::library::ago).unwrap_or_default()),
                 )
                 .child(
-                    button(
-                        SharedString::from(format!("restore-{i}")),
-                        t,
-                        BtnKind::Default,
-                        true,
-                    )
-                    .child(tr("Restore"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.restore_entry(id, cx)))
-                    .test_support(),
-                )
-                .child(
-                    button(
-                        SharedString::from(format!("purge-{i}")),
-                        t,
-                        BtnKind::DangerGhost,
-                        true,
-                    )
-                    .child(tr("Delete"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.ask(
-                            Confirm {
-                                title: crate::trf!("Delete “{}” for good?", name).into(),
-                                body: "It is erased from this computer and cannot be restored."
-                                    .into(),
-                                button: tr("Delete").into(),
-                                action: ConfirmAction::PurgeEntry(id),
-                                alt: None,
-                            },
-                            cx,
+                    div()
+                        .w(px(170.))
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .gap(px(4.))
+                        .invisible()
+                        .group_hover(group, |d| d.visible())
+                        .child(
+                            button(SharedString::from(l.restore_id), t, BtnKind::Ghost, true)
+                                .child(icon("refresh", 13., t.text_muted))
+                                .child(tr("Restore"))
+                                .on_click(cx.listener(move |this, _, _, cx| restore(this, cx)))
+                                .test_support(),
                         )
-                    }))
-                    .test_support(),
-                ),
+                        .child(
+                            button(
+                                SharedString::from(l.purge_id),
+                                t,
+                                BtnKind::DangerGhost,
+                                true,
+                            )
+                            .child(tr("Delete"))
+                            .on_click(cx.listener(move |this, _, _, cx| purge(this, cx)))
+                            .test_support(),
+                        ),
+                )
+                .test_support(),
         );
     }
-    let n = items.len();
     div()
         .flex_1()
         .min_w_0()
@@ -88,35 +146,101 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(8.))
                 .border_b_1()
                 .border_color(t.line)
-                .child(div().flex_1().font_weight(W_MEDIUM).child(tr("Trash")))
+                .child(icon("trash", 15., t.text_muted))
+                .child(div().font_weight(W_MEDIUM).child(tr("Trash")))
                 .when(n > 0, |d| {
                     d.child(
-                        button("empty-trash", t, BtnKind::DangerGhost, true)
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(count),
+                    )
+                })
+                .child(div().flex_1())
+                .when(n > 0, |d| {
+                    d.child(
+                        button(empty_id, t, BtnKind::DangerGhost, true)
                             .child(tr("Empty trash"))
-                            .on_click(cx.listener(|this, _, _, cx| this.ask_empty_trash(cx)))
+                            .on_click(cx.listener(move |this, _, _, cx| on_empty(this, cx)))
                             .test_support(),
                     )
                 }),
         )
         .child(crate::scroll::area(
-            "trash-list",
+            list_id,
             &s.scrolls,
             div()
-                .id("trash-list")
+                .id(list_id)
                 .flex_1()
                 .overflow_y_scroll()
                 .child(list)
                 .when(n == 0, |d| {
                     d.child(
                         div()
-                            .p(px(24.))
+                            .py(px(48.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(8.))
                             .text_color(t.text_muted)
+                            .child(icon("trash", 22., t.text_faint))
                             .child(tr("The trash is empty")),
                     )
                 }),
             t,
             cx,
         ))
+}
+
+pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let mut items: Vec<_> = s.trash.iter().collect();
+    items.sort_by_key(|e| std::cmp::Reverse(e.updated));
+    let lines = items
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let id = e.id;
+            let name = e.name.clone();
+            let from = s
+                .spaces
+                .iter()
+                .find(|x| x.id == e.space)
+                .map(|x| crate::i18n::space(&x.name))
+                .unwrap_or_default();
+            TrashLine {
+                row_id: format!("trash-row-{i}"),
+                restore_id: format!("restore-{i}"),
+                purge_id: format!("purge-{i}"),
+                icon: site_icon(t, e.name.chars().next().unwrap_or('?'), 20.).into_any_element(),
+                name: e.name.clone(),
+                from,
+                deleted: Some(e.updated),
+                restore: std::rc::Rc::new(move |this, cx| this.restore_entry(id, cx)),
+                purge: std::rc::Rc::new(move |this, cx| {
+                    this.ask(
+                        Confirm {
+                            title: crate::trf!("Delete “{}” for good?", name).into(),
+                            body: "It is erased from this computer and cannot be restored.".into(),
+                            button: tr("Delete").into(),
+                            action: ConfirmAction::PurgeEntry(id),
+                            alt: None,
+                        },
+                        cx,
+                    )
+                }),
+            }
+        })
+        .collect();
+    common(
+        s,
+        t,
+        "trash-list",
+        "empty-trash",
+        lines,
+        crate::i18n::plural(items.len(), "{} item", "{} items"),
+        std::rc::Rc::new(|this, cx| this.ask_empty_trash(cx)),
+        cx,
+    )
 }
 
 /// Confirmation over the window (charter: the destructive button only appears here).

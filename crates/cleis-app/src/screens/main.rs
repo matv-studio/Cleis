@@ -1305,7 +1305,8 @@ fn group_line(
                 let mut cur = None;
                 let sum: i64 = members
                     .iter()
-                    .filter_map(|(_, _, e)| e.yearly_cents_total())
+                    // D-184: what is paid for now (not None, Off, Pending).
+                    .filter_map(|(_, _, e)| e.running_yearly_cents())
                     .filter(|(_, c)| cur.get_or_insert_with(|| c.clone()) == c)
                     .map(|(v, _)| v)
                     .sum();

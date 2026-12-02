@@ -3136,13 +3136,6 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .iter()
         .map(|x| (x.m.name.clone(), x.m.key() == o.m.key()))
         .collect();
-    let members: Vec<MemberId> = st.members.iter().map(|m| m.id).collect();
-    let mut mopts = vec![(tr("All members").to_owned(), ui.log_member.is_none())];
-    mopts.extend(
-        st.members
-            .iter()
-            .map(|m| (m.name.clone(), ui.log_member == Some(m.id))),
-    );
     const ACTIONS: [Action; 9] = [
         Action::SignedIn,
         Action::Viewed,
@@ -3154,12 +3147,6 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         Action::Exported,
         Action::Revoked,
     ];
-    let mut aopts = vec![(tr("All actions").to_owned(), ui.log_action.is_none())];
-    aopts.extend(
-        ACTIONS
-            .iter()
-            .map(|a| (tr(a.label()).to_owned(), ui.log_action == Some(*a))),
-    );
     let spaces: Vec<SpaceId> = st.spaces.iter().map(|x| x.id).collect();
     let mut sopts = vec![(tr("All spaces").to_owned(), ui.log_space.is_none())];
     sopts.extend(
@@ -3177,95 +3164,184 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .iter()
         .map(|(d, l)| ((*l).to_owned(), ui.log_days == *d))
         .collect();
+    // D-184 (mockup 55d A): Settings' frame. On the left, the kinds of event and the members;
+    // in the middle, the period, the search, the space, Verify and Export.
+    use super::contacts::{group_head, side_item};
+    let mut nav = div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(group_head(t, "Events"));
+    nav = nav.child(
+        side_item(
+            "log-act-all",
+            t,
+            Some("list"),
+            tr("All events"),
+            None,
+            ui.log_action.is_none(),
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(o) = org_mut(this) {
+                o.ui.log_action = None;
+            }
+            this.org_query_log(cx);
+        }))
+        .test_support(),
+    );
+    for (i, a) in ACTIONS.iter().enumerate() {
+        let a = *a;
+        let ico = match a {
+            Action::SignedIn => "user",
+            Action::Viewed => "eye",
+            Action::Copied => "copy",
+            Action::Filled => "fill",
+            Action::Created => "plus",
+            Action::Edited => "pen",
+            Action::Deleted => "trash",
+            Action::Exported => "download",
+            _ => "x",
+        };
+        nav = nav.child(
+            side_item(
+                format!("log-act-{i}"),
+                t,
+                Some(ico),
+                a.label(),
+                None,
+                ui.log_action == Some(a),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(o) = org_mut(this) {
+                    o.ui.log_action = Some(a);
+                }
+                this.org_query_log(cx);
+            }))
+            .test_support(),
+        );
+    }
+    nav = nav.child(group_head(t, "Members")).child(
+        side_item(
+            "log-mem-all",
+            t,
+            Some("users"),
+            tr("All members"),
+            None,
+            ui.log_member.is_none(),
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(o) = org_mut(this) {
+                o.ui.log_member = None;
+            }
+            this.org_query_log(cx);
+        }))
+        .test_support(),
+    );
+    for m in &st.members {
+        let id = m.id;
+        nav = nav.child(
+            side_item(
+                format!("log-mem-{id}"),
+                t,
+                Some("user"),
+                m.name.clone(),
+                None,
+                ui.log_member == Some(id),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(o) = org_mut(this) {
+                    o.ui.log_member = Some(id);
+                }
+                this.org_query_log(cx);
+            }))
+            .test_support(),
+        );
+    }
+    let title = match ui.log_action {
+        Some(a) => tr(a.label()).to_owned(),
+        None => tr("All events").to_owned(),
+    };
     let toolbar = div()
         .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(16.))
-        .h(px(48.))
-        .border_b_1()
-        .border_color(t.line)
-        .bg(t.bg)
-        .when_some(ui.log_search.as_ref(), |d, i| {
-            d.child(
-                div()
-                    .w(px(240.))
-                    .child(crate::ui::search_box(i, "log-search", t, cx)),
-            )
-        })
-        // Mockup 32d: with several organizations, the organization is the first filter.
-        .when(org_keys.len() > 1, |d| {
-            d.child(sel(
-                "log-org",
-                org_opts,
-                Rc::new(move |app, i, cx| {
-                    if let Some(k) = org_keys.get(i) {
-                        app.activate_org(k);
-                    }
-                    app.org_query_log(cx);
-                }),
-                cx,
-            ))
-        })
-        .child(sel(
-            "log-member",
-            mopts,
-            Rc::new(move |app, i, cx| {
-                if let Some(o) = org_mut(app) {
-                    o.ui.log_member = i.checked_sub(1).and_then(|i| members.get(i).copied());
-                }
-                app.org_query_log(cx);
-            }),
-            cx,
-        ))
-        .child(sel(
-            "log-action",
-            aopts,
-            Rc::new(|app, i, cx| {
-                if let Some(o) = org_mut(app) {
-                    o.ui.log_action = i.checked_sub(1).map(|i| ACTIONS[i]);
-                }
-                app.org_query_log(cx);
-            }),
-            cx,
-        ))
-        .child(sel(
-            "log-space",
-            sopts,
-            Rc::new(move |app, i, cx| {
-                if let Some(o) = org_mut(app) {
-                    o.ui.log_space = i.checked_sub(1).and_then(|i| spaces.get(i).copied());
-                }
-                app.org_query_log(cx);
-            }),
-            cx,
-        ))
-        .child(sel(
-            "log-days",
-            dopts,
-            Rc::new(|app, i, cx| {
-                if let Some(o) = org_mut(app) {
-                    o.ui.log_days = DAYS[i].0;
-                }
-                app.org_query_log(cx);
-            }),
-            cx,
-        ))
-        .child(div().flex_1())
+        .flex_col()
+        .gap(px(12.))
         .child(
-            button("log-verify", t, BtnKind::Ghost, false)
-                .child(icon("chain", 16., t.text_muted))
-                .child(tr("Verify"))
-                .tooltip(tip(tr("Check every signature and link")))
-                .on_click(cx.listener(|this, _, _, cx| this.org_verify_log(cx)))
-                .test_support(),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(TEXT_XL)
+                        .line_height(px(26.))
+                        .font_weight(W_STRONG)
+                        .child(title),
+                )
+                .child(sel(
+                    "log-days",
+                    dopts,
+                    Rc::new(|app, i, cx| {
+                        if let Some(o) = org_mut(app) {
+                            o.ui.log_days = DAYS[i].0;
+                        }
+                        app.org_query_log(cx);
+                    }),
+                    cx,
+                ))
+                .child(
+                    button("log-verify", t, BtnKind::Ghost, false)
+                        .child(icon("chain", 16., t.text_muted))
+                        .child(tr("Verify"))
+                        .tooltip(tip(tr("Check every signature and link")))
+                        .on_click(cx.listener(|this, _, _, cx| this.org_verify_log(cx)))
+                        .test_support(),
+                )
+                .child(
+                    button("log-export", t, BtnKind::Default, false)
+                        .child(icon("download", 16., t.text))
+                        .child(tr("Export"))
+                        .on_click(cx.listener(|this, _, _, cx| this.org_export_log(cx)))
+                        .test_support(),
+                ),
         )
         .child(
-            button("log-export", t, BtnKind::Default, false)
-                .child(icon("download", 16., t.text))
-                .child(tr("Export"))
-                .on_click(cx.listener(|this, _, _, cx| this.org_export_log(cx)))
-                .test_support(),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .when_some(ui.log_search.as_ref(), |d, i| {
+                    d.child(
+                        div()
+                            .w(px(280.))
+                            .child(crate::ui::search_box(i, "log-search", t, cx)),
+                    )
+                })
+                // Mockup 32d: with several organizations, the organization first.
+                .when(org_keys.len() > 1, |d| {
+                    d.child(sel(
+                        "log-org",
+                        org_opts,
+                        Rc::new(move |app, i, cx| {
+                            if let Some(k) = org_keys.get(i) {
+                                app.activate_org(k);
+                            }
+                            app.org_query_log(cx);
+                        }),
+                        cx,
+                    ))
+                })
+                .child(sel(
+                    "log-space",
+                    sopts,
+                    Rc::new(move |app, i, cx| {
+                        if let Some(o) = org_mut(app) {
+                            o.ui.log_space = i.checked_sub(1).and_then(|i| spaces.get(i).copied());
+                        }
+                        app.org_query_log(cx);
+                    }),
+                    cx,
+                )),
         );
     let q = ui
         .log_search
@@ -3405,14 +3481,9 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         ),
     };
     let status = div()
-        .h(STATUSBAR_H)
         .flex()
         .items_center()
         .gap(px(16.))
-        .px(px(16.))
-        .border_t_1()
-        .border_color(t.line)
-        .bg(t.surface)
         .text_size(TEXT_SM)
         .text_color(t.text_muted)
         .child(crate::trf!(
@@ -3439,25 +3510,19 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .child(integrity.1),
         )
         .child(crate::trf!("Kept {}", keep));
-    div()
-        .flex_1()
-        .min_h_0()
+    let body = div()
         .flex()
         .flex_col()
-        .bg(t.bg)
+        .gap(px(16.))
         .child(toolbar)
-        .child(crate::scroll::area(
-            "log-table",
-            &s.scrolls,
-            div()
-                .id("log-table")
-                .flex_1()
-                .overflow_y_scroll()
-                .child(table),
-            t,
-            cx,
-        ))
-        .child(status)
+        .child(
+            crate::ui::section(t)
+                .p_0()
+                .overflow_hidden()
+                .child(div().id("log-table").child(table)),
+        )
+        .child(status);
+    crate::ui::tool_frame("log-page", s, t, nav, body, cx)
 }
 
 // ---------- Dialogs ----------

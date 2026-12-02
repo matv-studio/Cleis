@@ -269,6 +269,11 @@ pub struct Session {
     pub win_w: f32,
     /// The window's height at the last render (the month's rows, D-183).
     pub win_h: f32,
+    /// The open picker's lines that Up, Down and Enter reach (D-184).
+    pub nav: crate::ui::KeyNav,
+    /// A rectangle drawn to pick several things (D-184), and when the last one ended.
+    pub marquee: Option<crate::marquee::Marquee>,
+    pub marquee_done: Option<std::time::Instant>,
     /// Sync & backups: every backup listed, not only the 5 latest (mockup 49i).
     pub backups_all: bool,
     /// Columns menu of the vault (screen 02).
@@ -1632,6 +1637,9 @@ impl CleisApp {
             ax_state: (false, false),
             win_w: 1440.,
             win_h: 900.,
+            nav: Default::default(),
+            marquee: None,
+            marquee_done: None,
             backups_all: false,
             columns_menu: None,
             import: Default::default(),

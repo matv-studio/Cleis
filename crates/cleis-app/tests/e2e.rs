@@ -573,6 +573,7 @@ fn edit_item_trash_restore_purge(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("more", cx));
     act(cx, h, |w, cx| w.click("menu-trash", cx));
     act(cx, h, |w, cx| w.click("f-trash", cx));
+    act(cx, h, |w, cx| w.hover("trash-row-0", cx));
     act(cx, h, |w, cx| w.click("restore-0", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -587,6 +588,7 @@ fn edit_item_trash_restore_purge(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("more", cx));
     act(cx, h, |w, cx| w.click("menu-trash", cx));
     act(cx, h, |w, cx| w.click("f-trash", cx));
+    act(cx, h, |w, cx| w.hover("trash-row-0", cx));
     act(cx, h, |w, cx| w.click("purge-0", cx));
     act(cx, h, |w, cx| w.click("confirm-ok", cx));
     app.read_with(cx, |a, _| {
@@ -2464,16 +2466,13 @@ fn health_by_vault(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         s.spaces.iter().find(|x| x.name == "Banking").unwrap().id
     });
-    act(cx, h, |w, cx| w.click("health-space", cx));
     act(cx, h, |w, cx| w.click(format!("hs-{banking}"), cx));
-    act(cx, h, |w, cx| w.click("health-vault", cx));
     act(cx, h, |w, cx| w.click("hv-personal", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.health.vault, Some(cleis_app::app::Scope::Personal));
         assert_eq!(s.health.space, Some(banking), "Banking is personal: kept");
     });
-    act(cx, h, |w, cx| w.click("health-vault", cx));
     act(cx, h, |w, cx| w.click(format!("hv-{acme}"), cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -2482,12 +2481,6 @@ fn health_by_vault(cx: &mut TestAppContext) {
             Some(cleis_app::app::Scope::Org(acme.clone()))
         );
         assert_eq!(s.health.space, None, "Banking is not Acme's");
-    });
-    act(cx, h, |w, cx| w.click("health-vault", cx));
-    act(cx, h, |w, cx| w.press("escape", cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(!s.health.vault_menu);
     });
 }
 
@@ -3422,7 +3415,10 @@ fn split_shortcuts_start_in_and_password_menu(cx: &mut TestAppContext) {
             Some(cleis_app::screens::ctx::CtxTarget::PasswordField(x)) if x == id
         ));
     });
+    // D-184: through the card (see it, change it on the site, Apply).
     act(cx, h, |w, cx| w.click("cx-pw-gen", cx));
+    assert!(window_has(cx, h, "health-change"));
+    act(cx, h, |w, cx| w.click("health-change-apply", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let e = s.entries.iter().find(|e| e.id == id).unwrap();
@@ -5128,7 +5124,7 @@ fn health_find_a_password(cx: &mut TestAppContext) {
         cleis_app::demo::org(s);
     });
     act(cx, h, |w, cx| w.click("tab-Health", cx));
-    assert!(window_has(cx, h, "st-weak"));
+    assert!(window_has(cx, h, "health-list"));
     let ids: Vec<String> = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         ["Notion", "Slack", "Dropbox", "Figma"]
@@ -5149,7 +5145,7 @@ fn health_find_a_password(cx: &mut TestAppContext) {
         w.input("Studio2024", cx);
     });
     assert!(window_has(cx, h, "health-found"));
-    assert!(!window_has(cx, h, "st-weak"), "the report gives way");
+    assert!(!window_has(cx, h, "health-list"), "the report gives way");
     for i in 0..3 {
         assert!(window_has(cx, h, fix(i)), "{i}");
     }
@@ -5160,17 +5156,15 @@ fn health_find_a_password(cx: &mut TestAppContext) {
         assert!(s.health.find_shown);
     });
     // Only My vault: Dropbox alone.
-    act(cx, h, |w, cx| w.click("health-vault", cx));
     act(cx, h, |w, cx| w.click("hv-personal", cx));
     assert!(window_has(cx, h, fix(2)) && !window_has(cx, h, fix(0)));
-    act(cx, h, |w, cx| w.click("health-vault", cx));
     act(cx, h, |w, cx| w.click("hv-all", cx));
     // "Change" works from here too.
     act(cx, h, |w, cx| w.click(fix(1), cx));
     act(cx, h, |w, cx| w.click("health-change-apply", cx));
     act(cx, h, |w, cx| w.click("tab-Health", cx));
     act(cx, h, |w, cx| w.click("health-find-clear", cx));
-    assert!(window_has(cx, h, "st-weak"));
+    assert!(window_has(cx, h, "health-list"));
     act(cx, h, |w, cx| {
         w.click("health-find", cx);
         w.input("Studio2024", cx);
@@ -5846,6 +5840,8 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     // An emoji for the page, found by a French word.
     act(cx, h, |w, cx| w.click("lib-page-icon", cx));
     assert!(window_has(cx, h, "lib-icon-picker"));
+    assert!(window_has(cx, h, "lib-ico-folder"), "Cleis icons first");
+    act(cx, h, |w, cx| w.click("lib-ico-seg", cx));
     act(cx, h, |w, cx| w.input("dossier", cx));
     act(cx, h, |w, cx| w.click("lib-emoji-0", cx));
     app.read_with(cx, |a, _| {
@@ -5943,7 +5939,7 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         let o = options.iter().find(|o| o.id == todo).unwrap();
         assert_eq!(o.tone.as_deref(), Some("danger"));
     });
-    act(cx, h, |w, cx| w.click("lib-set-close", cx));
+    act(cx, h, |w, cx| w.click("lib-table-settings", cx));
     // A row: its title typed, a status picked, a due date, an amount.
     act(cx, h, |w, cx| w.click("lib-row-new", cx));
     act(cx, h, |w, cx| {
@@ -6034,11 +6030,13 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("cx-lib-trash", cx));
     assert!(!window_has(cx, h, &format!("lib-node-{page}")));
     act(cx, h, |w, cx| w.click("lib-trash", cx));
+    act(cx, h, |w, cx| w.hover(format!("lib-trashed-{page}"), cx));
     act(cx, h, |w, cx| w.click(format!("lib-restore-{page}"), cx));
     assert!(window_has(cx, h, &format!("lib-node-{page}")));
     act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
     act(cx, h, |w, cx| w.click("cx-lib-trash", cx));
     act(cx, h, |w, cx| w.click("lib-trash", cx));
+    act(cx, h, |w, cx| w.hover(format!("lib-trashed-{page}"), cx));
     act(cx, h, |w, cx| w.click(format!("lib-erase-{page}"), cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -6369,6 +6367,7 @@ fn library_rich_text_and_tables(cx: &mut TestAppContext) {
 
     // The emoji picker: Windows' categories, a skin tone for people.
     act(cx, h, |w, cx| w.click("lib-page-icon", cx));
+    act(cx, h, |w, cx| w.click("lib-ico-seg", cx));
     assert!(window_has(cx, h, "lib-emoji-cat-1"));
     act(cx, h, |w, cx| w.click("lib-emoji-tone", cx));
     act(cx, h, |w, cx| w.click("lib-emoji-tone-3", cx));
@@ -8233,7 +8232,9 @@ fn contacts_trash_and_customize(cx: &mut TestAppContext) {
         assert_eq!(s.contact_trash.len(), 2);
         assert_eq!(s.vault.trashed_contacts().unwrap().len(), 2);
     });
+    act(cx, h, |w, cx| w.hover(format!("ctrash-{}", ids[0]), cx));
     act(cx, h, |w, cx| w.click(format!("crestore-{}", ids[0]), cx));
+    act(cx, h, |w, cx| w.hover(format!("ctrash-{}", ids[1]), cx));
     act(cx, h, |w, cx| w.click(format!("cpurge-{}", ids[1]), cx));
     act(cx, h, |w, cx| w.click("confirm-ok", cx));
     app.read_with(cx, |a, _| {

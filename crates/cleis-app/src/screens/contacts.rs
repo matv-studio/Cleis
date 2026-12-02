@@ -254,7 +254,7 @@ fn all_labels(s: &Session) -> Vec<(String, usize)> {
     m.into_iter().collect()
 }
 
-fn side_item(
+pub(crate) fn side_item(
     id: impl Into<SharedString>,
     t: &Tokens,
     ico: Option<&str>,
@@ -297,7 +297,7 @@ fn side_item(
         })
 }
 
-fn group_head(t: &Tokens, label: &str) -> Div {
+pub(crate) fn group_head(t: &Tokens, label: &str) -> Div {
     div()
         .flex()
         .items_center()
@@ -495,8 +495,55 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             _ => None,
         };
         let accent = t.accent_soft;
+        let line = t.primary;
+        let editing = s.customize;
+        let personal = folder.is_some_and(|sp| s.org_of(sp).is_none());
         side_item(id, t, Some(ico), label, Some(n), *f == filter)
             .pl(px(24.))
+            // D-184 (mockup 55b): customizing, a handle and a cross, as the Vault's folders.
+            .when_some(folder.filter(|_| editing), |d, sp| {
+                let ix = super::sidebar::ordered(s, s.spaces.iter().filter(|x| x.for_contacts))
+                    .iter()
+                    .position(|x| x.id == sp)
+                    .unwrap_or(0);
+                let name = s
+                    .spaces
+                    .iter()
+                    .find(|x| x.id == sp)
+                    .map(|x| x.name.clone())
+                    .unwrap_or_default();
+                d.child(crate::ui::grip_pulse(format!("cgrip-{sp}"), t, 14.))
+                    .when(personal, |d| {
+                        d.child(super::sidebar::remove_badge(
+                            &format!("rm-cfolder-{sp}"),
+                            t,
+                            tr("Delete folder"),
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(s) = this.session() {
+                                    s.folder = Some(crate::app::FolderDialog::Delete(sp));
+                                }
+                                cx.notify();
+                            }),
+                        ))
+                    })
+                    .on_drag(
+                        super::dnd::DraggedSpace {
+                            id: sp,
+                            name: name.into(),
+                            ix,
+                        },
+                        super::dnd::space_ghost,
+                    )
+                    .drag_over::<super::dnd::DraggedSpace>(move |d, from, _, _| {
+                        super::dnd::drop_line(d, from.ix, ix, line)
+                    })
+                    .on_drop(
+                        cx.listener(move |this, d: &super::dnd::DraggedSpace, _, cx| {
+                            this.reorder_space(d.id, sp, cx)
+                        }),
+                    )
+            })
             .on_click(cx.listener(set(filter)))
             // Mockup 48g: a folder's menu (Rename, Icon, Delete); a contact dropped on it moves
             // there.
@@ -554,11 +601,13 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
     let folded = |key: &str| s.prefs.folded_sections.contains(key);
     // The section's folders and types, unfolding under it (D-161).
     let mut sec = div().flex().flex_col().gap(px(2.));
-    for sp in s
-        .spaces
-        .iter()
-        .filter(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal && Some(sp.id) != default)
-    {
+    // D-184: in the order dragged while customizing.
+    for sp in super::sidebar::ordered(
+        s,
+        s.spaces.iter().filter(|sp| {
+            sp.for_contacts && sp.kind == SpaceKind::Personal && Some(sp.id) != default
+        }),
+    ) {
         if let Some(input) = renaming(sp.id) {
             sec = sec.child(
                 div()
@@ -600,11 +649,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             cx,
         ));
         let mut sec = div().flex().flex_col().gap(px(2.));
-        for sp in s
-            .spaces
-            .iter()
-            .filter(|sp| sp.for_contacts && !sp.unfiled && o.names.contains_key(&sp.id))
-        {
+        for sp in super::sidebar::ordered(
+            s,
+            s.spaces
+                .iter()
+                .filter(|sp| sp.for_contacts && !sp.unfiled && o.names.contains_key(&sp.id)),
+        ) {
             if let Some(input) = renaming(sp.id) {
                 sec = sec.child(
                     div()
@@ -888,22 +938,24 @@ fn contact_cell(
     let id = c.id;
     let editing = s.customize && col.id.0 == "name";
     // Customizing, the name grows by the cross before it (as in the Vault).
-    let base = cell(contact_col_width(s, col) + if editing { 26. } else { 0. });
+    let base = cell(contact_col_width(s, col) + if editing { 48. } else { 0. });
     match col.id.0.as_str() {
         // Customize (01/12/2026, as the Vault's mockup 35f): the red cross before the contact
         // moves it to the trash (Ctrl+Z brings it back).
         "name" => base
             .gap(px(8.))
             .when(editing, |d| {
-                d.child(super::sidebar::remove_badge(
-                    &format!("c-trash-{id}"),
-                    t,
-                    tr("Move to trash"),
-                    cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.ask_delete_contact(id, cx)
-                    }),
-                ))
+                // D-184 (mockup 55b): a handle (the row drags to a folder), then the cross.
+                d.child(crate::ui::grip_pulse(format!("cgrip-row-{id}"), t, 14.))
+                    .child(super::sidebar::remove_badge(
+                        &format!("c-trash-{id}"),
+                        t,
+                        tr("Move to trash"),
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.ask_delete_contact(id, cx)
+                        }),
+                    ))
             })
             .child(contact_avatar(t, c, 22.))
             .child(
@@ -1086,7 +1138,7 @@ fn table(
             cell(
                 contact_col_width(s, c)
                     + if s.customize && c.id.0 == "name" {
-                        26.
+                        48.
                     } else {
                         0.
                     },
@@ -1176,7 +1228,7 @@ fn table(
         cols.iter().map(|c| {
             let w = contact_col_width(s, c)
                 + if s.customize && c.id.0 == "name" {
-                    26.
+                    48.
                 } else {
                     0.
                 };
@@ -1639,110 +1691,43 @@ fn customize_bar(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
         )
 }
 
-/// The contacts' trash (30/11/2026): Restore, Delete for good, Empty trash, as in the Vault.
+/// The contacts' trash (30/11/2026; D-184 the same as the Vault's and the Library's).
 fn trash_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let mut items: Vec<&Contact> = s.contact_trash.iter().collect();
-    items.sort_by_key(|c| fold(&c.display_name()));
-    let mut list = div().flex().flex_col();
-    for c in &items {
-        let id = c.id;
-        list = list.child(
-            div()
-                .id(SharedString::from(format!("ctrash-{id}")))
-                .h(ROW_H)
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .border_b_1()
-                .border_color(t.line)
-                .child(contact_avatar(t, c, 24.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(W_MEDIUM)
-                        .child(c.display_name()),
-                )
-                .child(
-                    div()
-                        .w(px(220.))
-                        .truncate()
-                        .text_color(t.text_muted)
-                        .child(c.primary_email().unwrap_or_default()),
-                )
-                .child(
-                    button(
-                        SharedString::from(format!("crestore-{id}")),
-                        t,
-                        BtnKind::Default,
-                        true,
-                    )
-                    .child(tr("Restore"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.restore_contact(id, cx)))
-                    .test_support(),
-                )
-                .child(
-                    button(
-                        SharedString::from(format!("cpurge-{id}")),
-                        t,
-                        BtnKind::DangerGhost,
-                        true,
-                    )
-                    .child(tr("Delete"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.ask_purge_contact(id, cx)))
-                    .test_support(),
-                ),
-        );
-    }
-    let n = items.len();
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .h(px(44.))
-                .flex_none()
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .border_b_1()
-                .border_color(t.line)
-                .child(div().flex_1().font_weight(W_MEDIUM).child(tr("Trash")))
-                .when(n > 0, |d| {
-                    d.child(
-                        button("cempty-trash", t, BtnKind::DangerGhost, true)
-                            .child(tr("Empty trash"))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.ask_empty_contact_trash(cx)),
-                            )
-                            .test_support(),
-                    )
-                }),
-        )
-        .child(crate::scroll::area(
-            "ctrash-list",
-            &s.scrolls,
-            div()
-                .id("ctrash-list")
-                .flex_1()
-                .overflow_y_scroll()
-                .child(list)
-                .when(n == 0, |d| {
-                    d.child(
-                        div()
-                            .p(px(24.))
-                            .text_color(t.text_muted)
-                            .child(tr("The trash is empty")),
-                    )
-                }),
-            t,
-            cx,
-        ))
+    items.sort_by_key(|c| std::cmp::Reverse(c.updated));
+    let lines = items
+        .iter()
+        .map(|c| {
+            let id = c.id;
+            let from = s
+                .spaces
+                .iter()
+                .find(|x| x.id == c.space)
+                .map(|x| crate::i18n::space(&x.name))
+                .unwrap_or_default();
+            super::trash::TrashLine {
+                row_id: format!("ctrash-{id}"),
+                restore_id: format!("crestore-{id}"),
+                purge_id: format!("cpurge-{id}"),
+                icon: contact_avatar(t, c, 22.).into_any_element(),
+                name: c.display_name(),
+                from,
+                deleted: Some(c.updated),
+                restore: std::rc::Rc::new(move |this, cx| this.restore_contact(id, cx)),
+                purge: std::rc::Rc::new(move |this, cx| this.ask_purge_contact(id, cx)),
+            }
+        })
+        .collect();
+    super::trash::common(
+        s,
+        t,
+        "ctrash-list",
+        "cempty-trash",
+        lines,
+        crate::i18n::plural(items.len(), "{} contact", "{} contacts"),
+        std::rc::Rc::new(|this, cx| this.ask_empty_contact_trash(cx)),
+        cx,
+    )
 }
 
 /// Box with a red border and message when refused (as in the vault inspector).

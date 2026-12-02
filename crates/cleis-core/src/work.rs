@@ -267,6 +267,9 @@ pub struct Task {
     pub updated: Timestamp,
     /// The Library page it belongs to: a project's tasks (D-151).
     pub page: Option<crate::PageId>,
+    /// Names typed for someone who is not a member (D-184), beside `assignees`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<String>,
 }
 
 impl Default for Task {
@@ -291,6 +294,7 @@ impl Default for Task {
             created: t,
             updated: t,
             page: None,
+            named: Vec::new(),
         }
     }
 }

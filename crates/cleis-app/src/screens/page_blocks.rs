@@ -1191,6 +1191,7 @@ fn block_row(
         .id(SharedString::from(format!("blk-{id}")))
         .group(group.clone())
         .relative()
+        .child(crate::marquee::mark("lib", id.clone()))
         // The table of contents scrolls to a heading by where it was drawn (D-171).
         .when(
             matches!(b.kind, BlockKind::H1 | BlockKind::H2 | BlockKind::H3),

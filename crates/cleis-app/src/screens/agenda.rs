@@ -163,6 +163,8 @@ pub struct WorkForm {
     pub day: Option<i64>,
     pub repeat: Repeat,
     pub people: Vec<Person>,
+    /// A task's names typed for someone who is not a member (D-184).
+    pub named: Vec<String>,
     /// The whole organization (the Team calendar).
     pub team: bool,
     pub colour: Colour,
@@ -356,11 +358,40 @@ pub(super) fn person_name(s: &Session, p: &Person) -> String {
 /// Overlapping avatars (at most three) at the end of a card: photos, or initials small enough
 /// to read at 16 px.
 pub(super) fn faces(s: &Session, t: &Tokens, people: &[Person]) -> Div {
+    faces_named(s, t, people, &[])
+}
+
+/// The faces, then the names typed (their initials, D-184).
+pub(super) fn faces_named(s: &Session, t: &Tokens, people: &[Person], named: &[String]) -> Div {
     let mut d = div().flex().flex_none();
-    for (i, p) in people.iter().take(3).enumerate() {
-        d = d.child(tiny_face(s, t, p).when(i > 0, |d| d.ml(px(-4.))));
+    let mut n = 0;
+    for p in people.iter().take(3) {
+        d = d.child(tiny_face(s, t, p).when(n > 0, |d| d.ml(px(-4.))));
+        n += 1;
+    }
+    for name in named.iter().take(3usize.saturating_sub(n)) {
+        d = d.child(initials_face(t, name).when(n > 0, |d| d.ml(px(-4.))));
+        n += 1;
     }
     d
+}
+
+fn initials_face(t: &Tokens, name: &str) -> Div {
+    div()
+        .flex_none()
+        .size(px(16.))
+        .rounded_full()
+        .border_1()
+        .border_color(t.bg)
+        .bg(t.surface_active)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(7.))
+        .line_height(px(8.))
+        .font_weight(W_STRONG)
+        .text_color(t.text)
+        .child(crate::org::initials(name))
 }
 
 pub(super) fn tiny_face(s: &Session, t: &Tokens, p: &Person) -> Div {
@@ -676,11 +707,10 @@ pub fn panel_w(s: &Session) -> f32 {
 
 pub fn fit(s: &Session) -> Fit {
     let p = &s.prefs.calendar;
-    let team = p.view == "team";
     let detail = s.agenda.detail.is_some();
     let panel = if detail {
         DETAIL_W
-    } else if p.panel && !team {
+    } else if p.panel {
         panel_w(s)
             + if s.agenda.task.is_some() {
                 DETAIL_W
@@ -756,16 +786,15 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     // widens it, its subtasks beside the list. A card clicked shows its detail in its place.
     // The right panel and a card shown share one window (01/12/2026): going from one to the
     // other, its width glides from the one to the other; nothing comes in again.
-    let shared = p.panel && !team_view;
+    // D-184: the Team view keeps it (its tasks: mine and the people shown).
+    let shared = p.panel;
     let side: Option<AnyElement> = match (shared, s.agenda.detail.is_some()) {
         (false, true) => detail_panel(s, t, cx),
         // Hidden: it slides out first (01/12/2026).
-        (false, false) => crate::ui::leaving(s, "cal-panel")
-            .filter(|_| !team_view)
-            .map(|since| {
-                crate::ui::side_out("cal-panel", since, true, panel_w(s), panel(s, t, cx))
-                    .into_any_element()
-            }),
+        (false, false) => crate::ui::leaving(s, "cal-panel").map(|since| {
+            crate::ui::side_out("cal-panel", since, true, panel_w(s), panel(s, t, cx))
+                .into_any_element()
+        }),
         (true, card) => Some({
             let open = s.agenda.task.is_some();
             let pw = panel_w(s);
@@ -1043,6 +1072,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             ))
         })
         .children(tables);
+    // D-184: folded, the lines roll up; the same lines, drawn by whichever part shows.
+    let (layers, layers_closing) = if layers_folded {
+        (div(), layers)
+    } else {
+        (layers, div())
+    };
     div()
         .w(px(side_w(s)))
         .flex_none()
@@ -1124,6 +1159,17 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             .test_support(),
                     )
                     .test_support(),
+                )
+                .when(
+                    layers_folded && crate::ui::leaving(s, "cal-sec-cleis-open").is_some(),
+                    |d| {
+                        let full = n_layers as f32 * 30. + 4.;
+                        d.child(crate::ui::fold_out(
+                            "cal-sec-cleis",
+                            full,
+                            div().child(layers_closing),
+                        ))
+                    },
                 )
                 .when(!layers_folded, |d| {
                     // Unrolled from the heading down: its height grows, its lines appear.
@@ -1643,6 +1689,9 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 
 // ---------- cards ----------
 
+/// A full card's height: its title, then its time or length and the people (D-184).
+const TALL_H: f32 = 44.;
+
 /// A thin card (D-129, D-143): no colour unless chosen; then a bar on its left and a hint of it
 /// in the body. `line`: one line (the month, a card over several days). Its edges are handles:
 /// dragged onto another day, the card runs over several days; the card itself moves.
@@ -1655,6 +1704,10 @@ fn card(
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
     use super::agenda_org::{CardDrag, Edge, card_ghost, member};
+    let named: &[String] = match item {
+        Item::Task(k) => &k.named,
+        _ => &[],
+    };
     let (colour, people, done, private): (Colour, Vec<Person>, bool, bool) = match item {
         Item::Event(e) => (e.colour, e.people.clone(), false, e.private),
         Item::Task(k) => (k.colour, k.assignees.clone(), k.done.is_some(), false),
@@ -1699,6 +1752,11 @@ fn card(
         Item::Task(k) => s.agenda.several.contains(&(None, Some(k.id))),
         Item::Mirror(..) => false,
     };
+    let mark_key = match item {
+        Item::Event(e) => Some(format!("e{}", e.id)),
+        Item::Task(k) => Some(format!("k{}", k.id)),
+        Item::Mirror(..) => None,
+    };
     let mut d = div()
         .id(id.clone())
         .group(group.clone())
@@ -1706,6 +1764,7 @@ fn card(
         .flex_none()
         .w_full()
         .overflow_hidden()
+        .when_some(mark_key, |d, k| d.child(crate::marquee::mark("cal", k)))
         .rounded(px(if line { 5. } else { 6. }))
         .bg(card_body(t, bar))
         .border_1()
@@ -1758,30 +1817,30 @@ fn card(
             .flex_col()
             .text_size(TEXT_SM)
             .child(name)
-            .when(
-                !meta.is_empty() || !people.is_empty() || lock.is_some(),
-                |d| {
-                    d.child(
+            // D-184: every card the same height (its second line even empty), as long as the
+            // day has room; the thin card otherwise.
+            .child(
+                div()
+                    .h(px(18.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .mt(px(1.))
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_muted)
+                    .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .mt(px(1.))
-                            .text_size(TEXT_XS)
-                            .text_color(t.text_muted)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(meta.clone()),
-                            )
-                            .children(private.then(|| icon("lock", 11., t.text_faint)))
-                            .when(!people.is_empty(), |d| d.child(faces(s, t, &people))),
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(meta.clone()),
                     )
-                },
+                    .children(private.then(|| icon("lock", 11., t.text_faint)))
+                    .when(!people.is_empty() || !named.is_empty(), |d| {
+                        d.child(faces_named(s, t, &people, named))
+                    }),
             );
     }
     if mirror {
@@ -2238,7 +2297,8 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             .filter(|i| !i.long())
             .enumerate()
         {
-            let whole = matches!(it, Item::Event(e) if e.start.is_none());
+            // D-184: a whole-day event is a full card too (the week's days scroll).
+            let whole = false;
             let key = match it {
                 Item::Event(e) => format!("e{}", e.id),
                 Item::Task(k) => format!("k{}", k.id),
@@ -2279,11 +2339,10 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         })
         .children(lanes_area(s, t, long, &days, cx))
         .child(bodies);
-    let mut row = div()
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .child(s.agenda.flip.area(main));
+    crate::marquee::begin("cal");
+    let mut row =
+        crate::marquee::area(s, div().flex_1().min_h_0().flex(), "cal", t, pick_cards, cx)
+            .child(s.agenda.flip.area(main));
     if weekend_after {
         let sat = week_of(s) + 5;
         let (_, _, a) = work::ymd(sat);
@@ -2474,6 +2533,9 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             // not guessed: a tall week showed only "+4 more").
             let room: usize = ((26. + extra) / 27.).floor().max(1.) as usize;
             let shown_n = if total > room { room - 1 } else { room };
+            // D-184: full cards when the day holds them all, thin ones otherwise.
+            let tall =
+                singles.len() as f32 * (TALL_H + 3.) + day_marks.len() as f32 * 27. <= 26. + extra;
             let mut cell = day_hover(drop_cell(div(), t, day, cx), day, false, cx)
                 .on_mouse_down(
                     gpui_kit::MouseButton::Right,
@@ -2509,7 +2571,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     cell = cell.child(s.agenda.month_flip.item(
                         key,
                         format!("{day}-{rank}"),
-                        card(s, t, it, day, true, cx),
+                        card(s, t, it, day, !tall, cx),
                     ));
                 }
                 n += 1;
@@ -2563,13 +2625,34 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .child(cells),
         );
     }
-    div()
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .child(heads)
-        .child(s.agenda.month_flip.area(grid))
+    crate::marquee::begin("cal");
+    crate::marquee::area(
+        s,
+        div().flex_1().min_h_0().flex().flex_col(),
+        "cal",
+        t,
+        pick_cards,
+        cx,
+    )
+    .child(heads)
+    .child(s.agenda.month_flip.area(grid))
+}
+
+/// The cards a rectangle drawn over the days touches (D-184): picked, as by Ctrl+click.
+fn pick_cards(this: &mut CleisApp, keys: Vec<String>, _cx: &mut Context<CleisApp>) {
+    let Some(s) = this.session() else { return };
+    let mut v = vec![];
+    for e in &s.agenda.events {
+        if keys.contains(&format!("e{}", e.id)) {
+            v.push((Some(e.id), None));
+        }
+    }
+    for k in &s.agenda.tasks {
+        if keys.contains(&format!("k{}", k.id)) {
+            v.push((None, Some(k.id)));
+        }
+    }
+    s.agenda.several = v;
 }
 
 // ---------- My Tasks ----------
@@ -2619,10 +2702,19 @@ type TaskGroup<'a> = ((String, Option<String>), Vec<&'a Task>);
 fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
     let now = today();
     let ui = &s.agenda;
+    // D-184: in the Team view, the tasks of the people and groups shown too.
+    let shown = if s.prefs.calendar.view == "team" {
+        super::agenda_org::shown_people(s)
+    } else {
+        vec![]
+    };
     let mine: Vec<&Task> = ui
         .tasks
         .iter()
-        .filter(|t| super::agenda_org::my_task(s, t))
+        .filter(|t| {
+            super::agenda_org::my_task(s, t)
+                || (!shown.is_empty() && super::agenda_org::shows_task(s, t, &shown))
+        })
         .collect();
     let days: Vec<i64> = match s.prefs.calendar.tasks_span.as_str() {
         // The week the grid shows (the coming one on a weekend, weekends hidden).
@@ -3114,10 +3206,25 @@ fn task_props(s: &Session, task: &Task, t: &Tokens, cx: &mut Context<CleisApp>) 
         .flex_col()
         .border_b_1()
         .border_color(t.line);
-    if !task.assignees.is_empty() {
+    if !task.assignees.is_empty() || !task.named.is_empty() {
         let mut who = div().flex().flex_wrap().gap(px(6.));
         for p in &task.assignees {
             who = who.child(pill(s, t, p, None, cx));
+        }
+        for n in &task.named {
+            who = who.child(
+                div()
+                    .h(px(26.))
+                    .pl(px(4.))
+                    .pr(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded_full()
+                    .bg(t.surface_active)
+                    .child(avatar(t, &crate::org::initials(n), 18.))
+                    .child(n.clone()),
+            );
         }
         d = d.child(prop_row(t, tr("Assignees"), who));
     }
@@ -3589,6 +3696,11 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .test_support(),
         );
     }
+    let (rem, rem_closing) = if s.prefs.folded_sections.contains("cal-sec-reminders") {
+        (div(), rem)
+    } else {
+        (rem, div())
+    };
     let column = div()
         .w(px(panel_w(s)))
         .flex_none()
@@ -3755,6 +3867,16 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                         .child(icon("bell", 13., t.text_faint))
                         .test_support(),
                     )
+                    .when(
+                        folded && crate::ui::leaving(s, "cal-sec-reminders").is_some(),
+                        |d| {
+                            d.child(crate::ui::fold_out(
+                                "cal-sec-reminders",
+                                full,
+                                div().px(px(4.)).child(rem_closing),
+                            ))
+                        },
+                    )
                     .when(!folded, |d| {
                         // Unrolled from the heading down, as From Cleis.
                         use gpui_kit::AnimationExt;
@@ -3797,6 +3919,18 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     .flex_col()
                     .border_l_1()
                     .border_color(t.line)
+                    // D-184: a click anywhere else (the days, the list) closes it.
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session()
+                            && s.agenda.form.is_none()
+                            && s.ctx.is_none()
+                            && s.agenda.task.is_some()
+                        {
+                            s.agenda.task = None;
+                            s.agenda.subtask = None;
+                            cx.notify();
+                        }
+                    }))
                     .child(task_detail(s, task, false, t, cx)),
             )
         })
@@ -3950,12 +4084,64 @@ fn pill(
         })
 }
 
+/// A name typed in a task's people (D-184): its initials, the name, a cross.
+fn named_pill(t: &Tokens, name: &str, i: usize, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("pill-named-{i}")))
+        .h(px(26.))
+        .pl(px(4.))
+        .pr(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded_full()
+        .bg(t.surface_active)
+        .child(avatar(t, &crate::org::initials(name), 18.))
+        .child(name.to_owned())
+        .child(
+            div()
+                .id(SharedString::from(format!("pill-named-x-{i}")))
+                .size(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon("x", 10., t.text_muted))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut())
+                        && i < f.named.len()
+                    {
+                        f.named.remove(i);
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+}
+
 /// Who can be added: the organizations' members (not oneself) and the contacts, matching the
 /// search.
-fn candidates(s: &Session, query: &str, taken: &[Person]) -> Vec<(Person, String, String)> {
+fn candidates(
+    s: &Session,
+    query: &str,
+    taken: &[Person],
+    contacts: bool,
+) -> Vec<(Person, String, String)> {
     let q = cleis_core::text::fold(query.trim());
     let mut out = vec![];
     let mut seen = std::collections::BTreeSet::new();
+    // D-184: oneself first (a task of one's own shows one's face), then the others.
+    if let Some(me) = s.org.as_ref().and_then(|o| o.me())
+        && seen.insert(me.id)
+    {
+        out.push((
+            Person::Member(me.id),
+            crate::trf!("{} (you)", me.name),
+            me.email.clone(),
+        ));
+    }
     for o in s.all_orgs() {
         let Some(st) = o.state.as_ref() else { continue };
         for m in &st.members {
@@ -3965,7 +4151,9 @@ fn candidates(s: &Session, query: &str, taken: &[Person]) -> Vec<(Person, String
             out.push((Person::Member(m.id), m.name.clone(), m.email.clone()));
         }
     }
-    for c in &s.contacts {
+    // A task is for members (and names typed); an event may invite contacts.
+    let contacts: &[cleis_core::Contact] = if contacts { &s.contacts } else { &[] };
+    for c in contacts {
         let mail = c
             .emails
             .first()
@@ -4326,6 +4514,9 @@ pub fn form_dialog(
     for (i, p) in f.people.iter().enumerate() {
         people = people.child(pill(s, t, p, Some(i), cx));
     }
+    for (i, n) in f.named.iter().enumerate() {
+        people = people.child(named_pill(t, n, i, cx));
+    }
     let picker_open = menu_open == Some(FormMenu::People);
     let query = f.search.read(cx).value().to_string();
     people = people.child(
@@ -4366,7 +4557,7 @@ pub fn form_dialog(
                     .test_support(),
             )
             .when(picker_open, |d| {
-                let found = candidates(s, &query, &f.people);
+                let found = candidates(s, &query, &f.people, event);
                 let mut m = menu_box(t).relative().w(px(280.)).gap(px(2.)).child(
                     div()
                         .pb(px(4.))
@@ -4408,7 +4599,14 @@ pub fn form_dialog(
                             .test_support(),
                     );
                 }
-                if found.is_empty() {
+                // D-184: a task takes a name typed for someone who is not a member.
+                let typed = query.trim().to_owned();
+                let use_typed = !event
+                    && !typed.is_empty()
+                    && !found.iter().any(|(_, n, _)| {
+                        cleis_core::text::fold(n) == cleis_core::text::fold(&typed)
+                    });
+                if found.is_empty() && !use_typed {
                     m = m.child(
                         div()
                             .px(px(8.))
@@ -4472,6 +4670,26 @@ pub fn form_dialog(
                                 cx.notify();
                             }))
                             .test_support(),
+                    );
+                }
+                if use_typed {
+                    let name = typed.clone();
+                    m = m.child(
+                        menu_item(
+                            "cand-typed",
+                            t,
+                            Some("plus"),
+                            crate::trf!("Use “{}”", typed),
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                                f.named.push(name.clone());
+                                f.menu = None;
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
                     );
                 }
                 d.child(crate::ui::popup_below_left(
@@ -4974,11 +5192,26 @@ impl CleisApp {
                                 .as_ref()
                                 .map(|f| f.people.clone())
                                 .unwrap_or_default();
-                            if let Some((p, _, _)) = candidates(s, &q, &taken).into_iter().next()
-                                && let Some(f) = s.agenda.form.as_mut()
-                            {
-                                f.people.push(p);
-                                f.menu = None;
+                            let is_task = s
+                                .agenda
+                                .form
+                                .as_ref()
+                                .is_some_and(|f| f.kind == FormKind::Task);
+                            match candidates(s, &q, &taken, !is_task).into_iter().next() {
+                                Some((p, _, _)) => {
+                                    if let Some(f) = s.agenda.form.as_mut() {
+                                        f.people.push(p);
+                                        f.menu = None;
+                                    }
+                                }
+                                // D-184: a name of one's own for a task, as for a client.
+                                None if is_task && !q.trim().is_empty() => {
+                                    if let Some(f) = s.agenda.form.as_mut() {
+                                        f.named.push(q.trim().to_owned());
+                                        f.menu = None;
+                                    }
+                                }
+                                None => {}
                             }
                         }
                         cx.notify();
@@ -5043,6 +5276,7 @@ impl CleisApp {
                 duration: 0,
                 repeat: e.repeat,
                 people: e.people.clone(),
+                named: vec![],
                 team: e.team,
                 colour: e.colour,
                 reminder: e.reminder,
@@ -5073,6 +5307,7 @@ impl CleisApp {
                 duration: k.duration.unwrap_or(0),
                 repeat: k.repeat,
                 people: k.assignees.clone(),
+                named: k.named.clone(),
                 team: false,
                 colour: k.colour,
                 reminder: k.reminder,
@@ -5109,6 +5344,7 @@ impl CleisApp {
                 duration: 0,
                 repeat: Repeat::Never,
                 people: vec![],
+                named: vec![],
                 team: false,
                 colour: Colour::None,
                 reminder: None,
@@ -5300,6 +5536,7 @@ impl CleisApp {
         };
         let Some(s) = self.session() else { return };
         let me = shared_space.and_then(|sp| s.org_of(sp).and_then(|o| o.me()).map(|m| m.id));
+        let my_member = s.org.as_ref().and_then(|o| o.me()).map(|m| m.id);
         let Some(f) = s.agenda.form.as_mut() else {
             return;
         };
@@ -5415,6 +5652,16 @@ impl CleisApp {
                 k.duration = (f.duration > 0).then_some(f.duration);
                 k.repeat = f.repeat;
                 k.assignees = f.people.clone();
+                k.named = f.named.clone();
+                // D-184: a new task with no one chosen is its author's (their face on the card),
+                // as from a project page.
+                if f.task.is_none()
+                    && k.assignees.is_empty()
+                    && k.named.is_empty()
+                    && let Some(m) = me.or(my_member)
+                {
+                    k.assignees = vec![Person::Member(m)];
+                }
                 k.colour = f.colour;
                 k.reminder = f.reminder;
                 k.page = page;
@@ -5654,6 +5901,10 @@ impl CleisApp {
     /// A click in the void of the calendar: the card shown closes (30/11/2026).
     pub fn close_work_detail(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        // The click that ends a rectangle keeps what it picked (D-184).
+        if crate::marquee::just_drawn(s) {
+            return;
+        }
         if !s.agenda.several.is_empty() {
             s.agenda.several.clear();
             cx.notify();
