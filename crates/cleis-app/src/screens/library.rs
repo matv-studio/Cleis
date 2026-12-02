@@ -1630,21 +1630,16 @@ fn bar(s: &Session, id: Option<PageId>, t: &Tokens, cx: &mut Context<CleisApp>) 
                 .map(|n| n.meta.wide);
             d.when_some(wide, |d, wide| {
                 d.child(
-                    icon_button(
-                        "lib-page-wide",
-                        t,
-                        if wide { "narrow" } else { "widen" },
-                        true,
-                    )
-                    .tooltip(tip(if wide {
-                        tr("Standard width")
-                    } else {
-                        tr("Full width")
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.lib_change(id, |d| d.set_wide(!wide), cx);
-                    }))
-                    .test_support(),
+                    crate::ui::width_button("lib-page-wide", t, wide)
+                        .tooltip(tip(if wide {
+                            tr("Standard width")
+                        } else {
+                            tr("Full width")
+                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.lib_change(id, |d| d.set_wide(!wide), cx);
+                        }))
+                        .test_support(),
                 )
             })
         })
@@ -2922,19 +2917,14 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
                 )
                 .when(!np.folder, |d| {
                     d.child(
-                        icon_button(
-                            "lib-new-expand",
-                            t,
-                            if previews { "narrow" } else { "widen" },
-                            true,
-                        )
-                        .tooltip(tip(if previews {
-                            tr("Hide previews")
-                        } else {
-                            tr("Show previews")
-                        }))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_new_previews(cx)))
-                        .test_support(),
+                        crate::ui::width_button("lib-new-expand", t, previews)
+                            .tooltip(tip(if previews {
+                                tr("Hide previews")
+                            } else {
+                                tr("Show previews")
+                            }))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_new_previews(cx)))
+                            .test_support(),
                     )
                 })
                 .child(

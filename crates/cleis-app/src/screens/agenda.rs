@@ -1691,6 +1691,8 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 
 /// A full card's height: its title, then its time or length and the people (D-184).
 const TALL_H: f32 = 44.;
+/// A lane of full cards over several days.
+const LANE_TALL: f32 = TALL_H + 4.;
 
 /// A thin card (D-129, D-143): no colour unless chosen; then a bar on its left and a hint of it
 /// in the body. `line`: one line (the month, a card over several days). Its edges are handles:
@@ -2065,6 +2067,7 @@ fn lanes_area(
     t: &Tokens,
     long: Vec<Item>,
     days: &[i64],
+    tall: bool,
     cx: &mut Context<CleisApp>,
 ) -> Option<Div> {
     let ls = lanes(long, days);
@@ -2072,7 +2075,9 @@ fn lanes_area(
         return None;
     }
     let n = days.len() as f32;
-    let h = ls.len() as f32 * 28. + 4.;
+    // D-184: full cards over several days too, thin ones when room runs out.
+    let step = if tall { LANE_TALL } else { 28. };
+    let h = ls.len() as f32 * step + 4.;
     let mut cells = div().absolute().inset_0().flex();
     for (i, &day) in days.iter().enumerate() {
         cells = cells.child(
@@ -2099,9 +2104,9 @@ fn lanes_area(
                 &key,
                 div()
                     .absolute()
-                    .top(px(2. + li as f32 * 28.))
+                    .top(px(2. + li as f32 * step))
                     .px(px(4.))
-                    .child(card(s, t, it, days[first], true, cx)),
+                    .child(card(s, t, it, days[first], !tall, cx)),
                 way,
                 |d, l, w| d.left(gpui_kit::relative(l)).w(gpui_kit::relative(w)),
             ));
@@ -2337,7 +2342,12 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             }
             d.child(row)
         })
-        .children(lanes_area(s, t, long, &days, cx))
+        // Full cards over several days while they leave the days most of the height.
+        .children({
+            let n_lanes = lanes(long.clone(), &days).len() as f32;
+            let tall = n_lanes * LANE_TALL <= (s.win_h - 200.) * 0.35;
+            lanes_area(s, t, long, &days, tall, cx)
+        })
         .child(bodies);
     crate::marquee::begin("cal");
     let mut row =
@@ -2461,6 +2471,15 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             }
         }
         let lanes_h = lanes(long.clone(), w).len();
+        // D-184: full cards over several days when the week keeps room for a full card under
+        // them; the room left for the days is then smaller.
+        let tall_lanes = lanes_h > 0 && extra - lanes_h as f32 * (LANE_TALL - 28.) >= TALL_H + 3.;
+        let extra = if tall_lanes {
+            extra - lanes_h as f32 * (LANE_TALL - 28.)
+        } else {
+            extra
+        };
+        let lane_step = if tall_lanes { LANE_TALL } else { 28. };
         // From Cleis at the top of the week, above the cards over several days (two a day; the
         // others counted in "+ more").
         let top_n = w
@@ -2603,7 +2622,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             } else {
                 0.
             } + if lanes_h > 0 {
-                lanes_h as f32 * 28. + 4.
+                lanes_h as f32 * lane_step + 4.
             } else {
                 0.
             } + 30.;
@@ -2621,7 +2640,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .when(wi + 1 < rows, |d| d.border_b_1().border_color(t.line))
                 .child(nums)
                 .when(top_n > 0, |d| d.child(tops))
-                .children(lanes_area(s, t, long, w, cx).map(|a| a.border_b_0()))
+                .children(lanes_area(s, t, long, w, tall_lanes, cx).map(|a| a.border_b_0()))
                 .child(cells),
         );
     }

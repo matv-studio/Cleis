@@ -2310,3 +2310,42 @@ pub fn tool_frame(
             cx,
         ))
 }
+
+/// The width button (D-184): `widen` or `narrow`, whichever a click does; when it changes, the new
+/// arrows open out (or close in) from the middle rather than swap at once.
+pub fn width_button(id: &'static str, t: &Tokens, wide: bool) -> Stateful<Div> {
+    use gpui_kit::AnimationExt;
+    let hover = t.surface_hover;
+    let text = t.text;
+    let name = if wide { "narrow" } else { "widen" };
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(CONTROL_SM)
+        .rounded(RADIUS_MD)
+        .cursor_pointer()
+        .text_color(t.text_muted)
+        .hover(move |s| s.bg(hover).text_color(text))
+        .child(
+            svg()
+                .path(SharedString::from(format!("icons/{name}.svg")))
+                .size(px(16.))
+                .flex_none()
+                .text_color(t.text_muted)
+                .with_animation(
+                    ElementId::Name(format!("{id}-{name}").into()),
+                    gpui_kit::Animation::new(std::time::Duration::from_millis(MOVE_MS))
+                        .with_easing(gpui_kit::ease_out_quint()),
+                    move |d, v| {
+                        let from = if wide { 1.35 } else { 0.55 };
+                        let k = from + (1. - from) * v;
+                        d.with_transformation(gpui_kit::Transformation::scale(gpui_kit::size(
+                            k, 1.,
+                        )))
+                    },
+                ),
+        )
+}

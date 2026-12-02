@@ -2302,7 +2302,9 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     `widen` passe à liste + aperçu de la structure du modèle (`template_preview`), largeur animée
     (`Moves`), aperçu en fondu (`ui::fade_in`). Choix gardé le temps de la session. « In » choisit
     la section (organisation ou Private) : `new_page_in`.
-  - Library : icône `widen` / `narrow` en haut à droite d'une page pour la pleine largeur ; onglet
+  - Library : icône `widen` / `narrow` en haut à droite d'une page pour la pleine largeur
+    (`ui::width_button` : l'icône change d'état en s'ouvrant ou se refermant, même bouton dans
+    New page) ; onglet
     Cleis icons d'abord et ouvert par défaut, recherche dans les deux onglets, ~50 icônes Cleis de
     plus (dessinées pour Cleis, `icons.js`).
   - Saisie à choix (cellules de la Library) : `ui::KeyNav` — flèches haut / bas (la liste défile
@@ -2310,7 +2312,9 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     prenait déjà le premier trouvé à l'Entrée ; ses flèches restent à faire.
   - Calendrier : volets From Cleis et Reminders se replient en animation (`ui::fold_out`) ; la
     fiche d'une tâche se ferme au clic ailleurs ; toutes les cartes ont la même hauteur (titre puis
-    durée et visages), la carte fine seulement quand le jour du mois manque de place (`TALL_H`) ;
+    durée et visages), cartes sur plusieurs jours comprises (`LANE_TALL` ; semaine : tant que
+    leurs lignes laissent 65 % de la hauteur aux jours ; mois : tant qu'une carte pleine tient
+    encore dessous), la carte fine seulement quand la place manque (`TALL_H`) ;
     vue Team : le volet de droite reste, avec mes tâches et celles des personnes et groupes
     montrés ; une tâche nouvelle sans personne choisie est à son auteur (son visage) ; People d'une
     tâche = membres (soi compris, « (you) ») et un nom libre (« Use “…” », `Task::named`), plus les
