@@ -2294,7 +2294,7 @@ fn trash_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let mut items: Vec<(&PageId, &Node)> = ui
         .nodes
         .iter()
-        .filter(|(id, n)| n.meta.trashed.is_some() && !trashed_above(ui, **id))
+        .filter(|(id, n)| n.meta.trashed.is_some_and(|t| t > 0) && !trashed_above(ui, **id))
         .collect();
     items.sort_by_key(|(_, n)| std::cmp::Reverse(n.meta.trashed));
     let names = sections(s);

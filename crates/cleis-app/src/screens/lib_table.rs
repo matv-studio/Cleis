@@ -4222,8 +4222,12 @@ impl CleisApp {
             let _ = doc.set_author(m);
         }
         doc.touch(by);
+        // D-184: made as if in the trash, then taken out by a step of its own: Ctrl+Z puts the
+        // new row back where it came from (out of the table), Ctrl+Shift+Z brings it again.
+        // 0: never shown in the trash (a row undone is not a row deleted); Empty trash clears it.
+        let _ = doc.set_trashed(Some(0));
         s.library.nodes.insert(id, Node::new(space, doc));
-        super::library::save(s, id);
+        self.lib_edit(id, true, |d| d.set_trashed(None), cx);
         cx.notify();
         Some(id)
     }

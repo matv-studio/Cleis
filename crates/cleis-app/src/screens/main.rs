@@ -1957,7 +1957,7 @@ fn edit_bar(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
         .gap(px(8.))
         .px(px(12.))
         .bg(t.accent_soft)
-        .border_b_1()
+        .border_t_1()
         .border_color(t.line)
         .child(
             div()
@@ -2198,12 +2198,6 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
         .relative()
         .flex()
         .flex_col()
-        .when(s.customize, |d| {
-            d.child(crate::ui::unfold(
-                "customize-bar",
-                div().child(edit_bar(t, cx)),
-            ))
-        })
         // Several items picked: what can be done to all of them (D-161).
         .when(!s.customize && s.picked.len() > 1, |d| {
             d.child(crate::ui::unfold(
@@ -2220,7 +2214,7 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                 ),
             ))
         })
-        .when(!s.customize && s.picked.len() <= 1, |d| {
+        .when(s.customize || s.picked.len() <= 1, |d| {
             d.child(
                 div()
                     .h(px(44.))
@@ -2391,7 +2385,14 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                         }))
                         .test_support()
                 }),
-        );
+        )
+        // D-184: Customize's bar at the bottom, as the Library's bar of rows picked.
+        .when(s.customize, |d| {
+            d.child(crate::ui::unfold(
+                "customize-bar",
+                div().child(edit_bar(t, cx)),
+            ))
+        });
     div()
         .flex_1()
         .min_h_0()

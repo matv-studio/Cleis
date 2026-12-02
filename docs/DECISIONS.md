@@ -2322,6 +2322,11 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - Sélection au rectangle (`marquee.rs`) : glisser depuis une zone vide trace un rectangle à
     l'accent ; cartes du calendrier (`several`), blocs d'une page (`blocks_selected`).
   - Vault : un abonnement à None avec un prix n'entre plus dans les totaux (`Plan::counts`).
+  - Customize (Vault, Contacts) : sa barre (poignée, Done) passe en bas, comme celle des lignes
+    cochées de la Library ; la barre d'outils reste en haut.
+  - Ligne nouvelle d'une table : Ctrl+Z la retire, Ctrl+Shift+Z la remet (`new_row` la crée
+    « à la corbeille » avec la date 0, puis l'en sort par un pas d'annulation ; la date 0 ne se
+    montre pas dans la corbeille, Empty trash l'efface).
   - Pourquoi : demandes de l'utilisateur du 02/12 (09:54 à 10:24).
 
 ## En suspens

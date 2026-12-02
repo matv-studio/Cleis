@@ -1495,12 +1495,6 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .min_w_0()
             .flex()
             .flex_col()
-            .when(s.customize, |d| {
-                d.child(crate::ui::unfold(
-                    "ccustomize-bar",
-                    div().child(customize_bar(t, cx)),
-                ))
-            })
             // Several contacts picked: what can be done to all of them (D-161).
             .when(s.picked_contacts.len() > 1, |d| {
                 d.child(crate::ui::unfold(
@@ -1519,6 +1513,13 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             })
             .when(s.picked_contacts.len() <= 1, |d| d.child(toolbar))
             .child(body)
+            // D-184: Customize's bar at the bottom, as the Library's bar of rows picked.
+            .when(s.customize, |d| {
+                d.child(crate::ui::unfold(
+                    "ccustomize-bar",
+                    div().child(customize_bar(t, cx)),
+                ))
+            })
             .into_any_element()
     };
     let shown = sel.and_then(|id| s.contacts.iter().find(|c| c.id == id));
@@ -1667,7 +1668,7 @@ fn customize_bar(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
         .gap(px(8.))
         .px(px(12.))
         .bg(t.accent_soft)
-        .border_b_1()
+        .border_t_1()
         .border_color(t.line)
         // As in the Vault: the explanation is a tooltip, not a sentence (charte, audit B4).
         .child(

@@ -10219,3 +10219,40 @@ fn reminders_fold_like_from_cleis(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("cal-sec-reminders", cx));
     assert!(!folded(cx));
 }
+
+/// D-184: a new row of a table goes away with Ctrl+Z and comes back with Ctrl+Shift+Z.
+#[gpui_kit::test]
+fn new_table_row_is_undone(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.kind == cleis_core::library::NodeKind::Table && n.meta.trashed.is_none()
+            })
+            .unwrap()
+            .0
+    });
+    let rows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => cleis_app::screens::library::rows_of(&s.library, table).len(),
+            _ => panic!(),
+        })
+    };
+    let before = rows(cx);
+    app.update(cx, |a, cx| {
+        a.new_row(table, vec![], cx);
+    });
+    assert_eq!(rows(cx), before + 1);
+    app.update(cx, |a, cx| {
+        assert!(a.lib_undo(false, cx));
+    });
+    assert_eq!(rows(cx), before, "undone");
+    app.update(cx, |a, cx| {
+        assert!(a.lib_undo(true, cx));
+    });
+    assert_eq!(rows(cx), before + 1, "done again");
+}
