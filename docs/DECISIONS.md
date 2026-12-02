@@ -2222,6 +2222,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   move-switch]`, `--menu move-notice` (`screens/org_move.rs`). Code de la copie et du message
   signé après validation.
 
+- **D-182 (02/12/2026) — audit complet avant mise en service.** Demandé par l'utilisateur
+  (« tout ce qui peut être vérifié doit l'être »). Rapport : `docs/AUDIT-2026-12-02.md` (méthode,
+  constats par gravité, lots A à E). Rien n'est corrigé dans l'appli sans accord sur les lots ;
+  seuls les outils ont changé : `appshots.sh` (7 noms en double, 26 états ajoutés), `demo.rs`
+  (captures françaises de la Library), deux essais gardés (`audit_every_slash_tool`,
+  `audit_every_menu_line` : chaque outil du « / » et chaque ligne des menus du clic droit, sans
+  plantage). Bloquant relevé : « Move… » (D-181) visible dans l'appli réelle alors que
+  l'assistant n'est qu'une maquette. En suspens : choix des lots par l'utilisateur.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

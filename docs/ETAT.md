@@ -153,6 +153,14 @@
   `move-entry`, `move-where`, `move-copy`, `move-switch`, `move-notice`. À valider avant le code.
 - Charte : version du 01/12 (autre compte) remise dans le document du projet.
 
+## 02/12/2026 (audit, D-182)
+- Audit complet du commit `30ceb6c` : `docs/AUDIT-2026-12-02.md`. Un bloquant (« Move… » visible,
+  assistant non codé), 6 constats élevés (chevauchements en petite fenêtre, export Markdown /
+  PDF incomplet, blocs sans cible), puis mise en page, logique, animations, texte, charte.
+- Aucun correctif dans l'appli : lots A à E proposés, en attente du choix de l'utilisateur.
+- Outils : `appshots.sh` complété, démo française de la Library réparée, essais
+  `audit_every_slash_tool` et `audit_every_menu_line`.
+
 ## 29/11/2026 (après le brouillon 0.2.5)
 - Conception proposée pour Calendrier, Tâches, Réunions, Projets, Pages :
   `docs/CONCEPTION-travail.md` (socle commun d'objets scellés reliés par `ObjectRef` /
@@ -403,7 +411,8 @@
 
 ## Prochaines étapes
 1. 0.3.2 publiée le 01/12.
-2. 0.3.3 : validation de la maquette 54 (D-181), puis la copie et le message signé ; essais.
+2. 0.3.3 : choix des lots de l'audit du 02/12 (D-182 ; lot A avant toute étiquette), validation de la
+   maquette 54 (D-181), puis la copie et le message signé ; essais.
 3. Essais sur les machines de l'utilisateur : collage unique (Windows, macOS, D-177), NAS réel
    (D-174), Windows Hello / Touch ID, SMTP, passerelle SMS.
 4. Google : déclarer `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de

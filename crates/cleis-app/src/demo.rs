@@ -2443,7 +2443,8 @@ pub fn library_shot(
         s.library
             .nodes
             .iter()
-            .find(|(_, n)| n.meta.title == t)
+            // The demo's pages keep their English titles whatever the language shown.
+            .find(|(_, n)| n.meta.title == t || n.meta.title == title)
             .map(|(id, _)| *id)
     };
     let view = |app: &mut crate::app::CleisApp,
@@ -2456,7 +2457,7 @@ pub fn library_shot(
                 .get(&table)?
                 .views
                 .iter()
-                .find(|v| v.name == crate::i18n::tr_dynamic(name))
+                .find(|v| v.name == crate::i18n::tr_dynamic(name) || v.name == name)
                 .map(|v| v.id.clone())
         });
         if let Some(v) = vid {

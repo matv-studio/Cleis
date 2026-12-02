@@ -9901,3 +9901,279 @@ fn yearly_renewal_notice(cx: &mut TestAppContext) {
     assert_eq!(renewals(cx), 0);
     assert!(!window_has(cx, h, "bell"));
 }
+
+/// Audit of 02/12/2026: every tool of "/" put in a page, drawn, copied, moved, printed
+/// (Markdown, PDF), removed and taken back: no panic, and the page's other blocks stay.
+#[gpui_kit::test]
+fn audit_every_slash_tool(cx: &mut TestAppContext) {
+    use cleis_app::screens::page_blocks::{Pick, slash_kinds};
+    use cleis_core::library::BlockKind;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.kind == cleis_core::library::NodeKind::Page
+                    && n.meta.parent.is_none()
+                    && !n.meta.template
+                    && n.meta.trashed.is_none()
+                    && !n.blocks.is_empty()
+            })
+            .unwrap()
+            .0
+    });
+    open_lib_page(cx, h, &app, page);
+    let blocks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.library.nodes[&page].blocks.clone(),
+            _ => panic!(),
+        })
+    };
+    let before = blocks(cx);
+    for (pick, name, _) in slash_kinds("") {
+        if pick == Pick::Kind(BlockKind::File) {
+            continue; // the computer's file picker
+        }
+        let start = blocks(cx);
+        let last = start.last().unwrap().id.clone();
+        let a2 = app.clone();
+        cx.update_window(h.into(), move |_, window, cx| {
+            a2.update(cx, |a, cx| {
+                a.add_block_after(page, &last, BlockKind::Text, true, window, cx);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let line = blocks(cx).last().unwrap().id.clone();
+        let a2 = app.clone();
+        let l2 = line.clone();
+        cx.update_window(h.into(), move |_, window, cx| {
+            a2.update(cx, |a, cx| a.choose_pick(page, &l2, pick, window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        // Escape: whatever the tool was waiting for is given up.
+        act(cx, h, |w, cx| w.press("escape", cx));
+        act(cx, h, |w, cx| w.press("escape", cx));
+        let now = blocks(cx);
+        let new: Vec<_> = now
+            .iter()
+            .filter(|b| !start.iter().any(|s| s.id == b.id))
+            .cloned()
+            .collect();
+        eprintln!(
+            "AUDIT {name}: +{} blocks: {:?}",
+            new.len(),
+            new.iter()
+                .map(|b| (b.kind, b.target.clone(), b.children.len(), b.tabs.len()))
+                .collect::<Vec<_>>()
+        );
+        // Markdown and PDF of the page as it stands.
+        let md = cleis_core::library::blocks_markdown(&now);
+        let pdf = cleis_app::page_pdf::page_pdf("Audit", &now, &|_| None);
+        assert!(pdf.starts_with(b"%PDF"), "{name}");
+        eprintln!(
+            "AUDIT {name}: md tail {:?}",
+            md.lines().rev().take(3).collect::<Vec<_>>()
+        );
+        // Its menu: a copy, moved up and down, removed.
+        if let Some(b) = new.first() {
+            let id = b.id.clone();
+            for step in 0..4 {
+                let id = id.clone();
+                app.update(cx, |a, cx| {
+                    if let Phase::Main(s) = &mut a.phase {
+                        s.library.block_menu = Some(id.clone());
+                    }
+                    match step {
+                        0 => a.block_duplicate(page, cx),
+                        1 => a.block_nudge(page, false, cx),
+                        2 => a.block_nudge(page, true, cx),
+                        _ => a.block_remove(page, cx),
+                    }
+                });
+                cx.run_until_parked();
+                act(cx, h, |_, _| {});
+            }
+        }
+        // Everything this tool did is taken back.
+        for _ in 0..12 {
+            let done = app.update(cx, |a, cx| a.lib_undo(false, cx));
+            cx.run_until_parked();
+            if !done || (blocks(cx).len() == start.len() && pick != Pick::ProjectTable) {
+                break;
+            }
+        }
+        let after = blocks(cx);
+        let nodes = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .library
+                .nodes
+                .values()
+                .filter(|n| n.meta.trashed.is_none())
+                .count(),
+            _ => 0,
+        });
+        eprintln!(
+            "AUDIT {name}: after undo {} blocks (started {}), live nodes {nodes}",
+            after.len(),
+            start.len()
+        );
+    }
+    let end = blocks(cx);
+    eprintln!("AUDIT end: {} blocks, started {}", end.len(), before.len());
+}
+
+/// Audit of 02/12/2026: every fixed line of every right-click menu is clicked once (its
+/// confirmation, if any, cancelled): nothing panics; what each one changes is written down.
+#[gpui_kit::test]
+fn audit_every_menu_line(cx: &mut TestAppContext) {
+    use cleis_app::screens::ctx::CtxTarget;
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::agenda_shared(s);
+    });
+    cx.run_until_parked();
+    // The ids written as plain text in the menus' file.
+    let src = include_str!("../src/screens/ctx.rs");
+    let mut ids: Vec<String> = src
+        .split("\"cx-")
+        .skip(1)
+        .filter_map(|p| p.split('"').next())
+        .filter(|p| !p.contains('{') && !p.is_empty())
+        .map(|p| format!("cx-{p}"))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    let print = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else {
+                return "locked".to_owned();
+            };
+            format!(
+                "{:?}|{:?}|menu{}|ask{}|e{}/{}|c{}/{}|n{}|ev{}|k{}|{:?}|{:?}|{:?}|{}|form{}",
+                s.tab,
+                s.toast,
+                s.ctx.is_some(),
+                s.confirm.is_some(),
+                s.entries.len(),
+                s.trash.len(),
+                s.contacts.len(),
+                s.contact_trash.len(),
+                s.library
+                    .nodes
+                    .values()
+                    .filter(|n| n.meta.trashed.is_none())
+                    .count(),
+                s.agenda.events.len(),
+                s.agenda.tasks.len(),
+                s.selected,
+                s.selected_contact,
+                s.library.open,
+                s.settings_page,
+                s.agenda.form.is_some(),
+            )
+        })
+    };
+    let kinds: [(&str, &str); 14] = [
+        ("Entry", "tab-Vault"),
+        ("Space", "tab-Vault"),
+        ("ListVoid", "tab-Vault"),
+        ("SidebarVoid", "tab-Vault"),
+        ("Trash", "tab-Vault"),
+        ("Contact", "tab-Contacts"),
+        ("ContactsVoid", "tab-Contacts"),
+        ("ContactsSidebar", "tab-Contacts"),
+        ("ContactTrash", "tab-Contacts"),
+        ("Event", "tab-Calendar"),
+        ("Task", "tab-Calendar"),
+        ("Day", "tab-Calendar"),
+        ("Lib", "tab-Library"),
+        ("LibTrash", "tab-Library"),
+    ];
+    for (kind, tab) in kinds {
+        let target = |cx: &mut TestAppContext| -> Option<CtxTarget> {
+            app.read_with(cx, |a, _| {
+                let Phase::Main(s) = &a.phase else {
+                    return None;
+                };
+                Some(match kind {
+                    "Entry" => CtxTarget::Entry(s.entries.first()?.id),
+                    "Space" => CtxTarget::Space(s.entries.iter().map(|e| e.space).next_back()?),
+                    "ListVoid" => CtxTarget::ListVoid,
+                    "SidebarVoid" => CtxTarget::SidebarVoid,
+                    "Trash" => CtxTarget::Trash,
+                    "Contact" => CtxTarget::Contact(s.contacts.first()?.id),
+                    "ContactsVoid" => CtxTarget::ContactsVoid,
+                    "ContactsSidebar" => CtxTarget::ContactsSidebar,
+                    "ContactTrash" => CtxTarget::ContactTrash,
+                    "Event" => CtxTarget::Work(Some(s.agenda.events.first()?.id), None),
+                    "Task" => CtxTarget::Work(None, Some(s.agenda.tasks.first()?.id)),
+                    "Day" => CtxTarget::Day(s.agenda.day),
+                    "Lib" => {
+                        let (id, n) = s.library.nodes.iter().find(|(_, n)| {
+                            n.meta.kind == cleis_core::library::NodeKind::Page
+                                && n.meta.parent.is_none()
+                                && !n.meta.template
+                                && n.meta.trashed.is_none()
+                        })?;
+                        CtxTarget::Lib(Some(*id), Some(n.space))
+                    }
+                    _ => CtxTarget::LibTrash,
+                })
+            })
+        };
+        let open_menu = |cx: &mut TestAppContext| -> bool {
+            act(cx, h, |w, cx| w.press("escape", cx));
+            act(cx, h, |w, cx| w.press("escape", cx));
+            let tab = gpui_kit::SharedString::from(tab);
+            if window_has(cx, h, &tab) {
+                act(cx, h, move |w, cx| w.click(tab, cx));
+            }
+            let Some(t) = target(cx) else { return false };
+            let a2 = app.clone();
+            cx.update_window(h.into(), move |_, window, cx| {
+                a2.update(cx, |a, cx| {
+                    a.open_ctx(t, gpui_kit::point(px(400.), px(300.)), window, cx)
+                });
+            })
+            .unwrap();
+            cx.run_until_parked();
+            true
+        };
+        if !open_menu(cx) {
+            eprintln!("MENU {kind}: no target");
+            continue;
+        }
+        let here: Vec<String> = ids
+            .iter()
+            .filter(|id| window_has(cx, h, id))
+            .cloned()
+            .collect();
+        eprintln!("MENU {kind}: {} lines", here.len());
+        for id in here {
+            if !open_menu(cx) || !window_has(cx, h, &id) {
+                eprintln!("MENU {kind} {id}: gone");
+                continue;
+            }
+            let before = print(cx);
+            let sid = gpui_kit::SharedString::from(id.clone());
+            act(cx, h, move |w, cx| w.click(sid, cx));
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(500));
+            cx.run_until_parked();
+            let after = print(cx);
+            if before == after {
+                eprintln!("MENU {kind} {id}: NOTHING SEEN  [{after}]");
+            } else {
+                eprintln!("MENU {kind} {id}: ok");
+            }
+        }
+    }
+}
