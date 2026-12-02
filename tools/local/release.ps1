@@ -2,10 +2,11 @@
 #   Linux servers + QNAP + server archive (WSL), Windows installer (PC), both Mac disk images (iMac,
 #   over SSH: host `imac` in ~/.ssh/config), SHA256SUMS, then the DRAFT release (gh, published by a
 #   person). The tag must exist already (tag.yml, author Claude).
-# Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft]
-#   -Tests: run the Windows and Mac tests first (check.ps1); -NoDraft: build only.
+# Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft] [-Mac imac-wifi]
+#   -Tests: run the Windows and Mac tests first (check.ps1); -NoDraft: build only;
+#   -Mac: the iMac's host in ~/.ssh/config (`imac`: the direct cable; `imac-wifi`: its Wi-Fi).
 # Output: C:\MATV_LOCAL\_Interne\_ci\cleis\<version>\ (server\, dist\).
-param([Parameter(Mandatory)] [string] $Version, [switch] $NoDraft, [switch] $Tests)
+param([Parameter(Mandatory)] [string] $Version, [switch] $NoDraft, [switch] $Tests, [string] $Mac = 'imac')
 # Native tools (ssh, scp, wsl, gh) are judged by their exit codes, not by what they write on stderr.
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -24,7 +25,7 @@ Step "$Version = $short"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force "$out\server", "$out\dist" | Out-Null
 
-if ($Tests) { & "$here\check.ps1" -Sha $sha; Check 'tests' }
+if ($Tests) { & "$here\check.ps1" -Sha $sha -Mac $Mac; Check 'tests' }
 
 Step 'Linux (WSL)'
 $wslOut = '/mnt/' + $out.Substring(0, 1).ToLower() + ($out.Substring(2) -replace '\\', '/')
@@ -36,12 +37,12 @@ Step 'Windows'
 
 foreach ($label in 'apple-silicon', 'intel') {
   Step "Mac $label (iMac)"
-  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 imac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
-  scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "imac:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
-  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 imac "cd ~/$imacRepo && git fetch --quiet --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
+  scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
   Check "Mac $label"
 }
-scp -q "imac:Documents/MATV_LOCAL/Cleis/$Version/dist/*.dmg" "$out\dist\"; Check 'disk images from the iMac'
+scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*.dmg" "$out\dist\"; Check 'disk images from the iMac'
 
 Step 'SHA256SUMS'
 $expected = "Cleis-$($Version.Substring(1))-$short-macos-apple-silicon.dmg", "Cleis-$($Version.Substring(1))-$short-macos-intel.dmg",
