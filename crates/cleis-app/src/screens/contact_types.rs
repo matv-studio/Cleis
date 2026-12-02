@@ -686,7 +686,7 @@ pub fn new_type_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
                             )
                             .w(px(130.))
                             .child(icon(super::columns::kind_icon(kind), 13., t.text_muted))
-                            .child(div().flex_1().child(tr(kname)))
+                            .child(div().flex_1().min_w_0().child(tr(kname)))
                             .child(icon("chevron", 11., t.text_muted))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(nt) =

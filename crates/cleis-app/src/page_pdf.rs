@@ -180,11 +180,7 @@ fn plain(b: &Block) -> String {
 
 /// The PDF of a page: its title, then its blocks. `label` names what a block points at (a
 /// table, a page, a file), shown as a line.
-pub fn page_pdf(
-    title: &str,
-    blocks: &[Block],
-    label: &dyn Fn(&Block) -> Option<String>,
-) -> Vec<u8> {
+pub fn page_pdf(title: &str, blocks: &[Block], label: &dyn Fn(&Block) -> Vec<String>) -> Vec<u8> {
     let mut l = Layout {
         fonts: [Font::new(REGULAR), Font::new(BOLD), Font::new(MONO)],
         pages: vec![],
@@ -201,7 +197,7 @@ fn blocks_into(
     l: &mut Layout,
     blocks: &[Block],
     depth: usize,
-    label: &dyn Fn(&Block) -> Option<String>,
+    label: &dyn Fn(&Block) -> Vec<String>,
 ) {
     let left = MARGIN + depth as f32 * 18.;
     let width = PAGE_W - MARGIN - left;
@@ -391,7 +387,6 @@ fn blocks_into(
                 }
                 l.y -= 6.;
             }
-            BlockKind::Toc => {}
             BlockKind::Text => {
                 if text.trim().is_empty() {
                     l.y -= 8.;
@@ -400,10 +395,28 @@ fn blocks_into(
                     l.y -= 3.;
                 }
             }
+            // A link, a table, the tasks, the pages, a file, the comments, the contents: what
+            // the app says of them (D-183), a line each; a title in bold.
             _ => {
-                if let Some(what) = label(b).filter(|s| !s.is_empty()) {
-                    l.para(Face::Regular, 11., 0.35, left, width, &format!("→ {what}"));
-                    l.y -= 3.;
+                let lines = label(b);
+                for line in &lines {
+                    let (face, text) = match line.strip_prefix("**") {
+                        Some(r) => (Face::Bold, r.replacen("**", "", 1)),
+                        None => (Face::Regular, line.clone()),
+                    };
+                    let indent = (line.len() - line.trim_start().len()) as f32 * 3.;
+                    l.para(
+                        face,
+                        11.,
+                        0.2,
+                        left + indent,
+                        width - indent,
+                        text.trim_start(),
+                    );
+                    l.y -= 2.;
+                }
+                if !lines.is_empty() {
+                    l.y -= 4.;
                 }
             }
         }
@@ -786,7 +799,7 @@ mod tests {
         for i in 0..80 {
             blocks.push(Block::new(BlockKind::Number, &format!("Step {i}")));
         }
-        let pdf = page_pdf("Plan", &blocks, &|_| None);
+        let pdf = page_pdf("Plan", &blocks, &|_| vec![]);
         if let Ok(out) = std::env::var("CLEIS_PDF_OUT") {
             std::fs::write(out, &pdf).unwrap();
         }

@@ -515,7 +515,7 @@ fn toolbar(
 ) -> Div {
     let ui = &s.library.table;
     let locked = n.meta.locked;
-    let mut tabs = div().flex().items_center().gap(px(2.));
+    let mut tabs = div().flex().flex_none().items_center().gap(px(2.));
     for view in &n.views {
         let on = v.is_some_and(|x| x.id == view.id);
         let vid = view.id.clone();
@@ -672,18 +672,25 @@ fn toolbar(
         .border_b_1()
         .border_color(t.line)
         // The highlight slides from the view left to the one chosen (D-161).
+        // D-183: tabs that no longer fit scroll sideways, under nothing (they ran under the
+        // tools on the right).
         .child(
-            div().flex_1().min_w_0().child(crate::ui::slide_layer(
-                &format!("lib-views-{id}"),
-                n.views
-                    .iter()
-                    .position(|x| v.is_some_and(|v| v.id == x.id))
-                    .unwrap_or(0),
-                tabs,
-                0.,
-                t.surface_active,
-                RADIUS_SM,
-            )),
+            div()
+                .id(SharedString::from(format!("lib-views-x-{id}")))
+                .flex_1()
+                .min_w_0()
+                .overflow_x_scroll()
+                .child(crate::ui::slide_layer(
+                    &format!("lib-views-{id}"),
+                    n.views
+                        .iter()
+                        .position(|x| v.is_some_and(|v| v.id == x.id))
+                        .unwrap_or(0),
+                    tabs,
+                    0.,
+                    t.surface_active,
+                    RADIUS_SM,
+                )),
         )
         .child(
             div()
@@ -1505,11 +1512,7 @@ fn grid(
             sums.push(format!(
                 "{} {}",
                 f.name,
-                cleis_core::edit::price_text(&cleis_core::Money {
-                    cents,
-                    currency: currency.clone(),
-                    period: None
-                })
+                crate::format::money_cents(cents, currency)
             ));
         }
     }
@@ -1596,7 +1599,8 @@ fn tick_bar(table: PageId, n: usize, locked: bool, t: &Tokens, cx: &mut Context<
                 button("lib-ticked-delete", t, BtnKind::Ghost, true)
                     .text_color(t.danger_text)
                     .child(icon("trash", 13., t.danger_text))
-                    .child(tr("Delete"))
+                    // D-183: the rows go to the Library's trash, as items and contacts do.
+                    .child(tr("Move to trash"))
                     .on_click(cx.listener(move |this, _, _, cx| this.trash_ticked(table, cx)))
                     .test_support(),
             )
@@ -1960,11 +1964,9 @@ pub fn cell_view(
             } else {
                 match cleis_core::formula::eval(expr, &row) {
                     Ok(Some(num)) => match num.currency {
-                        Some(c) => cleis_core::edit::price_text(&cleis_core::Money {
-                            cents: (num.value * 100.).round() as i64,
-                            currency: c,
-                            period: None,
-                        }),
+                        Some(c) => {
+                            crate::format::money_cents((num.value * 100.).round() as i64, &c)
+                        }
                         None => {
                             let v = (num.value * 100.).round() / 100.;
                             if v.fract() == 0. {
@@ -2082,7 +2084,11 @@ pub fn cell_view(
                 .child(out.unwrap_or_default())
                 .into_any_element()
         }
+        // D-183: two lines inside the cell, the rest after « … » (it ran out of the cell).
         FieldKind::LongText => div()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
             .text_size(TEXT_SM)
             .line_height(px(16.))
             .text_color(t.text_muted)
@@ -2098,7 +2104,11 @@ pub fn cell_view(
         _ => div()
             .text_size(TEXT_SM)
             .truncate()
-            .child(value.map(|c| c.display(&f.kind)).unwrap_or_default())
+            .child(
+                value
+                    .map(|c| crate::format::cell(c, &f.kind))
+                    .unwrap_or_default(),
+            )
             .into_any_element(),
     };
     let space = n.space;
@@ -2144,11 +2154,17 @@ pub fn cell_view(
                 _ => this.edit_cell(r, &fid, window, cx),
             }
         }))
-        .when(picking, |d| {
+        .when(picking && !big, |d| {
             d.child(popup_below_left(
                 picker(s, table, f, r, rn, space, t, cx),
-                px(if big { 30. } else { ROW - 6. }),
+                px(ROW - 6.),
             ))
+        })
+        // On a row's page the values may take several lines: under all of them (D-183).
+        .when(picking && big, |d| {
+            d.relative().child(crate::ui::popup_under(picker(
+                s, table, f, r, rn, space, t, cx,
+            )))
         })
         .test_support()
         .into_any_element()

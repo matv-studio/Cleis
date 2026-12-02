@@ -184,6 +184,7 @@ fn main() {
                 let view = cx.new(|cx| {
                     let mut app = CleisApp::new(path.clone(), forced_mode, window, cx);
                     app.demo = demo;
+                    cleis_app::screens::org_move::show_mockup(demo);
                     // D-74: GitHub looked at for a newer version (never in the demo).
                     app.update.enabled = !demo;
                     if let Some(v) = &fake_update {

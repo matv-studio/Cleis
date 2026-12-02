@@ -156,11 +156,24 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .when_some(name_box, |d, b| d.child(boxed(t, ed, Field::Name, b)))
+                // D-183: a name longer than the field is read whole in its tooltip (a box
+                // being typed in cannot end with « … »).
+                .when_some(name_box, |d, b| {
+                    let full = e.name.clone();
+                    d.child(
+                        div()
+                            .id("edit-name-tip")
+                            .child(boxed(t, ed, Field::Name, b))
+                            .when(full.chars().count() > 22, |d| {
+                                d.tooltip(crate::ui::tip(full))
+                            }),
+                    )
+                })
                 .child(
                     div()
                         .text_size(TEXT_SM)
                         .text_color(t.text_muted)
+                        .truncate()
                         .child(space),
                 ),
         )
@@ -667,10 +680,12 @@ fn plan_block(
                     .font_weight(W_MEDIUM),
             ))
             .id(SharedString::from(format!("plan-title-{n}")))
-            .tooltip(tip("Click to rename"))
+            .tooltip(crate::ui::tip(p.name.clone()))
             .into_any_element(),
         None => div()
             .flex_1()
+            .min_w_0()
+            .truncate()
             .text_size(TEXT_SM)
             .font_weight(W_MEDIUM)
             .text_color(t.text_muted)

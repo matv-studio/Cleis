@@ -91,7 +91,8 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                         d.child(div().size(px(6.)).rounded_full().bg(t.accent_text))
                     }),
             )
-            .child(div().flex_1().child(tr(label)))
+            // D-183: a long choice wraps inside its box (French ran out of the dialog).
+            .child(div().flex_1().min_w_0().child(tr(label)))
             .tooltip(tip(tr(hint)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(s) = this.session()

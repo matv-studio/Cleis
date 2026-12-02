@@ -265,7 +265,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     d = d.child(
         row_base("cal-mine", t)
             .child(check(t, true, t.accent_text))
-            .child(div().flex_1().child(tr("My calendar")))
+            .child(div().flex_1().min_w_0().child(tr("My calendar")))
             .when(s.org.is_some(), |d| {
                 d.child(
                     div()
@@ -308,7 +308,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                     p.team,
                     hue(t, cleis_core::work::Colour::Blue).unwrap_or(t.accent_text),
                 ))
-                .child(div().flex_1().child(tr("Team")))
+                .child(div().flex_1().min_w_0().child(tr("Team")))
                 .child(
                     div()
                         .text_size(TEXT_XS)
@@ -495,7 +495,10 @@ fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     }),
             )
             .child(
+                // D-183: the line under the choice wraps inside the box.
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(div().font_weight(W_MEDIUM).child(title))
@@ -552,7 +555,12 @@ fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     .text_size(TEXT_XS)
                     .text_color(t.text_muted)
                     .child(icon("lock", 11., t.text_muted))
-                    .child(tr("Private events stay hidden whatever you choose.")),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(tr("Private events stay hidden whatever you choose.")),
+                    ),
             ),
     ))
     .with_priority(2)
@@ -727,7 +735,12 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
                 })
                 .hover(|d| d.text_color(t.text))
                 .child(icon("plus", 13., t.text_muted))
-                .child(div().flex_1().child(tr("Save what is shown as a group")))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(tr("Save what is shown as a group")),
+                )
                 .child(
                     div()
                         .text_size(TEXT_XS)

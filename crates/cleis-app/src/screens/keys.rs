@@ -383,6 +383,40 @@ pub fn page(s: &Session, af: &AutofillState, t: &Tokens, cx: &mut Context<CleisA
         &["copy_user", "copy_pass", "copy_totp", "duplicate", "trash"],
         cx,
     );
+    // D-183: the keys built in, read here too (they were nowhere): fixed, so shown, not boxes
+    // to click.
+    let redo = if cfg!(target_os = "macos") {
+        "Ctrl+Shift+Z"
+    } else {
+        "Ctrl+Y"
+    };
+    let fixed: [(&'static str, &str); 7] = [
+        ("Undo", "Ctrl+Z"),
+        ("Redo", redo),
+        ("Show or hide the sidebar", "Ctrl+\\"),
+        ("Rename the page", "F2"),
+        ("Blocks of a page", "/"),
+        ("Select every block", "Ctrl+A"),
+        ("Close", "Esc"),
+    ];
+    let mut built_in = section(t).child(section_title(t, tr("Built in")));
+    for (i, (label, k)) in fixed.into_iter().enumerate() {
+        let c = caps(k);
+        let r: Vec<&str> = c.iter().map(String::as_str).collect();
+        built_in = built_in.child(
+            row(t, i == 0)
+                .child(div().flex_1().child(tr(label)))
+                .child(
+                    div()
+                        .w(px(168.))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .child(keys(t, &r)),
+                )
+                .child(div().w(px(26.)).flex_none()),
+        );
+    }
     let recording = s.recording;
     div()
         .track_focus(&s.keys_focus)
@@ -422,4 +456,5 @@ pub fn page(s: &Session, af: &AutofillState, t: &Tokens, cx: &mut Context<CleisA
         .child(everywhere)
         .child(in_cleis)
         .child(item)
+        .child(built_in)
 }

@@ -108,7 +108,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
         )
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("2FA when Cleis opens")))
+                .child(div().flex_1().min_w_0().child(tr("2FA when Cleis opens")))
                 .child(
                     switch("open-code", t, code_on)
                         .on_click(
@@ -119,7 +119,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
         )
         .when(code_on, |d| {
             d.child(
-                row(t, false).child(div().flex_1().child(tr("Method"))).child(
+                row(t, false).child(div().flex_1().min_w_0().child(tr("Method"))).child(
                     div()
                         .id("code-method")
                         .child(segmented("method", t, &[tr("App"), tr("Email"), "SMS"], 0))
@@ -128,7 +128,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
             )
             .child(
                 row(t, false)
-                    .child(div().flex_1().child(tr("Recovery codes")))
+                    .child(div().flex_1().min_w_0().child(tr("Recovery codes")))
                     .child(
                         div()
                             .text_size(TEXT_SM)
@@ -168,7 +168,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
     let locking =
         section(t).child(section_title(t, tr("Locking"))).child(
             row(t, true)
-                .child(div().flex_1().child(tr("After inactivity")))
+                .child(div().flex_1().min_w_0().child(tr("After inactivity")))
                 .child(
                     div()
                         .relative()
@@ -204,7 +204,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
     };
     let clipboard = section(t).child(section_title(t, tr("Clipboard"))).child(
         row(t, true)
-            .child(div().flex_1().child(tr("Clear after copying")))
+            .child(div().flex_1().min_w_0().child(tr("Clear after copying")))
             .child(
                 div()
                     .relative()
@@ -379,7 +379,7 @@ fn opening_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("Unlock Cleis with")))
+                .child(div().flex_1().min_w_0().child(tr("Unlock Cleis with")))
                 .child(seg),
         )
         // Mockup 37e: the PIN's length, the tries allowed, a new PIN.
@@ -412,7 +412,7 @@ fn opening_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(
             row(t, false)
-                .child(div().flex_1().child(tr("Password")))
+                .child(div().flex_1().min_w_0().child(tr("Password")))
                 .child(muted(changed))
                 .child(
                     button("chpw", t, BtnKind::Default, false)
@@ -520,7 +520,7 @@ fn pin_rows(
         });
     vec![
         row(t, true)
-            .child(div().flex_1().child(tr("Length")))
+            .child(div().flex_1().min_w_0().child(tr("Length")))
             .child(crate::ui::slide_under(
                 "pin-len",
                 t,
@@ -539,16 +539,16 @@ fn pin_rows(
                     .tooltip(tip(tr("Then the password or the recovery key"))),
             )
             .child(tries),
-        row(t, true).child(div().flex_1().child(tr("PIN"))).child(
-            button("pin-change", t, BtnKind::Default, false)
-                .child(tr("Change"))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| {
+        row(t, true)
+            .child(div().flex_1().min_w_0().child(tr("PIN")))
+            .child(
+                button("pin-change", t, BtnKind::Default, false)
+                    .child(tr("Change"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_pin_setup(info.len, window, cx)
-                    }),
-                )
-                .test_support(),
-        ),
+                    }))
+                    .test_support(),
+            ),
     ]
 }
 
@@ -559,6 +559,24 @@ fn card(t: &Tokens, title: &str) -> Div {
             .line_height(px(20.))
             .font_weight(W_MEDIUM)
             .child(crate::i18n::tr_owned(title)),
+    )
+}
+
+/// A dialog whose title carries its ⓘ (D-183: the mark stood alone on a line).
+fn card_hint(t: &Tokens, title: &str, mark: impl IntoElement) -> Div {
+    dialog_box(t).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(TEXT_LG)
+                    .line_height(px(20.))
+                    .font_weight(W_MEDIUM)
+                    .child(crate::i18n::tr_owned(title)),
+            )
+            .child(mark),
     )
 }
 
@@ -673,41 +691,44 @@ pub fn dialog(s: &Session, d: &SecDialog, t: &Tokens, cx: &mut Context<CleisApp>
                 cx,
             ))
         }
-        SecDialog::SetupCode { code, input, error } => card(t, tr("Verification code on open"))
-            .child(hint(
+        SecDialog::SetupCode { code, input, error } => card_hint(
+            t,
+            tr("Verification code on open"),
+            hint(
                 "hint-open-code",
                 t,
                 "Scan with an authenticator app, then type its code.",
-            ))
-            .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .child(qr(t, &code.totp("My vault").to_uri())),
-            )
-            .child(
-                value_box(t)
-                    .child(
-                        div()
-                            .flex_1()
-                            .font_family(FONT_MONO)
-                            .text_size(TEXT_SM)
-                            .child(code.grouped()),
-                    )
-                    .child(
-                        icon_button("copy-key", t, "copy", true)
-                            .tooltip(tip(tr("Copy the key")))
-                            .on_click({
-                                let k = code.secret.clone();
-                                cx.listener(move |this, _, _, cx| this.copy(k.clone(), "Key", cx))
-                            }),
-                    ),
-            )
-            .child(field(t, tr("Code"), Input::new(input).id("code-check")))
-            .when_some(error.clone(), |d, e| {
-                d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
-            })
-            .child(actions(t, "code-ok", tr("Turn on").into(), cx)),
+            ),
+        )
+        .child(
+            div()
+                .flex()
+                .justify_center()
+                .child(qr(t, &code.totp("My vault").to_uri())),
+        )
+        .child(
+            value_box(t)
+                .child(
+                    div()
+                        .flex_1()
+                        .font_family(FONT_MONO)
+                        .text_size(TEXT_SM)
+                        .child(code.grouped()),
+                )
+                .child(
+                    icon_button("copy-key", t, "copy", true)
+                        .tooltip(tip(tr("Copy the key")))
+                        .on_click({
+                            let k = code.secret.clone();
+                            cx.listener(move |this, _, _, cx| this.copy(k.clone(), "Key", cx))
+                        }),
+                ),
+        )
+        .child(field(t, tr("Code"), Input::new(input).id("code-check")))
+        .when_some(error.clone(), |d, e| {
+            d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
+        })
+        .child(actions(t, "code-ok", tr("Turn on").into(), cx)),
         SecDialog::RecoveryKey(key) => {
             let text = key.to_string();
             dialog_box(t)
@@ -777,37 +798,42 @@ pub fn dialog(s: &Session, d: &SecDialog, t: &Tokens, cx: &mut Context<CleisApp>
             for c in &codes {
                 grid = grid.child(div().w(px(180.)).font_family(FONT_MONO).child(c.clone()));
             }
-            card(t, tr("Recovery codes"))
-                .child(hint(
+            card_hint(
+                t,
+                tr("Recovery codes"),
+                hint(
                     "hint-recovery",
                     t,
                     "Each opens Cleis once. Keep them outside Cleis.",
-                ))
-                .child(grid)
-                .child(
-                    div()
-                        .pt(px(8.))
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(
-                            button("copy-recovery", t, BtnKind::Default, false)
-                                .child(icon("copy", 14., t.text))
-                                .child(tr("Copy"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.copy(all.clone(), "Recovery codes", cx)
-                                }))
-                                .test_support(),
-                        )
-                        .child(
-                            button("recovery-done", t, BtnKind::Primary, false)
-                                .child(tr("Done"))
-                                .on_click(cx.listener(|this, _, window, cx| {
+                ),
+            )
+            .child(grid)
+            .child(
+                div()
+                    .pt(px(8.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        button("copy-recovery", t, BtnKind::Default, false)
+                            .child(icon("copy", 14., t.text))
+                            .child(tr("Copy"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.copy(all.clone(), "Recovery codes", cx)
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        button("recovery-done", t, BtnKind::Primary, false)
+                            .child(tr("Done"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
                                     this.close_sec_dialog(window, cx)
-                                }))
-                                .test_support(),
-                        ),
-                )
+                                }),
+                            )
+                            .test_support(),
+                    ),
+            )
         }
     };
     div()

@@ -555,7 +555,7 @@ fn folder_row(
     let n = s.entries.iter().filter(|e| e.space == id).count();
     let reserved = s.org_of(id).is_some_and(|o| o.is_reserved(id));
     let gname = SharedString::from(format!("pf-{id}"));
-    let menu_open = personal && s.folder_menu == Some(id);
+    let menu_open = personal && s.aimed(super::ctx::CtxTarget::Space(id));
     let editing = s.customize;
     let label = crate::i18n::space(&sp.name);
     // A personal folder's "⋯" takes the place of its count on hover (26/11/2026).
@@ -669,11 +669,6 @@ fn folder_row(
                     })
                     .child(super::folders::more_button(id, t, cx)),
             )
-        })
-        .when(menu_open, |d| {
-            d.child(gpui_kit::deferred(crate::ui::drop_in(
-                super::folders::menu(s, id, t, cx),
-            )))
         })
         .test_support()
 }

@@ -23,7 +23,8 @@ pub const SIDE_W: f32 = 240.;
 pub const PANEL_W: f32 = 284.;
 /// My Tasks' side window, wider than the panel.
 const FORM_W: f32 = 500.;
-const LABEL_W: f32 = 100.;
+/// The form's labels (D-183: « Créer une invitation » on one line).
+const LABEL_W: f32 = 128.;
 
 /// What the panel on the right shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,11 +315,18 @@ fn person_avatar(s: &Session, t: &Tokens, p: &Person, size: f32) -> Div {
 
 pub(super) fn person_name(s: &Session, p: &Person) -> String {
     let found = match p {
+        // A contact in the trash keeps its name (D-183: it read « Someone »).
         Person::Contact(id) => s
             .contacts
             .iter()
             .find(|c| c.id == *id)
-            .map(|c| c.display_name()),
+            .map(|c| c.display_name())
+            .or_else(|| {
+                s.contact_trash
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .map(|c| crate::trf!("{} (in the trash)", c.display_name()))
+            }),
         Person::Member(id) => s.all_orgs().find_map(|o| {
             o.state
                 .as_ref()?
@@ -629,6 +637,8 @@ fn week_of(s: &Session) -> i64 {
 
 /// The narrowest the days may be beside the sidebar and the panel.
 const DAYS_MIN: f32 = 560.;
+/// The calendar's bar folded as far as it goes, still on one line (D-183).
+const BAR_MIN: f32 = 700.;
 
 /// How the calendar fits its window (small screens, 30/11/2026).
 pub struct Fit {
@@ -669,7 +679,8 @@ pub fn fit(s: &Session) -> Fit {
     // The sidebar gives way first (it comes back by itself when the window widens), then the
     // panel goes over the days.
     let side = side_w(s);
-    let sidebar = p.sidebar && s.win_w - side - panel >= DAYS_MIN;
+    // D-183: the bar on one line counts too (its narrowest form, about 700 px).
+    let sidebar = p.sidebar && s.win_w - side - panel >= DAYS_MIN.max(BAR_MIN);
     let beside = s.win_w - if sidebar { side } else { 0. };
     let overlay = panel > 0. && beside - panel < DAYS_MIN;
     Fit {
@@ -1462,6 +1473,43 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             })
             .collect(),
     );
+    // The room left between the sidebar and the panel: narrow, the bar folds step by step
+    // (D-183: it took two lines in French, or as soon as a card was open): the search
+    // narrows, Weekends keeps its switch only, Grid / Team their icons; two lines only
+    // when even that does not fit.
+    let room = fit(s).room;
+    let txt = |l: &'static str| tr(l).chars().count() as f32 * 7.6;
+    let seg = |ls: &[&'static str]| ls.iter().map(|l| txt(l) + 22.).sum::<f32>() + 6.;
+    let has_search = s.agenda.search.is_some();
+    let panel_btn = if view != "team" { 36. } else { 0. };
+    let fixed = 24.
+        + 36.
+        + (txt("Today") + 32.)
+        + 72.
+        + seg(&["Day", "Week", "Month"])
+        + panel_btn
+        + 8. * 7.;
+    let views_full = seg(&["Grid", "Team"]);
+    let views_icons = 70.;
+    let weekends_full = txt("Weekends") + 46.;
+    let search_full = if has_search { 208. } else { 0. };
+    let search_min = if has_search { 138. } else { 0. };
+    let level = if fixed + views_full + weekends_full + search_full <= room {
+        0
+    } else if fixed + views_full + 38. + search_min <= room {
+        1
+    } else {
+        2
+    };
+    let compact = level >= 1;
+    let icons_only = level >= 2;
+    // The search takes what is left, 130 to 200 px.
+    let search_w = if level == 0 {
+        200.
+    } else {
+        let others = fixed + if icons_only { views_icons } else { views_full } + 38. + 8.;
+        (room - others).clamp(130., 200.)
+    };
     // Grid or Team, in its own box right of the span (30/11/2026: always shown; without an
     // organization, Team shows me and the people shown).
     let views = Some(crate::ui::slide_seg(
@@ -1470,14 +1518,19 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         usize::from(view == "team"),
         vec![
             crate::ui::seg_option("view-grid", t, view != "team")
-                .child(tr("Grid"))
+                .when(icons_only, |d| {
+                    d.child(icon("grid", 14., t.text_muted))
+                        .tooltip(tip(tr("Grid")))
+                })
+                .when(!icons_only, |d| d.child(tr("Grid")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.calendar_prefs_with(|p| p.view = "grid".into(), cx)
                 }))
                 .test_support()
                 .into_any_element(),
             crate::ui::seg_option("view-team", t, view == "team")
-                .child(tr("Team"))
+                .when(icons_only, |d| d.child(icon("users", 14., t.text_muted)))
+                .when(!icons_only, |d| d.child(tr("Team")))
                 .tooltip(tip(tr("A line per person, the hours planned")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.calendar_prefs_with(|p| p.view = "team".into(), cx)
@@ -1486,9 +1539,6 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .into_any_element(),
         ],
     ));
-    // The room left between the sidebar and the panel: narrow, the bar folds (small screens,
-    // 30/11/2026): Weekends keeps its switch only, then the bar takes two lines, never cut.
-    let compact = fit(s).room < 760.;
     // No date in the bar (29/11/2026): the columns and the small calendar give it.
     div()
         .min_h(px(48.))
@@ -1535,7 +1585,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .when_some(s.agenda.search.as_ref(), |d, (st, _)| {
             d.child(
                 div()
-                    .w(px(if compact { 150. } else { 200. }))
+                    .w(px(search_w))
                     .child(search_box(st, "cal-search", t, cx)),
             )
         })
@@ -2280,7 +2330,15 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .child(tr(work::WEEKDAYS[k])),
         );
     }
-    let mut grid = div().flex_1().min_h_0().flex().flex_col().child(heads);
+    // D-183: the weeks scroll when the window is too low for their From Cleis lines and
+    // cards over several days (they ran over the next week).
+    let mut grid = div()
+        .id("month-weeks")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .overflow_y_scroll();
     let weeks: Vec<&[i64]> = days.chunks(per_week).collect();
     let rows = weeks.len();
     for (wi, w) in weeks.into_iter().enumerate() {
@@ -2421,11 +2479,25 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             }
             cells = cells.child(cell.test_support());
         }
+        // What a week holds before its first card: the day's number, From Cleis, the cards
+        // over several days; then one line at least.
+        let need =
+            24. + if top_n > 0 {
+                top_n as f32 * 23. + 3.
+            } else {
+                0.
+            } + if lanes_h > 0 {
+                lanes_h as f32 * 28. + 4.
+            } else {
+                0.
+            } + 30.;
         grid = grid.child(
             div()
                 .id(SharedString::from(format!("mweek-{wi}")))
                 .flex_1()
-                .min_h_0()
+                .min_h(px(need))
+                .flex_shrink_0()
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .when(wi + 1 < rows, |d| d.border_b_1().border_color(t.line))
@@ -2435,7 +2507,13 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .child(cells),
         );
     }
-    grid
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(heads)
+        .child(grid)
 }
 
 // ---------- My Tasks ----------
@@ -3216,7 +3294,12 @@ fn event_detail(
                     .text_size(TEXT_XS)
                     .font_weight(W_MEDIUM)
                     .text_color(t.text_muted)
-                    .child(div().flex_1().child(crate::trf!("People · {}", all.len())))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(crate::trf!("People · {}", all.len())),
+                    )
                     .child(summary),
             )
             .child(people.pb(px(8.)).border_b_1().border_color(t.line))
@@ -3371,7 +3454,18 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         .map(|(_, v)| v.iter().filter(|k| k.done.is_none()).count())
         .sum();
     let mut rem = div().flex().flex_col().gap(px(2.));
-    for r in reminders.iter().take(6) {
+    // Two rows of a table with the same title on the same day: one line, counted (D-183: two
+    // lines alike); a click opens the table then.
+    let mut lines: Vec<(&Mark, usize)> = vec![];
+    for r in &reminders {
+        match lines.iter_mut().find(|(x, _)| {
+            x.kind == r.kind && x.day == r.day && x.title == r.title && x.table == r.table
+        }) {
+            Some((_, n)) => *n += 1,
+            None => lines.push((r, 1)),
+        }
+    }
+    for (r, count) in lines.into_iter().take(6) {
         let colour = from_cleis(t);
         let text = if r.day == now {
             match r.kind {
@@ -3389,7 +3483,20 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         } else {
             format!("{} · {}", mark_text(r), short_date(r.day))
         };
-        let (entry, contact, page) = (r.entry, r.contact, r.page);
+        let text = if count > 1 {
+            format!("{text} · ×{count}")
+        } else {
+            text
+        };
+        let (entry, contact, page) = (
+            r.entry,
+            r.contact,
+            if count > 1 {
+                r.table.or(r.page)
+            } else {
+                r.page
+            },
+        );
         rem = rem.child(
             div()
                 .id(SharedString::from(format!(
@@ -3567,28 +3674,53 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .border_color(t.line)
                 .child(my_tasks(s, t, cx)),
         )
+        // 02/12/2026: Reminders folds as From Cleis does (open until folded; a thin line then).
         .when(!reminders.is_empty(), |d| {
+            let folded = s.prefs.folded_sections.contains("cal-sec-reminders");
+            let full = reminders.len().min(6) as f32 * 26. + 4.;
             d.child(
                 div()
-                    .p(px(10.))
+                    .px(px(6.))
+                    .py(px(if folded { 3. } else { 6. }))
                     .border_t_1()
                     .border_color(t.line)
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    .gap(px(2.))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(24.))
-                            .px(px(4.))
-                            .text_size(TEXT_XS)
-                            .font_weight(W_MEDIUM)
-                            .text_color(t.text_muted)
-                            .child(div().flex_1().child(tr("Reminders")))
-                            .child(icon("bell", 13., t.text_faint)),
+                        crate::ui::panel_head(
+                            "cal-sec-reminders",
+                            "cal-sec-reminders",
+                            "Reminders",
+                            !folded,
+                            t,
+                            cx,
+                        )
+                        .child(icon("bell", 13., t.text_faint))
+                        .test_support(),
                     )
-                    .child(rem),
+                    .when(!folded, |d| {
+                        // Unrolled from the heading down, as From Cleis.
+                        use gpui_kit::AnimationExt;
+                        d.child(
+                            div()
+                                .px(px(4.))
+                                .overflow_hidden()
+                                .child(rem)
+                                .with_animation(
+                                    "cal-sec-reminders-in",
+                                    gpui_kit::Animation::new(std::time::Duration::from_millis(180))
+                                        .with_easing(gpui_kit::ease_out_quint()),
+                                    move |d, v| {
+                                        if v >= 1. {
+                                            d
+                                        } else {
+                                            d.max_h(px(full * v)).opacity(0.4 + 0.6 * v)
+                                        }
+                                    },
+                                ),
+                        )
+                    }),
             )
         });
     div()
@@ -4205,7 +4337,7 @@ pub fn form_dialog(
                                     .justify_center()
                                     .child(icon("users", 14., t.text_muted)),
                             )
-                            .child(div().flex_1().child(tr("Team — everyone")))
+                            .child(div().flex_1().min_w_0().child(tr("Team — everyone")))
                             .child(div().text_size(TEXT_XS).text_color(t.text_faint).child(
                                 s.org.as_ref().map(|o| o.m.name.clone()).unwrap_or_default(),
                             ))
@@ -4718,11 +4850,7 @@ impl CleisApp {
             self.ensure_editor(window, cx);
             cx.notify();
         } else if let Some(id) = contact {
-            self.open_tab(crate::app::Tab::Contacts, None, cx);
-            if let Some(s) = self.session() {
-                s.selected_contact = Some(id);
-            }
-            cx.notify();
+            self.show_contact(id, window, cx);
         }
     }
 
@@ -5790,7 +5918,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                       cx: &mut Context<CleisApp>| {
         row(t, first)
             .when_some(ico, |d, i| d.child(icon(i, 14., t.text_muted)))
-            .child(div().flex_1().child(tr(label)))
+            .child(div().flex_1().min_w_0().child(tr(label)))
             .child(
                 switch(id, t, on)
                     .on_click(cx.listener(move |this, _, _, cx| this.calendar_prefs(f, cx)))

@@ -876,3 +876,128 @@ pub fn bookmark_hint(typed: &str) -> Option<String> {
     super::page_blocks::link_address(typed)
         .filter(|u| (u.starts_with("https://") || u.starts_with("http://")) && u.contains('.'))
 }
+
+/// What a block holding no text of its own says in a Markdown or PDF copy of page `page`
+/// (D-183): a link's name, a table's rows, the page's tasks, its pages, a file, a folder's
+/// files, the comments, the headings. Empty when there is nothing to say.
+pub fn export_lines(s: &Session, page: PageId, b: &Block) -> Vec<String> {
+    use cleis_core::library::Target;
+    let ui = &s.library;
+    let target = b.target.as_deref().and_then(Target::parse);
+    let name = |tg: Target| super::page_blocks::mention_card(s, tg).map(|c| c.title);
+    let kids = |of: PageId| -> Vec<String> {
+        ui.nodes
+            .get(&of)
+            .map(|n| {
+                super::library::children(ui, n.space, Some(of))
+                    .into_iter()
+                    .map(|k| format!("- {}", super::library::title_of(ui, k)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    match b.kind {
+        BlockKind::Link => target
+            .and_then(name)
+            .map(|n| vec![format!("→ {n}")])
+            .unwrap_or_default(),
+        BlockKind::TableView | BlockKind::Folder => match target {
+            Some(Target::Page(p)) if ui.nodes.contains_key(&p) => {
+                let n = &ui.nodes[&p];
+                let view = b
+                    .view
+                    .as_deref()
+                    .and_then(|v| n.views.iter().find(|x| x.id == v))
+                    .map(|v| format!(" · {}", v.name))
+                    .unwrap_or_default();
+                let mut out = vec![format!("**{}**{view}", super::library::title_of(ui, p))];
+                out.extend(kids(p));
+                out
+            }
+            _ => vec![],
+        },
+        BlockKind::File => match target {
+            Some(Target::Page(p)) => ui
+                .nodes
+                .get(&p)
+                .map(|n| {
+                    let size = n
+                        .meta
+                        .file
+                        .as_ref()
+                        .map(|f| format!(" ({})", super::lib_files::size_text(f.size)))
+                        .unwrap_or_default();
+                    vec![format!("📎 {}{size}", super::library::title_of(ui, p))]
+                })
+                .unwrap_or_default(),
+            _ => vec![],
+        },
+        BlockKind::Tasks => {
+            let mut tasks: Vec<&cleis_core::Task> = s
+                .agenda
+                .tasks
+                .iter()
+                .filter(|k| k.page == Some(page))
+                .collect();
+            tasks.sort_by_key(|k| (k.done.is_some(), k.day.unwrap_or(i64::MAX), k.created));
+            tasks
+                .into_iter()
+                .map(|k| {
+                    let day = k
+                        .day
+                        .map(|d| format!(" · {}", super::agenda::short_date(d)))
+                        .unwrap_or_default();
+                    let done = if k.done.is_some() { "x" } else { " " };
+                    format!("- [{done}] {}{day}", k.title)
+                })
+                .collect()
+        }
+        BlockKind::Pages => kids(page),
+        BlockKind::Comments => ui
+            .nodes
+            .get(&page)
+            .map(|n| {
+                n.doc
+                    .comments()
+                    .into_iter()
+                    .filter(|c| !c.resolved)
+                    .map(|c| {
+                        let who = c
+                            .author
+                            .map(|m| {
+                                super::agenda::person_name(s, &cleis_core::work::Person::Member(m))
+                            })
+                            .unwrap_or_default();
+                        if who.is_empty() {
+                            format!("> {}", c.text)
+                        } else {
+                            format!("> {who}: {}", c.text)
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        BlockKind::Toc => ui
+            .nodes
+            .get(&page)
+            .map(|n| {
+                flatten(&n.blocks)
+                    .into_iter()
+                    .filter_map(|x| {
+                        let pad = match x.kind {
+                            BlockKind::H1 => "",
+                            BlockKind::H2 => "    ",
+                            BlockKind::H3 => "        ",
+                            _ => return None,
+                        };
+                        Some(format!(
+                            "{pad}- {}",
+                            cleis_core::inline::parse(&x.text).text
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        _ => vec![],
+    }
+}

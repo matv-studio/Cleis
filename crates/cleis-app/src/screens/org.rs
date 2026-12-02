@@ -176,9 +176,9 @@ pub struct OrgUi {
     pub access_pw: Option<AccessPwForm>,
     /// Server › Delete (mockup 42j, Super Admin).
     pub delete_org: Option<DeleteOrgForm>,
-    /// Server › Move (mockup 54, D-180): the move under way.
+    /// Server › Move (mockup 54, D-181): the move under way.
     pub moving: Option<super::org_move::MoveState>,
-    /// D-180: this organization moved and the app followed: where it is now, and when.
+    /// D-181: this organization moved and the app followed: where it is now, and when.
     pub moved_to: Option<(String, i64)>,
 }
 
@@ -472,7 +472,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .font_weight(W_MEDIUM)
             .child(div().w(px(240.)).child(tr("Member")))
             .child(div().w(px(130.)).child(tr("Role")))
-            .child(div().flex_1().child(tr("Spaces")))
+            .child(div().flex_1().min_w_0().child(tr("Spaces")))
             .child(div().w(px(80.)).child(tr("2-step")))
             .child(
                 div()
@@ -523,12 +523,19 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             cx,
         );
         let mut chips = div().flex().flex_wrap().gap(px(4.));
+        // The organization's calendar is everyone's, not a space to give (D-183: it was
+        // listed here, nowhere else).
+        let given: Vec<_> = m
+            .spaces
+            .iter()
+            .filter(|x| st.spaces.iter().any(|v| v.id == **x))
+            .collect();
         if admin {
             chips = chips.child(chip(t, Tone::Neutral, tr("All"), false));
-        } else if m.spaces.is_empty() {
+        } else if given.is_empty() {
             chips = chips.child(div().text_color(t.text_faint).child("—"));
         } else {
-            for sp in &m.spaces {
+            for sp in given {
                 chips = chips.child(chip(t, Tone::Neutral, o.space_name(*sp), false));
             }
         }
@@ -1204,7 +1211,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         ))
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("Two-step verification")))
+                .child(div().flex_1().min_w_0().child(tr("Two-step verification")))
                 .child(seg(
                     "code-req",
                     t,
@@ -1216,7 +1223,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(
             row(t, false)
-                .child(div().flex_1().child(tr("Remember device")))
+                .child(div().flex_1().min_w_0().child(tr("Remember device")))
                 .child(sel(
                     "remember",
                     160.,
@@ -1280,7 +1287,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(
             row(t, false)
-                .child(div().flex_1().child(tr("Ask for authentication")))
+                .child(div().flex_1().min_w_0().child(tr("Ask for authentication")))
                 .child(
                     switch("pol-access", t, acc.on)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1292,7 +1299,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     if acc.on {
         access = access.child(
             row(t, false)
-                .child(div().flex_1().child(tr("With")))
+                .child(div().flex_1().min_w_0().child(tr("With")))
                 .child(sel(
                     "pol-access-with",
                     220.,
@@ -1447,7 +1454,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         ))
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("Flag shorter than")))
+                .child(div().flex_1().min_w_0().child(tr("Flag shorter than")))
                 .child(sel(
                     "min-len",
                     160.,
@@ -1461,7 +1468,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(
             row(t, false)
-                .child(div().flex_1().child(tr("Flag older than")))
+                .child(div().flex_1().min_w_0().child(tr("Flag older than")))
                 .child(sel(
                     "max-age",
                     160.,
@@ -1481,7 +1488,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             Some(tr("Written by the server, each event signed and linked to the previous one: an edit or a gap is detected.")),
         ))
         .child(
-            row(t, true).child(div().flex_1().child(tr("Record activity"))).child(
+            row(t, true).child(div().flex_1().min_w_0().child(tr("Record activity"))).child(
                 switch("record", t, p.record_activity)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.org_set_policy(|p| p.record_activity = !p.record_activity, cx)
@@ -1490,7 +1497,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             ),
         )
         .child(
-            row(t, false).child(div().flex_1().child(tr("Detail"))).child(seg(
+            row(t, false).child(div().flex_1().min_w_0().child(tr("Detail"))).child(seg(
                 "detail",
                 t,
                 &["Admin actions", "Changes", "Everything"],
@@ -1511,7 +1518,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             )),
         )
         .child(
-            row(t, false).child(div().flex_1().child(tr("Keep"))).child(sel(
+            row(t, false).child(div().flex_1().min_w_0().child(tr("Keep"))).child(sel(
                 "keep",
                 160.,
                 KEEP.iter().map(|(d, l)| ((*l).into(), *d == p.keep_days)).collect(),
@@ -1521,7 +1528,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(
             row(t, false)
-                .child(div().flex_1().child(tr("Integrity")))
+                .child(div().flex_1().min_w_0().child(tr("Integrity")))
                 .child(match integrity {
                     Some(i) if i.intact => chip(
                         t,
@@ -1645,7 +1652,7 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .text_size(TEXT_XS)
             .text_color(t.text_muted)
             .font_weight(W_MEDIUM)
-            .child(div().flex_1().child(tr("Space")))
+            .child(div().flex_1().min_w_0().child(tr("Space")))
             .child(div().w(px(80.)).flex().justify_end().child(tr("Items")))
             .child(div().w(px(80.)).flex().justify_end().child(tr("Members")))
             .child(div().w(px(320.)).child(tr("Mode"))),
@@ -1804,7 +1811,7 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             Some(tr("Restores a space when every member holding it lost their password. Kept outside Cleis.")),
         ))
         .child(
-            row(t, true).child(div().flex_1().child(tr("Admin recovery"))).child(
+            row(t, true).child(div().flex_1().min_w_0().child(tr("Admin recovery"))).child(
                 switch("recovery", t, recovery_on)
                     .on_click(cx.listener(move |this, _, _, cx| this.org_recovery(!recovery_on, cx)))
                     .test_support(),
@@ -1813,7 +1820,7 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .when(recovery_on, |d| {
             d.child(
                 row(t, false)
-                    .child(div().flex_1().child(tr("Recovery key")))
+                    .child(div().flex_1().min_w_0().child(tr("Recovery key")))
                     .child(chip(
                         t,
                         Tone::Ok,
@@ -1883,7 +1890,7 @@ fn server_keys(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Di
         .child(titled(t, tr("Server keys"), None))
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("Fingerprint")))
+                .child(div().flex_1().min_w_0().child(tr("Fingerprint")))
                 .child(div().font_family(FONT_MONO).text_color(t.text_muted).child(fp))
                 .child(
                     icon_button("copy-fp", t, "copy", false)
@@ -1893,7 +1900,7 @@ fn server_keys(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Di
         )
         .child(
             row(t, false)
-                .child(div().flex_1().child(tr("Rotate server key")))
+                .child(div().flex_1().min_w_0().child(tr("Rotate server key")))
                 .when(st.org.next_cert.is_some(), |d| {
                     d.child(
                         div()
@@ -1920,7 +1927,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let Some(o) = s.org.as_ref() else {
         return join_page(s, t, cx);
     };
-    // Mockup 54 (D-180): a move under way takes the page.
+    // Mockup 54 (D-181): a move under way takes the page.
     if let Some(m) = &o.ui.moving {
         return super::org_move::page(s, m, t, cx);
     }
@@ -1960,7 +1967,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     let copy = addr_text.clone();
                     d.child(
                         row(t, false)
-                            .child(div().flex_1().child(tr("Hosted")))
+                            .child(div().flex_1().min_w_0().child(tr("Hosted")))
                             .child(tr("This computer"))
                             .child(if o.ui.host.is_none() {
                                 chip(t, Tone::Neutral, tr("Checking…"), false)
@@ -2021,7 +2028,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .when(!hosted, |d| {
                     d.child(
                         row(t, false)
-                            .child(div().flex_1().child(tr("Address")))
+                            .child(div().flex_1().min_w_0().child(tr("Address")))
                             .child(match &o.ui.address {
                                 Some((input, _)) => div()
                                     .w(px(260.))
@@ -2047,7 +2054,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 })
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Certificate")))
+                        .child(div().flex_1().min_w_0().child(tr("Certificate")))
                         .child(div().font_family(FONT_MONO).text_color(t.text_muted).child(
                             o.m.pins.first().map_or(String::new(), |p| {
                                 data_encoding::HEXLOWER
@@ -2060,7 +2067,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .when_some(me, |d, m| {
                     d.child(
                         row(t, false)
-                            .child(div().flex_1().child(tr("Signed in as")))
+                            .child(div().flex_1().min_w_0().child(tr("Signed in as")))
                             .child(avatar(t, &initials(&m.name), 22.))
                             .child(format!(
                                 "{} · {}",
@@ -2093,8 +2100,9 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 ),
         )
         .children(server_keys(s, t, cx))
-        // Mockup 54 (D-180): the Super Admin moves the organization to another place.
-        .when(o.role().is_some_and(|r| r.is_super()), |d| {
+        // Mockup 54 (D-181): the Super Admin moves the organization to another place; a
+        // mockup, shown in the demo only (D-183).
+        .when(super::org_move::shown() && o.role().is_some_and(|r| r.is_super()), |d| {
             d.child(super::org_move::entry(t, cx))
         })
         // Mockups 42i, 42j (D-98): the Super Admin deletes the organization.
@@ -2431,7 +2439,7 @@ pub(crate) fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .child(div().flex_1().child(tr("Install on")))
+                .child(div().flex_1().min_w_0().child(tr("Install on")))
                 .child(seg),
         )
         .child(body)
@@ -2485,13 +2493,19 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     ),
             );
         }
-        return d
-            .child(hint(
-                "create-then",
-                t,
-                "Then join below with the code it prints and the machine's address.",
-            ))
-            .child(toggle);
+        // The ⓘ beside the link back, not alone on its line (D-183).
+        return d.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(toggle)
+                .child(hint(
+                    "create-then",
+                    t,
+                    "Then join below with the code it prints and the machine's address.",
+                )),
+        );
     }
     let Some(n) = j.nas.as_ref() else {
         return div().child(toggle);
@@ -2686,7 +2700,7 @@ pub(crate) fn folder_places(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>
                     .border_color(if on { t.accent_text } else { t.text_faint }),
             )
             .child(icon("server", 16., t.text_muted))
-            .child(div().flex_1().child(tr("SFTP")))
+            .child(div().flex_1().min_w_0().child(tr("SFTP")))
             .when(!on, |d| {
                 d.child(
                     button("folder-pick-sftp", t, BtnKind::Default, true)
@@ -2849,7 +2863,7 @@ pub fn backups(s: &Session, path: &std::path::Path, t: &Tokens, cx: &mut Context
             .font_weight(W_MEDIUM)
             .border_b_1()
             .border_color(t.line)
-            .child(div().flex_1().child(tr("Date")))
+            .child(div().flex_1().min_w_0().child(tr("Date")))
             .child(div().w(px(140.)).child(tr("Destination")))
             .child(div().w(px(80.)).flex().justify_end().child(tr("Size")))
             .child(div().w(px(232.))),
@@ -3269,7 +3283,7 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .child(div().w(px(170.)).child(tr("Date ↓")))
             .child(div().w(px(170.)).child(tr("Member")))
             .child(div().w(px(130.)).child(tr("Action")))
-            .child(div().flex_1().child(tr("Item")))
+            .child(div().flex_1().min_w_0().child(tr("Item")))
             .child(div().w(px(140.)).child(tr("Space")))
             .child(div().w(px(220.)).child(tr("Device"))),
     );
@@ -3454,6 +3468,24 @@ fn card(t: &Tokens, title: &str) -> Div {
             .line_height(px(20.))
             .font_weight(W_MEDIUM)
             .child(crate::i18n::tr_owned(title)),
+    )
+}
+
+/// A dialog whose title carries its ⓘ (D-183: the mark stood alone on a line).
+fn card_hint(t: &Tokens, title: &str, mark: impl IntoElement) -> Div {
+    dialog_box(t).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(TEXT_LG)
+                    .line_height(px(20.))
+                    .font_weight(W_MEDIUM)
+                    .child(crate::i18n::tr_owned(title)),
+            )
+            .child(mark),
     )
 }
 
@@ -3763,11 +3795,21 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         } else if to_send {
             if c.method == Method::Email {
                 let email = o.me().map(|m| m.email.clone()).unwrap_or_default();
-                body = body.child(hint(
-                    "hint-email-code",
-                    t,
-                    crate::trf!("A code goes to {} at each sign-in.", email),
-                ));
+                // Where the code goes, on its line; the sentence in the tooltip (D-183).
+                body = body.child(
+                    div()
+                        .id("hint-email-code")
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_color(t.text_muted)
+                        .child(icon("mail", 14., t.text_muted))
+                        .child(email.clone())
+                        .tooltip(tip(crate::trf!(
+                            "A code goes to {} at each sign-in.",
+                            email
+                        ))),
+                );
             } else if let Some(p) = &c.phone {
                 body = body.child(field(t, tr("Phone number"), Input::new(p).id("srv-phone")));
             }
@@ -3797,11 +3839,6 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                 .join(" ");
             let copy = secret.clone();
             body = body
-                .child(hint(
-                    "hint-srv-scan",
-                    t,
-                    "Scan with your authenticator app, then type the code.",
-                ))
                 .child(
                     div()
                         .flex()
@@ -3817,6 +3854,12 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                                 .text_size(TEXT_SM)
                                 .child(grouped),
                         )
+                        // The ⓘ beside the key, not alone on its line (D-183).
+                        .child(hint(
+                            "hint-srv-scan",
+                            t,
+                            "Scan with your authenticator app, then type the code.",
+                        ))
                         .child(
                             icon_button("copy-srv-key", t, "copy", true)
                                 .tooltip(tip(tr("Copy the key")))
@@ -4045,20 +4088,23 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         return Some(overlay(t, body));
     }
     if let Some(f) = &o.ui.new_role {
-        let body = card(t, tr("New role"))
-            .child(field(t, tr("Name"), Input::new(&f.name).id("role-name")))
-            .child(hint(
+        let body = card_hint(
+            t,
+            tr("New role"),
+            hint(
                 "hint-new-role",
                 t,
                 "Starts with Copy, fill; tick the rest in the table.",
-            ))
-            .child(actions(
-                t,
-                "role-create",
-                "Create",
-                Rc::new(|app, _, cx| app.create_role_from_dialog(cx)),
-                cx,
-            ));
+            ),
+        )
+        .child(field(t, tr("Name"), Input::new(&f.name).id("role-name")))
+        .child(actions(
+            t,
+            "role-create",
+            "Create",
+            Rc::new(|app, _, cx| app.create_role_from_dialog(cx)),
+            cx,
+        ));
         return Some(overlay(t, body));
     }
     if let (Some(r), Some(st)) = (&o.ui.rekey, st) {
@@ -4529,7 +4575,7 @@ impl CleisApp {
             a.update(cx, |i, cx| i.set_value(fill, window, cx));
         }
         let Some(s) = self.session() else { return };
-        // D-180: moving the organization chooses its new place with the same boxes.
+        // D-181: moving the organization chooses its new place with the same boxes.
         let joining = s.org.is_none()
             || s.settings_page == "Add an organization"
             || s.org.as_ref().is_some_and(|o| o.ui.moving.is_some());
@@ -5130,7 +5176,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 };
             }
         }
-        // Mockup 54 (D-180): moving the organization, step by step.
+        // Mockup 54 (D-181): moving the organization, step by step.
         "move-where" | "move-copy" | "move-switch" => {
             use super::org_move::{CopyProgress, MoveState, MoveStep};
             if let Some(j) = app.join_form_mut() {
@@ -5176,7 +5222,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 o.ui.moving = Some(mv);
             }
         }
-        // Mockup 54 (D-180): a member's app followed the move; the bell says so.
+        // Mockup 54 (D-181): a member's app followed the move; the bell says so.
         "move-notice" => {
             if let Some(o) = org_mut(app) {
                 o.ui.moved_to = Some((
@@ -5415,14 +5461,20 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         "delete-folder" | "folder-menu" => {
-            if let Some(s) = app.session() {
-                let id = s.spaces.iter().find(|x| x.name == "Banking").map(|x| x.id);
-                if let Some(id) = id {
-                    if m == "folder-menu" {
-                        s.folder_menu = Some(id);
-                    } else {
-                        s.folder = Some(crate::app::FolderDialog::Delete(id));
-                    }
+            let id = app
+                .session()
+                .and_then(|s| s.spaces.iter().find(|x| x.name == "Banking").map(|x| x.id));
+            if let Some(id) = id {
+                if m == "folder-menu" {
+                    // D-183: its "⋯" opens the right-click menu.
+                    app.open_ctx(
+                        crate::screens::ctx::CtxTarget::Space(id),
+                        gpui_kit::point(gpui_kit::px(196.), gpui_kit::px(176.)),
+                        window,
+                        cx,
+                    );
+                } else if let Some(s) = app.session() {
+                    s.folder = Some(crate::app::FolderDialog::Delete(id));
                 }
             }
         }
@@ -6214,8 +6266,12 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                     .map(|e| e.id);
             }
         }
+        // The account deleted (mockup 39b): its dialog (D-183: the capture showed nothing).
+        "erase-account" => app.open_erase(window, cx),
         "calendar" => {
             if let Some(s) = app.session() {
+                // D-183: an item with a renewal open first, its date picker over it.
+                s.selected = s.entries.iter().find(|e| e.renewal.is_some()).map(|e| e.id);
                 use chrono::Datelike;
                 let at = s
                     .selected_entry()
@@ -6426,7 +6482,7 @@ pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 ))
                 .child(
                     row(t, true)
-                        .child(div().flex_1().child(tr("Fingerprint")))
+                        .child(div().flex_1().min_w_0().child(tr("Fingerprint")))
                         .child(
                             div()
                                 .font_family(FONT_MONO)
@@ -6483,7 +6539,9 @@ pub fn devices_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
     if o.m.in_folder() {
         return None;
     }
-    let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
+    // D-183: the columns of the vault's table above (margins, widths).
+    use super::devices::{DEV_ACTION, DEV_ACTIVE, DEV_SECOND};
+    let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(20.));
     let mut table = div().flex().flex_col().child(
         cols(div())
             .h(px(32.))
@@ -6492,10 +6550,15 @@ pub fn devices_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
             .text_size(TEXT_XS)
             .text_color(t.text_muted)
             .font_weight(W_MEDIUM)
-            .child(div().flex_1().child(tr("Device")))
-            .child(div().w(px(200.)).child(tr("Last active")))
-            .child(div().w(px(180.)).child(tr("Two-step verification")))
-            .child(div().w(px(100.))),
+            .child(div().flex_1().min_w_0().child(tr("Device")))
+            .child(
+                div()
+                    .w(px(DEV_SECOND))
+                    .truncate()
+                    .child(tr("Two-step verification")),
+            )
+            .child(div().w(px(DEV_ACTIVE)).child(tr("Last active")))
+            .child(div().w(px(DEV_ACTION))),
     );
     match &o.ui.devices {
         None => {
@@ -6538,40 +6601,34 @@ pub fn devices_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
                                 .child(icon("laptop", 16., t.text_muted))
                                 .child(d.device.clone()),
                         )
-                        .child(
-                            div()
-                                .w(px(200.))
-                                .text_color(t.text_muted)
-                                .child(if d.current {
-                                    tr("Now").to_owned()
-                                } else if d.last_active == 0 {
-                                    "—".to_owned()
-                                } else {
-                                    crate::format::when_short(d.last_active, cleis_core::now())
-                                }),
-                        )
-                        .child(div().w(px(180.)).flex().child(code))
-                        .child(
-                            div()
-                                .w(px(100.))
-                                .flex()
-                                .justify_end()
-                                .when(!d.current, |x| {
-                                    x.child(
-                                        button(
-                                            SharedString::from(format!("signout-{i}")),
-                                            t,
-                                            BtnKind::Ghost,
-                                            true,
-                                        )
-                                        .child(tr("Sign out"))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.org_sign_out(name.clone(), cx)
-                                        }))
-                                        .test_support(),
+                        .child(div().w(px(DEV_SECOND)).flex().child(code))
+                        .child(div().w(px(DEV_ACTIVE)).text_color(t.text_muted).child(
+                            if d.current {
+                                tr("Now").to_owned()
+                            } else if d.last_active == 0 {
+                                "—".to_owned()
+                            } else {
+                                crate::format::when_short(d.last_active, cleis_core::now())
+                            },
+                        ))
+                        .child(div().w(px(DEV_ACTION)).flex().justify_end().when(
+                            !d.current,
+                            |x| {
+                                x.child(
+                                    button(
+                                        SharedString::from(format!("signout-{i}")),
+                                        t,
+                                        BtnKind::Ghost,
+                                        true,
                                     )
-                                }),
-                        ),
+                                    .child(tr("Sign out"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.org_sign_out(name.clone(), cx)
+                                    }))
+                                    .test_support(),
+                                )
+                            },
+                        )),
                 );
             }
         }
@@ -6634,7 +6691,7 @@ fn space_members(
                 .text_color(t.text_muted)
                 .font_weight(W_MEDIUM)
                 .child(div().w(px(28.)))
-                .child(div().flex_1().child(tr("Member")))
+                .child(div().flex_1().min_w_0().child(tr("Member")))
                 .child(col(96.).child(tr("Access")))
                 .child(
                     col(96.)
@@ -6804,7 +6861,7 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .text_size(TEXT_XS)
             .text_color(t.text_muted)
             .font_weight(W_MEDIUM)
-            .child(div().flex_1().child(tr("Space")))
+            .child(div().flex_1().min_w_0().child(tr("Space")))
             .child(div().w(px(80.)).flex().justify_end().child(tr("Items")))
             .child(div().w(px(200.)).child(tr("Members")))
             .child(div().w(px(140.)).child(tr("Encryption")))

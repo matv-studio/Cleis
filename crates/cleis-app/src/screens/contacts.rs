@@ -125,6 +125,31 @@ pub fn duplicates(s: &Session) -> Vec<DuplicateGroup> {
 
 /// Contacts listed with the current folder, label and search, sorted by name (birthdays: by
 /// date).
+impl CleisApp {
+    /// A contact shown from elsewhere (a page's link, an event, a task; D-183): the Contacts
+    /// tab opened as the other tabs are, its card open; the list widened to all contacts, its
+    /// search emptied, when they would hide it; the trash when it is there.
+    pub fn show_contact(&mut self, id: ContactId, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab(crate::app::Tab::Contacts, None, cx);
+        if let Some(s) = self.session() {
+            let trashed = s.contact_trash.iter().any(|c| c.id == id);
+            if trashed {
+                s.contacts_ui.filter = ContactFilter::Trash;
+            } else if !listed(s).iter().any(|c| c.id == id) {
+                s.contacts_ui.filter = ContactFilter::All;
+                if !listed(s).iter().any(|c| c.id == id) {
+                    s.contacts_ui.query.clear();
+                    if let Some(st) = s.contacts_ui.search.clone() {
+                        st.update(cx, |st, cx| st.set_value("", window, cx));
+                    }
+                }
+            }
+            s.selected_contact = Some(id);
+        }
+        cx.notify();
+    }
+}
+
 pub fn listed(s: &Session) -> Vec<&Contact> {
     let ui = &s.contacts_ui;
     let q = ui.query.trim();
@@ -831,6 +856,12 @@ fn select(
 /// Width of a contact column: dragged, kept, or as in mockup 09 (0: the rest of the row).
 fn contact_col_width(s: &Session, c: &ColumnDef) -> f32 {
     let w = default_width(c);
+    // D-183: wide enough for its heading in the language shown.
+    let w = if w > 0. {
+        w.max(crate::ui::heading_fit(&c.name))
+    } else {
+        0.
+    };
     super::dnd::width(s, c, (w > 0.).then_some(w)).unwrap_or(0.)
 }
 
@@ -919,7 +950,10 @@ fn contact_cell(
         "website" => {
             let url = c
                 .cell(col)
-                .map(|v| v.display(&col.kind))
+                .map(|v| match v {
+                    cleis_core::column::Value::Date(d) => crate::format::iso_date(&d),
+                    v => v.display(&col.kind),
+                })
                 .unwrap_or_default();
             if url.is_empty() {
                 return base.into_any_element();
@@ -981,7 +1015,10 @@ fn contact_cell(
         _ => {
             let text = c
                 .cell(col)
-                .map(|v| v.display(&col.kind))
+                .map(|v| match v {
+                    cleis_core::column::Value::Date(d) => crate::format::iso_date(&d),
+                    v => v.display(&col.kind),
+                })
                 .unwrap_or_default();
             let text =
                 if matches!(col.kind, cleis_core::column::ColumnKind::Secret) && !text.is_empty() {
@@ -1134,7 +1171,20 @@ fn table(
         }
         rows = rows.child(row.test_support());
     }
-    div()
+    // D-183: past the columns' minimums, the table scrolls sideways (as the vault's).
+    let min_w = crate::ui::table_min(
+        cols.iter().map(|c| {
+            let w = contact_col_width(s, c)
+                + if s.customize && c.id.0 == "name" {
+                    26.
+                } else {
+                    0.
+                };
+            (w > 0.).then_some(w)
+        }),
+        12.,
+    );
+    let table = div()
         .flex_1()
         .min_h_0()
         .flex()
@@ -1149,7 +1199,14 @@ fn table(
                 .flex()
                 .flex_col()
                 .child(crate::scroll::area("contacts", &s.scrolls, rows, t, cx)),
-        ))
+        ));
+    crate::ui::table_x(
+        "contacts-x",
+        s.scrolls.handle("contacts-x"),
+        min_w,
+        t,
+        table,
+    )
 }
 
 fn cards(
@@ -1832,49 +1889,28 @@ fn inspector(
                 .on_click(cx.listener(move |this, _, _, cx| this.ask_delete_contact(id, cx)))
                 .test_support(),
         );
-    let head = div()
-        .p(px(12.))
-        .flex()
-        .items_start()
-        .gap(px(8.))
-        .child(photo_button(c, ui.menu == Some(ContactMenu::Photo), t, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .when_some(input(Field::Name), |d, st| {
-                    d.child(
-                        div()
-                            .text_size(TEXT_LG)
-                            .line_height(px(20.))
-                            .font_weight(W_MEDIUM)
-                            .child(Input::new(&st).id("contact-name").appearance(false)),
-                    )
-                })
-                .when_some(input(Field::JobTitle), |d, st| {
-                    d.child(
-                        div().text_size(TEXT_SM).text_color(t.text_muted).child(
-                            Input::new(&st)
-                                .id("contact-title")
-                                .appearance(false)
-                                .small(),
-                        ),
-                    )
-                })
-                .when_some(input(Field::Company), |d, st| {
-                    d.child(
-                        div().text_size(TEXT_SM).text_color(t.text_muted).child(
-                            Input::new(&st)
-                                .id("contact-company")
-                                .appearance(false)
-                                .small(),
-                        ),
-                    )
-                }),
-        )
+    // D-183: the buttons beside the name only; the job title and the company below use the
+    // panel's whole width (they were cut at 100 px).
+    let mut name_row =
+        div()
+            .flex()
+            .items_start()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when_some(input(Field::Name), |d, st| {
+                        d.child(
+                            div()
+                                .text_size(TEXT_LG)
+                                .line_height(px(20.))
+                                .font_weight(W_MEDIUM)
+                                .child(Input::new(&st).id("contact-name").appearance(false)),
+                        )
+                    }),
+            );
+    name_row = name_row
         .child(
             icon_button(
                 "contact-fav",
@@ -1914,6 +1950,41 @@ fn inspector(
                 .tooltip(tip(tr("Close")))
                 .on_click(cx.listener(|this, _, _, cx| this.deselect_contact(cx)))
                 .test_support(),
+        );
+    let head = div()
+        .p(px(12.))
+        .flex()
+        .items_start()
+        .gap(px(8.))
+        .child(photo_button(c, ui.menu == Some(ContactMenu::Photo), t, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(name_row)
+                .when_some(input(Field::JobTitle), |d, st| {
+                    d.child(
+                        div().text_size(TEXT_SM).text_color(t.text_muted).child(
+                            Input::new(&st)
+                                .id("contact-title")
+                                .appearance(false)
+                                .small(),
+                        ),
+                    )
+                })
+                .when_some(input(Field::Company), |d, st| {
+                    d.child(
+                        div().text_size(TEXT_SM).text_color(t.text_muted).child(
+                            Input::new(&st)
+                                .id("contact-company")
+                                .appearance(false)
+                                .small(),
+                        ),
+                    )
+                }),
         );
     let email = c.primary_email();
     let phone = c.primary_phone();

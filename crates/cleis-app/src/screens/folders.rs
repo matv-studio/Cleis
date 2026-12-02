@@ -20,42 +20,6 @@ fn tip(
     }
 }
 
-/// The menu of a folder in the sidebar: rename, delete (not My vault).
-pub fn menu(s: &Session, id: SpaceId, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    let home = s.vault.home_space() == id;
-    let mut m = menu_box(t).top(px(28.)).right_0().w(px(220.)).child(
-        menu_item(
-            format!("frename-{id}"),
-            t,
-            Some("text"),
-            tr("Rename"),
-            false,
-        )
-        .on_click(cx.listener(move |this, _, window, cx| this.open_folder_rename(id, window, cx)))
-        .test_support(),
-    );
-    if !home {
-        m = m.child(
-            menu_item(
-                format!("fdelete-{id}"),
-                t,
-                Some("trash"),
-                tr("Delete"),
-                true,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(s) = this.session() {
-                    s.folder_menu = None;
-                    s.folder = Some(FolderDialog::Delete(id));
-                }
-                cx.notify();
-            }))
-            .test_support(),
-        );
-    }
-    m
-}
-
 /// The "⋯" button of a folder row, shown on hover.
 pub fn more_button(id: SpaceId, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let (muted, text) = (t.text_muted, t.text);
@@ -70,17 +34,18 @@ pub fn more_button(id: SpaceId, t: &Tokens, cx: &mut Context<CleisApp>) -> impl 
         .hover(move |s| s.text_color(text))
         .child(icon("more", 16., muted))
         .tooltip(tip(tr("Folder")))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if let Some(s) = this.session() {
-                s.folder_menu = if s.folder_menu == Some(id) {
-                    None
-                } else {
-                    Some(id)
+        // D-183: the same menu as its right-click (New item here, Rename, Icon, Delete),
+        // under the button.
+        .on_click(
+            cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                cx.stop_propagation();
+                let at = match ev.mouse_position() {
+                    Some(p) => p,
+                    None => gpui_kit::point(gpui_kit::px(200.), gpui_kit::px(200.)),
                 };
-            }
-            cx.stop_propagation();
-            cx.notify();
-        }))
+                this.open_ctx(super::ctx::CtxTarget::Space(id), at, window, cx);
+            }),
+        )
         .test_support()
 }
 

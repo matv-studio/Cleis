@@ -255,6 +255,9 @@ pub struct LibraryUi {
     /// tree while another is open).
     pub undo_order: Vec<PageId>,
     pub redo_order: Vec<PageId>,
+    /// Pages, tables and folders made from "/" in a page (host, block, made): Ctrl+Z taking
+    /// the block back takes them to the trash, Ctrl+Y brings them back (D-183).
+    pub made_from: Vec<(PageId, String, PageId)>,
     pub table: super::lib_table::TableUi,
     /// The box adding a task to a page (Tasks block).
     pub task_input: Option<(PageId, Entity<InputState>, Subscription)>,
@@ -329,6 +332,9 @@ pub fn sections(s: &Session) -> Vec<(SpaceId, String)> {
             .iter()
             .chain(s.agenda.spaces.iter())
             .find(|x| x.id == sp)
+            // An organization's calendar space whose organization is gone: not « Calendar »
+            // in the Library (D-183).
+            .filter(|x| !x.calendar)
             .map(|x| x.name.clone())
             .unwrap_or_else(|| tr("Shared").into());
         v.push((sp, name));
@@ -438,12 +444,19 @@ pub fn page_icon(t: &Tokens, icon: Option<&str>, kind: NodeKind, size: f32) -> A
             .line_height(px(size + 2.))
             .child(i["emoji:".len()..].to_owned())
             .into_any_element(),
+        // D-183: a drawn icon takes the emoji's width, so the names after them line up.
         Some(i) if i.starts_with("cleis:") => div()
             .flex_none()
+            .w(px(size + 2.))
+            .flex()
+            .justify_center()
             .child(icon_named(&i["cleis:".len()..], size, t.text_muted))
             .into_any_element(),
         _ => div()
             .flex_none()
+            .w(px(size + 2.))
+            .flex()
+            .justify_center()
             .child(icon_named(
                 match kind {
                     NodeKind::Page | NodeKind::File => "file",
@@ -463,6 +476,9 @@ pub fn meta_icon(t: &Tokens, meta: &cleis_core::library::Meta, size: f32) -> Any
     if meta.icon.is_none() && meta.kind == NodeKind::Folder && meta.media {
         return div()
             .flex_none()
+            .w(px(size + 2.))
+            .flex()
+            .justify_center()
             .child(icon_named("server", size, t.text_muted))
             .into_any_element();
     }
@@ -609,6 +625,44 @@ pub fn files_follow(s: &mut Session, page: PageId) {
 
 /// D-173: how long a page's versions are kept.
 pub const HISTORY_KEPT_DAYS: i64 = 90;
+
+/// What "/" made from page `host` follows its block (D-183): the block taken back by Ctrl+Z,
+/// the page, table or folder goes to the trash; brought back by Ctrl+Y, it comes back. Not a
+/// step of its own: the block's step carries it.
+pub fn made_follow(s: &mut Session, host: PageId) {
+    let Some(n) = s.library.nodes.get(&host) else {
+        return;
+    };
+    let mut moves = vec![];
+    for (h, block, made) in &s.library.made_from {
+        if *h != host {
+            continue;
+        }
+        let key = Target::Page(*made).key();
+        let shown = n
+            .doc
+            .block(block)
+            .is_some_and(|b| b.target.as_deref() == Some(key.as_str()));
+        let gone = s
+            .library
+            .nodes
+            .get(made)
+            .is_some_and(|m| m.meta.trashed.is_some());
+        if shown == gone {
+            moves.push((*made, shown));
+        }
+    }
+    for (made, back) in moves {
+        if let Some(m) = s.library.nodes.get_mut(&made) {
+            let _ = m
+                .doc
+                .set_trashed(if back { None } else { Some(cleis_core::now()) });
+            m.refresh();
+        }
+        save(s, made);
+        s.library.resync = true;
+    }
+}
 
 pub fn save(s: &mut Session, id: PageId) {
     let Some(n) = s.library.nodes.get(&id) else {
@@ -1915,6 +1969,11 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
             .get(k)
             .is_some_and(|c| c.meta.kind == NodeKind::File)
     });
+    let (modified_w, by_w) = if has_files {
+        (110., 120.)
+    } else {
+        (140., 140.)
+    };
     let mut list = div()
         .flex()
         .flex_col()
@@ -1925,22 +1984,19 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                 .h(px(32.))
                 .flex()
                 .items_center()
+                // The rows' margins and gaps, so each heading stands over its values (D-183).
+                .gap(px(12.))
+                .px(px(8.))
                 .text_size(TEXT_XS)
                 .text_color(t.text_muted)
-                .child(div().flex_1().child(tr("Name")))
-                .when(has_files, |d| d.child(div().w(px(80.)).child(tr("Size"))))
-                .child(
-                    div()
-                        .w(px(if has_files { 110. } else { 140. }))
-                        .child(tr("Modified")),
-                )
-                .child(
-                    div()
-                        .w(px(if has_files { 120. } else { 140. }))
-                        .child(tr("By")),
-                )
+                .child(super::lib_files::name_col().child(tr("Name")))
                 .when(has_files, |d| {
-                    d.child(div().w(px(150.)).child(tr("Used in")))
+                    d.child(super::lib_files::list_col(80.).child(tr("Size")))
+                })
+                .child(super::lib_files::list_col(modified_w).child(tr("Modified")))
+                .child(super::lib_files::list_col(by_w).child(tr("By")))
+                .when(has_files, |d| {
+                    d.child(super::lib_files::list_col(150.).child(tr("Used in")))
                 }),
         );
     for k in kids {
@@ -1956,31 +2012,34 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                 .h(px(36.))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(12.))
+                .px(px(8.))
                 .border_t_1()
                 .border_color(t.line)
                 .cursor_pointer()
                 .hover(|d| d.bg(t.surface_hover))
-                .child(meta_icon(t, &c.meta, 15.))
                 .child(
-                    div()
-                        .flex_1()
+                    super::lib_files::name_col()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.))
                         .font_weight(W_MEDIUM)
-                        .truncate()
-                        .child(title_of(ui, k)),
+                        .child(meta_icon(t, &c.meta, 15.))
+                        .child(div().truncate().child(title_of(ui, k))),
                 )
+                .when(has_files, |d| d.child(super::lib_files::list_col(80.)))
                 .child(
-                    div()
-                        .w(px(140.))
+                    super::lib_files::list_col(modified_w)
+                        .text_size(TEXT_SM)
                         .text_color(t.text_muted)
                         .child(ago(c.meta.updated)),
                 )
                 .child(
-                    div()
-                        .w(px(140.))
+                    super::lib_files::list_col(by_w)
                         .flex()
                         .items_center()
                         .gap(px(6.))
+                        .text_size(TEXT_SM)
                         .text_color(t.text_muted)
                         .when_some(c.meta.editor.or(c.meta.author), |d, m| {
                             d.child(super::agenda::tiny_face(
@@ -1988,12 +2047,12 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                                 t,
                                 &cleis_core::work::Person::Member(m),
                             ))
-                            .child(super::agenda::person_name(
-                                s,
-                                &cleis_core::work::Person::Member(m),
+                            .child(div().truncate().child(
+                                super::agenda::person_name(s, &cleis_core::work::Person::Member(m)),
                             ))
                         }),
                 )
+                .when(has_files, |d| d.child(super::lib_files::list_col(150.)))
                 .on_mouse_down(
                     MouseButton::Right,
                     super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(k), Some(space)), cx),
@@ -2019,6 +2078,7 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
             div()
                 .flex()
                 .items_center()
+                .flex_wrap()
                 .gap(px(8.))
                 .when(!media, |d| {
                     d.child(
@@ -3859,6 +3919,9 @@ impl CleisApp {
             }
         }
         if let Some((host, block)) = np.embed.clone() {
+            if let Some(s) = self.session() {
+                s.library.made_from.push((host, block.clone(), id));
+            }
             // Shown in the page it was made from, which stays open: a table as a view of it, a
             // page or a folder as its link.
             let key = cleis_core::library::Target::Page(id).key();
@@ -4327,6 +4390,7 @@ impl CleisApp {
             s.library.resync = true;
             save(s, id);
             files_follow(s, id);
+            made_follow(s, id);
             cx.notify();
         }
         done

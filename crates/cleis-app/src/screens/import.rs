@@ -684,7 +684,12 @@ fn step_review(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>) 
         .when(existing > 0, |d| {
             d.child(
                 row(t, false)
-                    .child(div().flex_1().child(tr("Skip items already in the vault")))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(tr("Skip items already in the vault")),
+                    )
                     .child(
                         switch("import-skip", t, st.skip_existing)
                             .on_click(cx.listener(|this, _, _, cx| {

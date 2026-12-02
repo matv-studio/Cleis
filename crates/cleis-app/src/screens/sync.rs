@@ -436,7 +436,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
             sync = sync
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Sync automatically")))
+                        .child(div().flex_1().min_w_0().child(tr("Sync automatically")))
                         .child(
                             switch("sync-auto", t, c.auto)
                                 .tooltip(tip(tr(
@@ -543,6 +543,16 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
     const SHOWN: usize = 5;
     let more = list.len().saturating_sub(SHOWN);
     let mut history = div().flex().flex_col();
+    // Two backups of the same minute: their seconds tell them apart (D-183).
+    let stem = |f: &std::path::Path| {
+        f.file_stem()
+            .map(|n| n.to_string_lossy().trim_start_matches("vault-").to_owned())
+            .unwrap_or_default()
+    };
+    let minutes: Vec<String> = list
+        .iter()
+        .map(|(f, _, _)| crate::format::backup_name(&stem(f)))
+        .collect();
     for (i, (file, size, _)) in list
         .iter()
         .take(if s.backups_all { usize::MAX } else { SHOWN })
@@ -559,7 +569,14 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
             row(t, i == 0)
                 .id(group.clone())
                 .group(group.clone())
-                .child(div().flex_1().child(crate::i18n::tr_owned(&name)))
+                .child(div().flex_1().child({
+                    let label = crate::format::backup_name(&name);
+                    if minutes.iter().filter(|m| **m == label).count() > 1 {
+                        crate::format::backup_name_seconds(&name)
+                    } else {
+                        label
+                    }
+                }))
                 .child(
                     div()
                         .text_size(TEXT_SM)
@@ -625,7 +642,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         )
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("Keep")))
+                .child(div().flex_1().min_w_0().child(tr("Keep")))
                 .child(
                     div()
                         .relative()

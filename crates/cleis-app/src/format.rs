@@ -8,11 +8,17 @@ use cleis_core::{Money, Period, Subscription};
 use gpui_kit::Div;
 
 fn group_thousands(n: i64) -> String {
+    // French (D-183): a narrow no-break space between thousands, `1 679`.
+    let sep = if crate::i18n::is_french() {
+        '\u{202f}'
+    } else {
+        ','
+    };
     let s = n.abs().to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
         if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
+            out.push(sep);
         }
         out.push(ch);
     }
@@ -28,10 +34,18 @@ fn symbol(currency: &str) -> &str {
     }
 }
 
-/// `€1,679.76`.
+/// `€1,679.76`; in French `1 679,76 €` (D-183, « En suspens » 15).
 pub fn money_cents(cents: i64, currency: &str) -> String {
     let sign = if cents < 0 { "-" } else { "" };
     let c = cents.abs();
+    if crate::i18n::is_french() {
+        return format!(
+            "{sign}{},{:02}\u{a0}{}",
+            group_thousands(c / 100),
+            c % 100,
+            symbol(currency)
+        );
+    }
     format!(
         "{sign}{}{}.{:02}",
         symbol(currency),
@@ -46,6 +60,25 @@ pub fn money_text(m: &Money) -> String {
 
 pub fn money(m: &Money, _short: bool) -> String {
     money_text(m)
+}
+
+/// A price with its period spelt out (`€12.50 / month`, `12,50 € / mois`), as a value of the
+/// Library shows it.
+pub fn price(m: &Money) -> String {
+    format!(
+        "{}{}",
+        money_text(m),
+        m.period.map(period_long).unwrap_or("")
+    )
+}
+
+/// A value of a Library table as shown: amounts in the language's form (D-183), the rest as
+/// the core writes it.
+pub fn cell(c: &cleis_core::library::Cell, kind: &cleis_core::library::FieldKind) -> String {
+    match c {
+        cleis_core::library::Cell::Money(m) => price(m),
+        _ => c.display(kind),
+    }
 }
 
 pub fn period_suffix(p: Period) -> &'static str {
@@ -72,6 +105,8 @@ pub fn num(n: &Num) -> String {
         None => {
             if n.value.fract() == 0.0 {
                 group_thousands(n.value as i64)
+            } else if crate::i18n::is_french() {
+                format!("{:.2}", n.value).replace('.', ",")
             } else {
                 format!("{:.2}", n.value)
             }
@@ -113,6 +148,41 @@ mod tests {
 }
 
 /// `Nov 25, 2026` from a Unix timestamp (seconds, UTC).
+/// A date kept as `2027-01-16` written as the other dates (D-183: `Jan 16, 2027`,
+/// `16 janv. 2027`); left as it is when it is not one.
+pub fn iso_date(s: &str) -> String {
+    match cleis_core::work::parse_iso(s.trim()) {
+        Some(day) => date(day * 86_400),
+        None => s.to_owned(),
+    }
+}
+
+/// A backup's name (`2026-11-28-091501`, its UTC time) as a date and a time of this computer
+/// (D-183); any other name as it is, translated.
+pub fn backup_name(name: &str) -> String {
+    let parse = || -> Option<i64> {
+        let (day, clock) = name.get(..10).zip(name.get(11..17))?;
+        if name.len() != 17 || name.as_bytes()[10] != b'-' {
+            return None;
+        }
+        let d = cleis_core::work::parse_iso(day)?;
+        let n: i64 = clock.parse().ok()?;
+        Some(d * 86_400 + n / 10_000 * 3600 + n / 100 % 100 * 60 + n % 100)
+    };
+    match parse() {
+        Some(ts) => date_time(ts),
+        None => crate::i18n::tr_owned(name),
+    }
+}
+
+/// The same with its seconds, for two backups of the same minute.
+pub fn backup_name_seconds(name: &str) -> String {
+    match name.get(15..17).filter(|_| name.len() == 17) {
+        Some(sec) => format!("{}:{sec}", backup_name(name)),
+        None => backup_name(name),
+    }
+}
+
 pub fn date(ts: i64) -> String {
     let (y, m, d) = civil(ts.div_euclid(86_400));
     // French (U-9): `25 nov. 2026`.

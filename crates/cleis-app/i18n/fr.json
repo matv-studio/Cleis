@@ -365,7 +365,7 @@
   "Last 30 days": "30 derniers jours",
   "Last 7 days": "7 derniers jours",
   "Last active": "Dernière activité",
-  "Last changed": "Dernière modification",
+  "Last changed": "Modifié le",
   "Last sign-in": "Dernière connexion",
   "Later": "Plus tard",
   "Leave": "Quitter",
@@ -1234,7 +1234,7 @@
   "Revoke on GitHub": "Révoquer sur GitHub",
   "Removes Cleis' access to your GitHub repositories, on every computer": "Retire l'accès de Cleis à vos dépôts GitHub, sur tous les ordinateurs",
   "Click Revoke access on the page GitHub opened": "Cliquez sur Revoke access dans la page ouverte par GitHub",
-  "Two-factor authentication": "Authentification à deux facteurs",
+  "Two-factor authentication": "Double authentification",
   "2FA when Cleis opens": "2FA à l'ouverture de Cleis",
   "A code from your authenticator app, asked each time Cleis opens, on top of the password or PIN. This computer only: an organization's two-step verification is below.": "Un code de votre appli d'authentification, demandé à chaque ouverture de Cleis, en plus du mot de passe ou du PIN. Cet ordinateur seulement : la vérification en deux étapes d'une organisation est plus bas.",
   "Asked by the server at sign-in; two-factor authentication above is this computer's own": "Demandée par le serveur à la connexion ; l'authentification à deux facteurs plus haut est celle de cet ordinateur",
@@ -2544,5 +2544,12 @@
   "Where to": "Destination",
   "{} moved": "{} a déménagé",
   "{} of {} moved": "{} sur {} déplacés",
-  "Last seen {}": "Vu {}"
+  "Last seen {}": "Vu {}",
+  "{} (in the trash)": "{} (dans la corbeille)",
+  "Built in": "Intégrés",
+  "Rename the page": "Renommer la page",
+  "Blocks of a page": "Blocs d'une page",
+  "Select every block": "Tout sélectionner",
+  "Undo": "Annuler",
+  "Redo": "Rétablir"
 }

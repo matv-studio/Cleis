@@ -696,7 +696,10 @@ impl CleisApp {
         };
         let text = format!(
             "# {title}\n\n{}",
-            cleis_core::library::blocks_markdown(&super::lib_blocks::with_synced(s, &n.blocks))
+            cleis_core::library::blocks_markdown_with(
+                &super::lib_blocks::with_synced(s, &n.blocks),
+                &|b| super::lib_blocks::export_lines(s, page, b),
+            )
         );
         let dir = directories::UserDirs::new()
             .and_then(|u| u.document_dir().map(Path::to_path_buf))
@@ -731,12 +734,8 @@ impl CleisApp {
         } else {
             n.meta.title.clone()
         };
-        let ui = &s.library;
-        let label = |b: &cleis_core::library::Block| -> Option<String> {
-            let t = b.target.as_deref()?;
-            let id = t.rsplit(':').next()?.parse().ok().map(PageId)?;
-            ui.nodes.get(&id).map(|_| super::library::title_of(ui, id))
-        };
+        // What a block holding no text says: a link's name, a table's rows… (D-183).
+        let label = |b: &cleis_core::library::Block| super::lib_blocks::export_lines(s, page, b);
         // A synced copy prints its original's blocks (D-171).
         let blocks = super::lib_blocks::with_synced(s, &n.blocks);
         let bytes = crate::page_pdf::page_pdf(&title, &blocks, &label);
@@ -1424,6 +1423,21 @@ pub fn uploads_line(s: &Session, t: &Tokens) -> Option<AnyElement> {
 }
 
 /// A file's line in a folder (mockup Lib-Files): name, size, modified, by, used in.
+/// A column of a folder's list (D-183): `w` wide while there is room, narrower (its text cut
+/// with « … ») when there is not; the name keeps at least 150 px.
+pub fn list_col(w: f32) -> gpui_kit::Div {
+    div()
+        .flex_basis(px(w))
+        .flex_shrink(1.)
+        .min_w(px(36.))
+        .truncate()
+}
+
+/// The name column of a folder's list: what is left, at least 150 px (D-183).
+pub fn name_col() -> gpui_kit::Div {
+    div().flex_1().min_w(px(150.))
+}
+
 pub fn file_row(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
     let Some(n) = s.library.nodes.get(&id) else {
         return div().into_any_element();
@@ -1452,9 +1466,7 @@ pub fn file_row(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>)
         .when(selected, |d| d.bg(t.accent_soft))
         .when(!selected, |d| d.hover(|d| d.bg(t.surface_hover)))
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
+            name_col()
                 .flex()
                 .items_center()
                 .gap(px(9.))
@@ -1463,31 +1475,25 @@ pub fn file_row(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>)
                 .child(div().truncate().child(n.meta.title.clone())),
         )
         .child(
-            div()
-                .w(px(80.))
+            list_col(80.)
                 .text_size(TEXT_SM)
                 .text_color(t.text_muted)
                 .child(size_text(info.size)),
         )
         .child(
-            div()
-                .w(px(110.))
+            list_col(110.)
                 .text_size(TEXT_SM)
                 .text_color(t.text_muted)
                 .child(crate::format::date(n.meta.updated)),
         )
         .child(
-            div()
-                .w(px(120.))
-                .truncate()
+            list_col(120.)
                 .text_size(TEXT_SM)
                 .text_color(t.text_muted)
                 .child(by),
         )
         .child(
-            div()
-                .w(px(150.))
-                .truncate()
+            list_col(150.)
                 .text_size(TEXT_SM)
                 .text_color(if used.is_empty() {
                     t.text_faint
@@ -3108,7 +3114,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpu
                 .child(section_title(t, "New folders"))
                 .child(
                     row(t, true)
-                        .child(div().flex_1().child(tr("Protection of a new top folder")))
+                        .child(div().flex_1().min_w_0().child(tr("Protection of a new top folder")))
                         .child(protect_seg(
                             "set-files-default".into(),
                             t,

@@ -1837,7 +1837,7 @@ fn personal_folders(cx: &mut TestAppContext) {
     // (mockup 37b) kept by a click elsewhere; Esc keeps the old name.
     act(cx, h, |w, cx| w.hover(format!("sp-{bank}"), cx));
     act(cx, h, |w, cx| w.click(format!("fmore-{bank}"), cx));
-    act(cx, h, |w, cx| w.click(format!("frename-{bank}"), cx));
+    act(cx, h, |w, cx| w.click("cx-rename", cx));
     act(cx, h, |w, cx| {
         w.input("Home", cx);
         w.press("enter", cx);
@@ -1864,7 +1864,7 @@ fn personal_folders(cx: &mut TestAppContext) {
     assert_eq!(name_of(cx), "House");
     act(cx, h, |w, cx| w.hover(format!("sp-{bank}"), cx));
     act(cx, h, |w, cx| w.click(format!("fmore-{bank}"), cx));
-    act(cx, h, |w, cx| w.click(format!("fdelete-{bank}"), cx));
+    act(cx, h, |w, cx| w.click("cx-delete-folder", cx));
     act(cx, h, |w, cx| w.click("folder-ok", cx));
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => {
@@ -4410,8 +4410,10 @@ fn box_edge_takes_the_keys(cx: &mut TestAppContext) {
     });
 }
 
-/// 0.2.4: in a window too narrow for every column, the columns get narrower in proportion to
-/// their width; none runs past the table (vault and contacts, with and without the panel).
+/// 0.2.4, D-183: in a window too narrow for every column, the columns get narrower in
+/// proportion to their width, never under their minimum (a price under its chip, 02/12/2026);
+/// past that the table scrolls sideways, so the last ones stay within reach (vault and
+/// contacts, with and without the panel).
 #[gpui_kit::test]
 fn columns_fit_a_narrow_window(cx: &mut TestAppContext) {
     use cleis_core::column::Table;
@@ -4456,17 +4458,30 @@ fn columns_fit_a_narrow_window(cx: &mut TestAppContext) {
         })
         .unwrap()
     };
-    let check = |cols: &[(String, f32, f32)], right: f32, what: &str| {
+    let scrolls = |cx: &mut TestAppContext, key: &'static str| -> f32 {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            f32::from(s.scrolls.handle(key).max_offset().x)
+        })
+    };
+    let check = |cols: &[(String, f32, f32)], right: f32, sideways: f32, what: &str| {
         assert!(cols.len() >= 8, "{what}: {cols:?}");
-        for (id, _, r) in cols {
-            assert!(*r <= right + 0.5, "{what}: {id} ends at {r}, past {right}");
-        }
-        // Still in their order, each with some width.
+        // Still in their order, none narrower than its minimum (56 px at least, 3/4 of its
+        // width).
         for pair in cols.windows(2) {
-            assert!(pair[1].2 > pair[0].2, "{what}: {pair:?}");
+            assert!(pair[1].2 - pair[0].2 >= 41.5, "{what}: {pair:?}");
+        }
+        // Past the table's right edge: the table scrolls that far.
+        let last = cols.last().unwrap().2;
+        if last > right + 0.5 {
+            assert!(
+                sideways + right + 0.5 >= last,
+                "{what}: {last} past {right} + {sideways}"
+            );
         }
     };
-    check(&edges(cx, Table::Vault), 1000., "vault");
+    let x = scrolls(cx, "vault-x");
+    check(&edges(cx, Table::Vault), 1000., x, "vault");
     // With the panel open, the table ends where the panel starts.
     let first = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -4484,9 +4499,12 @@ fn columns_fit_a_narrow_window(cx: &mut TestAppContext) {
             f32::from(w.find("edit-name").bounds().left())
         })
         .unwrap();
-    check(&edges(cx, Table::Vault), panel, "vault with the panel");
+    let x = scrolls(cx, "vault-x");
+    assert!(x > 0., "the table scrolls beside the panel");
+    check(&edges(cx, Table::Vault), panel, x, "vault with the panel");
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
-    check(&edges(cx, Table::Contacts), 1000., "contacts");
+    let x = scrolls(cx, "contacts-x");
+    check(&edges(cx, Table::Contacts), 1000., x, "contacts");
 }
 
 /// Mockups 48a, 48l (0.2.4): All items and a vault list their items folder by folder, a line
@@ -9905,7 +9923,7 @@ fn yearly_renewal_notice(cx: &mut TestAppContext) {
 /// Audit of 02/12/2026: every tool of "/" put in a page, drawn, copied, moved, printed
 /// (Markdown, PDF), removed and taken back: no panic, and the page's other blocks stay.
 #[gpui_kit::test]
-fn audit_every_slash_tool(cx: &mut TestAppContext) {
+fn every_slash_tool_is_undone(cx: &mut TestAppContext) {
     use cleis_app::screens::page_blocks::{Pick, slash_kinds};
     use cleis_core::library::BlockKind;
     let (_dir, h, app) = demo_open(cx);
@@ -9932,7 +9950,19 @@ fn audit_every_slash_tool(cx: &mut TestAppContext) {
             _ => panic!(),
         })
     };
+    let live = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .library
+                .nodes
+                .values()
+                .filter(|n| n.meta.trashed.is_none())
+                .count(),
+            _ => 0,
+        })
+    };
     let before = blocks(cx);
+    let nodes_before = live(cx);
     for (pick, name, _) in slash_kinds("") {
         if pick == Pick::Kind(BlockKind::File) {
             continue; // the computer's file picker
@@ -9964,21 +9994,28 @@ fn audit_every_slash_tool(cx: &mut TestAppContext) {
             .filter(|b| !start.iter().any(|s| s.id == b.id))
             .cloned()
             .collect();
-        eprintln!(
-            "AUDIT {name}: +{} blocks: {:?}",
-            new.len(),
-            new.iter()
-                .map(|b| (b.kind, b.target.clone(), b.children.len(), b.tabs.len()))
-                .collect::<Vec<_>>()
+        // D-183: nothing left pointing nowhere.
+        assert!(
+            !new.iter()
+                .any(|b| matches!(b.kind, BlockKind::Link | BlockKind::TableView)
+                    && b.target.is_none()),
+            "{name}: a block without its target"
         );
-        // Markdown and PDF of the page as it stands.
-        let md = cleis_core::library::blocks_markdown(&now);
-        let pdf = cleis_app::page_pdf::page_pdf("Audit", &now, &|_| None);
+        // Markdown and PDF of the page as it stands, what each block holds said.
+        let md = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => cleis_core::library::blocks_markdown_with(&now, &|b| {
+                cleis_app::screens::lib_blocks::export_lines(s, page, b)
+            }),
+            _ => String::new(),
+        });
+        if new.iter().any(|b| b.kind == BlockKind::Toc) {
+            assert!(md.contains("- "), "{name}: the contents in the Markdown");
+        }
+        if new.iter().any(|b| b.kind == BlockKind::TableView) {
+            assert!(md.contains("**"), "{name}: the table in the Markdown");
+        }
+        let pdf = cleis_app::page_pdf::page_pdf("Audit", &now, &|_| vec![]);
         assert!(pdf.starts_with(b"%PDF"), "{name}");
-        eprintln!(
-            "AUDIT {name}: md tail {:?}",
-            md.lines().rev().take(3).collect::<Vec<_>>()
-        );
         // Its menu: a copy, moved up and down, removed.
         if let Some(b) = new.first() {
             let id = b.id.clone();
@@ -10003,34 +10040,21 @@ fn audit_every_slash_tool(cx: &mut TestAppContext) {
         for _ in 0..12 {
             let done = app.update(cx, |a, cx| a.lib_undo(false, cx));
             cx.run_until_parked();
-            if !done || (blocks(cx).len() == start.len() && pick != Pick::ProjectTable) {
+            if !done || blocks(cx).len() == start.len() {
                 break;
             }
         }
         let after = blocks(cx);
-        let nodes = app.read_with(cx, |a, _| match &a.phase {
-            Phase::Main(s) => s
-                .library
-                .nodes
-                .values()
-                .filter(|n| n.meta.trashed.is_none())
-                .count(),
-            _ => 0,
-        });
-        eprintln!(
-            "AUDIT {name}: after undo {} blocks (started {}), live nodes {nodes}",
-            after.len(),
-            start.len()
-        );
+        assert_eq!(after.len(), start.len(), "{name}: taken back");
+        assert_eq!(live(cx), nodes_before, "{name}: what it made goes too");
     }
-    let end = blocks(cx);
-    eprintln!("AUDIT end: {} blocks, started {}", end.len(), before.len());
+    assert_eq!(blocks(cx).len(), before.len());
 }
 
 /// Audit of 02/12/2026: every fixed line of every right-click menu is clicked once (its
 /// confirmation, if any, cancelled): nothing panics; what each one changes is written down.
 #[gpui_kit::test]
-fn audit_every_menu_line(cx: &mut TestAppContext) {
+fn every_menu_line_does_something(cx: &mut TestAppContext) {
     use cleis_app::screens::ctx::CtxTarget;
     let (_dir, h, app) = demo_open(cx);
     app.update(cx, |a, _| {
@@ -10147,20 +10171,16 @@ fn audit_every_menu_line(cx: &mut TestAppContext) {
             cx.run_until_parked();
             true
         };
-        if !open_menu(cx) {
-            eprintln!("MENU {kind}: no target");
-            continue;
-        }
+        assert!(open_menu(cx), "{kind}: no target in the demo");
         let here: Vec<String> = ids
             .iter()
             .filter(|id| window_has(cx, h, id))
             .cloned()
             .collect();
-        eprintln!("MENU {kind}: {} lines", here.len());
+        assert!(!here.is_empty(), "{kind}: no line");
         for id in here {
             if !open_menu(cx) || !window_has(cx, h, &id) {
-                eprintln!("MENU {kind} {id}: gone");
-                continue;
+                continue; // an earlier line took the target away (Delete…)
             }
             let before = print(cx);
             let sid = gpui_kit::SharedString::from(id.clone());
@@ -10169,11 +10189,32 @@ fn audit_every_menu_line(cx: &mut TestAppContext) {
                 .advance_clock(std::time::Duration::from_millis(500));
             cx.run_until_parked();
             let after = print(cx);
-            if before == after {
-                eprintln!("MENU {kind} {id}: NOTHING SEEN  [{after}]");
-            } else {
-                eprintln!("MENU {kind} {id}: ok");
-            }
+            // A submenu opens in place (Move to, Sort, Copy); "Full width" ticks itself
+            // and the menu stays.
+            let in_place = ["cx-move", "cx-sort", "cx-copy", "cx-lib-wide"];
+            assert!(
+                before != after || in_place.iter().any(|p| id.starts_with(p)),
+                "{kind} {id}: nothing happened"
+            );
         }
     }
+}
+
+/// 02/12/2026: Reminders folds and unfolds as From Cleis, the choice kept.
+#[gpui_kit::test]
+fn reminders_fold_like_from_cleis(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let folded = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.prefs.folded_sections.contains("cal-sec-reminders"),
+            _ => panic!(),
+        })
+    };
+    assert!(window_has(cx, h, "cal-sec-reminders"));
+    assert!(!folded(cx));
+    act(cx, h, |w, cx| w.click("cal-sec-reminders", cx));
+    assert!(folded(cx));
+    act(cx, h, |w, cx| w.click("cal-sec-reminders", cx));
+    assert!(!folded(cx));
 }

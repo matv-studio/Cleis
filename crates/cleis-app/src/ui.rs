@@ -74,6 +74,8 @@ pub fn button(id: impl Into<ElementId>, t: &Tokens, kind: BtnKind, small: bool) 
         .flex_none()
         .items_center()
         .justify_center()
+        // D-183: a button's label stays on one line (« Toute la journée » broke in two).
+        .whitespace_nowrap()
         .gap(px(6.))
         .h(if small { CONTROL_SM } else { CONTROL_MD })
         .px(px(if small { 8. } else { 12. }))
@@ -868,6 +870,33 @@ pub fn popup_below_left(el: impl IntoElement, box_h: gpui_kit::Pixels) -> impl I
     )
 }
 
+/// `el` under its parent, whatever the parent's height (D-183: a cell whose values take two
+/// lines; the picker covered the second one). The parent must be `relative`.
+pub fn popup_under(el: impl IntoElement) -> impl IntoElement {
+    let target = gpui_kit::Bounds::new(
+        gpui_kit::point(px(0.), px(0.)),
+        gpui_kit::size(px(0.), px(0.)),
+    );
+    div()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .w(px(0.))
+        .h(px(0.))
+        .child(
+            gpui_kit::deferred(
+                gpui_kit::anchored()
+                    .position_mode(gpui_kit::AnchoredPositionMode::Local)
+                    .anchor(gpui_kit::Anchor::TopLeft)
+                    .attach(target, gpui_kit::Anchor::BottomLeft)
+                    .offset(gpui_kit::point(px(0.), px(4.)))
+                    .snap_to_window_with_margin(px(8.))
+                    .child(el),
+            )
+            .with_priority(2),
+        )
+}
+
 /// A tab shown (26/11/2026): slides in sideways from the side of the tab left, `dir` = -1 when the
 /// tab clicked is left of the one shown (the page moves right to left), +1 when it is right of it.
 pub fn tab_in(key: impl Into<SharedString>, dir: f32, el: Div) -> gpui_kit::AnimationElement<Div> {
@@ -1350,15 +1379,80 @@ pub const COL_FLEX_BASIS: f32 = 160.;
 
 /// The width rule of a table cell, the same for a heading and its rows so they stay aligned.
 /// `Some(w)`: `w` wide while the row has room, narrower in proportion to `w` when it has not;
-/// `None`: shares what is left. Columns never run past the window (0.2.4: they were cut at the
-/// window's edge when their widths added up to more than it), even when that leaves each one
-/// only a few pixels: no minimum width, which would push the last ones out again.
+/// `None`: shares what is left. A column never gets narrower than `col_min` (D-183: a price
+/// read « 2.50 » under its chip): past that, the table scrolls sideways (`table_x`), so the
+/// last columns stay within reach (0.2.4: they were cut at the window's edge).
 pub fn col_sized(d: Div, w: Option<f32>) -> Div {
-    let d = d.min_w_0().flex_shrink(1.);
+    let d = d.min_w(px(col_min(w))).flex_shrink(1.);
     match w {
         Some(w) => d.flex_basis(px(w)).flex_grow(0.),
         None => d.flex_basis(px(COL_FLEX_BASIS)).flex_grow(1.),
     }
+}
+
+/// The width a column's heading needs in the language shown (D-183), its margins and grip
+/// counted.
+pub fn heading_fit(name: &str) -> f32 {
+    crate::i18n::tr_owned(name).chars().count() as f32 * 6.6 + 34.
+}
+
+/// The narrowest a column gets (D-183): three quarters of its width, never under 56 px; a
+/// column sharing the rest of the row, 110 px.
+pub fn col_min(w: Option<f32>) -> f32 {
+    match w {
+        Some(w) => (w * 0.75).max(56.).min(w),
+        None => 110.,
+    }
+}
+
+/// The narrowest a table of these columns gets before it scrolls sideways; `extra`: what its
+/// rows hold besides the cells (margins, handles).
+pub fn table_min(widths: impl IntoIterator<Item = Option<f32>>, extra: f32) -> f32 {
+    widths.into_iter().map(col_min).sum::<f32>() + extra
+}
+
+/// A table that scrolls sideways once the window is narrower than `min` (D-183), its heading
+/// with it; the bar along the bottom as in the Library's tables.
+pub fn table_x(
+    id: &'static str,
+    h: gpui_kit::ScrollHandle,
+    min: f32,
+    t: &Tokens,
+    content: Div,
+) -> Div {
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .id(id)
+                .flex_1()
+                .min_h_0()
+                .overflow_x_scroll()
+                .track_scroll(&h)
+                .child(
+                    div()
+                        .h_full()
+                        .w_full()
+                        .min_w(px(min))
+                        .flex()
+                        .flex_col()
+                        .child(content),
+                ),
+        )
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(10.))
+                .child(crate::scroll::hbar(&h, t)),
+        )
 }
 
 /// A search box (mockup 48c): the magnifier before the text, a × after it while there is text,

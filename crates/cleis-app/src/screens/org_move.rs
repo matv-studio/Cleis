@@ -1,4 +1,4 @@
-//! Moving an organization to another place (0.3.3, mockup 54, D-180): to another Cleis server
+//! Moving an organization to another place (0.3.3, mockup 54, D-181): to another Cleis server
 //! or to a shared folder, from Settings › Server. Three steps (charter § 6, steps of a wizard):
 //! where to, the copy (everything, sealed as it is, then checked), the switch (members follow at
 //! their next sync; the old place stays read-only until they all have, or until a date).
@@ -68,6 +68,20 @@ impl Default for MoveState {
 }
 
 /// Settings › Server › Move: the entry, for the Super Admin.
+/// The move is a mockup (D-181, D-183): shown in the demo only, never in a real vault, until
+/// the copy and the signed message are written.
+static MOCKUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--demo`: the mockup of the move can be shown.
+pub fn show_mockup(on: bool) {
+    MOCKUP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether Settings › Server lists the move.
+pub fn shown() -> bool {
+    MOCKUP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn entry(t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     section(t)
         .child(
@@ -80,7 +94,7 @@ pub fn entry(t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("To another place")))
+                .child(div().flex_1().min_w_0().child(tr("To another place")))
                 .child(
                     button("move-org", t, BtnKind::Default, false)
                         .child(icon("arrowR", 14., t.text))

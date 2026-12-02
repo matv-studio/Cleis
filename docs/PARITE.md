@@ -32,7 +32,7 @@ Légende : ✓ présent · — sans objet (avec la raison) · ✗ manque (lot et
 | Suppr → corbeille | ✓ | ✓ | ✓ (blocs ; page visée par son menu : audit 01/12, jamais la page ouverte) | Suppr efface (D-166), Ctrl+Z la rend |
 | Raccourci affiché dans le menu (réglé en Paramètres › Shortcuts) | ✓ | ✓ (audit 01/12) | ✓ (audit 01/12) | ✓ (audit 01/12) |
 | Où l'élément apparaît ailleurs (Linked) | — (contacts liés) | ✓ (audit 01/12 : éléments du Vault, événements et tâches, pages de la Library) | ✓ (mentions, champs Contact) | ✓ (personnes, From Cleis) |
-| Exporter | ✓ (CSV, chiffré) | ✓ (vCard) | ✓ (page en Markdown : audit 01/12) | ✓ (.ics, lien publié : D-163) |
+| Exporter | ✓ (export chiffré seulement : pas de CSV en clair des mots de passe, D-183) | ✓ (vCard) | ✓ (page en Markdown : audit 01/12) | ✓ (.ics, lien publié : D-163) |
 | Lignes de dossier repliables dans la liste | ✓ (D-161) | ✓ (D-161) | ✓ (groupes de table) | — |
 | Colonnes choisies et largeurs | ✓ | ✓ | ✓ | — |
 | Vue Table / Cartes | ✓ | ✓ | ✓ (vues) | ✓ (Day, Week, Month, Team) |

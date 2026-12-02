@@ -1052,7 +1052,7 @@ fn col_width(c: &ColumnDef) -> Option<f32> {
         "password" => Some(116.),
         "totp" => Some(100.),
         "subscription" => Some(120.),
-        "price" => Some(120.),
+        "price" => Some(128.),
         "licenses" => Some(72.),
         "yearly_cost" => Some(100.),
         "website" => Some(160.),
@@ -1072,7 +1072,12 @@ fn is_num(c: &ColumnDef) -> bool {
 /// Width of a vault column: dragged, kept, or as in mockup 01; in customize mode the name also
 /// holds the handle and the cross.
 fn vault_width(s: &Session, c: &ColumnDef) -> Option<f32> {
-    let w = super::dnd::width(s, c, col_width(c));
+    // D-183: wide enough for its heading in the language shown (« Renouvellement »).
+    let w = super::dnd::width(
+        s,
+        c,
+        col_width(c).map(|w| w.max(crate::ui::heading_fit(&c.name))),
+    );
     if s.customize && c.id.0 == "name" {
         w.map(|w| w + 48.)
     } else {
@@ -1090,7 +1095,24 @@ fn cell_box(c: &ColumnDef, w: Option<f32>) -> Div {
         .overflow_hidden()
         .whitespace_nowrap();
     let d = col_sized(d, w);
-    if is_num(c) { d.justify_end() } else { d }
+    // An amount is never cut (D-183: « 2,50 € » for 12,50 €): its column keeps its width.
+    if is_num(c) {
+        d.justify_end().min_w(px(num_min(w)))
+    } else if keeps_width(c) {
+        d.min_w(px(num_min(w)))
+    } else {
+        d
+    }
+}
+
+/// Columns never narrowed (D-183): amounts and the 2FA code, unreadable when cut.
+fn keeps_width(c: &ColumnDef) -> bool {
+    is_num(c) || c.id.0 == "totp"
+}
+
+/// The narrowest an amount's column gets: its whole width.
+fn num_min(w: Option<f32>) -> f32 {
+    w.unwrap_or(crate::ui::COL_FLEX_BASIS)
 }
 
 fn totp_view(t: &Tokens, totp: &Totp, now: i64, big: bool) -> Div {
@@ -1596,7 +1618,10 @@ fn row_cell(
                     .child(chip(t, tone, v.display(&c.kind), false))
                     .into_any_element();
             }
-            let text = v.display(&c.kind);
+            let text = match &v {
+                cleis_core::column::Value::Date(d) => crate::format::iso_date(d),
+                _ => v.display(&c.kind),
+            };
             base.text_color(t.text_muted)
                 .child(div().overflow_hidden().text_ellipsis().child(text))
                 .into_any_element()
@@ -1992,6 +2017,17 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                 .child(super::dnd::col_grip(c.table, &c.id, ci + 1 < ncols, t, cx)),
         );
     }
+    // D-183: past the columns' minimums, the table scrolls sideways.
+    let min_w = crate::ui::table_min(
+        cols.iter()
+            .filter(|c| !keeps_width(c))
+            .map(|c| vault_width(s, c)),
+        12. + cols
+            .iter()
+            .filter(|c| keeps_width(c))
+            .map(|c| num_min(vault_width(s, c)))
+            .sum::<f32>(),
+    );
     let count = s.visible.len();
     let lines = vault_rows(s);
     let nrows = lines.len();
@@ -2259,26 +2295,39 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
             )
         })
         .when(!s.vault_cards, |d| {
-            d.child(head).child(
-                // A click below the rows lets go of the item and closes the panel on the right.
-                div()
-                    .id("entries-void")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .on_click(cx.listener(|this, _, _, cx| this.deselect(cx)))
-                    .on_mouse_down(
-                        gpui_kit::MouseButton::Right,
-                        super::ctx::on_right(super::ctx::CtxTarget::ListVoid, cx),
-                    )
-                    // Another folder or section: its items come in (26/11/2026).
-                    .child(crate::ui::page_in(
-                        format!("rows-{:?}-{:?}", s.filter, s.scope),
-                        crate::scroll::list_area(&s.scrolls, list, t, cx),
-                    ))
-                    .test_support(),
-            )
+            let table = div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(head)
+                .child(
+                    // A click below the rows lets go of the item and closes the panel on the right.
+                    div()
+                        .id("entries-void")
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .on_click(cx.listener(|this, _, _, cx| this.deselect(cx)))
+                        .on_mouse_down(
+                            gpui_kit::MouseButton::Right,
+                            super::ctx::on_right(super::ctx::CtxTarget::ListVoid, cx),
+                        )
+                        // Another folder or section: its items come in (26/11/2026).
+                        .child(crate::ui::page_in(
+                            format!("rows-{:?}-{:?}", s.filter, s.scope),
+                            crate::scroll::list_area(&s.scrolls, list, t, cx),
+                        ))
+                        .test_support(),
+                );
+            d.child(crate::ui::table_x(
+                "vault-x",
+                s.scrolls.handle("vault-x"),
+                min_w,
+                t,
+                table,
+            ))
         })
         .when(s.vault_cards, |d| {
             d.child(crate::ui::page_in(
@@ -2300,7 +2349,7 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                 .px(px(12.))
                 .text_size(TEXT_SM)
                 .text_color(t.text_muted)
-                .child(div().flex_1().child(crate::trf!(
+                .child(div().flex_1().min_w_0().child(crate::trf!(
                     "{} item{}",
                     count,
                     if count == 1 { "" } else { "s" }
@@ -3070,6 +3119,24 @@ pub fn picked_bar(
                 )
                 .test_support(),
         )
+        // D-183: several items duplicated at once, as rows and cards are.
+        .when(!contacts, |d| {
+            d.child(
+                button(ids("dup"), t, BtnKind::Ghost, true)
+                    .child(icon("copy", 13., t.text_muted))
+                    .child(tr("Duplicate"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let ids: Vec<EntryId> = this
+                            .session()
+                            .map(|s| s.picked.iter().copied().collect())
+                            .unwrap_or_default();
+                        for id in ids {
+                            this.duplicate_entry(id, cx);
+                        }
+                    }))
+                    .test_support(),
+            )
+        })
         .when(contacts, |d| {
             d.child(
                 button(ids("vcard"), t, BtnKind::Ghost, true)

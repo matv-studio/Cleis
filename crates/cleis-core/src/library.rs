@@ -326,7 +326,41 @@ impl BlockKind {
 
 /// Blocks written as Markdown (Copy of selected blocks), the inline marks kept.
 pub fn blocks_markdown(blocks: &[Block]) -> String {
-    fn walk(out: &mut Vec<String>, blocks: &[Block], depth: usize) {
+    blocks_markdown_with(blocks, &|_| vec![])
+}
+
+/// A mention or a link inside Cleis (`[name](cleis:page:…)`) written as its name: outside
+/// Cleis the address means nothing (D-183).
+pub fn plain_mentions(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("](cleis:") {
+        let Some(open) = rest[..at].rfind('[') else {
+            out.push_str(&rest[..at + 2]);
+            rest = &rest[at + 2..];
+            continue;
+        };
+        let Some(close) = rest[at..].find(')') else {
+            break;
+        };
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..at]);
+        rest = &rest[at + close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The blocks as Markdown; `more` gives the lines of a block that holds no text of its own (a
+/// link, a table, the tasks, the pages, a file, a folder, the comments, the contents), as the
+/// app knows them (D-183: they were left out).
+pub fn blocks_markdown_with(blocks: &[Block], more: &dyn Fn(&Block) -> Vec<String>) -> String {
+    fn walk(
+        out: &mut Vec<String>,
+        blocks: &[Block],
+        depth: usize,
+        more: &dyn Fn(&Block) -> Vec<String>,
+    ) {
         let pad = "    ".repeat(depth);
         let mut n = 0;
         for b in blocks {
@@ -335,17 +369,18 @@ pub fn blocks_markdown(blocks: &[Block]) -> String {
             } else {
                 0
             };
+            let text = plain_mentions(&b.text);
             let line = match b.kind {
-                BlockKind::H1 => format!("# {}", b.text),
-                BlockKind::H2 => format!("## {}", b.text),
-                BlockKind::H3 => format!("### {}", b.text),
-                BlockKind::Bullet | BlockKind::Toggle => format!("{pad}- {}", b.text),
-                BlockKind::Number => format!("{pad}{n}. {}", b.text),
+                BlockKind::H1 => format!("# {text}"),
+                BlockKind::H2 => format!("## {text}"),
+                BlockKind::H3 => format!("### {text}"),
+                BlockKind::Bullet | BlockKind::Toggle => format!("{pad}- {text}"),
+                BlockKind::Number => format!("{pad}{n}. {text}"),
                 BlockKind::Task => {
-                    format!("{pad}- [{}] {}", if b.checked { "x" } else { " " }, b.text)
+                    format!("{pad}- [{}] {text}", if b.checked { "x" } else { " " })
                 }
-                BlockKind::Quote => format!("> {}", b.text),
-                BlockKind::Callout => format!("> {} {}", b.icon.as_deref().unwrap_or("💡"), b.text),
+                BlockKind::Quote => format!("> {text}"),
+                BlockKind::Callout => format!("> {} {text}", b.icon.as_deref().unwrap_or("💡")),
                 BlockKind::Code => format!("```\n{}\n```", b.text),
                 BlockKind::Equation => format!("$$\n{}\n$$", b.text),
                 BlockKind::Bookmark => match &b.target {
@@ -353,14 +388,22 @@ pub fn blocks_markdown(blocks: &[Block]) -> String {
                     Some(url) => format!("[{}]({url})", b.text.replace(']', "\\]")),
                     None => continue,
                 },
+                // Each tab under its title (they were lost).
+                BlockKind::Tabs => {
+                    for tab in &b.tabs {
+                        out.push(format!("{pad}**{}**", tab.title));
+                        walk(out, &tab.children, depth, more);
+                    }
+                    continue;
+                }
                 BlockKind::Columns => {
                     for col in &b.tabs {
-                        walk(out, &col.children, depth);
+                        walk(out, &col.children, depth, more);
                     }
                     continue;
                 }
                 BlockKind::Synced => {
-                    walk(out, &b.children, depth);
+                    walk(out, &b.children, depth, more);
                     continue;
                 }
                 BlockKind::Divider => "---".into(),
@@ -370,7 +413,11 @@ pub fn blocks_markdown(blocks: &[Block]) -> String {
                         let cells: Vec<String> = r
                             .children
                             .iter()
-                            .map(|c| c.text.replace('|', "\\|").replace('\n', " "))
+                            .map(|c| {
+                                plain_mentions(&c.text)
+                                    .replace('|', "\\|")
+                                    .replace('\n', " ")
+                            })
                             .collect();
                         rows.push(format!("| {} |", cells.join(" | ")));
                         if i == 0 {
@@ -379,17 +426,36 @@ pub fn blocks_markdown(blocks: &[Block]) -> String {
                     }
                     rows.join("\n")
                 }
-                _ if b.kind.has_text() => format!("{pad}{}", b.text),
-                _ => continue,
+                // An empty line once: columns and spacing lines no longer pile them up.
+                BlockKind::Text if text.trim().is_empty() => {
+                    if out.last().is_some_and(|l| l.is_empty()) {
+                        continue;
+                    }
+                    String::new()
+                }
+                _ if b.kind.has_text() => format!("{pad}{text}"),
+                _ => {
+                    let lines = more(b);
+                    if lines.is_empty() {
+                        continue;
+                    }
+                    for l in lines {
+                        out.push(format!("{pad}{l}"));
+                    }
+                    if !b.children.is_empty() {
+                        walk(out, &b.children, depth + 1, more);
+                    }
+                    continue;
+                }
             };
             out.push(line);
             if b.kind != BlockKind::Grid && !b.children.is_empty() {
-                walk(out, &b.children, depth + 1);
+                walk(out, &b.children, depth + 1, more);
             }
         }
     }
     let mut out = vec![];
-    walk(&mut out, blocks, 0);
+    walk(&mut out, blocks, 0, more);
     out.join("\n")
 }
 
@@ -2439,6 +2505,46 @@ mod tests {
 
     /// D-171: columns side by side (Markdown one after the other), a column taken away, the
     /// last one giving way to its blocks; an equation and a bookmark in Markdown.
+    #[test]
+    fn markdown_keeps_tabs_names_mentions_and_asks_for_the_rest() {
+        let mut tabs = Block::new(BlockKind::Tabs, "");
+        tabs.tabs = vec![
+            BlockTab {
+                id: "a".into(),
+                title: "Brief".into(),
+                children: vec![Block::new(BlockKind::Text, "Six services")],
+            },
+            BlockTab {
+                id: "b".into(),
+                title: "Delivery".into(),
+                children: vec![Block::new(BlockKind::Bullet, "Friday")],
+            },
+        ];
+        let mut link = Block::new(BlockKind::Link, "");
+        link.target = Some("page:00000000-0000-0000-0000-000000000001".into());
+        let blocks = vec![
+            Block::new(
+                BlockKind::Text,
+                "Ask [Camille](cleis:contact:00000000-0000-0000-0000-000000000002) first",
+            ),
+            tabs,
+            link,
+            Block::new(BlockKind::Tasks, ""),
+        ];
+        let md = blocks_markdown_with(&blocks, &|b| match b.kind {
+            BlockKind::Link => vec!["→ Site redesign".into()],
+            _ => vec![],
+        });
+        assert_eq!(
+            md,
+            "Ask Camille first\n**Brief**\nSix services\n**Delivery**\n- Friday\n→ Site redesign"
+        );
+        assert_eq!(
+            plain_mentions("[a](https://x.com) [b](cleis:page:1)"),
+            "[a](https://x.com) b"
+        );
+    }
+
     #[test]
     fn columns_equation_bookmark() {
         let p = PageDoc::new(PageId::new(), NodeKind::Page, "Notes", None);

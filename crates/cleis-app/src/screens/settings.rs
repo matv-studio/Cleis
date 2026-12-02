@@ -343,7 +343,7 @@ fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context
         })
         .child(
             row(t, !has_org)
-                .child(div().flex_1().child(tr("Personal vault name")))
+                .child(div().flex_1().min_w_0().child(tr("Personal vault name")))
                 .child(
                     div()
                         .w(px(200.))
@@ -660,7 +660,7 @@ fn preferences(
             section(t)
                 .child(section_title(t, tr("Appearance")))
                 .child(
-                    row(t, true).child(div().flex_1().child(tr("Theme"))).child(
+                    row(t, true).child(div().flex_1().min_w_0().child(tr("Theme"))).child(
                         crate::ui::slide_under(
                             "theme",
                             t,
@@ -675,17 +675,17 @@ fn preferences(
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Logo")))
+                        .child(div().flex_1().min_w_0().child(tr("Logo")))
                         .child(logo_buttons(p, t, cx)),
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Accent color")))
+                        .child(div().flex_1().min_w_0().child(tr("Accent color")))
                         .child(swatches(s, p, t, cx)),
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Accent scope")))
+                        .child(div().flex_1().min_w_0().child(tr("Accent scope")))
                         .child(scope_buttons(p, t, cx)),
                 )
                 // Mockup 48l: the folder lines of the lists can be turned off.
@@ -736,7 +736,7 @@ fn preferences(
                 .child(
                     // Audit U-9: English or French, applied at once.
                     row(t, true)
-                        .child(div().flex_1().child(tr("Language")))
+                        .child(div().flex_1().min_w_0().child(tr("Language")))
                         .child(pref_select(
                             "lang",
                             t,
@@ -751,7 +751,7 @@ fn preferences(
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Currency")))
+                        .child(div().flex_1().min_w_0().child(tr("Currency")))
                         .child(pref_select(
                             "currency",
                             t,
@@ -794,7 +794,7 @@ fn preferences(
                 .child(section_title(t, tr("Startup")))
                 .child(
                     row(t, true)
-                        .child(div().flex_1().child(tr("Open at login")))
+                        .child(div().flex_1().min_w_0().child(tr("Open at login")))
                         .child(toggle(
                             "login",
                             t,
@@ -805,7 +805,7 @@ fn preferences(
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Start in")))
+                        .child(div().flex_1().min_w_0().child(tr("Start in")))
                         .child(pref_select(
                             "start",
                             t,
@@ -1386,12 +1386,12 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .child(section_title(t, tr("Filling")))
                 .child(
                     row(t, true)
-                        .child(div().flex_1().child(tr("Method")))
+                        .child(div().flex_1().min_w_0().child(tr("Method")))
                         .child(seg("af-method", method_ix, method_btns)),
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Then fill the 2FA code")))
+                        .child(div().flex_1().min_w_0().child(tr("Then fill the 2FA code")))
                         .child(toggle(
                             "af-totp",
                             t,
@@ -1402,7 +1402,12 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Press Enter after filling")))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(tr("Press Enter after filling")),
+                        )
                         .child(toggle(
                             "af-enter",
                             t,
@@ -1413,7 +1418,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 )
                 .child(
                     row(t, false)
-                        .child(div().flex_1().child(tr("Typing speed")))
+                        .child(div().flex_1().min_w_0().child(tr("Typing speed")))
                         .child(seg("af-speed", speed_ix, speed_btns)),
                 ),
         )
@@ -1423,7 +1428,12 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .child(section_title(t, tr("Detection")))
                 .child(
                     row(t, true)
-                        .child(div().flex_1().child(tr("Match websites in browsers")))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(tr("Match websites in browsers")),
+                        )
                         .child(toggle(
                             "af-url",
                             t,
@@ -1472,7 +1482,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
 fn permissions_section(s: &Session, ok: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let allowed = !s.ax_attention && ok;
     let row_el = row(t, true)
-        .child(div().flex_1().child(tr("Accessibility")))
+        .child(div().flex_1().min_w_0().child(tr("Accessibility")))
         .child(if allowed {
             chip(t, Tone::Ok, tr("Allowed"), true).into_any_element()
         } else {

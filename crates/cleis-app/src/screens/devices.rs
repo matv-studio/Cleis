@@ -16,6 +16,11 @@ thread_local! {
         Default::default();
 }
 
+/// The columns of both tables of Settings › Devices, so they stand one above the other.
+pub const DEV_SECOND: f32 = 160.;
+pub const DEV_ACTIVE: f32 = 180.;
+pub const DEV_ACTION: f32 = 120.;
+
 /// Where this computer keeps its id: beside the vault, never in it (the vault goes to the
 /// other computers).
 pub fn id_path(vault: &Path) -> PathBuf {
@@ -103,10 +108,12 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
             .text_size(TEXT_XS)
             .text_color(t.text_muted)
             .font_weight(W_MEDIUM)
-            .child(div().flex_1().child(tr("Device")))
-            .child(div().w(px(90.)).child("Cleis"))
-            .child(div().w(px(180.)).child(tr("Last active")))
-            .child(div().w(px(110.))),
+            .child(div().flex_1().min_w_0().child(tr("Device")))
+            // D-183: the same columns as the table below (Cleis there, Two-step verification
+            // in the organization's).
+            .child(div().w(px(DEV_SECOND)).child("Cleis"))
+            .child(div().w(px(DEV_ACTIVE)).child(tr("Last active")))
+            .child(div().w(px(DEV_ACTION))),
     );
     let n = list.len();
     for (i, d) in list.into_iter().enumerate() {
@@ -136,13 +143,13 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 )
                 .child(
                     div()
-                        .w(px(90.))
+                        .w(px(DEV_SECOND))
                         .text_color(t.text_muted)
                         .child(d.version.clone()),
                 )
                 .child(
                     div()
-                        .w(px(180.))
+                        .w(px(DEV_ACTIVE))
                         .text_color(t.text_muted)
                         .child(if current {
                             tr("Now").to_owned()
@@ -152,7 +159,7 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 )
                 .child(
                     div()
-                        .w(px(110.))
+                        .w(px(DEV_ACTION))
                         .flex()
                         .justify_end()
                         .when(current, |x| x.child(chip(t, Tone::Ok, tr("This device"), true)))

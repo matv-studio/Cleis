@@ -3811,15 +3811,11 @@ impl CleisApp {
                     );
                 }
             }
+            // The line stays a line of text while the search is open: Esc or a click elsewhere
+            // leaves no link or table pointing nowhere (D-183); `choose_link` /
+            // `choose_table` give it its kind.
             BlockKind::Link | BlockKind::TableView => {
-                self.lib_change(
-                    page,
-                    |d| {
-                        d.set_text(block, "")?;
-                        d.set_kind(block, k)
-                    },
-                    cx,
-                );
+                self.lib_change(page, |d| d.set_text(block, ""), cx);
                 if let Some(s) = self.session() {
                     s.library.slash = Some(Slash {
                         page,
@@ -3987,13 +3983,7 @@ impl CleisApp {
             Target::Page(p) => self.open_page(p, window, cx),
             Target::Task(k) => self.edit_task(k, window, cx),
             Target::Event(e) => self.edit_event(e, window, cx),
-            Target::Contact(c) => {
-                if let Some(s) = self.session() {
-                    s.tab = crate::app::Tab::Contacts;
-                    s.selected_contact = Some(c);
-                }
-                cx.notify();
-            }
+            Target::Contact(c) => self.show_contact(c, window, cx),
             Target::Entry(e) => {
                 self.open_tab(crate::app::Tab::Vault, None, cx);
                 if let Some(s) = self.session() {
@@ -5414,6 +5404,9 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
         }
         _ => None,
     };
+    // Over the selection, as in the other editors; on the first line it may cover the
+    // title for as long as the text is selected (checked 02/12/2026, D-183: under it, it
+    // covered the next line instead).
     let pos = gpui_kit::point(at.origin.x - px(8.), at.origin.y - px(44.));
     Some(
         gpui_kit::deferred(
@@ -5622,7 +5615,9 @@ impl CleisApp {
         };
         match (k.key.as_str(), cmd) {
             ("c" | "x", true) => {
-                let md = cleis_core::library::blocks_markdown(&blocks);
+                let md = cleis_core::library::blocks_markdown_with(&blocks, &|b| {
+                    super::lib_blocks::export_lines(s, page, b)
+                });
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(md));
                 if k.key == "x" {
                     self.remove_blocks(page, &blocks, cx);

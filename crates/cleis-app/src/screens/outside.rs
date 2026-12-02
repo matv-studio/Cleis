@@ -886,7 +886,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
             })
             .child(
                 row(t, false)
-                    .child(div().flex_1().child(tr("Tasks with a time")))
+                    .child(div().flex_1().min_w_0().child(tr("Tasks with a time")))
                     .child(
                         switch("set-publish-tasks", t, pb.tasks)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -898,7 +898,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     }
     sec = sec.child(
         row(t, false)
-            .child(div().flex_1().child(tr("A file to import once")))
+            .child(div().flex_1().min_w_0().child(tr("A file to import once")))
             .child(
                 button("set-export-ics", t, BtnKind::Default, false)
                     .child(icon("download", 13., t.text_muted))

@@ -226,7 +226,7 @@ pub fn section_of(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
         )
         .child(
             row(t, true)
-                .child(div().flex_1().child(tr("Installed version")))
+                .child(div().flex_1().min_w_0().child(tr("Installed version")))
                 .child(
                     div()
                         .id("installed-version")
@@ -236,7 +236,7 @@ pub fn section_of(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
         )
         .child(
             row(t, false)
-                .child(div().flex_1().child(tr("Receive pre-releases")))
+                .child(div().flex_1().min_w_0().child(tr("Receive pre-releases")))
                 .child(
                     switch("update-pre", t, u.pre)
                         .on_click(cx.listener(|this, _, _, cx| {

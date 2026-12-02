@@ -279,7 +279,7 @@ pub fn menu(s: &Session, m: &ColumnsMenu, t: &Tokens, cx: &mut Context<CleisApp>
             })
             .child(
                 row_div(t)
-                    .child(div().flex_1().child(tr("All spaces")))
+                    .child(div().flex_1().min_w_0().child(tr("All spaces")))
                     .child(
                         div()
                             .id("col-all-spaces")

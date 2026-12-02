@@ -41,7 +41,7 @@ for theme in ${THEMES:-dark}; do
   shot "folder-new-$theme" --demo --unlocked --menu new-folder --theme $theme
   shot "folder-rename-$theme" --demo --unlocked --menu rename-folder --theme $theme
   shot "pin-setup-$theme" --demo --unlocked --tab settings --page security --menu pin-setup --theme $theme
-  shot "erase-account-$theme" --demo --unlocked --tab settings --page sync --menu erase-account --theme $theme
+  shot "erase-account-$theme" --demo --unlocked --tab settings --page account --menu erase-account --theme $theme
   shot "github-$theme" --demo --unlocked --tab settings --page account --menu github --theme $theme
   shot "github-create-$theme" --demo --unlocked --tab settings --page account --menu github-create --theme $theme
   shot "github-install-$theme" --demo --unlocked --tab settings --page account --menu github-install --theme $theme

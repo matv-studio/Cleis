@@ -395,7 +395,7 @@ fn opening_choice(
         .items_center()
         .gap_x(px(12.))
         .gap_y(px(10.))
-        .child(div().flex_1().child(tr("Unlock Cleis with")))
+        .child(div().flex_1().min_w_0().child(tr("Unlock Cleis with")))
         // The highlight slides to the way chosen (D-161).
         .child(crate::ui::slide_under("first-opening", t, chosen, seg))
 }
