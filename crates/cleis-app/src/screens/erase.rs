@@ -250,7 +250,12 @@ impl CleisApp {
         s.toast = Some(if failed == 0 {
             tr("Backups deleted").into()
         } else {
-            crate::trf!("{} backup(s) could not be deleted", failed).into()
+            crate::i18n::plural(
+                failed,
+                "{} backup could not be deleted",
+                "{} backups could not be deleted",
+            )
+            .into()
         });
         cx.notify();
     }

@@ -99,7 +99,7 @@
   --danger-solid: var(--red-solid); --danger-solid-ink: #ffffff;
   --focus: var(--accent, var(--text-muted));
   --stage-line: var(--accent, var(--stage-line-base));
-  --selection: color-mix(in srgb, var(--accent, var(--text)) 14%, transparent);
+  --selection: color-mix(in srgb, var(--accent, var(--text)) 20%, transparent);
   /* Étendue « Étendue » (défaut de Cleis) : onglets, choix, lignes actives, glissières. */
   --accent-soft: color-mix(in srgb, var(--accent, var(--text)) 18%, transparent);
   --accent-text: color-mix(in srgb, var(--accent, var(--text)) 72%, var(--text));
@@ -107,7 +107,7 @@
 :root[data-accent-scope="standard"] { --accent-soft: var(--surface-active); --accent-text: var(--text); }
 :root[data-accent-scope="minimal"] {
   --primary: var(--inverse); --primary-ink: var(--inverse-ink);
-  --selection: color-mix(in srgb, var(--text) 14%, transparent);
+  --selection: color-mix(in srgb, var(--text) 18%, transparent);
   --accent-soft: var(--surface-active); --accent-text: var(--text);
 }
 

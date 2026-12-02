@@ -323,7 +323,7 @@ fn menu(
                                 }),
                         )
                         .child(
-                            button("sign-new-cancel", t, BtnKind::Ghost, true)
+                            button("sign-new-cancel", t, BtnKind::Default, true)
                                 .child(tr("Cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(ed) = this.session().and_then(|s| s.editor.as_mut())

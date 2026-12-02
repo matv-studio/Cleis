@@ -888,10 +888,12 @@ pub fn team_view(
                         .child(tr("everyone")),
                 ),
         );
+    let lane = "team".to_string();
     for (i, &day) in days.iter().enumerate() {
         let mut cell = day_cell(t, i + 1 < days.len());
         for e in team.iter().filter(|e| e.on(day)) {
             cell = cell.child(team_card(
+                &lane,
                 s,
                 t,
                 &e.title,
@@ -980,7 +982,7 @@ pub fn team_view(
         }
     }
     // The other groups of the organization, folded.
-    grid
+    s.agenda.team_flip.area(grid)
 }
 
 fn day_cell(t: &Tokens, border: bool) -> Div {
@@ -996,6 +998,7 @@ fn day_cell(t: &Tokens, border: bool) -> Div {
 
 #[allow(clippy::too_many_arguments)]
 fn team_card(
+    lane: &str,
     s: &Session,
     t: &Tokens,
     title: &str,
@@ -1006,14 +1009,19 @@ fn team_card(
     day: i64,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
-    let _ = s;
     let bar = hue(t, colour);
     let id = match (event, task) {
         (Some(e), _) => format!("tm-ev-{e}-{day}"),
         (_, Some(k)) => format!("tm-tk-{k}-{day}"),
         _ => format!("tm-busy-{day}-{}", title.len()),
     };
-    div()
+    // Moved to another day, the card glides there along its person's line (D-183).
+    let glide = match (event, task) {
+        (Some(e), _) => format!("{lane}-e{e}"),
+        (_, Some(k)) => format!("{lane}-k{k}"),
+        _ => format!("{lane}-b{day}-{title}"),
+    };
+    let el = div()
         .id(SharedString::from(id))
         .relative()
         .h(px(24.))
@@ -1065,7 +1073,8 @@ fn team_card(
                 this.edit_task(k, window, cx);
             }
         }))
-        .test_support()
+        .test_support();
+    s.agenda.team_flip.item(glide, day.to_string(), el)
 }
 
 /// Minutes planned for `m` over `days`: their events' lengths, their tasks' durations, what
@@ -1133,6 +1142,7 @@ fn person_line(
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
     const NAME_W: f32 = 210.;
+    let lane = m.to_string();
     let me = my_ids(s).contains(&m);
     let name = member(s, m).map(|x| x.name.clone()).unwrap_or_default();
     let minutes = load(s, m, days);
@@ -1239,6 +1249,7 @@ fn person_line(
             .filter(|e| e.on(day) && e.involves(m) && !e.team)
         {
             cell = cell.child(team_card(
+                &lane,
                 s,
                 t,
                 &e.title,
@@ -1252,6 +1263,7 @@ fn person_line(
         }
         for k in s.agenda.tasks.iter().filter(|k| k.on(day) && k.done_by(m)) {
             cell = cell.child(team_card(
+                &lane,
                 s,
                 t,
                 &k.title,
@@ -1272,6 +1284,7 @@ fn person_line(
                 .filter(|e| e.on(day) && !is_calendar(&s.agenda, e.space))
             {
                 cell = cell.child(team_card(
+                    &lane,
                     s,
                     t,
                     &e.title,
@@ -1290,6 +1303,7 @@ fn person_line(
                 .filter(|k| k.on(day) && !is_calendar(&s.agenda, k.space))
             {
                 cell = cell.child(team_card(
+                    &lane,
                     s,
                     t,
                     &k.title,
@@ -1304,6 +1318,7 @@ fn person_line(
         } else {
             for mi in mirror_items(s, m, day) {
                 cell = cell.child(team_card(
+                    &lane,
                     s,
                     t,
                     &mi.title,
@@ -1776,6 +1791,7 @@ fn note_row(
                                 .gap(px(6.))
                                 .child(
                                     icon_button("prop-day-prev", t, "chevronL", true)
+                                        .tooltip(tip(tr("Previous day")))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.proposal_step(-1, 0, cx)
                                         }))
@@ -1796,6 +1812,7 @@ fn note_row(
                                 )
                                 .child(
                                     icon_button("prop-day-next", t, "chevronR", true)
+                                        .tooltip(tip(tr("Next day")))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.proposal_step(1, 0, cx)
                                         }))

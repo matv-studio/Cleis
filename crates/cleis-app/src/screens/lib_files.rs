@@ -1873,6 +1873,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .when(!left, |d| d.right(px(12.)))
                 .child(
                     icon_button(id, t, ico, false)
+                        .tooltip(tip(tr(if by < 0 { "Previous" } else { "Next" })))
                         .size(px(34.))
                         .bg(t.surface_raised)
                         .on_click(cx.listener(move |this, _, _, cx| this.viewer_step(by, cx)))
@@ -3088,7 +3089,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpu
                 .text_size(TEXT_XL)
                 .line_height(px(26.))
                 .font_weight(W_STRONG)
-                .child(tr("Library files")),
+                .child(tr("Library")),
         )
         .child(
             section(t)

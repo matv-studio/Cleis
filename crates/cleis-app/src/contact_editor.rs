@@ -88,9 +88,7 @@ impl CleisApp {
             return;
         }
         if s.contacts_ui.search.is_none() {
-            let st = cx.new(|cx| {
-                InputState::new(window, cx).placeholder(tr("Search name, company, phone"))
-            });
+            let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
             let sub = cx.subscribe_in(&st, window, |this, input, ev: &InputEvent, _, cx| {
                 if let (InputEvent::Change, Phase::Main(s)) = (ev, &mut this.phase) {
                     s.contacts_ui.query = input.read(cx).value().to_string();

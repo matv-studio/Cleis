@@ -297,7 +297,7 @@ fn folder_dialog(p: &FolderPick, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui
         list = list.child(
             row_box("folder-up".into())
                 .text_color(t.text_muted)
-                .child(icon("arrowR", 14., t.text_muted))
+                .child(icon("chevronL", 14., t.text_muted))
                 .child(crate::trf!(
                     "Back to {}",
                     shown(&p.path[..p.path.len() - 1])
@@ -372,7 +372,7 @@ fn folder_dialog(p: &FolderPick, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui
                 .justify_end()
                 .gap(px(8.))
                 .child(
-                    button("folder-cancel", t, BtnKind::Ghost, false)
+                    button("folder-cancel", t, BtnKind::Default, false)
                         .child(tr("Cancel"))
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_cloud(cx)))
                         .test_support(),

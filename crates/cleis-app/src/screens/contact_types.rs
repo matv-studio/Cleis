@@ -472,15 +472,9 @@ pub fn type_bar(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>
     let id = c.id;
     let owner = owner_of(s, c);
     let mut menu = menu_box(t).relative().w(px(240.));
-    let check = |on: bool| {
-        div()
-            .w(px(14.))
-            .when(on, |d| d.child(icon("check", 14., t.accent_text)))
-    };
+    // One choice among several: its check on the left, as every menu (D-180, D-183).
     menu = menu.child(
-        menu_item("ct-pick-default", t, None, tr("Default"), false)
-            .child(div().flex_1())
-            .child(check(ty.is_none()))
+        super::ctx::check_item("ct-pick-default", t, "Default", ty.is_none())
             .on_click(
                 cx.listener(move |this, _, window, cx| this.set_contact_type(id, None, window, cx)),
             )
@@ -493,13 +487,16 @@ pub fn type_bar(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>
     {
         let tid = x.id.clone();
         menu = menu.child(
-            menu_item(format!("ct-pick-{}", x.id), t, None, x.name.clone(), false)
-                .child(div().flex_1())
-                .child(check(ty.is_some_and(|y| y.id == x.id)))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_contact_type(id, Some(tid.clone()), window, cx)
-                }))
-                .test_support(),
+            super::ctx::check_item(
+                format!("ct-pick-{}", x.id),
+                t,
+                &x.name,
+                ty.is_some_and(|y| y.id == x.id),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.set_contact_type(id, Some(tid.clone()), window, cx)
+            }))
+            .test_support(),
         );
     }
     let o2 = owner.clone();
@@ -738,6 +735,7 @@ pub fn new_type_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
                 )
                 .child(
                     icon_button("nt-close", t, "x", true)
+                        .tooltip(tip(tr("Close")))
                         .on_click(cx.listener(|this, _, _, cx| this.close_new_type(cx)))
                         .test_support(),
                 ),

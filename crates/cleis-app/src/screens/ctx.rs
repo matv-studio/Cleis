@@ -1637,7 +1637,12 @@ pub fn render(
 type Built = (Div, Option<(f32, Div)>);
 
 /// A row with a tick when `on` (Sort by, Shortcuts); the label stays aligned without it.
-fn check_item(id: impl Into<SharedString>, t: &Tokens, label: &str, on: bool) -> Stateful<Div> {
+pub(crate) fn check_item(
+    id: impl Into<SharedString>,
+    t: &Tokens,
+    label: &str,
+    on: bool,
+) -> Stateful<Div> {
     div()
         .id(gpui_kit::ElementId::Name(id.into()))
         .h(px(ROW))
@@ -2513,7 +2518,7 @@ fn contact_menu(
             "cx-delete-contact",
             t,
             "trash",
-            tr("Delete"),
+            tr("Move to trash"),
             Some(&*keys_of(s, "trash")),
             true,
         ),

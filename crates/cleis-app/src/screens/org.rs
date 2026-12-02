@@ -1769,13 +1769,14 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             Some(tr("Both modes encrypt on the device. Standard: the organization key keeps a copy of the space key, so an admin can restore access. End-to-end: only the members hold the key; the recovery key is essential.")),
         ))
         .child(table)
-        .child(
+        // D-183: the buttons only when a change waits (they stood there for nothing).
+        .when(to_rekey.is_some() || !o.ui.changes.is_empty(), |d| d.child(
             div()
                 .flex()
                 .justify_end()
                 .gap(px(8.))
-                .child(
-                    button("enc-cancel", t, BtnKind::Ghost, false)
+                .when(!o.ui.changes.is_empty(), |d| d.child(
+                    button("enc-cancel", t, BtnKind::Default, false)
                         .child(tr("Cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(o) = org_mut(this) {
@@ -1784,7 +1785,7 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             cx.notify();
                         }))
                         .test_support(),
-                )
+                ))
                 .child(
                     button("reencrypt", t, BtnKind::Primary, false)
                         .when(to_rekey.is_none(), |b| b.opacity(0.5))
@@ -1802,7 +1803,7 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         }))
                         .test_support(),
                 ),
-        );
+        ));
     let recovery_on = st.org.recovery_public.is_some();
     let recovery = section(t)
         .child(titled(

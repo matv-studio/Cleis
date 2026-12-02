@@ -202,16 +202,24 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         let folded = s.prefs.folded_sections.contains(&format!("sp-{home}"));
         // The section's folders unfold under it (30/11/2026).
         let mut sec = div().flex().flex_col().gap(px(2.));
-        for sp in folders.into_iter().filter(|_| !folded) {
+        // Dragged to another place, a folder glides there (D-183).
+        for (ix, sp) in folders.into_iter().filter(|_| !folded).enumerate() {
             sec = match &s.folder {
                 Some(FolderDialog::Rename(id, input)) if *id == sp.id => {
                     sec.child(super::folders::edit_row(input, t, cx))
                 }
-                _ => sec.child(folder_row(s, t, sp, true, cx)),
+                _ => sec.child(s.side_flip.item(
+                    format!("vf-{}", sp.id),
+                    ix.to_string(),
+                    folder_row(s, t, sp, true, cx),
+                )),
             };
         }
         if !folded {
-            d = d.child(crate::ui::unfold(format!("sp-{home}-in"), sec));
+            d = d.child(crate::ui::unfold(
+                format!("sp-{home}-in"),
+                s.side_flip.area(sec),
+            ));
         }
         if let Some(FolderDialog::New(input)) = &s.folder {
             d = d.child(super::folders::edit_row(input, t, cx));
@@ -265,10 +273,17 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         let folded = s.prefs.folded_sections.contains(&format!("org-{okey}"));
         if !folded {
             let mut sec = div().flex().flex_col().gap(px(2.));
-            for sp in spaces {
-                sec = sec.child(folder_row(s, t, sp, false, cx));
+            for (ix, sp) in spaces.into_iter().enumerate() {
+                sec = sec.child(s.side_flip.item(
+                    format!("vs-{}", sp.id),
+                    ix.to_string(),
+                    folder_row(s, t, sp, false, cx),
+                ));
             }
-            d = d.child(crate::ui::unfold(format!("org-{okey}-in"), sec));
+            d = d.child(crate::ui::unfold(
+                format!("org-{okey}-in"),
+                s.side_flip.area(sec),
+            ));
         }
     }
     // Spaces no membership claims (an organization left elsewhere, the demo without its

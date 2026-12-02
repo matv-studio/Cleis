@@ -112,6 +112,9 @@ pub struct AgendaUi {
     pub moves: crate::ui::Moves,
     /// Cards that change days or ranks glide to their new place (30/11/2026).
     pub flip: crate::ui::Flip,
+    /// The month's cards and the Team view's, gliding to a new day (D-183).
+    pub month_flip: crate::ui::Flip,
+    pub team_flip: crate::ui::Flip,
 }
 
 /// One change of the calendar to undo: each record as it was before (`None`: it did not exist).
@@ -214,10 +217,16 @@ pub fn short_date(day: i64) -> String {
 /// `Tuesday, December 1`.
 pub(super) fn long_date(day: i64) -> String {
     let (_, m, d) = work::ymd(day);
+    // French writes the month small inside a date (D-183: « mercredi 2 Décembre »).
+    let month = if crate::i18n::is_french() {
+        tr(month_long(m)).to_lowercase()
+    } else {
+        tr(month_long(m)).to_owned()
+    };
     crate::trf!(
         "{}, {} {}@@long date",
         tr(work::WEEKDAYS_LONG[work::weekday(day) as usize]),
-        tr(month_long(m)),
+        month,
         d
     )
 }
@@ -225,7 +234,12 @@ pub(super) fn long_date(day: i64) -> String {
 /// A day as "December 2" (French "2 décembre"): the date under Today, Tomorrow or a weekday.
 fn month_day(day: i64) -> String {
     let (_, m, d) = work::ymd(day);
-    crate::trf!("{} {}@@month day", tr(month_long(m)), d)
+    let month = if crate::i18n::is_french() {
+        tr(month_long(m)).to_lowercase()
+    } else {
+        tr(month_long(m)).to_owned()
+    };
+    crate::trf!("{} {}@@month day", month, d)
 }
 
 pub(super) fn month_short(m: u32) -> &'static str {
@@ -1323,6 +1337,11 @@ fn mini_month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let now = today();
     let nav = |id: &'static str, ico: &'static str, step: i32, cx: &mut Context<CleisApp>| {
         icon_button(id, t, ico, true)
+            .tooltip(tip(tr(if step < 0 {
+                "Previous month"
+            } else {
+                "Next month"
+            })))
             .on_click(cx.listener(move |this, _, _, cx| this.mini_step(step, cx)))
             .test_support()
     };
@@ -2341,6 +2360,37 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         .overflow_y_scroll();
     let weeks: Vec<&[i64]> = days.chunks(per_week).collect();
     let rows = weeks.len();
+    const TOP: usize = 2;
+    // What each week needs before its cards (its day numbers, From Cleis, the cards over
+    // several days), then the height left shared out: the cards a day shows (D-183).
+    let need_of = |w: &[i64]| -> f32 {
+        let mut long: Vec<Item> = vec![];
+        let mut seen = std::collections::BTreeSet::new();
+        for &day in w {
+            for it in on_day(&sh, day) {
+                if it.long() && seen.insert(it.key()) {
+                    long.push(it);
+                }
+            }
+        }
+        let lanes_h = lanes(long, w).len();
+        let top_n = w
+            .iter()
+            .map(|d| all.iter().filter(|x| x.day == *d).count().min(TOP))
+            .max()
+            .unwrap_or(0);
+        24. + if top_n > 0 {
+            top_n as f32 * 23. + 3.
+        } else {
+            0.
+        } + if lanes_h > 0 {
+            lanes_h as f32 * 28. + 4.
+        } else {
+            0.
+        } + 30.
+    };
+    let needs: f32 = weeks.iter().map(|w| need_of(w)).sum();
+    let extra = ((s.win_h - 150. - needs) / rows.max(1) as f32).max(0.);
     for (wi, w) in weeks.into_iter().enumerate() {
         let mut long: Vec<Item> = vec![];
         let mut seen = std::collections::BTreeSet::new();
@@ -2354,7 +2404,6 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         let lanes_h = lanes(long.clone(), w).len();
         // From Cleis at the top of the week, above the cards over several days (two a day; the
         // others counted in "+ more").
-        const TOP: usize = 2;
         let top_n = w
             .iter()
             .map(|d| all.iter().filter(|x| x.day == *d).count().min(TOP))
@@ -2420,11 +2469,10 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             tops = tops.child(top);
             let day_marks = rest;
             let total = singles.len() + day_marks.len();
-            // Six weeks leave room for three lines a day, five for four; the long ones take
-            // theirs first.
-            let room: usize = (if rows > 5 { 3usize } else { 4 })
-                .saturating_sub(lanes_h + top_n)
-                .max(1);
+            // As many lines as the week's height holds once the day's number, From Cleis and
+            // the cards over several days have theirs (D-183: read from the window's height,
+            // not guessed: a tall week showed only "+4 more").
+            let room: usize = ((26. + extra) / 27.).floor().max(1.) as usize;
             let shown_n = if total > room { room - 1 } else { room };
             let mut cell = day_hover(drop_cell(div(), t, day, cx), day, false, cx)
                 .on_mouse_down(
@@ -2454,9 +2502,15 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 }
                 n += 1;
             }
-            for it in singles {
+            for (rank, it) in singles.into_iter().enumerate() {
                 if n < shown_n {
-                    cell = cell.child(card(s, t, it, day, true, cx));
+                    // Dropped on another day, the card glides there (D-183).
+                    let key = format!("mo-{}", it.key());
+                    cell = cell.child(s.agenda.month_flip.item(
+                        key,
+                        format!("{day}-{rank}"),
+                        card(s, t, it, day, true, cx),
+                    ));
                 }
                 n += 1;
             }
@@ -2494,7 +2548,9 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         grid = grid.child(
             div()
                 .id(SharedString::from(format!("mweek-{wi}")))
-                .flex_1()
+                // Its need, then its share of what is left (the cards it shows count on it).
+                .flex_grow(1.)
+                .flex_basis(px(need))
                 .min_h(px(need))
                 .flex_shrink_0()
                 .overflow_hidden()
@@ -2513,7 +2569,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         .flex()
         .flex_col()
         .child(heads)
-        .child(grid)
+        .child(s.agenda.month_flip.area(grid))
 }
 
 // ---------- My Tasks ----------
@@ -4560,7 +4616,7 @@ pub fn form_dialog(
                 this.form_tab(cx);
             }
         }))
-        .w(px(width))
+        .w_full()
         .bg(t.surface_raised)
         .border_1()
         .border_color(t.line_strong)
@@ -4671,7 +4727,7 @@ pub fn form_dialog(
                 })
                 .child(div().flex_1())
                 .child(
-                    button("form-cancel", t, BtnKind::Ghost, false)
+                    button("form-cancel", t, BtnKind::Default, false)
                         .child(tr("Cancel"))
                         .on_click(cx.listener(|this, _, _, cx| this.close_form(cx)))
                         .test_support(),
@@ -4698,18 +4754,27 @@ pub fn form_dialog(
             }))
             .child(menu_in(
                 "work-form-in",
+                // Enlarged or narrowed, the form changes width in `MOVE_MS` (D-183).
                 div().child(
-                    card.on_click(cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(s) = this.session() {
-                            if let Some(f) = s.agenda.form.as_mut() {
-                                f.menu = None;
+                    crate::ui::move_to(
+                        "work-form-w",
+                        div().w(px(width)),
+                        s.agenda.moves.track("work-form-w", [width, 0.]),
+                        |d, w, _| d.w(px(w)),
+                    )
+                    .child(
+                        card.on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(s) = this.session() {
+                                if let Some(f) = s.agenda.form.as_mut() {
+                                    f.menu = None;
+                                }
+                                s.calendar = None;
                             }
-                            s.calendar = None;
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
+                            cx.notify();
+                        }))
+                        .test_support(),
+                    ),
                 ),
             )),
     )

@@ -707,8 +707,9 @@ fn step_review(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>) 
             .gap(px(8.))
             .when(csv, |d| {
                 d.child(
-                    button("cimport-back", t, BtnKind::Ghost, false)
-                        .child(tr("Columns"))
+                    // D-183: « Back », as every step that goes back.
+                    button("cimport-back", t, BtnKind::Default, false)
+                        .child(tr("Back"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(s) = this.session() {
                                 s.contacts_ui.import.step = 2;

@@ -267,6 +267,8 @@ pub struct Session {
     pub ax_state: (bool, bool),
     /// The window's width at the last frame: bars too wide for it fold (small screens).
     pub win_w: f32,
+    /// The window's height at the last render (the month's rows, D-183).
+    pub win_h: f32,
     /// Sync & backups: every backup listed, not only the 5 latest (mockup 49i).
     pub backups_all: bool,
     /// Columns menu of the vault (screen 02).
@@ -277,6 +279,8 @@ pub struct Session {
     pub contacts_ui: crate::screens::contacts::ContactsUi,
     /// Positions of the scrolled areas (their bars, the middle click).
     pub scrolls: crate::scroll::Scrolls,
+    /// Folders and spaces of the sidebars, gliding to their new place (D-183).
+    pub side_flip: crate::ui::Flip,
     /// The language the boxes were made in; a change remakes their placeholders (U-9).
     pub lang_fr: bool,
     /// Settings › Security dialogs and menus.
@@ -1627,11 +1631,13 @@ impl CleisApp {
             ax_watch: None,
             ax_state: (false, false),
             win_w: 1440.,
+            win_h: 900.,
             backups_all: false,
             columns_menu: None,
             import: Default::default(),
             contacts_ui: Default::default(),
             scrolls: Default::default(),
+            side_flip: Default::default(),
             lang_fr: crate::i18n::is_french(),
             security: Default::default(),
             gate: None,
@@ -1772,7 +1778,7 @@ impl CleisApp {
         s.contacts_ui.editor = None;
         let mut boxes = vec![(s.search.clone(), "Search")];
         if let Some(i) = &s.contacts_ui.search {
-            boxes.push((i.clone(), "Search name, company, phone"));
+            boxes.push((i.clone(), "Search"));
         }
         for o in s.org.iter().chain(s.orgs_idle.iter()) {
             boxes.extend(o.ui.search.iter().map(|i| (i.clone(), "Search")));

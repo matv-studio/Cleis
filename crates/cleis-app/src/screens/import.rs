@@ -93,7 +93,9 @@ pub(crate) fn steps(t: &Tokens, n: u8) -> Div {
         .child(step(3, "Review"))
 }
 
-fn head(t: &Tokens, n: u8) -> Div {
+fn head(s: &Session, t: &Tokens, n: u8) -> Div {
+    // The organization's page carries its name, as its Sync & backups (D-183).
+    let org = for_org(s).and(s.org.as_ref()).map(|o| o.m.name.clone());
     div()
         .flex()
         .items_center()
@@ -101,12 +103,19 @@ fn head(t: &Tokens, n: u8) -> Div {
         .min_h(px(32.))
         .child(
             div()
-                .flex_1()
                 .text_size(TEXT_XL)
                 .line_height(px(26.))
                 .font_weight(W_STRONG)
-                .child(tr("Import")),
+                .child(tr("Import & export")),
         )
+        .when_some(org, |d, name| {
+            d.child(
+                chip(t, Tone::Neutral, name, false)
+                    .child(icon("users", 12., t.text_muted))
+                    .flex_row_reverse(),
+            )
+        })
+        .child(div().flex_1())
         .child(steps(t, n))
 }
 
@@ -249,7 +258,7 @@ fn step_file(s: &Session, st: &ImportState, t: &Tokens, cx: &mut Context<CleisAp
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, 1))
+        .child(head(s, t, 1))
         .child(
             div()
                 .id("import-drop")
@@ -551,7 +560,7 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, 2))
+        .child(head(s, t, 2))
         .child(file_box)
         .child(table)
         .child(
@@ -750,7 +759,7 @@ fn step_review(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>) 
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, 3))
+        .child(head(s, t, 3))
         .child(summary)
         .when(!r.outcome.warnings.is_empty(), |d| d.child(warnings))
         .child(

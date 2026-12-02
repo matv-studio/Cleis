@@ -2231,6 +2231,53 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   plantage). Bloquant relevé : « Move… » (D-181) visible dans l'appli réelle alors que
   l'assistant n'est qu'une maquette. En suspens : choix des lots par l'utilisateur.
 
+- **D-183 (02/12/2026) — corrections de l'audit D-182, lots A à E, avant la 0.3.3.** Demandé
+  par l'utilisateur en autonomie complète (« fais-les tous… lance un brouillon 0.3.3 »).
+  Choix faits seul, avec leur raison :
+  - Déplacer une organisation (D-181) : l'entrée « Move… » n'apparaît que dans la démo
+    (`org_move::shown`, posé par `--demo`). La copie et le message signé changent le serveur et
+    le dossier partagé ; pas codés en une nuit sans la validation de la maquette 54.
+  - Tables du Vault et des Contacts : une colonne ne descend plus sous les 3/4 de sa largeur
+    (`ui::col_min`), un montant et le code 2FA jamais (`keeps_width`) ; au-delà la table défile de
+    côté (`ui::table_x`, barre en bas). Remplace la règle 0.2.4 « jamais plus large que la
+    fenêtre » (un prix devenait « 2.50 »). Largeur par défaut d'une colonne : au moins son
+    en-tête traduit (`ui::heading_fit`).
+  - Export Markdown / copie / PDF d'une page : `blocks_markdown_with` + `lib_blocks::export_lines`
+    disent ce que tiennent lien, table, tâches, pages, fichier, dossier, commentaires, sommaire ;
+    les onglets gardés ; les mentions `cleis:` écrites par leur nom (`plain_mentions`).
+  - « / » › Lien ou Table liée : la ligne reste du texte pendant la recherche ; ce que « / »
+    crée (table, page, collection, dossier médias) suit Ctrl+Z / Ctrl+Y de son bloc
+    (`LibraryUi::made_from`, `library::made_follow`, sans pas d'annulation à lui).
+  - Calendrier : la barre se replie par paliers (recherche plus étroite, Weekends sans libellé,
+    Grid / Team en icônes) et la barre latérale cède avant que la barre passe sur deux lignes
+    (`BAR_MIN`) ; vue Month : chaque semaine garde ce qu'il lui faut puis partage le reste
+    (`Session::win_h`), elle défile quand la fenêtre est trop basse ; Reminders se replie comme
+    From Cleis (`cal-sec-reminders`, ouvert par défaut ; demande du 02/12 01:57) ; rappels
+    identiques (même titre, même jour, même table) en une ligne « ×2 ».
+  - Montants en français `1 679,76 €` (« En suspens » 15 réglé), dates stockées montrées comme
+    les autres, sauvegardes nommées par leur date (secondes si deux dans la minute), mois en
+    minuscule dans une date française, noms des touches traduits.
+  - Animations : cartes du mois et de Team, dossiers et espaces de la barre latérale, lignes du
+    panneau Columns, onglets de vues, lignes de la vue Calendar d'une table glissent (`Flip`,
+    `item_inline`, `fitted`) ; Full width et le formulaire agrandi changent de largeur en
+    `MOVE_MS` (`move_to`).
+  - Cohérence : un lien vers un contact passe par `show_contact` (comme le calendrier), un
+    contact à la corbeille garde son nom ; le « ⋯ » d'un dossier ouvre son menu du clic droit ;
+    barres de sélection : Dupliquer dans le Vault, « Move to trash » partout où l'élément va à
+    la corbeille ; une coche à gauche pour un choix, une case pour un réglage (D-180) ; Cancel
+    toujours bordé ; ⓘ à côté du titre ; 20 boutons à icône reçoivent leur info-bulle ;
+    Settings › Shortcuts liste aussi les touches intégrées ; titre de page = libellé de la
+    navigation ; pluriels (`i18n::plural`).
+  Laissé, avec raison : la barre d'outils du texte reste au-dessus de la sélection (en dessous,
+  elle cachait la ligne suivante) ; My Tasks + fiche en petite fenêtre se posent sur les jours
+  (D-156) ; Grid / Team restent sans organisation (moi et les personnes montrées) ; la phrase
+  du code d'invitation reste visible (consigne à suivre une fois).
+  En suspens (maquette d'abord, règle « maquette avant code ») : un seul panneau Columns pour
+  Vault, Contacts et Library (glisser + case contre flèches + interrupteur) ; le mode Customize
+  des Contacts comme celui du Vault ; une même page de corbeille pour les trois onglets ; une
+  même mise en page Activity / Health / Settings ; la grille de New page ; le déplacement d'une
+  organisation (D-181).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
@@ -2245,10 +2292,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
    un vrai compte SMTP, une passerelle SMS et des clients OAuth de l'organisation).
 9. ~~Onglets de coffre~~ (D-69). L'essai à deux serveurs réels n'est pas demandé pour l'instant.
 10 à 14. ~~Choix de fin d'audit~~ (D-71).
-15. Format monétaire régional en français (`69,99 €`) : aujourd'hui `€69.99` dans les deux
-    langues (D-73).
+15. ~~Format monétaire régional en français~~ (D-183 : `69,99 €`).
 17. ~~Agenda Outlook / Teams~~ (D-163) et Google (D-165) ; reste : déclarer
     `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de consentement Google
     et demander la vérification (utilisateur).
 16. Signature des paquets de mise à jour (D-74) : clé Ed25519 gardée dans les secrets du dépôt,
     à créer par l'utilisateur.
+18. Maquettes à faire (D-183) : panneau Columns commun, Customize des Contacts, page de
+    corbeille commune, mise en page commune Activity / Health / Settings, grille de New page ;
+    puis le déplacement d'une organisation (D-181, maquette 54 à valider).

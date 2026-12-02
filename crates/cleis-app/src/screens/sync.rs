@@ -139,12 +139,6 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
             c.kept.clone()
         };
         // 01/12/2026: what the place keeps; ticked = kept. The vault's items always go.
-        let tick = |on: bool| {
-            div()
-                .ml_auto()
-                .size(px(14.))
-                .when(on, |d| d.child(icon("check", 14., t.accent_text)))
-        };
         let mut menu = menu_box(t)
             .top(px(28.))
             .right_0()
@@ -168,9 +162,10 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                     .items_center()
                     .gap(px(8.))
                     .text_color(t.text_muted)
+                    // On or off: a box on the left, as every menu (D-180, D-183).
+                    .child(div().opacity(0.5).child(crate::ui::tick_box(t, true)))
                     .child(icon("lock", 14., t.text_muted))
                     .child(tr("Vault items"))
-                    .child(tick(true))
                     .tooltip(tip("Always kept: items, folders and settings"))
                     .test_support(),
             );
@@ -178,21 +173,31 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
             let on = kept.keeps(group);
             let (id, g) = (key.clone(), *group);
             menu = menu.child(
-                menu_item(
-                    SharedString::from(format!("kept-{group}-{key}")),
-                    t,
-                    Some(match *group {
-                        "contacts" => "users",
-                        "calendar" => "calendar",
-                        "pages" => "file",
-                        _ => "image",
-                    }),
-                    tr(label).to_owned(),
-                    false,
-                )
-                .child(tick(on))
-                .on_click(cx.listener(move |this, _, _, cx| this.set_kept(&id, g, !on, cx)))
-                .test_support(),
+                div()
+                    .id(SharedString::from(format!("kept-{group}-{key}")))
+                    .h(px(28.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SM)
+                    .cursor_pointer()
+                    .text_color(t.text)
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(crate::ui::tick_box(t, on))
+                    .child(icon(
+                        match *group {
+                            "contacts" => "users",
+                            "calendar" => "calendar",
+                            "pages" => "file",
+                            _ => "image",
+                        },
+                        14.,
+                        t.text_muted,
+                    ))
+                    .child(tr(label))
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_kept(&id, g, !on, cx)))
+                    .test_support(),
             );
         }
         menu = menu.child(div().my(px(4.)).h(px(1.)).bg(t.line));

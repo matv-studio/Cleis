@@ -1481,7 +1481,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .unwrap_or_default();
             format!("{folder} › {}", c.display_name())
         })
-        .unwrap_or_else(|| crate::trf!("{} contacts", list.len()));
+        .unwrap_or_else(|| crate::i18n::plural(list.len(), "{} contact", "{} contacts"));
     let crumb = if ui.filter == ContactFilter::Merge {
         tr("Merge & fix").to_owned()
     } else if ui.filter == ContactFilter::Trash {
@@ -1885,7 +1885,7 @@ fn inspector(
                 .test_support(),
         )
         .child(
-            menu_item("cm-delete", t, Some("trash"), tr("Delete"), true)
+            menu_item("cm-delete", t, Some("trash"), tr("Move to trash"), true)
                 .on_click(cx.listener(move |this, _, _, cx| this.ask_delete_contact(id, cx)))
                 .test_support(),
         );
@@ -2984,12 +2984,9 @@ fn merge_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 )
                 .child(chip(t, Tone::Neutral, reason_text(g.reason), false))
                 .when(members.len() > 2 || reviewing.is_none(), |d| {
-                    d.child(
-                        div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
-                            .child(crate::trf!("{} contacts", members.len())),
-                    )
+                    d.child(div().text_size(TEXT_SM).text_color(t.text_muted).child(
+                        crate::i18n::plural(members.len(), "{} contact", "{} contacts"),
+                    ))
                 })
                 .child(
                     button(
@@ -3391,7 +3388,12 @@ impl CleisApp {
         s.toast = Some(if failed == 0 {
             tr("Trash emptied").into()
         } else {
-            crate::trf!("{} item(s) could not be deleted", failed).into()
+            crate::i18n::plural(
+                failed,
+                "{} item could not be deleted",
+                "{} items could not be deleted",
+            )
+            .into()
         });
         cx.notify();
     }

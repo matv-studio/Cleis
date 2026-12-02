@@ -1007,49 +1007,76 @@ impl Flip {
     }
 
     /// The area the items' places are read in (its children prepainted after the items).
-    pub fn area(&self, el: impl IntoElement) -> Div {
+    /// `item` for a thing in a row (a tab): as wide as it is.
+    pub fn item_inline(&self, key: impl Into<String>, slot: String, el: impl IntoElement) -> Div {
+        let key = key.into();
+        let off = self.offset(&key);
         let me = self.clone();
         div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(el)
-            .on_children_prepainted(move |b, window, cx| {
-                let Some(origin) = b.first().map(|b| b.origin) else {
-                    return;
-                };
-                // The system asks for less motion: things simply are in their new place.
-                let still = cx.reduce_motion();
-                let now = std::time::Instant::now();
-                let mut moving = false;
-                let seen: Vec<_> = std::mem::take(&mut me.0.borrow_mut().seen);
-                for (k, abs, slot) in seen {
-                    let rel = gpui_kit::point(abs.x - origin.x, abs.y - origin.y);
-                    let was = me.0.borrow().at.get(&k).cloned();
-                    if let Some((old, old_slot)) = was
-                        && !still
-                        && old_slot != slot
-                        && (old.x - rel.x).abs() + (old.y - rel.y).abs() > px(1.)
-                    {
-                        // From where it showed (perhaps already gliding) to its new place.
-                        let shown = me.offset(&k);
-                        let from =
-                            gpui_kit::point(old.x + shown.x - rel.x, old.y + shown.y - rel.y);
-                        me.0.borrow_mut().gliding.insert(k.clone(), (from, now));
-                    }
-                    me.0.borrow_mut().at.insert(k, (rel, slot));
-                }
-                let mut st = me.0.borrow_mut();
-                st.gliding
-                    .retain(|_, (_, t0)| t0.elapsed().as_millis() < u128::from(MOVE_MS));
-                moving |= !st.gliding.is_empty();
-                drop(st);
-                if moving {
-                    window.request_animation_frame();
+            .flex_none()
+            .child(div().relative().left(off.x).top(off.y).child(el))
+            .on_children_prepainted(move |b, _, _| {
+                if let Some(b) = b.first() {
+                    let natural = gpui_kit::point(b.origin.x - off.x, b.origin.y - off.y);
+                    me.0.borrow_mut()
+                        .seen
+                        .push((key.clone(), natural, slot.clone()));
                 }
             })
+    }
+
+    pub fn area(&self, el: impl IntoElement) -> Div {
+        self.around(
+            div()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(el),
+        )
+    }
+
+    /// The same around `el` alone, sized by what it holds (a menu, D-183).
+    pub fn fitted(&self, el: impl IntoElement) -> Div {
+        self.around(div().child(el))
+    }
+
+    fn around(&self, d: Div) -> Div {
+        let me = self.clone();
+        d.on_children_prepainted(move |b, window, cx| {
+            let Some(origin) = b.first().map(|b| b.origin) else {
+                return;
+            };
+            // The system asks for less motion: things simply are in their new place.
+            let still = cx.reduce_motion();
+            let now = std::time::Instant::now();
+            let mut moving = false;
+            let seen: Vec<_> = std::mem::take(&mut me.0.borrow_mut().seen);
+            for (k, abs, slot) in seen {
+                let rel = gpui_kit::point(abs.x - origin.x, abs.y - origin.y);
+                let was = me.0.borrow().at.get(&k).cloned();
+                if let Some((old, old_slot)) = was
+                    && !still
+                    && old_slot != slot
+                    && (old.x - rel.x).abs() + (old.y - rel.y).abs() > px(1.)
+                {
+                    // From where it showed (perhaps already gliding) to its new place.
+                    let shown = me.offset(&k);
+                    let from = gpui_kit::point(old.x + shown.x - rel.x, old.y + shown.y - rel.y);
+                    me.0.borrow_mut().gliding.insert(k.clone(), (from, now));
+                }
+                me.0.borrow_mut().at.insert(k, (rel, slot));
+            }
+            let mut st = me.0.borrow_mut();
+            st.gliding
+                .retain(|_, (_, t0)| t0.elapsed().as_millis() < u128::from(MOVE_MS));
+            moving |= !st.gliding.is_empty();
+            drop(st);
+            if moving {
+                window.request_animation_frame();
+            }
+        })
     }
 }
 

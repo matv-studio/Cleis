@@ -516,7 +516,7 @@ fn toolbar(
     let ui = &s.library.table;
     let locked = n.meta.locked;
     let mut tabs = div().flex().flex_none().items_center().gap(px(2.));
-    for view in &n.views {
+    for (vi, view) in n.views.iter().enumerate() {
         let on = v.is_some_and(|x| x.id == view.id);
         let vid = view.id.clone();
         let renaming = ui
@@ -524,98 +524,110 @@ fn toolbar(
             .as_ref()
             .filter(|(r, _, _)| *r == Renaming::View(id, view.id.clone()))
             .map(|(_, i, _)| i.clone());
-        tabs = tabs.child(match renaming {
-            Some(input) => div()
-                .w(px(140.))
-                .child(Input::new(&input).id("view-rename"))
-                .into_any_element(),
-            None => div()
-                .id(SharedString::from(format!("lib-view-{}", view.id)))
-                .relative()
-                .h(px(28.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(RADIUS_SM)
-                .cursor_pointer()
-                .when(on, |d| d.font_weight(W_STRONG))
-                .when(!on, |d| {
-                    d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
-                })
-                .child(icon(
-                    view_icon(view.kind),
-                    14.,
-                    if on { t.text } else { t.text_muted },
-                ))
-                .child(view.name.clone())
-                // Dragged sideways, the tabs change order (D-155).
-                .when(!locked, |d| {
-                    let vid = view.id.clone();
-                    let vid2 = view.id.clone();
-                    let vid3 = view.id.clone();
-                    let mark = ui
-                        .view_drop
-                        .as_ref()
-                        .filter(|(p, x, _)| *p == id && *x == view.id)
-                        .map(|(_, _, before)| *before);
-                    d.on_drag(
-                        ViewDrag {
-                            table: id,
-                            view: vid,
-                            name: view.name.clone(),
-                            kind: view.kind,
-                        },
-                        |d, _, _, cx| cx.new(|_| d.clone()),
-                    )
-                    .on_drag_move::<ViewDrag>(cx.listener(
-                        move |this, ev: &gpui_kit::DragMoveEvent<ViewDrag>, _, cx| {
-                            if !ev.bounds.contains(&ev.event.position) {
-                                return;
-                            }
-                            let d = ev.drag(cx);
-                            if d.table != id || d.view == vid2 {
-                                return;
-                            }
-                            let before = ev.event.position.x < ev.bounds.center().x;
-                            let want = Some((id, vid2.clone(), before));
-                            if let Some(s) = this.session()
-                                && s.library.table.view_drop != want
-                            {
-                                s.library.table.view_drop = want;
-                                cx.notify();
-                            }
-                        },
-                    ))
-                    .on_drop(
-                        cx.listener(move |this, d: &ViewDrag, _, cx| this.drop_view(d, &vid3, cx)),
-                    )
-                    .when_some(mark, |d, before| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top(px(4.))
-                                .bottom(px(4.))
-                                .w(px(2.))
-                                .rounded(px(1.))
-                                .bg(t.focus)
-                                .when(before, |d| d.left(px(-2.)))
-                                .when(!before, |d| d.right(px(-2.))),
-                        )
-                    })
-                })
-                .on_click(
-                    cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
-                        if ev.click_count() >= 2 && !locked {
-                            this.start_lib_rename(Renaming::View(id, vid.clone()), window, cx);
-                        } else {
-                            this.pick_view(id, &vid, cx);
-                        }
-                    }),
-                )
-                .test_support()
-                .into_any_element(),
-        });
+        // Dragged to another place, the tab glides there (D-183).
+        let glide_key = format!("vtab-{id}-{}", view.id);
+        tabs = tabs.child(
+            s.library.flip.item_inline(
+                glide_key,
+                vi.to_string(),
+                match renaming {
+                    Some(input) => div()
+                        .w(px(140.))
+                        .child(Input::new(&input).id("view-rename"))
+                        .into_any_element(),
+                    None => div()
+                        .id(SharedString::from(format!("lib-view-{}", view.id)))
+                        .relative()
+                        .h(px(28.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .when(on, |d| d.font_weight(W_STRONG))
+                        .when(!on, |d| {
+                            d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
+                        })
+                        .child(icon(
+                            view_icon(view.kind),
+                            14.,
+                            if on { t.text } else { t.text_muted },
+                        ))
+                        .child(view.name.clone())
+                        // Dragged sideways, the tabs change order (D-155).
+                        .when(!locked, |d| {
+                            let vid = view.id.clone();
+                            let vid2 = view.id.clone();
+                            let vid3 = view.id.clone();
+                            let mark = ui
+                                .view_drop
+                                .as_ref()
+                                .filter(|(p, x, _)| *p == id && *x == view.id)
+                                .map(|(_, _, before)| *before);
+                            d.on_drag(
+                                ViewDrag {
+                                    table: id,
+                                    view: vid,
+                                    name: view.name.clone(),
+                                    kind: view.kind,
+                                },
+                                |d, _, _, cx| cx.new(|_| d.clone()),
+                            )
+                            .on_drag_move::<ViewDrag>(cx.listener(
+                                move |this, ev: &gpui_kit::DragMoveEvent<ViewDrag>, _, cx| {
+                                    if !ev.bounds.contains(&ev.event.position) {
+                                        return;
+                                    }
+                                    let d = ev.drag(cx);
+                                    if d.table != id || d.view == vid2 {
+                                        return;
+                                    }
+                                    let before = ev.event.position.x < ev.bounds.center().x;
+                                    let want = Some((id, vid2.clone(), before));
+                                    if let Some(s) = this.session()
+                                        && s.library.table.view_drop != want
+                                    {
+                                        s.library.table.view_drop = want;
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                            .on_drop(cx.listener(move |this, d: &ViewDrag, _, cx| {
+                                this.drop_view(d, &vid3, cx)
+                            }))
+                            .when_some(mark, |d, before| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(4.))
+                                        .bottom(px(4.))
+                                        .w(px(2.))
+                                        .rounded(px(1.))
+                                        .bg(t.focus)
+                                        .when(before, |d| d.left(px(-2.)))
+                                        .when(!before, |d| d.right(px(-2.))),
+                                )
+                            })
+                        })
+                        .on_click(cx.listener(
+                            move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                                if ev.click_count() >= 2 && !locked {
+                                    this.start_lib_rename(
+                                        Renaming::View(id, vid.clone()),
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    this.pick_view(id, &vid, cx);
+                                }
+                            },
+                        ))
+                        .test_support()
+                        .into_any_element(),
+                },
+            ),
+        );
     }
     if !locked {
         tabs = tabs.child(
@@ -623,6 +635,7 @@ fn toolbar(
                 .relative()
                 .child(
                     icon_button("lib-view-add", t, "plus", true)
+                        .tooltip(tip(tr("New view")))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 1, cx)),
                         )
@@ -680,17 +693,19 @@ fn toolbar(
                 .flex_1()
                 .min_w_0()
                 .overflow_x_scroll()
-                .child(crate::ui::slide_layer(
-                    &format!("lib-views-{id}"),
-                    n.views
-                        .iter()
-                        .position(|x| v.is_some_and(|v| v.id == x.id))
-                        .unwrap_or(0),
-                    tabs,
-                    0.,
-                    t.surface_active,
-                    RADIUS_SM,
-                )),
+                .child(
+                    s.library.flip.fitted(crate::ui::slide_layer(
+                        &format!("lib-views-{id}"),
+                        n.views
+                            .iter()
+                            .position(|x| v.is_some_and(|v| v.id == x.id))
+                            .unwrap_or(0),
+                        tabs,
+                        0.,
+                        t.surface_active,
+                        RADIUS_SM,
+                    )),
+                ),
         )
         .child(
             div()
@@ -729,6 +744,7 @@ fn toolbar(
                 .relative()
                 .child(
                     icon_button("lib-filter", t, "filter", true)
+                        .tooltip(tip(tr("Filter")))
                         .when(filters > 0, |d| d.bg(t.accent_soft))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 0, cx)),
@@ -754,6 +770,7 @@ fn toolbar(
             ))),
             None => d.child(
                 icon_button("lib-table-find", t, "search", true)
+                    .tooltip(tip(tr("Search")))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_table_search(id, window, cx)
                     }))
@@ -762,6 +779,7 @@ fn toolbar(
         })
         .child(
             icon_button("lib-table-settings", t, "gear", true)
+                .tooltip(tip(tr("Columns and views")))
                 .when(ui.settings == Some(id), |d| d.bg(t.surface_active))
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)))
                 .test_support(),
@@ -1433,6 +1451,7 @@ fn grid(
                 .justify_center()
                 .child(
                     icon_button("lib-field-add", t, "plus", true)
+                        .tooltip(tip(tr("New column")))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.table_menu(Some(id), 2, cx)),
                         )
@@ -1516,7 +1535,7 @@ fn grid(
             ));
         }
     }
-    let count = crate::trf!("{} rows", rows.len());
+    let count = crate::i18n::plural(rows.len(), "{} row", "{} rows");
     let n_ticked = ticked.map_or(0, |set| set.len());
     div()
         .min_w(px(total))
@@ -2362,11 +2381,13 @@ fn picker(
                         )
                         .child(
                             icon_button("lib-pick-prev", t, "chevronL", true)
+                                .tooltip(tip(tr("Previous month")))
                                 .on_click(cx.listener(|this, _, _, cx| this.pick_month(-1, cx)))
                                 .test_support(),
                         )
                         .child(
                             icon_button("lib-pick-next", t, "chevronR", true)
+                                .tooltip(tip(tr("Next month")))
                                 .on_click(cx.listener(|this, _, _, cx| this.pick_month(1, cx)))
                                 .test_support(),
                         ),
@@ -3279,6 +3300,7 @@ fn settings_panel(
                         "chevronL",
                         true,
                     )
+                    .tooltip(tip(tr("Further left")))
                     .when(i == 0, |d| d.opacity(0.3))
                     .on_click({
                         let fid = fid.clone();
@@ -3295,6 +3317,7 @@ fn settings_panel(
                         "chevronR",
                         true,
                     )
+                    .tooltip(tip(tr("Further right")))
                     .when(i + 1 == count, |d| d.opacity(0.3))
                     .on_click({
                         let fid = fid.clone();
@@ -3355,6 +3378,7 @@ fn settings_panel(
                 .child(div().flex_1().font_weight(W_STRONG).child(tr("Columns")))
                 .child(
                     icon_button("lib-set-close", t, "x", true)
+                        .tooltip(tip(tr("Close")))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)),
                         )
@@ -3542,7 +3566,10 @@ impl CleisApp {
             self.trash_page(r, cx);
         }
         if let Some(s) = self.session() {
-            s.toast = Some(crate::trf!("{} rows moved to the trash", n).into());
+            s.toast = Some(
+                crate::i18n::plural(n, "{} row moved to the trash", "{} rows moved to the trash")
+                    .into(),
+            );
         }
         cx.notify();
     }
@@ -3571,7 +3598,7 @@ impl CleisApp {
                 .insert(id, super::library::Node::new(space, d));
             super::library::save(s, id);
         }
-        s.toast = Some(crate::trf!("{} rows duplicated", n).into());
+        s.toast = Some(crate::i18n::plural(n, "{} row duplicated", "{} rows duplicated").into());
         cx.notify();
     }
 
@@ -3663,11 +3690,23 @@ fn card(
             continue;
         }
         if rn.cells.contains_key(&f.id) {
+            // A date says which one it is (D-183: Due and Start read alike).
+            let named = f.kind == FieldKind::Date;
             d = d.child(
                 div()
                     .h(px(22.))
                     .flex()
                     .items_center()
+                    .gap(px(6.))
+                    .when(named, |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .child(f.name.clone()),
+                        )
+                    })
                     .child(cell_view(s, table, n, f, r, rn, true, false, t, cx)),
             );
         }
@@ -3848,6 +3887,7 @@ fn month(
         .child({
             let vid = vid.clone();
             icon_button("lib-month-prev", t, "chevronL", true)
+                .tooltip(tip(tr("Previous month")))
                 .on_click(cx.listener(move |this, _, _, cx| this.step_month(&vid, (y, m), -1, cx)))
                 .test_support()
         })
@@ -3866,10 +3906,28 @@ fn month(
         .child({
             let vid = vid.clone();
             icon_button("lib-month-next", t, "chevronR", true)
+                .tooltip(tip(tr("Next month")))
                 .on_click(cx.listener(move |this, _, _, cx| this.step_month(&vid, (y, m), 1, cx)))
                 .test_support()
         });
-    let mut grid = div().px(px(20.)).flex().flex_col();
+    // D-183: the days' names above their columns, as in the Calendar tab.
+    let mut names = div().flex();
+    for (k, name) in cleis_core::work::WEEKDAYS.iter().enumerate() {
+        names = names.child(
+            div()
+                .flex_1()
+                .min_w(px(110.))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .when(k > 0, |x| x.border_l_1().border_color(t.line))
+                .child(tr(name)),
+        );
+    }
+    let mut grid = div().px(px(20.)).flex().flex_col().child(names);
     for w in 0..weeks {
         let mut line = div().flex().border_t_1().border_color(t.line);
         for d in 0..7 {
@@ -3903,41 +3961,50 @@ fn month(
                         })
                         .child(dd.to_string()),
                 );
-            for r in by_day
+            for (rank, r) in by_day
                 .get(&day)
                 .cloned()
                 .unwrap_or_default()
                 .into_iter()
                 .take(4)
+                .enumerate()
             {
                 let title = title_of(&s.library, r);
-                cell = cell.child(
-                    div()
-                        .id(SharedString::from(format!("lib-mchip-{r}")))
-                        .h(px(20.))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .rounded(RADIUS_SM)
-                        .bg(t.surface_raised)
-                        .border_1()
-                        .border_color(t.line)
-                        .text_size(TEXT_XS)
-                        .cursor_pointer()
-                        .child(div().truncate().child(title.clone()))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)),
-                        )
-                        .on_drag(
-                            RowDrag {
-                                table: id,
-                                row: r,
-                                title,
-                            },
-                            |d, _, _, cx| cx.new(|_| super::library::PageGhost(d.title.clone())),
-                        )
-                        .test_support(),
-                );
+                // Dropped on another day, the row glides there (D-183).
+                cell =
+                    cell.child(
+                        s.library.flip.item(
+                            format!("mchip-{r}"),
+                            format!("{day}-{rank}"),
+                            div()
+                                .id(SharedString::from(format!("lib-mchip-{r}")))
+                                .h(px(20.))
+                                .px(px(6.))
+                                .flex()
+                                .items_center()
+                                .rounded(RADIUS_SM)
+                                .bg(t.surface_raised)
+                                .border_1()
+                                .border_color(t.line)
+                                .text_size(TEXT_XS)
+                                .cursor_pointer()
+                                .child(div().truncate().child(title.clone()))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_page(r, window, cx)
+                                }))
+                                .on_drag(
+                                    RowDrag {
+                                        table: id,
+                                        row: r,
+                                        title,
+                                    },
+                                    |d, _, _, cx| {
+                                        cx.new(|_| super::library::PageGhost(d.title.clone()))
+                                    },
+                                )
+                                .test_support(),
+                        ),
+                    );
             }
             let more = by_day
                 .get(&day)
@@ -3956,7 +4023,11 @@ fn month(
         }
         grid = grid.child(line);
     }
-    div().flex().flex_col().child(head).child(grid)
+    div()
+        .flex()
+        .flex_col()
+        .child(head)
+        .child(s.library.flip.fitted(grid))
 }
 
 // ---------- a row's page ----------

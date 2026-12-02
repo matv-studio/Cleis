@@ -288,6 +288,8 @@ pub struct LibraryUi {
     pub block_drop: Option<(String, String, bool, Vec<cleis_core::library::Block>)>,
     /// Blocks and cards that change places glide there (30/11/2026).
     pub flip: crate::ui::Flip,
+    /// A page's width switched (Full width), animated (D-183).
+    pub wide_moves: crate::ui::Moves,
     /// The sidebar's pages, the same.
     pub flip_tree: crate::ui::Flip,
     /// Files: uploads, the viewer, previews (lot 4, D-157).
@@ -1619,6 +1621,7 @@ fn bar(s: &Session, id: Option<PageId>, t: &Tokens, cx: &mut Context<CleisApp>) 
             let space = ui.nodes.get(&id).map(|n| n.space);
             d.child(
                 icon_button("lib-page-menu", t, "more", true)
+                    .tooltip(tip(tr("Page")))
                     .on_mouse_down(MouseButton::Left, {
                         let target = super::ctx::CtxTarget::Lib(Some(id), space);
                         cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
@@ -1691,8 +1694,6 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
     } else {
         let mut col = div()
             .w_full()
-            // Full width (D-168): the page follows the window.
-            .when(!n.meta.wide, |d| d.max_w(px(PAGE_W)))
             .mx_auto()
             .px(px(48.))
             .pb(px(120.))
@@ -1750,7 +1751,18 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
                     this.import_paths(space, Some(id), p.paths().to_vec(), cx)
                 }),
             )
-            .child(col)
+            // Full width (D-168): the page follows the window; switched, it widens or narrows
+            // in `MOVE_MS` (D-183: it jumped).
+            .child({
+                let to = if n.meta.wide {
+                    s.win_w.max(PAGE_W)
+                } else {
+                    PAGE_W
+                };
+                let key = format!("lib-wide-{id}");
+                let way = ui.wide_moves.track(&key, [to, 0.]);
+                crate::ui::move_to(&key, col, way, |d, w, _| d.max_w(px(w)))
+            })
             .test_support();
         // A folder's file chosen (D-157): its panel on the right.
         let chosen = ui.files.selected.filter(|f| {
@@ -2384,38 +2396,45 @@ fn templates_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .flex_1()
                 .overflow_y_scroll()
                 .child(
-                    div()
-                        .max_w(px(PAGE_W))
-                        .mx_auto()
-                        .w_full()
-                        .px(px(48.))
-                        .pt(px(28.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(16.))
-                        .child(
-                            div()
-                                .text_size(px(26.))
-                                .font_weight(W_STRONG)
-                                .child(tr("Templates")),
-                        )
-                        .child(grid)
-                        .child(
-                            div()
-                                .pt(px(12.))
-                                .text_size(TEXT_SM)
-                                .font_weight(W_STRONG)
-                                .text_color(t.text_muted)
-                                .child(tr("Made by the team")),
-                        )
-                        .child(if own.is_empty() {
-                            div().text_color(t.text_faint).text_size(TEXT_SM).child(tr(
-                                "A page becomes a template from its menu: Save as template.",
-                            ))
-                        } else {
-                            mine
-                        }),
-                ),
+                div()
+                    .max_w(px(PAGE_W))
+                    .mx_auto()
+                    .w_full()
+                    .px(px(48.))
+                    .pt(px(28.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .text_size(px(26.))
+                            .font_weight(W_STRONG)
+                            .child(tr("Templates")),
+                    )
+                    .child(grid)
+                    // The way to make one in the ⓘ, not a sentence on the page (D-183).
+                    .child(
+                        div()
+                            .pt(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(TEXT_SM)
+                            .font_weight(W_STRONG)
+                            .text_color(t.text_muted)
+                            .child(tr("Made by the team"))
+                            .child(crate::ui::hint(
+                                "tpl-how",
+                                t,
+                                tr("A page becomes a template from its menu: Save as template."),
+                            )),
+                    )
+                    .child(if own.is_empty() {
+                        div().text_color(t.text_faint).text_size(TEXT_SM).child("—")
+                    } else {
+                        mine
+                    }),
+            ),
         )
 }
 
@@ -2551,6 +2570,7 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
                 )
                 .child(
                     icon_button("lib-new-close", t, "x", true)
+                        .tooltip(tip(tr("Close")))
                         .on_click(cx.listener(|this, _, _, cx| this.close_new_page(cx)))
                         .test_support(),
                 ),
@@ -2796,6 +2816,7 @@ fn options_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                             )
                             .child(
                                 icon_button("lib-opt-close", t, "x", true)
+                                    .tooltip(tip(tr("Close")))
                                     .on_click(cx.listener(|this, _, _, cx| this.close_new_page(cx)))
                                     .test_support(),
                             ),

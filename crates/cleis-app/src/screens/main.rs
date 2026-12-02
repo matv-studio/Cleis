@@ -73,6 +73,7 @@ pub fn render(
         }
         s.ax_state = ax;
         s.win_w = f32::from(window.viewport_size().width);
+        s.win_h = f32::from(window.viewport_size().height);
     }
     let Phase::Main(s) = &app.phase else {
         unreachable!()

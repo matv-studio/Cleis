@@ -140,7 +140,8 @@ fn placeholder(f: Field) -> &'static str {
         Field::Notes => "Notes",
         Field::Price => "€15",
         Field::Licenses => "1",
-        Field::Renewal | Field::PlanRenewal(_) => "2026-12-03",
+        // D-183: a pattern, never a date that reads as a value.
+        Field::Renewal | Field::PlanRenewal(_) => "YYYY-MM-DD",
         Field::PlanName(_) => "Subscription",
         Field::PlanPrice(_) => "€15",
         Field::PlanLicenses(_) => "1",
@@ -614,7 +615,7 @@ pub fn field_text(v: &Value, kind: &ColumnKind) -> String {
 
 pub fn custom_placeholder(kind: &ColumnKind) -> &'static str {
     match kind {
-        ColumnKind::Date => "2026-12-03",
+        ColumnKind::Date => "YYYY-MM-DD",
         ColumnKind::Number { .. } => "0",
         ColumnKind::Price { .. } => "€15 / month",
         ColumnKind::Url => "example.com",

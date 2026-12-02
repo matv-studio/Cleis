@@ -199,14 +199,26 @@ pub fn menu(s: &Session, m: &ColumnsMenu, t: &Tokens, cx: &mut Context<CleisApp>
         .rounded(RADIUS_MD)
         .shadow_lg()
         .child(head(t, tr("Shown")));
+    // Dragged, shown or hidden, a column glides to its new line (D-183).
+    let glide = |c: &ColumnDef, slot: usize, el: gpui_kit::AnyElement| {
+        s.side_flip.item(
+            format!("col-{:?}-{}", c.table, c.id.0),
+            slot.to_string(),
+            el,
+        )
+    };
     for (i, c) in cols.iter().filter(|c| c.visible).enumerate() {
-        list = list.child(col_row(c, i, t, cx));
+        list = list.child(glide(c, i, col_row(c, i, t, cx).into_any_element()));
     }
     list = list
         .child(div().h(px(1.)).my(px(4.)).bg(t.line))
         .child(head(t, tr("Hidden")));
     for (i, c) in cols.iter().filter(|c| !c.visible).enumerate() {
-        list = list.child(col_row(c, 100 + i, t, cx));
+        list = list.child(glide(
+            c,
+            100 + i,
+            col_row(c, 100 + i, t, cx).into_any_element(),
+        ));
     }
     list = list.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
         div()
@@ -225,7 +237,11 @@ pub fn menu(s: &Session, m: &ColumnsMenu, t: &Tokens, cx: &mut Context<CleisApp>
             .on_click(cx.listener(|this, _, window, cx| this.start_new_column(window, cx)))
             .test_support(),
     );
-    let mut row = div().flex().items_start().gap(px(8.)).child(list);
+    let mut row = div()
+        .flex()
+        .items_start()
+        .gap(px(8.))
+        .child(s.side_flip.fitted(list));
     if let Some(n) = &m.creating {
         let mut kinds = div().flex().flex_col().mx(px(-4.));
         for (i, (_, label)) in NEW_KINDS.iter().enumerate() {
@@ -242,9 +258,15 @@ pub fn menu(s: &Session, m: &ColumnsMenu, t: &Tokens, cx: &mut Context<CleisApp>
                     .cursor_pointer()
                     .when(sel, |d| d.bg(t.surface_hover))
                     .hover(|d| d.bg(t.surface_hover))
+                    // The choice's check on the left, as every menu (D-180, D-183).
+                    .child(
+                        div()
+                            .size(px(14.))
+                            .flex_none()
+                            .when(sel, |d| d.child(icon("check", 14., t.accent_text))),
+                    )
                     .child(icon(KIND_ICONS[i], 14., t.text_muted))
                     .child(div().flex_1().child(crate::i18n::tr_owned(label)))
-                    .when(sel, |d| d.child(icon("check", 14., t.accent_text)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(n) = this.new_column_form() {
                             n.kind = i;
@@ -304,7 +326,7 @@ pub fn menu(s: &Session, m: &ColumnsMenu, t: &Tokens, cx: &mut Context<CleisApp>
                     .justify_end()
                     .gap(px(8.))
                     .child(
-                        button("col-cancel", t, BtnKind::Ghost, false)
+                        button("col-cancel", t, BtnKind::Default, false)
                             .child(tr("Cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(m) =

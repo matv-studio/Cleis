@@ -433,7 +433,12 @@ impl CleisApp {
                 s.toast = Some(if failed == 0 {
                     tr("Trash emptied").into()
                 } else {
-                    crate::trf!("{} item(s) could not be deleted", failed).into()
+                    crate::i18n::plural(
+                        failed,
+                        "{} item could not be deleted",
+                        "{} items could not be deleted",
+                    )
+                    .into()
                 });
             }
         }

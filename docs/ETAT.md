@@ -153,6 +153,12 @@
   `move-entry`, `move-where`, `move-copy`, `move-switch`, `move-notice`. À valider avant le code.
 - Charte : version du 01/12 (autre compte) remise dans le document du projet.
 
+## 02/12/2026 nuit (corrections de l'audit, D-183, 0.3.3)
+- Lots A à E de `docs/AUDIT-2026-12-02.md` corrigés en autonomie (demande de l'utilisateur),
+  vérifiés lot par lot (format, analyse, essais, captures EN/FR/1100×700) ; Reminders se replie
+  comme From Cleis (demande de 01:57). Détail et choix : D-183. Brouillon 0.3.3 lancé.
+- Restent (maquette d'abord) : « En suspens » 18 de DECISIONS.md.
+
 ## 02/12/2026 (audit, D-182)
 - Audit complet du commit `30ceb6c` : `docs/AUDIT-2026-12-02.md`. Un bloquant (« Move… » visible,
   assistant non codé), 6 constats élevés (chevauchements en petite fenêtre, export Markdown /
@@ -411,8 +417,8 @@
 
 ## Prochaines étapes
 1. 0.3.2 publiée le 01/12.
-2. 0.3.3 : choix des lots de l'audit du 02/12 (D-182 ; lot A avant toute étiquette), validation de la
-   maquette 54 (D-181), puis la copie et le message signé ; essais.
+2. Publication du brouillon 0.3.3 par l'utilisateur (D-183) ; ensuite les maquettes de
+   « En suspens » 18, la maquette 54 (D-181) puis la copie et le message signé.
 3. Essais sur les machines de l'utilisateur : collage unique (Windows, macOS, D-177), NAS réel
    (D-174), Windows Hello / Touch ID, SMTP, passerelle SMS.
 4. Google : déclarer `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de

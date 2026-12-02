@@ -93,7 +93,7 @@ impl Tokens {
             auto_bg: c(rgba(0x4fc3d129)),
             overlay: c(rgba(0x0000008c)),
             range_track_bg: c(rgb(0x0c0c0c)),
-            selection: text.opacity(0.14),
+            selection: text.opacity(0.18),
             text_selection: text.opacity(0.28),
             primary: c(rgb(0xf2f2f2)),
             primary_ink: c(rgb(0x191919)),
@@ -171,7 +171,7 @@ impl Tokens {
         if scope != AccentScope::Minimal {
             self.primary = fill;
             self.primary_ink = ink_for(raw);
-            self.selection = ah.opacity(0.14);
+            self.selection = ah.opacity(0.2);
         }
         if scope == AccentScope::Extended {
             self.accent_soft = ah.opacity(0.18);

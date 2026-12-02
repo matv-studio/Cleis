@@ -164,6 +164,11 @@ pub fn space(name: &str) -> String {
 }
 
 /// `trf!("Remove {}?", name)`: the template translated, then filled.
+/// `one` for a single thing, else `many`, the number put in (D-183: « 1 contacts »).
+pub fn plural(n: usize, one: &'static str, many: &'static str) -> String {
+    fill(tr(if n == 1 { one } else { many }), &[&n as &dyn Display])
+}
+
 #[macro_export]
 macro_rules! trf {
     ($t:literal $(, $a:expr)* $(,)?) => {

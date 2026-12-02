@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-181,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-183,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -380,3 +380,15 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `ui::tick_box`, menu laissé ouvert) ; `check_item` + `act` pour un choix parmi plusieurs.
 - Commentaires d'une page (D-180) : affichés par le bloc `Comments` (`library::has_comments_block`) ;
   en pied seulement pour une page commentée sans ce bloc.
+- Tables du Vault et des Contacts (D-183) : `ui::col_sized` ne descend pas sous `col_min`, la
+  table défile de côté dans `ui::table_x` (poignée `s.scrolls.handle("vault-x")`) ; une
+  colonne qui ne doit jamais être coupée : `keeps_width` (main.rs).
+- Export d'une page (D-183) : `blocks_markdown_with(blocks, &|b| lib_blocks::export_lines(s,
+  page, b))` ; un bloc sans texte nouveau se décrit dans `export_lines` (Markdown, copie, PDF).
+- Ce que « / » crée (D-183) : noté dans `LibraryUi::made_from`, suivi par `made_follow` après
+  chaque Ctrl+Z / Ctrl+Y ; un nouveau « / » qui crée une page passe par `np.embed`.
+- Glissements (D-183) : `Flip::item` (ligne pleine largeur), `item_inline` (onglet), `area` /
+  `fitted` (conteneur) ; un instance par zone (`agenda.month_flip`, `team_flip`,
+  `Session::side_flip`, `library.flip`). Une largeur qui change : `move_to` + `Moves::track`.
+- Pluriels : `i18n::plural(n, "{} contact", "{} contacts")` (jamais « item(s) »). Un contact
+  ouvert depuis ailleurs : `show_contact`. Mode démo connu partout : `org_move::shown()`.

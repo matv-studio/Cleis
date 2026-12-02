@@ -130,7 +130,13 @@ fn caps(keys: &str) -> Vec<String> {
                     _ => {}
                 }
             }
-            k.to_owned()
+            // The keys' names in the language shown (D-183: « Space », « Shift » in French).
+            match k {
+                "Space" | "Shift" | "Del" | "Esc" | "Enter" | "Backspace" | "Tab" => {
+                    crate::i18n::tr_owned(k)
+                }
+                _ => k.to_owned(),
+            }
         })
         .collect()
 }
@@ -293,7 +299,7 @@ pub fn page(s: &Session, af: &AutofillState, t: &Tokens, cx: &mut Context<CleisA
                 .text_size(TEXT_XL)
                 .line_height(px(26.))
                 .font_weight(W_STRONG)
-                .child(tr("Shortcuts")),
+                .child(tr("Keyboard shortcuts")),
         )
         .child(
             button("keys-reset-all", t, BtnKind::Ghost, true)
