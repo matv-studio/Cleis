@@ -262,7 +262,7 @@ for theme in ${THEMES:-dark}; do
   done
   # D-161: folded headings, the sidebar's toggle and ctx menus.
   shot "ctx-contacts-sidebar-$theme" --demo --unlocked --menu ctx-contacts-sidebar --theme $theme
-  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-import contact-import-review contact-import-file vault-picked contacts-picked contact-type-menu cal-search contact-linked subscribe settings-outside form-calendar form-teams settings-connect settings-colour settings-wheel subscribe-wheel; do
+  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-filter contact-import contact-import-review contact-import-file vault-picked contacts-picked contact-type-menu cal-search contact-linked subscribe settings-outside form-calendar form-teams settings-connect settings-colour settings-wheel subscribe-wheel; do
     shot "$m-$theme" --demo --unlocked --menu $m --theme $theme
   done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme

@@ -4435,6 +4435,9 @@ pub fn form_dialog(
             )
             .when(menu_open == Some(FormMenu::Project), |d| {
                 let q = f.search.read(cx).value().to_string();
+                // D-184: Up / Down and Enter reach its lines.
+                s.nav.begin(&format!("form-project {q}"));
+                let mut k = 0;
                 let mut m = menu_box(t).relative().w(px(300.));
                 let mut list = div()
                     .id("project-menu-list")
@@ -4448,6 +4451,15 @@ pub fn form_dialog(
                     t,
                     cx,
                 )));
+                let none_act: crate::ui::NavAct = std::rc::Rc::new(|this, _, cx| {
+                    if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                        f.page = None;
+                        f.menu = None;
+                    }
+                    cx.notify();
+                });
+                let sel = s.nav.line(Some(k), none_act);
+                k += 1;
                 list = list.child(
                     menu_item(
                         "project-none",
@@ -4456,6 +4468,7 @@ pub fn form_dialog(
                         tr("None"),
                         false,
                     )
+                    .when(sel, |d| d.bg(t.surface_hover))
                     .when(f.page.is_some(), |d| d.pl(px(30.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
@@ -4484,6 +4497,20 @@ pub fn form_dialog(
                             crate::trf!("New project “{}”", typed),
                             false,
                         )
+                        .when(
+                            {
+                                let n2 = name.clone();
+                                let sel = s.nav.line(
+                                    Some(k),
+                                    std::rc::Rc::new(move |this, _, cx| {
+                                        this.form_new_project(&n2, cx)
+                                    }),
+                                );
+                                k += 1;
+                                sel
+                            },
+                            |d| d.bg(t.surface_hover),
+                        )
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.form_new_project(&name, cx)),
                         )
@@ -4492,6 +4519,17 @@ pub fn form_dialog(
                 }
                 for (i, (pid, name, table)) in found.into_iter().take(40).enumerate() {
                     let on = f.page == Some(pid);
+                    let sel = s.nav.line(
+                        Some(k),
+                        std::rc::Rc::new(move |this, _, cx| {
+                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                                f.page = Some(pid);
+                                f.menu = None;
+                            }
+                            cx.notify();
+                        }),
+                    );
+                    k += 1;
                     list = list.child(
                         menu_item(
                             format!("project-{i}"),
@@ -4500,6 +4538,7 @@ pub fn form_dialog(
                             name,
                             false,
                         )
+                        .when(sel, |d| d.bg(t.surface_hover))
                         .when(!on, |d| d.pl(px(30.)))
                         .child(
                             div()
@@ -4519,9 +4558,10 @@ pub fn form_dialog(
                         .test_support(),
                     );
                 }
-                m = m.child(list);
+                let _ = k;
+                m = m.child(list.track_scroll(&s.nav.scroll));
                 d.child(crate::ui::popup_below_left(
-                    menu_in("project-menu", m),
+                    menu_in("project-menu", crate::ui::key_nav(m, cx)),
                     CONTROL_MD,
                 ))
             })
@@ -4610,6 +4650,7 @@ pub fn form_dialog(
             )
             .when(picker_open, |d| {
                 let found = candidates(s, &query, &f.people, event);
+                s.nav.begin(&format!("form-people {query}"));
                 let mut m = menu_box(t).relative().w(px(280.)).gap(px(2.)).child(
                     div()
                         .pb(px(4.))
@@ -4669,9 +4710,22 @@ pub fn form_dialog(
                     );
                 }
                 for (p, name, mail) in found {
+                    let sel = s.nav.line(
+                        None,
+                        std::rc::Rc::new(move |this, _, cx| {
+                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut())
+                                && !f.people.contains(&p)
+                            {
+                                f.people.push(p);
+                                f.menu = None;
+                            }
+                            cx.notify();
+                        }),
+                    );
                     m = m.child(
                         div()
                             .id(SharedString::from(format!("cand-{p:?}")))
+                            .when(sel, |d| d.bg(t.surface_hover))
                             .h(px(34.))
                             .px(px(8.))
                             .flex()
@@ -4726,6 +4780,17 @@ pub fn form_dialog(
                 }
                 if use_typed {
                     let name = typed.clone();
+                    let n2 = typed.clone();
+                    let sel = s.nav.line(
+                        None,
+                        std::rc::Rc::new(move |this, _, cx| {
+                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                                f.named.push(n2.clone());
+                                f.menu = None;
+                            }
+                            cx.notify();
+                        }),
+                    );
                     m = m.child(
                         menu_item(
                             "cand-typed",
@@ -4734,6 +4799,7 @@ pub fn form_dialog(
                             crate::trf!("Use “{}”", typed),
                             false,
                         )
+                        .when(sel, |d| d.bg(t.surface_hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
                                 f.named.push(name.clone());
@@ -4745,7 +4811,7 @@ pub fn form_dialog(
                     );
                 }
                 d.child(crate::ui::popup_below_left(
-                    menu_in("people-menu", m),
+                    menu_in("people-menu", crate::ui::key_nav(m, cx)),
                     px(26.),
                 ))
             }),
@@ -5216,9 +5282,19 @@ impl CleisApp {
                 }),
             ];
         subs.push(
-            cx.subscribe_in(search, window, |this: &mut CleisApp, st, ev, _, cx| {
+            cx.subscribe_in(search, window, |this: &mut CleisApp, st, ev, window, cx| {
                 match ev {
                     InputEvent::Change => cx.notify(),
+                    // D-184: Enter takes the line chosen by Up / Down (the first one found
+                    // while typing).
+                    InputEvent::PressEnter { .. }
+                        if this.session().is_some_and(|s| s.nav.chosen().is_some()) =>
+                    {
+                        this.nav_enter(window, cx);
+                        if let Some(s) = this.session() {
+                            s.nav.reset();
+                        }
+                    }
                     // Enter takes the first one found.
                     InputEvent::PressEnter { .. } => {
                         let q = st.read(cx).value().to_string();
@@ -5518,6 +5594,7 @@ impl CleisApp {
     fn form_menu(&mut self, m: FormMenu, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             s.calendar = None;
+            s.nav.reset();
             if let Some(f) = s.agenda.form.as_mut() {
                 f.menu = if f.menu == Some(m) { None } else { Some(m) };
             }

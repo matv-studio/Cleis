@@ -89,6 +89,48 @@ pub struct ContactsUi {
     pub import: super::contact_import::ContactImportUi,
     /// A type's menu (its id): icon, delete (01/12/2026).
     pub type_menu: Option<String>,
+    /// Filter (D-184, as the Vault's): what the list keeps, its menu, when it closed.
+    pub picks: ContactPicks,
+    pub filter_open: bool,
+    pub filter_closed: Option<std::time::Instant>,
+}
+
+/// The Contacts' filters (D-184): each one ticked narrows the list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContactPicks {
+    pub favorites: bool,
+    pub birthday: bool,
+    pub email: bool,
+    pub phone: bool,
+    pub labels: std::collections::BTreeSet<String>,
+}
+
+impl ContactPicks {
+    pub fn count(&self) -> usize {
+        usize::from(self.favorites)
+            + usize::from(self.birthday)
+            + usize::from(self.email)
+            + usize::from(self.phone)
+            + self.labels.len()
+    }
+
+    pub fn keeps(&self, c: &Contact) -> bool {
+        (!self.favorites || c.favorite)
+            && (!self.birthday || c.birthday.is_some())
+            && (!self.email || !c.emails.is_empty())
+            && (!self.phone || !c.phones.is_empty())
+            && (self.labels.is_empty() || self.labels.iter().any(|l| c.labels.contains(l)))
+    }
+}
+
+/// Which filter a line of the menu turns on or off.
+#[derive(Clone, Debug)]
+enum Pick {
+    Favorites,
+    Birthday,
+    Email,
+    Phone,
+    Label(String),
 }
 
 fn label_tone(l: &str) -> Tone {
@@ -150,6 +192,184 @@ impl CleisApp {
     }
 }
 
+/// "Filter" (D-184), as in the Vault: its menu under it.
+fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let ui = &s.contacts_ui;
+    let n = ui.picks.count();
+    let row = |id: String, label: String, on: bool, count: usize, pick: Pick, dot: Option<Tone>| {
+        div()
+            .id(SharedString::from(id))
+            .h(px(28.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_SM)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(crate::ui::tick_box(t, on))
+            .when_some(dot, |d, tone| {
+                let c = match tone {
+                    Tone::Set => t.set_text,
+                    Tone::Warn => t.warning_text,
+                    Tone::Auto => t.auto_text,
+                    Tone::Ok => t.success_text,
+                    _ => t.text_faint,
+                };
+                d.child(div().size(px(8.)).flex_none().rounded_full().bg(c))
+            })
+            .child(div().flex_1().truncate().child(label))
+            .child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(count.to_string()),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(s) = this.session() {
+                    let p = &mut s.contacts_ui.picks;
+                    match &pick {
+                        Pick::Favorites => p.favorites = !p.favorites,
+                        Pick::Birthday => p.birthday = !p.birthday,
+                        Pick::Email => p.email = !p.email,
+                        Pick::Phone => p.phone = !p.phone,
+                        Pick::Label(l) => {
+                            if !p.labels.remove(l) {
+                                p.labels.insert(l.clone());
+                            }
+                        }
+                    }
+                }
+                cx.notify();
+            }))
+            .test_support()
+    };
+    let head = |label: &str| {
+        div()
+            .px(px(8.))
+            .pt(px(6.))
+            .pb(px(2.))
+            .text_size(TEXT_XS)
+            .font_weight(W_MEDIUM)
+            .text_color(t.text_muted)
+            .child(crate::i18n::tr_owned(label))
+    };
+    let all = &s.contacts;
+    let count = |f: &dyn Fn(&Contact) -> bool| all.iter().filter(|c| f(c)).count();
+    let mut labels: Vec<String> = all.iter().flat_map(|c| c.labels.iter().cloned()).collect();
+    labels.sort_by_key(|l| fold(l));
+    labels.dedup();
+    let open = ui.filter_open;
+    div()
+        .relative()
+        .child(
+            button("contact-filter", t, BtnKind::Ghost, false)
+                .when(n > 0 || open, |d| d.bg(t.surface_hover))
+                .child(icon("filter", 16., t.text_muted))
+                .child(if n > 0 {
+                    crate::trf!("Filter · {}", n)
+                } else {
+                    tr("Filter").to_owned()
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        let ui = &mut s.contacts_ui;
+                        let just = ui
+                            .filter_closed
+                            .take()
+                            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(400));
+                        if !just {
+                            ui.filter_open = !ui.filter_open;
+                        }
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(open, |d| {
+            let p = &ui.picks;
+            let mut m = menu_box(t)
+                .relative()
+                .w(px(260.))
+                .max_h(px(480.))
+                .id("contact-filter-menu")
+                .overflow_y_scroll()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.contacts_ui.filter_open = false;
+                        s.contacts_ui.filter_closed = Some(std::time::Instant::now());
+                    }
+                    cx.notify();
+                }))
+                .child(head("Show"))
+                .child(row(
+                    "cfp-fav".into(),
+                    tr("Favorites").into(),
+                    p.favorites,
+                    count(&|c| c.favorite),
+                    Pick::Favorites,
+                    None,
+                ))
+                .child(row(
+                    "cfp-bday".into(),
+                    tr("With a birthday").into(),
+                    p.birthday,
+                    count(&|c| c.birthday.is_some()),
+                    Pick::Birthday,
+                    None,
+                ))
+                .child(row(
+                    "cfp-mail".into(),
+                    tr("With an e-mail").into(),
+                    p.email,
+                    count(&|c| !c.emails.is_empty()),
+                    Pick::Email,
+                    None,
+                ))
+                .child(row(
+                    "cfp-phone".into(),
+                    tr("With a phone").into(),
+                    p.phone,
+                    count(&|c| !c.phones.is_empty()),
+                    Pick::Phone,
+                    None,
+                ));
+            if !labels.is_empty() {
+                m = m
+                    .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                    .child(head("Labels"));
+                for l in labels {
+                    let on = p.labels.contains(&l);
+                    let n = count(&|c| c.labels.contains(&l));
+                    m = m.child(row(
+                        format!("cfp-label-{l}"),
+                        l.clone(),
+                        on,
+                        n,
+                        Pick::Label(l.clone()),
+                        Some(label_tone(&l)),
+                    ));
+                }
+            }
+            if p.count() > 0 {
+                m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+                    menu_item("cfp-clear", t, Some("x"), tr("Clear filters"), false)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.contacts_ui.picks = ContactPicks::default();
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                );
+            }
+            d.child(crate::ui::popup_below_left(
+                crate::ui::drop_in(m),
+                CONTROL_MD,
+            ))
+        })
+}
+
 pub fn listed(s: &Session) -> Vec<&Contact> {
     let ui = &s.contacts_ui;
     let q = ui.query.trim();
@@ -169,6 +389,7 @@ pub fn listed(s: &Session) -> Vec<&Contact> {
             ContactFilter::Trash | ContactFilter::Import => false,
         })
         .filter(|c| q.is_empty() || matches(&c.search_text(), q))
+        .filter(|c| ui.picks.keeps(c))
         .collect();
     if ui.filter == ContactFilter::Birthdays {
         let (m, d) = today_md();
@@ -1417,6 +1638,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .child(search_box(st, "contact-search", t, cx)),
                 )
             })
+            .child(filter_button(s, t, cx))
             .child(
                 div()
                     .relative()

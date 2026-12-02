@@ -5925,6 +5925,13 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 }
             }
         }
+        "contact-filter" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+                s.contacts_ui.filter_open = true;
+                s.contacts_ui.picks.email = true;
+            }
+        }
         "contact-trash" | "contact-customize" => {
             if let Some(s) = app.session() {
                 s.tab = crate::app::Tab::Contacts;

@@ -2592,5 +2592,8 @@
   "{} item": "{} élément",
   "{} items": "{} éléments",
   "{} page": "{} page",
-  "{} pages": "{} pages"
+  "{} pages": "{} pages",
+  "With a birthday": "Avec un anniversaire",
+  "With an e-mail": "Avec un e-mail",
+  "With a phone": "Avec un téléphone"
 }

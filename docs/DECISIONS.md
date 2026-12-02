@@ -2353,5 +2353,6 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     à créer par l'utilisateur.
 18. ~~Maquettes de cohérence~~ (D-184). Reste : le déplacement d'une organisation (D-181,
     maquette 54 à valider).
-19. Filtres des Contacts (Vault et Library en ont, en menu) ; flèches du clavier dans les menus
-    People / Project du formulaire Task (Entrée y prend déjà le premier).
+19. ~~Filtres des Contacts ; flèches dans People / Project du formulaire~~ (D-184 : menu Filter
+    des Contacts — Favorites, With a birthday, With an e-mail, With a phone, étiquettes —, et
+    `KeyNav` dans les deux menus du formulaire).
