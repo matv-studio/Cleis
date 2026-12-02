@@ -37,7 +37,7 @@ Run "checkout $Sha" { git checkout --quiet --force $Sha }
 Run 'commit' { git log -1 --format='%h %s' }
 
 if ($Mode -eq 'tests') {
-  Run 'cargo test --workspace' { cargo test --workspace --locked 2>&1 | ForEach-Object { "$_" } }
+  Run 'cargo test --workspace' { cargo test --workspace --locked --no-fail-fast 2>&1 | ForEach-Object { "$_" } }
   Write-Output '== OK Windows tests'
   exit 0
 }

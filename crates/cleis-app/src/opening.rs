@@ -399,6 +399,20 @@ pub fn open(path: &Path, hello: Option<&[u8; 32]>) -> Result<Vault, String> {
 mod tests {
     use super::*;
 
+    /// A Mac reached over SSH keeps its login keychain locked: macOS refuses ("User interaction
+    /// is not allowed", D-188, the iMac's tests). Skipped there, unless every test must run.
+    fn no_keychain(r: &Result<(), String>) -> bool {
+        let locked = matches!(r, Err(e) if e.contains("User interaction is not allowed"));
+        if locked {
+            assert!(
+                std::env::var_os("CLEIS_REQUIRE_ALL").is_none(),
+                "the keychain is locked"
+            );
+            eprintln!("skipped: the keychain is locked (SSH session)");
+        }
+        locked
+    }
+
     #[test]
     fn nothing_opens_and_forget_removes() {
         let dir = tempfile::tempdir().unwrap();
@@ -406,7 +420,11 @@ mod tests {
         let v = Vault::create(&path, "pw", cleis_crypto::KdfParams::insecure_for_tests()).unwrap();
         let home = v.home_space();
         assert_eq!(mode(&path), Mode::Password);
-        set_nothing(&path, &v).unwrap();
+        let r = set_nothing(&path, &v);
+        if no_keychain(&r) {
+            return;
+        }
+        r.unwrap();
         drop(v);
         assert_eq!(mode(&path), Mode::Nothing);
         assert_eq!(open(&path, None).unwrap().home_space(), home);
@@ -423,7 +441,11 @@ mod tests {
         let home = v.home_space();
         assert!(set_pin(&path, &v, "12345", 6, 3).is_err(), "length checked");
         assert!(set_pin(&path, &v, "12a456", 6, 3).is_err(), "digits only");
-        set_pin(&path, &v, "123456", 6, 3).unwrap();
+        let r = set_pin(&path, &v, "123456", 6, 3);
+        if no_keychain(&r) {
+            return;
+        }
+        r.unwrap();
         drop(v);
         assert_eq!(mode(&path), Mode::Pin);
         assert!(open(&path, None).is_err(), "no PIN, no opening");
