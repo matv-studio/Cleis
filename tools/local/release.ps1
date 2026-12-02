@@ -35,7 +35,7 @@ $wslOut = '/mnt/' + $out.Substring(0, 1).ToLower() + ($out.Substring(2) -replace
 $env:WSL_UTF8 = '1'
 for ($i = 0; $i -lt 20; $i++) {
   $probe = (& wsl.exe -d $wslDistro -u root -- true 2>&1 | Out-String)
-  if ($LASTEXITCODE -eq 0) { break }
+  if ($LASTEXITCODE -eq 0) { Write-Output "WSL ready (probe $i)"; break }
   if ($probe -notmatch 'SHARING_VIOLATION') { Write-Output $probe; break }
   if ($i -eq 0) { Write-Output 'WSL disk held by another session; waiting' }
   Start-Sleep 30
@@ -50,7 +50,7 @@ foreach ($label in 'apple-silicon', 'intel') {
   Step "Mac $label (iMac)"
   ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
   scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
-  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
   Check "Mac $label"
 }
 scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*.dmg" "$out\dist\"; Check 'disk images from the iMac'

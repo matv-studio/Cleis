@@ -10,7 +10,7 @@ sha=$1; out=$2
 repo=$HOME/build/cleis
 [ -d "$repo/.git" ] || git clone --quiet https://github.com/matv-studio/Cleis.git "$repo"
 cd "$repo"
-git fetch --quiet --tags origin
+git fetch --quiet --force --tags origin
 git checkout --quiet --force "$sha"
 git log -1 --format='%h %s'
 ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

@@ -32,7 +32,7 @@ if (-not (Test-Path "$depot\.git")) {
   Run 'clone' { git clone --quiet -c core.autocrlf=false https://github.com/matv-studio/Cleis.git $depot }
 }
 Set-Location $depot
-Run 'fetch' { git fetch --quiet --tags origin }
+Run 'fetch' { git fetch --quiet --force --tags origin }
 Run "checkout $Sha" { git checkout --quiet --force $Sha }
 Run 'commit' { git log -1 --format='%h %s' }
 
