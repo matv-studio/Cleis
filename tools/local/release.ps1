@@ -49,6 +49,9 @@ Check 'Linux build'
 Step 'Windows'
 & "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist"; Check 'Windows build'
 
+# The iMac's output folder of this version starts empty: a disk image of an earlier build of the
+# same version (tag removed and set again) would come back with the new ones.
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "rm -rf ~/Documents/MATV_LOCAL/Cleis/$Version"; Check 'iMac reachable'
 foreach ($label in 'apple-silicon', 'intel') {
   Step "Mac $label (iMac)"
   ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
@@ -56,13 +59,15 @@ foreach ($label in 'apple-silicon', 'intel') {
   ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
   Check "Mac $label"
 }
-scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*.dmg" "$out\dist\"; Check 'disk images from the iMac'
+scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*-$short-*.dmg" "$out\dist\"; Check 'disk images from the iMac'
 
 Step 'SHA256SUMS'
 $expected = "Cleis-$($Version.Substring(1))-$short-macos-apple-silicon.dmg", "Cleis-$($Version.Substring(1))-$short-macos-intel.dmg",
   "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe", "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe.sha256",
   "Cleis-Server-$($Version.Substring(1))-$short.zip"
 foreach ($f in $expected) { if (-not (Test-Path "$out\dist\$f")) { throw "missing: $f" } }
+$extra = Get-ChildItem "$out\dist" -File | Where-Object { $expected -notcontains $_.Name }
+if ($extra) { throw "unexpected: $($extra.Name -join ', ')" }
 $lines = Get-ChildItem "$out\dist" -File | Where-Object { $_.Name -notlike '*.sha256' -and $_.Name -ne 'SHA256SUMS' } | Sort-Object Name |
   ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
 [IO.File]::WriteAllText("$out\dist\SHA256SUMS", ($lines -join "`n") + "`n")
@@ -70,6 +75,11 @@ Get-Content "$out\dist\SHA256SUMS"
 
 if ($NoDraft) { Step "OK (no draft): $out\dist"; exit 0 }
 Step 'Draft release'
+# A release already holding the tag (published, even as a pre-release): no second one. Replacing its
+# files changes a public page: only when the user agrees (gh release upload <tag> <files> --clobber,
+# then delete the older files).
+& $gh api "repos/matv-studio/Cleis/releases/tags/$Version" --jq .html_url 2>$null
+if ($LASTEXITCODE -eq 0) { throw "a release already has $Version (above): files left in $out\dist" }
 # The notes come with the code (the Windows step checked the copy out at the tag).
 $notes = "$ci\depot\docs\notes\$Version.md"
 if (-not (Test-Path $notes)) { $notes = "$out\notes.md"; [IO.File]::WriteAllText($notes, "Draft: write the notes in docs/notes/$Version.md.`n") }
