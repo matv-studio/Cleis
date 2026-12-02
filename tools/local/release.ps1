@@ -40,7 +40,10 @@ for ($i = 0; $i -lt 20; $i++) {
   if ($i -eq 0) { Write-Output 'WSL disk held by another session; waiting' }
   Start-Sleep 30
 }
-wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "curl -fsSL https://raw.githubusercontent.com/matv-studio/Cleis/$sha/tools/local/linux-build.sh -o /tmp/linux-build.sh && bash /tmp/linux-build.sh $sha '$wslOut'"
+# linux-build.sh from this script's own copy (not the tagged commit's): fixes to the scripts apply
+# to a version already tagged.
+$wslHere = '/mnt/' + $here.Substring(0, 1).ToLower() + ($here.Substring(2) -replace '\\', '/')
+wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' $sha '$wslOut'"
 Check 'Linux build'
 
 Step 'Windows'
