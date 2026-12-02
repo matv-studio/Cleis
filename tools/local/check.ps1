@@ -17,7 +17,7 @@ try {
   $ok = $false; Write-Output 'Windows: FAILED'
 }
 Write-Output "== $(Get-Date -Format HH:mm:ss) Mac tests"
-ssh imac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --tags origin && git checkout --quiet --force $Sha && caffeinate -i cargo test --workspace --locked" *>&1 | Out-File -Encoding utf8 "$logs\mac.log"
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 imac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --tags origin && git checkout --quiet --force $Sha && caffeinate -i cargo test --workspace --locked" *>&1 | Out-File -Encoding utf8 "$logs\mac.log"
 if ($LASTEXITCODE -ne 0) { $ok = $false; Write-Output 'Mac: FAILED' } else { Write-Output 'Mac: ok' }
 Get-ChildItem $logs | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 4 }
 if (-not $ok) { exit 1 }

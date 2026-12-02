@@ -36,9 +36,9 @@ Step 'Windows'
 
 foreach ($label in 'apple-silicon', 'intel') {
   Step "Mac $label (iMac)"
-  ssh imac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 imac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
   scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "imac:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
-  ssh imac "cd ~/$imacRepo && git fetch --quiet --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 imac "cd ~/$imacRepo && git fetch --quiet --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
   Check "Mac $label"
 }
 scp -q "imac:Documents/MATV_LOCAL/Cleis/$Version/dist/*.dmg" "$out\dist\"; Check 'disk images from the iMac'

@@ -563,6 +563,7 @@ fn organization_hosted_here(cx: &mut TestAppContext) {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
+    let _host = HOST_DIR.lock().unwrap_or_else(|e| e.into_inner());
     cleis_app::host::use_dir(dir.path().join("server"));
     let (h, app) = open(cx, &dir.path().join("lea.cleis"));
     cx.run_until_parked();
@@ -1904,6 +1905,10 @@ fn contact_types_shared_with_member(cx: &mut TestAppContext) {
     });
 }
 
+/// The server folder of "this computer" is one for the whole process (`host::use_dir`): the
+/// tests that set it run one at a time (02/12/2026: they raced on the user's PC).
+static HOST_DIR: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// D-181: the Super Admin moves the organization to a server on this computer; the old one
 /// only says where it went, the app follows.
 #[gpui_kit::test]
@@ -1917,6 +1922,7 @@ fn organization_moves_here(cx: &mut TestAppContext) {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
+    let _host = HOST_DIR.lock().unwrap_or_else(|e| e.into_inner());
     cleis_app::host::use_dir(dir.path().join("moved"));
     let (addr, code) = server(dir.path().join("old"));
     let (h, app) = open(cx, &dir.path().join("lea.cleis"));
