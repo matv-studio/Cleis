@@ -1,7 +1,10 @@
 //! Updates (D-74): the newest version published on GitHub. On Windows its installer (D-75) is
 //! downloaded, checked against its published checksum and started silently with `/UPDATE`: it
-//! asks this copy to quit (`--quit`), installs, then starts Cleis again. Elsewhere the release page
-//! opens. Network and files: call off the interface thread.
+//! asks this copy to quit (`--quit`), installs, then starts Cleis again. On a Mac (D-189) its
+//! disk image is downloaded and checked, its Cleis.app copied beside this one; once this copy
+//! has quit, a small helper puts it in its place and opens it. Downloaded by Cleis itself, it
+//! carries no quarantine mark: no "Open Anyway" again. Elsewhere the release page opens.
+//! Network and files: call off the interface thread.
 
 use std::time::Duration;
 
@@ -20,8 +23,17 @@ pub struct Release {
     pub prerelease: bool,
     /// The release's page.
     pub page: String,
-    /// The package for this computer and its checksum, when one is published.
-    pub package: Option<(String, String)>,
+    /// The package for this computer, when one is published.
+    pub package: Option<Package>,
+}
+
+/// A version's file for this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Package {
+    pub name: String,
+    pub url: String,
+    /// Its checksum: `<name>.sha256` when published (Windows), else the version's SHA256SUMS.
+    pub sums: String,
 }
 
 /// The running version.
@@ -34,6 +46,10 @@ pub fn current() -> &'static str {
 fn package_suffix() -> Option<&'static str> {
     if cfg!(all(windows, target_arch = "x86_64")) {
         Some("-windows-x64-setup.exe")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("-macos-apple-silicon.dmg")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("-macos-intel.dmg")
     } else {
         None
     }
@@ -78,7 +94,11 @@ pub fn pick(
                     .iter()
                     .filter_map(|a| a["name"].as_str())
                     .find(|n| n.starts_with(&format!("Cleis-{v}-")) && n.ends_with(suffix))?;
-                Some((url_of(name)?, url_of(&format!("{name}.sha256"))?))
+                Some(Package {
+                    name: name.to_owned(),
+                    url: url_of(name)?,
+                    sums: url_of(&format!("{name}.sha256")).or_else(|| url_of("SHA256SUMS"))?,
+                })
             });
             Release {
                 version: v.to_string(),
@@ -122,13 +142,20 @@ pub(crate) fn download(url: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("download: {e}"))
 }
 
-/// Checks the package against its published checksum (`<hex>  <name>`).
-pub fn verify(package: &[u8], sums: &str) -> Result<(), String> {
-    let want = sums
-        .split_whitespace()
-        .next()
-        .ok_or("empty checksum file")?
-        .to_ascii_lowercase();
+/// Checks the package against its published checksum: `<hex>  <name>` lines, the one of `name`
+/// (or the first, a `.sha256` file holding one).
+pub fn verify(package: &[u8], sums: &str, name: &str) -> Result<(), String> {
+    let lines: Vec<Vec<&str>> = sums
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let want = lines
+        .iter()
+        .find(|w| w.get(1).is_some_and(|n| n.trim_start_matches('*') == name))
+        .or(lines.first().filter(|_| lines.len() == 1))
+        .map(|w| w[0].to_ascii_lowercase())
+        .ok_or("no checksum for this file")?;
     let got: String = cleis_crypto::sha256(package)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -140,20 +167,122 @@ pub fn verify(package: &[u8], sums: &str) -> Result<(), String> {
     }
 }
 
-/// Downloads and checks the installer, then starts it silently (network and files); the caller
-/// then quits, the installer waits for it.
+/// Downloads and checks the package, then puts it to work (network and files); the caller then
+/// quits: on Windows the installer waits for it, on a Mac the helper does.
 pub fn install(r: &Release) -> Result<(), String> {
-    let (url, sum_url) = r.package.as_ref().ok_or("no package for this computer")?;
-    let setup = download(url)?;
-    let sums = String::from_utf8(download(sum_url)?).map_err(|e| e.to_string())?;
-    verify(&setup, &sums)?;
+    let p = r.package.as_ref().ok_or("no package for this computer")?;
+    let data = download(&p.url)?;
+    let sums = String::from_utf8(download(&p.sums)?).map_err(|e| e.to_string())?;
+    verify(&data, &sums, &p.name)?;
+    if cfg!(target_os = "macos") {
+        return replace_app(&data, &r.version);
+    }
     let path = std::env::temp_dir().join(format!("Cleis-{}-setup.exe", r.version));
-    std::fs::write(&path, &setup).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::write(&path, &data).map_err(|e| format!("{}: {e}", path.display()))?;
     std::process::Command::new(&path)
         .args(["/S", "/UPDATE"])
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The `.app` folder this program runs from (`…/Cleis.app/Contents/MacOS/Cleis`).
+fn running_bundle() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "app"))
+        .map(|p| p.to_path_buf())
+}
+
+fn run(cmd: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
+    let out = std::process::Command::new(cmd)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{cmd}: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{cmd}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+}
+
+/// D-189: the disk image's Cleis.app copied beside the running one (same volume, its signature
+/// kept by `ditto`) and checked; a helper waits for this copy to quit, swaps the two and opens
+/// the new one. A Cleis.app the user cannot write to (installed by another account): the error
+/// says so, and the release page stays the way.
+fn replace_app(dmg: &[u8], version: &str) -> Result<(), String> {
+    use std::ffi::OsStr;
+    let bundle = running_bundle().ok_or("Cleis does not run from a Cleis.app")?;
+    let parent = bundle.parent().ok_or("no folder above Cleis.app")?;
+    let staged = parent.join(format!(".Cleis-{version}.app"));
+    let work = std::env::temp_dir().join(format!("cleis-update-{version}"));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let image = work.join("Cleis.dmg");
+    let mount = work.join("mount");
+    std::fs::write(&image, dmg).map_err(|e| format!("{}: {e}", image.display()))?;
+    std::fs::create_dir_all(&mount).map_err(|e| format!("{}: {e}", mount.display()))?;
+    run(
+        "hdiutil",
+        &[
+            OsStr::new("attach"),
+            OsStr::new("-nobrowse"),
+            OsStr::new("-readonly"),
+            OsStr::new("-noautoopen"),
+            OsStr::new("-mountpoint"),
+            mount.as_os_str(),
+            image.as_os_str(),
+        ],
+    )?;
+    let _ = std::fs::remove_dir_all(&staged);
+    let copied = run(
+        "ditto",
+        &[mount.join("Cleis.app").as_os_str(), staged.as_os_str()],
+    );
+    let _ = run(
+        "hdiutil",
+        &[
+            OsStr::new("detach"),
+            OsStr::new("-force"),
+            mount.as_os_str(),
+        ],
+    );
+    copied?;
+    if let Err(e) = run(
+        "codesign",
+        &[
+            OsStr::new("--verify"),
+            OsStr::new("--strict"),
+            staged.as_os_str(),
+        ],
+    ) {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(e);
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    // The helper: once this copy is gone, the old app aside, the new one in its place, opened;
+    // the old one deleted only then (kept if the swap fails).
+    let q = |p: &std::path::Path| format!("'{}'", p.display().to_string().replace('\'', "'\\''"));
+    let old = parent.join(format!(".Cleis-old-{}.app", std::process::id()));
+    let script = format!(
+        "while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; \
+         mv {app} {old} && mv {new} {app} && rm -rf {old}; open {app}",
+        pid = std::process::id(),
+        app = q(&bundle),
+        old = q(&old),
+        new = q(&staged),
+    );
+    std::process::Command::new("/bin/sh")
+        .args(["-c", &script])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("sh: {e}"))
 }
 
 #[cfg(test)]
@@ -189,10 +318,11 @@ mod tests {
         assert!(r.prerelease);
         assert_eq!(
             r.package,
-            Some((
-                "https://example-dl.com/0.3.0.exe".into(),
-                "https://example-dl.com/0.3.0.exe.sha256".into()
-            ))
+            Some(Package {
+                name: "Cleis-0.3.0-abc1234-windows-x64-setup.exe".into(),
+                url: "https://example-dl.com/0.3.0.exe".into(),
+                sums: "https://example-dl.com/0.3.0.exe.sha256".into(),
+            })
         );
         // Without pre-releases: the stable one; the draft never.
         assert_eq!(
@@ -205,13 +335,39 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_package_takes_the_versions_sums() {
+        let list = json!([{
+            "tag_name": "v0.4.0", "prerelease": false, "draft": false, "html_url": "p",
+            "assets": [
+                {"name": "Cleis-0.4.0-abc1234-macos-intel.dmg", "browser_download_url": "i"},
+                {"name": "Cleis-0.4.0-abc1234-macos-apple-silicon.dmg", "browser_download_url": "a"},
+                {"name": "SHA256SUMS", "browser_download_url": "s"},
+            ]
+        }]);
+        let r = pick(&list, "0.3.5", false, Some("-macos-apple-silicon.dmg")).unwrap();
+        assert_eq!(
+            r.package,
+            Some(Package {
+                name: "Cleis-0.4.0-abc1234-macos-apple-silicon.dmg".into(),
+                url: "a".into(),
+                sums: "s".into(),
+            })
+        );
+    }
+
+    #[test]
     fn checks_the_package() {
         let data = b"package";
         let hex: String = cleis_crypto::sha256(data)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        assert!(verify(data, &format!("{}  x.zip\r\n", hex.to_uppercase())).is_ok());
-        assert!(verify(b"other", &format!("{hex}  x.zip")).is_err());
+        assert!(verify(data, &format!("{}  x.zip\r\n", hex.to_uppercase()), "x.zip").is_ok());
+        assert!(verify(b"other", &format!("{hex}  x.zip"), "x.zip").is_err());
+        // D-189: a Mac disk image is checked against its line of the version's SHA256SUMS.
+        let sums = format!("{}  a.dmg\n{hex}  b.dmg\n", "0".repeat(64));
+        assert!(verify(data, &sums, "b.dmg").is_ok());
+        assert!(verify(data, &sums, "a.dmg").is_err());
+        assert!(verify(data, &sums, "c.dmg").is_err());
     }
 }

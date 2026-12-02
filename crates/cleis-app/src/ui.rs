@@ -1766,8 +1766,10 @@ pub fn panel_head(
     cx: &mut gpui_kit::Context<crate::app::CleisApp>,
 ) -> Stateful<Div> {
     let k = key.to_owned();
+    let id: SharedString = id.into();
+    let sid = id.to_string();
     div()
-        .id(id.into())
+        .id(id)
         .flex()
         .items_center()
         .gap(px(4.))
@@ -1792,10 +1794,12 @@ pub fn panel_head(
             crate::i18n::tr("Click to unfold")
         }))
         .on_click(cx.listener(move |this, _, _, cx| {
-            // D-184: folded, its lines roll up (`fold_out`) rather than vanish.
-            if open {
-                this.mark_leaving(key, cx);
-            }
+            // D-184: folded, its lines roll up rather than vanish; unfolded, they unroll
+            // (`fold_section`, keyed by the heading's id).
+            this.mark_leaving(
+                format!("{}-{sid}", if open { "fold" } else { "unfold" }),
+                cx,
+            );
             let k = k.clone();
             this.update_prefs(
                 |p| {
@@ -1808,14 +1812,71 @@ pub fn panel_head(
         }))
 }
 
-/// A section's lines folding (D-184): rolled up into the heading, `full` high at the start.
-pub fn fold_out(key: &str, full: f32, el: Div) -> gpui_kit::AnimationElement<Div> {
+thread_local! {
+    /// The height of each section's folders at the last frame they were drawn open (02/12/2026):
+    /// what folding closes from, and unfolding opens to.
+    static FOLD_HEIGHTS: std::cell::RefCell<std::collections::HashMap<String, f32>> =
+        Default::default();
+}
+
+/// A section's lines under its heading (02/12/2026: the side panels of the Vault and the
+/// Contacts, the calendar's From Cleis and Reminders, the Library's toggle block): unfolded, they
+/// unroll from the heading down (their height grows); folded, they roll up into it. Each plays
+/// once, right after its click (`mark_leaving("unfold-<key>")` / `("fold-<key>")`): a section
+/// drawn again for another reason (a side window resized, the panel moved) stays still. The
+/// height is the one measured at the last open frame; never measured, the lines only fade in.
+pub fn fold_section(
+    s: &crate::app::Session,
+    key: &str,
+    folded: bool,
+    sec: Div,
+) -> Option<AnyElement> {
     use gpui_kit::AnimationExt;
-    el.overflow_hidden().with_animation(
-        ElementId::Name(format!("{key}-out").into()),
-        gpui_kit::Animation::new(std::time::Duration::from_millis(LEAVE_MS))
-            .with_easing(gpui_kit::ease_out_quint()),
-        move |d, v| d.max_h(px(full * (1. - v))).opacity(1. - v),
+    let full = FOLD_HEIGHTS.with(|m| m.borrow().get(key).copied());
+    if folded {
+        return leaving(s, &format!("fold-{key}")).map(|since| {
+            div()
+                .flex_none()
+                .overflow_hidden()
+                .child(sec)
+                .with_animation(
+                    ElementId::Name(format!("{key}-out-{since:?}").into()),
+                    gpui_kit::Animation::new(std::time::Duration::from_millis(LEAVE_MS))
+                        .with_easing(gpui_kit::ease_out_quint()),
+                    move |d, v| d.max_h(px(full.unwrap_or(0.) * (1. - v))).opacity(1. - v),
+                )
+                .into_any_element()
+        });
+    }
+    let k = key.to_owned();
+    let measured = div()
+        .flex_none()
+        .on_children_prepainted(move |b, _, _| {
+            if let Some(b) = b.first() {
+                let h = f32::from(b.size.height);
+                FOLD_HEIGHTS.with(|m| m.borrow_mut().insert(k.clone(), h));
+            }
+        })
+        .child(sec);
+    let Some(since) = leaving(s, &format!("unfold-{key}")) else {
+        return Some(measured.into_any_element());
+    };
+    Some(
+        div()
+            .overflow_hidden()
+            .child(measured)
+            .with_animation(
+                ElementId::Name(format!("{key}-in-{since:?}").into()),
+                gpui_kit::Animation::new(std::time::Duration::from_millis(LEAVE_MS))
+                    .with_easing(gpui_kit::ease_out_quint()),
+                move |d, v| match full {
+                    // Whole once there: what was added since the last frame is never clipped.
+                    Some(h) if v < 1. => d.max_h(px(h * v)).opacity(0.4 + 0.6 * v),
+                    Some(_) => d,
+                    None => d.opacity(v),
+                },
+            )
+            .into_any_element(),
     )
 }
 

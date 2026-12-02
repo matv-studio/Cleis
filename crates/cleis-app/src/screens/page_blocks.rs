@@ -981,9 +981,10 @@ fn block_row(
                     .flex()
                     .items_center()
                     .cursor_pointer()
+                    // 02/12/2026: a filled caret, larger than a chevron.
                     .child(icon(
-                        if b.collapsed { "chevronR" } else { "chevron" },
-                        14.,
+                        if b.collapsed { "caretR" } else { "caretD" },
+                        16.,
                         t.text_muted,
                     ))
                     .on_click(
@@ -1435,36 +1436,45 @@ fn block_row(
         }
         None => row.into_any_element(),
     };
-    // A toggle's content, indented; hidden when folded.
-    if b.kind == BlockKind::Toggle && !b.collapsed {
+    // A toggle's content, indented; hidden when folded. Its lines unroll under it, and roll up
+    // into it when it folds (02/12/2026).
+    // Folded and not rolling up: its lines are not built at all.
+    let rolled = if b.kind != BlockKind::Toggle
+        || (b.collapsed && crate::ui::leaving(s, &format!("fold-blk-{id}")).is_none())
+    {
+        None
+    } else {
+        crate::ui::fold_section(
+            s,
+            &format!("blk-{id}"),
+            b.collapsed,
+            div().pl(px(24.)).child(if b.children.is_empty() {
+                let bid = id.clone();
+                div().child(
+                    div()
+                        .id(SharedString::from(format!("blk-empty-toggle-{id}")))
+                        .h(px(LINE))
+                        .flex()
+                        .items_center()
+                        .text_color(t.text_faint)
+                        .cursor_text()
+                        .child(tr("Empty toggle: click to write inside"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.add_block_in(page, Place::FirstIn(bid.clone()), window, cx)
+                        }))
+                        .test_support(),
+                )
+            } else {
+                list(s, page, space, &b.children, depth + 1, t, cx)
+            }),
+        )
+    };
+    if let Some(inside) = rolled {
         return div()
             .flex()
             .flex_col()
             .child(row)
-            // Its lines unfold under it (30/11/2026).
-            .child(
-                crate::ui::unfold(format!("blk-in-{id}"), div().pl(px(24.))).child(
-                    if b.children.is_empty() {
-                        let bid = id.clone();
-                        div().child(
-                            div()
-                                .id(SharedString::from(format!("blk-empty-toggle-{id}")))
-                                .h(px(LINE))
-                                .flex()
-                                .items_center()
-                                .text_color(t.text_faint)
-                                .cursor_text()
-                                .child(tr("Empty toggle: click to write inside"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.add_block_in(page, Place::FirstIn(bid.clone()), window, cx)
-                                }))
-                                .test_support(),
-                        )
-                    } else {
-                        list(s, page, space, &b.children, depth + 1, t, cx)
-                    },
-                ),
-            )
+            .child(inside)
             .into_any_element();
     }
     row.into_any_element()
@@ -4237,6 +4247,14 @@ impl CleisApp {
         else {
             return;
         };
+        // Its lines roll up into it, or unroll from it (02/12/2026).
+        self.mark_leaving(
+            format!(
+                "{}-blk-{block}",
+                if b.collapsed { "unfold" } else { "fold" }
+            ),
+            cx,
+        );
         self.lib_change(page, |d| d.set_collapsed(block, !b.collapsed), cx);
     }
 

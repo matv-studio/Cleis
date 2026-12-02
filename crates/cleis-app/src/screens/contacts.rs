@@ -847,9 +847,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         ));
     }
     sec = sec.children(super::contact_types::section_types(s, None, t, cx));
-    if !folded("cf-mine") {
-        side = side.child(crate::ui::unfold("cf-mine-in", sec));
-    }
+    side = side.children(crate::ui::fold_section(
+        s,
+        "cf-mine",
+        folded("cf-mine"),
+        sec,
+    ));
     side = new_folder_row(side, None);
     // One section per organization (D-69): all its contacts, "Uncategorized", its folders.
     for o in s.all_orgs() {
@@ -894,9 +897,8 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             ));
         }
         sec = sec.children(super::contact_types::section_types(s, Some(&k), t, cx));
-        if !folded(&format!("cf-org-{k}")) {
-            side = side.child(crate::ui::unfold(format!("cf-org-{k}-in"), sec));
-        }
+        let key = format!("cf-org-{k}");
+        side = side.children(crate::ui::fold_section(s, &key, folded(&key), sec));
         side = new_folder_row(side, Some(k.as_str()));
     }
     // Folders no membership claims (an organization left, the demo without its organization).

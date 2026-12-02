@@ -2700,5 +2700,7 @@
   "Turn off": "Désactiver",
   "Working · test sent {}": "Fonctionne · essai envoyé {}",
   "Tenant id, or {tenantid} for any": "ID du locataire, ou {tenantid} pour tous",
-  "Application (client) id": "ID d'application (client)"
+  "Application (client) id": "ID d'application (client)",
+  "Calendar reminders": "Rappels du calendrier",
+  "The day's reminders of the calendar (birthdays, renewals, dated rows) in the notifications": "Les rappels du jour du calendrier (anniversaires, renouvellements, lignes datées) dans les notifications"
 }

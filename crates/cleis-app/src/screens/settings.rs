@@ -787,6 +787,26 @@ fn preferences(
                             |p| p.renewal_notice = !p.renewal_notice,
                             cx,
                         )),
+                )
+                // 02/12/2026: the calendar's reminders of the day in the bell too.
+                .child(
+                    row(t, true)
+                        .child(
+                            div()
+                                .id("reminder-notice-label")
+                                .flex_1()
+                                .child(tr("Calendar reminders"))
+                                .tooltip(crate::ui::tip(tr(
+                                    "The day's reminders of the calendar (birthdays, renewals, dated rows) in the notifications",
+                                ))),
+                        )
+                        .child(toggle(
+                            "reminder-notice",
+                            t,
+                            p.reminder_notice,
+                            |p| p.reminder_notice = !p.reminder_notice,
+                            cx,
+                        )),
                 ),
         )
         .child(

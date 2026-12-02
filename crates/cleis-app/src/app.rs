@@ -335,7 +335,7 @@ pub struct Session {
     /// A side panel's edge being dragged: its key and the width shown (30/11/2026).
     pub panel_drag: Option<(&'static str, f32)>,
     /// Side windows going away, since when (01/12/2026: they slide out, `ui::side_out`).
-    pub leaving: std::collections::HashMap<&'static str, std::time::Instant>,
+    pub leaving: std::collections::HashMap<String, std::time::Instant>,
     /// A tab dragged along the top bar: the pointer's x (the insertion line follows it).
     pub tab_drag_x: Option<f32>,
     /// The item and the contact whose inspector is sliding out.

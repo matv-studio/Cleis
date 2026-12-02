@@ -5,8 +5,11 @@
   reste repris du flux GitHub 46896608310. À ouvrir sur un Mac Apple silicon, puis publier.
 - D-188 : `tools/local/` (check, release, win-build, linux-build, mac-package, detach) ; `tag.yml`
   sans build par défaut ; `licenses.py --target`. Méthode : doc projet `claude/build-ci-versions.md`.
-- Prochaines étapes : WSL Ubuntu 22.04 dans `C:\MATV_LOCAL\_Outils\wsl` (redémarrage du PC
-  demandé), passage d'essai complet `release.ps1 -NoDraft`, secret Google sur le PC.
+- WSL Ubuntu 22.04 installé dans `C:\MATV_LOCAL\_Outils\wsl` (entrée « Linux » de l'Explorateur
+  masquée) ; essais de bout en bout : Linux (serveurs, QNAP, archive) et Windows (11 min 34 s à
+  froid) réussis. L'utilisateur a supprimé l'étiquette v0.3.5 (et son brouillon) : la 0.3.5 est
+  refaite avec D-189 et D-190.
+- Prochaines étapes : secret Google sur le PC, étiquette v0.3.5 (validation), `release.ps1`.
 
 ## 30/11 – 01/12/2026 (0.3.0 à 0.3.2 ; 0.3.2 en brouillon le 01/12)
 - Maquettes du travail validées (D-147) ; développement commencé, builds d'essai **Windows

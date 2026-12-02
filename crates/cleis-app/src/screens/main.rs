@@ -3046,17 +3046,22 @@ impl CleisApp {
     }
 
     /// A side window starts going: drawn sliding out, then dropped (a frame after its end).
-    pub fn mark_leaving(&mut self, key: &'static str, cx: &mut Context<Self>) {
+    pub fn mark_leaving(&mut self, key: impl Into<String>, cx: &mut Context<Self>) {
+        let key: String = key.into();
+        let now = std::time::Instant::now();
         if let Some(s) = self.session() {
-            s.leaving.insert(key, std::time::Instant::now());
+            s.leaving.insert(key.clone(), now);
         }
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(crate::ui::LEAVE_MS + 80))
                 .await;
             this.update(cx, |this, cx| {
-                if let Some(s) = this.session() {
-                    s.leaving.remove(key);
+                // A later fold of the same key keeps its own mark.
+                if let Some(s) = this.session()
+                    && s.leaving.get(&key) == Some(&now)
+                {
+                    s.leaving.remove(&key);
                 }
                 cx.notify();
             })

@@ -36,6 +36,9 @@ const P = {
   gear: '<g transform="scale(0.6667)" stroke-width="2.25"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></g>',
   chevron: '<path d="m4 6 4 4 4-4"/>',
   chevronR: '<path d="m6 4 4 4-4 4"/>',
+  // 02/12/2026: the Library's toggle block, filled carets (larger than a chevron).
+  caretR: '<path fill="currentColor" d="M6.5 4.5v7l5-3.5Z"/>',
+  caretD: '<path fill="currentColor" d="M4.5 6.5h7L8 11.5Z"/>',
   more: '<circle cx="3.5" cy="8" r=".6" fill="currentColor"/><circle cx="8" cy="8" r=".6" fill="currentColor"/><circle cx="12.5" cy="8" r=".6" fill="currentColor"/>',
   external: '<path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V4.5A.5.5 0 0 1 3 4h3.5"/>',
   check: '<path d="m3 8.5 3 3 7-7"/>',

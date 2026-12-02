@@ -199,11 +199,12 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .iter()
                 .filter(|sp| !sp.for_contacts && sp.kind == SpaceKind::Personal && sp.id != home),
         );
-        let folded = s.prefs.folded_sections.contains(&format!("sp-{home}"));
-        // The section's folders unfold under it (30/11/2026).
+        let key = format!("sp-{home}");
+        let folded = s.prefs.folded_sections.contains(&key);
+        // The section's folders unroll under it, and roll up into it (02/12/2026).
         let mut sec = div().flex().flex_col().gap(px(2.));
         // Dragged to another place, a folder glides there (D-183).
-        for (ix, sp) in folders.into_iter().filter(|_| !folded).enumerate() {
+        for (ix, sp) in folders.into_iter().enumerate() {
             sec = match &s.folder {
                 Some(FolderDialog::Rename(id, input)) if *id == sp.id => {
                     sec.child(super::folders::edit_row(input, t, cx))
@@ -215,12 +216,12 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 )),
             };
         }
-        if !folded {
-            d = d.child(crate::ui::unfold(
-                format!("sp-{home}-in"),
-                s.side_flip.area(sec),
-            ));
-        }
+        d = d.children(crate::ui::fold_section(
+            s,
+            &key,
+            folded,
+            s.side_flip.area(sec),
+        ));
         if let Some(FolderDialog::New(input)) = &s.folder {
             d = d.child(super::folders::edit_row(input, t, cx));
         }
@@ -270,21 +271,22 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     && o.names.contains_key(&sp.id)
             }),
         );
-        let folded = s.prefs.folded_sections.contains(&format!("org-{okey}"));
-        if !folded {
-            let mut sec = div().flex().flex_col().gap(px(2.));
-            for (ix, sp) in spaces.into_iter().enumerate() {
-                sec = sec.child(s.side_flip.item(
-                    format!("vs-{}", sp.id),
-                    ix.to_string(),
-                    folder_row(s, t, sp, false, cx),
-                ));
-            }
-            d = d.child(crate::ui::unfold(
-                format!("org-{okey}-in"),
-                s.side_flip.area(sec),
+        let key = format!("org-{okey}");
+        let folded = s.prefs.folded_sections.contains(&key);
+        let mut sec = div().flex().flex_col().gap(px(2.));
+        for (ix, sp) in spaces.into_iter().enumerate() {
+            sec = sec.child(s.side_flip.item(
+                format!("vs-{}", sp.id),
+                ix.to_string(),
+                folder_row(s, t, sp, false, cx),
             ));
         }
+        d = d.children(crate::ui::fold_section(
+            s,
+            &key,
+            folded,
+            s.side_flip.area(sec),
+        ));
     }
     // Spaces no membership claims (an organization left elsewhere, the demo without its
     // organization): together in the single Vault tab.
@@ -546,6 +548,11 @@ pub fn fold_icon(
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let k = k.clone();
+            // The folders roll up into the heading, or unroll from it (02/12/2026).
+            this.mark_leaving(
+                format!("{}-{k}", if folded { "unfold" } else { "fold" }),
+                cx,
+            );
             this.update_prefs(
                 |p| {
                     if !p.folded_sections.remove(&k) {

@@ -2426,6 +2426,29 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Mac. Le brouillon de la 0.3.5 est le premier fait ainsi (Apple silicon de l'iMac, reste du build
   GitHub ; sa liste de licences Mac est celle de l'hôte Intel, 4 crates de plus, sans manque).
 
+- **D-189 (02/12/2026) — mise à jour sur place sur Mac.** Demande de l'utilisateur : le bouton de
+  mise à jour ouvrait la page GitHub, et l'image disque téléchargée par le navigateur redemandait
+  « Ouvrir quand même » (Revel, lui, se met à jour sur place). Désormais `update::install` télécharge
+  l'image disque du Mac (`-macos-apple-silicon.dmg` / `-macos-intel.dmg`), la vérifie contre sa
+  ligne de `SHA256SUMS` (Windows garde son `.sha256`), la monte, copie Cleis.app à côté de
+  l'actuelle (`ditto`, signature gardée, `codesign --verify`), puis un petit script attend la fin de
+  Cleis, échange les deux et rouvre. Téléchargée par Cleis (sans `LSFileQuarantineEnabled`), la
+  copie ne porte pas la marque de quarantaine : Gatekeeper ne redemande rien. Reste (signature ad
+  hoc) : l'autorisation d'Accessibilité est rattachée à la signature exacte, donc redemandée après
+  chaque version ; correction gratuite possible : certificat auto-signé stable (à décider).
+- **D-190 (02/12/2026) — sections qui s'enroulent, rappels dans la cloche.** Retours de
+  l'utilisateur avant la 0.3.5 : (1) `ui::fold_section` : les dossiers de My vault, des
+  organisations et des Contacts, From Cleis et Reminders du calendrier, le bloc toggle de la
+  Library se déroulent depuis leur titre et s'y enroulent (hauteur mesurée à la dernière image
+  ouverte), **seulement juste après le clic** (`mark_leaving("unfold-<clé>")` /
+  `("fold-<clé>")`) : avant, l'animation d'ouverture rejouait quand le volet était redessiné
+  ailleurs (bord d'une fenêtre latérale glissé : Reminders se vidait et sautait). `ui::fold_out`
+  retiré. `Session::leaving` prend des clés `String`. (2) Flèche du toggle : triangle plein
+  (`caretR`, `caretD`). (3) Les rappels du jour du calendrier (anniversaires, renouvellements,
+  lignes datées) dans la cloche de Cleis (`NoteKind::Mark`, bouton Open), sans doubler l'avis
+  annuel de D-179 ; réglage Preferences › Notifications › Calendar reminders
+  (`reminder_notice`, actif par défaut).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

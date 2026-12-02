@@ -422,3 +422,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Choix exclusif (`segmented`, `slide_seg`) : jamais de `.w(...)` sur lui ni sur ce qui
   l'enveloppe, le poser dans un `div().flex()` (un parent bloc étire son fond sous les options ;
   relevé deux fois, charte § 6). Relire chaque capture pour un fond plus large que son contenu.
+- Sections qui se replient (D-190) : `ui::fold_section(s, clé, replié, contenu)` ; le clic marque
+  `mark_leaving("unfold-<clé>")` ou `("fold-<clé>")` (`ui::panel_head` le fait avec son id,
+  `sidebar::fold_icon` avec sa clé) : sans marque, rien ne s'anime (une section redessinée
+  ailleurs reste immobile). Jamais `with_animation` d'ouverture à id fixe sur un volet.
+- Mise à jour sur Mac (D-189) : `update::replace_app` (image disque, `ditto`, script d'échange) ;
+  `verify(paquet, sommes, nom)` lit la ligne du fichier dans `SHA256SUMS`.

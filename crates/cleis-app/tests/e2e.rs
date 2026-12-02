@@ -4864,6 +4864,8 @@ fn show_filters_preferences_and_backups(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("set-Navigation", cx));
     assert!(window_has(cx, h, "navigation-title") && window_has(cx, h, "sub-Sidebar shortcuts"));
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    // 02/12/2026: the Notifications card grew a line; Startup is brought into view first.
+    act(cx, h, |w, cx| w.click("sub-Startup", cx));
     act(cx, h, |w, cx| w.click("start", cx));
     assert!(window_has(cx, h, "start-vault:personal"));
     act(cx, h, |w, cx| w.click("start-vault:personal", cx));
@@ -9919,6 +9921,61 @@ fn yearly_renewal_notice(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("renewal-notice", cx));
     assert_eq!(renewals(cx), 0);
     assert!(!window_has(cx, h, "bell"));
+}
+
+/// 02/12/2026: the calendar's reminders of the day are in the bell too (here a monthly renewal,
+/// which the yearly notice of D-179 does not tell); Open shows the item; Settings › Preferences
+/// › Notifications › Calendar reminders turns them off.
+#[gpui_kit::test]
+fn reminders_of_the_day_in_the_bell(cx: &mut TestAppContext) {
+    use cleis_core::entry::Subscription;
+    use cleis_core::money::{Money, Period};
+    let (_dir, h, app) = demo_open(cx);
+    let today = cleis_app::screens::agenda::today();
+    let (y, m, d) = cleis_core::work::ymd(today);
+    let id = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        for e in s.entries.iter_mut() {
+            e.renewal = None;
+            e.more_plans.clear();
+        }
+        let e = &mut s.entries[0];
+        e.subscription = Subscription::Active;
+        e.price = Some(Money::new(1_000, "EUR", Some(Period::Month)));
+        e.renewal = Some(format!("{y:04}-{m:02}-{d:02}"));
+        s.prefs.calendar.renewals = true;
+        s.prefs.calendar.off.remove("renewals");
+        let id = e.id;
+        cx.notify();
+        id
+    });
+    cx.run_until_parked();
+    let marks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::agenda_org::notes(s)
+                .into_iter()
+                .filter(|n| n.key.starts_with("mark:"))
+                .map(|n| n.key)
+                .collect::<Vec<_>>()
+        })
+    };
+    let keys = marks(cx);
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    act(cx, h, |w, cx| w.click("bell", cx));
+    act(cx, h, |w, cx| w.click(format!("mark-open-{}", keys[0]), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.selected, Some(id));
+        assert!(!s.agenda.bell, "the bell closes");
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Notifications", cx));
+    act(cx, h, |w, cx| w.click("reminder-notice", cx));
+    assert!(marks(cx).is_empty());
 }
 
 /// Audit of 02/12/2026: every tool of "/" put in a page, drawn, copied, moved, printed

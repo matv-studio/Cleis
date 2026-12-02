@@ -1365,6 +1365,9 @@ pub enum NoteKind {
     /// D-180 (mockup 54): an organization moved; the app followed at its sync. Its name, where
     /// it is now.
     Moved(String, String),
+    /// 02/12/2026: one of the calendar's reminders of the day (a birthday, a renewal, a dated
+    /// row), the setting "Calendar reminders" on.
+    Mark(work::Mark),
 }
 
 /// D-179: a yearly renewal is said now (the bell shows even without the Calendar tab).
@@ -1411,6 +1414,38 @@ fn renewal_notes(s: &Session, today: i64, out: &mut Vec<Note>) {
                 kind: NoteKind::Renewal(e.id, name, day, p.price.clone()),
             });
         }
+    }
+}
+
+/// The calendar's reminders of the day (02/12/2026), as its Reminders panel lists them; a yearly
+/// renewal already told (D-179) is not told twice. Two rows of a table alike: one note.
+fn mark_notes(s: &Session, today: i64, out: &mut Vec<Note>) {
+    if !s.prefs.reminder_notice {
+        return;
+    }
+    for m in super::agenda::marks(s, today, today) {
+        if m.kind == work::MarkKind::Renewal
+            && out.iter().any(|n| {
+                matches!(&n.kind, NoteKind::Renewal(e, _, d, _) if Some(*e) == m.entry && *d == today)
+            })
+        {
+            continue;
+        }
+        let what = m
+            .entry
+            .map(|e| e.to_string())
+            .or(m.contact.map(|c| c.to_string()))
+            .or(m.table.map(|t| format!("{t}:{}", m.title)))
+            .unwrap_or_else(|| m.title.clone());
+        let key = format!("mark:{:?}:{what}:{today}", m.kind);
+        if out.iter().any(|n| n.key == key) {
+            continue;
+        }
+        out.push(Note {
+            key,
+            at: local_ts(today, 0),
+            kind: NoteKind::Mark(m),
+        });
     }
 }
 
@@ -1493,6 +1528,7 @@ pub fn notes(s: &Session) -> Vec<Note> {
         }
     }
     renewal_notes(s, today, &mut out);
+    mark_notes(s, today, &mut out);
     // D-180: the organizations that moved (their app followed by itself).
     for o in s.all_orgs() {
         if let Some((to, at)) = &o.ui.moved_to {
@@ -1629,8 +1665,10 @@ fn bell_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
     }
     for n in all.iter().take(30) {
         let sec = if n.at >= start_of_day
-            || matches!(n.kind, NoteKind::Soon(_) | NoteKind::Renewal(..))
-        {
+            || matches!(
+                n.kind,
+                NoteKind::Soon(_) | NoteKind::Renewal(..) | NoteKind::Mark(_)
+            ) {
             "Today"
         } else {
             "Earlier"
@@ -2007,6 +2045,41 @@ fn note_row(
             crate::trf!("Now on {}", to),
             div(),
         ),
+        NoteKind::Mark(m) => {
+            let title = match m.kind {
+                work::MarkKind::Renewal => crate::trf!("{} renews today", m.title),
+                work::MarkKind::Birthday => crate::trf!("{}'s birthday today", m.title),
+                work::MarkKind::Row => crate::trf!("{} today", m.title),
+            };
+            let line = match &m.price {
+                Some(p) => format!("{} · {}", short_date(m.day), crate::format::money(p, false)),
+                None => short_date(m.day),
+            };
+            let (entry, contact, page) = (m.entry, m.contact, m.page);
+            (
+                div()
+                    .size(px(26.))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(t.surface_active)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(super::agenda::mark_icon(m.kind), 13., t.text_muted)),
+                title,
+                line,
+                div().flex().gap(px(6.)).child(
+                    small_btn(format!("mark-open-{}", n.key), t, "Open", false)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(s) = this.session() {
+                                s.agenda.bell = false;
+                            }
+                            this.open_mark(entry, contact, page, window, cx)
+                        }))
+                        .test_support(),
+                ),
+            )
+        }
         NoteKind::Renewal(entry, name, day, price) => {
             let entry = *entry;
             let left = day - today();

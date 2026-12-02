@@ -303,6 +303,10 @@ pub struct Preferences {
     /// D-179: a notification two weeks before a yearly subscription renews.
     #[serde(default = "yes")]
     pub renewal_notice: bool,
+    /// 02/12/2026: the calendar's reminders of the day (birthdays, renewals, dated rows) in the
+    /// notifications too.
+    #[serde(default = "yes")]
+    pub reminder_notice: bool,
     pub open_at_login: bool,
     /// View shown after unlocking: `all`, `favorites` or `contacts`.
     pub start_in: String,
@@ -491,6 +495,7 @@ impl Default for Preferences {
             clipboard_clear_secs: Some(30),
             clipboard_after_paste: false,
             renewal_notice: true,
+            reminder_notice: true,
             open_at_login: true,
             not_duplicates: Default::default(),
             start_in: "all".into(),

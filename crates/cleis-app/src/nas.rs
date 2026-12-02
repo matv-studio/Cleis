@@ -374,12 +374,12 @@ pub fn package_bytes(file: &str) -> Result<Vec<u8>, String> {
         let (name, line) = archive_in(&sums, version).ok_or("no server archive in this version")?;
         let entry = archive_entry(file).ok_or_else(|| format!("{file}: not a server file"))?;
         let archive = crate::update::download(&format!("{base}{name}"))?;
-        crate::update::verify(&archive, line)?;
+        crate::update::verify(&archive, line, name)?;
         return extract(&archive, &entry);
     }
     let bytes = crate::update::download(&format!("{base}{file}"))?;
     let sums = crate::update::download(&format!("{base}{file}.sha256"))?;
-    crate::update::verify(&bytes, &String::from_utf8_lossy(&sums))?;
+    crate::update::verify(&bytes, &String::from_utf8_lossy(&sums), file)?;
     Ok(bytes)
 }
 

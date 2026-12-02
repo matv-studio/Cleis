@@ -192,7 +192,11 @@ fn main() {
                             version: v.clone(),
                             prerelease: true,
                             page: String::new(),
-                            package: Some((String::new(), String::new())),
+                            package: Some(cleis_app::update::Package {
+                                name: String::new(),
+                                url: String::new(),
+                                sums: String::new(),
+                            }),
                         });
                         app.update.confirm = menu.as_deref() == Some("update");
                     }

@@ -616,7 +616,7 @@ pub fn dated_tables(s: &Session) -> Vec<(cleis_core::PageId, String, String)> {
     v
 }
 
-fn mark_icon(k: MarkKind) -> &'static str {
+pub(crate) fn mark_icon(k: MarkKind) -> &'static str {
     match k {
         MarkKind::Renewal => "key",
         MarkKind::Birthday => "gift",
@@ -1042,9 +1042,6 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     // Folded until opened (01/12/2026): the key records it open.
     let layers_folded = !s.prefs.folded_sections.contains("cal-sec-cleis-open");
     let tables = table_layers(s, t, cx);
-    let n_layers = tables.len()
-        + usize::from(!p.off.contains("renewals"))
-        + usize::from(!p.off.contains("birthdays"));
     let layers = div()
         .flex()
         .flex_col()
@@ -1072,12 +1069,6 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             ))
         })
         .children(tables);
-    // D-184: folded, the lines roll up; the same lines, drawn by whichever part shows.
-    let (layers, layers_closing) = if layers_folded {
-        (div(), layers)
-    } else {
-        (layers, div())
-    };
     div()
         .w(px(side_w(s)))
         .flex_none()
@@ -1160,37 +1151,14 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     )
                     .test_support(),
                 )
-                .when(
-                    layers_folded && crate::ui::leaving(s, "cal-sec-cleis-open").is_some(),
-                    |d| {
-                        let full = n_layers as f32 * 30. + 4.;
-                        d.child(crate::ui::fold_out(
-                            "cal-sec-cleis",
-                            full,
-                            div().child(layers_closing),
-                        ))
-                    },
-                )
-                .when(!layers_folded, |d| {
-                    // Unrolled from the heading down: its height grows, its lines appear.
-                    use gpui_kit::AnimationExt;
-                    let full = n_layers as f32 * 30. + 4.;
-                    d.child(
-                        div().overflow_hidden().child(layers).with_animation(
-                            "cal-sec-cleis-in",
-                            gpui_kit::Animation::new(std::time::Duration::from_millis(180))
-                                .with_easing(gpui_kit::ease_out_quint()),
-                            move |d, v| {
-                                // Whole once there (the estimate never clips a line).
-                                if v >= 1. {
-                                    d
-                                } else {
-                                    d.max_h(px(full * v)).opacity(0.4 + 0.6 * v)
-                                }
-                            },
-                        ),
-                    )
-                }),
+                // D-184, 02/12/2026: its lines roll up into the heading or unroll from it,
+                // only right after a click (a side window resized leaves them still).
+                .children(crate::ui::fold_section(
+                    s,
+                    "cal-sec-cleis",
+                    layers_folded,
+                    layers,
+                )),
         )
 }
 
@@ -3748,11 +3716,6 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .test_support(),
         );
     }
-    let (rem, rem_closing) = if s.prefs.folded_sections.contains("cal-sec-reminders") {
-        (div(), rem)
-    } else {
-        (rem, div())
-    };
     let column = div()
         .w(px(panel_w(s)))
         .flex_none()
@@ -3897,7 +3860,6 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         // 02/12/2026: Reminders folds as From Cleis does (open until folded; a thin line then).
         .when(!reminders.is_empty(), |d| {
             let folded = s.prefs.folded_sections.contains("cal-sec-reminders");
-            let full = reminders.len().min(6) as f32 * 26. + 4.;
             d.child(
                 div()
                     .px(px(6.))
@@ -3919,38 +3881,12 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                         .child(icon("bell", 13., t.text_faint))
                         .test_support(),
                     )
-                    .when(
-                        folded && crate::ui::leaving(s, "cal-sec-reminders").is_some(),
-                        |d| {
-                            d.child(crate::ui::fold_out(
-                                "cal-sec-reminders",
-                                full,
-                                div().px(px(4.)).child(rem_closing),
-                            ))
-                        },
-                    )
-                    .when(!folded, |d| {
-                        // Unrolled from the heading down, as From Cleis.
-                        use gpui_kit::AnimationExt;
-                        d.child(
-                            div()
-                                .px(px(4.))
-                                .overflow_hidden()
-                                .child(rem)
-                                .with_animation(
-                                    "cal-sec-reminders-in",
-                                    gpui_kit::Animation::new(std::time::Duration::from_millis(180))
-                                        .with_easing(gpui_kit::ease_out_quint()),
-                                    move |d, v| {
-                                        if v >= 1. {
-                                            d
-                                        } else {
-                                            d.max_h(px(full * v)).opacity(0.4 + 0.6 * v)
-                                        }
-                                    },
-                                ),
-                        )
-                    }),
+                    .children(crate::ui::fold_section(
+                        s,
+                        "cal-sec-reminders",
+                        folded,
+                        div().px(px(4.)).child(rem),
+                    )),
             )
         });
     div()
@@ -5227,7 +5163,7 @@ impl CleisApp {
     }
 
     /// A renewal opens its item in the Vault, a birthday its contact, a table's row its page.
-    fn open_mark(
+    pub(crate) fn open_mark(
         &mut self,
         entry: Option<cleis_core::EntryId>,
         contact: Option<cleis_core::ContactId>,

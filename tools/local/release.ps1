@@ -28,7 +28,7 @@ if ($Tests) { & "$here\check.ps1" -Sha $sha; Check 'tests' }
 
 Step 'Linux (WSL)'
 $wslOut = '/mnt/' + $out.Substring(0, 1).ToLower() + ($out.Substring(2) -replace '\\', '/')
-wsl.exe -d $wslDistro -u root -- bash -lc "curl -fsSL https://raw.githubusercontent.com/matv-studio/Cleis/$sha/tools/local/linux-build.sh -o /tmp/linux-build.sh && bash /tmp/linux-build.sh $sha '$wslOut'"
+wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "curl -fsSL https://raw.githubusercontent.com/matv-studio/Cleis/$sha/tools/local/linux-build.sh -o /tmp/linux-build.sh && bash /tmp/linux-build.sh $sha '$wslOut'"
 Check 'Linux build'
 
 Step 'Windows'
