@@ -1,5 +1,13 @@
 # Cleis — état
 
+## 02/12/2026 soir (D-188, builds locaux)
+- Brouillon v0.3.5 complet (6 fichiers) créé le 02/12 au soir : Apple silicon construit sur l'iMac,
+  reste repris du flux GitHub 46896608310. À ouvrir sur un Mac Apple silicon, puis publier.
+- D-188 : `tools/local/` (check, release, win-build, linux-build, mac-package, detach) ; `tag.yml`
+  sans build par défaut ; `licenses.py --target`. Méthode : doc projet `claude/build-ci-versions.md`.
+- Prochaines étapes : WSL Ubuntu 22.04 dans `C:\MATV_LOCAL\_Outils\wsl` (redémarrage du PC
+  demandé), passage d'essai complet `release.ps1 -NoDraft`, secret Google sur le PC.
+
 ## 30/11 – 01/12/2026 (0.3.0 à 0.3.2 ; 0.3.2 en brouillon le 01/12)
 - Maquettes du travail validées (D-147) ; développement commencé, builds d'essai **Windows
   seulement** (demande de l'utilisateur).

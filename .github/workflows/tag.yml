@@ -2,8 +2,9 @@ name: Tag
 
 # A version's tag, made by GitHub Actions (as in Revel): the session that prepares a version cannot
 # push a tag itself. Run by hand (a dispatch, on main) with the version and the commit validated by
-# the user: tags that commit `vX.Y.Z` (author Claude, D-41) and starts the Build workflow on the tag
-# (its DRAFT release, published by a person). One branch only (28/11/2026): no request branch.
+# the user: tags that commit `vX.Y.Z` (author Claude, D-41). One branch only (28/11/2026).
+# D-188: a version is built on the user's machines (PC, iMac) and its draft made there; the Build
+# workflow runs on the tag only when asked (input `build`, the safety net when a machine is away).
 
 on:
   workflow_dispatch:
@@ -14,6 +15,10 @@ on:
       commit:
         description: Commit of main validated by the user (full or short SHA)
         required: true
+      build:
+        description: Also build every installer on GitHub and make the draft there (safety net)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -58,6 +63,7 @@ jobs:
           git push origin "refs/tags/$TAG"
       # A tag pushed with GITHUB_TOKEN starts no workflow; a dispatch does.
       - name: Build the draft release
+        if: inputs.build
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.version }}

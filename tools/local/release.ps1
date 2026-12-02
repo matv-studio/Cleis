@@ -1,0 +1,64 @@
+﻿# Cleis: a version built on the user's machines (D-188), run on the PC:
+#   Linux servers + QNAP + server archive (WSL), Windows installer (PC), both Mac disk images (iMac,
+#   over SSH: host `imac` in ~/.ssh/config), SHA256SUMS, then the DRAFT release (gh, published by a
+#   person). The tag must exist already (tag.yml, author Claude).
+# Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft]
+#   -Tests: run the Windows and Mac tests first (check.ps1); -NoDraft: build only.
+# Output: C:\MATV_LOCAL\_Interne\_ci\cleis\<version>\ (server\, dist\).
+param([Parameter(Mandatory)] [string] $Version, [switch] $NoDraft, [switch] $Tests)
+# Native tools (ssh, scp, wsl, gh) are judged by their exit codes, not by what they write on stderr.
+$ErrorActionPreference = 'Continue'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ci = 'C:\MATV_LOCAL\_Interne\_ci\cleis'
+$out = "$ci\$Version"
+$gh = 'C:\Program Files\GitHub CLI\gh.exe'
+$imacRepo = 'Documents/MATV_LOCAL/Cleis/cleis'
+$wslDistro = 'Ubuntu-22.04'
+function Step([string] $what) { Write-Output "== $(Get-Date -Format HH:mm:ss) $what" }
+function Check([string] $what) { if ($LASTEXITCODE -ne 0) { throw "failed: $what (exit $LASTEXITCODE)" } }
+
+if ($Version -notmatch '^v\d+\.\d+\.\d+$') { throw 'version must be vX.Y.Z' }
+$sha = (& $gh api "repos/matv-studio/Cleis/commits/$Version" --jq .sha).Trim(); Check "tag $Version on GitHub"
+$short = $sha.Substring(0, 7)
+Step "$Version = $short"
+if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+New-Item -ItemType Directory -Force "$out\server", "$out\dist" | Out-Null
+
+if ($Tests) { & "$here\check.ps1" -Sha $sha; Check 'tests' }
+
+Step 'Linux (WSL)'
+$wslOut = '/mnt/' + $out.Substring(0, 1).ToLower() + ($out.Substring(2) -replace '\\', '/')
+wsl.exe -d $wslDistro -u root -- bash -lc "curl -fsSL https://raw.githubusercontent.com/matv-studio/Cleis/$sha/tools/local/linux-build.sh -o /tmp/linux-build.sh && bash /tmp/linux-build.sh $sha '$wslOut'"
+Check 'Linux build'
+
+Step 'Windows'
+& "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist"; Check 'Windows build'
+
+foreach ($label in 'apple-silicon', 'intel') {
+  Step "Mac $label (iMac)"
+  ssh imac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
+  scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "imac:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
+  ssh imac "cd ~/$imacRepo && git fetch --quiet --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
+  Check "Mac $label"
+}
+scp -q "imac:Documents/MATV_LOCAL/Cleis/$Version/dist/*.dmg" "$out\dist\"; Check 'disk images from the iMac'
+
+Step 'SHA256SUMS'
+$expected = "Cleis-$($Version.Substring(1))-$short-macos-apple-silicon.dmg", "Cleis-$($Version.Substring(1))-$short-macos-intel.dmg",
+  "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe", "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe.sha256",
+  "Cleis-Server-$($Version.Substring(1))-$short.zip"
+foreach ($f in $expected) { if (-not (Test-Path "$out\dist\$f")) { throw "missing: $f" } }
+$lines = Get-ChildItem "$out\dist" -File | Where-Object { $_.Name -notlike '*.sha256' -and $_.Name -ne 'SHA256SUMS' } | Sort-Object Name |
+  ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+[IO.File]::WriteAllText("$out\dist\SHA256SUMS", ($lines -join "`n") + "`n")
+Get-Content "$out\dist\SHA256SUMS"
+
+if ($NoDraft) { Step "OK (no draft): $out\dist"; exit 0 }
+Step 'Draft release'
+# The notes come with the code (the Windows step checked the copy out at the tag).
+$notes = "$ci\depot\docs\notes\$Version.md"
+if (-not (Test-Path $notes)) { $notes = "$out\notes.md"; [IO.File]::WriteAllText($notes, "Draft: write the notes in docs/notes/$Version.md.`n") }
+$files = (Get-ChildItem "$out\dist" -File).FullName
+& $gh release create $Version @files --repo matv-studio/Cleis --draft --verify-tag --title "Cleis $Version" --notes-file $notes
+Check 'gh release create'
+Step 'OK'

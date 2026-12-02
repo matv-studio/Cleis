@@ -47,18 +47,22 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   lignes `Co-Authored-By` et `Claude-Session`.
 - **Une seule branche : `main`** (demande du 28/11/2026, D-106). Tout est commité et poussé sur `main` ;
   ni autre branche, ni PR, ni fusion. `main` reste vert (CI à chaque poussée).
-- Version (D-77, D-106) : la session ne pousse pas d'étiquette elle-même (proxy). Build Windows d'essai :
-  `gh api -X POST repos/matv-studio/Cleis/actions/workflows/release.yml/dispatches -f ref=main`
-  (`-F 'inputs[macos]=true'` pour macOS Apple silicon + Intel, gratuit : dépôt public, D-107 ; `-f 'inputs[only]=mac-intel'`
-  ou `mac-apple-silicon` : ce seul build, sans Windows, D-125), installateur dans les
-  artefacts du flux ; **quand l'utilisateur valide** : `gh api -X POST
-  repos/matv-studio/Cleis/actions/workflows/tag.yml/dispatches -f ref=main -f 'inputs[version]=vX.Y.Z'
-  -f 'inputs[commit]=<sha>'` : `tag.yml` pose l'étiquette (auteur Claude) et lance `release.yml` sur
-  elle (brouillon). Suivi : `gh api repos/matv-studio/Cleis/releases`. Notes **en anglais seulement**
-  (D-86) dans `docs/notes/vX.Y.Z.md` avant l'étiquette : le brouillon les reprend ; l'utilisateur publie.
-  Notes à corriger après coup : `notes.yml` (dispatch, `inputs[version]`). Une étiquette construit tout, macOS compris (D-107) ; fichiers d'une version : D-108. Le proxy refuse l'envoi de
-  fichiers à une version (build macOS lancé à part : le donner à l'utilisateur, qui l'ajoute au
-  brouillon). Secours : script `etiquette-vX.Y.Z.bat` dans `C:\MATV_LOCAL\_Interne\Cleis\`.
+- Version (D-77, D-106, **D-188**) : construite sur les machines de l'utilisateur, pas sur GitHub.
+  Méthode commune : doc projet `claude/build-ci-versions.md` (PC, iMac, accès SSH de Claude, outils
+  sous `MATV_LOCAL/_Outils`). Scripts du dépôt `tools/local/` (`check.ps1`, `release.ps1`,
+  `win-build.ps1`, `linux-build.sh` dans WSL, `mac-package.sh` sur l'iMac, `detach.ps1` : hors de la
+  session SSH), lancés par Claude depuis sa machine virtuelle sur le PC : `ssh -i ~/.ssh/claude_ed25519
+  matv@192.168.5.32` (clé : `C:\MATV_LOCAL\_Interne\_ci\ssh\`, à copier dans `~/.ssh`, `chmod 600`).
+  Ordre : notes **en anglais seulement** (D-86) dans `docs/notes/vX.Y.Z.md`, commit « Version », CI
+  verte ; `check.ps1 -Sha <sha>` (essais Windows + Mac) ; **quand l'utilisateur valide** :
+  `gh api -X POST repos/matv-studio/Cleis/actions/workflows/tag.yml/dispatches -f ref=main -f
+  'inputs[version]=vX.Y.Z' -f 'inputs[commit]=<sha>'` (étiquette, auteur Claude) ; puis
+  `release.ps1 -Version vX.Y.Z` via `detach.ps1` (journal) : Linux + QNAP (WSL), Windows, deux Mac,
+  `SHA256SUMS`, brouillon par le `gh` du PC (compte matv-studio, accepté). L'utilisateur publie.
+  Secours GitHub : `tag.yml` avec `-F 'inputs[build]=true'`, ou `release.yml` en dispatch
+  (`inputs[macos]`, `inputs[only]`). Fichiers d'une version : D-108. Notes à corriger après coup :
+  `notes.yml`. Secret Google des builds locaux : `_Outils/secrets/cleis.env` (posé par l'utilisateur,
+  jamais lu par Claude).
 - Langue : anglais pour l'interface et le code (interface traduite par `i18n/fr.json`) ; notes de
   version en anglais seulement (D-86).
 - Chiffrement : aucune primitive écrite à la main ; tout passe par `cleis-crypto`, qui fixe les formats

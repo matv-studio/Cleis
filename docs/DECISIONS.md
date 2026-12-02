@@ -2408,6 +2408,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     « Cleis server » pour le programme (retirée par `uninstall`), le pare-feu bloquant par défaut
     les connexions entrantes.
 
+- **D-188 (02/12/2026) — versions construites sur les machines de l'utilisateur.** Demande de
+  l'utilisateur : un build GitHub prenait 40 minutes et plus (Windows refaisait les essais de la
+  CI, aucun cache, les Mac à la suite) et la machine Mac Apple silicon gratuite manquait souvent
+  (job annulé faute de machine, 0.3.4 et 0.3.5). Désormais : essais Linux et CI dans la session et
+  sur GitHub (filet de sécurité, inchangé) ; essais Windows et Mac, puis builds, sur le PC (i7-13700K)
+  et l'iMac 2019 (i9, Sequoia 15.7, Command Line Tools 16.4, cibles macOS 10.15 Intel et 11.0 Apple
+  silicon construites sur lui) ; Linux (serveur musl x86_64 et arm64 par cargo-zigbuild, paquets
+  QNAP) dans WSL Ubuntu 22.04 sur le PC. Scripts `tools/local/` (mêmes étapes que `release.yml`, à
+  tenir ensemble), lancés par Claude par SSH (clé à lui, autorisée sur le PC et l'iMac, retirable).
+  `tag.yml` ne lance plus `release.yml` que sur demande (`inputs[build]`). Brouillon créé par le `gh`
+  du PC, compte matv-studio (accord de l'utilisateur : « c'est moi »). `tools/licenses.py --target`
+  : les licences de la cible, pas de la machine (un build Apple silicon fait sur Intel). Mesures :
+  build Apple silicon à froid 8 min 58 s sur l'iMac, image disque environ 1 minute.
+  Limites : la version Apple silicon n'est jamais exécutée sur l'iMac Intel (à ouvrir sur un Mac
+  M1 avant publication) ; le jour où un outil exigera mieux que Sequoia, retour au GitHub pour les
+  Mac. Le brouillon de la 0.3.5 est le premier fait ainsi (Apple silicon de l'iMac, reste du build
+  GitHub ; sa liste de licences Mac est celle de l'hôte Intel, 4 crates de plus, sans manque).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

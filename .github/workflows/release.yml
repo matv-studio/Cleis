@@ -3,7 +3,8 @@ name: Build
 # Release builds of the desktop app.
 # - Run by hand on main (a dispatch): Windows installer (D-75) as a workflow artifact; macOS too
 #   when asked (input `macos`). Input `only`: a single Mac build, without Windows (a quick test).
-# - A `v*` tag (tag.yml dispatches this workflow on it): every build, attached to a DRAFT release
+# - A `v*` tag (tag.yml dispatches this workflow on it only when asked, D-188: versions are built
+#   on the user's PC and iMac by tools/local/): every build, attached to a DRAFT release
 #   that a person reviews and publishes.
 # Order (D-107): servers (Linux, QNAP) > Windows > macOS Apple silicon > macOS Intel. The repository
 # is public: standard GitHub-hosted runners, macOS included, cost no minutes.
