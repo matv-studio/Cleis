@@ -426,5 +426,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `mark_leaving("unfold-<clé>")` ou `("fold-<clé>")` (`ui::panel_head` le fait avec son id,
   `sidebar::fold_icon` avec sa clé) : sans marque, rien ne s'anime (une section redessinée
   ailleurs reste immobile). Jamais `with_animation` d'ouverture à id fixe sur un volet.
+  Essais : cliquer dans une section qu'on vient de dérouler demande d'abord
+  `advance_clock(400 ms)` + `run_until_parked` (sinon la hauteur animée, en temps réel, coupe les
+  lignes et le clic tombe à côté).
 - Mise à jour sur Mac (D-189) : `update::replace_app` (image disque, `ditto`, script d'échange) ;
   `verify(paquet, sommes, nom)` lit la ligne du fichier dans `SHA256SUMS`.

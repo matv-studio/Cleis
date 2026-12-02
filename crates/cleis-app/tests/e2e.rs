@@ -7522,6 +7522,10 @@ fn calendar_layers_from_settings_and_tables(cx: &mut TestAppContext) {
     // From Cleis starts folded (01/12/2026): unfolded by its heading.
     assert!(!window_has(cx, h, "layer-birthdays"));
     act(cx, h, |w, cx| w.click("cal-sec-cleis", cx));
+    // Its unrolling clips its rows (real time) until the mark is gone (D-190): let it finish.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
     // Birthdays ticked in the sidebar, then turned off in Settings: gone from both.
     assert!(window_has(cx, h, "layer-birthdays"));
     let on = app.read_with(cx, |a, _| {
