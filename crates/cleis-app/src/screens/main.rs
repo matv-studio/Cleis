@@ -24,6 +24,8 @@ pub fn render(
     app.ensure_editor(window, cx);
     app.ensure_contact_editor(window, cx);
     app.ensure_org_inputs(window, cx);
+    app.ensure_sending(window, cx);
+    app.apply_pending_preset(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
     app.ensure_library(window, cx);

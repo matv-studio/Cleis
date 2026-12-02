@@ -2385,6 +2385,29 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     `LibraryUi::kids_cache`, vidé avant et après la barre latérale). Essai
     `many_imported_files_stay_quick` (`CLEIS_PERF_PAGES`, `CLEIS_PERF_PHOTOS` pour grossir).
 
+- **D-187 (02/12/2026) — envoi du serveur réglé depuis Cleis (maquette 57 validée), serveur
+  Windows interne.**
+  - Settings › Server : cartes E-mail, SMS et Sign-in with Google or Microsoft
+    (`screens/sending.rs`), pour qui a le droit Rules (Super Admin), organisations à serveur
+    seulement. E-mail : menu Fournisseur (OVHcloud MX Plan, OVHcloud Email Pro, Microsoft 365,
+    Google, Custom) qui remplit serveur, port et chiffrement ; les cases restent modifiables ;
+    Custom laisse remplir. Send a test (à mon adresse), Save, Turn off ; état « Set up »,
+    « Working · test sent … », « Not set up · codes shown in Cleis ».
+  - Serveur : `GET/POST /v1/sending` et `POST /v1/sending/test` (Perm::Rules) ;
+    `App::settings` (`RwLock<Config>`, lu par `config()`), `set_sending` réécrit
+    `cleis-server.toml` (`Config::save`, en-tête de notes gardé, écriture atomique) et applique
+    sans redémarrer. Secrets jamais relus : mot de passe SMTP et secret client rendus `Some("")`
+    quand ils existent, valeurs des en-têtes SMS `••••` ; un secret laissé vide ou `••••` garde
+    l'ancien. Journal : Policy changed, note « Sending · section ». Essais `sending_set_from_the_app`
+    (serveur), `server_email_set_from_settings` (appli contre un vrai serveur).
+  - Serveur Windows interne (question de l'utilisateur) : gardé tel quel, pas d'installateur
+    serveur à part (D-108) — on installe Cleis sur le serveur et Move › This computer depuis lui.
+    Corrigé : après un déplacement « This computer », le dossier est retenu comme hébergé ici
+    (`Local::host_dir`) et le service est installé aussitôt (fenêtre UAC ; jamais dans les essais
+    et la démo) ; `cleis-server install` ajoute sous Windows la règle de pare-feu entrante
+    « Cleis server » pour le programme (retirée par `uninstall`), le pare-feu bloquant par défaut
+    les connexions entrantes.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

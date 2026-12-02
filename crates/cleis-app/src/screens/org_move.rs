@@ -53,6 +53,9 @@ pub struct MoveState {
     pub busy: Option<&'static str>,
     pub error: Option<String>,
     pub switched: bool,
+    /// Moved to this computer: the server's folder, remembered as hosted here once the members
+    /// switch, and made to start with the system (02/12/2026).
+    pub here_dir: Option<std::path::PathBuf>,
 }
 
 impl MoveState {
@@ -67,6 +70,7 @@ impl MoveState {
             busy: None,
             error: None,
             switched: false,
+            here_dir: None,
         }
     }
 }
@@ -94,7 +98,7 @@ pub fn shown() -> bool {
 
 enum MoveEvent {
     Step(&'static str),
-    Copied(Result<(String, u64), String>),
+    Copied(Result<(String, u64, Option<std::path::PathBuf>), String>),
 }
 
 impl CleisApp {
@@ -188,11 +192,12 @@ impl CleisApp {
             let step = |s: &'static str| {
                 let _ = tx.send_blocking(MoveEvent::Step(s));
             };
-            let run = || -> Result<(String, u64), String> {
+            let run = || -> Result<(String, u64, Option<std::path::PathBuf>), String> {
                 let db = conn
                     .send("GET", "/v1/backup", None)
                     .map_err(|e| e.to_string())?;
                 let size = db.len() as u64;
+                let mut here = None;
                 let address = match place {
                     crate::screens::org::OrgPlace::Here => {
                         let exe =
@@ -226,6 +231,7 @@ impl CleisApp {
                         }
                         step("Starting the server");
                         crate::host::ensure_running(&exe, &dir, port)?;
+                        here = Some(dir.clone());
                         crate::host::addresses(port)
                             .into_iter()
                             .next()
@@ -266,7 +272,7 @@ impl CleisApp {
                 if r.status != 200 {
                     return Err(crate::trf!("The new place answers HTTP {}", r.status));
                 }
-                Ok((address, size))
+                Ok((address, size, here))
             };
             let _ = tx.send_blocking(MoveEvent::Copied(run()));
         })
@@ -278,9 +284,10 @@ impl CleisApp {
                     if let Some(m) = app.moving() {
                         match ev {
                             MoveEvent::Step(s) => m.busy = Some(s),
-                            MoveEvent::Copied(Ok((address, size))) => {
+                            MoveEvent::Copied(Ok((address, size, here))) => {
                                 m.busy = None;
                                 m.address = Some(address);
+                                m.here_dir = here;
                                 if let Some(p) = m.copy.as_mut() {
                                     p.bytes = (size, size);
                                     p.done = true;
@@ -323,6 +330,8 @@ impl CleisApp {
         cx.spawn(async move |this, cx| {
             let r = task.await;
             this.update(cx, |app, cx| {
+                let path = app.path.clone();
+                let mut install_here = false;
                 match r {
                     Ok(_) => {
                         if let Some(s) = app.session()
@@ -335,12 +344,27 @@ impl CleisApp {
                             o.m.address = to.clone();
                             o.token = None;
                             o.again = true;
+                            let mut here = None;
                             if let Some(m) = o.ui.moving.as_mut() {
                                 m.switched = true;
+                                here = m.here_dir.clone();
+                            }
+                            // Moved here: hosted by this computer from now on.
+                            if let Some(dir) = here.clone() {
+                                o.local.host_dir = Some(dir);
+                                crate::org::save_local(&path, &o.m.key(), &o.local);
                             }
                             crate::org::save_memberships(s);
+                            if here.is_some() {
+                                install_here = true;
+                            }
                         }
                         app.toast(crate::trf!("Moved · Now on {}", to), cx);
+                        // It starts with the system: Windows asks for administrator rights
+                        // (never in the tests and the demo).
+                        if install_here && !app.no_shortcuts {
+                            app.org_install_host(cx);
+                        }
                     }
                     Err(e) => {
                         if let Some(m) = app.moving() {

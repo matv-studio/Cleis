@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-185,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-187,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -411,3 +411,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Library (D-186) : un aperçu passe par `lib_files::thumb` (réduit, trois à la fois) ; une
   liste de fichiers prend `uses_index` une fois ; l'arbre lit `kids_of` (index du dessin de la
   barre latérale), jamais `children` par ligne.
+- Envoi du serveur (D-187) : `App::config()` (copie) et `App::set_sending` (réécrit le fichier,
+  applique) ; jamais `App::settings` en écriture ailleurs. Côté appli : `screens/sending.rs`
+  (`SendingUi`, cases créées et remplies au dessin par `ensure_sending`, fournisseur choisi par
+  `pending_preset`). Capture de toute la page : `SIZE=1440x1900 ONLY=server-dark`.

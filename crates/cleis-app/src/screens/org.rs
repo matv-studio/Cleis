@@ -178,6 +178,8 @@ pub struct OrgUi {
     pub delete_org: Option<DeleteOrgForm>,
     /// Server › Move (mockup 54, D-181): the move under way.
     pub moving: Option<super::org_move::MoveState>,
+    /// Settings › Server › E-mail, SMS, Sign-in (mockup 57, D-187).
+    pub sending: Option<super::sending::SendingUi>,
     /// D-181: this organization moved and the app followed: where it is now, and when.
     pub moved_to: Option<(String, i64)>,
 }
@@ -310,7 +312,7 @@ fn seg(
 
 /// A select box opening a menu of `(label, current)`; `pick(index)` on choice.
 #[allow(clippy::too_many_arguments)]
-fn select(
+pub(crate) fn select(
     id: &'static str,
     t: &Tokens,
     w: f32,
@@ -2101,6 +2103,10 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 ),
         )
         .children(server_keys(s, t, cx))
+        // Mockup 57 (D-187): what the server sends with, set from here.
+        .when(super::sending::shown(s), |d| {
+            d.children(super::sending::cards(s, t, cx))
+        })
         // Mockup 54 (D-181): the Super Admin moves the organization to another place; a
         // mockup, shown in the demo only (D-183).
         // D-181: a server's organization moves (a shared folder's: not yet).

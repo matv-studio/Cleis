@@ -434,7 +434,8 @@
   Preferences, captures `UI_LANG=fr design/tools/appshots.sh`). L'audit est terminé.
 
 ## Prochaines étapes
-1. Brouillon 0.3.3 non publié. Brouillon 0.3.4 (D-184, D-185) lancé le 02/12 : publication par l'utilisateur.
+1. Brouillons 0.3.3 et 0.3.4 non publiés ; 0.3.5 (D-186, D-187 : kit, e-mails, envoi du serveur
+   réglé depuis Cleis) à publier par l'utilisateur à leur place.
 2. Maquettes 56 validées et codées (D-186) : kit d'urgence complet, feuille de la clé
    d'organisation, e-mails HTML ; Library plus rapide avec beaucoup de fichiers. Si de très
    gros dossiers restent lents : listes virtualisées (fichiers d'un dossier, arbre). Ensuite

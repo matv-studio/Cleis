@@ -34,6 +34,7 @@ pub mod places;
 pub mod profile;
 pub mod quick_access;
 pub mod security;
+pub mod sending;
 pub mod settings;
 pub mod sidebar;
 pub mod sign_in;
