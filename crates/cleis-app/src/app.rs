@@ -925,6 +925,8 @@ impl CleisApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Heights measured by another window (an earlier test on this thread) do not apply here.
+        crate::ui::forget_fold_heights();
         // One tick per second keeps 2FA codes and their countdown current.
         let ticker = cx.spawn(async move |this, cx| {
             loop {

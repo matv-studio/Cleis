@@ -1819,6 +1819,11 @@ thread_local! {
         Default::default();
 }
 
+/// A new window measures its sections afresh (`fold_section`).
+pub fn forget_fold_heights() {
+    FOLD_HEIGHTS.with(|m| m.borrow_mut().clear());
+}
+
 /// A section's lines under its heading (02/12/2026: the side panels of the Vault and the
 /// Contacts, the calendar's From Cleis and Reminders, the Library's toggle block): unfolded, they
 /// unroll from the heading down (their height grows); folded, they roll up into it. Each plays
