@@ -29,6 +29,17 @@ if ($Tests) { & "$here\check.ps1" -Sha $sha -Mac $Mac; Check 'tests' }
 
 Step 'Linux (WSL)'
 $wslOut = '/mnt/' + $out.Substring(0, 1).ToLower() + ($out.Substring(2) -replace '\\', '/')
+# WSL starts one VM per Windows logon session: while a VM of another session (an SSH session that
+# ran wsl.exe) still holds the distribution's disk, ours fails (ERROR_SHARING_VIOLATION). That VM
+# stops by itself once idle: wait for it (up to 10 minutes) rather than fail.
+$env:WSL_UTF8 = '1'
+for ($i = 0; $i -lt 20; $i++) {
+  $probe = (& wsl.exe -d $wslDistro -u root -- true 2>&1 | Out-String)
+  if ($LASTEXITCODE -eq 0) { break }
+  if ($probe -notmatch 'SHARING_VIOLATION') { Write-Output $probe; break }
+  if ($i -eq 0) { Write-Output 'WSL disk held by another session; waiting' }
+  Start-Sleep 30
+}
 wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "curl -fsSL https://raw.githubusercontent.com/matv-studio/Cleis/$sha/tools/local/linux-build.sh -o /tmp/linux-build.sh && bash /tmp/linux-build.sh $sha '$wslOut'"
 Check 'Linux build'
 
