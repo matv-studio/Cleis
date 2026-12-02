@@ -1,5 +1,18 @@
 # Cleis — état
 
+## 02/12/2026 nuit (0.3.5 refaite, premier build entièrement local)
+- v0.3.5 étiquetée sur 432b15f (D-189, D-190), construite sur le PC (Linux WSL, Windows) et
+  l'iMac (deux Mac) par `release.ps1` en 34 min 40 s, contre 58 min à 1 h 58 sur GitHub (durées :
+  doc projet `claude/build-ci-versions.md` § 10). L'utilisateur avait publié une pré-version
+  v0.3.5 avec les fichiers de b1854a9 : fichiers remplacés par ceux de 432b15f avec son accord
+  (le texte de la pré-version n'a pas les trois puces de D-189/D-190, à reprendre si
+  l'utilisateur le veut).
+- Scripts : attente de la VM WSL d'une autre session, `git fetch --force --tags`, sortie de l'iMac
+  vidée et fichiers inattendus refusés, pas de second brouillon pour une étiquette déjà publiée.
+- Essais Mac par SSH : limités aux crates hors appli et `cleis-app --lib` (« En suspens » 21).
+- Prochaines étapes : ouvrir la version Apple silicon sur un Mac M1 ; certificat auto-signé
+  stable sur Mac (Accessibilité gardée d'une version à l'autre) à décider.
+
 ## 02/12/2026 soir (D-188, builds locaux)
 - Brouillon v0.3.5 complet (6 fichiers) créé le 02/12 au soir : Apple silicon construit sur l'iMac,
   reste repris du flux GitHub 46896608310. À ouvrir sur un Mac Apple silicon, puis publier.
