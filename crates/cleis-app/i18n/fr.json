@@ -2595,5 +2595,21 @@
   "{} pages": "{} pages",
   "With a birthday": "Avec un anniversaire",
   "With an e-mail": "Avec un e-mail",
-  "With a phone": "Avec un téléphone"
+  "With a phone": "Avec un téléphone",
+  "Enter your e-mail address": "Saisissez votre adresse e-mail",
+  "Your e-mail": "Votre e-mail",
+  "{} moved · Now on {}": "{} a déménagé · Maintenant sur {}",
+  "Moved · Now on {}": "Déménagé · Maintenant sur {}",
+  "From a server to a shared folder: not yet; choose a Cleis server": "D'un serveur vers un dossier partagé : pas encore ; choisissez un serveur Cleis",
+  "Choose where it goes": "Choisissez la destination",
+  "Copying the server's file": "Copie du fichier du serveur",
+  "Setting it up here": "Installation ici",
+  "Looking at the machine": "Examen de la machine",
+  "Checking the copy": "Vérification de la copie",
+  "The new place does not answer: {}": "La nouvelle place ne répond pas : {}",
+  "The new place answers HTTP {}": "La nouvelle place répond HTTP {}",
+  "Changes made during the copy stay on the old place: copy at a quiet time": "Les changements faits pendant la copie restent sur l'ancienne place : copiez à un moment calme",
+  "Enter the address and its administrator": "Saisissez l'adresse et son administrateur",
+  "NAS · {}": "NAS · {}",
+  "Linux server · {}": "Serveur Linux · {}"
 }

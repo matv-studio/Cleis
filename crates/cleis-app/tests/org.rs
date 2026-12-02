@@ -113,6 +113,9 @@ fn first_launch(
         act(cx, h, |w, cx| {
             w.click("org-name", cx);
             w.input(n, cx);
+            // D-184: an e-mail when the invitation brings none.
+            w.click("org-email", cx);
+            w.input("member@example-studio.com", cx);
         });
     }
     act(cx, h, |w, cx| {
@@ -582,6 +585,8 @@ fn organization_hosted_here(cx: &mut TestAppContext) {
         w.input("Example Studio", cx);
         w.click("create-me", cx);
         w.input("Lea Martin", cx);
+        w.click("create-email", cx);
+        w.input("lea@example-studio.com", cx);
         w.click("create-org", cx);
     });
     for _ in 0..50 {
@@ -1897,4 +1902,67 @@ fn contact_types_shared_with_member(cx: &mut TestAppContext) {
     session(cx, &hugo, |s| {
         assert!(!s.contact_types.iter().any(|t| t.id == tid));
     });
+}
+
+/// D-181: the Super Admin moves the organization to a server on this computer; the old one
+/// only says where it went, the app follows.
+#[gpui_kit::test]
+fn organization_moves_here(cx: &mut TestAppContext) {
+    if cleis_app::host::server_exe().is_none() {
+        assert!(
+            std::env::var_os("CLEIS_REQUIRE_ALL").is_none(),
+            "not run: cleis-server is not built"
+        );
+        eprintln!("skipped: cleis-server is not built");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    cleis_app::host::use_dir(dir.path().join("moved"));
+    let (addr, code) = server(dir.path().join("old"));
+    let (h, app) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, h, &addr, &code, Some("Lea Martin"));
+    sync(cx, &app);
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.join.place = cleis_app::screens::org::OrgPlace::Here;
+            if let Some(o) = s.org.as_mut() {
+                o.ui.moving = Some(cleis_app::screens::org_move::MoveState::new());
+            }
+        }
+        a.move_continue(cx);
+        a.move_copy(cx);
+    });
+    let mut address = None;
+    for _ in 0..100 {
+        cx.run_until_parked();
+        address = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.org.as_ref().and_then(|o| {
+                let m = o.ui.moving.as_ref()?;
+                assert!(m.error.is_none(), "{:?}", m.error);
+                m.address.clone()
+            }),
+            _ => None,
+        });
+        if address.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let address = address.expect("copied");
+    app.update(cx, |a, cx| a.move_switch(cx));
+    cx.run_until_parked();
+    sync(cx, &app);
+    session(cx, &app, |s| {
+        let o = s.org.as_ref().unwrap();
+        assert_eq!(o.m.address, address);
+        assert!(o.error.is_none(), "{:?}", o.error);
+        assert_eq!(o.me().map(|m| m.name.as_str()), Some("Lea Martin"));
+    });
+    // The old place turns the app away and says where it went.
+    let old = cleis_net::Client::new(&addr, cleis_net::Trust::FirstSight);
+    let r = old.send("GET", "/v1/moved", None).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v["to"], address.as_str());
+    cleis_app::host::stop();
 }

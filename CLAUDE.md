@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-184,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-185,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -400,3 +400,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   le clic qui finit un rectangle : `marquee::just_drawn`.
 - Corbeilles (D-184) : `trash::common` + `TrashLine` ; Restore / Delete au survol (essais :
   `w.hover(row_id)` avant le clic). Health et Activity : `ui::tool_frame`.
+- Organisation déplacée (D-185) : l'ancien serveur garde `meta moved_to` (`App::moved`) et répond
+  `410 moved` à tout sauf `/v1/hello` et `/v1/moved` ; l'appli suit par `Outcome::Moved`. Une
+  copie remise par `cleis-server restore` efface `moved_to`. Wizard : `move_continue`,
+  `move_copy`, `move_switch` (`screens/org_move.rs`).

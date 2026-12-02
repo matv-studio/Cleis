@@ -153,6 +153,13 @@
   `move-entry`, `move-where`, `move-copy`, `move-switch`, `move-notice`. À valider avant le code.
 - Charte : version du 01/12 (autre compte) remise dans le document du projet.
 
+## 02/12/2026 fin de matinée (D-185)
+- Maquette 54 validée : déplacer une organisation d'un serveur à un autre est codé (copie du
+  fichier du serveur, `restore` sur la nouvelle place, `move-out` sur l'ancienne, les applis
+  suivent). Reste : vers / depuis un dossier partagé.
+- E-mail obligatoire pour rejoindre ou créer une organisation à serveur (quand l'invitation n'en
+  donne pas). Filtres des Contacts, flèches des menus du formulaire Task, visages en vue Team.
+
 ## 02/12/2026 matin (maquettes 55 validées, D-184)
 - Maquettes 55 (cohérence) publiées sur le canevas, validées : Columns en menu partout, Customize
   des Contacts, corbeille commune, Health / Activity dans le cadre de Settings, New page compact

@@ -2103,9 +2103,13 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .children(server_keys(s, t, cx))
         // Mockup 54 (D-181): the Super Admin moves the organization to another place; a
         // mockup, shown in the demo only (D-183).
-        .when(super::org_move::shown() && o.role().is_some_and(|r| r.is_super()), |d| {
+        // D-181: a server's organization moves (a shared folder's: not yet).
+        .when(
+            !o.m.in_folder() && o.role().is_some_and(|r| r.is_super()),
+            |d| {
             d.child(super::org_move::entry(t, cx))
-        })
+        },
+        )
         // Mockups 42i, 42j (D-98): the Super Admin deletes the organization.
         .when(o.role().is_some_and(|r| r.is_super()), |d| {
             d.child(
@@ -2298,7 +2302,20 @@ fn create_section(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         tr("Your name"),
                         Input::new(c).id("create-me"),
                     )))
-                }),
+                })
+                // D-184: the first member's e-mail too (codes, invitations).
+                .when_some(
+                    j.email
+                        .as_ref()
+                        .filter(|_| !by_hand && j.place != OrgPlace::Folder),
+                    |d, e| {
+                        d.child(div().flex_1().child(field(
+                            t,
+                            tr("Your e-mail"),
+                            Input::new(e).id("create-email"),
+                        )))
+                    },
+                ),
         )
         .child(opt(
             "create-server",
@@ -4787,10 +4804,13 @@ impl CleisApp {
         let (org, creator, place) = (j.org_name.clone(), j.creator.clone(), j.place);
         let n = read(&org, cx);
         let me = read(&creator, cx);
+        let mail = read(&j.email, cx);
         let missing = if n.is_empty() {
             Some(tr("Name the organization"))
         } else if me.is_empty() {
             Some(tr("Enter your name"))
+        } else if place != OrgPlace::Folder && !mail.contains('@') {
+            Some(tr("Enter your e-mail address"))
         } else {
             None
         };
@@ -4981,6 +5001,12 @@ impl CleisApp {
             .is_some_and(|i| i.name.trim().is_empty());
         if need_name && name.trim().is_empty() {
             s.join.error = Some(tr("Enter your name").into());
+            cx.notify();
+            return;
+        }
+        // D-184: no organization without an e-mail (codes, invitations).
+        if need_name && !email.contains('@') {
+            s.join.error = Some(tr("Enter your e-mail address").into());
             cx.notify();
             return;
         }

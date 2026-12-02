@@ -379,6 +379,8 @@ impl Conn {
 
 /// What a sync brought back.
 pub enum Outcome {
+    /// D-181: the organization moved; its new place (`host:port`).
+    Moved(String),
     Done {
         conn: Box<Conn>,
         changes: Changes,
@@ -538,6 +540,10 @@ pub fn sync_job(
             },
             Some("revoked") => Outcome::Revoked,
             Some("deleted") => Outcome::Deleted,
+            Some("moved") => match &e {
+                NetError::Api(_, a) => Outcome::Moved(a.message.clone()),
+                _ => Outcome::Failed(e.to_string()),
+            },
             Some("setup_code") => Outcome::Failed(tr("Set up your verification code").into()),
             _ => Outcome::Failed(e.to_string()),
         },
@@ -984,6 +990,7 @@ impl CleisApp {
     /// Creates an organization whose server runs on this computer, and joins it as its first
     /// administrator (D-63).
     pub fn org_create_here(&mut self, name: String, me: String, cx: &mut Context<Self>) {
+        let email = self.creator_email(cx);
         let Some(exe) = crate::host::server_exe() else {
             if let Some(s) = self.session() {
                 s.join.error = Some("cleis-server is not beside Cleis".into());
@@ -1002,7 +1009,7 @@ impl CleisApp {
             let code = crate::host::create(&exe, &dir, name.trim(), port)?;
             crate::host::ensure_running(&exe, &dir, port)?;
             let addr = format!("127.0.0.1:{port}");
-            let m = join(&addr, &code, &me, "", public, &signing)?;
+            let m = join(&addr, &code, &me, &email, public, &signing)?;
             Ok::<_, String>((m, dir))
         });
         cx.spawn(async move |this, cx| {
@@ -1197,6 +1204,7 @@ impl CleisApp {
     /// Server on the NAS (D-78): signs in over SSH, finds the system, sends Cleis Server, creates
     /// the organization there and joins it as its first administrator.
     pub fn org_create_on_nas(&mut self, name: String, me: String, cx: &mut Context<Self>) {
+        let email = self.creator_email(cx);
         let Some(j) = self.join_form_mut() else {
             return;
         };
@@ -1234,7 +1242,7 @@ impl CleisApp {
                 let _ = tx.send_blocking(NasEvent::Step("Getting Cleis Server"));
                 let file = found.package(env!("CARGO_PKG_VERSION"));
                 let bytes = crate::nas::package_bytes(&file)?;
-                let code = crate::nas::install(&nas, &found, name.trim(), &bytes, |s| {
+                let code = crate::nas::install(&nas, &found, name.trim(), &bytes, None, |s| {
                     let _ = tx.send_blocking(NasEvent::Step(s));
                 })?;
                 let _ = tx.send_blocking(NasEvent::Step("Starting the server"));
@@ -1253,7 +1261,7 @@ impl CleisApp {
                     ));
                 }
                 let addr = format!("{}:{}", nas.host, crate::nas::PORT);
-                join(&addr, &code, &me, "", public, &signing)
+                join(&addr, &code, &me, &email, public, &signing)
             };
             let r = run();
             let _ = tx.send_blocking(NasEvent::Done(r));
@@ -1336,7 +1344,15 @@ impl CleisApp {
         .detach();
     }
 
-    fn org_conn(&self) -> Option<Conn> {
+    /// D-184: the e-mail typed with the new organization (its first member's).
+    fn creator_email(&mut self, cx: &Context<Self>) -> String {
+        self.join_form_mut()
+            .and_then(|j| j.email.clone())
+            .map(|e| e.read(cx).value().trim().to_owned())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn org_conn(&self) -> Option<Conn> {
         let Phase::Main(s) = &self.phase else {
             return None;
         };
@@ -1670,6 +1686,15 @@ impl CleisApp {
                 self.org_followups(cx);
                 cx.notify();
                 return;
+            }
+            // D-181: the Super Admin moved it; the new place has the same key (pins).
+            Outcome::Moved(to) => {
+                let name = o.m.name.clone();
+                o.m.address = to.clone();
+                o.token = None;
+                o.again = true;
+                save_memberships(s);
+                s.toast = Some(crate::trf!("{} moved · Now on {}", name, to).into());
             }
             Outcome::Deleted => {
                 let name = o.m.name.clone();

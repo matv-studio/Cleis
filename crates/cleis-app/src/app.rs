@@ -1204,6 +1204,13 @@ impl CleisApp {
                 cx.notify();
                 return;
             }
+            // D-184: no organization without an e-mail (codes, invitations): asked when the
+            // invitation does not bring one.
+            if info.name.trim().is_empty() && !read(&j.email).contains('@') {
+                w.error = Some(tr("Enter your e-mail address").into());
+                cx.notify();
+                return;
+            }
             Some((read(&j.address), read(&j.code), name, read(&j.email)))
         } else {
             None

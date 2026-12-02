@@ -238,11 +238,15 @@ pub fn code_in(text: &str) -> Option<String> {
 
 /// Sends `package`, installs it, creates the organization `org` (its address: `host`) and starts
 /// the server. Returns the first administrator's invitation code; `step` tells the progress.
+///
+/// D-181: with `copy`, the server file of an organization moved here takes the place of a new
+/// organization (`cleis-server restore`); nothing is printed then (an empty code).
 pub fn install(
     nas: &Nas,
     found: &Found,
     org: &str,
     package: &[u8],
+    copy: Option<&[u8]>,
     step: impl Fn(&'static str),
 ) -> Result<String, String> {
     runtime()?.block_on(async {
@@ -272,10 +276,22 @@ pub fn install(
                 .await
                 .map_err(|e| format!("{file}: {e}"))?;
             f.shutdown().await.map_err(|e| format!("{file}: {e}"))?;
+            if let Some(db) = copy {
+                let mut f = sftp
+                    .create(format!("{tmp}/server.db.copy"))
+                    .await
+                    .map_err(|e| format!("server.db: {e}"))?;
+                f.write_all(db).await.map_err(|e| format!("server.db: {e}"))?;
+                f.shutdown().await.map_err(|e| format!("server.db: {e}"))?;
+            }
             let _ = sftp.close().await;
         }
         let name = quote(org);
         let host = quote(&nas.host);
+        let setup = match copy {
+            Some(_) => format!("restore --data \"$D\" {tmp}/server.db.copy"),
+            None => format!("init --data \"$D\" --org {name} --host {host}"),
+        };
         let script = match found.system {
             System::Qnap => format!(
                 "set -e
@@ -286,7 +302,7 @@ D=$(/etc/init.d/CleisServer.sh data)
 R=$(/sbin/getcfg CleisServer Install_Path -f /etc/config/qpkg.conf)
 if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this NAS' >&2; exit 3; fi
 mkdir -p \"$D\"
-\"$R/cleis-server\" init --data \"$D\" --org {name} --host {host}
+\"$R/cleis-server\" {setup}
 /etc/init.d/CleisServer.sh start
 rm -rf {tmp}"
             ),
@@ -295,7 +311,7 @@ rm -rf {tmp}"
 install -m 0755 {file} /usr/local/bin/cleis-server
 D=/var/lib/cleis-server
 if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this machine' >&2; exit 3; fi
-/usr/local/bin/cleis-server init --data \"$D\" --org {name} --host {host}
+/usr/local/bin/cleis-server {setup}
 /usr/local/bin/cleis-server install --data \"$D\"
 rm -rf {tmp}"
             ),
@@ -305,7 +321,7 @@ B=\"${{CLEIS_SERVER_HOME:-$HOME/.cleis-server}}\"; D=\"$B/data\"
 mkdir -p \"$B\"
 install -m 0755 {file} \"$B/cleis-server\"
 if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this machine' >&2; exit 3; fi
-\"$B/cleis-server\" init --data \"$D\" --org {name} --host {host}
+\"$B/cleis-server\" {setup}
 nohup \"$B/cleis-server\" run --data \"$D\" >\"$B/cleis-server.log\" 2>&1 </dev/null &
 echo $! >\"$B/pid\"
 rm -rf {tmp}"
@@ -323,6 +339,9 @@ rm -rf {tmp}"
                 .unwrap_or("installation failed")
                 .to_owned();
             return Err(why);
+        }
+        if copy.is_some() {
+            return Ok(String::new());
         }
         code_in(&out.stdout).ok_or_else(|| "no invitation code printed".into())
     })
@@ -643,7 +662,7 @@ mod tests {
         found.system = System::Plain;
         let bin = std::fs::read(server).unwrap();
         let steps = std::cell::RefCell::new(vec![]);
-        let code = install(&nas, &found, "L'atelier Example", &bin, |s| {
+        let code = install(&nas, &found, "L'atelier Example", &bin, None, |s| {
             steps.borrow_mut().push(s)
         });
         let pid = std::fs::read_to_string(home.join("pid")).unwrap_or_default();

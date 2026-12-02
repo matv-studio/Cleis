@@ -2331,6 +2331,28 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     montre pas dans la corbeille, Empty trash l'efface).
   - Pourquoi : demandes de l'utilisateur du 02/12 (09:54 à 10:24).
 
+- **D-185 (02/12/2026) — déplacer une organisation (maquette 54 validée), e-mail obligatoire.**
+  - Déplacement (D-181) codé d'un serveur Cleis vers un autre (This computer, NAS, serveur
+    Linux), pour le Super Admin d'une organisation à serveur. Copy : le fichier du serveur tel
+    quel (`GET /v1/backup` : tout reste scellé, la clé TLS comprise, donc mêmes empreintes pour
+    les membres), posé sur la nouvelle place par `cleis-server restore` (ici : `host`, ailleurs :
+    `nas::install(…, Some(copie), …)` par SSH), puis vérifié (`/v1/hello` avec les empreintes).
+    Switch members : `POST /v1/move-out {to}` ; l'ancienne place garde `meta moved_to` et ne
+    répond plus que `410 moved` (message = nouvelle adresse) sauf `/v1/hello` et `/v1/moved` ;
+    chaque appli suit à sa synchronisation suivante (`Outcome::Moved` : adresse changée, toast).
+    `restore` efface `moved_to` sur la copie. Les changements faits pendant la copie restent sur
+    l'ancienne place (info-bulle : copier à un moment calme).
+  - Pas encore : vers ou depuis un dossier partagé (format d'opérations signées, autre chose
+    qu'un fichier de serveur : en suspens 20) ; « Retire now » (l'ancienne machine reste en
+    lecture seule jusqu'à ce qu'on arrête son service) ; la liste des membres passés (le serveur
+    ne sait pas qui a suivi). Essais : `organization_moves` (serveur), `organization_moves_here`
+    (appli contre deux vrais serveurs).
+  - E-mail : on ne rejoint ni ne crée une organisation à serveur sans e-mail (« Enter your
+    e-mail address ») quand l'invitation n'en apporte pas (code du premier administrateur, code
+    ouvert) ; « Your e-mail » dans Create an organization, rempli depuis le profil. Une invitation
+    faite par un administrateur porte déjà l'adresse.
+  - Pourquoi : demandes du 02/12 (11:38).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
@@ -2351,8 +2373,10 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     et demander la vérification (utilisateur).
 16. Signature des paquets de mise à jour (D-74) : clé Ed25519 gardée dans les secrets du dépôt,
     à créer par l'utilisateur.
-18. ~~Maquettes de cohérence~~ (D-184). Reste : le déplacement d'une organisation (D-181,
-    maquette 54 à valider).
+18. ~~Maquettes de cohérence~~ (D-184) ; ~~déplacement d'une organisation~~ (D-185, serveur →
+    serveur).
 19. ~~Filtres des Contacts ; flèches dans People / Project du formulaire~~ (D-184 : menu Filter
     des Contacts — Favorites, With a birthday, With an e-mail, With a phone, étiquettes —, et
     `KeyNav` dans les deux menus du formulaire).
+20. Déplacer une organisation vers ou depuis un dossier partagé (D-185) ; arrêter l'ancienne
+    place depuis l'appli.

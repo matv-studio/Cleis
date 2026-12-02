@@ -47,6 +47,12 @@ pub struct MoveState {
     pub moved: BTreeSet<MemberId>,
     /// The day (days since 1970) the old place stops answering, read-only until then.
     pub keep_until: i64,
+    /// D-181 coded (02/12/2026): the new place's address once copied, what runs now, the last
+    /// error, and whether the members were sent there.
+    pub address: Option<String>,
+    pub busy: Option<&'static str>,
+    pub error: Option<String>,
+    pub switched: bool,
 }
 
 impl MoveState {
@@ -57,6 +63,10 @@ impl MoveState {
             copy: None,
             moved: BTreeSet::new(),
             keep_until: crate::screens::agenda::today() + 30,
+            address: None,
+            busy: None,
+            error: None,
+            switched: false,
         }
     }
 }
@@ -77,9 +87,273 @@ pub fn show_mockup(on: bool) {
     MOCKUP.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether Settings › Server lists the move.
+/// Whether the demo shows the mockup's states (the captures).
 pub fn shown() -> bool {
     MOCKUP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+enum MoveEvent {
+    Step(&'static str),
+    Copied(Result<(String, u64), String>),
+}
+
+impl CleisApp {
+    fn moving(&mut self) -> Option<&mut MoveState> {
+        crate::screens::org::org_mut(self).and_then(|o| o.ui.moving.as_mut())
+    }
+
+    /// Where to › Continue: a Cleis server (This computer, a NAS, a Linux machine).
+    pub fn move_continue(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let place = s.join.place;
+        let to = match place {
+            crate::screens::org::OrgPlace::Here => Some(tr("This computer").to_owned()),
+            crate::screens::org::OrgPlace::Nas | crate::screens::org::OrgPlace::Linux => s
+                .join
+                .nas
+                .as_ref()
+                .map(|n| n.address.read(cx).value().trim().to_owned())
+                .filter(|a| !a.is_empty())
+                .map(|a| {
+                    if place == crate::screens::org::OrgPlace::Nas {
+                        crate::trf!("NAS · {}", a)
+                    } else {
+                        crate::trf!("Linux server · {}", a)
+                    }
+                }),
+            _ => None,
+        };
+        let err = match (place, &to) {
+            (crate::screens::org::OrgPlace::Folder, _) => Some(tr(
+                "From a server to a shared folder: not yet; choose a Cleis server",
+            )),
+            (_, None) => Some(tr("Choose where it goes")),
+            _ => None,
+        };
+        if let Some(m) = self.moving() {
+            m.error = err.map(str::to_owned);
+            if m.error.is_none() {
+                m.to = to;
+                m.step = MoveStep::Copy;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Copy: the server's file, as it is (everything sealed), set up on the new place, which
+    /// must then answer with the same key.
+    pub fn move_copy(&mut self, cx: &mut Context<Self>) {
+        if self.demo {
+            self.toast(tr("Not in the demo"), cx);
+            return;
+        }
+        let Some(s) = self.session() else { return };
+        let place = s.join.place;
+        let nas = s.join.nas.as_ref().map(|n| {
+            let v = |e: &gpui_kit::Entity<gpui_kit::component::input::InputState>| {
+                e.read(cx).value().trim().to_owned()
+            };
+            crate::nas::Nas {
+                host: v(&n.address),
+                port: v(&n.port).parse::<u16>().unwrap_or(22),
+                user: v(&n.user),
+                secret: crate::remote::Secret {
+                    token: n.password.read(cx).value().to_string(),
+                    ..Default::default()
+                },
+            }
+        });
+        let Some(o) = s.org.as_ref() else { return };
+        let (name, trust) = (o.m.name.clone(), o.m.trust());
+        let counts = o
+            .state
+            .as_ref()
+            .map(|st| (st.spaces.len() as u32, st.members.len() as u32))
+            .unwrap_or_default();
+        let Some(mut conn) = self.org_conn() else {
+            return;
+        };
+        conn.client.timeout = std::time::Duration::from_secs(120);
+        if let Some(m) = self.moving() {
+            m.error = None;
+            m.busy = Some("Copying the server's file");
+            m.copy = Some(CopyProgress {
+                spaces: counts.0,
+                members: counts.1,
+                ..Default::default()
+            });
+        }
+        let (tx, rx) = async_channel::unbounded::<MoveEvent>();
+        cx.background_spawn(async move {
+            let step = |s: &'static str| {
+                let _ = tx.send_blocking(MoveEvent::Step(s));
+            };
+            let run = || -> Result<(String, u64), String> {
+                let db = conn
+                    .send("GET", "/v1/backup", None)
+                    .map_err(|e| e.to_string())?;
+                let size = db.len() as u64;
+                let address = match place {
+                    crate::screens::org::OrgPlace::Here => {
+                        let exe =
+                            crate::host::server_exe().ok_or("cleis-server is not beside Cleis")?;
+                        let dir = crate::host::default_dir();
+                        if dir.join("server.db").exists() {
+                            return Err(crate::trf!(
+                                "A server already exists in {}",
+                                dir.display()
+                            ));
+                        }
+                        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                        let port = crate::host::free_port();
+                        cleis_server::config::Config::write_default(
+                            &dir,
+                            &[format!("0.0.0.0:{port}"), format!("[::]:{port}")],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let file = dir.join("server.db.copy");
+                        std::fs::write(&file, &db).map_err(|e| e.to_string())?;
+                        step("Setting it up here");
+                        let out = std::process::Command::new(&exe)
+                            .args(["restore", "--data"])
+                            .arg(&dir)
+                            .arg(&file)
+                            .output()
+                            .map_err(|e| e.to_string())?;
+                        let _ = std::fs::remove_file(&file);
+                        if !out.status.success() {
+                            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+                        }
+                        step("Starting the server");
+                        crate::host::ensure_running(&exe, &dir, port)?;
+                        crate::host::addresses(port)
+                            .into_iter()
+                            .next()
+                            .unwrap_or_else(|| format!("127.0.0.1:{port}"))
+                    }
+                    _ => {
+                        let nas = nas.ok_or("Enter the address and its administrator")?;
+                        step("Looking at the machine");
+                        let found = crate::nas::probe(&nas)?;
+                        step("Getting Cleis Server");
+                        let file = found.package(env!("CARGO_PKG_VERSION"));
+                        let bytes = crate::nas::package_bytes(&file)?;
+                        crate::nas::install(&nas, &found, &name, &bytes, Some(&db), step)?;
+                        step("Starting the server");
+                        let up = (0..30).any(|_| {
+                            if crate::nas::answers(&nas.host) {
+                                return true;
+                            }
+                            std::thread::sleep(std::time::Duration::from_secs(1));
+                            false
+                        });
+                        if !up {
+                            return Err(crate::trf!(
+                                "The server does not answer on {}:{}",
+                                nas.host,
+                                crate::nas::PORT
+                            ));
+                        }
+                        format!("{}:{}", nas.host, crate::nas::PORT)
+                    }
+                };
+                // Checked: the new place answers with the same key (the members' pins).
+                step("Checking the copy");
+                let client = cleis_net::Client::new(&address, trust);
+                let r = client
+                    .send("GET", "/v1/hello", None)
+                    .map_err(|e| crate::trf!("The new place does not answer: {}", e))?;
+                if r.status != 200 {
+                    return Err(crate::trf!("The new place answers HTTP {}", r.status));
+                }
+                Ok((address, size))
+            };
+            let _ = tx.send_blocking(MoveEvent::Copied(run()));
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            while let Ok(ev) = rx.recv().await {
+                let done = matches!(ev, MoveEvent::Copied(_));
+                this.update(cx, |app, cx| {
+                    if let Some(m) = app.moving() {
+                        match ev {
+                            MoveEvent::Step(s) => m.busy = Some(s),
+                            MoveEvent::Copied(Ok((address, size))) => {
+                                m.busy = None;
+                                m.address = Some(address);
+                                if let Some(p) = m.copy.as_mut() {
+                                    p.bytes = (size, size);
+                                    p.done = true;
+                                }
+                                m.step = MoveStep::Switch;
+                            }
+                            MoveEvent::Copied(Err(e)) => {
+                                m.busy = None;
+                                m.copy = None;
+                                m.error = Some(e);
+                            }
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+                if done {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Switch members: the old place now only says where the organization went; this app
+    /// follows at once, the others at their next sync.
+    pub fn move_switch(&mut self, cx: &mut Context<Self>) {
+        let Some(to) = self.moving().and_then(|m| m.address.clone()) else {
+            return;
+        };
+        let Some(mut conn) = self.org_conn() else {
+            return;
+        };
+        let body = serde_json::json!({ "to": to }).to_string();
+        let task = cx.background_spawn(async move {
+            conn.send("POST", "/v1/move-out", Some(body.as_bytes()))
+                .map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                match r {
+                    Ok(_) => {
+                        if let Some(s) = app.session()
+                            && let Some(o) = s.org.as_mut()
+                        {
+                            let me = o.m.member;
+                            if let Some(m) = o.ui.moving.as_mut() {
+                                m.moved.insert(me);
+                            }
+                            o.m.address = to.clone();
+                            o.token = None;
+                            o.again = true;
+                            if let Some(m) = o.ui.moving.as_mut() {
+                                m.switched = true;
+                            }
+                            crate::org::save_memberships(s);
+                        }
+                        app.toast(crate::trf!("Moved · Now on {}", to), cx);
+                    }
+                    Err(e) => {
+                        if let Some(m) = app.moving() {
+                            m.error = Some(e);
+                        }
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
 }
 
 pub fn entry(t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
@@ -332,6 +606,7 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
             div().flex().justify_end().child(
                 button("move-continue", t, BtnKind::Primary, false)
                     .child(tr("Continue"))
+                    .on_click(cx.listener(|this, _, _, cx| this.move_continue(cx)))
                     .test_support(),
             ),
         );
@@ -384,12 +659,8 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
                 .gap(px(8.))
                 .pt(px(4.))
                 .child(div().flex_1())
-                .when(started && !p.done, |d| {
-                    d.child(
-                        button("move-cancel-copy", t, BtnKind::Ghost, false)
-                            .child(tr("Stop"))
-                            .test_support(),
-                    )
+                .when_some(m.busy, |d, b| {
+                    d.child(div().flex_1().text_color(t.text_muted).child(tr(b)))
                 })
                 .child(
                     button("move-copy", t, BtnKind::Primary, false)
@@ -399,13 +670,19 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
                         } else {
                             tr("Copy")
                         })
+                        .when(!started || p.done, |b| {
+                            b.on_click(cx.listener(|this, _, _, cx| this.move_copy(cx)))
+                        })
+                        .tooltip(tip(tr(
+                            "Changes made during the copy stay on the old place: copy at a quiet time",
+                        )))
                         .test_support(),
                 ),
         );
 
     // 3. The switch: members follow at their next sync; the old place read-only meanwhile.
     let moved = members.iter().filter(|x| m.moved.contains(&x.id)).count();
-    let switched = !m.moved.is_empty();
+    let switched = m.switched || !m.moved.is_empty();
     let mut people = div().flex().flex_col();
     for (i, mv) in members.iter().enumerate() {
         let done = m.moved.contains(&mv.id);
@@ -475,14 +752,17 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
                             .text_color(t.text_muted)
                             .child(crate::trf!("Read-only until {}", until)),
                     )
-                    .child(
-                        button("move-retire", t, BtnKind::DangerGhost, false)
-                            .child(tr("Retire now"))
-                            .tooltip(tip(tr(
-                                "Members who have not moved will need the new address",
-                            )))
-                            .test_support(),
-                    ),
+                    // The old place is the old machine's: retired there (its service stopped).
+                    .when(shown(), |d| {
+                        d.child(
+                            button("move-retire", t, BtnKind::DangerGhost, false)
+                                .child(tr("Retire now"))
+                                .tooltip(tip(tr(
+                                    "Members who have not moved will need the new address",
+                                )))
+                                .test_support(),
+                        )
+                    }),
             )
         })
         .when(!switched, |d| {
@@ -490,6 +770,7 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
                 div().flex().justify_end().child(
                     button("move-switch", t, BtnKind::Primary, false)
                         .child(tr("Switch members"))
+                        .on_click(cx.listener(|this, _, _, cx| this.move_switch(cx)))
                         .tooltip(tip(tr(
                             "The old place becomes read-only and tells each app where to go",
                         )))
@@ -538,6 +819,9 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
                         .test_support()
                 }),
         )
+        .when_some(m.error.clone(), |d, e| {
+            d.child(div().id("move-error").text_color(t.danger_text).child(e))
+        })
         .child(
             div()
                 .flex()
