@@ -434,9 +434,12 @@
   Preferences, captures `UI_LANG=fr design/tools/appshots.sh`). L'audit est terminé.
 
 ## Prochaines étapes
-1. 0.3.2 publiée le 01/12.
-2. Publication du brouillon 0.3.3 par l'utilisateur (D-183) ; ensuite les maquettes de
-   « En suspens » 18, la maquette 54 (D-181) puis la copie et le message signé.
+1. Brouillon 0.3.3 non publié. Brouillon 0.3.4 (D-184, D-185) lancé le 02/12 : publication par l'utilisateur.
+2. Maquettes 56 (canevas, page « 56 · Emergency kit & e-mails ») à valider : kit d'urgence qui
+   imprime les clés (clé de récupération du compte à sa création, cases à remplir sinon ; clé des
+   sauvegardes de l'organisation ; adresse et empreinte des serveurs), feuille de la clé de
+   récupération de l'organisation (à la place du .txt), e-mails HTML d'invitation et de code.
+   Puis mise en place réelle d'un serveur d'organisation avec l'utilisateur ; En suspens 20.
 3. Essais sur les machines de l'utilisateur : collage unique (Windows, macOS, D-177), NAS réel
    (D-174), Windows Hello / Touch ID, SMTP, passerelle SMS.
 4. Google : déclarer `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de
