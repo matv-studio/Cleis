@@ -415,3 +415,6 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   applique) ; jamais `App::settings` en écriture ailleurs. Côté appli : `screens/sending.rs`
   (`SendingUi`, cases créées et remplies au dessin par `ensure_sending`, fournisseur choisi par
   `pending_preset`). Capture de toute la page : `SIZE=1440x1900 ONLY=server-dark`.
+- Choix exclusif (`segmented`, `slide_seg`) : jamais de `.w(...)` sur lui ni sur ce qui
+  l'enveloppe, le poser dans un `div().flex()` (un parent bloc étire son fond sous les options ;
+  relevé deux fois, charte § 6). Relire chaque capture pour un fond plus large que son contenu.

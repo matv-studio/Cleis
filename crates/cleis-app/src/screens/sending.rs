@@ -531,9 +531,10 @@ pub fn cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui_ki
     });
     let menu = o.ui.menu;
     let tls = ui.security == "tls";
+    // The track hugs its two options (never stretched to a width: its background would run on).
     let secured = div()
         .id("smtp-security")
-        .w(px(258.))
+        .flex()
         .child(segmented(
             "smtp-sec",
             t,
