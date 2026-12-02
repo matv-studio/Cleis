@@ -2476,3 +2476,9 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     `KeyNav` dans les deux menus du formulaire).
 20. Déplacer une organisation vers ou depuis un dossier partagé (D-185) ; arrêter l'ancienne
     place depuis l'appli.
+21. Essais de fenêtre de l'appli sur macOS (D-188) : jamais passés (job `test-macos` de la CI
+    toujours sauté). Lancés par SSH sur l'iMac : trousseau verrouillé (cloud), et une trentaine
+    d'e2e refusent le mot de passe retapé après verrouillage (`first_launch_creates_vault` :
+    « Wrong password »). `check.ps1` ne lance donc sur le Mac que les autres crates et
+    `cleis-app --lib`. À comprendre (harnais de test GPUI sur macOS ou vrai défaut) avant de les
+    ajouter.
