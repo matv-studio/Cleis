@@ -991,6 +991,10 @@ impl CleisApp {
                             if app.org_sync_due() {
                                 app.org_sync(None, cx);
                             }
+                            // D-192: a write by someone wakes this vault at once.
+                            if app.org_live_due() {
+                                app.org_live(cx);
+                            }
                         });
                     }
                     // An organization asks again after its own inactivity delay (D-98).

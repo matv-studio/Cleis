@@ -1520,6 +1520,7 @@ pub fn org(s: &mut crate::app::Session) {
         ui,
         // Shown only: nothing sent from a screenshot.
         profile_sent: true,
+        live: Default::default(),
     });
 }
 
@@ -1655,6 +1656,7 @@ pub fn second_org(s: &mut crate::app::Session) {
         offline_locked: false,
         ui: Default::default(),
         profile_sent: true,
+        live: Default::default(),
     });
     s.refilter();
 }

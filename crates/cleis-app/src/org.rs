@@ -723,6 +723,17 @@ pub struct OrgSession {
     /// D-101: the profile set in Cleis sent this session (once, when the organization shows
     /// another name, e-mail or photo).
     pub profile_sent: bool,
+    /// D-192: the live wait on the server (`/v1/wait`): one at a time, the count last seen,
+    /// and after a failure, not before this time.
+    pub live: Live,
+}
+
+/// The live wait of an organization (D-192).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Live {
+    pub waiting: bool,
+    pub seen: cleis_core::org::Live,
+    pub retry_at: i64,
 }
 
 impl OrgSession {
@@ -895,6 +906,7 @@ impl CleisApp {
                 offline_locked,
                 ui: Default::default(),
                 profile_sent: false,
+                live: Live::default(),
             };
             for (id, _) in s.vault.org_spaces(&key).unwrap_or_default() {
                 if let Some(sp) = s.spaces.iter().find(|x| x.id == id) {
@@ -1413,6 +1425,73 @@ impl CleisApp {
         o.again && since >= 1
             || since >= SYNC_EVERY_SECS
             || since >= 2 && s.vault.org_dirty(&o.m.key()).is_ok_and(|d| !d.is_empty())
+    }
+
+    /// D-192: whether to open a live wait on the server for the organization shown (signed in,
+    /// on a server, none open; not in the demo nor the tests, `no_shortcuts`).
+    pub fn org_live_due(&self) -> bool {
+        let Phase::Main(s) = &self.phase else {
+            return false;
+        };
+        let Some(o) = &s.org else { return false };
+        !self.demo
+            && !self.no_shortcuts
+            && !o.m.in_folder()
+            && o.token.is_some()
+            && o.state.is_some()
+            && !o.live.waiting
+            && cleis_core::now() >= o.live.retry_at
+    }
+
+    /// D-192: asks the server to answer when someone writes (25 s at most); a new count means a
+    /// sync at once, instead of within 30 s.
+    pub fn org_live(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.active_org_key() else {
+            return;
+        };
+        let Some((client, seen)) = self.session().and_then(|s| s.org.as_mut()).map(|o| {
+            o.live.waiting = true;
+            let mut c = Client::new(&o.m.address, o.m.trust());
+            c.token = o.token.clone();
+            c.timeout = std::time::Duration::from_secs(45);
+            (c, o.live.seen)
+        }) else {
+            return;
+        };
+        let path = format!("/v1/wait?since={}&run={}", seen.seq, seen.run);
+        let task = cx.background_spawn(async move {
+            client.token.as_ref()?;
+            client.get::<cleis_core::org::Live>(&path).ok()
+        });
+        cx.spawn(async move |this, cx| {
+            let got = task.await;
+            this.update(cx, |app, cx| {
+                app.in_org(&key, |app| {
+                    let Some(o) = app.session().and_then(|s| s.org.as_mut()) else {
+                        return;
+                    };
+                    o.live.waiting = false;
+                    match got {
+                        Some(n) => {
+                            if n != o.live.seen {
+                                // The first answer (count unknown) only learns it; the next
+                                // ones are writes by someone.
+                                if o.live.seen.run != 0 {
+                                    o.again = true;
+                                }
+                                o.live.seen = n;
+                            }
+                        }
+                        // An older server (no /v1/wait), a session to sign in again, the
+                        // network: the 30 s sync goes on; tried again in a minute.
+                        None => o.live.retry_at = cleis_core::now() + 60,
+                    }
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Sends this vault's changes to the server, takes the others', refreshes the state.
@@ -2310,8 +2389,45 @@ impl CleisApp {
         );
     }
 
+    /// A member's role, spaces or limits changed (03/12/2026: shown at once, not after the
+    /// next sync's 1.5 to 2.5 s): the change applied here first, the server's answer then
+    /// replaces the member; refused, the next sync puts back what the server has.
     pub fn org_member(&mut self, change: MemberChange, cx: &mut Context<Self>) {
-        self.org_request::<_, MemberView>("/v1/members", change, |_, _, _| {}, cx);
+        if let Some(st) = self
+            .session()
+            .and_then(|s| s.org.as_mut())
+            .and_then(|o| o.state.as_mut())
+            && let Some(m) = st.members.iter_mut().find(|m| m.id == change.member)
+        {
+            apply_change(m, &change);
+        }
+        cx.notify();
+        self.org_request::<_, MemberView>(
+            "/v1/members",
+            change,
+            |app, r, cx| {
+                match r {
+                    Ok(view) => {
+                        if let Some(st) = app
+                            .session()
+                            .and_then(|s| s.org.as_mut())
+                            .and_then(|o| o.state.as_mut())
+                            && let Some(m) = st.members.iter_mut().find(|m| m.id == view.id)
+                        {
+                            *m = view;
+                        }
+                    }
+                    // What the server keeps comes back with the sync that follows at once.
+                    Err(_) => {
+                        if let Some(o) = app.session().and_then(|s| s.org.as_mut()) {
+                            o.again = true;
+                        }
+                    }
+                }
+                cx.notify();
+            },
+            cx,
+        );
     }
 
     /// Hands the Super Admin role to `member`; this member becomes Admin (D-60).
@@ -4084,5 +4200,21 @@ impl CleisApp {
             .ok();
         })
         .detach();
+    }
+}
+
+/// A member's change as the server makes it (`api::members`), applied here before its answer.
+pub fn apply_change(m: &mut MemberView, c: &MemberChange) {
+    if let Some(r) = &c.role {
+        m.role = r.clone();
+    }
+    if let Some(sp) = &c.spaces {
+        m.spaces = sp.clone();
+    }
+    if let Some(e) = c.export {
+        m.export = e;
+    }
+    if let Some(l) = &c.limits {
+        m.limits = l.clone();
     }
 }
