@@ -1,15 +1,17 @@
 ﻿# Cleis: Windows tests and installer on the user's PC (D-188; same steps as the windows job of
 # .github/workflows/release.yml, keep them in step).
-# Usage: win-build.ps1 -Sha <commit> -Mode tests|release -Servers <dir> -Out <dir>
+# Usage: win-build.ps1 -Sha <commit> -Mode tests|release -Servers <dir> -Out <dir> [-WinServer <dir>]
 #   tests:   cargo test --workspace
-#   release: release build + NSIS installer + .sha256 (Linux / QNAP servers taken from -Servers)
+#   release: release build + NSIS installer + .sha256 (Linux / QNAP servers taken from -Servers);
+#            -WinServer: the Windows server alone and its licences, for the server archive
 # Repository copy and build cache: C:\MATV_LOCAL\_Interne\_ci\cleis\depot (never cleaned here).
 # Google secret (never in git): C:\MATV_LOCAL\_Outils\secrets\cleis.env (CLEIS_GOOGLE_CLIENT_SECRET=...).
 param(
   [Parameter(Mandatory)] [string] $Sha,
   [ValidateSet('tests', 'release')] [string] $Mode = 'tests',
   [string] $Servers = '',
-  [string] $Out = ''
+  [string] $Out = '',
+  [string] $WinServer = ''
 )
 $ErrorActionPreference = 'Stop'
 $outils = 'C:\MATV_LOCAL\_Outils'
@@ -67,4 +69,9 @@ $exe = Join-Path (Resolve-Path $Out).Path "$name.exe"
 Run 'makensis' { makensis /V2 "/DVERSION=$ver" "/DSRC=$files" "/DOUT=$exe" packaging\windows\cleis.nsi }
 Get-FileHash $exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $name.exe" } | Out-File -Encoding ascii "$exe.sha256"
 Get-Content "$exe.sha256"
+if ($WinServer) {
+  New-Item -ItemType Directory -Force $WinServer | Out-Null
+  Copy-Item target\release\cleis-server.exe "$WinServer\cleis-server.exe"
+  Run 'server licenses' { python tools\licenses.py -o "$WinServer\THIRD_PARTY_LICENSES.txt" cleis-server }
+}
 Write-Output "== OK $exe"

@@ -1,5 +1,6 @@
 ﻿# Cleis: a version built on the user's machines (D-188), run on the PC:
-#   Linux servers + QNAP + server archive (WSL), Windows installer (PC), both Mac disk images (iMac,
+#   Linux servers + QNAP (WSL), Windows installer (PC), server archive with the Windows server (WSL),
+#   both Mac disk images (iMac,
 #   over SSH: host `imac` in ~/.ssh/config), SHA256SUMS, then the DRAFT release (gh, published by a
 #   person). The tag must exist already (tag.yml, author Claude).
 # Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft] [-Mac imac-wifi]
@@ -42,12 +43,18 @@ for ($i = 0; $i -lt 20; $i++) {
 }
 # linux-build.sh from this script's own copy (not the tagged commit's): fixes to the scripts apply
 # to a version already tagged.
-$wslHere = '/mnt/' + $here.Substring(0, 1).ToLower() + ($here.Substring(2) -replace '\\', '/')
+# (copied aside: the Windows step checks the depot out at the tag, scripts included).
+Copy-Item "$here\linux-build.sh" "$ci\linux-build.sh" -Force
+$wslHere = '/mnt/' + $ci.Substring(0, 1).ToLower() + ($ci.Substring(2) -replace '\\', '/')
 wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' $sha '$wslOut'"
 Check 'Linux build'
 
 Step 'Windows'
-& "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist"; Check 'Windows build'
+& "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist" -WinServer "$out\win-server"; Check 'Windows build'
+
+Step 'Server archive (WSL)'
+wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' archive $sha '$wslOut' '$wslOut/win-server'"
+Check 'server archive'
 
 # The iMac's output folder of this version starts empty: a disk image of an earlier build of the
 # same version (tag removed and set again) would come back with the new ones.

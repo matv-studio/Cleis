@@ -10,7 +10,7 @@ name: Build
 # is public: standard GitHub-hosted runners, macOS included, cost no minutes.
 # A version holds few files (D-108): the Windows setup (+ its .sha256, read by the updater of
 # installed copies), a disk image per Mac (Cleis.app, ad-hoc signed, not notarized: D-109), one
-# server archive (Linux, QNAP, guide) and SHA256SUMS. The servers a NAS needs are inside the
+# server archive (Linux, Windows, QNAP, guide) and SHA256SUMS. The servers a NAS needs are inside the
 # Windows setup and Cleis.app (`Contents/Resources/server`).
 
 on:
@@ -117,6 +117,18 @@ jobs:
             dist/${{ env.NAME }}.exe
             dist/${{ env.NAME }}.exe.sha256
           retention-days: 30
+      # The Windows server alone, for the server archive (installed without the app).
+      - name: Windows server for the archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/win-server -Force | Out-Null
+          Copy-Item target/release/cleis-server.exe dist/win-server/cleis-server.exe
+          python tools/licenses.py -o dist/win-server/THIRD_PARTY_LICENSES.txt cleis-server
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: server-win-x64
+          path: dist/win-server/
+          retention-days: 30
 
   # Static (musl) server for any Linux: QNAP QTS, Synology DSM and old distributions have older
   # C libraries than the build machine (D-78). ARM built on GitHub's ARM runner.
@@ -177,20 +189,43 @@ jobs:
           name: cleis-server-qnap
           path: dist/*.qpkg
           retention-days: 30
-      # D-108: the one server download of a version (installing without the app).
+
+  # D-108: the one server download of a version (installing without the app): Linux, Windows
+  # (after its build), QNAP, guide.
+  server-archive:
+    if: ${{ !cancelled() && needs.server-qnap.result == 'success' && needs.windows.result == 'success' }}
+    needs: [server-qnap, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: server-bin-*
+          path: bin
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: cleis-server-qnap
+          path: dist
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: server-licenses
           path: licenses
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: server-win-x64
+          path: win
       - name: Server archive
         run: |
           sha=$(echo "${{ github.sha }}" | cut -c1-7)
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           name="Cleis-Server-$ver-$sha"
           d="out/$name"
-          mkdir -p "$d/linux-x64" "$d/linux-arm64" "$d/qnap"
+          mkdir -p "$d/linux-x64" "$d/linux-arm64" "$d/windows-x64" "$d/qnap"
           install -m 755 bin/cleis-server-x86_64 "$d/linux-x64/cleis-server"
           install -m 755 bin/cleis-server-arm_64 "$d/linux-arm64/cleis-server"
+          install -m 755 win/cleis-server.exe "$d/windows-x64/cleis-server.exe"
+          cp win/THIRD_PARTY_LICENSES.txt "$d/windows-x64/"
           cp dist/*.qpkg "$d/qnap/"
           cp deploy/README.md "$d/README.md"
           cp -r deploy "$d/deploy"
@@ -327,7 +362,7 @@ jobs:
 
   draft-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [server-linux, server-qnap, windows, macos]
+    needs: [server-linux, server-qnap, windows, server-archive, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
