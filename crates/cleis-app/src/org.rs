@@ -1816,6 +1816,8 @@ impl CleisApp {
             self.org_request::<_, MemberView>("/v1/me", req, |_, _, _| {}, cx);
         }
         self.org_followups(cx);
+        // Mockup 58a: new members put in the groups their invitation named.
+        self.apply_join_groups(cx);
         cx.notify();
     }
 

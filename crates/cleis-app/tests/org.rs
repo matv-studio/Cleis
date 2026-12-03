@@ -2168,3 +2168,95 @@ fn calendar_published_as_a_link(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(get(&token).status, 404);
 }
+
+/// Mockups 58 (D-193): an invitation with every space that is not reserved, its code without
+/// expiry; the member then adds a second computer with "Add a device": the same member there,
+/// the space key wrapped to that computer by the first one.
+#[gpui_kit::test]
+fn member_adds_another_computer(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    let design = lea
+        .update(cx, |a, cx| a.org_new_space_quiet("Design".into(), cx))
+        .unwrap();
+    sync(cx, &lea);
+    // Invite: Design ticked by default, a code without expiry.
+    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    act(cx, lh, |w, cx| w.click("invite", cx));
+    assert!(session(cx, &lea, |s| {
+        s.org
+            .as_ref()
+            .unwrap()
+            .ui
+            .invite
+            .as_ref()
+            .unwrap()
+            .spaces
+            .contains(&design)
+    }));
+    act(cx, lh, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-valid-3", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &lea, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, lh, |w, cx| w.click("invite-done", cx));
+    sync(cx, &lea);
+    session(cx, &lea, |s| {
+        let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
+        assert_eq!(st.invites[0].expires, cleis_core::org::NO_EXPIRY);
+    });
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    let hugo_id = session(cx, &hugo, |s| {
+        assert!(s.vault.space_key(design).is_some(), "Design reached Hugo");
+        s.org.as_ref().unwrap().m.member
+    });
+    // Hugo's own "Add a device" code.
+    hugo.update(cx, |a, cx| a.open_device(hugo_id, cx));
+    cx.run_until_parked();
+    act(cx, hh, |w, cx| w.click("dev-create", cx));
+    let dev_code = session(cx, &hugo, |s| {
+        s.org
+            .as_ref()
+            .unwrap()
+            .ui
+            .device
+            .as_ref()
+            .unwrap()
+            .code
+            .clone()
+    })
+    .expect("a device code");
+    act(cx, hh, |w, cx| w.click("dev-done", cx));
+    // His laptop joins with it: the same member.
+    let (dh, laptop) = open(cx, &dir.path().join("laptop.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, dh, &addr, &dev_code, None);
+    sync(cx, &laptop);
+    sync(cx, &hugo);
+    sync(cx, &laptop);
+    session(cx, &laptop, |s| {
+        let o = s.org.as_ref().unwrap();
+        assert_eq!(o.m.member, hugo_id, "the same member");
+        assert_eq!(o.state.as_ref().unwrap().me.devices, 1);
+        assert!(s.vault.space_key(design).is_some(), "Design on the laptop");
+    });
+    // Hugo keeps his own copy.
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| assert!(s.vault.space_key(design).is_some()));
+}

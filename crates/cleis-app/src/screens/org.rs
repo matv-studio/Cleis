@@ -31,7 +31,36 @@ pub struct InviteForm {
     pub name: Entity<InputState>,
     pub role: String,
     pub spaces: BTreeSet<SpaceId>,
+    /// Mockup 58a: groups to join, how long the code works (`VALIDITY`).
+    pub groups: BTreeSet<cleis_core::GroupId>,
+    pub validity: usize,
     pub error: Option<SharedString>,
+}
+
+/// How long a code works (mockups 58a, 58d): its label, then `(days, never expires)`.
+pub const VALIDITY: [(&str, Option<u32>, bool); 4] = [
+    ("1 day", Some(1), false),
+    ("7 days", Some(7), false),
+    ("30 days", Some(30), false),
+    ("No expiry", None, true),
+];
+
+/// "Add a device" (mockup 58d, D-193): for whom, how long, and the code once made.
+pub struct DeviceForm {
+    pub member: MemberId,
+    pub validity: usize,
+    pub code: Option<String>,
+    /// The server e-mailed it to the member.
+    pub sent: bool,
+    pub busy: bool,
+}
+
+/// A group of members (mockup 58f): new (`id` None) or one being changed.
+pub struct GroupForm {
+    pub id: Option<cleis_core::GroupId>,
+    pub name: Entity<InputState>,
+    pub search: Entity<InputState>,
+    pub members: BTreeSet<MemberId>,
 }
 
 pub struct SpaceForm {
@@ -137,6 +166,10 @@ pub struct OrgUi {
     pub invite_code: Option<String>,
     /// Where the server e-mailed the invitation, if it did.
     pub invite_sent: Option<String>,
+    /// Mockup 58b: who the code is for, then what it gives (once, validity, spaces, groups).
+    pub invite_note: (String, Vec<String>),
+    pub device: Option<DeviceForm>,
+    pub group: Option<GroupForm>,
     pub new_space: Option<SpaceForm>,
     pub new_role: Option<RoleForm>,
     pub rekey: Option<RekeyForm>,
@@ -208,6 +241,8 @@ impl OrgUi {
         }
         let open = self.invite.is_some()
             || self.invite_code.is_some()
+            || self.device.is_some()
+            || self.group.is_some()
             || self.new_space.is_some()
             || self.new_role.is_some()
             || self.rekey.is_some()
@@ -218,6 +253,8 @@ impl OrgUi {
             || self.delete_org.as_ref().is_some_and(|d| !d.busy);
         self.invite = None;
         self.invite_code = None;
+        self.device = None;
+        self.group = None;
         self.new_space = None;
         self.new_role = None;
         self.rekey = None;
@@ -376,6 +413,21 @@ pub(crate) fn select(
                 .test_support(),
         )
         .when(open, |d| d.child(deferred(crate::ui::drop_in(m))))
+}
+
+/// The spaces an invitation can give (mockup 58a): the organization's calendar and its
+/// "Uncategorized" contacts go to everyone and are not listed. `(id, name, reserved)`.
+pub fn invite_spaces(s: &Session, o: &OrgSession, st: &State) -> Vec<(SpaceId, String, bool)> {
+    let key = o.m.key();
+    let auto = [
+        super::contacts::unfiled_of(s, &key),
+        super::agenda_org::calendar_of(s, &key),
+    ];
+    st.spaces
+        .iter()
+        .filter(|v| !auto.contains(&Some(v.id)))
+        .map(|v| (v.id, o.space_name(v.id), v.reserved))
+        .collect()
 }
 
 pub fn org_mut(app: &mut CleisApp) -> Option<&mut OrgSession> {
@@ -777,12 +829,21 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .flex()
                         .flex_col()
                         .child(div().text_color(t.text).child(inv.email.clone()))
-                        .child(div().text_size(TEXT_SM).child(crate::trf!(
-                            "Invited {} · expires in {} day{}",
-                            crate::format::date(inv.created),
-                            days,
-                            if days == 1 { "" } else { "s" }
-                        ))),
+                        .child(div().text_size(TEXT_SM).child(
+                            if inv.expires == cleis_core::org::NO_EXPIRY {
+                                crate::trf!(
+                                    "Invited {} · no expiry",
+                                    crate::format::date(inv.created)
+                                )
+                            } else {
+                                crate::trf!(
+                                    "Invited {} · expires in {} day{}",
+                                    crate::format::date(inv.created),
+                                    days,
+                                    if days == 1 { "" } else { "s" }
+                                )
+                            },
+                        )),
                 )
                 .child(
                     button(
@@ -903,6 +964,11 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         }
         matrix = matrix.child(line);
     }
+    // Mockup 58e: the members' groups, kept by admins.
+    let page = match super::org_people::groups_section(s, t, cx) {
+        Some(g) => page.child(g),
+        None => page,
+    };
     page.child(
         section(t)
             .child(titled(
@@ -960,6 +1026,23 @@ pub fn member_menu(
     let i_super = st.me.role == SUPER_ADMIN;
     let mut menu = menu_box(t).w(px(240.));
     let reach = !me && (!admin || i_admins);
+    // Mockup 58c (D-193): another computer of this member.
+    if super::org_people::may_add_device(o, id) {
+        menu = menu
+            .child(
+                menu_item(
+                    format!("adddevice-{id}"),
+                    t,
+                    Some("laptop"),
+                    tr("Add a device…"),
+                    false,
+                )
+                .tooltip(tip(tr("Same member, another computer")))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_device(id, cx)))
+                .test_support(),
+            )
+            .child(div().h(px(1.)).my(px(4.)).bg(t.line));
+    }
     if reach && o.can(Perm::Rules) {
         menu = menu.child(
             menu_item(
@@ -3614,6 +3697,8 @@ fn actions(
                     if let Some(o) = org_mut(this) {
                         o.ui.invite = None;
                         o.ui.invite_code = None;
+                        o.ui.device = None;
+                        o.ui.group = None;
                         o.ui.new_space = None;
                         o.ui.new_role = None;
                         o.ui.rekey = None;
@@ -4011,28 +4096,50 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
             );
         return Some(overlay(t, body));
     }
+    // Mockups 58d, 58f.
+    if let Some(d) = super::org_people::device_dialog(o, t, cx) {
+        return Some(overlay(t, d));
+    }
+    if let Some(d) = super::org_people::group_dialog(o, t, cx) {
+        return Some(overlay(t, d));
+    }
     if let Some(code) = &o.ui.invite_code {
         let copy = code.clone();
-        let body = card(t, tr("Invitation"))
+        // Mockup 58b: for whom, and what it gives in chips; the e-mail from this computer when
+        // the server did not send it.
+        let (who, note) = &o.ui.invite_note;
+        let title = if who.is_empty() {
+            tr("Invitation").to_owned()
+        } else {
+            crate::trf!("Invitation · {}", who)
+        };
+        let mut chips = div().flex().flex_wrap().gap(px(6.));
+        for n in note {
+            chips = chips.child(chip(t, Tone::Neutral, n.clone(), false));
+        }
+        let mail = o.ui.invite_sent.is_none() && !o.m.in_folder();
+        let to =
+            o.ui.invite
+                .as_ref()
+                .map(|f| f.email.read(cx).value().trim().to_string())
+                .unwrap_or_default();
+        let (subject, text) = super::org_people::code_mail(&o.m.name, &o.m.address, code, false);
+        let url = super::org_people::mailto(&to, &subject, &text);
+        let body = card(t, &title)
+            .child(chips)
             .child(
                 div()
                     .text_color(t.text_muted)
+                    .text_size(TEXT_SM)
                     .child(match &o.ui.invite_sent {
                         // Audit L-17: the server sent it.
-                        Some(to) => {
-                            crate::trf!(
-                                "Sent to {} with the server address. Valid 7 days, once.",
-                                to
-                            )
-                        }
+                        Some(to) => crate::trf!("Sent to {} with the server address.", to),
                         // D-78: the folder, shared with the member, takes the place of an address.
                         None if o.m.in_folder() => tr(
-                            "Send this code, and share the organization's folder with this person. Valid 7 days, once.",
+                            "Send this code, and share the organization's folder with this person.",
                         )
                         .into(),
-                        None => {
-                            tr("Send this code with the server address. Valid 7 days, once.").into()
-                        }
+                        None => tr("Send this code with the server address.").into(),
                     }),
             )
             .child(
@@ -4048,18 +4155,32 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     ),
             )
             .child(
-                div().flex().justify_end().pt(px(8.)).child(
-                    button("invite-done", t, BtnKind::Primary, false)
-                        .child(tr("Done"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(o) = org_mut(this) {
-                                o.ui.invite_code = None;
-                                o.ui.invite = None;
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
-                ),
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .pt(px(8.))
+                    .when(mail, |d| {
+                        d.child(
+                            button("invite-mail", t, BtnKind::Default, false)
+                                .child(icon("mail", 14., t.text_muted))
+                                .child(tr("Send by e-mail"))
+                                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
+                                .test_support(),
+                        )
+                    })
+                    .child(
+                        button("invite-done", t, BtnKind::Primary, false)
+                            .child(tr("Done"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(o) = org_mut(this) {
+                                    o.ui.invite_code = None;
+                                    o.ui.invite = None;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    ),
             );
         return Some(overlay(t, body));
     }
@@ -4075,20 +4196,46 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
             .map(|r| (crate::i18n::tr_owned(&r.name), r.id == f.role))
             .collect();
         let ids: Vec<String> = offered.iter().map(|r| r.id.clone()).collect();
-        let mut spaces = div().flex().flex_wrap().gap(px(6.));
-        for sv in &st.spaces {
-            let on = f.spaces.contains(&sv.id);
-            let id = sv.id;
-            spaces = spaces.child(
+        // Mockup 58a: the spaces in a list of boxes, the reserved ones locked away by default.
+        let offered_spaces = invite_spaces(s, o, st);
+        let all_ids: Vec<SpaceId> = offered_spaces.iter().map(|(id, _, _)| *id).collect();
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .border_1()
+            .border_color(t.line)
+            .rounded(RADIUS_MD)
+            .max_h(px(190.))
+            .overflow_hidden();
+        for (n, (id, name, reserved)) in offered_spaces.iter().enumerate() {
+            let on = f.spaces.contains(id);
+            let id = *id;
+            list = list.child(
                 div()
                     .id(SharedString::from(format!("inv-sp-{id}")))
+                    .h(px(32.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
                     .cursor_pointer()
-                    .child(chip(
-                        t,
-                        if on { Tone::Set } else { Tone::Neutral },
-                        o.space_name(id),
-                        on,
+                    .when(n > 0, |d| d.border_t_1().border_color(t.line))
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(check_box(t, on))
+                    .child(icon(
+                        if *reserved { "lock" } else { "folder" },
+                        14.,
+                        t.text_muted,
                     ))
+                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                    .when(*reserved, |d| {
+                        d.child(
+                            div()
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .child(tr("Reserved")),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(f) = org_mut(this).and_then(|o| o.ui.invite.as_mut())
                             && !f.spaces.remove(&id)
@@ -4100,6 +4247,42 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     .test_support(),
             );
         }
+        let link = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<CleisApp>| {
+            let ids = all_ids.clone();
+            div()
+                .id(id)
+                .text_size(TEXT_SM)
+                .text_color(t.accent_text)
+                .cursor_pointer()
+                .child(tr(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(f) = org_mut(this).and_then(|o| o.ui.invite.as_mut()) {
+                        f.spaces = if on {
+                            ids.iter().copied().collect()
+                        } else {
+                            BTreeSet::new()
+                        };
+                    }
+                    cx.notify();
+                }))
+                .test_support()
+        };
+        let chosen = f.spaces.iter().filter(|x| all_ids.contains(x)).count();
+        let spaces_head = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(crate::trf!("{} of {}", chosen, all_ids.len())),
+            )
+            .child(link("inv-sp-all", "All", true, cx))
+            .child(link("inv-sp-none", "None", false, cx));
+        let groups = super::org_people::invite_groups(s, o, f, t, cx);
+        let validity = f.validity;
         let body = card(t, tr("Invite"))
             .child(field(t, tr("E-mail"), Input::new(&f.email).id("inv-email")))
             .child(field(t, tr("Name"), Input::new(&f.name).id("inv-name")))
@@ -4122,7 +4305,34 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     cx,
                 ),
             ))
-            .child(field(t, tr("Spaces"), spaces))
+            .child(field(
+                t,
+                tr("Spaces"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(spaces_head)
+                    .child(list),
+            ))
+            .when_some(groups, |d, g| d.child(field(t, tr("Groups"), g)))
+            .child(field(
+                t,
+                tr("Code valid"),
+                div().flex().child(seg(
+                    "inv-valid",
+                    t,
+                    &VALIDITY.map(|v| v.0),
+                    validity,
+                    Rc::new(|app, i, cx| {
+                        if let Some(f) = org_mut(app).and_then(|o| o.ui.invite.as_mut()) {
+                            f.validity = i;
+                        }
+                        cx.notify();
+                    }),
+                    cx,
+                )),
+            ))
             .when_some(
                 f.error.clone().map(|e| crate::i18n::tr_dynamic(&e)),
                 |d, e| d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e)),
@@ -5075,8 +5285,24 @@ impl CleisApp {
                 name,
                 role: "member".into(),
                 spaces: BTreeSet::new(),
+                groups: BTreeSet::new(),
+                validity: 1,
                 error: None,
             });
+        }
+        // Mockup 58a: every space that is not reserved, by default.
+        if let Some(s) = self.session()
+            && let Some(o) = s.org.as_ref()
+            && let Some(st) = o.state.as_ref()
+        {
+            let all: BTreeSet<SpaceId> = invite_spaces(s, o, st)
+                .into_iter()
+                .filter(|(_, _, reserved)| !reserved)
+                .map(|(id, _, _)| id)
+                .collect();
+            if let Some(f) = s.org.as_mut().and_then(|o| o.ui.invite.as_mut()) {
+                f.spaces = all;
+            }
         }
         cx.notify();
     }
@@ -5092,6 +5318,7 @@ impl CleisApp {
             cx.notify();
             return;
         }
+        let (_, days, forever) = VALIDITY[f.validity.min(VALIDITY.len() - 1)];
         let req = NewInvite {
             name: f.name.read(cx).value().trim().to_string(),
             email,
@@ -5099,8 +5326,36 @@ impl CleisApp {
             spaces: f.spaces.iter().copied().collect(),
             address: o.m.address.clone(),
             secret: None,
-            ..Default::default()
+            days,
+            forever,
+            groups: f.groups.iter().copied().collect(),
         };
+        // Mockup 58b: what the code gives, shown beside it.
+        let mut note = vec![tr("Once").to_owned(), tr(VALIDITY[f.validity].0).to_owned()];
+        if !req.spaces.is_empty() {
+            note.push(crate::i18n::plural(
+                req.spaces.len(),
+                "{} space",
+                "{} spaces",
+            ));
+        }
+        if let Some(s) = self.session() {
+            note.extend(
+                s.agenda
+                    .groups
+                    .iter()
+                    .filter(|g| req.groups.contains(&g.id))
+                    .map(|g| g.name.clone()),
+            );
+        }
+        let who = if req.name.is_empty() {
+            req.email.clone()
+        } else {
+            req.name.clone()
+        };
+        if let Some(o) = org_mut(self) {
+            o.ui.invite_note = (who, note);
+        }
         self.org_invite(req, cx);
     }
 
@@ -5369,21 +5624,48 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 });
                 n.update(cx, |i, cx| i.set_value("Noa Lambert", window, cx));
             }
-            if let Some(o) = org_mut(app) {
-                let first = o
-                    .state
-                    .as_ref()
-                    .and_then(|s| s.spaces.first())
-                    .map(|s| s.id);
-                if let (Some(f), Some(id)) = (o.ui.invite.as_mut(), first) {
-                    f.spaces.insert(id);
-                }
+            // Mockup 58a: a group ticked.
+            let g = app
+                .session()
+                .and_then(|s| s.agenda.groups.first().map(|g| g.id));
+            if let (Some(g), Some(f)) = (g, org_mut(app).and_then(|o| o.ui.invite.as_mut())) {
+                f.groups.insert(g);
             }
         }
         "invite-code" => {
             if let Some(o) = org_mut(app) {
                 o.ui.invite_code = Some("K7Q2-9MXA-4TRE-LB2C-WQ7N-3HJD-PXYV-6FKA".into());
+                o.ui.invite_note = (
+                    "Noa Lambert".into(),
+                    vec![
+                        tr("Once").into(),
+                        tr("No expiry").into(),
+                        crate::i18n::plural(4, "{} space", "{} spaces"),
+                        "Studio".into(),
+                    ],
+                );
             }
+        }
+        // Mockups 58c, 58d, 58f (captures).
+        "device" | "device-code" => {
+            let hugo = org_mut(app)
+                .and_then(|o| o.state.as_ref())
+                .and_then(|st| st.members.iter().find(|m| m.name.starts_with("Hugo")))
+                .map(|m| m.id);
+            if let Some(id) = hugo {
+                app.open_device(id, cx);
+                if m == "device-code"
+                    && let Some(f) = org_mut(app).and_then(|o| o.ui.device.as_mut())
+                {
+                    f.code = Some("D4V7-HQ2M-8KXR-3TPA-ZW6N-9CLE-5BUY-JF2D".into());
+                }
+            }
+        }
+        "group" => {
+            let g = app
+                .session()
+                .and_then(|s| s.agenda.groups.first().map(|g| g.id));
+            app.open_group(g, window, cx);
         }
         "new-space" => {
             app.open_new_space(window, cx);
@@ -6761,13 +7043,38 @@ pub fn devices_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
             .p_0()
             .gap_0()
             .overflow_hidden()
-            .child(div().px(px(20.)).pt(px(16.)).pb(px(8.)).child(titled(
-                t,
-                &crate::trf!("Signed in to {}", o.m.name),
-                Some(tr(
-                    "The computers holding a session on the organization's server",
-                )),
-            )))
+            .child(
+                div()
+                    .px(px(20.))
+                    .pt(px(16.))
+                    .pb(px(8.))
+                    .flex()
+                    .items_center()
+                    .child(div().flex_1().child(titled(
+                        t,
+                        &crate::trf!("Signed in to {}", o.m.name),
+                        Some(tr(
+                            "The computers holding a session on the organization's server",
+                        )),
+                    )))
+                    // D-193: a code for another computer of mine (from the role Member up).
+                    .when_some(
+                        o.me()
+                            .map(|m| m.id)
+                            .filter(|me| super::org_people::may_add_device(o, *me)),
+                        |d, me| {
+                            d.child(
+                                button("add-my-device", t, BtnKind::Default, true)
+                                    .child(icon("laptop", 14., t.text_muted))
+                                    .child(tr("Add a device…"))
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| this.open_device(me, cx)),
+                                    )
+                                    .test_support(),
+                            )
+                        },
+                    ),
+            )
             .child(table),
     )
 }

@@ -10923,3 +10923,51 @@ fn picked_items_and_contacts_move_together(cx: &mut TestAppContext) {
         assert_eq!(n, 2);
     });
 }
+
+/// Mockups 58e, 58f (D-193): groups made and changed in Settings › Members; Calendar › People
+/// sends admins there.
+#[gpui_kit::test]
+fn groups_kept_in_settings(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Members", cx));
+    assert!(window_has(cx, h, "new-group"));
+    act(cx, h, |w, cx| w.click("new-group", cx));
+    act(cx, h, |w, cx| w.input("Freelancers", cx));
+    let tom = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
+        st.members
+            .iter()
+            .find(|m| m.name.starts_with("Tom"))
+            .unwrap()
+            .id
+    });
+    act(cx, h, |w, cx| w.click(format!("group-m-{tom}"), cx));
+    act(cx, h, |w, cx| w.click("group-save", cx));
+    let g = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let g = s
+            .agenda
+            .groups
+            .iter()
+            .find(|g| g.name == "Freelancers")
+            .expect("saved");
+        assert_eq!(g.members, vec![tom]);
+        assert!(s.vault.groups().unwrap().iter().any(|x| x.id == g.id));
+        g.id
+    });
+    // Opened again, renamed, then deleted.
+    act(cx, h, |w, cx| w.click(format!("group-row-{g}"), cx));
+    act(cx, h, |w, cx| w.click("group-delete", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.groups.iter().all(|x| x.id != g));
+    });
+}

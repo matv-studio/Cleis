@@ -721,35 +721,35 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
                 .gap(px(8.))
                 .child(div().flex_1().child(Input::new(&input).id("group-name")))
                 .into_any_element(),
-            None => div()
-                .id("group-save")
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .cursor_pointer()
-                .text_size(TEXT_SM)
-                .text_color(if shown.is_empty() {
-                    t.text_faint
-                } else {
-                    t.text_muted
-                })
-                .hover(|d| d.text_color(t.text))
-                .child(icon("plus", 13., t.text_muted))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(tr("Save what is shown as a group")),
-                )
-                .child(
-                    div()
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_faint)
-                        .child(tr("Esc")),
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.start_group_name(window, cx)))
-                .test_support()
-                .into_any_element(),
+            // Mockup 58g (D-193): groups are made in Settings › Members, by admins only.
+            None if s
+                .org
+                .as_ref()
+                .is_some_and(|o| o.can(cleis_core::org::Perm::Manage)) =>
+            {
+                div()
+                    .id("groups-settings")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .hover(|d| d.text_color(t.text))
+                    .child(icon("gear", 13., t.text_muted))
+                    .child(div().flex_1().min_w_0().child(tr("Groups in Settings")))
+                    .child(icon("chevronR", 12., t.text_faint))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.agenda.picker = None;
+                            s.settings_page = "Members";
+                        }
+                        this.open_tab(crate::app::Tab::Settings, None, cx);
+                    }))
+                    .test_support()
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
         });
     gpui_kit::deferred(crate::ui::drop_in(
         div().absolute().left(px(4.)).top(px(32.)).child(menu_in(
@@ -2390,66 +2390,6 @@ impl CleisApp {
             },
             cx,
         )
-    }
-
-    fn start_group_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let empty = self.session().is_none_or(|s| shown_people(s).is_empty());
-        if empty {
-            self.toast(tr("Tick the people of the group first"), cx);
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Name of the group")));
-        input.update(cx, |i, cx| i.focus(window, cx));
-        let sub = cx.subscribe_in(&input, window, |this: &mut CleisApp, st, ev, _, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. }) {
-                let name = st.read(cx).value().trim().to_string();
-                this.save_group(name, cx);
-            }
-        });
-        if let Some(pk) = self.session().and_then(|s| s.agenda.picker.as_mut()) {
-            pk.naming = Some((input, sub));
-        }
-        cx.notify();
-    }
-
-    /// "Save what is shown as a group": everyone in the organization sees it.
-    fn save_group(&mut self, name: String, cx: &mut Context<Self>) {
-        if name.is_empty() {
-            return;
-        }
-        let Some(key) = self
-            .session()
-            .and_then(|s| s.org.as_ref().map(|o| o.m.key()))
-        else {
-            return;
-        };
-        let Some(space) = self.ensure_calendar(&key, cx) else {
-            self.toast(tr("An admin opens the organization's calendar first"), cx);
-            return;
-        };
-        let Some(s) = self.session() else { return };
-        let g = Group {
-            id: GroupId::new(),
-            space: Some(space),
-            name,
-            members: shown_people(s),
-            updated: cleis_core::now(),
-        };
-        match s.vault.put_group(space, &g) {
-            Ok(()) => {
-                let id = g.id;
-                s.agenda.groups.push(g);
-                s.prefs.calendar.groups.push(id);
-                s.prefs.calendar.groups_on.insert(id);
-                let _ = s.vault.set_preferences(&s.prefs);
-                if let Some(pk) = s.agenda.picker.as_mut() {
-                    pk.naming = None;
-                }
-                s.toast = Some(tr("Group saved").into());
-            }
-            Err(e) => s.toast = Some(crate::trf!("Not saved: {}", e).into()),
-        }
-        cx.notify();
     }
 
     fn set_share(&mut self, v: Share, cx: &mut Context<Self>) {
