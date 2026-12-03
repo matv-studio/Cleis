@@ -11323,3 +11323,27 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
     });
     assert!(!mine && theirs);
 }
+
+/// Mockup 59j: a message in the middle of the bottom bar; its Undo undoes.
+#[gpui_kit::test]
+fn message_in_the_bar_undoes(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let ev = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .find(|e| e.outside.is_none())
+            .unwrap()
+            .id
+    });
+    app.update(cx, |a, cx| a.delete_work(Some(ev), None, cx));
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "toast-undo"));
+    act(cx, h, |w, cx| w.click("toast-undo", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.events.iter().any(|e| e.id == ev), "back");
+    });
+}

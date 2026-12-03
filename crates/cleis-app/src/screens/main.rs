@@ -331,28 +331,59 @@ pub fn render(
                     div().flex_1().min_h_0().flex().flex_col().child(page),
                 ))
                 .when_some(toast, |d, msg| {
-                    // It rises in, and fades out before it goes (D-161).
+                    // Mockup 59j: in the middle of the bottom bar, gone after 4 s (it rises in
+                    // and fades out, D-161); "· Ctrl+Z to undo" becomes a clickable Undo.
                     let life = toast_life;
+                    let (text, undo) = match msg.rsplit_once(" · ") {
+                        Some((head, tail)) if tail.contains("Ctrl+Z") => (head.to_owned(), true),
+                        _ => (msg.to_string(), false),
+                    };
                     d.child(
                         div()
                             .absolute()
-                            .bottom(px(40.))
+                            .bottom_0()
                             .left_0()
                             .right_0()
+                            .h(STATUSBAR_H)
                             .flex()
+                            .items_center()
                             .justify_center()
                             .child(crate::ui::toast_in(
                                 &msg,
                                 life,
-                                div()
-                                    .px(px(12.))
-                                    .py(px(6.))
-                                    .rounded(RADIUS_MD)
-                                    .bg(t.inverse)
-                                    .text_color(t.inverse_ink)
-                                    .text_size(TEXT_SM)
-                                    .font_weight(W_MEDIUM)
-                                    .child(msg.clone()),
+                                div().child(
+                                    div()
+                                        .id("toast")
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .h(px(22.))
+                                        .px(px(10.))
+                                        .rounded(RADIUS_SM)
+                                        .bg(t.surface_raised)
+                                        .border_1()
+                                        .border_color(t.line_strong)
+                                        .text_color(t.text)
+                                        .text_size(TEXT_SM)
+                                        .font_weight(W_MEDIUM)
+                                        .occlude()
+                                        .child(text)
+                                        .when(undo, |d| {
+                                            d.child(
+                                                div()
+                                                    .id("toast-undo")
+                                                    .cursor_pointer()
+                                                    .text_color(t.accent_text)
+                                                    .hover(|d| d.underline())
+                                                    .child(tr("Undo"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.undo_here(cx)
+                                                    }))
+                                                    .test_support(),
+                                            )
+                                        })
+                                        .test_support(),
+                                ),
                             )),
                     )
                 }),
@@ -2624,6 +2655,28 @@ fn statusbar(s: &Session, t: &Tokens) -> Div {
             )
         })
         .child(tr("Saved"))
+}
+
+impl CleisApp {
+    /// The Undo of a message (mockup 59j): Ctrl+Z of the tab shown.
+    pub fn undo_here(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.session().map(|s| s.tab) else {
+            return;
+        };
+        match tab {
+            Tab::Calendar => {
+                self.agenda_undo(false, cx);
+            }
+            Tab::Vault | Tab::Contacts => {
+                self.records_undo(false, cx);
+            }
+            Tab::Library => {
+                self.lib_undo(false, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
 }
 
 impl CleisApp {

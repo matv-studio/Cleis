@@ -6741,6 +6741,8 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 o.code = Some(c);
             }
         }
+        // Mockup 59j: a message in the bottom bar, its Undo.
+        "toast" => app.toast_for(tr("Deleted · Ctrl+Z to undo"), 60, cx),
         "signin-add" => {
             if let Some(o) = org_mut(app) {
                 o.ui.menu = Some(OrgMenu::Policy("signin-add"));

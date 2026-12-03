@@ -911,7 +911,10 @@ mod tests {
         let open = mirror(a, Share::Members, &[&secret], &[], 0, 20);
         assert!(open.items[0].private && open.items[0].title.is_empty());
         assert!(m.items.iter().all(|i| i.title.is_empty()));
-        assert!(m.items.iter().any(|i| i.end_day == 13), "the task over several days");
+        assert!(
+            m.items.iter().any(|i| i.end_day == 13),
+            "the task over several days"
+        );
         assert!(mirror(a, Share::Nobody, &[&e], &[], 0, 20).items.is_empty());
         assert_eq!(
             mirror(a, Share::Members, &[&e], &[], 0, 20).items[0].title,
