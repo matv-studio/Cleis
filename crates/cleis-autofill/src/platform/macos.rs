@@ -254,10 +254,22 @@ pub fn set_open_at_login(on: bool, exe: &std::path::Path, args: &[&str]) -> Resu
 // same for the same challenge (HKDF in cleis-crypto). The Keychain is the safe here, as for
 // "Nothing" (D-83); Touch ID decides when it is read.
 
-/// Whether Touch ID is set up on this Mac.
+/// Whether macOS can check who is there: Touch ID, or else this Mac's password (03/12/2026: a
+/// Mac without Touch ID, or with it turned off, still opens through its keychain secret).
 pub fn hello_available() -> bool {
     use objc2_local_authentication::{LAContext, LAPolicy};
     // SAFETY: a new context, asked a preflight check; nothing is shown.
+    unsafe {
+        let ctx = LAContext::new();
+        ctx.canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication)
+            .is_ok()
+    }
+}
+
+/// Whether Touch ID itself is set up (else macOS asks this Mac's password).
+pub fn hello_biometric() -> bool {
+    use objc2_local_authentication::{LAContext, LAPolicy};
+    // SAFETY: as above.
     unsafe {
         let ctx = LAContext::new();
         ctx.canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthenticationWithBiometrics)

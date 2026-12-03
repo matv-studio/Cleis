@@ -1271,7 +1271,6 @@
   "The two passwords differ": "Les deux mots de passe diffèrent",
   "This organization was deleted.": "Cette organisation a été supprimée.",
   "Too many wrong tries. Ask an admin to unlock your access.": "Trop d'essais erronés. Demandez à un administrateur de débloquer votre accès.",
-  "Touch ID is not set up on this Mac": "Touch ID n'est pas configuré sur ce Mac",
   "Type the organization's name to confirm.": "Saisissez le nom de l'organisation pour confirmer.",
   "Type {} to confirm": "Saisissez {} pour confirmer",
   "Unlock with Touch ID": "Déverrouiller avec Touch ID",
@@ -2704,5 +2703,10 @@
   "The day's reminders of the calendar (birthdays, renewals, dated rows) in the notifications": "Les rappels du jour du calendrier (anniversaires, renouvellements, lignes datées) dans les notifications",
   "Served by the server of {}, which Outlook, Google or Apple must reach from the internet (a recognised certificate); they read it again every few hours": "Servi par le serveur de {}, qu'Outlook, Google ou Apple doivent joindre depuis Internet (certificat reconnu) ; ils le relisent toutes les quelques heures",
   "Your organization is in a shared folder: no server to serve a link. Export a file instead": "Votre organisation est dans un dossier partagé : aucun serveur pour servir un lien. Exportez plutôt un fichier",
-  "Drag to resize · click to put back its first width": "Glisser pour redimensionner · cliquer pour revenir à la largeur d'origine"
+  "Drag to resize · click to put back its first width": "Glisser pour redimensionner · cliquer pour revenir à la largeur d'origine",
+  "Mac password": "Mot de passe du Mac",
+  "Open with the Mac password": "Ouvrir avec le mot de passe du Mac",
+  "Unlock with the Mac password": "Déverrouiller avec le mot de passe du Mac",
+  "This Mac's password, asked by macOS (Touch ID is off): the keychain opens Cleis": "Le mot de passe de ce Mac, demandé par macOS (Touch ID est désactivé) : le trousseau ouvre Cleis",
+  "This Mac has no password to ask": "Ce Mac n'a pas de mot de passe à demander"
 }

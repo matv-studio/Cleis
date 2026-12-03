@@ -128,7 +128,14 @@ pub fn hello_name() -> Option<&'static str> {
     if cfg!(windows) {
         Some("Windows Hello")
     } else if cfg!(target_os = "macos") {
-        Some("Touch ID")
+        // Without Touch ID, macOS asks this Mac's password: the same keychain secret opens it.
+        Some(
+            if stand_in().is_some() || cleis_autofill::unlock::hello_biometric() {
+                "Touch ID"
+            } else {
+                "Mac password"
+            },
+        )
     } else {
         None
     }
@@ -139,8 +146,13 @@ pub fn hello_tip(available: bool) -> &'static str {
     match (cfg!(target_os = "macos"), available) {
         (false, true) => "Face, fingerprint or PIN of this Windows account",
         (false, false) => "Windows Hello is not set up on this computer",
-        (true, true) => "Your fingerprint, or this Mac's password",
-        (true, false) => "Touch ID is not set up on this Mac",
+        (true, true) if cleis_autofill::unlock::hello_biometric() => {
+            "Your fingerprint, or this Mac's password"
+        }
+        (true, true) => {
+            "This Mac's password, asked by macOS (Touch ID is off): the keychain opens Cleis"
+        }
+        (true, false) => "This Mac has no password to ask",
     }
 }
 

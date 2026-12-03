@@ -73,6 +73,11 @@ pub mod unlock {
         crate::platform::hello_available()
     }
 
+    /// macOS: whether Touch ID itself is set up (else the Mac's password is asked).
+    pub fn hello_biometric() -> bool {
+        crate::platform::hello_biometric()
+    }
+
     /// The Windows Hello signature of `challenge` by the key `name`: the user is asked first.
     /// Blocks until the prompt closes: call it off the interface thread.
     pub fn hello_sign(name: &str, challenge: &[u8]) -> Result<Vec<u8>, String> {

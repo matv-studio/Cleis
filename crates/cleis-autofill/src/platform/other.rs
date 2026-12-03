@@ -78,6 +78,10 @@ pub fn set_open_at_login(_: bool, _: &std::path::Path, _: &[&str]) -> Result<(),
 }
 
 /// Opening Cleis (D-76): Windows only for now.
+pub fn hello_biometric() -> bool {
+    false
+}
+
 pub fn hello_available() -> bool {
     false
 }

@@ -437,6 +437,11 @@ pub fn set_open_at_login(on: bool, exe: &std::path::Path, args: &[&str]) -> Resu
 // signatures are deterministic, so the same challenge always gives the same key.
 
 /// Whether Windows Hello is set up for this Windows account.
+/// Windows Hello decides itself between face, fingerprint and PIN.
+pub fn hello_biometric() -> bool {
+    hello_available()
+}
+
 pub fn hello_available() -> bool {
     windows::Security::Credentials::KeyCredentialManager::IsSupportedAsync()
         .and_then(|op| op.join())

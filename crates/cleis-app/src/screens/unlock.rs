@@ -188,10 +188,10 @@ fn ways_in(u: &Unlock, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) 
         Mode::Hello => Some((
             "unlock-hello",
             "fingerprint",
-            if cfg!(target_os = "macos") {
-                "Unlock with Touch ID"
-            } else {
-                "Unlock with Windows Hello"
+            match crate::opening::hello_name() {
+                Some("Touch ID") => "Unlock with Touch ID",
+                Some("Mac password") => "Unlock with the Mac password",
+                _ => "Unlock with Windows Hello",
             },
         )),
         Mode::Nothing => Some(("unlock-device", "laptop", "Open")),

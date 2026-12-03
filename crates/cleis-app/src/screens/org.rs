@@ -1094,13 +1094,7 @@ pub fn access_label(w: AccessWith) -> &'static str {
     match w {
         AccessWith::Password => "Password",
         AccessWith::Pin => "PIN",
-        AccessWith::Hello => {
-            if cfg!(target_os = "macos") {
-                "Touch ID"
-            } else {
-                "Windows Hello"
-            }
-        }
+        AccessWith::Hello => crate::opening::hello_name().unwrap_or("Windows Hello"),
     }
 }
 
@@ -3779,10 +3773,10 @@ pub fn pin_card(o: &OrgSession, t: &Tokens, window: &Window, cx: &mut Context<Cl
         };
         let (open_label, ico) = match p.with {
             AccessWith::Hello => (
-                if cfg!(target_os = "macos") {
-                    tr("Open with Touch ID")
-                } else {
-                    tr("Open with Windows Hello")
+                match crate::opening::hello_name() {
+                    Some("Touch ID") => tr("Open with Touch ID"),
+                    Some("Mac password") => tr("Open with the Mac password"),
+                    _ => tr("Open with Windows Hello"),
                 },
                 Some("fingerprint"),
             ),
