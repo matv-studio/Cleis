@@ -99,11 +99,17 @@ fn unlock_search_copy_lock(cx: &mut TestAppContext) {
         w.click("search", cx);
         w.input("fig", cx);
     });
+    // 03/12/2026: a search opens nothing by itself; Enter opens the first item found.
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => {
             assert_eq!(s.visible.len(), 1);
-            assert_eq!(s.selected, Some(figma));
+            assert_eq!(s.selected, None);
         }
+        _ => unreachable!(),
+    });
+    act(cx, h, |w, cx| w.press("enter", cx));
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => assert_eq!(s.selected, Some(figma)),
         _ => unreachable!(),
     });
 

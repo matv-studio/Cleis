@@ -9,7 +9,7 @@ use crate::theme::*;
 use crate::ui::*;
 use cleis_core::org::*;
 use gpui_kit::TestSupportExt;
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, Entity, Window, div, px};
 use std::rc::Rc;
@@ -641,51 +641,8 @@ pub fn cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui_ki
             .into_any_element(),
     );
 
-    // ----- SMS
-    let sms_set = view.sms.is_some();
-    out.push(
-        section(t)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(titled(
-                        t,
-                        tr("SMS"),
-                        Some("Any SMS gateway reached by HTTPS: {to}, {code} and {text} are replaced in the address and the body"),
-                    ))
-                    .child(div().flex_1())
-                    .child(status(t, sms_set, tested("sms"), "Not set up")),
-            )
-            .child(line(t, "Gateway address", None, boxed(&ui.sms_url, "sms-url", 360.)))
-            .child(line(t, "Method", None, boxed(&ui.sms_method, "sms-method", 90.)))
-            .child(line(
-                t,
-                "Headers",
-                Some("One per line, Name: value; values kept on the server show as ••••"),
-                div()
-                    .w(px(360.))
-                    .child(Textarea::new(&ui.sms_headers)),
-            ))
-            .child(line(t, "Body", None, boxed(&ui.sms_body, "sms-body", 360.)))
-            .child(line(
-                t,
-                "Test number",
-                None,
-                boxed(&ui.sms_phone, "sms-phone", 360.),
-            ))
-            .child(actions(
-                "sms",
-                t,
-                sms_set,
-                busy("sms"),
-                tr("Send a test SMS").to_owned(),
-                cx,
-            ))
-            .into_any_element(),
-    );
-
+    // SMS (D-187): no card since 03/12/2026 (user's request); `[sms]` of
+    // cleis-server.toml still works.
     // ----- Sign-in with Google, Microsoft
     let has = |n: &str| view.oidc.iter().any(|p| p.name == n);
     let g_kept = view

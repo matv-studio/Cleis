@@ -751,10 +751,8 @@ impl Session {
         {
             self.selected = None;
         }
-        // A search shows its best match.
-        if self.selected.is_none() && !q.is_empty() {
-            self.selected = self.visible.first().map(|i| self.entries[*i].id);
-        }
+        // A search does not open its best match in the panel (03/12/2026, user's request):
+        // the panel opens on a click, or on Enter in the search box.
     }
 
     /// Minutes of inactivity before Cleis locks: this vault's own choice. An organization only
@@ -1672,10 +1670,21 @@ impl CleisApp {
         self._subs =
             vec![
                 cx.subscribe_in(&search, window, |this, input, ev: &InputEvent, _, cx| {
-                    if let (InputEvent::Change, Phase::Main(s)) = (ev, &mut this.phase) {
-                        s.query = input.read(cx).value().to_string();
-                        s.refilter();
-                        cx.notify();
+                    let Phase::Main(s) = &mut this.phase else {
+                        return;
+                    };
+                    match ev {
+                        InputEvent::Change => {
+                            s.query = input.read(cx).value().to_string();
+                            s.refilter();
+                            cx.notify();
+                        }
+                        // Enter opens the first item found (03/12/2026).
+                        InputEvent::PressEnter { .. } if !s.query.is_empty() => {
+                            s.selected = s.visible.first().map(|i| s.entries[*i].id);
+                            cx.notify();
+                        }
+                        _ => {}
                     }
                 }),
             ];

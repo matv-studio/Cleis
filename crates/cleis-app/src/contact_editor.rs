@@ -90,9 +90,21 @@ impl CleisApp {
         if s.contacts_ui.search.is_none() {
             let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
             let sub = cx.subscribe_in(&st, window, |this, input, ev: &InputEvent, _, cx| {
-                if let (InputEvent::Change, Phase::Main(s)) = (ev, &mut this.phase) {
-                    s.contacts_ui.query = input.read(cx).value().to_string();
-                    cx.notify();
+                let Phase::Main(s) = &mut this.phase else {
+                    return;
+                };
+                match ev {
+                    InputEvent::Change => {
+                        s.contacts_ui.query = input.read(cx).value().to_string();
+                        cx.notify();
+                    }
+                    // As in the Vault: Enter opens the first contact found (03/12/2026).
+                    InputEvent::PressEnter { .. } if !s.contacts_ui.query.is_empty() => {
+                        s.selected_contact =
+                            crate::screens::contacts::listed(s).first().map(|c| c.id);
+                        cx.notify();
+                    }
+                    _ => {}
                 }
             });
             s.contacts_ui.search = Some(st);
