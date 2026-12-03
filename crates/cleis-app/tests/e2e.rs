@@ -10520,3 +10520,116 @@ fn slash_makes_a_social_media_planning(cx: &mut TestAppContext) {
         assert!(shown, "shown in the page");
     });
 }
+
+/// Lists sorted by a click on a column's heading, reversed by a second click (03/12/2026):
+/// the Vault (Name, Price, 2FA code) and the Contacts (Name, Company); an empty cell stays last.
+#[gpui_kit::test]
+fn headings_sort_the_vault_and_the_contacts(cx: &mut TestAppContext) {
+    use cleis_core::column::{SortKey, Table};
+    let (_dir, h, app) = demo_open(cx);
+    // Settled when the list is folder lines off: one order for the whole list.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.prefs.folder_lines = false;
+            s.refilter();
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let names = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.visible
+                .iter()
+                .map(|i| cleis_core::text::fold(&s.entries[*i].name))
+                .collect::<Vec<_>>()
+        })
+    };
+    // Name, up by default: a click turns it down, a second up again.
+    let up = names(cx);
+    assert!(up.windows(2).all(|w| w[0] <= w[1]));
+    act(cx, h, |w, cx| w.click("head-name", cx));
+    let down = names(cx);
+    assert!(down.windows(2).all(|w| w[0] >= w[1]), "{down:?}");
+    act(cx, h, |w, cx| w.click("head-name", cx));
+    assert_eq!(names(cx), up);
+    // Price: smallest yearly amount first, items without a price last; then reversed.
+    let prices = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let c = s
+                .columns
+                .iter()
+                .find(|c| c.table == Table::Vault && c.id.0 == "price")
+                .unwrap()
+                .clone();
+            s.visible
+                .iter()
+                .map(|i| {
+                    s.entries[*i]
+                        .cell(&c)
+                        .and_then(|v| SortKey::of(&v, &c.kind))
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    act(cx, h, |w, cx| w.click("head-price", cx));
+    let p = prices(cx);
+    assert!(p.iter().any(Option::is_some) && p.iter().any(Option::is_none));
+    assert!(
+        p.windows(2)
+            .all(|w| SortKey::order(&w[0], &w[1], false).is_le()),
+        "{p:?}"
+    );
+    act(cx, h, |w, cx| w.click("head-price", cx));
+    let p = prices(cx);
+    assert!(
+        p.windows(2)
+            .all(|w| SortKey::order(&w[0], &w[1], true).is_le()),
+        "{p:?}"
+    );
+    assert!(p.last().unwrap().is_none(), "empty last when reversed too");
+    // 2FA code: the items with a code first.
+    act(cx, h, |w, cx| w.click("head-totp", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let has: Vec<bool> = s
+            .visible
+            .iter()
+            .map(|i| s.entries[*i].totp.is_some())
+            .collect();
+        assert!(has.windows(2).all(|w| w[0] >= w[1]), "{has:?}");
+        assert!(
+            s.prefs
+                .vault_sort
+                .as_ref()
+                .is_some_and(|c| c.column == "totp" && !c.desc)
+        );
+    });
+
+    // Contacts: Name up by default; Company up, then down.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let companies = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::contacts::listed(s)
+                .iter()
+                .map(|c| cleis_core::text::fold(&c.company))
+                .collect::<Vec<_>>()
+        })
+    };
+    act(cx, h, |w, cx| w.click("chead-company", cx));
+    let up = companies(cx);
+    let filled: Vec<&String> = up.iter().filter(|c| !c.is_empty()).collect();
+    assert!(filled.windows(2).all(|w| w[0] <= w[1]), "{up:?}");
+    assert!(
+        up.iter()
+            .skip_while(|c| !c.is_empty())
+            .all(|c| c.is_empty()),
+        "empty last"
+    );
+    act(cx, h, |w, cx| w.click("chead-company", cx));
+    let down = companies(cx);
+    let filled: Vec<&String> = down.iter().filter(|c| !c.is_empty()).collect();
+    assert!(filled.windows(2).all(|w| w[0] >= w[1]), "{down:?}");
+}

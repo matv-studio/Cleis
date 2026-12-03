@@ -391,9 +391,21 @@ pub fn listed(s: &Session) -> Vec<&Contact> {
         .filter(|c| q.is_empty() || matches(&c.search_text(), q))
         .filter(|c| ui.picks.keeps(c))
         .collect();
+    let by_column = s.prefs.contact_sort.as_ref().and_then(|cs| {
+        s.columns
+            .iter()
+            .find(|c| c.table == cleis_core::column::Table::Contacts && c.id.0 == cs.column)
+            .map(|c| (c, cs.desc))
+    });
     if ui.filter == ContactFilter::Birthdays {
         let (m, d) = today_md();
         v.sort_by_key(|c| c.birthday.map(|b| b.days_until(m, d)).unwrap_or(999));
+    } else if let Some((col, desc)) = by_column {
+        // A column's heading clicked (03/12/2026): that column, up or down, by name within ties.
+        v.sort_by_cached_key(|c| fold(&c.display_name()));
+        v.sort_by(|a, b| {
+            cleis_core::column::SortKey::order(&contact_key(a, col), &contact_key(b, col), desc)
+        });
     } else {
         v.sort_by_key(|c| fold(&c.display_name()));
     }
@@ -408,6 +420,19 @@ pub fn listed(s: &Session) -> Vec<&Contact> {
         });
     }
     v
+}
+
+/// What a contact's cell in column `col` is sorted by (a secret only by being there).
+fn contact_key(
+    c: &Contact,
+    col: &cleis_core::column::ColumnDef,
+) -> Option<cleis_core::column::SortKey> {
+    use cleis_core::column::{ColumnKind, SortKey};
+    let v = c.cell(col)?;
+    if matches!(col.kind, ColumnKind::Secret) {
+        return Some(SortKey::Num(1.));
+    }
+    SortKey::of(&v, &col.kind)
 }
 
 /// The contacts list shows its folder lines: All contacts, My contacts, an organization's
@@ -1356,7 +1381,23 @@ fn table(
         .font_weight(W_MEDIUM)
         .text_color(t.text_muted);
     let ncols = cols.len();
+    // The column the list is sorted by carries the arrow (by name up when none was clicked;
+    // the birthdays by date); a click on a heading sorts by it, a second one reverses.
+    let sorted = (s.contacts_ui.filter != ContactFilter::Birthdays).then(|| {
+        s.prefs
+            .contact_sort
+            .clone()
+            .unwrap_or(cleis_core::settings::ColumnSort {
+                column: "name".into(),
+                desc: false,
+            })
+    });
     for (ci, c) in cols.iter().enumerate() {
+        let arrow = sorted
+            .as_ref()
+            .filter(|x| x.column == c.id.0)
+            .map(|x| if x.desc { "↓" } else { "↑" });
+        let col_id = c.id.0.clone();
         head = head.child(
             cell(
                 contact_col_width(s, c)
@@ -1366,16 +1407,21 @@ fn table(
                         0.
                     },
             )
+            .id(SharedString::from(format!("chead-{}", c.id.0)))
             .relative()
+            .cursor_pointer()
+            .hover(|d| d.text_color(t.text))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.sort_by_column(cleis_core::column::Table::Contacts, &col_id, cx)
+            }))
             .on_drag_move(super::dnd::on_resize_move(c.table, &c.id, cx))
             .child(super::dnd::col_grip(c.table, &c.id, ci + 1 < ncols, t, cx))
-            .when(c.id.0 == "name", |d| {
+            .when_some(arrow, |d, a| {
                 d.text_color(t.text)
-                    .child(format!("{} ↑", crate::i18n::tr_owned(&c.name)))
+                    .child(format!("{} {a}", crate::i18n::tr_owned(&c.name)))
             })
-            .when(c.id.0 != "name", |d| {
-                d.child(crate::i18n::tr_owned(&c.name))
-            }),
+            .when(arrow.is_none(), |d| d.child(crate::i18n::tr_owned(&c.name)))
+            .test_support(),
         );
     }
     // A click below the rows lets go of the contact and closes its panel.

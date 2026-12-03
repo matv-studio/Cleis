@@ -1999,26 +1999,33 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
         .text_size(TEXT_XS)
         .font_weight(W_MEDIUM)
         .text_color(t.text_muted);
-    // The column the list is sorted by (Sort by ▸ in the list's menu) carries the arrow.
-    let sorted = match s.prefs.sort_by {
-        cleis_core::settings::SortBy::Name => Some(("name", "↑")),
-        cleis_core::settings::SortBy::Price => Some(("price", "↓")),
-        cleis_core::settings::SortBy::Renewal => Some(("renewal", "↑")),
-        _ => None,
-    };
+    // The column the list is sorted by carries the arrow; a click on a heading sorts by it, a
+    // second one reverses (03/12/2026).
+    let sorted = super::ctx::sorted_vault(&s.prefs);
     let ncols = cols.len();
     for (ci, c) in cols.iter().enumerate() {
-        let arrow = sorted.filter(|(id, _)| c.id.0 == *id).map(|(_, a)| a);
+        let arrow = sorted
+            .as_ref()
+            .filter(|x| x.column == c.id.0)
+            .map(|x| if x.desc { "↓" } else { "↑" });
+        let col_id = c.id.0.clone();
         head = head.child(
             cell_box(c, vault_width(s, c))
+                .id(SharedString::from(format!("head-{}", c.id.0)))
                 .relative()
+                .cursor_pointer()
+                .hover(|d| d.text_color(t.text))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.sort_by_column(cleis_core::column::Table::Vault, &col_id, cx)
+                }))
                 .on_drag_move(super::dnd::on_resize_move(c.table, &c.id, cx))
                 .when_some(arrow, |d, a| {
                     d.text_color(t.text)
                         .child(format!("{} {a}", crate::i18n::tr_owned(&c.name)))
                 })
                 .when(arrow.is_none(), |d| d.child(crate::i18n::tr_owned(&c.name)))
-                .child(super::dnd::col_grip(c.table, &c.id, ci + 1 < ncols, t, cx)),
+                .child(super::dnd::col_grip(c.table, &c.id, ci + 1 < ncols, t, cx))
+                .test_support(),
         );
     }
     // D-183: past the columns' minimums, the table scrolls sideways.

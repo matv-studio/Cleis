@@ -458,11 +458,56 @@ impl Session {
         self.redo_records.clear();
     }
 
+    /// What an item's cell in column `c` is sorted by: as the table shows it (a formula's
+    /// result, whether it has a 2FA code, its folder's name); a secret only by being there.
+    fn entry_key(
+        &self,
+        i: usize,
+        c: &cleis_core::column::ColumnDef,
+    ) -> Option<cleis_core::column::SortKey> {
+        use cleis_core::column::{ColumnKind, SortKey};
+        let e = &self.entries[i];
+        match &c.kind {
+            ColumnKind::Formula { expr } => {
+                return e
+                    .compute(expr, &self.columns)
+                    .ok()
+                    .flatten()
+                    .map(|n| SortKey::Num(n.value));
+            }
+            ColumnKind::Totp => return e.totp.is_some().then_some(SortKey::Num(1.)),
+            ColumnKind::Secret if !c.builtin => {
+                return e.cell(c).is_some().then_some(SortKey::Num(1.));
+            }
+            _ => {}
+        }
+        if c.builtin && c.id.0 == "space" {
+            let (_, folder) = self.folder_label(e.space, false);
+            return SortKey::of(&cleis_core::column::Value::Text(folder), &c.kind);
+        }
+        e.cell(c).and_then(|v| SortKey::of(&v, &c.kind))
+    }
+
     /// The order chosen in the list's menu (Sort by ▸, 26/11/2026); by name within ties.
     fn sort(&self, v: &mut [usize]) {
         use cleis_core::settings::SortBy;
         use std::cmp::Reverse;
         let name = |i: &usize| cleis_core::text::fold(&self.entries[*i].name);
+        // A column's heading clicked (03/12/2026): that column, up or down, by name within ties.
+        if let Some(cs) = &self.prefs.vault_sort
+            && let Some(c) = self
+                .columns
+                .iter()
+                .find(|c| c.table == cleis_core::column::Table::Vault && c.id.0 == cs.column)
+        {
+            let keys: std::collections::HashMap<usize, Option<cleis_core::column::SortKey>> =
+                v.iter().map(|i| (*i, self.entry_key(*i, c))).collect();
+            v.sort_by(|a, b| {
+                cleis_core::column::SortKey::order(&keys[a], &keys[b], cs.desc)
+                    .then_with(|| name(a).cmp(&name(b)))
+            });
+            return;
+        }
         match self.prefs.sort_by {
             SortBy::Name => v.sort_by_key(name),
             SortBy::Edited => v.sort_by_key(|i| (Reverse(self.entries[*i].updated), name(i))),

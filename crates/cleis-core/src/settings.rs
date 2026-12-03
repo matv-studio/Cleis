@@ -196,6 +196,15 @@ pub enum SortBy {
     Manual,
 }
 
+/// A list sorted by one of its columns, by a click on its heading (03/12/2026); a second click
+/// reverses it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnSort {
+    /// The column's id (`ColumnId`).
+    pub column: String,
+    pub desc: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shortcut {
     pub enabled: bool,
@@ -345,6 +354,10 @@ pub struct Preferences {
     /// Order of the folders and spaces in the sidebar (dragged); the others follow by name.
     pub space_order: Vec<crate::SpaceId>,
     pub sort_by: SortBy,
+    /// The vault list sorted by a column's heading: before `sort_by` (which clears it).
+    pub vault_sort: Option<ColumnSort>,
+    /// The contacts list sorted by a column's heading; none: by name.
+    pub contact_sort: Option<ColumnSort>,
     /// "My order" of the items (dragged).
     pub item_order: Vec<crate::EntryId>,
     /// A line with each folder's name before its items in All items, a vault, All contacts and
@@ -514,6 +527,8 @@ impl Default for Preferences {
             app_keys: Default::default(),
             space_order: Vec::new(),
             sort_by: SortBy::Name,
+            vault_sort: None,
+            contact_sort: None,
             item_order: Vec::new(),
             folder_lines: true,
             sign_in_labels: None,

@@ -2780,7 +2780,51 @@ impl CleisApp {
             }
             s.prefs.item_order = order;
         }
-        self.update_prefs(|p| p.sort_by = by, cx);
+        self.update_prefs(
+            |p| {
+                p.sort_by = by;
+                p.vault_sort = None;
+            },
+            cx,
+        );
+        if let Some(s) = self.session() {
+            s.refilter();
+        }
+        cx.notify();
+    }
+
+    /// A click on a column's heading (03/12/2026): the list sorted by that column, up; a second
+    /// click on the same heading reverses it.
+    pub fn sort_by_column(
+        &mut self,
+        table: cleis_core::column::Table,
+        column: &str,
+        cx: &mut Context<Self>,
+    ) {
+        use cleis_core::settings::ColumnSort;
+        let Some(s) = self.session() else { return };
+        let now = if table == cleis_core::column::Table::Vault {
+            sorted_vault(&s.prefs)
+        } else {
+            Some(s.prefs.contact_sort.clone().unwrap_or(ColumnSort {
+                column: "name".into(),
+                desc: false,
+            }))
+        };
+        let next = ColumnSort {
+            column: column.to_owned(),
+            desc: now.is_some_and(|n| n.column == column && !n.desc),
+        };
+        self.update_prefs(
+            move |p| {
+                if table == cleis_core::column::Table::Vault {
+                    p.vault_sort = Some(next);
+                } else {
+                    p.contact_sort = Some(next);
+                }
+            },
+            cx,
+        );
         if let Some(s) = self.session() {
             s.refilter();
         }
@@ -3222,4 +3266,25 @@ impl CleisApp {
         }
         closed
     }
+}
+
+/// The column the vault list is sorted by and its way: a heading clicked, else the menu's
+/// Sort by ▸ when it is a column (Name up, Price down, Renewal up).
+pub fn sorted_vault(
+    p: &cleis_core::settings::Preferences,
+) -> Option<cleis_core::settings::ColumnSort> {
+    use cleis_core::settings::{ColumnSort, SortBy};
+    if let Some(c) = &p.vault_sort {
+        return Some(c.clone());
+    }
+    let (column, desc) = match p.sort_by {
+        SortBy::Name => ("name", false),
+        SortBy::Price => ("price", true),
+        SortBy::Renewal => ("renewal", false),
+        _ => return None,
+    };
+    Some(ColumnSort {
+        column: column.into(),
+        desc,
+    })
 }

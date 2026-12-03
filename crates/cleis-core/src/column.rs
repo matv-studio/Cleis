@@ -91,6 +91,55 @@ impl Value {
     }
 }
 
+/// What a cell is sorted by (03/12/2026: a click on a column's heading): numbers by value
+/// (prices by their yearly amount), choices by their place in the column's list, the rest as
+/// folded text (dates are ISO, so in order).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SortKey {
+    Num(f64),
+    Text(String),
+}
+
+impl SortKey {
+    pub fn of(v: &Value, kind: &ColumnKind) -> Option<Self> {
+        Some(match v {
+            Value::Number(n) => SortKey::Num(*n),
+            Value::Money(m) => SortKey::Num(m.yearly_cents() as f64),
+            Value::Bool(b) => SortKey::Num(f64::from(u8::from(*b))),
+            Value::Choice(id) => match kind {
+                ColumnKind::Choice { options } => match options.iter().position(|o| &o.id == id) {
+                    Some(i) => SortKey::Num(i as f64),
+                    None => SortKey::Text(crate::text::fold(id)),
+                },
+                _ => SortKey::Text(crate::text::fold(id)),
+            },
+            Value::Text(t) | Value::Date(t) => {
+                let t = crate::text::fold(t.trim());
+                if t.is_empty() {
+                    return None;
+                }
+                SortKey::Text(t)
+            }
+        })
+    }
+
+    /// Two cells in the order of a column sorted up (`desc`: down); an empty cell always last.
+    pub fn order(a: &Option<Self>, b: &Option<Self>, desc: bool) -> std::cmp::Ordering {
+        use std::cmp::Ordering::*;
+        let o = match (a, b) {
+            (None, None) => return Equal,
+            (None, Some(_)) => return Greater,
+            (Some(_), None) => return Less,
+            (Some(SortKey::Num(x)), Some(SortKey::Num(y))) => x.total_cmp(y),
+            (Some(SortKey::Text(x)), Some(SortKey::Text(y))) => x.cmp(y),
+            // Mixed (a number typed in a text column): numbers first.
+            (Some(SortKey::Num(_)), Some(SortKey::Text(_))) => Less,
+            (Some(SortKey::Text(_)), Some(SortKey::Num(_))) => Greater,
+        };
+        if desc { o.reverse() } else { o }
+    }
+}
+
 fn col(
     table: Table,
     id: &str,
@@ -472,6 +521,47 @@ pub fn visible_columns(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cells_sorted_up_and_down_empty_last() {
+        let opts = subscription_options();
+        let kind = ColumnKind::Choice { options: opts };
+        let k = |v: Value| SortKey::of(&v, &kind);
+        // Choices in the list's order: Active, Free, Renew soon…
+        let mut v = vec![
+            k(Value::Choice("renew_soon".into())),
+            None,
+            k(Value::Choice("active".into())),
+        ];
+        v.sort_by(|a, b| SortKey::order(a, b, false));
+        assert_eq!(v[0], k(Value::Choice("active".into())));
+        assert_eq!(v[2], None);
+        v.sort_by(|a, b| SortKey::order(a, b, true));
+        assert_eq!(v[0], k(Value::Choice("renew_soon".into())));
+        assert_eq!(v[2], None, "empty last either way");
+        // Text folded (case, accents); dates as ISO; prices by their yearly amount.
+        let t = |s: &str| SortKey::of(&Value::Text(s.into()), &ColumnKind::Text);
+        assert_eq!(
+            SortKey::order(&t("éclair"), &t("Zebra"), false),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(t("  "), None);
+        let m = |c: i64, p| {
+            SortKey::of(
+                &Value::Money(crate::money::Money::new(c, "EUR", Some(p))),
+                &ColumnKind::Text,
+            )
+        };
+        // 10 € a month (120 € a year) after 100 € a year.
+        assert_eq!(
+            SortKey::order(
+                &m(1000, crate::money::Period::Month),
+                &m(10000, crate::money::Period::Year),
+                false
+            ),
+            std::cmp::Ordering::Greater
+        );
+    }
 
     #[test]
     fn custom_columns_add_reorder_remove() {
