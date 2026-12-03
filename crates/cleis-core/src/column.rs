@@ -528,7 +528,7 @@ mod tests {
         let kind = ColumnKind::Choice { options: opts };
         let k = |v: Value| SortKey::of(&v, &kind);
         // Choices in the list's order: Active, Free, Renew soon…
-        let mut v = vec![
+        let mut v = [
             k(Value::Choice("renew_soon".into())),
             None,
             k(Value::Choice("active".into())),
