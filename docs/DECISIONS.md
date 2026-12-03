@@ -2469,6 +2469,13 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   (4) « / » › Social media planning (`Pick::SocialPlanning`, comme Project table :
   `new_embedded_table(page, bloc, modèle)`). Project table y était déjà (D-153). (5) Icône des
   dossiers médias : `database` (choix de l'utilisateur), partout dans la Library.
+  (6) Tri par en-tête (Vault, Contacts) : un clic trie par la colonne, un second l'inverse
+  (`Preferences::vault_sort` / `contact_sort`, `ColumnSort { column, desc }` ; le menu Sort by ▸
+  efface `vault_sort`) ; clé `column::SortKey` (prix à l'année, choix dans l'ordre de leur liste,
+  texte replié, 2FA et secrets par leur présence, formule calculée), cases vides toujours en
+  dernier. (7) Un clic sur le bord d'un panneau (lâché sans glisser : GPUI n'envoie pas de clic
+  après un glissement) le remet à sa largeur d'origine (`reset_panel`). (8) Calendar › Team :
+  le bouton du panneau de droite (oublié en D-184).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

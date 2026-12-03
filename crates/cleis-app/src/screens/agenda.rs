@@ -1640,19 +1640,18 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(span_box)
         .children(views)
-        .when(view != "team", |d| {
-            d.child(
-                icon_button("cal-panel", t, "panelRight", false)
-                    .tooltip(tip(tr("Show or hide the panel")))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.session().is_some_and(|s| s.prefs.calendar.panel) {
-                            this.mark_leaving("cal-panel", cx);
-                        }
-                        this.calendar_prefs(|p| p.panel = !p.panel, cx)
-                    }))
-                    .test_support(),
-            )
-        })
+        // The Team view keeps the panel (D-184), and so its button (03/12/2026).
+        .child(
+            icon_button("cal-panel", t, "panelRight", false)
+                .tooltip(tip(tr("Show or hide the panel")))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.session().is_some_and(|s| s.prefs.calendar.panel) {
+                        this.mark_leaving("cal-panel", cx);
+                    }
+                    this.calendar_prefs(|p| p.panel = !p.panel, cx)
+                }))
+                .test_support(),
+        )
 }
 
 // ---------- cards ----------

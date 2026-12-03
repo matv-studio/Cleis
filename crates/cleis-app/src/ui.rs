@@ -1653,8 +1653,18 @@ pub fn resizable(
                 .group_hover("panel-edge", |d| d.visible())
                 .bg(line),
         )
-        .on_drag(drag, |_, _, _, cx| cx.new(|_| crate::screens::dnd::NoGhost))
-        .on_click(|_, _, cx| cx.stop_propagation())
+        .tooltip(tip(crate::i18n::tr(
+            "Drag to resize · click to put back its first width",
+        )))
+        .on_drag(drag.clone(), |_, _, _, cx| {
+            cx.new(|_| crate::screens::dnd::NoGhost)
+        })
+        // 03/12/2026: a click (let go without moving: a drag never ends in a click) puts the
+        // panel back to its first width.
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.reset_panel(drag.key, cx);
+        }))
         .test_support();
     el.relative()
         .child(handle)
@@ -1680,6 +1690,25 @@ pub fn resizable(
 }
 
 impl crate::app::CleisApp {
+    /// A panel back to its first width (a click on its edge).
+    pub fn reset_panel(&mut self, key: &'static str, cx: &mut gpui_kit::Context<Self>) {
+        if let Some(s) = self.session() {
+            s.panel_drag = None;
+        }
+        if self
+            .session()
+            .is_some_and(|s| s.prefs.panel_widths.contains_key(key))
+        {
+            self.update_prefs(
+                |p| {
+                    p.panel_widths.remove(key);
+                },
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
     /// A panel's edge let go: its width kept in the preferences.
     pub fn end_panel_resize(&mut self, cx: &mut gpui_kit::Context<Self>) {
         let Some((key, w)) = self.session().and_then(|s| s.panel_drag.take()) else {

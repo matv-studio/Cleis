@@ -433,6 +433,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `outside::publish_server(s)` (choisie à l'allumage, `Publish::org`), jamais `s.org` ; l'envoi
   passe par `in_org`. Sommaire des réglages : `go_to_page` marque la page quittée et la page
   choisie ; une section aux lignes de hauteur fixe donne sa hauteur par `ui::fold_height_hint`.
+- Tri par en-tête (D-191) : `ctx::sorted_vault(prefs)` donne la colonne et le sens montrés ;
+  une colonne nouvelle se trie par `SortKey::of` (cas à part dans `entry_key`, `contact_key`).
 - Archive serveur (D-191) : faite après le build Windows (`windows-x64/`), job `server-archive`
   sur GitHub, `linux-build.sh archive` en local.
 - Mise à jour sur Mac (D-189) : `update::replace_app` (image disque, `ditto`, script d'échange) ;

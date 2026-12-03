@@ -10633,3 +10633,46 @@ fn headings_sort_the_vault_and_the_contacts(cx: &mut TestAppContext) {
     let filled: Vec<&String> = down.iter().filter(|c| !c.is_empty()).collect();
     assert!(filled.windows(2).all(|w| w[0] >= w[1]), "{down:?}");
 }
+
+/// A side window widened, then a click on its edge (let go without moving): its first width
+/// again (03/12/2026).
+#[gpui_kit::test]
+fn a_click_on_a_panel_edge_puts_its_width_back(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.prefs.panel_widths.insert("contacts-side".into(), 320);
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("edge-contacts-side", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.prefs.panel_widths.contains_key("contacts-side"));
+        assert!(s.panel_drag.is_none());
+    });
+}
+
+/// Calendar › Team: the right panel has its button, as in the other views (03/12/2026).
+#[gpui_kit::test]
+fn team_view_hides_and_shows_its_panel(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click("view-team", cx));
+    let panel = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => (s.prefs.calendar.view.clone(), s.prefs.calendar.panel),
+            _ => panic!(),
+        })
+    };
+    assert_eq!(panel(cx), ("team".into(), true));
+    act(cx, h, |w, cx| w.click("cal-panel", cx));
+    assert_eq!(panel(cx), ("team".into(), false));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("cal-panel", cx));
+    assert_eq!(panel(cx), ("team".into(), true));
+}
