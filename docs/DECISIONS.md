@@ -2545,7 +2545,10 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   au-dessus de la page par défaut, à la largeur du fichier (taille lue dans l'en-tête de
   l'image ou de la page PDF, `size_of`), ajusté à la vue par défaut (`Viewer::zoom` = None),
   bouton Fit et curseur de zoom dessiné (`ZoomDrag`, 10 % à 400 %), ⤢ pour plein écran
-  (`Viewer::full`), un clic à côté du document le ferme. Temps de réaction des réglages de
+  (`Viewer::full`), un clic à côté du document le ferme. Icône plein écran de la maquette
+  (flèches vers l'extérieur, déjà `expand`) et sa réciproque `shrink` en plein écran ; le passage
+  fenêtre ↔ plein écran s'anime (ressort GPUI, taille, coins, ombre), le lecteur s'ouvre en montant
+  (fondu, 10 px) et se ferme en fondu (`Files::closing`). Temps de réaction des réglages de
   l'organisation : rôles redessinés aussitôt (il manquait le `notify`), retrait d'un membre et
   d'une invitation affichés avant la réponse du serveur (comme les changements de membre). Molette : les zones qui défilent de côté gardent leur axe
   (`restrict_scroll_to_axis`), Maj + molette fait défiler les tables de côté (`ui::table_x`).

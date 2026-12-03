@@ -455,4 +455,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Invitation (maquette 58a) : les espaces non réservés sont cochés d'office ; un essai qui clique
   `inv-sp-…` les décoche.
 - Lecteur de la Library (D-194) : fenêtre par défaut (`viewer-window`), `Viewer::full` pour tout
-  l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation.
+  l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation. Une seule mise
+  en page : `viewer-window` existe dans les deux états, sa taille suit un ressort
+  (`with_spring("viewer-morph")`, id fixe : les défilements internes sont gardés) vers la zone
+  mesurée (`VIEW_AREA`) ; essais : `advance_clock(600 ms)` avant de lire sa taille. Fermeture :
+  `Files::closing` s'efface en fondu, sauf avec `no_shortcuts` (essais, démo : fermé aussitôt).

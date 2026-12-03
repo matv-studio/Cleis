@@ -119,6 +119,7 @@ const P = {
   flag: '<path d="M3 14.5V2M3 2.5h8l-1.5 3 1.5 3H3"/>',
   bell: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1.5 1.5h-11ZM6.5 14h3"/>',
   expand: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/>',
+  shrink: '<path d="M9 2.5V7h4.5M7 13.5V9H2.5M9 7l4.5-4.5M7 9l-4.5 4.5"/>',
   subtask: '<path d="M4 3v5.5a2 2 0 0 0 2 2h7M10.5 8l2.5 2.5-2.5 2.5"/>',
   video: '<rect x="1.5" y="4" width="9" height="8" rx="1.5"/><path d="m10.5 7 4-2.5v7l-4-2.5"/>',
   checkbox: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/>',

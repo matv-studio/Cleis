@@ -112,6 +112,8 @@ pub struct Files {
     pub drop_at: Option<(PageId, String, bool)>,
     pub uploads: Vec<Upload>,
     pub viewer: Option<Viewer>,
+    /// The viewer just closed, fading out since then.
+    pub closing: Option<(Viewer, std::time::Instant)>,
     pub selected: Option<PageId>,
     pub thumbs: std::cell::RefCell<HashMap<(PageId, String), Thumb>>,
     /// Previews being read: a few at a time, so a folder of photos never holds the interface.
@@ -654,10 +656,35 @@ impl CleisApp {
     }
 
     pub fn close_viewer(&mut self, cx: &mut Context<Self>) {
+        // Tests and the demo close at once; otherwise it fades out (03/12/2026).
+        let fade = !self.no_shortcuts;
+        let now = std::time::Instant::now();
         if let Some(s) = self.session() {
-            s.library.files.viewer = None;
+            let v = s.library.files.viewer.take();
+            s.library.files.closing = v.filter(|_| fade).map(|v| (v, now));
         }
         cx.notify();
+        if fade {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(crate::ui::LEAVE_MS + 40))
+                    .await;
+                this.update(cx, |this, cx| {
+                    if let Some(s) = this.session()
+                        && s.library
+                            .files
+                            .closing
+                            .as_ref()
+                            .is_some_and(|(_, t)| *t == now)
+                    {
+                        s.library.files.closing = None;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
     }
 
     /// ← / →: the file before or after in its folder.
@@ -1887,7 +1914,12 @@ pub fn file_panel(
 /// The viewer (mockup Lib-Viewer): over the Library, the file shown by its kind, the files of
 /// its folder below; ← → for the others, Esc closes.
 pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
-    let v = s.library.files.viewer.as_ref()?;
+    // A viewer being closed is drawn a moment longer, fading (03/12/2026).
+    let (v, out) = match (&s.library.files.viewer, &s.library.files.closing) {
+        (Some(v), _) => (v, None),
+        (None, Some((v, since))) => (v, Some(*since)),
+        _ => return None,
+    };
     let id = v.file;
     let n = s.library.nodes.get(&id)?;
     let info = n.meta.file.clone()?;
@@ -2159,15 +2191,20 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .test_support(),
         )
         .child(
-            icon_button("viewer-full", t, "expand", false)
-                .tooltip(tip(tr(if v.full { "Smaller" } else { "Full screen" })))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(v) = this.session().and_then(|s| s.library.files.viewer.as_mut()) {
-                        v.full = !v.full;
-                    }
-                    cx.notify();
-                }))
-                .test_support(),
+            icon_button(
+                "viewer-full",
+                t,
+                if v.full { "shrink" } else { "expand" },
+                false,
+            )
+            .tooltip(tip(tr(if v.full { "Smaller" } else { "Full screen" })))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(v) = this.session().and_then(|s| s.library.files.viewer.as_mut()) {
+                    v.full = !v.full;
+                }
+                cx.notify();
+            }))
+            .test_support(),
         )
         .child(
             icon_button("viewer-close", t, "x", false)
@@ -2218,58 +2255,97 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 }),
         )
         .when(all.len() > 1, |d| d.child(strip));
-    if v.full {
-        return Some(
-            panel
-                .id("lib-viewer")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .test_support()
-                .into_any_element(),
-        );
-    }
-    // By default a window over the page (03/12/2026); the veil around it closes it.
-    Some(
-        div()
-            .id("lib-viewer")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(40.))
-            .bg(gpui_kit::black().opacity(0.45))
-            .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
-            .child(
+    // 03/12/2026: one layout for the window over the page and the whole view; ⤢ makes it
+    // grow from one to the other (a spring kept by its id), it opens rising into place and
+    // fades away when closed.
+    let (area_w, area_h) = VIEW_AREA
+        .with(|a| a.get())
+        .unwrap_or((s.win_w, s.win_h - 80.));
+    let (pop_w, pop_h) = match size {
+        Some((w, h)) => {
+            let ww = (w * zoom + 48.).clamp(560., (area_w - 80.).max(560.));
+            let hh = if pdf {
+                area_h - 80.
+            } else {
+                (h * zoom + 48. + 44. + strip_h).clamp(320., (area_h - 80.).max(320.))
+            };
+            (ww, hh)
+        }
+        None => ((area_w - 80.).min(1100.), (area_h - 80.).min(820.)),
+    };
+    let to = if v.full { 1. } else { 0. };
+    let spring = gpui_kit::SpringAnimation::new(gpui_kit::SpringConfig::new(420., 41., 1.)).to(to);
+    let radius = f32::from(RADIUS_LG);
+    let line = t.line_strong;
+    let frame = div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .with_spring("viewer-morph", spring, move |f, p| {
+            let p = p.clamp(0., 1.);
+            let lerp = |a: f32, b: f32| a + (b - a) * p;
+            f.child(
                 panel
                     .id("viewer-window")
-                    // 03/12/2026: as wide as the file shown (its zoom), within the window.
-                    .map(|d| match size {
-                        Some((w, h)) => {
-                            let ww = (w * zoom + 48.).clamp(560., (s.win_w - 80.).max(560.));
-                            let hh = if pdf {
-                                s.win_h - 80.
-                            } else {
-                                (h * zoom + 48. + 44. + strip_h)
-                                    .clamp(320., (s.win_h - 80.).max(320.))
-                            };
-                            d.w(px(ww)).h(px(hh))
-                        }
-                        None => d.w_full().max_w(px(1100.)).h_full().max_h(px(820.)),
-                    })
-                    .rounded(RADIUS_LG)
+                    .flex_none()
+                    .w(px(lerp(pop_w, area_w)))
+                    .h(px(lerp(pop_h, area_h)))
+                    .max_w_full()
+                    .max_h_full()
+                    .rounded(px(lerp(radius, 0.)))
                     .overflow_hidden()
-                    .border_1()
-                    .border_color(t.line_strong)
-                    .shadow_lg()
+                    .when(p < 0.98, |d| d.border_1().border_color(line).shadow_lg())
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .test_support(),
             )
+        });
+    let layer = div()
+        .absolute()
+        .inset_0()
+        .on_children_prepainted(|b, _, _| {
+            if let Some(b) = b.first() {
+                let size = (f32::from(b.size.width), f32::from(b.size.height));
+                VIEW_AREA.with(|a| a.set(Some(size)));
+            }
+        })
+        .bg(gpui_kit::black().opacity(0.45))
+        .child(frame);
+    use gpui_kit::AnimationExt;
+    if let Some(since) = out {
+        // Closing: the same view fading and sinking a little, no longer taking clicks.
+        return Some(
+            layer
+                .id("lib-viewer-out")
+                .with_animation(
+                    gpui_kit::ElementId::Name(format!("viewer-out-{since:?}").into()),
+                    gpui_kit::Animation::new(std::time::Duration::from_millis(crate::ui::LEAVE_MS))
+                        .with_easing(gpui_kit::ease_out_quint()),
+                    |d, v| d.opacity(1. - v).mt(px(v * 8.)),
+                )
+                .into_any_element(),
+        );
+    }
+    Some(
+        layer
+            .id("lib-viewer")
+            .occlude()
+            // The veil around the window closes it (03/12/2026).
+            .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
             .test_support()
+            .with_animation(
+                "viewer-in",
+                gpui_kit::Animation::new(std::time::Duration::from_millis(crate::ui::PAGE_MS))
+                    .with_easing(gpui_kit::ease_out_quint()),
+                |d, v| d.opacity(v).mt(px((1. - v) * 10.)),
+            )
             .into_any_element(),
     )
+}
+
+thread_local! {
+    /// The size of the view the viewer covers, measured at the last drawing: the target of ⤢.
+    static VIEW_AREA: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Fit and the zoom slider of the viewer (03/12/2026).

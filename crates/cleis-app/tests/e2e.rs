@@ -7212,10 +7212,28 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "lib-viewer"));
     // A window over the page; ⤢ makes it the whole window, and back.
     assert!(window_has(cx, h, "viewer-window"));
+    // The window grows to the whole view (a spring, 03/12/2026), then back.
+    let widths = |cx: &mut TestAppContext| {
+        cx.update_window(h.into(), |_, w, _| {
+            let all = f32::from(w.find("lib-viewer").bounds().size.width);
+            let win = f32::from(w.find("viewer-window").bounds().size.width);
+            (win, all)
+        })
+        .unwrap()
+    };
+    let (small, all) = widths(cx);
+    assert!(small < all - 40., "{small} {all}");
     act(cx, h, |w, cx| w.click("viewer-full", cx));
-    assert!(!window_has(cx, h, "viewer-window"));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    let (wide, all) = widths(cx);
+    assert!((wide - all).abs() < 1., "{wide} {all}");
     act(cx, h, |w, cx| w.click("viewer-full", cx));
-    assert!(window_has(cx, h, "viewer-window"));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!((widths(cx).0 - small).abs() < 1.);
     // Zoom by its slider, then fitted to the view again.
     let zoom = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| match &a.phase {
