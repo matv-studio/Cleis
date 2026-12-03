@@ -2416,11 +2416,11 @@ fn icon_grid(sp: &cleis_store::SpaceInfo, t: &Tokens, cx: &mut Context<CleisApp>
         );
     }
     menu_box(t)
-        .w(px(32. * 6. + 4. * 5. + 16.))
+        .w(px(32. * 6. + 4. * 5. + 16. + 10.))
         .min_w(px(0.))
         .p(px(8.))
         .gap(px(4.))
-        .child(grid)
+        .child(crate::scroll::icon_grid(grid, t))
         .child(div().h(px(1.)).my(px(4.)).bg(t.line))
         .child(
             menu_item("cx-icon-default", t, Some("folder"), "Default", false)

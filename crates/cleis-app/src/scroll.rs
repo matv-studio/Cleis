@@ -292,3 +292,27 @@ mod tests {
         assert!(speed(5000.) <= 90.);
     }
 }
+
+thread_local! {
+    /// The icon menus' grid (one shown at a time): its scrolling, for its bar (03/12/2026).
+    static ICONS: ScrollHandle = ScrollHandle::new();
+}
+
+/// An icon menu's grid (`overflow_y_scroll`, at most a few rows high) with a bar on its right,
+/// so that the rows below are seen to be there (03/12/2026, user's request).
+pub fn icon_grid(grid: Stateful<Div>, t: &Tokens) -> Div {
+    let h = ICONS.with(|h| h.clone());
+    div()
+        .relative()
+        .pr(px(10.))
+        .child(grid.track_scroll(&h))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .bottom_0()
+                .w(px(10.))
+                .child(bar(&h, t)),
+        )
+}
