@@ -27,6 +27,10 @@ pub struct QuickAccess {
     search: Entity<InputState>,
     query: String,
     selected: usize,
+    /// The list's scrolling: the selected line kept in view (03/12/2026).
+    scroll: gpui_kit::ScrollHandle,
+    /// The list's line of each item shown (section titles come between them).
+    lines: Vec<usize>,
     /// Closing (a Mac closes it a moment after hiding it).
     closing: bool,
     _subs: Vec<Subscription>,
@@ -109,6 +113,7 @@ impl QuickAccess {
                 if let InputEvent::Change = ev {
                     this.query = input.read(cx).value().to_string();
                     this.selected = 0;
+                    this.scroll.scroll_to_item(0);
                     cx.notify();
                 }
             }),
@@ -162,6 +167,8 @@ impl QuickAccess {
             search,
             query: String::new(),
             selected: 0,
+            scroll: gpui_kit::ScrollHandle::new(),
+            lines: vec![],
             closing: false,
             _subs: subs,
             _ticker: ticker,
@@ -237,6 +244,21 @@ impl QuickAccess {
         self.close(window, cx);
     }
 
+    /// The selected item scrolled into view; its section title too when it is the first.
+    fn reveal(&self) {
+        let line = self.lines.get(self.selected).copied().unwrap_or(0);
+        let first_of_section = self.selected == 0
+            || self
+                .lines
+                .get(self.selected.wrapping_sub(1))
+                .is_some_and(|p| *p + 1 != line);
+        self.scroll.scroll_to_item(if first_of_section {
+            line.saturating_sub(1)
+        } else {
+            line
+        });
+    }
+
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
         let m = &k.modifiers;
@@ -245,15 +267,18 @@ impl QuickAccess {
         } else {
             m.control
         };
-        let n = self.list(cx).len();
+        // Only the items shown can be selected (03/12/2026: the arrows went past the last one).
+        let n = self.list(cx).len().min(SHOWN);
         match k.key.as_str() {
             "escape" => self.close(window, cx),
             "down" => {
                 self.selected = (self.selected + 1).min(n.saturating_sub(1));
+                self.reveal();
                 cx.notify();
             }
             "up" => {
                 self.selected = self.selected.saturating_sub(1);
+                self.reveal();
                 cx.notify();
             }
             "enter" if m.shift => self.fill(Some(FillMethod::Type), window, cx),
@@ -265,6 +290,9 @@ impl QuickAccess {
         cx.stop_propagation();
     }
 }
+
+/// The items listed at most (the search narrows them).
+const SHOWN: usize = 200;
 
 fn hint(t: &Tokens, ks: &[&str], label: &str) -> Div {
     div()
@@ -327,12 +355,17 @@ impl Render for QuickAccess {
             None => "Other",
         };
         let mut last_section: Option<&str> = None;
-        for (i, it) in list.iter().enumerate().take(9) {
+        let mut line = 0;
+        self.lines.clear();
+        for (i, it) in list.iter().enumerate().take(SHOWN) {
             let label = section(it.matched);
             if last_section != Some(label) {
                 rows = rows.child(head(label));
                 last_section = Some(label);
+                line += 1;
             }
+            self.lines.push(line);
+            line += 1;
             let why = match it.matched {
                 Some(Reason::SameSite) => {
                     Some(("Same site", "Saved for another address of this site"))
@@ -501,7 +534,15 @@ impl Render for QuickAccess {
                         )
                     }),
             )
-            .child(div().id("qa-list").flex_1().overflow_y_scroll().child(rows))
+            // The lines are the scrolled element's own children: the arrows bring the selected
+            // one into view (03/12/2026).
+            .child(
+                rows.id("qa-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll),
+            )
             .child(foot)
     }
 }
