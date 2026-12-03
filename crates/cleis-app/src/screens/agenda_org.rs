@@ -2691,6 +2691,14 @@ impl CleisApp {
         task: Option<TaskId>,
         cx: &mut Context<Self>,
     ) {
+        // 03/12/2026: in an organization's calendar, only those it concerns (or an admin).
+        if let Some(s) = self.session()
+            && !may_delete_work(s, event, task)
+        {
+            s.toast = Some(crate::i18n::tr("Only its author or an admin can delete it").into());
+            cx.notify();
+            return;
+        }
         // A read-only event from outside (D-163): its calendar decides.
         if let (Some(id), Some(s)) = (event, self.session())
             && s.agenda
@@ -2762,4 +2770,37 @@ impl CleisApp {
         }
         self.outside_tick(cx);
     }
+}
+
+/// Whether I may delete this event or task (03/12/2026, user's request): anything of my own
+/// calendar; in an organization's calendar, its author, a member it is assigned to (a task), or
+/// an admin. An item without an author (written before authors were kept) stays deletable.
+pub fn may_delete_work(
+    s: &crate::app::Session,
+    event: Option<cleis_core::EventId>,
+    task: Option<cleis_core::TaskId>,
+) -> bool {
+    use cleis_core::work::Person;
+    let (space, author, concerned) = if let Some(id) = event {
+        match s.agenda.events.iter().find(|e| e.id == id) {
+            Some(e) => (e.space, e.author, vec![]),
+            None => return true,
+        }
+    } else if let Some(id) = task {
+        match s.agenda.tasks.iter().find(|k| k.id == id) {
+            Some(k) => (k.space, k.author, k.assignees.clone()),
+            None => return true,
+        }
+    } else {
+        return true;
+    };
+    let Some(o) = s.org_of(space) else {
+        return true;
+    };
+    let Some(me) = o.me().map(|m| m.id) else {
+        return true;
+    };
+    author.is_none_or(|a| a == me)
+        || concerned.contains(&Person::Member(me))
+        || o.can(cleis_core::org::Perm::Manage)
 }

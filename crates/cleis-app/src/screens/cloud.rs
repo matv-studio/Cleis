@@ -38,7 +38,13 @@ pub struct CloudSignIn {
     /// "Connect my calendar too": the account's calendars asked in the same consent (Google's
     /// folder picker wants its access alone: then a second page, once the vault is open).
     pub calendar: bool,
+    /// When the dialog came up: a Continue in the next instant is the same click (or a
+    /// double-click) reaching it, not a choice (03/12/2026).
+    pub shown: std::time::Instant,
 }
+
+/// How long the dialog ignores Continue after coming up.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(700);
 
 impl CloudSignIn {
     /// The dialog before the browser: the boxes to tick, then Continue.
@@ -54,6 +60,7 @@ impl CloudSignIn {
             pick: None,
             started: false,
             calendar,
+            shown: std::time::Instant::now(),
         }
     }
 }
@@ -190,7 +197,16 @@ pub fn dialog(
                 name
             )))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.start_cloud_with(which, custom, calendar, window, cx)
+                // Tests and the demo click at once; a person's click is not the one that
+                // opened the dialog.
+                let early = !this.no_shortcuts
+                    && this
+                        .cloud
+                        .as_ref()
+                        .is_some_and(|c| c.shown.elapsed() < SETTLE);
+                if !early {
+                    this.start_cloud_with(which, custom, calendar, window, cx)
+                }
             }))
             .test_support()
     } else {

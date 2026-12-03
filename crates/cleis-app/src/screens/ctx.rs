@@ -348,6 +348,9 @@ fn work_menu(
         cx,
         move |this, _, cx| this.duplicate_work(event, task, cx),
     ));
+    if !super::agenda_org::may_delete_work(s, event, task) {
+        return Some(r.menu);
+    }
     r.sep();
     r.row(act(
         item(

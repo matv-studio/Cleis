@@ -5024,15 +5024,23 @@ pub fn form_dialog(
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .when(editing, |d| {
-                    d.child(
-                        button("form-delete", t, BtnKind::DangerGhost, false)
-                            .child(icon("trash", 14., t.danger_text))
-                            .child(tr("Delete"))
-                            .on_click(cx.listener(|this, _, _, cx| this.delete_form(cx)))
-                            .test_support(),
-                    )
-                })
+                .when(
+                    editing
+                        && super::agenda_org::may_delete_work(
+                            s,
+                            f.event.as_ref().map(|e| e.id),
+                            f.task.as_ref().map(|k| k.id),
+                        ),
+                    |d| {
+                        d.child(
+                            button("form-delete", t, BtnKind::DangerGhost, false)
+                                .child(icon("trash", 14., t.danger_text))
+                                .child(tr("Delete"))
+                                .on_click(cx.listener(|this, _, _, cx| this.delete_form(cx)))
+                                .test_support(),
+                        )
+                    },
+                )
                 .child(div().flex_1())
                 .child(
                     button("form-cancel", t, BtnKind::Default, false)

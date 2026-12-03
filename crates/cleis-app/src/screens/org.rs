@@ -1348,7 +1348,11 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     div()
                         .flex_1()
                         .child(method(Method::AuthenticatorApp, cx))
-                        .child(method(Method::Sms, cx)),
+                        // 03/12/2026: SMS has no card any more; shown only while a server
+                        // still has `[sms]` set by hand.
+                        .when(st.methods.contains(&Method::Sms), |d| {
+                            d.child(method(Method::Sms, cx))
+                        }),
                 )
                 .child(
                     div()

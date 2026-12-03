@@ -2748,5 +2748,6 @@
   "Fit": "Ajuster",
   "Fit to the view": "Ajuster à la vue",
   "Zoom": "Zoom",
-  "Full screen": "Plein écran"
+  "Full screen": "Plein écran",
+  "Only its author or an admin can delete it": "Seuls son auteur ou un admin peuvent le supprimer"
 }

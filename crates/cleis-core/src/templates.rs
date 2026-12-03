@@ -67,10 +67,11 @@ impl Template {
         match self {
             Template::Blank => "cleis:file",
             Template::ProjectTable => "cleis:table",
-            Template::ProjectPage => "emoji:📁",
+            // 03/12/2026: Cleis icons, not emoji (user's request).
+            Template::ProjectPage => "cleis:briefcase",
             Template::MeetingNotes => "cleis:users",
-            Template::SocialPlanning => "emoji:📣",
-            Template::Workflow => "emoji:🧰",
+            Template::SocialPlanning => "cleis:megaphone",
+            Template::Workflow => "cleis:kanban",
         }
     }
     pub fn kind(self) -> NodeKind {

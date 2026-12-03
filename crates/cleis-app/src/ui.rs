@@ -2459,7 +2459,8 @@ pub fn width_button(id: &'static str, t: &Tokens, wide: bool) -> Stateful<Div> {
     use gpui_kit::AnimationExt;
     let hover = t.surface_hover;
     let text = t.text;
-    let name = if wide { "narrow" } else { "widen" };
+    // 03/12/2026: the full-screen arrows of the media viewer (user's request).
+    let name = if wide { "shrink" } else { "expand" };
     div()
         .id(id)
         .flex()

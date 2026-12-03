@@ -2566,6 +2566,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   autre si la politique l'exige ; `InviteReply::emailed` toujours faux. La carte « Sign-in with
   Google or Microsoft » reste (deuxième étape par le compte Google / Microsoft, sans e-mail).
 
+- **D-196 (03/12/2026) — 0.3.8 : lecteur, droits du calendrier, petites corrections.** Lecteur :
+  fenêtre aux proportions du fichier, entre 560 × 360 et 85 % de la vue (`POP_SHARE`,
+  `POP_MIN`), taille fixe pendant le zoom ; image : molette = zoom autour du pointeur
+  (`viewer_zoom_by`, centre de la scène `STAGE`), glisser = déplacement (`Viewer::pan`,
+  `drag`) ; PDF, texte, tableur, Word : Ctrl / ⌘ + molette (`ctrl_zoom`), le zoom agrandit leur
+  texte. Calendrier d'une organisation : supprimer réservé à l'auteur, aux membres assignés
+  (tâche) et aux admins (`Perm::Manage`), `agenda_org::may_delete_work` (vérifié dans l'appli
+  seulement : le serveur ne lit pas les enregistrements scellés). Fenêtre Google / Microsoft :
+  Continue ignoré 700 ms après l'apparition (`CloudSignIn::shown`, sauf `no_shortcuts`) ; la
+  cause exacte de l'ouverture immédiate signalée sur l'écran d'accueil n'a pas été reproduite
+  (le code n'ouvre le navigateur qu'au clic sur Continue) : à revérifier sur la version de test.
+  Icônes : modèles en icônes Cleis, bouton de largeur = flèches du plein écran, poignée d'un
+  fichier en haut. SMS masqué dans Allowed methods sauf serveur qui l'a encore.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

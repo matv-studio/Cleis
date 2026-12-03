@@ -2145,7 +2145,7 @@ pub fn library(s: &mut crate::app::Session) {
         general,
         NodeKind::Page,
         &tr("Workflows"),
-        Some("emoji:🧰"),
+        Some("cleis:kanban"),
         None,
     );
     let wf_id = wf.id;

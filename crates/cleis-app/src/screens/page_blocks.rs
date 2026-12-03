@@ -1177,12 +1177,13 @@ fn block_row(
         BlockKind::Grid => (5., LINE),
         BlockKind::Divider => (0., LINE),
         BlockKind::Link => (0., LINE + 4.),
+        // 03/12/2026: a file's handle at its top edge, whatever its height (user's request).
         BlockKind::File => (
             0.,
             if b.view.as_deref() == Some("link") {
                 32.
             } else {
-                64.
+                22.
             },
         ),
         BlockKind::TableView => (6., 32.),

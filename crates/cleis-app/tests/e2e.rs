@@ -11124,3 +11124,58 @@ fn groups_kept_in_settings(cx: &mut TestAppContext) {
         assert!(s.agenda.groups.iter().all(|x| x.id != g));
     });
 }
+
+/// 03/12/2026 (user's request): in an organization's calendar, an event of someone else is
+/// deleted only by its author, a member it concerns, or an admin.
+#[gpui_kit::test]
+fn others_events_kept_from_members(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let found = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        let o = s.org.as_ref().unwrap();
+        let me = o.me().unwrap().id;
+        let other = o
+            .state
+            .as_ref()
+            .unwrap()
+            .members
+            .iter()
+            .find(|m| m.id != me)
+            .unwrap()
+            .id;
+        let space = *o.names.keys().next().unwrap();
+        let e = s.agenda.events.first_mut()?;
+        // In the organization, written by someone else, without me among its people.
+        e.space = space;
+        e.author = Some(other);
+        e.people.clear();
+        Some(e.id)
+    });
+    let Some(ev) = found else {
+        panic!("the demo has an event of someone else in the organization's calendar");
+    };
+    let may = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::agenda_org::may_delete_work(s, Some(ev), None)
+        })
+    };
+    assert!(may(cx), "an admin may");
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let st = s.org.as_mut().unwrap().state.as_mut().unwrap();
+        st.me.role = "member".into();
+    });
+    assert!(!may(cx), "a member it does not concern may not");
+    app.update(cx, |a, cx| a.delete_work(Some(ev), None, cx));
+    act(cx, h, |_, _| {});
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.events.iter().any(|e| e.id == ev), "still there");
+    });
+}
