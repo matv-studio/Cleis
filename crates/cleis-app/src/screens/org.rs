@@ -90,6 +90,9 @@ pub struct JoinForm {
     /// What the code is for, once checked.
     pub info: Option<InviteInfo>,
     pub checking: bool,
+    /// The latest look-up asked (03/12/2026): an older answer, slower (an address half typed,
+    /// a wrong host), must not replace it.
+    pub asked: u64,
     pub error: Option<SharedString>,
     pub busy: bool,
     /// Create an organization: its name, and where the server runs (D-63).
@@ -5188,10 +5191,27 @@ impl CleisApp {
             return;
         }
         j.checking = true;
-        let task = cx.background_spawn(async move { crate::org::lookup(&address, &code) });
+        j.asked += 1;
+        let asked = j.asked;
+        // Typed letter by letter: asked once the typing pauses, and only the last answer kept
+        // (an address half typed could take seconds to fail, after the right one answered).
+        let latest =
+            move |app: &mut CleisApp| app.join_form_mut().is_some_and(|j| j.asked == asked);
         cx.spawn(async move |this, cx| {
-            let r = task.await;
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(350))
+                .await;
+            let still = this.update(cx, |app, _| latest(app)).unwrap_or(false);
+            if !still {
+                return;
+            }
+            let r = cx
+                .background_spawn(async move { crate::org::lookup(&address, &code) })
+                .await;
             this.update(cx, |app, cx| {
+                if !latest(app) {
+                    return;
+                }
                 if let Some(j) = app.join_form_mut() {
                     j.checking = false;
                     match r {

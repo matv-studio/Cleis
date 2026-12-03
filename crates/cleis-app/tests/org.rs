@@ -95,6 +95,13 @@ fn session<R>(
     })
 }
 
+/// The invitation's look-up, asked 350 ms after the last letter typed.
+fn looked_up(cx: &mut TestAppContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+}
+
 fn first_launch(
     cx: &mut TestAppContext,
     h: WindowHandle<Root>,
@@ -109,6 +116,8 @@ fn first_launch(
         w.click("org-code", cx);
         w.input(code, cx);
     });
+    // The invitation is read once the typing pauses (03/12/2026).
+    looked_up(cx);
     if let Some(n) = name {
         act(cx, h, |w, cx| {
             w.click("org-name", cx);
@@ -1434,6 +1443,7 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
         w.click("org-code", cx);
         w.input(&code, cx);
     });
+    looked_up(cx);
     // "Join" is below the window's fold here.
     hugo.update(cx, |a, cx| a.join_from_settings(cx));
     for _ in 0..50 {
