@@ -116,8 +116,8 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
     let mut el = el
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, _| {
-                if ev.click_count > 1 || hit(area, ev.position) {
+            cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, _| {
+                if ev.click_count > 1 || hit(area, ev.position) || near_edge(window, ev.position) {
                     return;
                 }
                 if let Some(s) = this.session() {
@@ -136,7 +136,10 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
                 let Some(m) = s.marquee.as_mut().filter(|m| m.area == area) else {
                     return;
                 };
-                if ev.pressed_button != Some(MouseButton::Left) {
+                // 03/12/2026: a panel's edge, a column's grip or an item being dragged is not a
+                // rectangle (it showed while a side window was resized).
+                let dragging = cx.has_active_drag() || s.panel_drag.is_some();
+                if ev.pressed_button != Some(MouseButton::Left) || dragging {
                     s.marquee = None;
                     cx.notify();
                     return;
@@ -164,6 +167,17 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
         el = el.child(r);
     }
     el
+}
+
+/// A press on the window's border (resized by the system: the window has no frame of its own)
+/// starts no rectangle.
+fn near_edge(window: &gpui_kit::Window, p: gpui_kit::Point<gpui_kit::Pixels>) -> bool {
+    let size = window.viewport_size();
+    let e = 8.;
+    f32::from(p.x) < e
+        || f32::from(p.y) < e
+        || f32::from(size.width - p.x) < e
+        || f32::from(size.height - p.y) < e
 }
 
 /// The mouse let go. The click that follows a rectangle (on the empty spot) is not a click:

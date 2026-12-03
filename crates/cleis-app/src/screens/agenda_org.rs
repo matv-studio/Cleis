@@ -3,7 +3,7 @@
 //! People of the sidebar and their picker, groups, the Team view, the bell and the answers to
 //! invitations, and my calendar as others see it.
 
-use super::agenda::{AgendaUi, check, faces, hue, short_date, tiny_face, today};
+use super::agenda::{AgendaUi, check, face_sized, faces, hue, short_date, today};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
@@ -364,7 +364,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             row_base(format!("person-{id}"), t)
                 .group(SharedString::from(format!("person-row-{id}")))
                 .child(check(t, on, t.text_muted))
-                .child(tiny_face(s, t, &Person::Member(id)).size(px(18.)))
+                .child(face_sized(s, t, &Person::Member(id), 18.))
                 .child(
                     div()
                         .flex_1()
@@ -593,7 +593,7 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
             .cursor_pointer()
             .hover(|d| d.bg(t.surface_hover))
             .child(check(t, on, t.text_muted))
-            .child(tiny_face(s, t, &Person::Member(id)).size(px(18.)))
+            .child(face_sized(s, t, &Person::Member(id), 18.))
             .child(div().flex_1().min_w_0().child(m.name.clone()))
             .child(
                 div()
@@ -1178,7 +1178,7 @@ fn person_line(
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(tiny_face(s, t, &Person::Member(m)).size(px(22.)))
+                        .child(face_sized(s, t, &Person::Member(m), 22.))
                         .child(
                             div()
                                 .flex_1()
@@ -1902,7 +1902,7 @@ fn note_row(
                 );
             }
             (
-                tiny_face(s, t, &Person::Member(e.author.unwrap_or_default())).size(px(26.)),
+                face_sized(s, t, &Person::Member(e.author.unwrap_or_default()), 26.),
                 e.title.clone(),
                 crate::trf!("{} invites you · {}", who, when(e)),
                 acts,
@@ -1944,7 +1944,7 @@ fn note_row(
                     )
                 });
             (
-                tiny_face(s, t, &Person::Member(m)).size(px(26.)),
+                face_sized(s, t, &Person::Member(m), 26.),
                 e.title.clone(),
                 line,
                 acts,
@@ -1955,7 +1955,7 @@ fn note_row(
                 let who = from_whom(s, e.author, e.space).unwrap_or_default();
                 let id = e.id;
                 (
-                    tiny_face(s, t, &Person::Member(e.author.unwrap_or_default())).size(px(26.)),
+                    face_sized(s, t, &Person::Member(e.author.unwrap_or_default()), 26.),
                     e.title.clone(),
                     crate::trf!("{} added you · {}", who, when(e)),
                     div().flex().child(
@@ -1976,7 +1976,7 @@ fn note_row(
                     what.push(work::duration(du));
                 }
                 (
-                    tiny_face(s, t, &Person::Member(k.author.unwrap_or_default())).size(px(26.)),
+                    face_sized(s, t, &Person::Member(k.author.unwrap_or_default()), 26.),
                     k.title.clone(),
                     crate::trf!("{} added a task for you · {}", who, what.join(" · ")),
                     div(),

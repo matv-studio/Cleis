@@ -395,6 +395,12 @@ fn initials_face(t: &Tokens, name: &str) -> Div {
 }
 
 pub(super) fn tiny_face(s: &Session, t: &Tokens, p: &Person) -> Div {
+    face_sized(s, t, p, 16.)
+}
+
+/// A person's face at `size` px: the photo fills the ring, the initials grow with it
+/// (03/12/2026: a face resized from outside kept a 16 px photo, off centre, in a larger ring).
+pub(super) fn face_sized(s: &Session, t: &Tokens, p: &Person, size: f32) -> Div {
     let photo = match p {
         Person::Contact(id) => s
             .contacts
@@ -412,20 +418,20 @@ pub(super) fn tiny_face(s: &Session, t: &Tokens, p: &Person) -> Div {
     };
     let ring = div()
         .flex_none()
-        .size(px(16.))
+        .size(px(size))
         .rounded_full()
         .overflow_hidden()
         .border_1()
         .border_color(t.bg);
     match photo.as_deref().and_then(photo_image) {
-        Some(img) => ring.child(gpui_kit::img(img).size(px(16.)).rounded_full()),
+        Some(img) => ring.child(gpui_kit::img(img).size_full().rounded_full()),
         None => ring
             .bg(t.surface_active)
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(7.))
-            .line_height(px(8.))
+            .text_size(px((size * 0.44).max(7.)))
+            .line_height(px((size * 0.5).max(8.)))
             .font_weight(W_STRONG)
             .text_color(t.text)
             .child(crate::org::initials(&person_name(s, p))),
