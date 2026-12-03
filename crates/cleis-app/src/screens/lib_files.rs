@@ -67,13 +67,16 @@ pub struct Viewer {
     pub file: PageId,
     pub content: Content,
     pub sheet: usize,
+    /// The whole window (03/12/2026: a window over the page by default, ⤢ for the whole).
+    pub full: bool,
 }
 
 /// A file's preview in a list or a page: its picture once read.
 #[derive(Clone)]
 pub enum Thumb {
     Loading,
-    Image(Arc<gpui_kit::Image>),
+    /// The preview and its width over its height (the block is drawn to it, 03/12/2026).
+    Image(Arc<gpui_kit::Image>, Option<f32>),
     None,
 }
 
@@ -519,18 +522,22 @@ impl CleisApp {
         ) && info.size <= VIEW_MAX
             && !(ty == FileType::Word && info.ext != "docx");
         if !shown_here {
+            let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
             s.library.files.viewer = Some(Viewer {
                 file,
                 content: Content::System,
                 sheet: 0,
+                full,
             });
             cx.notify();
             return;
         }
+        let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
         s.library.files.viewer = Some(Viewer {
             file,
             content: Content::Loading,
             sheet: 0,
+            full,
         });
         let sealed = match sealed_of(s, file) {
             Ok(f) => f,
@@ -1356,7 +1363,7 @@ pub fn thumb(
     let key = (file, info.hash.clone());
     if let Some(t) = s.library.files.thumbs.borrow().get(&key) {
         return match t {
-            Thumb::Image(i) => Some(i.clone()),
+            Thumb::Image(i, _) => Some(i.clone()),
             _ => None,
         };
     }
@@ -1380,11 +1387,13 @@ pub fn thumb(
     let ext = info.ext.clone();
     let task = cx.background_spawn(async move {
         let bytes = open_sealed(sealed).ok()?;
-        if ty == FileType::Image {
+        let img = if ty == FileType::Image {
             small_image(&ext, bytes)
         } else {
             pdf_first_page(bytes)
-        }
+        }?;
+        let ratio = ratio_of(&img);
+        Some((img, ratio))
     });
     cx.spawn(async move |this, cx| {
         let img = task.await;
@@ -1396,7 +1405,7 @@ pub fn thumb(
                     .files
                     .thumbs
                     .borrow_mut()
-                    .insert(key, img.map_or(Thumb::None, Thumb::Image));
+                    .insert(key, img.map_or(Thumb::None, |(i, r)| Thumb::Image(i, r)));
             }
             cx.notify();
         })
@@ -1404,6 +1413,31 @@ pub fn thumb(
     })
     .detach();
     None
+}
+
+/// A preview's width over its height, read from its header.
+fn ratio_of(img: &gpui_kit::Image) -> Option<f32> {
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(img.bytes()))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    (w > 0 && h > 0).then(|| w as f32 / h as f32)
+}
+
+/// The width over the height of a file's preview, once made.
+pub fn thumb_ratio(s: &Session, file: PageId) -> Option<f32> {
+    let (_, info, _) = file_of(s, file)?;
+    match s
+        .library
+        .files
+        .thumbs
+        .borrow()
+        .get(&(file, info.hash.clone()))
+    {
+        Some(Thumb::Image(_, r)) => *r,
+        _ => None,
+    }
 }
 
 /// A picture's preview: at most `THUMB_SIDE` on its longest side, as a PNG. A format Cleis
@@ -1864,10 +1898,19 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             .items_center()
             .justify_center()
             .child(
-                gpui_kit::img(img.clone())
+                div()
+                    .id("viewer-picture")
                     .max_w_full()
                     .max_h_full()
-                    .object_fit(gpui_kit::ObjectFit::Contain),
+                    .flex()
+                    // A click on the picture keeps it; around it, the viewer closes.
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        gpui_kit::img(img.clone())
+                            .max_w_full()
+                            .max_h_full()
+                            .object_fit(gpui_kit::ObjectFit::Contain),
+                    ),
             )
             .into_any_element(),
         Content::Pdf(pages, total) => {
@@ -1881,6 +1924,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 col = col.child(
                     div()
                         .id(SharedString::from(format!("pdf-page-{i}")))
+                        .on_click(|_, _, cx| cx.stop_propagation())
                         .bg(gpui_kit::white())
                         .shadow_lg()
                         .child(gpui_kit::img(p.clone()).w(px(820.)).max_w_full()),
@@ -1997,7 +2041,10 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                         .tooltip(tip(tr(if by < 0 { "Previous" } else { "Next" })))
                         .size(px(34.))
                         .bg(t.surface_raised)
-                        .on_click(cx.listener(move |this, _, _, cx| this.viewer_step(by, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.viewer_step(by, cx)
+                        }))
                         .test_support(),
                 )
         };
@@ -2052,11 +2099,77 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .test_support(),
         )
         .child(
+            icon_button("viewer-full", t, "expand", false)
+                .tooltip(tip(tr(if v.full { "Smaller" } else { "Full screen" })))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(v) = this.session().and_then(|s| s.library.files.viewer.as_mut()) {
+                        v.full = !v.full;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .child(
             icon_button("viewer-close", t, "x", false)
                 .tooltip(tip(tr("Close (Esc)")))
                 .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
                 .test_support(),
         );
+    // Text, sheets and documents fill the view: a click in them keeps it open.
+    let fills = matches!(
+        v.content,
+        Content::Text(_) | Content::Sheet(_) | Content::Doc(_) | Content::System
+    );
+    let body = if fills {
+        div()
+            .id("viewer-doc")
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(body)
+            .into_any_element()
+    } else {
+        body
+    };
+    let panel = div()
+        .flex()
+        .flex_col()
+        .bg(t.bg)
+        .child(head)
+        .child(
+            div()
+                .id("viewer-area")
+                .flex_1()
+                .min_h_0()
+                .relative()
+                .flex()
+                .items_center()
+                .justify_center()
+                // 03/12/2026: a click beside the document closes it, as the cross does.
+                .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
+                .child(body)
+                .when(at > 0, |d| {
+                    d.child(nav("viewer-prev", "chevronL", -1, true, cx))
+                })
+                .when(at + 1 < all.len(), |d| {
+                    d.child(nav("viewer-next", "chevronR", 1, false, cx))
+                }),
+        )
+        .when(all.len() > 1, |d| d.child(strip));
+    if v.full {
+        return Some(
+            panel
+                .id("lib-viewer")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .test_support()
+                .into_any_element(),
+        );
+    }
+    // By default a window over the page (03/12/2026); the veil around it closes it.
     Some(
         div()
             .id("lib-viewer")
@@ -2064,26 +2177,26 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             .inset_0()
             .occlude()
             .flex()
-            .flex_col()
-            .bg(t.bg)
-            .child(head)
+            .items_center()
+            .justify_center()
+            .p(px(40.))
+            .bg(gpui_kit::black().opacity(0.45))
+            .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(body)
-                    .when(at > 0, |d| {
-                        d.child(nav("viewer-prev", "chevronL", -1, true, cx))
-                    })
-                    .when(at + 1 < all.len(), |d| {
-                        d.child(nav("viewer-next", "chevronR", 1, false, cx))
-                    }),
+                panel
+                    .id("viewer-window")
+                    .w_full()
+                    .max_w(px(1100.))
+                    .h_full()
+                    .max_h(px(820.))
+                    .rounded(RADIUS_LG)
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(t.line_strong)
+                    .shadow_lg()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .test_support(),
             )
-            .when(all.len() > 1, |d| d.child(strip))
             .test_support()
             .into_any_element(),
     )
@@ -2268,26 +2381,31 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
     let caption = format!("{} · {}", tr(ty.name()), size_text(info.size));
     let open = cx.listener(move |this, _, _, cx| this.open_file(id, cx));
     if line {
+        // Only its name opens it (03/12/2026), not the rest of the line.
         return div()
-            .id(SharedString::from(format!("blk-file-{bid}")))
-            .h(px(32.))
-            .px(px(6.))
             .flex()
-            .items_center()
-            .gap(px(8.))
-            .rounded(RADIUS_SM)
-            .cursor_pointer()
-            .hover(|d| d.bg(t.surface_hover))
-            .child(icon(ty.icon(), 15., t.text_muted))
-            .child(div().text_color(t.accent_text).child(name))
             .child(
                 div()
-                    .text_size(TEXT_SM)
-                    .text_color(t.text_faint)
-                    .child(size_text(info.size)),
+                    .id(SharedString::from(format!("blk-file-{bid}")))
+                    .h(px(32.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SM)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(icon(ty.icon(), 15., t.text_muted))
+                    .child(div().text_color(t.accent_text).child(name))
+                    .child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(size_text(info.size)),
+                    )
+                    .on_click(open)
+                    .test_support(),
             )
-            .on_click(open)
-            .test_support()
             .into_any_element();
     }
     let pic = thumb(s, id, cx);
@@ -2306,13 +2424,17 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                 .and_then(|w| w.parse::<f32>().ok())
         });
     let group = SharedString::from(format!("blk-img-{bid}"));
+    // 03/12/2026: the frame, its outline and its handle are the picture's own size (its width
+    // over its height known from the preview), not the page's width.
+    let ratio = thumb_ratio(s, id);
+    let shown_w = width.or_else(|| ratio.map(|r| (480. * r).min(760.)));
     match pic {
         Some(img) => div()
             .id(SharedString::from(format!("blk-file-{bid}")))
             .flex()
             .flex_col()
+            .items_start()
             .gap(px(4.))
-            .cursor_pointer()
             .child(
                 div()
                     .id(SharedString::from(format!("blk-img-box-{bid}")))
@@ -2322,16 +2444,23 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                     .overflow_hidden()
                     .border_1()
                     .border_color(t.line)
+                    .cursor_pointer()
                     .max_w_full()
-                    .when_some(width, |d, w| d.w(px(w)))
-                    .when(width.is_none(), |d| d.max_h(px(480.)))
-                    .child(
-                        gpui_kit::img(img)
+                    .when_some(shown_w, |d, w| d.w(px(w)))
+                    .when_some(ratio, |d, r| d.aspect_ratio(r))
+                    .when(ratio.is_none() && width.is_none(), |d| d.max_h(px(480.)))
+                    .child(match ratio {
+                        Some(_) => gpui_kit::img(img)
+                            .size_full()
+                            .object_fit(gpui_kit::ObjectFit::Contain),
+                        None => gpui_kit::img(img)
                             .max_w_full()
                             .when_some(width, |d, _| d.w_full())
                             .when(width.is_none(), |d| d.max_h(px(480.)))
                             .object_fit(gpui_kit::ObjectFit::Contain),
-                    )
+                    })
+                    // Only the picture opens it (03/12/2026), not the line beside it.
+                    .on_click(open)
                     // Its right edge dragged: wider or narrower, kept with the block.
                     .on_drag_move::<ImgResize>({
                         let bid = bid.clone();
@@ -2397,7 +2526,6 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                     .child(name)
                     .child(div().child(size_text(info.size))),
             )
-            .on_click(open)
             .test_support()
             .into_any_element(),
         None => div()

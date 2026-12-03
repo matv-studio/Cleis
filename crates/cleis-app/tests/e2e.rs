@@ -7189,12 +7189,33 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
             .id
             .clone()
     };
+    // 03/12/2026: only the picture opens it.
+    let pic = block_of("photo.png");
+    cx.run_until_parked();
+    let target = if window_has(cx, h, &format!("blk-img-box-{pic}")) {
+        format!("blk-img-box-{pic}")
+    } else {
+        format!("blk-file-{pic}")
+    };
+    let corner = gpui_kit::point(gpui_kit::px(6.), gpui_kit::px(6.));
+    // Down the page to the picture (the test window is small).
     act(cx, h, |w, cx| {
-        w.click(format!("blk-file-{}", block_of("photo.png")), cx)
+        w.scroll(
+            "lib-page-scroll",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-400.))),
+            cx,
+        )
     });
+    act(cx, h, |w, cx| w.click_at(target.clone(), corner, cx));
     cx.run_until_parked();
     assert_eq!(content(cx), Some((files["photo.png"], "image".into())));
     assert!(window_has(cx, h, "lib-viewer"));
+    // A window over the page; ⤢ makes it the whole window, and back.
+    assert!(window_has(cx, h, "viewer-window"));
+    act(cx, h, |w, cx| w.click("viewer-full", cx));
+    assert!(!window_has(cx, h, "viewer-window"));
+    act(cx, h, |w, cx| w.click("viewer-full", cx));
+    assert!(window_has(cx, h, "viewer-window"));
     // The photo is the last of the page's files: → stays on it, ← goes back through the others.
     act(cx, h, |w, cx| w.press("right", cx));
     assert_eq!(content(cx).unwrap().0, files["photo.png"]);
@@ -7216,6 +7237,29 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.press("escape", cx));
     assert!(content(cx).is_none());
     assert!(!window_has(cx, h, "lib-viewer"));
+    // A click beside the document closes it too (03/12/2026).
+    let target = if window_has(cx, h, &format!("blk-img-box-{pic}")) {
+        format!("blk-img-box-{pic}")
+    } else {
+        format!("blk-file-{pic}")
+    };
+    act(cx, h, |w, cx| w.click_at(target, corner, cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "lib-viewer"));
+    act(cx, h, |w, cx| {
+        w.click_at(
+            "lib-viewer",
+            gpui_kit::point(gpui_kit::px(8.), gpui_kit::px(8.)),
+            cx,
+        )
+    });
+    assert!(content(cx).is_none(), "the veil closes it");
+    cx.run_until_parked();
+    let menu_before = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.ctx.is_some(),
+        _ => false,
+    });
+    assert!(!menu_before);
 
     // An image made narrower by its right edge: its width kept with its block.
     let photo = block_of("photo.png");
@@ -7248,6 +7292,15 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     assert!((80. ..1000.).contains(&w), "{w}");
 
     // A file's block shown as a line, then its preview again (its right-click).
+    assert!(content(cx).is_none(), "no viewer open after the drag");
+    // Back up the page (scrolled down to the picture above).
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "lib-page-scroll",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(400.))),
+            cx,
+        )
+    });
     let pdf_block = block_of("brief.pdf");
     let view_of = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {
@@ -7264,11 +7317,13 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| {
         w.right_click(format!("blk-file-{pdf_block}"), cx)
     });
+    cx.run_until_parked();
     act(cx, h, |w, cx| w.click("cx-blk-file-view", cx));
     assert_eq!(view_of(cx).as_deref(), Some("link"));
     act(cx, h, |w, cx| {
         w.right_click(format!("blk-file-{pdf_block}"), cx)
     });
+    cx.run_until_parked();
     act(cx, h, |w, cx| w.click("cx-blk-file-view", cx));
     assert_ne!(view_of(cx).as_deref(), Some("link"));
 
@@ -7302,9 +7357,30 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
             s.library.nodes[&id].meta.trashed.is_some()
         })
     };
-    act(cx, h, |w, cx| {
-        w.right_click(format!("blk-file-{}", block_of("notes.txt")), cx)
-    });
+    // Down to it: the cover above pushes it below the test window.
+    let notes_block = format!("blk-file-{}", block_of("notes.txt"));
+    for _ in 0..8 {
+        let seen = cx
+            .update_window(h.into(), {
+                let id = gpui_kit::SharedString::from(notes_block.clone());
+                move |_, w, _| w.try_find(id).is_some_and(|e| e.visible())
+            })
+            .unwrap();
+        if seen {
+            break;
+        }
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "lib-page-scroll",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-150.),
+                )),
+                cx,
+            )
+        });
+    }
+    act(cx, h, |w, cx| w.right_click(notes_block.clone(), cx));
     act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
     assert!(
         trashed(cx, notes),
@@ -7319,9 +7395,30 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
         a.lib_undo(false, cx);
     });
     assert!(!trashed(cx, notes), "Ctrl+Z: back with its block");
-    act(cx, h, |w, cx| {
-        w.right_click(format!("blk-file-{}", block_of("notes.txt")), cx)
-    });
+    // Down to it: the cover above pushes it below the test window.
+    let notes_block = format!("blk-file-{}", block_of("notes.txt"));
+    for _ in 0..8 {
+        let seen = cx
+            .update_window(h.into(), {
+                let id = gpui_kit::SharedString::from(notes_block.clone());
+                move |_, w, _| w.try_find(id).is_some_and(|e| e.visible())
+            })
+            .unwrap();
+        if seen {
+            break;
+        }
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "lib-page-scroll",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-150.),
+                )),
+                cx,
+            )
+        });
+    }
+    act(cx, h, |w, cx| w.right_click(notes_block.clone(), cx));
     act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
     assert!(trashed(cx, notes));
     // Restored from the trash: a block of its own at the end of the page.
@@ -7346,9 +7443,30 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
             .id
             .clone()
     };
-    act(cx, h, |w, cx| {
-        w.right_click(format!("blk-file-{}", block_of("notes.txt")), cx)
-    });
+    // Down to it: the cover above pushes it below the test window.
+    let notes_block = format!("blk-file-{}", block_of("notes.txt"));
+    for _ in 0..8 {
+        let seen = cx
+            .update_window(h.into(), {
+                let id = gpui_kit::SharedString::from(notes_block.clone());
+                move |_, w, _| w.try_find(id).is_some_and(|e| e.visible())
+            })
+            .unwrap();
+        if seen {
+            break;
+        }
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "lib-page-scroll",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-150.),
+                )),
+                cx,
+            )
+        });
+    }
+    act(cx, h, |w, cx| w.right_click(notes_block.clone(), cx));
     act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
     app.update(cx, |a, cx| a.empty_lib_trash(cx));
     cx.run_until_parked();
@@ -10501,7 +10619,7 @@ fn many_imported_files_stay_quick(cx: &mut TestAppContext) {
         let made: Vec<usize> = thumbs
             .values()
             .filter_map(|t| match t {
-                cleis_app::screens::lib_files::Thumb::Image(i) => Some(i.bytes().len()),
+                cleis_app::screens::lib_files::Thumb::Image(i, _) => Some(i.bytes().len()),
                 _ => None,
             })
             .collect();
