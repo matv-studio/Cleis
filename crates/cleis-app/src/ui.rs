@@ -1575,10 +1575,28 @@ pub const FOLDER_ICONS: [&str; 30] = [
     "leaf",
 ];
 
+/// Every Cleis icon a folder, a space, a contact type or a page can take (03/12/2026: the same
+/// set everywhere): the folder grid's first, then the Library's, then the contact types'.
+pub fn cleis_icons() -> &'static [&'static str] {
+    static ALL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut v: Vec<&'static str> = FOLDER_ICONS.to_vec();
+        for n in crate::screens::emoji::CLEIS_ICONS
+            .iter()
+            .chain(cleis_core::contact_type::TYPE_ICONS.iter())
+        {
+            if !v.contains(n) {
+                v.push(n);
+            }
+        }
+        v
+    })
+}
+
 /// A folder's icon: the one chosen if this version knows it, else the folder.
 pub fn folder_icon(chosen: Option<&str>) -> &'static str {
     chosen
-        .and_then(|c| FOLDER_ICONS.iter().find(|n| **n == c))
+        .and_then(|c| cleis_icons().iter().find(|n| **n == c))
         .copied()
         .unwrap_or("folder")
 }

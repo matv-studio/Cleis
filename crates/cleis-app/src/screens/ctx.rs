@@ -2379,11 +2379,14 @@ fn icon_grid(sp: &cleis_store::SpaceInfo, t: &Tokens, cx: &mut Context<CleisApp>
     let id = sp.id;
     let current = crate::ui::folder_icon(sp.icon.as_deref());
     let mut grid = div()
+        .id("cx-icon-grid")
         .flex()
         .flex_wrap()
         .gap(px(4.))
-        .w(px(32. * 6. + 4. * 5.));
-    for name in crate::ui::FOLDER_ICONS {
+        .w(px(32. * 6. + 4. * 5.))
+        .max_h(px(260.))
+        .overflow_y_scroll();
+    for name in crate::ui::cleis_icons().iter().copied() {
         let on = name == current;
         let mut label = name.to_owned();
         if let Some(f) = label.get_mut(0..1) {

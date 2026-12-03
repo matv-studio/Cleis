@@ -212,15 +212,14 @@ fn type_menu(s: &Session, ty: &ContactType, t: &Tokens, cx: &mut Context<CleisAp
             .is_some_and(|o| o.can(cleis_core::org::Perm::Manage)),
     };
     let mut grid = div()
+        .id("ct-icon-grid")
         .flex()
         .flex_wrap()
         .gap(px(4.))
-        .w(px(32. * 6. + 4. * 5.));
-    for name in crate::ui::FOLDER_ICONS
-        .iter()
-        .chain(cleis_core::contact_type::TYPE_ICONS.iter())
-        .copied()
-    {
+        .w(px(32. * 6. + 4. * 5.))
+        .max_h(px(260.))
+        .overflow_y_scroll();
+    for name in crate::ui::cleis_icons().iter().copied() {
         let on = name == current;
         let tid = ty.id.clone();
         grid = grid.child(

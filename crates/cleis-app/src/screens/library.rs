@@ -3326,7 +3326,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
     let mut body = div().flex().flex_wrap().gap(px(2.));
     if p.cleis {
         let fq = cleis_core::text::fold(q.trim());
-        for name in super::emoji::CLEIS_ICONS
+        for name in crate::ui::cleis_icons()
             .iter()
             .filter(|n| fq.is_empty() || cleis_core::text::fold(n).contains(&fq))
         {
