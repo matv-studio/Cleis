@@ -439,3 +439,12 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   sur GitHub, `linux-build.sh archive` en local.
 - Mise à jour sur Mac (D-189) : `update::replace_app` (image disque, `ditto`, script d'échange) ;
   `verify(paquet, sommes, nom)` lit la ligne du fichier dans `SHA256SUMS`.
+- Mises à jour en direct (D-192) : le serveur lève `App::changes` après chaque POST d'écriture
+  (route de lecture nouvelle : l'ajouter à `reads_only`) ; l'appli attend par `org_live`
+  (jamais en démo ni avec `no_shortcuts`). Un changement de membre s'affiche par
+  `org::apply_change` avant la réponse.
+- Déplacer (D-192) : `move_entries` / `move_contacts` (un Ctrl+Z, éléments d'organisation
+  recréés avec un nouvel id) ; un glisser porte `more` (la sélection) ; `Session::picked_with`.
+- Accessibilité du Mac (D-192) : `watch_accessibility` (3 s, 5 min) après Allow, l'interrupteur
+  ou un démarrage sans permission ; `Autofill::ax_off` = éteint par Cleis, rallumé seul. Essais :
+  `ax_allowed` remplacé, `advance_clock(3 s)`.

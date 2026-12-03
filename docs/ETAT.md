@@ -1,5 +1,13 @@
 # Cleis — état
 
+## 03/12/2026 après-midi (0.3.7, D-192 ; maquettes 58 validées, D-193)
+- Mises à jour en direct (`/v1/wait`), droits sans attente, Touch ID → mot de passe du Mac,
+  cartes du calendrier, Event ↔ Task, sélection multiple déplacée d'un coup, recherche sans
+  sélection automatique, Accessibilité suivie (3 s / 5 min), carte SMS retirée. Notes
+  `docs/notes/v0.3.7.md`.
+- Maquettes 58 (invitation, appareils, groupes) validées : à coder avant le build 0.3.7
+  (plusieurs clés par membre côté serveur ; pas de 0.3.7 sans elles, demande de l'utilisateur). Le serveur du NAS doit passer en 0.3.7 (`/v1/wait`).
+
 ## 03/12/2026 (0.3.6, D-191)
 - Archive serveur avec `windows-x64/cleis-server.exe` (serveur Windows sans l'appli) ;
   « Publish my calendar » servi par toute organisation à serveur, info-bulle quand grisé ;

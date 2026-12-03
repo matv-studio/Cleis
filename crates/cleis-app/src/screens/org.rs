@@ -524,25 +524,27 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             }),
             cx,
         );
-        let mut chips = div().flex().flex_wrap().gap(px(4.));
         // The organization's calendar is everyone's, not a space to give (D-183: it was
         // listed here, nowhere else).
-        let given: Vec<_> = m
+        let given: Vec<String> = m
             .spaces
             .iter()
             .filter(|x| st.spaces.iter().any(|v| v.id == **x))
+            .map(|x| o.space_name(*x))
             .collect();
-        if admin {
-            chips = chips.child(chip(t, Tone::Neutral, tr("All"), false));
-        } else if given.is_empty() {
-            chips = chips.child(div().text_color(t.text_faint).child("—"));
+        // 03/12/2026 (user's request): one select box, as the role, instead of a block of
+        // chips that grew with each space; the menu ticks them.
+        let (label, all_names) = if admin {
+            (tr("All").to_owned(), String::new())
         } else {
-            for sp in given {
-                chips = chips.child(chip(t, Tone::Neutral, o.space_name(*sp), false));
+            match given.len() {
+                0 => ("—".to_owned(), String::new()),
+                1 => (given[0].clone(), String::new()),
+                n => (crate::trf!("{} +{}", given[0], n - 1), given.join(", ")),
             }
-        }
+        };
         // Spaces menu: each space with a check.
-        let mut sm = menu_box(t).top(px(26.)).left_0().w(px(220.));
+        let mut sm = menu_box(t).top(px(30.)).left_0().w(px(220.));
         for sv in &st.spaces {
             let on = m.spaces.contains(&sv.id);
             let sid = sv.id;
@@ -584,33 +586,54 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .test_support(),
             );
         }
+        let spaces_open = o.ui.menu == Some(OrgMenu::Spaces(id));
         let spaces_cell = div()
             .relative()
             .flex_1()
-            .child(
-                div()
-                    .id(SharedString::from(format!("spaces-{id}")))
-                    .cursor_pointer()
-                    .when(!admin, |d| d.tooltip(tip(tr("Change the spaces"))))
-                    .child(chips)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if admin {
-                            return;
-                        }
-                        if let Some(o) = org_mut(this) {
-                            o.ui.menu = if o.ui.menu == Some(OrgMenu::Spaces(id)) {
-                                None
+            .min_w_0()
+            .when(admin, |d| d.text_color(t.text_muted).child(label.clone()))
+            .when(!admin, |d| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("spaces-{id}")))
+                        .cursor_pointer()
+                        // No tooltip over the menu while it is open.
+                        .when(!spaces_open, |d| {
+                            d.tooltip(crate::ui::tip(if all_names.is_empty() {
+                                tr("Change the spaces").to_owned()
                             } else {
-                                Some(OrgMenu::Spaces(id))
-                            };
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-            )
-            .when(o.ui.menu == Some(OrgMenu::Spaces(id)), |d| {
-                d.child(deferred(crate::ui::drop_in(sm)))
-            });
+                                all_names.clone()
+                            }))
+                        })
+                        .child(
+                            value_box(t)
+                                .w_full()
+                                .max_w(px(200.))
+                                .h(px(26.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(label),
+                                )
+                                .child(icon("chevron", 14., t.text_muted)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(o) = org_mut(this) {
+                                o.ui.menu = if o.ui.menu == Some(OrgMenu::Spaces(id)) {
+                                    None
+                                } else {
+                                    Some(OrgMenu::Spaces(id))
+                                };
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                )
+            })
+            .when(spaces_open, |d| d.child(deferred(crate::ui::drop_in(sm))));
         let two_fa = if m.pin_locked {
             // D-79: too many wrong PINs; "Unlock PIN" in the member's menu.
             chip(t, Tone::Danger, tr("PIN locked"), true)

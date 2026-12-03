@@ -1528,9 +1528,14 @@ fn permissions_section(s: &Session, ok: bool, t: &Tokens, cx: &mut Context<Cleis
                 .tooltip(tip(tr(
                     "Turn Cleis on in Privacy & Security › Accessibility. After an update, remove it with − and add it again",
                 )))
-                .on_click(cx.listener(|_, _, _, cx| {
+                .on_click(cx.listener(|this, _, _, cx| {
                     cleis_autofill::request_accessibility();
                     cx.open_url(ACCESSIBILITY_PANE);
+                    // Allow asks for Autofill: on once the permission works (3 s checks).
+                    if let Some(s) = this.session() {
+                        s.ax_attention = true;
+                    }
+                    this.watch_accessibility(cx);
                     cx.notify();
                 }))
                 .test_support()
@@ -1569,6 +1574,10 @@ fn permissions_section(s: &Session, ok: bool, t: &Tokens, cx: &mut Context<Cleis
 const ACCESSIBILITY_PANE: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
+/// Accessibility checked every 3 s, 100 times (5 min), after Allow (03/12/2026).
+const AX_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+const AX_CHECKS: u32 = 100;
+
 /// The accent, livelier: more saturated and lighter (the Accessibility row's pulse).
 fn attention_color(t: &Tokens) -> gpui_kit::Hsla {
     let mut c = t.focus;
@@ -1586,7 +1595,13 @@ impl CleisApp {
         if s.prefs.autofill.enabled {
             s.ax_attention = false;
             s.ax_watch = None;
-            self.update_prefs(|p| p.autofill.enabled = false, cx);
+            self.update_prefs(
+                |p| {
+                    p.autofill.enabled = false;
+                    p.autofill.ax_off = false;
+                },
+                cx,
+            );
             return;
         }
         let check = self.ax_allowed;
@@ -1596,31 +1611,51 @@ impl CleisApp {
         }
         let Some(s) = self.session() else { return };
         s.ax_attention = true;
+        self.watch_accessibility(cx);
+        cx.notify();
+    }
+
+    /// Checks Accessibility every 3 s for 5 min (03/12/2026, after Allow, the switch, or a start
+    /// where it did not work): System Settings tells the app nothing when Cleis is turned on
+    /// there. Once it works, Autofill turns on if it was asked for (the switch, Allow, or turned
+    /// off by Cleis), and the row says Allowed.
+    pub fn watch_accessibility(&mut self, cx: &mut Context<Self>) {
+        let check = self.ax_allowed;
+        let Some(s) = self.session() else { return };
         s.ax_watch = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(1))
-                    .await;
+            for _ in 0..AX_CHECKS {
+                cx.background_executor().timer(AX_EVERY).await;
                 let ok = cx.background_spawn(async move { check() }).await;
-                let go_on = this
+                let done = this
                     .update(cx, |app, cx| {
-                        let Some(s) = app.session() else { return false };
-                        if !s.ax_attention {
+                        let Some(s) = app.session() else { return true };
+                        if !ok {
                             return false;
                         }
-                        if ok {
+                        if s.ax_attention || s.prefs.autofill.ax_off {
                             app.accessibility_granted(cx);
-                            return false;
+                        } else {
+                            cx.notify();
                         }
                         true
                     })
-                    .unwrap_or(false);
-                if !go_on {
-                    break;
+                    .unwrap_or(true);
+                if done {
+                    return;
                 }
             }
+            // Still refused after 5 min: most often a grant left from another build.
+            let _ = this.update(cx, |app, cx| {
+                if let Some(s) = app.session() {
+                    s.ax_watch = None;
+                }
+                app.toast_for(
+                    tr("Accessibility still refused: remove Cleis with − in System Settings, add it again, then restart Cleis").to_string(),
+                    12,
+                    cx,
+                );
+            });
         }));
-        cx.notify();
     }
 
     /// The permission works: the pulse stops and Autofill turns on.
@@ -1628,7 +1663,13 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         s.ax_attention = false;
         s.ax_watch = None;
-        self.update_prefs(|p| p.autofill.enabled = true, cx);
+        self.update_prefs(
+            |p| {
+                p.autofill.enabled = true;
+                p.autofill.ax_off = false;
+            },
+            cx,
+        );
         self.toast(tr("Autofill is on"), cx);
     }
 

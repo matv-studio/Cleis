@@ -2710,5 +2710,7 @@
   "This Mac's password, asked by macOS (Touch ID is off): the keychain opens Cleis": "Le mot de passe de ce Mac, demandé par macOS (Touch ID est désactivé) : le trousseau ouvre Cleis",
   "This Mac has no password to ask": "Ce Mac n'a pas de mot de passe à demander",
   "Moved: {}": "Déplacés : {}",
-  "Moved: {} · {}": "Déplacés : {} · {}"
+  "Moved: {} · {}": "Déplacés : {} · {}",
+  "Accessibility still refused: remove Cleis with − in System Settings, add it again, then restart Cleis": "Accessibilité toujours refusée : retirez Cleis avec − dans Réglages Système, ajoutez-le de nouveau, puis redémarrez Cleis",
+  "{} +{}": "{} +{}"
 }

@@ -22,8 +22,8 @@ type AXUIElementRef = *const c_void;
 type AXError = i32;
 
 const AX_SUCCESS: AXError = 0;
-/// `kAXErrorNoValue`: the attribute exists but has no value now.
-const AX_NO_VALUE: AXError = -25212;
+/// `kAXErrorAPIDisabled`: Accessibility is not allowed for this process (or the grant is stale).
+const AX_API_DISABLED: AXError = -25211;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -203,8 +203,10 @@ pub fn working() -> bool {
         return false;
     };
     let (err, _) = sys.raw("AXFocusedApplication");
-    // A missing or stale grant answers `kAXErrorAPIDisabled` (or nothing at all).
-    matches!(err, AX_SUCCESS | AX_NO_VALUE)
+    // A missing or stale grant answers `kAXErrorAPIDisabled`. Any other answer (03/12/2026:
+    // `kAXErrorCannotComplete` comes now and then while the app in front is busy) is a grant
+    // that works: refusing it made a fresh grant look missing.
+    err != AX_API_DISABLED
 }
 
 /// The system's prompt that adds Cleis to Privacy & Security › Accessibility.

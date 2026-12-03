@@ -5294,6 +5294,43 @@ fn autofill_waits_for_accessibility(cx: &mut TestAppContext) {
     assert_eq!(state(cx), (false, false));
     act(cx, h, |w, cx| w.click("af-on", cx));
     assert_eq!(state(cx), (true, false), "allowed: on at once");
+
+    // 03/12/2026: a start where it does not work turns Autofill off and checks every 3 s;
+    // it comes back on by itself once allowed.
+    AX_OK.store(false, std::sync::atomic::Ordering::SeqCst);
+    app.update(cx, |a, cx| a.check_accessibility(cx));
+    cx.run_until_parked();
+    let off_by_us = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.prefs.autofill.ax_off
+        })
+    };
+    assert_eq!(state(cx), (false, false));
+    assert!(off_by_us(cx));
+    AX_OK.store(true, std::sync::atomic::Ordering::SeqCst);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(state(cx), (true, false), "back on by itself");
+    assert!(!off_by_us(cx));
+
+    // Allow alone (the switch untouched): on once the permission works.
+    act(cx, h, |w, cx| w.click("af-on", cx));
+    AX_OK.store(false, std::sync::atomic::Ordering::SeqCst);
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "ax-allow"));
+    act(cx, h, |w, cx| w.click("ax-allow", cx));
+    AX_OK.store(true, std::sync::atomic::Ordering::SeqCst);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(
+        state(cx),
+        (true, false),
+        "Allow turns Autofill on once it works"
+    );
 }
 
 fn stand_in_hello(_: &[u8]) -> Result<zeroize::Zeroizing<[u8; 32]>, String> {
@@ -7745,7 +7782,7 @@ fn table_plus_menu_in_sight_and_columns_panel(cx: &mut TestAppContext) {
 
 /// Pages and folders made from a page (30/11/2026): "/page" and "/folder" make them under it,
 /// named in the box that opens, their link where "/" was; one made from the tree's right-click
-/// on the page is linked at its end.
+/// on the page is under it in the tree, not linked in its text (03/12/2026).
 #[gpui_kit::test]
 fn subpages_and_folders_shown_in_their_page(cx: &mut TestAppContext) {
     use cleis_core::library::{BlockKind, NodeKind, Target};
@@ -7818,7 +7855,7 @@ fn subpages_and_folders_shown_in_their_page(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.press("enter", cx));
     let (id, _, parent) = made(cx, "Call sheet").unwrap();
     assert_eq!(parent, Some(page));
-    assert!(linked(cx, id), "linked at the end of its page");
+    assert!(!linked(cx, id), "not linked in its parent's text");
 }
 
 /// Unlocks the demo vault, its Library made (`--demo` does it at start).
@@ -9245,6 +9282,19 @@ fn page_links_comments_versions_and_ids(cx: &mut TestAppContext) {
     // Linked from the notes that mention it.
     act(cx, h, |w, cx| w.click("lib-backlinks", cx));
     assert!(window_has(cx, h, &format!("lib-backlink-{notes}")));
+    // 03/12/2026: a page made in a page is not "Linked from" its parent.
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let ui = &s.library;
+        let mut kids = 0;
+        for (id, n) in &ui.nodes {
+            if let Some(parent) = n.meta.parent {
+                kids += 1;
+                assert!(!cleis_app::screens::library::backlinks(ui, *id).contains(&parent));
+            }
+        }
+        assert!(kids > 0);
+    });
     // A comment written, then resolved.
     app.update(cx, |a, cx| a.add_comment(site, "Check the footer", cx));
     let c = app.read_with(cx, |a, _| {

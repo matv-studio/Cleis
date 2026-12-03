@@ -2477,6 +2477,57 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   après un glissement) le remet à sa largeur d'origine (`reset_panel`). (8) Calendar › Team :
   le bouton du panneau de droite (oublié en D-184).
 
+- **D-192 (03/12/2026) — 0.3.7 : mises à jour en direct, droits sans attente, cartes du
+  calendrier, sélection multiple, Accessibilité suivie.** Demandes de l'utilisateur du 03/12.
+  (1) Mots de passe lents à paraître chez un nouveau membre, droits visibles après 1,5 à 2,5 s :
+  le serveur compte ses écritures (`App::changes`, canal `watch`, couche axum après chaque POST
+  d'écriture réussi, lectures exclues par `reads_only`) ; `GET /v1/wait?since=&run=` répond dès
+  que le compte dépasse `since`, sinon au bout de 25 s (attente longue, choix « 3. OK » de
+  l'utilisateur ; `run` change à chaque démarrage du serveur). L'appli garde une attente par
+  organisation (`org_live`, `OrgSession::live`), synchronise à chaque réponse, réessaie 60 s
+  après un échec ; jamais en démo, essais, dossier partagé. Un changement de membre (rôle,
+  espaces, export) s'affiche avant la réponse (`apply_change`), puis la vue du serveur le
+  remplace. Le serveur du NAS doit passer en 0.3.7 pour en profiter. (2) Mac sans Touch ID :
+  `LAPolicy::DeviceOwnerAuthentication` (mot de passe du Mac, le trousseau ouvre Cleis),
+  libellés « Mac password » (`hello_biometric`). (3) Visages : `face_sized` (photo pleine,
+  initiales à l'échelle) dans les notifications et partout ; une tâche sans personne montre son
+  auteur. (4) Calendrier : cartes larges en vue mois tant que la place le permet (plusieurs
+  jours aussi), visages sur les cartes fines ; Event ↔ Task sur une carte déjà créée
+  (`form_kind` garde l'heure ; l'ancien enregistrement purgé, un pas de Ctrl+Z) ; le dernier
+  choix (`CalendarPrefs::last_new`) fait le double clic ; le calendrier choisi pour un nouvel
+  événement devient le défaut (`new_in`, le même que Settings › Calendar › New events).
+  Settings › Members : la colonne Spaces devient une case à menu (coches), comme le rôle,
+  « Nom +N » et la liste entière en info-bulle (les puces grandissaient avec les espaces). Carte
+  « Sign-in with Google or Microsoft » gardée telle quelle (choix de l'utilisateur).
+  (5) Rectangle de sélection : jamais au bord de la fenêtre (`near_edge`) ni pendant un
+  redimensionnement de panneau. (6) Sélection multiple du Vault et des Contacts (Ctrl / Maj +
+  clic, D-161) : « Move to » dans la barre (lieux injoignables grisés : un élément
+  d'organisation y reste), glisser une ligne choisie emporte la sélection (`DraggedEntry::more`,
+  fantôme « N items »), clic droit › Move to aussi ; `move_entries` / `move_contacts` en un
+  Ctrl+Z. (7) Recherche du Vault et des Contacts : plus de sélection automatique, Entrée ouvre
+  le premier trouvé. (8) Settings › Server : carte SMS retirée (`[sms]` du fichier marche
+  toujours). (9) Mac, Accessibilité « autorisée mais pas détectée » : `macos_ax::working` ne
+  prend plus que `kAXErrorAPIDisabled` pour un refus (une réponse « occupé » faisait croire à un
+  refus) ; Allow, l'interrupteur et chaque démarrage où elle ne marche pas lancent
+  `watch_accessibility` (3 s, 5 min) ; le remplissage éteint par Cleis (`Autofill::ax_off`) se
+  rallume seul ; au bout de 5 min, message : retirer Cleis avec −, l'ajouter, redémarrer
+  (autorisation d'un autre build, signature ad hoc). (10) Library : une page créée dans une page
+  n'est plus « Linked from » sa page parente, et une page faite par le « + » de l'arbre ou le
+  clic droit n'est plus liée dans le texte de sa parente (« / » › Page garde son lien là où « / »
+  a été tapé). Vérifié sans changement : contacts Outlook jamais
+  lus (seulement les agendas) ; adhésions des organisations suivies avec le coffre ; menu (+)
+  People (membres d'abord, contacts pour un événement seulement, D-184).
+- **D-193 (03/12/2026) — maquettes 58 validées : invitation, appareils, groupes (0.3.7).**
+  Canevas « Cleis — maquettes », page 58. Invitation : espaces en cases (tous sauf réservés par
+  défaut, All / None), groupes, validité 1 jour / 7 / 30 / sans expiration (une seule fois,
+  révocable). « Add a device… » : un code pour un membre existant, sur un autre ordinateur
+  (même rôle, mêmes espaces) ; créé par un admin pour un membre, ou par le membre lui-même à
+  partir du rôle Member (pas Read only ni Intern). Groupes gérés par les admins dans Settings ›
+  Members (section Groups, fenêtre du groupe) ; Calendar › People garde les groupes à cocher,
+  « Groups in Settings › » pour les admins seulement ; le serveur refusera les groupes écrits par
+  d'autres. Demande au serveur plusieurs clés par membre (connexion, clés d'espaces, clés admin).
+  L'utilisateur veut la 0.3.7 avec ces maquettes (pas de build sans elles).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

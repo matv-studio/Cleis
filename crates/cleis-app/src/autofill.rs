@@ -71,17 +71,37 @@ impl CleisApp {
     /// Shortcuts stay registered while locked: pressing one then brings the unlock screen.
     /// After unlocking: a Mac without a working Accessibility permission (none yet, or a grant
     /// an update made stale) cannot fill, so Autofill goes off and says why (28/11/2026).
+    /// Each start (03/12/2026): Autofill that Cleis turned off comes back once the permission
+    /// works, checked again every 3 s for 5 min when it does not yet.
     pub fn check_accessibility(&mut self, cx: &mut Context<Self>) {
-        if self.ax_needed
-            && matches!(&self.phase, Phase::Main(s) if s.prefs.autofill.enabled && !s.ax_attention)
-            && !(self.ax_allowed)()
-        {
-            self.update_prefs(|p| p.autofill.enabled = false, cx);
-            self.toast_for(
-                tr("Autofill is off: allow Cleis in Accessibility").to_string(),
-                8,
-                cx,
-            );
+        if !self.ax_needed {
+            return;
+        }
+        let Phase::Main(s) = &self.phase else { return };
+        let (on, off_by_us) = (s.prefs.autofill.enabled, s.prefs.autofill.ax_off);
+        if s.ax_attention || (!on && !off_by_us) {
+            return;
+        }
+        let ok = (self.ax_allowed)();
+        match (on, ok) {
+            (true, false) => {
+                self.update_prefs(
+                    |p| {
+                        p.autofill.enabled = false;
+                        p.autofill.ax_off = true;
+                    },
+                    cx,
+                );
+                self.toast_for(
+                    tr("Autofill is off: allow Cleis in Accessibility").to_string(),
+                    8,
+                    cx,
+                );
+                self.watch_accessibility(cx);
+            }
+            (false, true) => self.accessibility_granted(cx),
+            (false, false) => self.watch_accessibility(cx),
+            (true, true) => {}
         }
     }
 

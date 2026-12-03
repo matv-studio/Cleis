@@ -243,6 +243,9 @@ pub struct Autofill {
     pub typing_speed: TypingSpeed,
     pub match_browser_urls: bool,
     pub ask_unlinked: bool,
+    /// Mac (03/12/2026): Autofill was turned off by Cleis because Accessibility did not work;
+    /// it comes back on by itself once the permission works.
+    pub ax_off: bool,
 }
 
 impl Default for Autofill {
@@ -264,6 +267,7 @@ impl Default for Autofill {
             typing_speed: TypingSpeed::Normal,
             match_browser_urls: true,
             ask_unlinked: true,
+            ax_off: false,
         }
     }
 }

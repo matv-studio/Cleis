@@ -1999,11 +1999,14 @@ fn header(
 /// it, a relation of their table; in title order.
 pub fn backlinks(ui: &LibraryUi, id: PageId) -> Vec<PageId> {
     let key = id.to_string();
+    // A page made in a page (03/12/2026): its parent shows it as a sub-page; that is not a link.
+    let parent = ui.nodes.get(&id).and_then(|n| n.meta.parent);
     let mut out: Vec<PageId> = ui
         .nodes
         .iter()
         .filter(|(p, n)| {
             **p != id
+                && Some(**p) != parent
                 && !trashed(ui, **p)
                 && !n.meta.template
                 && (n.blocks.iter().any(|b| {
@@ -4373,29 +4376,9 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         let _ = &s;
         let made_kind = s.library.nodes.get(&id).map(|n| n.meta.kind);
-        // A page listing its pages already (a "Pages under this one" block) needs no link.
-        let host_is_page = np
-            .parent
-            .and_then(|p| s.library.nodes.get(&p))
-            .is_some_and(|n| {
-                n.meta.kind == NodeKind::Page
-                    && !super::page_blocks::flatten(&n.blocks)
-                        .iter()
-                        .any(|b| b.kind == BlockKind::Pages)
-            });
-        if np.embed.is_none() && host_is_page && made_kind != Some(NodeKind::Table) {
-            // Made from a page (its tree's "+", its right-click): shown in it, at its end, as a
-            // link, as Notion does (30/11/2026).
-            if let Some(host) = np.parent {
-                let mut b = Block::new(BlockKind::Link, "");
-                b.target = Some(Target::Page(id).key());
-                self.lib_change(
-                    host,
-                    |d| d.insert(cleis_core::library::Place::End, &b).map(|_| ()),
-                    cx,
-                );
-            }
-        }
+        // A page made in a page from the tree's "+" or a right-click is not linked in its
+        // parent's text (03/12/2026, user's request; was a link at its end, 30/11/2026): it is
+        // under it in the tree. "/" › Page still puts its link where "/" was typed.
         if let Some((host, block)) = np.embed.clone() {
             if let Some(s) = self.session() {
                 s.library.made_from.push((host, block.clone(), id));
