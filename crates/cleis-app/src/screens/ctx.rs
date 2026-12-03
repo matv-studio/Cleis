@@ -1320,6 +1320,7 @@ pub fn menu_open(s: &Session) -> bool {
         || s.agenda.share_menu
         || s.agenda.out_menu.is_some()
         || s.filter_menu
+        || s.picked_move
         || s.calendar.is_some()
         || s.wheel.is_some()
         || s.sync_menu
@@ -2188,7 +2189,12 @@ fn entry_menu(
             } else {
                 el.on_click(cx.listener(move |this, _, _, cx| {
                     this.close_ctx(cx);
-                    this.move_entry(id, to, cx);
+                    // D-192: a row among several picked moves them all.
+                    let ids = this
+                        .session()
+                        .map(|s| s.picked_with(id))
+                        .unwrap_or_default();
+                    this.move_entries(ids, to, cx);
                 }))
                 .test_support()
                 .into_any_element()
@@ -2581,7 +2587,11 @@ fn contact_menu(
                 } else {
                     el.on_click(cx.listener(move |this, _, _, cx| {
                         this.close_ctx(cx);
-                        this.move_contact(id, to, cx);
+                        let ids = this
+                            .session()
+                            .map(|s| s.picked_contacts_with(id))
+                            .unwrap_or_default();
+                        this.move_contacts(ids, to, cx);
                     }))
                     .test_support()
                     .into_any_element()
@@ -2850,6 +2860,7 @@ impl CleisApp {
             lt.add_field = None;
         }
         s.filter_menu = false;
+        s.picked_move = false;
         s.calendar = None;
         s.agenda.new_menu = false;
         s.agenda.bell = false;
@@ -3231,12 +3242,14 @@ impl CleisApp {
             s.security.menu = None;
             true
         } else if s.filter_menu
+            || s.picked_move
             || s.sync_menu
             || s.place_menu.is_some()
             || s.pref_menu.is_some()
             || s.columns_menu.is_some()
         {
             s.filter_menu = false;
+            s.picked_move = false;
             s.sync_menu = false;
             s.place_menu = None;
             s.pref_menu = None;

@@ -801,7 +801,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 .drag_over::<super::dnd::DraggedContact>(move |d, _, _, _| d.bg(accent))
                 .on_drop(cx.listener(
                     move |this, d: &super::dnd::DraggedContact, _, cx| {
-                        this.move_contact(d.id, sp, cx)
+                        this.move_contacts(d.all(), sp, cx)
                     },
                 ))
             })
@@ -829,7 +829,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .on_drop(
                 cx.listener(move |this, d: &super::dnd::DraggedContact, _, cx| {
                     if let Some(sp) = mine_space {
-                        this.move_contact(d.id, sp, cx)
+                        this.move_contacts(d.all(), sp, cx)
                     }
                 }),
             )
@@ -1466,6 +1466,7 @@ fn table(
                 super::dnd::DraggedContact {
                     id,
                     name: c.display_name().into(),
+                    more: picked_with(s, id),
                 },
                 super::dnd::contact_ghost,
             )
@@ -1556,6 +1557,11 @@ fn cards(
                     super::dnd::DraggedContact {
                         id,
                         name: c.display_name().into(),
+                        more: if picked.contains(&id) {
+                            picked.iter().copied().collect()
+                        } else {
+                            vec![]
+                        },
                     },
                     super::dnd::contact_ghost,
                 )
@@ -1770,6 +1776,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 d.child(crate::ui::unfold(
                     "cpicked-bar",
                     super::main::picked_bar(
+                        s,
                         "cpick",
                         s.picked_contacts.len(),
                         s.picked_contacts
@@ -3657,49 +3664,89 @@ impl CleisApp {
     /// Moves a contact to another contacts space; an organization's contact stays in it and,
     /// between two of its spaces, becomes a new contact there (as items, audit L-2).
     pub fn move_contact(&mut self, id: ContactId, to: cleis_core::SpaceId, cx: &mut Context<Self>) {
+        self.move_contacts(vec![id], to, cx);
+    }
+
+    /// Moves contacts to another contacts space in one Ctrl+Z (D-192: several picked).
+    pub fn move_contacts(
+        &mut self,
+        ids: Vec<ContactId>,
+        to: cleis_core::SpaceId,
+        cx: &mut Context<Self>,
+    ) {
         use cleis_core::org::Perm;
         let Some(s) = self.session() else { return };
-        let Some(from) = s.contacts.iter().find(|c| c.id == id).map(|c| c.space) else {
-            return;
-        };
         let org_key = |sp| s.org_of(sp).map(|o| o.m.key());
-        let refusal = if s.is_org_space(from) && org_key(from) != org_key(to) {
-            Some(tr("An organization's contacts stay in the organization"))
-        } else if !s.may(to, Perm::Edit) || !s.may(from, Perm::Delete) {
-            Some(tr("Your role does not allow moving it"))
-        } else {
-            None
-        };
-        if let Some(why) = refusal {
-            s.toast = Some(why.into());
+        let mut plan = vec![];
+        let mut refusal = None;
+        for id in ids {
+            let Some(from) = s.contacts.iter().find(|c| c.id == id).map(|c| c.space) else {
+                continue;
+            };
+            if from == to {
+                continue;
+            }
+            if s.is_org_space(from) && org_key(from) != org_key(to) {
+                refusal = Some(tr("An organization's contacts stay in the organization"));
+            } else if !s.may(to, Perm::Edit) || !s.may(from, Perm::Delete) {
+                refusal = Some(tr("Your role does not allow moving it"));
+            } else {
+                let there = if s.is_org_space(from) {
+                    ContactId::new()
+                } else {
+                    id
+                };
+                plan.push((id, there));
+            }
+        }
+        if plan.is_empty() {
+            if let Some(why) = refusal {
+                s.toast = Some(why.into());
+            }
             cx.notify();
             return;
         }
-        let Some(i) = s.contacts.iter().position(|c| c.id == id) else {
-            return;
-        };
-        let mut c = s.contacts[i].clone();
-        c.space = to;
-        c.updated = cleis_core::now();
-        let r = if s.is_org_space(from) {
-            c.id = ContactId::new();
-            s.remember_contacts(&[id, c.id]);
-            s.vault
-                .put_contact(&c)
-                .and_then(|()| s.vault.purge_contact(id).map(|_| ()))
-        } else {
-            s.remember_contacts(&[id]);
-            s.vault.put_contact(&c)
-        };
-        match r {
-            Ok(()) => {
-                s.selected_contact = Some(c.id);
-                s.contacts[i] = c;
-                s.contacts_ui.editor = None;
-                s.toast = Some(tr("Moved").into());
+        let mut touched: Vec<ContactId> = plan.iter().flat_map(|(a, b)| [*a, *b]).collect();
+        touched.dedup();
+        s.remember_contacts(&touched);
+        let (mut n, mut failed) = (0, None);
+        for (id, there) in plan {
+            let Some(i) = s.contacts.iter().position(|c| c.id == id) else {
+                continue;
+            };
+            let mut c = s.contacts[i].clone();
+            c.id = there;
+            c.space = to;
+            c.updated = cleis_core::now();
+            let r = s.vault.put_contact(&c).and_then(|()| {
+                if there != id {
+                    s.vault.purge_contact(id).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            });
+            match r {
+                Ok(()) => {
+                    if s.selected_contact == Some(id) {
+                        s.selected_contact = Some(there);
+                    }
+                    if s.picked_contacts.remove(&id) {
+                        s.picked_contacts.insert(there);
+                    }
+                    s.contacts[i] = c;
+                    n += 1;
+                }
+                Err(e) => failed = Some(e),
             }
-            Err(e) => s.toast = Some(crate::trf!("Not moved: {}", e).into()),
         }
+        s.contacts_ui.editor = None;
+        let many = || crate::i18n::plural(n, "{} contact", "{} contacts");
+        s.toast = Some(match (failed, refusal) {
+            (Some(e), _) => crate::trf!("Not moved: {}", e).into(),
+            (None, Some(why)) if n > 0 => crate::trf!("Moved: {} · {}", many(), why).into(),
+            _ if n == 1 => tr("Moved").into(),
+            _ => crate::trf!("Moved: {}", many()).into(),
+        });
         cx.notify();
     }
 
@@ -3969,4 +4016,13 @@ pub fn portrait_of(bytes: &[u8], side_max: u32) -> Result<String, String> {
         .encode_image(&small)
         .map_err(|e| e.to_string())?;
     Ok(cleis_core::contact::photo_url("image/jpeg", &out))
+}
+
+/// The contacts picked with `id`, dragged together (D-192); empty when it is not picked.
+fn picked_with(s: &Session, id: ContactId) -> Vec<ContactId> {
+    if s.picked_contacts.contains(&id) {
+        s.picked_contacts.iter().copied().collect()
+    } else {
+        vec![]
+    }
 }

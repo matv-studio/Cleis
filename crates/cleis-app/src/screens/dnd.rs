@@ -18,6 +18,19 @@ pub struct DraggedEntry {
     pub name: SharedString,
     /// Its place in the list: dropped further down it goes after the target, else before.
     pub ix: usize,
+    /// The items picked with it (D-192): dragged together onto a folder; empty for one item.
+    pub more: Vec<EntryId>,
+}
+
+impl DraggedEntry {
+    /// Every item it carries.
+    pub fn all(&self) -> Vec<EntryId> {
+        if self.more.len() > 1 {
+            self.more.clone()
+        } else {
+            vec![self.id]
+        }
+    }
 }
 
 /// A contact being dragged onto a folder of the contacts' sidebar.
@@ -25,6 +38,19 @@ pub struct DraggedEntry {
 pub struct DraggedContact {
     pub id: cleis_core::ContactId,
     pub name: SharedString,
+    /// The contacts picked with it (D-192); empty for one contact.
+    pub more: Vec<cleis_core::ContactId>,
+}
+
+impl DraggedContact {
+    /// Every contact it carries.
+    pub fn all(&self) -> Vec<cleis_core::ContactId> {
+        if self.more.len() > 1 {
+            self.more.clone()
+        } else {
+            vec![self.id]
+        }
+    }
 }
 
 pub fn contact_ghost(
@@ -34,7 +60,11 @@ pub fn contact_ghost(
     cx: &mut gpui_kit::App,
 ) -> gpui_kit::Entity<Ghost> {
     let letter = d.name.chars().next().unwrap_or('?');
-    let label = d.name.clone();
+    let label = if d.more.len() > 1 {
+        crate::i18n::plural(d.more.len(), "{} contact", "{} contacts").into()
+    } else {
+        d.name.clone()
+    };
     cx.new(|_| Ghost {
         letter: Some(letter),
         label,
@@ -128,7 +158,11 @@ pub fn entry_ghost(
     cx: &mut gpui_kit::App,
 ) -> gpui_kit::Entity<Ghost> {
     let letter = d.name.chars().next().unwrap_or('?');
-    let label = d.name.clone();
+    let label = if d.more.len() > 1 {
+        crate::i18n::plural(d.more.len(), "{} item", "{} items").into()
+    } else {
+        d.name.clone()
+    };
     cx.new(|_| Ghost {
         letter: Some(letter),
         label,

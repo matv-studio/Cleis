@@ -175,7 +175,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .drag_over::<super::dnd::DraggedEntry>(move |d, _, _, _| d.bg(accent))
                 .on_drop(
                     cx.listener(move |this, d: &super::dnd::DraggedEntry, _, cx| {
-                        this.move_entry(d.id, home, cx)
+                        this.move_entries(d.all(), home, cx)
                     }),
                 )
                 .child(section(
@@ -653,7 +653,7 @@ fn folder_row(
         })
         .on_drop(
             cx.listener(move |this, d: &super::dnd::DraggedEntry, _, cx| {
-                this.move_entry(d.id, id, cx)
+                this.move_entries(d.all(), id, cx)
             }),
         )
         .on_drop(

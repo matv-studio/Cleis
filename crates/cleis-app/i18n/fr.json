@@ -2708,5 +2708,7 @@
   "Open with the Mac password": "Ouvrir avec le mot de passe du Mac",
   "Unlock with the Mac password": "Déverrouiller avec le mot de passe du Mac",
   "This Mac's password, asked by macOS (Touch ID is off): the keychain opens Cleis": "Le mot de passe de ce Mac, demandé par macOS (Touch ID est désactivé) : le trousseau ouvre Cleis",
-  "This Mac has no password to ask": "Ce Mac n'a pas de mot de passe à demander"
+  "This Mac has no password to ask": "Ce Mac n'a pas de mot de passe à demander",
+  "Moved: {}": "Déplacés : {}",
+  "Moved: {} · {}": "Déplacés : {} · {}"
 }

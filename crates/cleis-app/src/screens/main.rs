@@ -2123,6 +2123,11 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                             id,
                             name: e.name.clone().into(),
                             ix,
+                            more: if s.picked.contains(&id) {
+                                s.picked.iter().copied().collect()
+                            } else {
+                                vec![]
+                            },
                         };
                         let line = t.primary;
                         let mut row = div()
@@ -2134,7 +2139,10 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                                 })
                                 .on_drop(cx.listener(
                                     move |this, d: &super::dnd::DraggedEntry, _, cx| {
-                                        this.reorder_entry(d.id, id, cx)
+                                        // Several items are moved onto a folder, not reordered.
+                                        if d.more.len() <= 1 {
+                                            this.reorder_entry(d.id, id, cx)
+                                        }
                                     },
                                 ))
                             })
@@ -2212,6 +2220,7 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
             d.child(crate::ui::unfold(
                 "picked-bar",
                 picked_bar(
+                    s,
                     "vpick",
                     s.picked.len(),
                     s.picked
@@ -2922,70 +2931,113 @@ impl CleisApp {
 
     /// Moves an item to another space (re-sealed with that space's key by the store).
     pub fn move_entry(&mut self, id: EntryId, to: cleis_core::SpaceId, cx: &mut Context<Self>) {
+        self.move_entries(vec![id], to, cx);
+    }
+
+    /// Moves items to another space in one Ctrl+Z (D-192: several picked, dragged together).
+    pub fn move_entries(
+        &mut self,
+        ids: Vec<EntryId>,
+        to: cleis_core::SpaceId,
+        cx: &mut Context<Self>,
+    ) {
         use cleis_core::org::Perm;
         let Some(s) = self.session() else { return };
-        let Some(from) = s.entries.iter().find(|e| e.id == id).map(|e| e.space) else {
-            return;
-        };
-        // Audit L-2: an organization's item stays in the organization; between two of its spaces
-        // it is a new item there and an erasure here, so the members of the space left lose it.
         let org_key = |sp| s.org_of(sp).map(|o| o.m.key());
-        let refusal = if s.is_org_space(from) && org_key(from) != org_key(to) {
-            Some(tr("An organization's items stay in the organization"))
-        } else if !s.may(to, Perm::Edit) || !s.may(from, Perm::Delete) {
-            Some(tr("Your role does not allow moving it"))
-        } else {
-            None
-        };
-        if let Some(why) = refusal {
-            s.toast = Some(why.into());
+        // (item, its id there, where it was)
+        let mut plan = vec![];
+        let mut refusal = None;
+        for id in ids {
+            let Some(from) = s.entries.iter().find(|e| e.id == id).map(|e| e.space) else {
+                continue;
+            };
+            if from == to {
+                continue;
+            }
+            // Audit L-2: an organization's item stays in the organization; between two of its
+            // spaces it is a new item there and an erasure here, so the members of the space
+            // left lose it.
+            if s.is_org_space(from) && org_key(from) != org_key(to) {
+                refusal = Some(tr("An organization's items stay in the organization"));
+            } else if !s.may(to, Perm::Edit) || !s.may(from, Perm::Delete) {
+                refusal = Some(tr("Your role does not allow moving it"));
+            } else {
+                let there = if s.is_org_space(from) {
+                    EntryId::new()
+                } else {
+                    id
+                };
+                plan.push((id, there));
+            }
+        }
+        if plan.is_empty() {
+            if let Some(why) = refusal {
+                s.toast = Some(why.into());
+            }
             cx.notify();
             return;
         }
-        if s.is_org_space(from) {
-            let Some(src) = s.entries.iter().find(|e| e.id == id).cloned() else {
-                return;
+        let mut touched: Vec<EntryId> = plan.iter().flat_map(|(a, b)| [*a, *b]).collect();
+        touched.dedup();
+        s.remember_entries(&touched);
+        let (mut n, mut failed, mut last) = (0, None, None);
+        for (id, there) in plan {
+            let Some(i) = s.entries.iter().position(|e| e.id == id) else {
+                continue;
             };
-            let mut copy = src.clone();
-            copy.id = EntryId::new();
-            copy.space = to;
-            copy.touch(None);
-            s.remember_entries(&[id, copy.id]);
-            let r = s
-                .vault
-                .put_entry(&copy)
-                .and_then(|()| s.vault.purge_entry(id).map(|_| ()));
+            let mut e = s.entries[i].clone();
+            e.id = there;
+            e.space = to;
+            e.touch(None);
+            // Same record sealed again with the destination's key, or (organization) a new one.
+            let r = s.vault.put_entry(&e).and_then(|()| {
+                if there != id {
+                    s.vault.purge_entry(id).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            });
             match r {
                 Ok(()) => {
-                    s.entries.retain(|e| e.id != id);
-                    s.selected = Some(copy.id);
-                    s.entries.push(copy);
-                    s.editor = None;
-                    s.toast = Some(tr("Moved").into());
+                    if s.selected == Some(id) {
+                        s.selected = Some(there);
+                    }
+                    if s.picked.remove(&id) {
+                        s.picked.insert(there);
+                    }
+                    s.entries[i] = e;
+                    last = Some(there);
+                    n += 1;
                 }
-                Err(err) => s.toast = Some(crate::trf!("Not moved: {}", err).into()),
+                Err(err) => failed = Some(err),
             }
-            s.refilter();
-            cx.notify();
-            return;
         }
-        s.remember_entries(&[id]);
-        let Some(e) = s.entries.iter_mut().find(|e| e.id == id) else {
-            return;
-        };
-        e.space = to;
-        e.touch(None);
-        // Same record, sealed again with the destination space's key.
-        match s.vault.put_entry(e) {
-            Ok(()) => s.toast = Some(tr("Moved").into()),
-            Err(err) => {
-                e.space = from;
-                s.toast = Some(crate::trf!("Not moved: {}", err).into());
-            }
+        if n == 1
+            && let Some(one) = last
+            && s.picked.len() <= 1
+        {
+            s.selected = Some(one);
+        }
+        if s.editor
+            .as_ref()
+            .is_some_and(|ed| Some(ed.entry) != s.selected)
+        {
+            s.editor = None;
         }
         if let Some(ed) = s.editor.as_mut() {
             ed.menu = None;
         }
+        s.toast = Some(match (failed, refusal) {
+            (Some(err), _) => crate::trf!("Not moved: {}", err).into(),
+            (None, Some(why)) if n > 0 => crate::trf!(
+                "Moved: {} · {}",
+                crate::i18n::plural(n, "{} item", "{} items"),
+                why
+            )
+            .into(),
+            _ if n == 1 => tr("Moved").into(),
+            _ => crate::trf!("Moved: {}", crate::i18n::plural(n, "{} item", "{} items")).into(),
+        });
         s.refilter();
         cx.notify();
     }
@@ -3096,8 +3148,9 @@ impl CleisApp {
 }
 
 /// The bar of several items or contacts picked (D-161, as the Library's ticked rows): how many,
-/// Favorite, Export (contacts), Move to trash, and the cross that lets them go.
+/// Favorite, Move to (D-192), Export (contacts), Move to trash, and the cross that lets them go.
 pub fn picked_bar(
+    s: &Session,
     id: &'static str,
     n: usize,
     all_fav: bool,
@@ -3135,6 +3188,28 @@ pub fn picked_bar(
                     cx.listener(move |this, _, _, cx| this.picked_favorite(contacts, !all_fav, cx)),
                 )
                 .test_support(),
+        )
+        .child(
+            div()
+                .relative()
+                .child(
+                    button(ids("move"), t, BtnKind::Ghost, true)
+                        .when(s.picked_move, |d| d.bg(t.surface_active))
+                        .child(icon("folder", 13., t.text_muted))
+                        .child(tr("Move to"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.picked_move = !s.picked_move;
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                )
+                .when(s.picked_move, |d| {
+                    d.child(gpui_kit::deferred(crate::ui::drop_in(picked_move_menu(
+                        s, id, contacts, t, cx,
+                    ))))
+                }),
         )
         // D-183: several items duplicated at once, as rows and cards are.
         .when(!contacts, |d| {
@@ -3184,6 +3259,68 @@ pub fn picked_bar(
                 .on_click(cx.listener(|this, _, _, cx| this.unpick(cx)))
                 .test_support(),
         )
+}
+
+/// The places the items (or contacts) picked can go to (D-192): one that none of them can
+/// reach (an organization's stay in it) is greyed.
+fn picked_move_menu(
+    s: &Session,
+    id: &'static str,
+    contacts: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let from: Vec<cleis_core::SpaceId> = if contacts {
+        s.contacts
+            .iter()
+            .filter(|c| s.picked_contacts.contains(&c.id))
+            .map(|c| c.space)
+            .collect()
+    } else {
+        s.entries
+            .iter()
+            .filter(|e| s.picked.contains(&e.id))
+            .map(|e| e.space)
+            .collect()
+    };
+    let org_key = |sp| s.org_of(sp).map(|o| o.m.key());
+    let mut m = menu_box(t)
+        .top(px(32.))
+        .left_0()
+        .w(px(240.))
+        .max_h(px(360.));
+    for sp in s.spaces.iter().filter(|sp| sp.for_contacts == contacts) {
+        let to = sp.id;
+        let reachable = from
+            .iter()
+            .any(|f| *f != to && (!s.is_org_space(*f) || org_key(*f) == org_key(to)));
+        let reserved = s.org_of(to).is_some_and(|o| o.is_reserved(to));
+        let el = menu_item(
+            format!("{id}-move-{to}"),
+            t,
+            Some(if reserved { "lock" } else { "folder" }),
+            crate::i18n::space(&sp.name),
+            false,
+        );
+        m = m.child(if reachable {
+            el.on_click(cx.listener(move |this, _, _, cx| {
+                let Some(s) = this.session() else { return };
+                s.picked_move = false;
+                if contacts {
+                    let ids = s.picked_contacts.iter().copied().collect();
+                    this.move_contacts(ids, to, cx);
+                } else {
+                    let ids = s.picked.iter().copied().collect();
+                    this.move_entries(ids, to, cx);
+                }
+            }))
+            .test_support()
+            .into_any_element()
+        } else {
+            el.opacity(0.45).cursor_default().into_any_element()
+        });
+    }
+    m
 }
 
 impl CleisApp {

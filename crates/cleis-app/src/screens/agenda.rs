@@ -4596,11 +4596,14 @@ pub fn form_dialog(
                     .cursor_pointer()
                     .hover(|d| d.bg(t.surface_hover))
                     .child(icon("plus", 13., t.text_muted))
-                    .tooltip(tip(if event {
-                        tr("Add someone")
-                    } else {
-                        tr("Assign someone")
-                    }))
+                    // No tooltip over the menu's search box while it is open.
+                    .when(!picker_open, |d| {
+                        d.tooltip(tip(if event {
+                            tr("Add someone")
+                        } else {
+                            tr("Assign someone")
+                        }))
+                    })
                     .on_click(cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
                         this.form_menu(FormMenu::People, cx);
@@ -5845,6 +5848,11 @@ impl CleisApp {
                         FormKind::Event => "event",
                     }
                     .into();
+                    // 03/12/2026: the calendar a new event went to is the next one's default
+                    // (the same choice as Settings › Calendar › New events).
+                    if f.kind == FormKind::Event {
+                        s.prefs.calendar.new_in = f.outside.clone();
+                    }
                     let _ = s.vault.set_preferences(&s.prefs);
                 }
                 if let Some((e, k)) = moved_from {

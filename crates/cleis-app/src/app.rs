@@ -310,6 +310,8 @@ pub struct Session {
     /// Vault toolbar: Filter menu (screen 01b) and Cards view.
     pub vault_filter: VaultFilter,
     pub filter_menu: bool,
+    /// The "Move to" menu of the bar of several items or contacts picked (D-192).
+    pub picked_move: bool,
     pub vault_cards: bool,
     /// The organization shown (tab, settings, activity), if any (D-59). The vault's other
     /// organizations wait in `orgs_idle` and take its place while they are shown or synced (D-69).
@@ -435,6 +437,24 @@ impl Session {
     }
 
     /// These items as they are now, before a change.
+    /// The items picked with `id` when it is one of several picked (D-192), else `id` alone.
+    pub fn picked_with(&self, id: EntryId) -> Vec<EntryId> {
+        if self.picked.len() > 1 && self.picked.contains(&id) {
+            self.picked.iter().copied().collect()
+        } else {
+            vec![id]
+        }
+    }
+
+    /// As [`Session::picked_with`], for contacts.
+    pub fn picked_contacts_with(&self, id: cleis_core::ContactId) -> Vec<cleis_core::ContactId> {
+        if self.picked_contacts.len() > 1 && self.picked_contacts.contains(&id) {
+            self.picked_contacts.iter().copied().collect()
+        } else {
+            vec![id]
+        }
+    }
+
     pub fn remember_entries(&mut self, ids: &[EntryId]) {
         let entries = ids.iter().map(|id| (*id, self.was_entry(*id))).collect();
         self.remember(RecordStep {
@@ -1720,6 +1740,7 @@ impl CleisApp {
             pref_menu: None,
             vault_filter: Default::default(),
             filter_menu: false,
+            picked_move: false,
             vault_cards: false,
             org: None,
             folder: None,

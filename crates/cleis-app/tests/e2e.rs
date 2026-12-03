@@ -8797,6 +8797,11 @@ fn outside_calendars(cx: &mut TestAppContext) {
         let r = e.outside.as_ref().unwrap();
         assert!(r.calendar.starts_with("ms:") && r.id.is_empty() && r.teams);
         assert_eq!(e.space, s.vault.home_space());
+        // 03/12/2026: the calendar chosen is the next new event's.
+        assert_eq!(
+            s.prefs.calendar.new_in.as_deref(),
+            Some(r.calendar.as_str())
+        );
         // My calendar as a file: mine, not private ones, not those read from outside.
         let text = cleis_app::outlook::my_calendar_ics(s, cleis_core::outside::Details::Titles);
         assert!(text.contains("SUMMARY:Call Camille Dubois"));
@@ -10757,5 +10762,108 @@ fn an_event_becomes_a_task_and_the_last_choice_is_kept(cx: &mut TestAppContext) 
             s.agenda.form.as_ref().unwrap().kind,
             cleis_app::screens::agenda::FormKind::Task
         );
+    });
+}
+
+/// Several items or contacts picked move together (03/12/2026): "Move to" of the bar of
+/// those picked, one Ctrl+Z brings them all back.
+#[gpui_kit::test]
+fn picked_items_and_contacts_move_together(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let (ids, to, from) = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        // Two items of a personal folder, moved to My vault.
+        let from = s
+            .spaces
+            .iter()
+            .map(|sp| sp.id)
+            .find(|sp| {
+                !s.is_org_space(*sp)
+                    && *sp != s.vault.home_space()
+                    && s.entries.iter().filter(|e| e.space == *sp).count() >= 2
+            })
+            .expect("a personal folder with two items");
+        let ids: Vec<_> = s
+            .entries
+            .iter()
+            .filter(|e| e.space == from)
+            .take(2)
+            .map(|e| e.id)
+            .collect();
+        let to = s.vault.home_space();
+        s.picked = ids.iter().copied().collect();
+        cx.notify();
+        (ids, to, from)
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "vpick-move"));
+    act(cx, h, |w, cx| w.click("vpick-move", cx));
+    act(cx, h, |w, cx| w.click(format!("vpick-move-{to}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        for id in &ids {
+            assert_eq!(s.entries.iter().find(|e| e.id == *id).unwrap().space, to);
+        }
+        assert!(!s.picked_move);
+    });
+    app.update(cx, |a, cx| {
+        a.records_undo(false, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        for id in &ids {
+            assert_eq!(
+                s.entries.iter().find(|e| e.id == *id).unwrap().space,
+                from,
+                "one Ctrl+Z for both"
+            );
+        }
+    });
+
+    // Contacts: the same bar.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let (cids, cto) = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let from = s.contacts.first().unwrap().space;
+        let cids: Vec<_> = s
+            .contacts
+            .iter()
+            .filter(|c| c.space == from)
+            .take(2)
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(cids.len(), 2);
+        let org = s.org_of(from).map(|o| o.m.key());
+        let cto = s
+            .spaces
+            .iter()
+            .find(|sp| {
+                sp.for_contacts && sp.id != from && s.org_of(sp.id).map(|o| o.m.key()) == org
+            })
+            .expect("another contacts folder")
+            .id;
+        s.picked_contacts = cids.iter().copied().collect();
+        cx.notify();
+        (cids, cto)
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("cpick-move", cx));
+    act(cx, h, |w, cx| w.click(format!("cpick-move-{cto}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        // An organization's contact is a new one there: counted by space.
+        let n = s
+            .contacts
+            .iter()
+            .filter(|c| {
+                c.space == cto && (cids.contains(&c.id) || s.picked_contacts.contains(&c.id))
+            })
+            .count();
+        assert_eq!(n, 2);
     });
 }
