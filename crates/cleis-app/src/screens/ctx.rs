@@ -415,7 +415,7 @@ fn lib_menu(
         item(
             "cx-lib-new-media",
             t,
-            "server",
+            "database",
             if in_media {
                 tr("New folder")
             } else {

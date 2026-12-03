@@ -2110,3 +2110,61 @@ fn server_email_set_from_settings(cx: &mut TestAppContext) {
         assert!(st.methods.contains(&cleis_core::org::Method::Email));
     });
 }
+
+/// Publish my calendar (D-163, 03/12/2026): with an organization on a server, the switch of
+/// Settings › Calendar turns on, the link is served by that server (`/cal/<token>.ics`), and the
+/// organization serving it is kept whichever is shown; turned off, the link stops answering.
+#[gpui_kit::test]
+fn calendar_published_as_a_link(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("srv"));
+    let (h, app) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, h, &addr, &code, Some("Lea Martin"));
+    sync(cx, &app);
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            let home = s.vault.home_space();
+            let day = s.agenda.day;
+            let e = cleis_core::work::Event {
+                space: home,
+                title: "Studio visit".into(),
+                day,
+                end_day: day,
+                start: Some(10 * 60),
+                end: Some(11 * 60),
+                ..Default::default()
+            };
+            s.vault.put_event(&e).unwrap();
+            s.agenda.events.push(e);
+            s.tab = Tab::Settings;
+            s.settings_page = "Calendar";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("set-publish", cx));
+    cx.run_until_parked();
+    let (token, org, key, m) = session(cx, &app, |s| {
+        let p = &s.prefs.calendar.publish;
+        let o = s.org.as_ref().unwrap();
+        (p.token.clone(), p.org.clone(), o.m.key(), o.m.clone())
+    });
+    assert!(!token.is_empty(), "a link made");
+    assert_eq!(org, key, "served by this organization");
+    assert!(window_has(cx, h, "set-publish-link"));
+    let get = |token: &str| {
+        cleis_net::Client::new(&m.address, m.trust())
+            .send("GET", &format!("/cal/{token}.ics"), None)
+            .unwrap()
+    };
+    let r = get(&token);
+    assert_eq!(r.status, 200);
+    let body = String::from_utf8(r.body).unwrap();
+    assert!(body.contains("BEGIN:VCALENDAR") && body.contains("BEGIN:VEVENT"));
+    assert!(!body.contains("Studio visit"), "busy times only by default");
+    // Turned off: the server forgets it.
+    act(cx, h, |w, cx| w.click("set-publish", cx));
+    cx.run_until_parked();
+    assert_eq!(get(&token).status, 404);
+}

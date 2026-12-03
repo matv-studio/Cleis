@@ -10448,3 +10448,75 @@ fn many_imported_files_stay_quick(cx: &mut TestAppContext) {
         assert!(made.iter().all(|n| *n < 1 << 20), "{made:?}");
     });
 }
+
+/// "/" › Social media planning (03/12/2026): the planning made under the page and shown in it,
+/// like a Project table; both are in the "/" menu.
+#[gpui_kit::test]
+fn slash_makes_a_social_media_planning(cx: &mut TestAppContext) {
+    use cleis_app::screens::page_blocks::{Pick, slash_kinds};
+    use cleis_core::library::{BlockKind, NodeKind};
+    assert!(
+        slash_kinds("social")
+            .iter()
+            .any(|(p, _, _)| *p == Pick::SocialPlanning)
+    );
+    assert!(
+        slash_kinds("project")
+            .iter()
+            .any(|(p, _, _)| *p == Pick::ProjectTable)
+    );
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.kind == NodeKind::Page
+                    && n.meta.parent.is_none()
+                    && !n.meta.template
+                    && n.meta.trashed.is_none()
+                    && !n.blocks.is_empty()
+            })
+            .unwrap()
+            .0
+    });
+    open_lib_page(cx, h, &app, page);
+    let last = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.nodes[&page].blocks.last().unwrap().id.clone(),
+        _ => panic!(),
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            a.add_block_after(page, &last, BlockKind::Text, true, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.input("/social", cx));
+    assert!(window_has(cx, h, "slash-social_planning"));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (id, n) = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.parent == Some(page)
+                    && n.meta.kind == NodeKind::Table
+                    && n.meta.trashed.is_none()
+                    && n.meta.title == cleis_app::i18n::tr("Social media planning")
+            })
+            .expect("a planning under the page");
+        assert!(!n.fields.is_empty(), "its columns");
+        let shown = s.library.nodes[&page].blocks.iter().any(|b| {
+            b.kind == BlockKind::TableView
+                && b.target.as_deref() == Some(format!("page:{id}").as_str())
+        });
+        assert!(shown, "shown in the page");
+    });
+}

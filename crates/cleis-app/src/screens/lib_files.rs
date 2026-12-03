@@ -2641,10 +2641,10 @@ pub fn media_tile(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("server", 14., gpui_kit::white())),
+                            .child(icon("database", 14., gpui_kit::white())),
                     )
             }
-            (None, true, _) => d.child(icon("server", 30., t.text_muted)),
+            (None, true, _) => d.child(icon("database", 30., t.text_muted)),
             (None, false, FileType::Video) => d.child(icon("play", 34., t.text_muted)),
             (None, false, ty) => d.child(icon(ty.icon(), 28., t.text_muted)),
         })
@@ -2862,7 +2862,7 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
             .border_1()
             .border_color(t.line)
             .text_color(t.text_faint)
-            .child(icon("server", 15., t.text_faint))
+            .child(icon("database", 15., t.text_faint))
             .child(tr("Folder removed"))
             .into_any_element();
     };
@@ -2971,7 +2971,7 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
         .gap(px(8.))
         .border_b_1()
         .border_color(t.line)
-        .child(icon("server", 15., t.text_muted))
+        .child(icon("database", 15., t.text_muted))
         .child(crumbs)
         .child(
             div()
@@ -3082,7 +3082,7 @@ fn media_line(
     let folder = n.meta.kind == NodeKind::Folder;
     let (ico, meta) = match &n.meta.file {
         Some(i) => (FileType::of(&i.ext).icon(), size_text(i.size)),
-        None => ("server", media_summary(s, id)),
+        None => ("database", media_summary(s, id)),
     };
     let block = block.to_owned();
     div()

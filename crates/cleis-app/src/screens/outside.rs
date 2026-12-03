@@ -782,11 +782,19 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
 
     // Publish my calendar: a link for Outlook, Google Calendar, Apple Calendar.
     let pb = &p.publish;
-    let server = s
-        .org
-        .as_ref()
-        .filter(|o| !o.m.in_folder())
-        .map(|o| o.m.address.clone());
+    let served = publish_server(s);
+    let server = served.as_ref().map(|(_, _, a)| a.clone());
+    let why = match &served {
+        Some((_, name, _)) => crate::trf!(
+            "Served by the server of {}, which Outlook, Google or Apple must reach from the internet (a recognised certificate); they read it again every few hours",
+            name
+        ),
+        None if s.org.is_some() || !s.orgs_idle.is_empty() => tr(
+            "Your organization is in a shared folder: no server to serve a link. Export a file instead"
+        )
+        .to_owned(),
+        None => tr("Needs an organization with a server; export a file instead").to_owned(),
+    };
     let mut sec = section(t).child(section_title(t, "Publish my calendar"));
     sec = sec.child(
         row(t, true)
@@ -795,14 +803,10 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                     .id("set-publish-label")
                     .flex_1()
                     .child(tr("A link for Outlook, Google, Apple"))
-                    .tooltip(tip(if server.is_some() {
-                        tr("Served by your organization's server, which Outlook, Google or Apple must reach from the internet (a recognised certificate); they read it again every few hours")
-                    } else {
-                        tr("Needs an organization with a server; export a file instead")
-                    })),
+                    .tooltip(tip(why.clone())),
             )
             .child({
-                let sw = switch("set-publish", t, pb.on && server.is_some());
+                let sw = switch("set-publish", t, pb.on && server.is_some()).tooltip(tip(why));
                 if server.is_some() {
                     sw.on_click(cx.listener(|this, _, _, cx| this.toggle_publish(cx)))
                         .test_support()
@@ -975,6 +979,24 @@ fn colour_button(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<Cleis
             ));
             d.child(popup_below_left(menu_in("set-colour-menu", body), px(22.)))
         })
+}
+
+/// The organization whose server serves my published calendar: the one chosen when it was
+/// turned on, else the first with a server (the one shown first); an organization in a shared
+/// folder has no server to serve it. (key, name, address)
+pub fn publish_server(s: &Session) -> Option<(String, String, String)> {
+    let chosen = &s.prefs.calendar.publish.org;
+    let served: Vec<&crate::org::OrgSession> = s
+        .org
+        .iter()
+        .chain(s.orgs_idle.iter())
+        .filter(|o| !o.m.in_folder())
+        .collect();
+    served
+        .iter()
+        .find(|o| !chosen.is_empty() && &o.m.key() == chosen)
+        .or(served.first())
+        .map(|o| (o.m.key(), o.m.name.clone(), o.m.address.clone()))
 }
 
 /// The address of my published calendar on the organization's server.
@@ -1395,6 +1417,14 @@ impl CleisApp {
             },
             cx,
         );
+        // Turned on: served by this organization from now on, whichever is shown.
+        let key = self
+            .session()
+            .and_then(|s| publish_server(s))
+            .map(|(k, _, _)| k);
+        if let Some(k) = key {
+            self.calendar_prefs_with(move |p| p.publish.org = k, cx);
+        }
         crate::outlook::publish(self, cx);
     }
 

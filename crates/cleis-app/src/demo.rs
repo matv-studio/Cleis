@@ -702,6 +702,7 @@ fn outside_calendars(
         details: Details::Titles,
         token: "k7q2m9x4w1t8r6v3n5c0b2z7ya".into(),
         tasks: false,
+        org: String::new(),
     };
     v.set_preferences(&prefs)?;
     Ok(())

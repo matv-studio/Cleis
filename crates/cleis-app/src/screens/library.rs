@@ -519,7 +519,7 @@ pub fn page_icon(t: &Tokens, icon: Option<&str>, kind: NodeKind, size: f32) -> A
     }
 }
 
-/// A page's icon from its meta: a media folder without an icon of its own shows a server (its
+/// A page's icon from its meta: a media folder without an icon of its own shows a database (its
 /// files' store, 01/12/2026), a collection a folder.
 pub fn meta_icon(t: &Tokens, meta: &cleis_core::library::Meta, size: f32) -> AnyElement {
     if meta.icon.is_none() && meta.kind == NodeKind::Folder && meta.media {
@@ -528,7 +528,7 @@ pub fn meta_icon(t: &Tokens, meta: &cleis_core::library::Meta, size: f32) -> Any
             .w(px(size + 2.))
             .flex()
             .justify_center()
-            .child(icon_named("server", size, t.text_muted))
+            .child(icon_named("database", size, t.text_muted))
             .into_any_element();
     }
     page_icon(t, meta.icon.as_deref(), meta.kind, size)
@@ -2243,7 +2243,7 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                         true,
                     )
                     .child(icon(
-                        if media { "plus" } else { "server" },
+                        if media { "plus" } else { "database" },
                         14.,
                         if media { t.primary_ink } else { t.text },
                     ))
@@ -4207,11 +4207,13 @@ impl CleisApp {
         self.lib_change(folder, |d| d.set_as_list(list), cx);
     }
 
-    /// "/" › Project table: its options, then the table made under the page and shown in it.
+    /// "/" › Project table or Social media planning: the table made under the page and shown
+    /// in it.
     pub fn new_embedded_table(
         &mut self,
         page: PageId,
         block: &str,
+        tpl: Template,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -4222,7 +4224,7 @@ impl CleisApp {
         else {
             return;
         };
-        self.open_new(space, Some(page), Template::ProjectTable, false, window, cx);
+        self.open_new(space, Some(page), tpl, false, window, cx);
         if let Some(np) = self.session().and_then(|s| s.library.new_page.as_mut()) {
             np.embed = Some((page, block.to_owned()));
         }

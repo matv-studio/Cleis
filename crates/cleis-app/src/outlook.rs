@@ -1140,9 +1140,10 @@ pub fn my_calendar_ics(s: &Session, details: Details) -> String {
 pub fn publish(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
     let Some(s) = app.session() else { return };
     let p = s.prefs.calendar.publish.clone();
-    if s.org.as_ref().is_none_or(|o| o.m.in_folder()) {
+    // Its own organization's server, whichever organization is shown.
+    let Some((key, _, _)) = crate::screens::outside::publish_server(s) else {
         return;
-    }
+    };
     let ics = p.on.then(|| my_calendar_ics(s, p.details));
     let stamp = ics.as_deref().map(|t| {
         // DTSTAMP changes every time: compare without it.
@@ -1158,7 +1159,9 @@ pub fn publish(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
         token: p.token.clone(),
         ics,
     };
-    app.org_request::<_, serde_json::Value>("/v1/me/calendar", req, |_, _, _| {}, cx);
+    app.in_org(&key, |app| {
+        app.org_request::<_, serde_json::Value>("/v1/me/calendar", req, |_, _, _| {}, cx)
+    });
 }
 
 impl CleisApp {

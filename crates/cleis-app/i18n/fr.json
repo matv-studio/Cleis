@@ -2308,7 +2308,6 @@
   "Read just now": "Lu à l'instant",
   "Read {} min ago": "Lu il y a {} min",
   "School holidays": "Vacances scolaires",
-  "Served by your organization's server, which Outlook, Google or Apple must reach from the internet (a recognised certificate); they read it again every few hours": "Servi par le serveur de votre organisation, qu'Outlook, Google ou Apple doivent joindre depuis Internet (certificat reconnu) ; ils le relisent toutes les quelques heures",
   "Subscribe": "S'abonner",
   "Subscribe to a calendar": "S'abonner à un calendrier",
   "Subscribe to a link…": "S'abonner à un lien…",
@@ -2702,5 +2701,7 @@
   "Tenant id, or {tenantid} for any": "ID du locataire, ou {tenantid} pour tous",
   "Application (client) id": "ID d'application (client)",
   "Calendar reminders": "Rappels du calendrier",
-  "The day's reminders of the calendar (birthdays, renewals, dated rows) in the notifications": "Les rappels du jour du calendrier (anniversaires, renouvellements, lignes datées) dans les notifications"
+  "The day's reminders of the calendar (birthdays, renewals, dated rows) in the notifications": "Les rappels du jour du calendrier (anniversaires, renouvellements, lignes datées) dans les notifications",
+  "Served by the server of {}, which Outlook, Google or Apple must reach from the internet (a recognised certificate); they read it again every few hours": "Servi par le serveur de {}, qu'Outlook, Google ou Apple doivent joindre depuis Internet (certificat reconnu) ; ils le relisent toutes les quelques heures",
+  "Your organization is in a shared folder: no server to serve a link. Export a file instead": "Votre organisation est dans un dossier partagé : aucun serveur pour servir un lien. Exportez plutôt un fichier"
 }

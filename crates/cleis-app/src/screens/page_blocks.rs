@@ -164,6 +164,12 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "project projet table database base tableau",
     ),
     (
+        Pick::SocialPlanning,
+        "Social media planning",
+        "megaphone",
+        "social media réseaux sociaux planning posts publications calendrier éditorial instagram linkedin",
+    ),
+    (
         Pick::Kind(BlockKind::TableView),
         "Linked table",
         "table",
@@ -202,7 +208,7 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
     (
         Pick::MediaFolder,
         "Media folder",
-        "server",
+        "database",
         "media médias folder dossier gallery galerie images photos video vidéos rushes 3d",
     ),
 ];
@@ -213,6 +219,8 @@ pub enum Pick {
     Kind(BlockKind),
     /// A new table of projects, shown in the page (D-153: an element, not a template).
     ProjectTable,
+    /// A new social media planning, shown in the page (03/12/2026).
+    SocialPlanning,
     /// A new page or folder under this one, its link where "/" was typed (30/11/2026).
     SubPage,
     SubFolder,
@@ -225,6 +233,7 @@ impl Pick {
         match self {
             Pick::Kind(k) => k.key(),
             Pick::ProjectTable => "project_table",
+            Pick::SocialPlanning => "social_planning",
             Pick::SubPage => "sub_page",
             Pick::SubFolder => "sub_folder",
             Pick::MediaFolder => "media_folder",
@@ -2430,6 +2439,7 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
             for (i, (k, name, ico)) in kinds.into_iter().enumerate() {
                 let g = match k {
                     Pick::ProjectTable
+                    | Pick::SocialPlanning
                     | Pick::Kind(
                         BlockKind::Grid
                         | BlockKind::TableView
@@ -3763,12 +3773,17 @@ impl CleisApp {
                 );
                 self.edit_block(page, &first, Some(0), window, cx);
             }
-            Pick::ProjectTable => {
+            Pick::ProjectTable | Pick::SocialPlanning => {
                 if let Some(s) = self.session() {
                     s.library.slash = None;
                     s.library.editing = None;
                 }
-                self.new_embedded_table(page, block, window, cx)
+                let tpl = if p == Pick::ProjectTable {
+                    cleis_core::templates::Template::ProjectTable
+                } else {
+                    cleis_core::templates::Template::SocialPlanning
+                };
+                self.new_embedded_table(page, block, tpl, window, cx)
             }
             Pick::SubPage | Pick::SubFolder => {
                 if let Some(s) = self.session() {

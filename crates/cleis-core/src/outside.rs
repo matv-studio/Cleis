@@ -241,6 +241,9 @@ pub struct Publish {
     pub token: String,
     /// Private events left out whatever the details (they always are).
     pub tasks: bool,
+    /// The organization whose server serves the link (its key); empty: the first with a server.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub org: String,
 }
 
 #[cfg(test)]
