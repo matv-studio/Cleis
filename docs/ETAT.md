@@ -1,5 +1,18 @@
 # Cleis — état
 
+## 03/12/2026 soir (0.3.8 en cours, D-195, D-196)
+- Fait : envoi d'e-mails retiré (D-195) ; lecteur (taille fixe au zoom, molette, glisser, Ctrl +
+  molette selon le type), droits de suppression du calendrier, icônes Cleis des modèles, bouton
+  de largeur, poignée des fichiers en haut, SMS masqué, Continue retardé de 0,7 s (D-196) ;
+  Quick Access : flèches jusqu'au bout de la liste (200), défilement. Version de test Windows
+  `test-1975baf` sur le PC (`_ci\cleis\test-1975baf\`).
+- Maquettes 59 publiées (page « 59 » du canevas, 19 planches) : en attente de validation.
+  Carte Google / Microsoft compacte, formulaire (calendrier, Private), Busy hachuré, + New double,
+  e-mails des contacts vérifiés (MX), Shared sync, abonnements d'organisation, renommer un
+  calendrier, notifications dans la barre du bas, lecteur redimensionnable / options / édition
+  texte et CSV, média gauche / centre / droite, Office (59m : GridCraft & co., à décider).
+- Ouvert : navigateur ouvert à l'écran d'accueil (Google / Microsoft / GitHub) non reproduit.
+
 ## 03/12/2026 après-midi (0.3.7, D-192 ; maquettes 58 validées, D-193)
 - Mises à jour en direct (`/v1/wait`), droits sans attente, Touch ID → mot de passe du Mac,
   cartes du calendrier, Event ↔ Task, sélection multiple déplacée d'un coup, recherche sans
