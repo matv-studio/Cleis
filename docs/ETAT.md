@@ -5,8 +5,18 @@
   cartes du calendrier, Event ↔ Task, sélection multiple déplacée d'un coup, recherche sans
   sélection automatique, Accessibilité suivie (3 s / 5 min), carte SMS retirée. Notes
   `docs/notes/v0.3.7.md`.
-- Maquettes 58 (invitation, appareils, groupes) validées : à coder avant le build 0.3.7
-  (plusieurs clés par membre côté serveur ; pas de 0.3.7 sans elles, demande de l'utilisateur). Le serveur du NAS doit passer en 0.3.7 (`/v1/wait`).
+- Maquettes 58 (invitation, appareils, groupes) intégrées (D-193), lecteur de la Library en
+  fenêtre, zoom, plein écran animé (D-194). Build 0.3.7 lancé le 03/12 à 16 h 18 (sha 16c1f80,
+  essais Windows + Mac verts ; `-Mac imac-wifi` : le câble direct `imac` ne répondait pas). Le
+  serveur du NAS doit passer en 0.3.7 (`/v1/wait`, clés des autres ordinateurs).
+- **Ouvert — « Fill best match » sur le Mac Studio (Tahoe 26.3.1)** : ouvre Quick Access (et
+  ramène Cleis devant) au lieu de remplir ; marche sur le Mac mini (Sequoia 15.7.4). Cause
+  probable : signature ad hoc (`mac-package.sh`), l'autorisation Accessibilité est liée au
+  cdhash et ne vaut plus après une mise à jour bien que la case reste cochée ; sans AX, ni titre
+  ni adresse lus, donc aucune correspondance. Essai demandé : retirer Cleis de la liste
+  Accessibilité (−) puis le rajouter. Correctifs proposés (choix de l'utilisateur en attente) :
+  certificat autosigné stable sur l'iMac, guidage dans l'appli, ou Developer ID (payant).
+  Reste à voir : Quick Access qui ramène la fenêtre principale sous Tahoe.
 
 ## 03/12/2026 (0.3.6, D-191)
 - Archive serveur avec `windows-x64/cleis-server.exe` (serveur Windows sans l'appli) ;
