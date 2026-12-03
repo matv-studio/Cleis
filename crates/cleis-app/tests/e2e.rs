@@ -11347,3 +11347,61 @@ fn message_in_the_bar_undoes(cx: &mut TestAppContext) {
         assert!(s.agenda.events.iter().any(|e| e.id == ev), "back");
     });
 }
+
+/// Mockup 59f: Merge & fix checks the contacts' addresses by their domain; Remove address
+/// (Ctrl+Z puts it back), Ignore, ⋯ › Delete the contact.
+#[gpui_kit::test]
+fn merge_and_fix_checks_mail_domains(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    // The demo's answers: example-hosting.com takes no mail, example-legal.com is gone.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    act(cx, h, |w, cx| w.click("cf-merge", cx));
+    let found = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::contacts::mail_issues(s)
+                .into_iter()
+                .map(|i| i.address)
+                .collect::<Vec<_>>()
+        })
+    };
+    let first = found(cx);
+    assert!(
+        first.contains(&"support@example-hosting.com".to_owned()),
+        "{first:?}"
+    );
+    assert!(
+        first.contains(&"j.moreau@example-legal.com".to_owned()),
+        "{first:?}"
+    );
+    assert!(window_has(cx, h, "mail-row-0"));
+    // Remove address: the contact stays without it; Ctrl+Z puts it back.
+    let who = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::contacts::mail_issues(s)[0].contact
+    });
+    act(cx, h, |w, cx| w.click("mail-remove-0", cx));
+    assert_eq!(found(cx).len(), first.len() - 1);
+    let alive = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contacts.iter().any(|c| c.id == who)
+    });
+    assert!(alive);
+    act(cx, h, |w, cx| w.click("toast-undo", cx));
+    assert_eq!(found(cx), first, "back");
+    // Ignore: left out from now on.
+    act(cx, h, |w, cx| w.click("mail-ignore-0", cx));
+    assert_eq!(found(cx).len(), first.len() - 1);
+    // ⋯ › Delete the contact: to the trash.
+    let gone = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::contacts::mail_issues(s)[0].contact
+    });
+    act(cx, h, |w, cx| w.click("mail-more-0", cx));
+    act(cx, h, |w, cx| w.click("mail-delete-0", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.contacts.iter().any(|c| c.id == gone));
+        assert!(s.contact_trash.iter().any(|c| c.id == gone));
+    });
+}

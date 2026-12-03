@@ -914,6 +914,8 @@ pub struct CleisApp {
     pub ics_stand_in: Option<String>,
     /// The tests' stand-in for every web page read (D-171: a bookmark's page).
     pub web_stand_in: Option<String>,
+    /// The tests' stand-in for the DNS of Merge & fix › E-mail addresses (mockup 59f).
+    pub mail_stand_in: Option<std::collections::BTreeMap<String, cleis_core::email_check::Verdict>>,
     /// When the click-outside layer last closed a menu: the button of that menu, clicked to
     /// close it, must not open it again with the same click (01/12/2026).
     pub menus_closed_at: Option<(std::time::Instant, String)>,
@@ -1063,6 +1065,7 @@ impl CleisApp {
             cloud_hosts: Default::default(),
             ics_stand_in: None,
             web_stand_in: None,
+            mail_stand_in: None,
             menus_closed_at: None,
             outlook_url: None,
             _ticker: ticker,

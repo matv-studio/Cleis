@@ -11,6 +11,7 @@ pub mod contact_type;
 pub mod dedupe;
 pub mod device;
 pub mod edit;
+pub mod email_check;
 pub mod entry;
 pub mod formula;
 pub mod generator;

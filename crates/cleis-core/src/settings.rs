@@ -331,6 +331,9 @@ pub struct Preferences {
     /// When the master password was last changed (seconds since 1970).
     pub password_changed: Option<i64>,
     /// Contact pairs marked "Not a duplicate" in *Merge & fix*.
+    /// Merge & fix › E-mail addresses: the ones ignored (lower case, mockup 59f).
+    #[serde(default)]
+    pub ignored_emails: std::collections::BTreeSet<String>,
     pub not_duplicates: std::collections::BTreeSet<(crate::ContactId, crate::ContactId)>,
     /// When the organization's backup key was saved to a file (screen 13).
     pub org_backup_key_saved: Option<i64>,
@@ -523,6 +526,7 @@ impl Default for Preferences {
             reminder_notice: true,
             open_at_login: true,
             not_duplicates: Default::default(),
+            ignored_emails: Default::default(),
             start_in: "all".into(),
             open_code: None,
             lock_after_mins: None,

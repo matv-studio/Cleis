@@ -21,6 +21,7 @@ pub fn render(
     let t = app.tokens(cx).clone();
     app.refresh_language(window, cx);
     app.watch_toast(cx);
+    app.ensure_mail_check(cx);
     app.ensure_editor(window, cx);
     app.ensure_contact_editor(window, cx);
     app.ensure_org_inputs(window, cx);

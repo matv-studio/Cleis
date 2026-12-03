@@ -59,6 +59,8 @@ pub enum ContactMenu {
     AddField,
     /// The contact's type, at the bottom of the inspector (D-159).
     Type,
+    /// Merge & fix › E-mail addresses: an address's ⋯ (mockup 59f).
+    Mail(usize),
 }
 
 #[derive(Default)]
@@ -77,6 +79,8 @@ pub struct ContactsUi {
     pub new_folder_org: Option<String>,
     /// Merge & fix: group opened for review, and the contact kept.
     pub review: Option<(Vec<ContactId>, ContactId)>,
+    /// Merge & fix › E-mail addresses (mockup 59f).
+    pub mail: crate::mail_check::MailCheck,
     pub focus_next: Option<Field>,
     pub subs: Vec<Subscription>,
     /// The New type dialog (D-159, 30/11/2026).
@@ -3157,6 +3161,320 @@ fn most_complete(members: &[&Contact]) -> Option<ContactId> {
         .map(|c| c.id)
 }
 
+/// The addresses that will not reach anyone (mockup 59f).
+pub fn mail_issues(s: &Session) -> Vec<cleis_core::email_check::Issue> {
+    cleis_core::email_check::issues(
+        s.contacts.iter(),
+        &s.contacts_ui.mail.answers,
+        &s.prefs.ignored_emails,
+    )
+}
+
+/// Merge & fix › E-mail addresses (mockup 59f): each address that will not reach anyone,
+/// Remove address, Ignore, ⋯ › Delete the contact; Remove the N addresses.
+fn mail_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let found = mail_issues(s);
+    let m = &s.contacts_ui.mail;
+    let when = match (m.running, m.checked) {
+        (true, _) => tr("Checking…").to_owned(),
+        (false, Some(at)) => crate::trf!(
+            "Checked {} · {}",
+            crate::format::when(at, cleis_core::now()),
+            crate::i18n::plural(s.contacts.len(), "{} contact", "{} contacts")
+        ),
+        (false, None) => String::new(),
+    };
+    let mut card = section(t).child(
+        row(t, true)
+            .child(section_title(t, tr("E-mail addresses")))
+            .child(hint(
+                "mail-info",
+                t,
+                "Each domain is asked once whether it receives mail (MX record); nothing is sent to anyone",
+            ))
+            .when(!found.is_empty(), |d| {
+                d.child(chip(
+                    t,
+                    Tone::Danger,
+                    crate::trf!("{} not reachable", found.len()),
+                    false,
+                ))
+            })
+            .child(div().flex_1())
+            .child(div().text_size(TEXT_SM).text_color(t.text_faint).child(when))
+            .child(
+                button("mail-check", t, BtnKind::Default, true)
+                    .child(icon("sync", 14., t.text_muted))
+                    .child(tr("Check again"))
+                    .when(!m.running, |b| {
+                        b.on_click(cx.listener(|this, _, _, cx| this.check_mail(cx)))
+                    })
+                    .test_support(),
+            ),
+    );
+    if found.is_empty() && m.checked.is_some() {
+        card = card.child(
+            row(t, false)
+                .text_color(t.text_muted)
+                .child(icon("check", 14., t.success_text))
+                .child(tr("Every address can receive mail")),
+        );
+    }
+    for (i, f) in found.iter().enumerate() {
+        let Some(c) = s.contacts.iter().find(|c| c.id == f.contact) else {
+            continue;
+        };
+        let (id, index, address) = (f.contact, f.index, f.address.clone());
+        let open = s.contacts_ui.menu == Some(ContactMenu::Mail(i));
+        card = card.child(
+            row(t, false)
+                .id(SharedString::from(format!("mail-row-{i}")))
+                .child(avatar(t, &c.initials(), 24.))
+                .child(
+                    div()
+                        .w(px(160.))
+                        .flex_none()
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(c.display_name()),
+                )
+                .child(
+                    div()
+                        .w(px(250.))
+                        .flex_none()
+                        .truncate()
+                        .text_color(t.danger_text)
+                        .line_through()
+                        .child(f.address.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(tr(f.verdict.reason())),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("mail-remove-{i}")),
+                        t,
+                        BtnKind::Ghost,
+                        true,
+                    )
+                    .child(tr("Remove address"))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.remove_addresses(&[(id, index)], cx)
+                        }),
+                    )
+                    .test_support(),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("mail-ignore-{i}")),
+                        t,
+                        BtnKind::Ghost,
+                        true,
+                    )
+                    .child(tr("Ignore"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.ignore_address(&address, cx)))
+                    .test_support(),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .child(
+                            icon_button(
+                                SharedString::from(format!("mail-more-{i}")),
+                                t,
+                                "more",
+                                true,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(s) = this.session() {
+                                    s.contacts_ui.menu = if open {
+                                        None
+                                    } else {
+                                        Some(ContactMenu::Mail(i))
+                                    };
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                        )
+                        .when(open, |d| {
+                            d.child(crate::ui::popup_below(
+                                menu_in(
+                                    "mail-menu",
+                                    menu_box(t).relative().w(px(200.)).child(
+                                        menu_item(
+                                            SharedString::from(format!("mail-delete-{i}")),
+                                            t,
+                                            Some("trash"),
+                                            tr("Delete the contact"),
+                                            true,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.trash_contact(id, cx)
+                                        }))
+                                        .test_support(),
+                                    ),
+                                ),
+                                CONTROL_SM,
+                            ))
+                        }),
+                )
+                .test_support(),
+        );
+    }
+    if found.len() > 1 {
+        let all: Vec<(ContactId, usize)> = found.iter().map(|f| (f.contact, f.index)).collect();
+        card = card.child(
+            row(t, false).justify_end().child(
+                button("mail-remove-all", t, BtnKind::DangerGhost, false)
+                    .child(icon("trash", 14., t.danger_text))
+                    .child(crate::trf!("Remove the {} addresses", found.len()))
+                    .on_click(cx.listener(move |this, _, _, cx| this.remove_addresses(&all, cx)))
+                    .test_support(),
+            ),
+        );
+    }
+    card
+}
+
+impl CleisApp {
+    /// Merge & fix shown: its addresses checked once by itself (mockup 59f).
+    pub fn ensure_mail_check(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.tab == crate::app::Tab::Contacts
+            && s.contacts_ui.filter == ContactFilter::Merge
+            && s.contacts_ui.mail.checked.is_none()
+            && !s.contacts_ui.mail.running
+        {
+            self.check_mail(cx);
+        }
+    }
+
+    /// Each domain asked once, off the interface's thread; the demo and the tests never ask
+    /// the network.
+    pub fn check_mail(&mut self, cx: &mut Context<Self>) {
+        let demo = self.demo || self.no_shortcuts;
+        let stand_in = self.mail_stand_in.clone();
+        let Some(s) = self.session() else { return };
+        let domains = cleis_core::email_check::domains(s.contacts.iter());
+        let local = match stand_in {
+            Some(m) => Some(
+                domains
+                    .iter()
+                    .filter_map(|d| m.get(d).map(|v| (d.clone(), *v)))
+                    .collect(),
+            ),
+            None if demo => Some(
+                domains
+                    .iter()
+                    .map(|d| (d.clone(), crate::mail_check::demo_answer(d)))
+                    .collect(),
+            ),
+            None => None,
+        };
+        if let Some(answers) = local {
+            s.contacts_ui.mail.answers = answers;
+            s.contacts_ui.mail.checked = Some(cleis_core::now());
+            cx.notify();
+            return;
+        }
+        s.contacts_ui.mail.running = true;
+        cx.notify();
+        let task = cx.background_spawn(async move { crate::mail_check::ask(domains) });
+        cx.spawn(async move |this, cx| {
+            let answers = task.await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    s.contacts_ui.mail.answers = answers;
+                    s.contacts_ui.mail.checked = Some(cleis_core::now());
+                    s.contacts_ui.mail.running = false;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The addresses taken off their contacts (the contacts stay); one Ctrl+Z puts them back.
+    pub fn remove_addresses(&mut self, which: &[(ContactId, usize)], cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let ids: Vec<ContactId> = which.iter().map(|w| w.0).collect();
+        s.remember_contacts(&ids);
+        let mut n = 0;
+        let now = cleis_core::now();
+        for id in ids.iter().collect::<std::collections::BTreeSet<_>>() {
+            let Some(c) = s.contacts.iter_mut().find(|c| c.id == *id) else {
+                continue;
+            };
+            // From the last, so the places stay right.
+            let mut idx: Vec<usize> = which.iter().filter(|w| w.0 == *id).map(|w| w.1).collect();
+            idx.sort_unstable_by(|a, b| b.cmp(a));
+            for i in idx {
+                if i < c.emails.len() {
+                    c.emails.remove(i);
+                    n += 1;
+                }
+            }
+            c.updated = now;
+            if let Err(e) = s.vault.put_contact(c) {
+                s.toast = Some(crate::trf!("Not saved: {}", e).into());
+                cx.notify();
+                return;
+            }
+        }
+        s.contacts_ui.menu = None;
+        s.toast = Some(
+            if n == 1 {
+                tr("Address removed · Ctrl+Z to undo").to_owned()
+            } else {
+                crate::trf!("{} addresses removed · Ctrl+Z to undo", n)
+            }
+            .into(),
+        );
+        cx.notify();
+    }
+
+    pub fn ignore_address(&mut self, address: &str, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.prefs.ignored_emails.insert(address.trim().to_lowercase());
+        if let Err(e) = s.vault.set_preferences(&s.prefs) {
+            s.toast = Some(crate::trf!("Not saved: {}", e).into());
+        }
+        cx.notify();
+    }
+
+    /// One contact to the trash (⋯ › Delete the contact); Ctrl+Z brings it back.
+    pub fn trash_contact(&mut self, id: ContactId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.contacts_ui.menu = None;
+        let Some(space) = s.contacts.iter().find(|c| c.id == id).map(|c| c.space) else {
+            return;
+        };
+        if !s.may(space, cleis_core::org::Perm::Delete) {
+            s.toast = Some(tr("Your role does not allow deleting here").into());
+            cx.notify();
+            return;
+        }
+        s.remember_contacts(&[id]);
+        if s.vault.delete_contact(id).is_ok()
+            && let Some(i) = s.contacts.iter().position(|c| c.id == id)
+        {
+            let c = s.contacts.remove(i);
+            s.contact_trash.push(c);
+            s.toast = Some(tr("Moved to trash · Ctrl+Z to undo").into());
+        }
+        cx.notify();
+    }
+}
+
 fn merge_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let groups = duplicates(s);
     let by_id = |id: &ContactId| s.contacts.iter().find(|c| c.id == *id);
@@ -3180,6 +3498,18 @@ fn merge_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .font_weight(W_STRONG)
                         .child(tr("Merge & fix")),
                 )
+                .when(!mail_issues(s).is_empty(), |d| {
+                    d.child(chip(
+                        t,
+                        Tone::Danger,
+                        crate::i18n::plural(
+                            mail_issues(s).len(),
+                            "{} e-mail to check",
+                            "{} e-mails to check",
+                        ),
+                        false,
+                    ))
+                })
                 .when(!groups.is_empty(), |d| {
                     d.child(chip(
                         t,
@@ -3199,6 +3529,7 @@ fn merge_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     )
                 }),
         );
+    let mail = mail_card(s, t, cx);
     if groups.is_empty() {
         page = page.child(
             div()
@@ -3315,6 +3646,7 @@ fn merge_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         }
         page = page.child(sec);
     }
+    page = page.child(mail);
     div().flex_1().min_w_0().flex().child(crate::scroll::area(
         "merge-page",
         &s.scrolls,
