@@ -5099,6 +5099,7 @@ impl CleisApp {
             spaces: f.spaces.iter().copied().collect(),
             address: o.m.address.clone(),
             secret: None,
+            ..Default::default()
         };
         self.org_invite(req, cx);
     }

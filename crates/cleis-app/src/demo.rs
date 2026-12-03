@@ -1154,6 +1154,8 @@ pub fn org(s: &mut crate::app::Session) {
         pin_reset: None,
         photo: None,
         limits: Default::default(),
+        devices: 0,
+        join_groups: vec![],
     };
     let calendars: Vec<SpaceId> = s.agenda.spaces.iter().map(|x| x.id).collect();
     let all: Vec<SpaceId> = spaces.iter().map(|x| x.0).collect();

@@ -245,6 +245,9 @@ pub struct Conn {
     pub client: Client,
     pub member: MemberId,
     pub signing: Zeroizing<[u8; 32]>,
+    /// This vault's account key: the server knows which of the member's computers signs
+    /// (D-193).
+    pub account: [u8; 32],
     pub device: String,
     pub remembered: Option<String>,
     /// Verification code typed for this sign-in.
@@ -311,6 +314,7 @@ impl Conn {
                 remembered: self.remembered.clone(),
                 id_token: self.id_token.take(),
                 pin: self.pin.as_ref().map(|p| p.to_string()),
+                key: Some(self.account.to_vec()),
             },
         )?;
         self.client.token = Some(reply.token);
@@ -1396,6 +1400,7 @@ impl CleisApp {
             client,
             member: o.m.member,
             signing: Zeroizing::new(*s.vault.signing_key().secret_bytes()),
+            account: s.vault.account_public().0,
             device: device_name(),
             remembered: o.local.remembered.clone(),
             code: None,
@@ -1843,6 +1848,7 @@ impl CleisApp {
                     space: p.space,
                     member: p.member,
                     wrapped: w,
+                    key: Some(p.account_public.to_vec()),
                 });
             }
         }
@@ -1859,6 +1865,7 @@ impl CleisApp {
                                 space: SpaceId(uuid::Uuid::nil()),
                                 member: st.me.id,
                                 wrapped: w,
+                                key: None,
                             }],
                         },
                         Some(kp),
@@ -1879,6 +1886,7 @@ impl CleisApp {
                             space: SpaceId(uuid::Uuid::nil()),
                             member: p.member,
                             wrapped: w,
+                            key: Some(p.account_public.to_vec()),
                         })
                 })
                 .collect();
@@ -1903,6 +1911,7 @@ impl CleisApp {
                                 space: SpaceId(uuid::Uuid::nil()),
                                 member: st.me.id,
                                 wrapped: w,
+                                key: None,
                             }],
                         },
                         Some(kp),
@@ -1923,6 +1932,7 @@ impl CleisApp {
                             space: SpaceId(uuid::Uuid::nil()),
                             member: p.member,
                             wrapped: w,
+                            key: Some(p.account_public.to_vec()),
                         })
                 })
                 .collect();
@@ -2873,6 +2883,7 @@ impl CleisApp {
                         space: info.id,
                         member: *m,
                         wrapped: w,
+                        key: Some(p.to_vec()),
                     })
             })
             .collect();
@@ -2971,6 +2982,7 @@ impl CleisApp {
                     space,
                     member: *m,
                     wrapped: wrap_key(&PublicKey(p), &r.key, space.0.as_bytes()).ok()?,
+                    key: Some(p.to_vec()),
                 })
             })
             .collect();
@@ -3085,6 +3097,7 @@ impl CleisApp {
                     space: sv.id,
                     member: o.m.member,
                     wrapped: wrap_key(&kp.public(), &k, sv.id.0.as_bytes()).ok()?,
+                    key: None,
                 })
             })
             .collect();
@@ -3151,6 +3164,7 @@ impl CleisApp {
                     space: p.space,
                     member: p.member,
                     wrapped: w,
+                    key: Some(p.account_public.to_vec()),
                 });
             }
         }

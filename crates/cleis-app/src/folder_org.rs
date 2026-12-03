@@ -669,6 +669,7 @@ mod tests {
                     spaces: vec![],
                     address: String::new(),
                     secret: Some(secret),
+                    ..Default::default()
                 },
             )
             .unwrap();
