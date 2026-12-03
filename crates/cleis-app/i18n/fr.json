@@ -2749,5 +2749,12 @@
   "Fit to the view": "Ajuster à la vue",
   "Zoom": "Zoom",
   "Full screen": "Plein écran",
-  "Only its author or an admin can delete it": "Seuls son auteur ou un admin peuvent le supprimer"
+  "Only its author or an admin can delete it": "Seuls son auteur ou un admin peuvent le supprimer",
+  "Any address": "Toute adresse",
+  "Google sign-in": "Connexion Google",
+  "Microsoft sign-in": "Connexion Microsoft",
+  "Google Cloud › APIs & Services › Credentials › OAuth client ID of type Desktop app": "Google Cloud › API et services › Identifiants › ID client OAuth de type Application de bureau",
+  "Shown with the client id; a desktop client's secret is handed to the apps": "Affiché avec l'ID client ; le secret d'un client de bureau est remis aux applications",
+  "Microsoft Entra › the registration's Overview › Directory (tenant) ID; {tenantid} accepts any account the registration allows": "Microsoft Entra › Vue d'ensemble de l'inscription › ID de l'annuaire (locataire) ; {tenantid} accepte tout compte que l'inscription autorise",
+  "Microsoft Entra › App registrations › Application (client) ID; platform Mobile and desktop applications, redirect http://127.0.0.1": "Microsoft Entra › Inscriptions d'applications › ID d'application (client) ; plateforme Applications mobiles et de bureau, redirection http://127.0.0.1"
 }

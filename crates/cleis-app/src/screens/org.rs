@@ -239,6 +239,14 @@ impl OrgUi {
         if self.menu.take().is_some() || self.address.take().is_some() {
             return true;
         }
+        if self
+            .sending
+            .as_mut()
+            .and_then(|u| u.dialog.take())
+            .is_some()
+        {
+            return true;
+        }
         let open = self.invite.is_some()
             || self.invite_code.is_some()
             || self.device.is_some()
@@ -4085,6 +4093,9 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
     if let Some(d) = super::org_people::device_dialog(o, t, cx) {
         return Some(overlay(t, d));
     }
+    if let Some(d) = super::sending::dialog(o, t, cx) {
+        return Some(overlay(t, d));
+    }
     if let Some(d) = super::org_people::group_dialog(o, t, cx) {
         return Some(overlay(t, d));
     }
@@ -6726,6 +6737,14 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 c.methods = vec![Method::AuthenticatorApp, Method::Sms, Method::Google];
                 o.code = Some(c);
             }
+        }
+        "signin-add" => {
+            if let Some(o) = org_mut(app) {
+                o.ui.menu = Some(OrgMenu::Policy("signin-add"));
+            }
+        }
+        "signin-dialog" => {
+            super::sending::DEMO_DIALOG.with(|d| d.set(Some("google")));
         }
         "server-identity" => {
             if let Some(o) = org_mut(app) {

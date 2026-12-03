@@ -1355,6 +1355,8 @@ pub fn open_menu_key(s: &mut Session) -> String {
         "columns".into()
     } else if let Some(m) = &s.agenda.out_menu {
         format!("out:{m:?}")
+    } else if let Some(super::org::OrgMenu::Policy(k)) = s.org.as_ref().and_then(|o| o.ui.menu) {
+        format!("org:{k}")
     } else {
         String::new()
     }
@@ -2416,7 +2418,7 @@ fn icon_grid(sp: &cleis_store::SpaceInfo, t: &Tokens, cx: &mut Context<CleisApp>
         );
     }
     menu_box(t)
-        .w(px(32. * 6. + 4. * 5. + 16. + 10.))
+        .w(px(32. * 6. + 4. * 5. + 16. + 4.))
         .min_w(px(0.))
         .p(px(8.))
         .gap(px(4.))

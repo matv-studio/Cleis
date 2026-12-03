@@ -214,7 +214,7 @@ for theme in ${THEMES:-dark}; do
   for m in place-github place-sftp; do
     shot "sync-$m-$theme" --demo --unlocked --tab settings --page sync --menu $m --theme $theme
   done
-  for m in server-email server-sms server-identity; do
+  for m in server-sms server-identity signin-add signin-dialog; do
     shot "$m-$theme" --demo --unlocked --tab settings --page server --menu $m --theme $theme
   done
   shot "org-import-$theme" --demo --unlocked --tab settings --page org-import --theme $theme

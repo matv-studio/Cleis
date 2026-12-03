@@ -302,10 +302,12 @@ thread_local! {
 /// so that the rows below are seen to be there (03/12/2026, user's request).
 pub fn icon_grid(grid: Stateful<Div>, t: &Tokens) -> Div {
     let h = ICONS.with(|h| h.clone());
+    // The bar is drawn at the right of the area that scrolls: the grid runs into the menu's
+    // right padding so the bar sits against the menu's edge (user's note of 03/12).
     div()
         .relative()
-        .pr(px(10.))
-        .child(grid.track_scroll(&h))
+        .mr(px(-8.))
+        .child(grid.w_full().pr(px(10.)).track_scroll(&h))
         .child(
             div()
                 .absolute()

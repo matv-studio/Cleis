@@ -4,7 +4,7 @@
 //! `cleis-server.toml` and applies them at once; secrets are never read back. E-mail was retired
 //! on 03/12/2026 (D-195); SMS has no card since the same day (`[sms]` still works).
 
-use super::org::org_mut;
+use super::org::{OrgMenu, org_mut};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
@@ -13,7 +13,7 @@ use cleis_core::org::*;
 use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, Entity, Window, div, px};
+use gpui_kit::{Context, Div, Entity, SharedString, Window, div, px};
 
 pub struct SendingUi {
     /// As the server last said.
@@ -25,6 +25,8 @@ pub struct SendingUi {
     pub busy: Option<&'static str>,
     /// Tests sent, by section, with their time.
     pub tested: Vec<(&'static str, i64)>,
+    /// The provider whose fields are shown in the dialog (mockup 59a3).
+    pub dialog: Option<&'static str>,
     pub g_id: Entity<InputState>,
     pub g_secret: Entity<InputState>,
     pub g_domains: Entity<InputState>,
@@ -49,6 +51,7 @@ impl SendingUi {
             error: None,
             busy: None,
             tested: vec![],
+            dialog: None,
             g_id: line("….apps.googleusercontent.com", window, cx),
             g_secret: secret("Client secret", window, cx),
             g_domains: line("example-studio.com", window, cx),
@@ -102,6 +105,11 @@ pub fn shown(s: &Session) -> bool {
         .is_some_and(|o| !o.m.in_folder() && o.can(Perm::Rules))
 }
 
+thread_local! {
+    /// `--menu signin-dialog` (captures): the dialog shown once the demo settings are read.
+    pub static DEMO_DIALOG: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
 impl CleisApp {
     /// Made when Settings › Server shows, then read from the server once (called while
     /// drawing, with the window).
@@ -126,6 +134,7 @@ impl CleisApp {
     pub fn load_sending(&mut self, cx: &mut Context<Self>) {
         if self.demo {
             if let Some(ui) = org_mut(self).and_then(|o| o.ui.sending.as_mut()) {
+                ui.dialog = DEMO_DIALOG.with(|d| d.take());
                 let v = demo_sending();
                 ui.fill = Some(v.clone());
                 ui.view = Some(v);
@@ -214,6 +223,7 @@ impl CleisApp {
                         ui.fill = Some(v.clone());
                         ui.view = Some(v);
                         ui.tested.retain(|t| t.0 != section);
+                        ui.dialog = None;
                         app.toast(tr("Saved on the server"), cx);
                     }
                 }
@@ -238,29 +248,6 @@ fn demo_sending() -> Sending {
     }
 }
 
-/// A label on the left, a control on the right.
-fn line(
-    t: &Tokens,
-    label: &'static str,
-    tip_text: Option<&'static str>,
-    control: impl IntoElement,
-) -> Div {
-    row(t, false)
-        .child(
-            div()
-                .id(gpui_kit::SharedString::from(format!("snd-l-{label}")))
-                .flex_1()
-                .min_w_0()
-                .child(tr(label).to_owned())
-                .when_some(tip_text, |d, tx| d.tooltip(tip(tr(tx)))),
-        )
-        .child(control)
-}
-
-fn boxed(input: &Entity<InputState>, id: &'static str, w: f32) -> Div {
-    div().w(px(w)).child(Input::new(input).id(id))
-}
-
 fn status(t: &Tokens, set: bool, tested: Option<i64>, off_label: &'static str) -> Div {
     match (set, tested) {
         (true, Some(ts)) => chip(
@@ -277,39 +264,6 @@ fn status(t: &Tokens, set: bool, tested: Option<i64>, off_label: &'static str) -
     }
 }
 
-fn actions(id: &'static str, t: &Tokens, set: bool, busy: bool, cx: &mut Context<CleisApp>) -> Div {
-    row(t, false)
-        .justify_end()
-        .gap(px(8.))
-        .when(set, |d| {
-            d.child(
-                button(
-                    gpui_kit::SharedString::from(format!("{id}-off")),
-                    t,
-                    BtnKind::DangerGhost,
-                    false,
-                )
-                .child(tr("Turn off"))
-                .on_click(cx.listener(move |this, _, _, cx| this.save_sending(id, true, cx)))
-                .test_support(),
-            )
-        })
-        .child(div().flex_1())
-        .child(
-            button(
-                gpui_kit::SharedString::from(format!("{id}-save")),
-                t,
-                BtnKind::Primary,
-                busy,
-            )
-            .child(if busy { tr("Saving…") } else { tr("Save") })
-            .when(!busy, |b| {
-                b.on_click(cx.listener(move |this, _, _, cx| this.save_sending(id, false, cx)))
-            })
-            .test_support(),
-        )
-}
-
 /// The card: Sign-in with Google / Microsoft.
 pub fn cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui_kit::AnyElement> {
     let Some(o) = s.org.as_ref() else {
@@ -319,91 +273,281 @@ pub fn cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui_ki
         return vec![];
     };
     let view = ui.view.clone().unwrap_or_default();
-    let busy = |sec: &str| ui.busy == Some(sec);
     let mut out = vec![];
     // E-mail: retired on 03/12/2026 (D-195). SMS (D-187): no card since the same day (user's
     // request); `[sms]` of cleis-server.toml still works.
-    // ----- Sign-in with Google, Microsoft
+    // ----- Sign-in with Google, Microsoft (mockup 59a): one line per provider set up, Add ▾,
+    // the fields in a dialog.
     let has = |n: &str| view.oidc.iter().any(|p| p.name == n);
+    let open = o.ui.menu == Some(OrgMenu::Policy("signin-add"));
+    let mut menu = menu_box(t).w(px(190.));
+    for (name, label, ico) in [
+        ("microsoft", "Microsoft", "window"),
+        ("google", "Google", "globe"),
+    ] {
+        let set = has(name);
+        menu = menu.child(
+            menu_item(
+                SharedString::from(format!("signin-add-{name}")),
+                t,
+                Some(ico),
+                label.to_owned(),
+                false,
+            )
+            .when(set, |d| {
+                d.child(div().flex_1()).child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(tr("Set up")),
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(o) = org_mut(this) {
+                    o.ui.menu = None;
+                    if let Some(ui) = o.ui.sending.as_mut() {
+                        ui.dialog = Some(name);
+                    }
+                }
+                cx.notify();
+            }))
+            .test_support(),
+        );
+    }
+    let add = div()
+        .relative()
+        .child(
+            button("signin-add", t, BtnKind::Default, true)
+                .child(icon("plus", 13., t.text_muted))
+                .child(tr("Add"))
+                .child(icon("chevron", 12., t.text_muted))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if this.just_closed("org:signin-add") {
+                        return;
+                    }
+                    if let Some(o) = org_mut(this) {
+                        o.ui.menu = Some(OrgMenu::Policy("signin-add"));
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(open, |d| {
+            d.child(crate::ui::popup_below(
+                crate::ui::drop_in(menu.id("signin-add-menu").occlude()),
+                CONTROL_SM,
+            ))
+        });
+    let mut card = section(t).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(titled(
+                t,
+                tr("Sign-in with Google or Microsoft"),
+                Some("A second sign-in step through the member's Google or Microsoft account. Redirect address to register with the provider: http://127.0.0.1 (desktop app)"),
+            ))
+            .child(div().flex_1())
+            .child(add),
+    );
+    if view.oidc.is_empty() {
+        card = card.child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(tr("Not set up")),
+        );
+    }
+    for p in &view.oidc {
+        let name: &'static str = if p.name == "google" {
+            "google"
+        } else {
+            "microsoft"
+        };
+        let (label, ico) = if name == "google" {
+            ("Google", "globe")
+        } else {
+            ("Microsoft", "window")
+        };
+        let domains = if p.domains.is_empty() {
+            tr("Any address").to_owned()
+        } else {
+            p.domains.join(", ")
+        };
+        card = card.child(
+            row(t, false)
+                .id(SharedString::from(format!("signin-row-{name}")))
+                .cursor_pointer()
+                .child(icon(ico, 16., t.text_muted))
+                .child(div().w(px(110.)).font_weight(W_MEDIUM).child(label))
+                .child(status(t, true, None, "Not set up"))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(domains),
+                )
+                .child(icon("more", 16., t.text_muted))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(ui) = org_mut(this).and_then(|o| o.ui.sending.as_mut()) {
+                        ui.dialog = Some(name);
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        );
+    }
+    out.push(card.into_any_element());
+    out
+}
+
+/// The provider's fields in a dialog (mockup 59a3): Turn off when set up, Cancel, Save.
+pub fn dialog(o: &crate::org::OrgSession, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let ui = o.ui.sending.as_ref()?;
+    let which = ui.dialog?;
+    let view = ui.view.clone().unwrap_or_default();
+    let set = view.oidc.iter().any(|p| p.name == which);
+    let busy = ui.busy == Some(which);
+    let google = which == "google";
     let g_kept = view
         .oidc
         .iter()
         .any(|p| p.name == "google" && p.client_secret.is_some());
-    out.push(
-        section(t)
+    let field =
+        |label: &'static str, info: &'static str, input: &Entity<InputState>, id: &'static str| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(tr(label))
+                        .child(hint(&format!("snd-{id}-info"), t, info)),
+                )
+                .child(Input::new(input).id(id))
+        };
+    let mut body = dialog_box(t).w(px(500.)).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(icon(if google { "globe" } else { "window" }, 16., t.text))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(titled(
-                        t,
-                        tr("Sign-in with Google or Microsoft"),
-                        Some("A second sign-in step through the member's Google or Microsoft account. Redirect address to register with the provider: http://127.0.0.1 (desktop app)"),
-                    ))
-                    .child(div().flex_1()),
-            )
-            .child(
-                row(t, false)
-                    .child(div().flex_1().font_weight(W_MEDIUM).child("Google"))
-                    .child(status(t, has("google"), None, "Not set up")),
-            )
-            .child(line(
-                t,
-                "Client id",
-                Some("Google Cloud › Credentials › OAuth client of type Desktop app"),
-                boxed(&ui.g_id, "g-id", 360.),
-            ))
-            .child(line(
-                t,
-                "Client secret",
-                if g_kept {
-                    Some("Kept on the server: leave empty to keep it")
-                } else {
-                    Some("A desktop client's secret is not secret: it is handed to the apps")
-                },
-                boxed(&ui.g_secret, "g-secret", 360.),
-            ))
-            .child(line(
-                t,
-                "Domains",
-                Some("Only these e-mail domains, separated by commas; empty: any member's address"),
-                boxed(&ui.g_domains, "g-domains", 360.),
-            ))
-            .child(actions("google", t, has("google"), busy("google"), cx))
-            .child(
-                row(t, false)
-                    .child(div().flex_1().font_weight(W_MEDIUM).child("Microsoft"))
-                    .child(status(t, has("microsoft"), None, "Not set up")),
-            )
-            .child(line(
-                t,
-                "Tenant",
-                Some("Microsoft Entra › the registration's Directory (tenant) id; {tenantid} accepts any work or personal account the registration allows"),
-                boxed(&ui.m_tenant, "m-tenant", 360.),
-            ))
-            .child(line(
-                t,
-                "Client id",
-                Some("Microsoft Entra › App registrations › Application (client) id; public client, redirect http://127.0.0.1"),
-                boxed(&ui.m_id, "m-id", 360.),
-            ))
-            .child(line(
-                t,
-                "Domains",
-                Some("Only these e-mail domains, separated by commas; empty: any member's address"),
-                boxed(&ui.m_domains, "m-domains", 360.),
-            ))
-            .child(actions(
-                "microsoft",
-                t,
-                has("microsoft"),
-                busy("microsoft"),
-                cx,
-            ))
-            .into_any_element(),
+                    .text_size(TEXT_LG)
+                    .font_weight(W_MEDIUM)
+                    .child(if google {
+                        tr("Google sign-in")
+                    } else {
+                        tr("Microsoft sign-in")
+                    }),
+            ),
     );
-    out
+    body = if google {
+        body.child(field(
+            "Client id",
+            "Google Cloud › APIs & Services › Credentials › OAuth client ID of type Desktop app",
+            &ui.g_id,
+            "g-id",
+        ))
+        .child(field(
+            "Client secret",
+            if g_kept {
+                "Kept on the server: leave empty to keep it"
+            } else {
+                "Shown with the client id; a desktop client's secret is handed to the apps"
+            },
+            &ui.g_secret,
+            "g-secret",
+        ))
+        .child(field(
+            "Domains",
+            "Only these e-mail domains, separated by commas; empty: any member's address",
+            &ui.g_domains,
+            "g-domains",
+        ))
+    } else {
+        body.child(field(
+            "Tenant",
+            "Microsoft Entra › the registration's Overview › Directory (tenant) ID; {tenantid} accepts any account the registration allows",
+            &ui.m_tenant,
+            "m-tenant",
+        ))
+        .child(field(
+            "Client id",
+            "Microsoft Entra › App registrations › Application (client) ID; platform Mobile and desktop applications, redirect http://127.0.0.1",
+            &ui.m_id,
+            "m-id",
+        ))
+        .child(field(
+            "Domains",
+            "Only these e-mail domains, separated by commas; empty: any member's address",
+            &ui.m_domains,
+            "m-domains",
+        ))
+    };
+    body = body.child(
+        div()
+            .pt(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .when(set, |d| {
+                d.child(
+                    button(
+                        SharedString::from(format!("{which}-off")),
+                        t,
+                        BtnKind::DangerGhost,
+                        false,
+                    )
+                    .child(tr("Turn off"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.save_sending(which, true, cx);
+                        if let Some(ui) = org_mut(this).and_then(|o| o.ui.sending.as_mut()) {
+                            ui.dialog = None;
+                        }
+                    }))
+                    .test_support(),
+                )
+            })
+            .child(div().flex_1())
+            .child(
+                button("signin-cancel", t, BtnKind::Default, false)
+                    .child(tr("Cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(ui) = org_mut(this).and_then(|o| o.ui.sending.as_mut()) {
+                            ui.dialog = None;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+            .child(
+                button(
+                    SharedString::from(format!("{which}-save")),
+                    t,
+                    BtnKind::Primary,
+                    busy,
+                )
+                .child(if busy { tr("Saving…") } else { tr("Save") })
+                .when(!busy, |b| {
+                    b.on_click(
+                        cx.listener(move |this, _, _, cx| this.save_sending(which, false, cx)),
+                    )
+                })
+                .test_support(),
+            ),
+    );
+    Some(body)
 }
 
 /// A card's title with its info mark (the explanation in its tooltip, audit U-14).

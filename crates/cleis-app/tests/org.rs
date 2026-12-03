@@ -2024,6 +2024,10 @@ fn server_sign_in_set_from_settings(cx: &mut TestAppContext) {
         )
     });
     assert!(!window_has(cx, h, "smtp-host"), "e-mail retired (D-195)");
+    // Mockup 59a: Add ▾ › Microsoft, its fields in a dialog.
+    assert!(!window_has(cx, h, "m-tenant"));
+    act(cx, h, |w, cx| w.click("signin-add", cx));
+    act(cx, h, |w, cx| w.click("signin-add-microsoft", cx));
     act(cx, h, |w, cx| w.click("m-tenant", cx));
     act(cx, h, |w, cx| w.input("0000-tenant-example", cx));
     act(cx, h, |w, cx| w.click("m-id", cx));
@@ -2054,6 +2058,11 @@ fn server_sign_in_set_from_settings(cx: &mut TestAppContext) {
         "{file}"
     );
     assert!(!file.contains("smtp"), "{file}");
+    assert!(
+        !window_has(cx, h, "m-tenant"),
+        "the dialog closes once saved"
+    );
+    assert!(window_has(cx, h, "signin-row-microsoft"));
     sync(cx, &app);
     session(cx, &app, |s| {
         let st = s.org.as_ref().unwrap().state.as_ref().unwrap();

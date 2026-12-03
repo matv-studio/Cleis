@@ -244,7 +244,7 @@ fn type_menu(s: &Session, ty: &ContactType, t: &Tokens, cx: &mut Context<CleisAp
     let (tid, tid2) = (ty.id.clone(), ty.id.clone());
     menu_box(t)
         .relative()
-        .w(px(32. * 6. + 4. * 5. + 16. + 10.))
+        .w(px(32. * 6. + 4. * 5. + 16. + 4.))
         .min_w(px(0.))
         .p(px(8.))
         .gap(px(4.))
