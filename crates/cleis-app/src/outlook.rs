@@ -523,6 +523,7 @@ pub fn adopt(
                         every: 5,
                         read: None,
                         error: None,
+                        rename: None,
                     });
                 }
                 app.calendar_prefs_with(move |p| p.outside.extend(list), cx);

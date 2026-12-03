@@ -1,4 +1,4 @@
-//! Settings › Server › Sign-in with Google or Microsoft (mockup 57, D-187): the identity
+//! Settings › Server › Sign-in with a work account (mockup 57, D-187): the identity
 //! providers the organization's server accepts for the second sign-in step, set from Cleis by
 //! whoever holds the Rules right (a Super Admin). The server writes them in its
 //! `cleis-server.toml` and applies them at once; secrets are never read back. E-mail was retired
@@ -346,7 +346,7 @@ pub fn cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui_ki
             .gap(px(8.))
             .child(titled(
                 t,
-                tr("Sign-in with Google or Microsoft"),
+                tr("Sign-in with a work account"),
                 Some("A second sign-in step through the member's Google or Microsoft account. Redirect address to register with the provider: http://127.0.0.1 (desktop app)"),
             ))
             .child(div().flex_1())

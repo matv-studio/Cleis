@@ -2492,3 +2492,33 @@ pub fn width_button(id: &'static str, t: &Tokens, wide: bool) -> Stateful<Div> {
                 ),
         )
 }
+
+/// Diagonal stripes over a box (mockup 59d: someone's private event, "Busy"): put as the first
+/// child of a `relative`, `overflow_hidden` box.
+pub fn hatch(colour: Hsla) -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            use gpui_kit::{PathBuilder, point};
+            let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+            let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+            let mut pb = PathBuilder::stroke(px(1.5));
+            // Lines x + y = c, cut to the box.
+            let mut c = 3.;
+            while c < w + h {
+                let (ax, ay) = (c.min(w), c - c.min(w));
+                let (by, bx) = (c.min(h), c - c.min(h));
+                pb.move_to(point(px(x0 + ax), px(y0 + ay)));
+                pb.line_to(point(px(x0 + bx), px(y0 + by)));
+                c += 7.;
+            }
+            if let Ok(path) = pb.build() {
+                window.paint_path(path, colour);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}

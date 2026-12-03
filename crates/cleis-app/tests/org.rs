@@ -1630,7 +1630,7 @@ fn calendar_shared_with_member(cx: &mut TestAppContext) {
 
     // Lea: an event with Hugo, Create invite on; a task for him.
     act(cx, lh, |w, cx| w.click("tab-Calendar", cx));
-    act(cx, lh, |w, cx| w.click("new-work", cx));
+    act(cx, lh, |w, cx| w.click("new-work-arrow", cx));
     act(cx, lh, |w, cx| w.click("new-event", cx));
     act(cx, lh, |w, cx| {
         w.click("form-title", cx);
@@ -1659,7 +1659,7 @@ fn calendar_shared_with_member(cx: &mut TestAppContext) {
         assert!(e.invite);
         e.id
     });
-    act(cx, lh, |w, cx| w.click("new-work", cx));
+    act(cx, lh, |w, cx| w.click("new-work-arrow", cx));
     act(cx, lh, |w, cx| w.click("new-task", cx));
     act(cx, lh, |w, cx| {
         w.click("form-title", cx);

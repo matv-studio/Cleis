@@ -1122,6 +1122,18 @@ fn load(s: &Session, m: MemberId, days: &[i64]) -> u32 {
     total
 }
 
+/// Someone else's private event of an organization's calendar (mockup 59d): shown hatched,
+/// "Busy", with its author's face; the app hides it, the space still holds it.
+pub fn veiled(s: &Session, e: &Event) -> bool {
+    if !e.private {
+        return false;
+    }
+    match s.org_of(e.space).and_then(|o| o.me()).map(|m| m.id) {
+        Some(me) => !(e.involves(me) || e.author == Some(me)),
+        None => false,
+    }
+}
+
 /// What the published calendar of `m` holds on `day`.
 pub fn mirror_items(s: &Session, m: MemberId, day: i64) -> Vec<&MirrorItem> {
     s.agenda

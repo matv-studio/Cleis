@@ -130,7 +130,7 @@ pub struct Group {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Share {
-    /// My events and tasks, titles included (private ones never).
+    /// My events and tasks, titles included (private ones as a hatched "Busy", mockup 59d).
     #[default]
     Members,
     /// "Busy", never a title or a person.
@@ -153,6 +153,9 @@ pub struct MirrorItem {
     /// Minutes of a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<u32>,
+    /// A private event (mockup 59d): shown hatched, "Busy", never its title.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// My personal calendar published to an organization (kind `mirror`, id = my member id), in its
@@ -574,7 +577,8 @@ impl Task {
 }
 
 /// What `member` publishes of their personal events and tasks between `from` and `to`
-/// (private events left out; titles left out with `Share::Busy`).
+/// (private events as "Busy" without their title, mockup 59d; titles left out with
+/// `Share::Busy`).
 pub fn mirror(
     member: MemberId,
     share: Share,
@@ -592,7 +596,7 @@ pub fn mirror(
                 t.to_owned()
             }
         };
-        for e in events.iter().filter(|e| !e.private) {
+        for e in events.iter() {
             for day in from..=to {
                 // A repeated or long event: each day it starts on, in the window.
                 let starts = if e.end_day > e.day {
@@ -606,8 +610,13 @@ pub fn mirror(
                         end_day: day + (e.end_day - e.day).max(0),
                         start: e.start,
                         end: e.end,
-                        title: title(&e.title),
+                        title: if e.private {
+                            String::new()
+                        } else {
+                            title(&e.title)
+                        },
                         minutes: None,
+                        private: e.private,
                     });
                 }
             }
@@ -623,6 +632,7 @@ pub fn mirror(
                         end: None,
                         title: title(&t.title),
                         minutes: t.duration,
+                        private: false,
                     });
                 }
             }
@@ -892,9 +902,16 @@ mod tests {
             ..e.clone()
         };
         let m = mirror(a, Share::Busy, &[&e, &secret], &[&mine], 0, 20);
-        assert_eq!(m.items.len(), 2);
+        assert_eq!(
+            m.items.len(),
+            3,
+            "a private event is published as Busy (59d)"
+        );
+        assert_eq!(m.items.iter().filter(|i| i.private).count(), 1);
+        let open = mirror(a, Share::Members, &[&secret], &[], 0, 20);
+        assert!(open.items[0].private && open.items[0].title.is_empty());
         assert!(m.items.iter().all(|i| i.title.is_empty()));
-        assert_eq!(m.items[1].end_day, 13);
+        assert!(m.items.iter().any(|i| i.end_day == 13), "the task over several days");
         assert!(mirror(a, Share::Nobody, &[&e], &[], 0, 20).items.is_empty());
         assert_eq!(
             mirror(a, Share::Members, &[&e], &[], 0, 20).items[0].title,

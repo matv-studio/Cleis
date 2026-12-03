@@ -2756,5 +2756,10 @@
   "Google Cloud › APIs & Services › Credentials › OAuth client ID of type Desktop app": "Google Cloud › API et services › Identifiants › ID client OAuth de type Application de bureau",
   "Shown with the client id; a desktop client's secret is handed to the apps": "Affiché avec l'ID client ; le secret d'un client de bureau est remis aux applications",
   "Microsoft Entra › the registration's Overview › Directory (tenant) ID; {tenantid} accepts any account the registration allows": "Microsoft Entra › Vue d'ensemble de l'inscription › ID de l'annuaire (locataire) ; {tenantid} accepte tout compte que l'inscription autorise",
-  "Microsoft Entra › App registrations › Application (client) ID; platform Mobile and desktop applications, redirect http://127.0.0.1": "Microsoft Entra › Inscriptions d'applications › ID d'application (client) ; plateforme Applications mobiles et de bureau, redirection http://127.0.0.1"
+  "Microsoft Entra › App registrations › Application (client) ID; platform Mobile and desktop applications, redirect http://127.0.0.1": "Microsoft Entra › Inscriptions d'applications › ID d'application (client) ; plateforme Applications mobiles et de bureau, redirection http://127.0.0.1",
+  "Others see a hatched Busy block at this time, without its title or details": "Les autres voient un bloc Occupé hachuré à cette heure, sans son titre ni ses détails",
+  "{} · private": "{} · privé",
+  "Double-click to rename": "Double-cliquer pour renommer",
+  "With members among its people, it goes to their organization's calendar": "Avec des membres parmi ses personnes, il va dans le calendrier de leur organisation",
+  "Sign-in with a work account": "Connexion par compte professionnel"
 }

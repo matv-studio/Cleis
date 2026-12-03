@@ -470,6 +470,9 @@ pub struct CalendarPrefs {
     /// What was made last, `event` or `task` (03/12/2026): a double click on a day makes it
     /// again.
     pub last_new: String,
+    /// Where a new event or task was written last (mockup 59c): `None` my calendar,
+    /// `Some(key)` an organization's calendar.
+    pub new_org: Option<String>,
 }
 
 impl Default for CalendarPrefs {
@@ -499,6 +502,7 @@ impl Default for CalendarPrefs {
             new_in: None,
             publish: Default::default(),
             last_new: "event".into(),
+            new_org: None,
         }
     }
 }

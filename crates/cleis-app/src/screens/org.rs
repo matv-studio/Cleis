@@ -6165,7 +6165,8 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 name.update(cx, |i, cx| i.set_value("Term dates", window, cx));
             }
         }
-        "settings-outside" | "settings-connect" | "settings-colour" | "settings-wheel" => {
+        "settings-outside" | "settings-connect" | "settings-colour" | "settings-wheel"
+        | "settings-rename" => {
             if let Some(s) = app.session() {
                 s.tab = crate::app::Tab::Settings;
                 s.settings_page = "Calendar";
@@ -6177,6 +6178,8 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             let fam = "g:camille@example-mail.com:family-example@group.calendar.google.com";
             match m {
                 "settings-connect" => app.out_menu(Some(super::outside::OutMenu::Connect), cx),
+                // Mockup 59i: a calendar renamed in place.
+                "settings-rename" => app.start_cal_rename(fam, window, cx),
                 "settings-colour" | "settings-wheel" => {
                     app.out_menu(Some(super::outside::OutMenu::Colour(fam.into())), cx);
                     if m == "settings-wheel"

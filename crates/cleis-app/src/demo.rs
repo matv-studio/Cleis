@@ -488,6 +488,7 @@ fn outside_calendars(
         every: 5,
         read: Some(now - 120),
         error: None,
+        rename: None,
     };
     let gacc = "camille@example-mail.com";
     let google = |id: &str, name: &str, colour, own: Option<&str>, can_edit, default| OutsideCal {
@@ -505,6 +506,7 @@ fn outside_calendars(
         every: 5,
         read: Some(now - 180),
         error: None,
+        rename: None,
     };
     let link =
         |id: &str, name: &str, url: &str, colour, every, read, error: Option<&str>| OutsideCal {
@@ -517,6 +519,7 @@ fn outside_calendars(
             every,
             read,
             error: error.map(str::to_owned),
+            rename: None,
         };
     let cals = vec![
         outlook("AAMkCal1", "Calendar", Colour::Blue, true, true, true),
@@ -1006,6 +1009,7 @@ pub fn agenda_shared(s: &mut crate::app::Session) {
         end,
         title: title.into(),
         minutes: None,
+        private: false,
     };
     let mirrors = vec![
         Mirror {
@@ -1015,6 +1019,11 @@ pub fn agenda_shared(s: &mut crate::app::Session) {
             items: vec![
                 item(mon, Some(15 * 60), Some(17 * 60), "Colour grading — teaser"),
                 item(mon + 1, Some(14 * 60), Some(15 * 60), "Newsletter proofs"),
+                // Mockup 59d: a private event, hatched "Busy".
+                MirrorItem {
+                    private: true,
+                    ..item(mon + 2, Some(9 * 60), Some(10 * 60), "")
+                },
             ],
             updated: now,
         },

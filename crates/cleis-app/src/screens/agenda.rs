@@ -47,6 +47,10 @@ pub struct AgendaUi {
     /// "+ New ▾" open.
     pub new_menu: bool,
     pub form: Option<WorkForm>,
+    /// A new form closed by a click beside it (mockup 59e): back at the next + New.
+    pub kept_form: Option<WorkForm>,
+    /// Settings › Calendar: the account's calendar renamed in place (mockup 59i).
+    pub cal_rename: Option<(String, Entity<InputState>)>,
     /// My Tasks: the task whose subtasks and notes are shown on the right.
     pub task: Option<TaskId>,
     /// The event or task shown on the right after a left click (mockups Cal-Meeting, Lib-Task);
@@ -182,6 +186,10 @@ pub struct WorkForm {
     /// The Outlook calendar it goes to (D-163; `None`: my calendar), and a Teams meeting asked.
     pub outside: Option<String>,
     pub teams: bool,
+    /// Mockup 59c: the organization whose calendar it goes to (`None`: my calendar), and an
+    /// event others see only as a hatched "Busy".
+    pub cal: Option<String>,
+    pub private: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -1456,6 +1464,16 @@ pub(super) fn seg_button(
     label: &'static str,
     on: bool,
 ) -> gpui_kit::Stateful<Div> {
+    seg_named(id, t, tr(label).to_owned(), on)
+}
+
+/// A switch option whose name is not translated (an organization's name).
+pub(super) fn seg_named(
+    id: impl Into<gpui_kit::ElementId>,
+    t: &Tokens,
+    label: String,
+    on: bool,
+) -> gpui_kit::Stateful<Div> {
     div()
         .id(id)
         .h(px(22.))
@@ -1470,7 +1488,7 @@ pub(super) fn seg_button(
             d.text_color(t.text_muted)
                 .hover(|d| d.text_color(t.text).bg(t.surface_hover))
         })
-        .child(tr(label))
+        .child(label)
 }
 
 pub(super) fn seg_box(t: &Tokens) -> Div {
@@ -1683,7 +1701,19 @@ fn card(
         Item::Task(k) => &k.named,
         _ => &[],
     };
+    // Mockup 59d: someone's private event, hatched "Busy", their face.
+    let veiled = match item {
+        Item::Mirror(m, _) => m.private,
+        Item::Event(e) => super::agenda_org::veiled(s, e),
+        Item::Task(_) => false,
+    };
     let (colour, people, done, private): (Colour, Vec<Person>, bool, bool) = match item {
+        Item::Event(e) if veiled => (
+            Colour::None,
+            e.author.map(Person::Member).into_iter().collect(),
+            false,
+            true,
+        ),
         Item::Event(e) => (e.colour, e.people.clone(), false, e.private),
         // 03/12/2026: a task given to no one is its author's: their face, as if they had added
         // themselves.
@@ -1694,15 +1724,17 @@ fn card(
             false,
         ),
         Item::Task(k) => (k.colour, k.assignees.clone(), k.done.is_some(), false),
-        Item::Mirror(_, who) => (Colour::None, vec![Person::Member(who)], false, false),
+        Item::Mirror(m, who) => (Colour::None, vec![Person::Member(who)], false, m.private),
     };
-    let mirror = matches!(item, Item::Mirror(..));
+    let mirror = matches!(item, Item::Mirror(..)) || veiled;
     // An event read from outside takes its calendar's colour (one's own included).
     let bar = match item {
+        _ if veiled => None,
         Item::Event(e) => super::outside::hue_of(s, t, e),
         _ => hue(t, colour),
     };
     let meta = match item {
+        Item::Event(e) if veiled => e.start.map(work::clock).unwrap_or_default(),
         Item::Event(e) if line => e.start.map(work::clock).unwrap_or_default(),
         Item::Event(e) => tr_meta(&e.meta()),
         Item::Task(k) if line => k
@@ -1718,6 +1750,7 @@ fn card(
         },
     };
     let title = match item {
+        _ if veiled => tr("Busy").to_owned(),
         Item::Mirror(m, _) if m.title.is_empty() => tr("Busy").to_owned(),
         _ => item.title().to_owned(),
     };
@@ -1758,7 +1791,10 @@ fn card(
         })
         .pl(px(if bar.is_some() { 11. } else { 8. }))
         .pr(px(if line { 6. } else { 8. }))
-        .when(done || mirror, |d| d.opacity(0.55))
+        .when(done || (mirror && !veiled), |d| d.opacity(0.55))
+        .when(veiled, |d| {
+            d.child(crate::ui::hatch(t.line_strong.opacity(0.6)))
+        })
         .when(in_several, |d| {
             d.border_color(t.accent_text).bg(t.accent_soft)
         })
@@ -1833,10 +1869,19 @@ fn card(
     if mirror {
         let who = match item {
             Item::Mirror(_, w) => member(s, w).map(|m| m.name.clone()).unwrap_or_default(),
+            Item::Event(e) => e
+                .author
+                .and_then(|a| member(s, a))
+                .map(|m| m.name.clone())
+                .unwrap_or_default(),
             _ => String::new(),
         };
         return d
-            .tooltip(tip(crate::trf!("{}'s calendar", who)))
+            .tooltip(tip(if veiled {
+                crate::trf!("{} · private", who)
+            } else {
+                crate::trf!("{}'s calendar", who)
+            }))
             .test_support()
             .into_any_element();
     }
@@ -3973,12 +4018,27 @@ pub fn new_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl I
                 .child(icon("plus", 14., t.primary_ink))
                 .child(tr("New"))
                 .child(div().w(px(1.)).h(px(16.)).bg(sep))
-                .child(icon("chevron", 14., t.primary_ink))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(s) = this.session() {
-                        s.agenda.new_menu = !s.agenda.new_menu;
-                    }
-                    cx.notify();
+                // Mockup 59e: the arrow chooses Event or Task; the rest makes what was made
+                // last.
+                .child(
+                    div()
+                        .id("new-work-arrow")
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .child(icon("chevron", 14., t.primary_ink))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(s) = this.session() {
+                                s.agenda.new_menu = !s.agenda.new_menu;
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let kind = this.last_kind();
+                    this.open_new_on(kind, None, window, cx)
                 }))
                 .test_support(),
         )
@@ -4222,6 +4282,60 @@ pub fn form_dialog(
                 }))
                 .test_support(),
         );
+    // Mockup 59c: where it is written, My calendar or an organization's; new ones only (an
+    // existing one moves by its people or Team, as before).
+    let orgs: Vec<(String, String)> = s
+        .all_orgs()
+        .map(|o| (o.m.key(), o.m.name.clone()))
+        .collect();
+    // Members among its people take it to their organization's calendar (D-149): shown so.
+    let member_org = f.people.iter().find_map(|p| match p {
+        Person::Member(id) => s
+            .all_orgs()
+            .find(|o| {
+                o.state
+                    .as_ref()
+                    .is_some_and(|st| st.members.iter().any(|m| m.id == *id))
+            })
+            .map(|o| o.m.key()),
+        Person::Contact(_) => None,
+    });
+    let with_members = member_org.is_some();
+    let goes = f.cal.clone().or(member_org);
+    let goes_org = goes.clone();
+    let cal_switch = (!orgs.is_empty() && !editing && f.outside.is_none()).then(|| {
+        let mut b = seg_box(t).child(
+            seg_button("form-cal-mine", t, "My calendar", goes.is_none())
+                .when(with_members, |d| {
+                    d.opacity(0.4).cursor_default().tooltip(tip(tr(
+                        "With members among its people, it goes to their organization's calendar",
+                    )))
+                })
+                .when(!with_members, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                            f.cal = None;
+                        }
+                        cx.notify();
+                    }))
+                })
+                .test_support(),
+        );
+        for (i, (key, name)) in orgs.into_iter().enumerate() {
+            let on = goes.as_deref() == Some(key.as_str());
+            b = b.child(
+                seg_named(SharedString::from(format!("form-cal-org-{i}")), t, name, on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
+                            f.cal = Some(key.clone());
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
+        }
+        b
+    });
     let date_label = match f.day {
         Some(d) => short_date(d),
         None => tr("No date").to_owned(),
@@ -4941,6 +5055,8 @@ pub fn form_dialog(
                 .gap(px(8.))
                 .child(kind_seg)
                 .child(div().flex_1())
+                .children(cal_switch)
+                .child(div().flex_1())
                 .child(
                     icon_button("form-wide", t, "expand", true)
                         .tooltip(tip(if f.wide {
@@ -4994,8 +5110,9 @@ pub fn form_dialog(
                     if event { "People" } else { "Assignees" },
                     people,
                 ))
+                // An organization's calendar chosen (59c): no account calendar to pick.
                 .when_some(
-                    event
+                    (event && goes_org.is_none())
                         .then(|| super::outside::form_calendar(s, f, t, cx))
                         .flatten(),
                     |d, c| d.child(form_row(t, "Calendar", c)),
@@ -5024,6 +5141,35 @@ pub fn form_dialog(
                 .flex()
                 .items_center()
                 .gap(px(8.))
+                // Mockup 59c: others see a hatched "Busy" at this time.
+                .when(f.kind == FormKind::Event, |d| {
+                    d.child(
+                        div()
+                            .id("form-private")
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .mr(px(8.))
+                            .cursor_pointer()
+                            .text_size(TEXT_SM)
+                            .child(crate::ui::tick_box(t, f.private))
+                            .child(tr("Private"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(f) =
+                                    this.session().and_then(|s| s.agenda.form.as_mut())
+                                {
+                                    f.private = !f.private;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
+                    .child(crate::ui::hint(
+                        "form-private-info",
+                        t,
+                        "Others see a hatched Busy block at this time, without its title or details",
+                    ))
+                })
                 .when(
                     editing
                         && super::agenda_org::may_delete_work(
@@ -5059,14 +5205,20 @@ pub fn form_dialog(
         scrim(t)
             .id("work-form-scrim")
             .on_click(cx.listener(|this, _, _, cx| {
-                // A click beside the form closes its menu; the form stays (what is typed is
-                // not lost): Cancel, × or Esc close it.
-                if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut())
-                    && f.menu.is_some()
-                {
+                // A click beside the form closes its open menu; otherwise the form itself
+                // (mockup 59e), a new one kept for the next + New (what was typed is not lost).
+                let Some(s) = this.session() else { return };
+                let Some(f) = s.agenda.form.as_mut() else {
+                    return;
+                };
+                if f.menu.is_some() || s.calendar.is_some() || s.agenda.out_menu.is_some() {
                     f.menu = None;
+                    s.calendar = None;
+                    s.agenda.out_menu = None;
                     cx.notify();
+                    return;
                 }
+                this.set_aside_form(cx);
             }))
             .child(menu_in(
                 "work-form-in",
@@ -5370,6 +5522,13 @@ impl CleisApp {
                 .any(|c| &c.key == k && c.writable())
         });
         let wide = text.as_ref().is_some_and(|(_, n)| !n.is_empty());
+        // Mockup 59c: the calendar chosen last, while its organization is open.
+        let new_org = s
+            .prefs
+            .calendar
+            .new_org
+            .clone()
+            .filter(|k| s.all_orgs().any(|o| &o.m.key() == k));
         let f = match (&event, &task) {
             (Some(e), _) => WorkForm {
                 kind: FormKind::Event,
@@ -5403,6 +5562,8 @@ impl CleisApp {
                 require_when: false,
                 outside: e.outside.as_ref().map(|r| r.calendar.clone()),
                 teams: e.outside.as_ref().is_some_and(|r| r.teams),
+                cal: s.org_of(e.space).map(|o| o.m.key()),
+                private: e.private,
                 _subs: subs,
             },
             (_, Some(k)) => WorkForm {
@@ -5434,6 +5595,8 @@ impl CleisApp {
                 require_when: false,
                 outside: None,
                 teams: false,
+                cal: s.org_of(k.space).map(|o| o.m.key()),
+                private: false,
                 _subs: subs,
             },
             _ => WorkForm {
@@ -5465,6 +5628,8 @@ impl CleisApp {
                 require_when: false,
                 outside: new_in.clone(),
                 teams: false,
+                cal: new_org.clone(),
+                private: false,
                 _subs: subs,
             },
         };
@@ -5482,6 +5647,22 @@ impl CleisApp {
         cx: &mut Context<Self>,
     ) {
         let Some(s) = self.session() else { return };
+        // Mockup 59e: + New brings back the form closed by a click beside it.
+        if day.is_none()
+            && let Some(mut f) = s.agenda.kept_form.take()
+        {
+            s.agenda.new_menu = false;
+            f.menu = None;
+            let title = f.title.clone();
+            let kind_changed = f.kind != kind;
+            s.agenda.form = Some(f);
+            title.update(cx, |i, cx| i.focus(window, cx));
+            if kind_changed {
+                self.form_kind(kind, cx);
+            }
+            cx.notify();
+            return;
+        }
         // The day shown, or the first one shown when it is hidden (a Sunday, weekends off).
         let days = shown_days(s);
         let shown = if days.contains(&s.agenda.day) || s.prefs.calendar.view == "tasks" {
@@ -5618,8 +5799,19 @@ impl CleisApp {
     pub fn close_form(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             s.agenda.form = None;
+            s.agenda.kept_form = None;
             s.calendar = None;
         }
+        cx.notify();
+    }
+
+    /// A click beside the form (mockup 59e): closed; a new one with something typed waits for
+    /// the next + New.
+    pub fn set_aside_form(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.calendar = None;
+        let f = s.agenda.form.take();
+        s.agenda.kept_form = f.filter(|f| !f.editing());
         cx.notify();
     }
 
@@ -5666,7 +5858,13 @@ impl CleisApp {
                 .and_then(|p| s.library.nodes.get(&p))
                 .and_then(|n| s.org_of(n.space))
                 .map(|o| o.m.key());
-            let org = member_org
+            // Mockup 59c: the calendar chosen in the form's header comes first.
+            let chosen = f
+                .cal
+                .clone()
+                .filter(|k| s.all_orgs().any(|o| &o.m.key() == k));
+            let org = chosen
+                .or(member_org)
                 .or(page_org)
                 .or_else(|| team.then(|| s.org.as_ref().map(|o| o.m.key())).flatten());
             let org = org.filter(|_| !outlook);
@@ -5765,6 +5963,7 @@ impl CleisApp {
                 e.colour = f.colour;
                 e.reminder = f.reminder;
                 e.invite = f.invite;
+                e.private = f.private;
                 e.page = page;
                 e.updated = now;
                 // An Outlook calendar chosen: sent at the next reading (D-163).
@@ -5861,6 +6060,8 @@ impl CleisApp {
                     if f.kind == FormKind::Event {
                         s.prefs.calendar.new_in = f.outside.clone();
                     }
+                    // Mockup 59c: the calendar chosen in the header comes back next time.
+                    s.prefs.calendar.new_org = f.cal.clone();
                     let _ = s.vault.set_preferences(&s.prefs);
                 }
                 if let Some((e, k)) = moved_from {

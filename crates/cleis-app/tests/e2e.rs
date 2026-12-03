@@ -5447,8 +5447,8 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         (s.agenda.events.len(), s.agenda.tasks.len())
     });
 
-    // "+ New ▾": the whole button opens the menu; Event opens the form.
-    act(cx, h, |w, cx| w.click("new-work", cx));
+    // "+ New ▾": the arrow opens the menu (59e); Event opens the form.
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
     assert!(window_has(cx, h, "new-event"));
     act(cx, h, |w, cx| w.click("new-event", cx));
     assert!(window_has(cx, h, "work-form"));
@@ -5586,7 +5586,7 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     });
 
     // A task: "+ New ▾" › Task, a duration.
-    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
     act(cx, h, |w, cx| w.click("new-task", cx));
     act(cx, h, |w, cx| {
         w.click("form-title", cx);
@@ -5769,10 +5769,10 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         assert!(saved.calendar.weekends);
     });
     // Esc closes "+ New ▾"; so does a click beside it.
-    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
     act(cx, h, |w, cx| w.press("escape", cx));
     assert!(!window_has(cx, h, "new-event"));
-    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
     assert!(window_has(cx, h, "new-event"));
     act(cx, h, |w, cx| w.click("cal-weekends", cx));
     assert!(!window_has(cx, h, "new-event"));
@@ -8966,7 +8966,7 @@ fn outside_calendars(cx: &mut TestAppContext) {
     });
 
     // A new event in an Outlook calendar, with a Teams meeting: waits to be sent.
-    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
     act(cx, h, |w, cx| w.click("new-event", cx));
     act(cx, h, |w, cx| w.input("Edit review", cx));
     act(cx, h, |w, cx| w.click("form-calendar", cx));
@@ -9041,6 +9041,57 @@ fn outside_calendars(cx: &mut TestAppContext) {
         Phase::Main(s) => s.agenda.out_menu.is_none(),
         _ => false,
     }));
+    // Mockup 59i: renamed in Cleis by a double click; the account keeps its name; empty gives
+    // it back.
+    let acc = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.prefs.calendar.outside.iter().find(|c| c.is_account());
+        c.unwrap().key.clone()
+    });
+    let label = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let c = s
+                .prefs
+                .calendar
+                .outside
+                .iter()
+                .find(|c| c.key == acc)
+                .unwrap();
+            (c.label().to_owned(), c.rename.clone(), c.name.clone())
+        })
+    };
+    let first = label(cx).2;
+    settings_bottom(cx, h, format!("set-name-{acc}").leak());
+    act(cx, h, |w, cx| w.double_click(format!("set-name-{acc}"), cx));
+    assert!(window_has(cx, h, "set-rename-input"));
+    act(cx, h, |w, cx| {
+        w.click("set-rename-input", cx);
+        w.press("ctrl-a", cx);
+        w.input("Holidays", cx);
+        w.press("enter", cx);
+    });
+    let (shown, own, account) = label(cx);
+    assert_eq!(
+        (shown.as_str(), own.as_deref()),
+        ("Holidays", Some("Holidays"))
+    );
+    assert_eq!(account, first);
+    act(cx, h, |w, cx| w.double_click(format!("set-name-{acc}"), cx));
+    act(cx, h, |w, cx| {
+        w.click("set-rename-input", cx);
+        w.input("Not kept", cx);
+        w.press("escape", cx);
+    });
+    assert_eq!(label(cx).0, "Holidays", "Esc leaves it as it was");
+    act(cx, h, |w, cx| w.double_click(format!("set-name-{acc}"), cx));
+    act(cx, h, |w, cx| {
+        w.click("set-rename-input", cx);
+        w.press("ctrl-a", cx);
+        w.press("backspace", cx);
+        w.press("enter", cx);
+    });
+    assert_eq!(label(cx), (first.clone(), None, first));
     settings_bottom(cx, h, format!("set-unsubscribe-{row}").leak());
     act(cx, h, |w, cx| w.click(format!("set-unsubscribe-{row}"), cx));
     app.read_with(cx, |a, _| {
@@ -10039,7 +10090,7 @@ fn work_form_tab_and_own_project(cx: &mut TestAppContext) {
     use cleis_app::screens::agenda::FormKind;
     let (_dir, h, app) = demo_open(cx);
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
-    act(cx, h, |w, cx| w.click("new-work", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
     act(cx, h, |w, cx| w.click("new-task", cx));
     let kind = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| match &a.phase {
@@ -11178,4 +11229,97 @@ fn others_events_kept_from_members(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(s.agenda.events.iter().any(|e| e.id == ev), "still there");
     });
+}
+
+/// Scenario (mockups 59c, 59d, 59e): + New makes what was made last; a click beside the form
+/// closes it and keeps what was typed for the next + New; the header chooses the
+/// organization's calendar, remembered; Private makes others see a hatched "Busy".
+#[gpui_kit::test]
+fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    assert!(window_has(cx, h, "work-form"), "the form at once (59e)");
+    assert!(!window_has(cx, h, "new-event"), "no menu");
+    act(cx, h, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Kept draft", cx);
+    });
+    // A click beside it: closed, kept.
+    act(cx, h, |w, cx| w.click("cal-weekends", cx));
+    assert!(!window_has(cx, h, "work-form"));
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    let title = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, cx| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda
+                .form
+                .as_ref()
+                .map(|f| f.title.read(cx).value().to_string())
+        })
+    };
+    assert_eq!(title(cx).as_deref(), Some("Kept draft"));
+    // The organization's calendar, Private.
+    assert!(window_has(cx, h, "form-cal-mine"));
+    act(cx, h, |w, cx| w.click("form-cal-org-0", cx));
+    act(cx, h, |w, cx| w.click("form-private", cx));
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    let (saved, remembered) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| e.title == "Kept draft")
+            .cloned()
+            .unwrap();
+        (e, s.prefs.calendar.new_org.clone())
+    });
+    assert!(saved.private);
+    let key = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.org_of(saved.space).map(|o| o.m.key())
+    });
+    assert!(key.is_some(), "written in the organization's calendar");
+    assert_eq!(remembered, key, "the choice comes back next time");
+    // Cancel forgets what was typed; the next form starts on the same calendar.
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    assert_eq!(title(cx).as_deref(), Some(""));
+    let cal = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda.form.as_ref().and_then(|f| f.cal.clone())
+    });
+    assert_eq!(cal, key);
+    act(cx, h, |w, cx| w.click("form-cancel", cx));
+    // Someone else's private event: veiled; mine is not.
+    let (mine, theirs) = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let o = s.org_of(saved.space).unwrap();
+        let me = o.me().unwrap().id;
+        let other = o
+            .state
+            .as_ref()
+            .unwrap()
+            .members
+            .iter()
+            .find(|m| m.id != me)
+            .unwrap()
+            .id;
+        let mut e = saved.clone();
+        e.author = Some(other);
+        e.people.clear();
+        (
+            cleis_app::screens::agenda_org::veiled(s, &saved),
+            cleis_app::screens::agenda_org::veiled(s, &e),
+        )
+    });
+    assert!(!mine && theirs);
 }

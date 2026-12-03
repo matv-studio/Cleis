@@ -3162,7 +3162,11 @@ impl CleisApp {
             || lt.filter_menu.is_some()
             || lt.view_menu.is_some()
             || lt.add_field.is_some();
-        let closed = if s.ctx.is_some() {
+        let closed = if s.agenda.cal_rename.is_some() {
+            // Mockup 59i: Esc leaves the name as it was.
+            s.agenda.cal_rename = None;
+            true
+        } else if s.ctx.is_some() {
             s.ctx = None;
             true
         } else if (s.tab == crate::app::Tab::Vault && !s.picked.is_empty())

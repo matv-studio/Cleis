@@ -283,7 +283,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                             .min_w_0()
                             .truncate()
                             .text_color(if c.shown { t.text } else { t.text_muted })
-                            .child(c.name.clone()),
+                            .child(c.label().to_owned()),
                     )
                     .when(warn, |d| d.child(icon("warn", 13., t.warning_text)))
                     .when(accounts && !c.writable(), |d| {
@@ -376,8 +376,8 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
                 .min_w_0()
                 .truncate()
                 .child(match c.account() {
-                    Some(a) => format!("{} · {}", c.name, a),
-                    None => c.name.clone(),
+                    Some(a) => format!("{} · {}", c.label(), a),
+                    None => c.label().to_owned(),
                 }),
         )
         .when_some(r.web.clone(), |d, web| {
@@ -604,7 +604,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
             .new_in
             .as_ref()
             .and_then(|k| writable.iter().find(|c| &c.key == k))
-            .map(|c| c.name.clone())
+            .map(|c| c.label().to_owned())
             .unwrap_or_else(|| tr("My calendar").to_owned());
         let open = s.agenda.out_menu == Some(OutMenu::NewIn);
         let mut m = menu_box(t).relative().w(px(240.));
@@ -612,7 +612,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
         choices.extend(writable.iter().map(|c| {
             (
                 Some(c.key.clone()),
-                format!("{} › {}", tr(kind_label(c)), c.name),
+                format!("{} › {}", tr(kind_label(c)), c.label()),
             )
         }));
         for (i, (key, label)) in choices.into_iter().enumerate() {
@@ -723,7 +723,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().truncate().child(c.name.clone()))
+                        .child(div().truncate().child(c.label().to_owned()))
                         .child(
                             div()
                                 .text_size(TEXT_SM)
@@ -921,7 +921,7 @@ fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) 
     row(t, false)
         .pl(px(28.))
         .child(colour_button(s, t, c, cx))
-        .child(div().flex_1().min_w_0().truncate().child(c.name.clone()))
+        .child(name_cell(s, t, c, cx))
         .when(!c.writable(), |d| {
             d.child(chip(t, Tone::Neutral, tr("Read only"), false))
         })
@@ -933,6 +933,104 @@ fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) 
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside(&k, cx)))
                 .test_support(),
         )
+}
+
+/// A calendar's name in Settings (mockup 59i): a double click renames it in Cleis only; the
+/// account's own name stays beside the field.
+fn name_cell(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) -> Div {
+    let editing = s
+        .agenda
+        .cal_rename
+        .as_ref()
+        .filter(|(k, _)| k == &c.key)
+        .map(|(_, i)| i.clone());
+    if let Some(input) = editing {
+        return div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .w(px(260.))
+                    .flex_none()
+                    .child(Input::new(&input).id("set-rename-input")),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(format!("{}: “{}”", tr(kind_label(c)), c.name)),
+            );
+    }
+    let key = c.key.clone();
+    div().flex_1().min_w_0().child(
+        div()
+            .id(SharedString::from(format!("set-name-{}", c.key)))
+            .truncate()
+            .cursor_text()
+            .child(c.label().to_owned())
+            .tooltip(tip(tr("Double-click to rename")))
+            .on_click(
+                cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                    if ev.click_count() >= 2 {
+                        this.start_cal_rename(&key, window, cx);
+                    }
+                }),
+            )
+            .test_support(),
+    )
+}
+
+impl CleisApp {
+    /// Mockup 59i: the field over the name; Enter or leaving it keeps the name, Esc cancels,
+    /// empty gives the account's name back.
+    pub fn start_cal_rename(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.session().and_then(|s| {
+            s.prefs
+                .calendar
+                .outside
+                .iter()
+                .find(|c| c.key == key)
+                .map(|c| c.label().to_owned())
+        }) else {
+            return;
+        };
+        let input = cx.new(|cx| InputState::new(window, cx));
+        input.update(cx, |i, cx| {
+            i.set_value(name, window, cx);
+            i.focus(window, cx);
+            i.select_all(window, cx);
+        });
+        let sub = cx.subscribe_in(&input, window, |this: &mut CleisApp, _, ev, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.end_cal_rename(true, cx);
+            }
+        });
+        self._subs.push(sub);
+        if let Some(s) = self.session() {
+            s.agenda.cal_rename = Some((key.to_owned(), input));
+        }
+        cx.notify();
+    }
+
+    pub fn end_cal_rename(&mut self, keep: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some((key, input)) = s.agenda.cal_rename.take() else {
+            return;
+        };
+        if keep {
+            let typed = input.read(cx).value().trim().to_string();
+            if let Some(c) = s.prefs.calendar.outside.iter_mut().find(|c| c.key == key) {
+                c.rename = (!typed.is_empty() && typed != c.name).then_some(typed);
+                let _ = s.vault.set_preferences(&s.prefs);
+            }
+        }
+        cx.notify();
+    }
 }
 
 /// A calendar's colour in Settings: its dot, a click opens the colours (Default, the palette,
@@ -1359,6 +1457,7 @@ impl CleisApp {
             every: f.every,
             read: None,
             error: None,
+            rename: None,
         };
         let key = cal.key.clone();
         s.agenda.subscribe = None;
@@ -1486,7 +1585,7 @@ pub fn form_calendar(
         .as_ref()
         .and_then(|k| p.outside.iter().find(|c| &c.key == k));
     let label = current
-        .map(|c| format!("{} › {}", tr(kind_label(c)), c.name))
+        .map(|c| format!("{} › {}", tr(kind_label(c)), c.label()))
         .unwrap_or_else(|| tr("My calendar").to_owned());
     let colour = current.and_then(|c| cal_hue(t, c));
     let meeting = current.filter(|c| c.meetings()).and_then(|c| c.provider());
@@ -1497,7 +1596,7 @@ pub fn form_calendar(
     choices.extend(writable.iter().map(|c| {
         (
             Some(c.key.clone()),
-            format!("{} › {}", tr(kind_label(c)), c.name),
+            format!("{} › {}", tr(kind_label(c)), c.label()),
             cal_hue(t, c),
         )
     }));

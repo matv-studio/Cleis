@@ -96,6 +96,9 @@ pub struct OutsideCal {
     pub read: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Its name in Cleis only (mockup 59i); the account keeps its own (`name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rename: Option<String>,
 }
 
 fn yes() -> bool {
@@ -107,6 +110,14 @@ fn hourly() -> u32 {
 }
 
 impl OutsideCal {
+    /// The name shown: one's own, else the account's.
+    pub fn label(&self) -> &str {
+        self.rename
+            .as_deref()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(&self.name)
+    }
+
     pub fn is_outlook(&self) -> bool {
         matches!(self.source, Source::Outlook { .. })
     }
@@ -264,6 +275,7 @@ mod tests {
             every: 60,
             read: None,
             error: None,
+            rename: None,
         };
         assert_eq!(c.host().as_deref(), Some("calendar.example-school.com"));
         assert!(!c.writable());
