@@ -1,5 +1,14 @@
 # Cleis — état
 
+## 03/12/2026 (0.3.6, D-191)
+- Archive serveur avec `windows-x64/cleis-server.exe` (serveur Windows sans l'appli) ;
+  « Publish my calendar » servi par toute organisation à serveur, info-bulle quand grisé ;
+  transitions de la navigation des réglages ; « / » › Social media planning ; icône `database`
+  des dossiers médias. Notes `docs/notes/v0.3.6.md`.
+- Ouvert : refaire l'archive de la 0.3.5 publiée avec le serveur Windows (refusé à Claude : à
+  faire par l'utilisateur s'il le veut) ; « project table » : déjà dans « / » (D-153), demander si
+  l'utilisateur pensait au menu New page.
+
 ## 02/12/2026 nuit (0.3.5 refaite, premier build entièrement local)
 - v0.3.5 étiquetée sur 432b15f (D-189, D-190), construite sur le PC (Linux WSL, Windows) et
   l'iMac (deux Mac) par `release.ps1` en 34 min 40 s, contre 58 min à 1 h 58 sur GitHub (durées :

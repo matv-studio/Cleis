@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-187,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-191,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -429,5 +429,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   Essais : cliquer dans une section qu'on vient de dérouler demande d'abord
   `advance_clock(400 ms)` + `run_until_parked` (sinon la hauteur animée, en temps réel, coupe les
   lignes et le clic tombe à côté).
+- Publier mon calendrier (D-191) : l'organisation qui sert le lien est
+  `outside::publish_server(s)` (choisie à l'allumage, `Publish::org`), jamais `s.org` ; l'envoi
+  passe par `in_org`. Sommaire des réglages : `go_to_page` marque la page quittée et la page
+  choisie ; une section aux lignes de hauteur fixe donne sa hauteur par `ui::fold_height_hint`.
+- Archive serveur (D-191) : faite après le build Windows (`windows-x64/`), job `server-archive`
+  sur GitHub, `linux-build.sh archive` en local.
 - Mise à jour sur Mac (D-189) : `update::replace_app` (image disque, `ditto`, script d'échange) ;
   `verify(paquet, sommes, nom)` lit la ligne du fichier dans `SHA256SUMS`.

@@ -166,6 +166,12 @@ pub fn page(
         );
         for (ico, name) in pages {
             let active = shown && s.settings_page == name;
+            // 03/12/2026: the page left fades its highlight out and rolls its contents up;
+            // the page chosen fades in and unrolls them (marks of the click, `go_to_page`).
+            let left_since = leaving(s, &format!("fold-subs-{name}")).filter(|_| shown && !active);
+            let left = left_since.is_some();
+            let came = leaving(s, &format!("unfold-subs-{name}")).filter(|_| active);
+            let fade = came.map(|i| (i, false)).or(left_since.map(|i| (i, true)));
             let key = key.clone();
             nav = nav.child(
                 div()
@@ -173,6 +179,7 @@ pub fn page(
                         (Some(k), false) => format!("set-{k}-{name}"),
                         _ => format!("set-{name}"),
                     }))
+                    .relative()
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -181,8 +188,11 @@ pub fn page(
                     .rounded(RADIUS_MD)
                     .cursor_pointer()
                     .text_color(if active { t.accent_text } else { t.text_muted })
-                    .when(active, |d| d.bg(t.accent_soft))
+                    .when(active && came.is_none(), |d| d.bg(t.accent_soft))
                     .hover(|d| d.bg(t.surface_hover))
+                    .when_some(fade, |d, (since, out)| {
+                        d.child(highlight_fade(t, name, since, out))
+                    })
                     .child(icon(
                         ico,
                         16.,
@@ -193,20 +203,27 @@ pub fn page(
                         if let Some(k) = &key {
                             this.activate_org(k);
                         }
-                        if let Some(s) = this.session() {
-                            if s.settings_page != name {
-                                s.scrolls
-                                    .handle("settings-body")
-                                    .set_offset(gpui_kit::point(px(0.), px(0.)));
-                            }
-                            s.settings_page = name;
-                        }
-                        cx.notify();
+                        this.go_to_page(name, cx);
                     }))
                     .test_support(),
             );
             if active && subs.len() > 1 {
-                nav = nav.child(sub_list(&subs, current.as_deref(), t, cx));
+                SUBS_SEEN.with(|m| m.borrow_mut().insert(name, subs.clone()));
+                // Rows of 26 px and 4 px below (`sub_list`).
+                crate::ui::fold_height_hint(&format!("subs-{name}"), subs.len() as f32 * 26. + 4.);
+                nav = nav.children(crate::ui::fold_section(
+                    s,
+                    &format!("subs-{name}"),
+                    false,
+                    sub_list(&subs, current.as_deref(), t, cx),
+                ));
+            } else if left && let Some(old) = SUBS_SEEN.with(|m| m.borrow().get(name).cloned()) {
+                nav = nav.children(crate::ui::fold_section(
+                    s,
+                    &format!("subs-{name}"),
+                    true,
+                    sub_list(&old, None, t, cx),
+                ));
             }
         }
     }
@@ -1668,6 +1685,34 @@ impl CleisApp {
     }
 }
 
+thread_local! {
+    /// The sub-sections last listed under each page, rolled up when the page is left.
+    static SUBS_SEEN: std::cell::RefCell<std::collections::HashMap<&'static str, Vec<(String, String)>>> =
+        Default::default();
+}
+
+/// The highlight of a page of the navigation fading in (the page chosen) or out (the page
+/// left), in `LEAVE_MS`.
+fn highlight_fade(
+    t: &Tokens,
+    name: &str,
+    since: std::time::Instant,
+    out: bool,
+) -> impl IntoElement {
+    use gpui_kit::AnimationExt;
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(RADIUS_MD)
+        .bg(t.accent_soft)
+        .with_animation(
+            gpui_kit::ElementId::Name(format!("set-hl-{name}-{out}-{since:?}").into()),
+            gpui_kit::Animation::new(std::time::Duration::from_millis(crate::ui::LEAVE_MS))
+                .with_easing(gpui_kit::ease_out_quint()),
+            move |d, v| d.opacity(if out { 1. - v } else { v }),
+        )
+}
+
 /// The sub-sections of the page shown, under its name: a click scrolls to the card, which is
 /// outlined for a second (01/12/2026, as in Revel); the card at the top is marked.
 fn sub_list(
@@ -1705,6 +1750,27 @@ fn sub_list(
 }
 
 impl CleisApp {
+    /// Settings: the page `name` shown, its body from the top; the navigation's highlight and
+    /// sub-sections move from the page left (03/12/2026).
+    pub fn go_to_page(&mut self, name: &'static str, cx: &mut Context<Self>) {
+        let Some(old) = self.session().map(|s| s.settings_page) else {
+            return;
+        };
+        if old != name {
+            self.mark_leaving(format!("fold-subs-{old}"), cx);
+            self.mark_leaving(format!("unfold-subs-{name}"), cx);
+        }
+        if let Some(s) = self.session() {
+            if s.settings_page != name {
+                s.scrolls
+                    .handle("settings-body")
+                    .set_offset(gpui_kit::point(px(0.), px(0.)));
+            }
+            s.settings_page = name;
+        }
+        cx.notify();
+    }
+
     /// Settings: the page scrolls (smoothly, unless the system asks for less motion) so that
     /// the card `key` sits at its top, then the card is outlined.
     pub fn go_to_sub(&mut self, key: &str, cx: &mut Context<Self>) {

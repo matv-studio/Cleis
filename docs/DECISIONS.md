@@ -2449,6 +2449,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   annuel de D-179 ; réglage Preferences › Notifications › Calendar reminders
   (`reminder_notice`, actif par défaut).
 
+- **D-191 (03/12/2026) — 0.3.6 : serveur Windows seul, publication, transitions des réglages.**
+  Demandes de l'utilisateur : (1) un serveur Windows sans l'appli complète (« Option 1 ») :
+  l'archive serveur porte `windows-x64/cleis-server.exe` et ses licences (cible Windows) ;
+  `cleis-server install` fait le reste (service, `%ProgramFiles%\Cleis Server`, pare-feu,
+  D-187). Pas d'installateur serveur à part (D-108 : peu de fichiers). L'archive se fait après le
+  build Windows : job `server-archive` de `release.yml`, `linux-build.sh archive` en local.
+  L'archive de la 0.3.5 publiée n'a pas été refaite (modifier une version publiée a été refusé
+  par l'environnement de Claude ; à faire par l'utilisateur s'il le veut). (2) « Publish my
+  calendar » grisé : l'interrupteur ne regardait que l'organisation affichée, et n'expliquait
+  rien. Désormais `outside::publish_server` : l'organisation choisie à l'allumage
+  (`Publish::org`), sinon la première qui a un serveur ; la publication part vers elle par
+  `in_org`, quelle que soit l'organisation affichée ; info-bulle sur l'interrupteur (dossier
+  partagé : pas de serveur pour servir un lien). Essai `calendar_published_as_a_link` (vrai
+  serveur, `/cal/<jeton>.ics` servi puis 404 une fois éteint). (3) Transitions de la navigation
+  des réglages : la page choisie et la page quittée (`go_to_page`, marques
+  `unfold-subs-<page>` / `fold-subs-<page>`) : surlignage en fondu, sommaire déroulé / enroulé
+  par `fold_section` (hauteur connue d'avance : `ui::fold_height_hint`, lignes de 26 px).
+  (4) « / » › Social media planning (`Pick::SocialPlanning`, comme Project table :
+  `new_embedded_table(page, bloc, modèle)`). Project table y était déjà (D-153). (5) Icône des
+  dossiers médias : `database` (choix de l'utilisateur), partout dans la Library.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
