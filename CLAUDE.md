@@ -17,7 +17,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    [--page account|autofill|security|sync|import|org-import|merge|members|policy|encryption|server|org-backups|join|
    profile|devices|spaces|server-here|shortcuts] [--menu filter|columns|new-column|open-code|invite|invite-code|
    new-role|new-space|rekey|server-code|super-admin|rename-space|delete-space|new-folder|folder-menu|
-   delete-folder|create-elsewhere|create-folder|server-sms|server-email|server-identity|place-github|place-sftp|
+   delete-folder|create-elsewhere|create-folder|server-sms|server-identity|place-github|place-sftp|
    ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-transfer|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
@@ -92,8 +92,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - `crates/cleis-server` — serveur d'organisation (D-59, D-63) : `local.rs` (l'API rejouée dans
   l'appli pour un dossier partagé : horloge et hasard de l'opération, D-78), `api.rs` (requêtes), `db.rs`
   (schéma, journal chaîné), `tls.rs` (certificat), `config.rs` (`cleis-server.toml`), `delivery.rs`
-  (codes et invitations par
-  e-mail / SMS), `oidc.rs` (jetons d'identité), `main.rs`
+  (codes par SMS ; e-mail retiré, D-195), `oidc.rs` (jetons d'identité), `main.rs`
   (ligne de commande, services systemd / launchd / Windows) ; `tests/flow.rs`.
 - `crates/cleis-app` — appli GPUI : `theme.rs` (jetons de la charte), `ui.rs` (composants), `app.rs`
   (états premier lancement / verrouillé / ouvert), `autofill.rs` (raccourcis, remplissages en attente,
@@ -411,14 +410,14 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Kit d'urgence (D-186) : `kit::Kit` rempli par `sync::kit_of` ; la clé de récupération n'y
   est que passée par la boîte qui vient de la montrer (`save_emergency_kit(Some(clé))`).
   Regarder le PDF : `CLEIS_KIT_OUT=dossier cargo test -p cleis-app --lib kit::` puis
-  `pdftoppm`. E-mails : `delivery::Invite` / `CodeMail` (texte + HTML).
+  `pdftoppm`.
 - Library (D-186) : un aperçu passe par `lib_files::thumb` (réduit, trois à la fois) ; une
   liste de fichiers prend `uses_index` une fois ; l'arbre lit `kids_of` (index du dessin de la
   barre latérale), jamais `children` par ligne.
 - Envoi du serveur (D-187) : `App::config()` (copie) et `App::set_sending` (réécrit le fichier,
   applique) ; jamais `App::settings` en écriture ailleurs. Côté appli : `screens/sending.rs`
-  (`SendingUi`, cases créées et remplies au dessin par `ensure_sending`, fournisseur choisi par
-  `pending_preset`). Capture de toute la page : `SIZE=1440x1900 ONLY=server-dark`.
+  (`SendingUi`, cases créées et remplies au dessin par `ensure_sending` ; plus que Google /
+  Microsoft, e-mail retiré D-195). Capture de toute la page : `SIZE=1440x1900 ONLY=server-dark`.
 - Choix exclusif (`segmented`, `slide_seg`) : jamais de `.w(...)` sur lui ni sur ce qui
   l'enveloppe, le poser dans un `div().flex()` (un parent bloc étire son fond sous les options ;
   relevé deux fois, charte § 6). Relire chaque capture pour un fond plus large que son contenu.

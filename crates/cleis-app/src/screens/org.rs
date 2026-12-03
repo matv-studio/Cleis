@@ -1246,11 +1246,11 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     };
     let method = |m: Method, cx: &mut Context<CleisApp>| {
         let on = p.methods.contains(&m);
-        // Carried out by the server (D-64): `[smtp]`, `[sms]`, `[[oidc]]` in its configuration.
+        // Carried out by the server (D-64): `[sms]`, `[[oidc]]` in its configuration (e-mail
+        // retired, D-195).
         let ok = m == Method::AuthenticatorApp || st.methods.contains(&m);
         let ico = match m {
             Method::AuthenticatorApp | Method::Sms => "phone",
-            Method::Email => "mail",
             _ => "globe",
         };
         div()
@@ -1262,7 +1262,6 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .when(ok, |d| d.cursor_pointer())
             .when(!ok, |d| {
                 d.opacity(0.45).tooltip(tip(match m {
-                    Method::Email => "Set [smtp] in the server's cleis-server.toml",
                     Method::Sms => "Set [sms] (an SMS gateway) in the server's cleis-server.toml",
                     Method::Google => {
                         "Add a google [[oidc]] provider in the server's cleis-server.toml"
@@ -1349,7 +1348,6 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     div()
                         .flex_1()
                         .child(method(Method::AuthenticatorApp, cx))
-                        .child(method(Method::Email, cx))
                         .child(method(Method::Sms, cx)),
                 )
                 .child(
@@ -3960,7 +3958,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
             )));
         }
         let identity = c.method.is_identity() && !c.asked;
-        let to_send = c.setup && !c.asked && matches!(c.method, Method::Email | Method::Sms);
+        let to_send = c.setup && !c.asked && c.method == Method::Sms;
         if identity {
             let label = crate::trf!("Continue with {}", method_short(c.method));
             body = body
@@ -3984,24 +3982,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     ),
                 );
         } else if to_send {
-            if c.method == Method::Email {
-                let email = o.me().map(|m| m.email.clone()).unwrap_or_default();
-                // Where the code goes, on its line; the sentence in the tooltip (D-183).
-                body = body.child(
-                    div()
-                        .id("hint-email-code")
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_color(t.text_muted)
-                        .child(icon("mail", 14., t.text_muted))
-                        .child(email.clone())
-                        .tooltip(tip(crate::trf!(
-                            "A code goes to {} at each sign-in.",
-                            email
-                        ))),
-                );
-            } else if let Some(p) = &c.phone {
+            if let Some(p) = &c.phone {
                 body = body.child(field(t, tr("Phone number"), Input::new(p).id("srv-phone")));
             }
             body = body.child(
@@ -6728,12 +6709,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
             if let Some(o) = org_mut(app) {
                 let mut c = crate::org::CodePrompt::new(Method::AuthenticatorApp);
                 c.setup = true;
-                c.methods = vec![
-                    Method::AuthenticatorApp,
-                    Method::Email,
-                    Method::Sms,
-                    Method::Google,
-                ];
+                c.methods = vec![Method::AuthenticatorApp, Method::Sms, Method::Google];
                 c.secret = Some("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP".into());
                 o.code = Some(c);
             }
@@ -6743,19 +6719,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 let mut c = crate::org::CodePrompt::new(Method::Sms);
                 c.setup = true;
                 c.asked = false;
-                c.methods = vec![
-                    Method::AuthenticatorApp,
-                    Method::Email,
-                    Method::Sms,
-                    Method::Google,
-                ];
-                o.code = Some(c);
-            }
-        }
-        "server-email" => {
-            if let Some(o) = org_mut(app) {
-                let mut c = crate::org::CodePrompt::new(Method::Email);
-                c.message = Some(tr("Enter the code sent to l•••@example-studio.com.").into());
+                c.methods = vec![Method::AuthenticatorApp, Method::Sms, Method::Google];
                 o.code = Some(c);
             }
         }

@@ -1982,11 +1982,11 @@ fn organization_moves_here(cx: &mut TestAppContext) {
     cleis_app::host::stop();
 }
 
-/// Scenario (mockup 57, D-187): the Super Admin sets the server's e-mail from Settings ›
-/// Server: a provider fills the boxes, which stay editable; Save writes the server's file and
-/// e-mail becomes a sign-in method; the password is never shown again.
+/// Scenario (mockup 57, D-187): the Super Admin sets Microsoft sign-in from Settings › Server;
+/// Save writes the server's file and Microsoft becomes a sign-in method. No e-mail card any more
+/// (D-195).
 #[gpui_kit::test]
-fn server_email_set_from_settings(cx: &mut TestAppContext) {
+fn server_sign_in_set_from_settings(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (addr, code) = server(dir.path().join("srv"));
     let (h, app) = open(cx, &dir.path().join("lea.cleis"));
@@ -2023,95 +2023,42 @@ fn server_email_set_from_settings(cx: &mut TestAppContext) {
             cx,
         )
     });
-    // OVHcloud (MX Plan): after "Choose…".
-    act(cx, h, |w, cx| w.click("smtp-provider", cx));
-    act(cx, h, |w, cx| w.click("smtp-provider-1", cx));
-    act(cx, h, |_, _| {});
-    let host = |cx: &mut TestAppContext| {
-        app.read_with(cx, |a, cx| match &a.phase {
-            Phase::Main(s) => {
-                let u = s.org.as_ref().unwrap().ui.sending.as_ref().unwrap();
-                (
-                    u.host.read(cx).value().to_string(),
-                    u.port.read(cx).value().to_string(),
-                    u.security.clone(),
-                )
-            }
-            _ => panic!(),
+    assert!(!window_has(cx, h, "smtp-host"), "e-mail retired (D-195)");
+    act(cx, h, |w, cx| w.click("m-tenant", cx));
+    act(cx, h, |w, cx| w.input("0000-tenant-example", cx));
+    act(cx, h, |w, cx| w.click("m-id", cx));
+    act(cx, h, |w, cx| w.input("1111-client-example", cx));
+    act(cx, h, |w, cx| w.click("m-domains", cx));
+    act(cx, h, |w, cx| w.input("example-studio.com", cx));
+    act(cx, h, |w, cx| w.click("microsoft-save", cx));
+    let saved = |cx: &mut TestAppContext| {
+        session(cx, &app, |s| {
+            s.org
+                .as_ref()
+                .and_then(|o| o.ui.sending.as_ref())
+                .and_then(|u| u.view.as_ref())
+                .is_some_and(|v| v.oidc.iter().any(|p| p.name == "microsoft"))
         })
     };
-    assert_eq!(
-        host(cx),
-        ("smtp.mail.ovh.net".into(), "465".into(), "tls".into())
-    );
-    // Still editable.
-    act(cx, h, |w, cx| w.click("smtp-port", cx));
-    act(cx, h, |w, cx| {
-        w.press("ctrl-a", cx);
-        w.input("587", cx);
-    });
-    act(cx, h, |w, cx| w.click("smtp-security", cx));
-    act(cx, h, |w, cx| w.click("smtp-user", cx));
-    act(cx, h, |w, cx| w.input("cleis@example-studio.com", cx));
-    act(cx, h, |w, cx| w.click("smtp-pass", cx));
-    act(cx, h, |w, cx| w.input("ovh-pass-123", cx));
-    act(cx, h, |w, cx| w.click("smtp-from", cx));
-    act(cx, h, |w, cx| {
-        w.input("Cleis <cleis@example-studio.com>", cx)
-    });
-    act(cx, h, |w, cx| w.click("smtp-save", cx));
     for _ in 0..100 {
         act(cx, h, |_, _| {});
-        if loaded(cx)
-            && session(cx, &app, |s| {
-                s.org
-                    .as_ref()
-                    .unwrap()
-                    .ui
-                    .sending
-                    .as_ref()
-                    .unwrap()
-                    .view
-                    .as_ref()
-                    .unwrap()
-                    .smtp
-                    .is_some()
-            })
-        {
+        if loaded(cx) && saved(cx) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let file = std::fs::read_to_string(dir.path().join("srv").join("cleis-server.toml")).unwrap();
-    assert!(file.contains("smtp.mail.ovh.net"), "{file}");
+    assert!(file.contains("1111-client-example"), "{file}");
     assert!(
-        file.contains("port = 587") && file.contains("security = \"starttls\""),
+        file.contains("login.microsoftonline.com/0000-tenant-example/v2.0"),
         "{file}"
     );
-    assert!(file.contains("ovh-pass-123"));
-    // The password box is emptied, the server keeps it; e-mail can now be a sign-in method.
-    let (pass, kept) = app.read_with(cx, |a, cx| match &a.phase {
-        Phase::Main(s) => {
-            let u = s.org.as_ref().unwrap().ui.sending.as_ref().unwrap();
-            (
-                u.pass.read(cx).value().to_string(),
-                u.view
-                    .as_ref()
-                    .unwrap()
-                    .smtp
-                    .as_ref()
-                    .unwrap()
-                    .password
-                    .clone(),
-            )
-        }
-        _ => panic!(),
-    });
-    assert_eq!((pass.as_str(), kept), ("", Some(String::new())));
+    assert!(!file.contains("smtp"), "{file}");
     sync(cx, &app);
     session(cx, &app, |s| {
         let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
-        assert!(st.methods.contains(&cleis_core::org::Method::Email));
+        assert!(st.methods.contains(&cleis_core::org::Method::Microsoft));
+        assert!(!st.methods.contains(&cleis_core::org::Method::Email));
     });
 }
 

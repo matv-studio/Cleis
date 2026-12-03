@@ -1443,7 +1443,7 @@ pub fn org(s: &mut crate::app::Session) {
             at: h(11, 30).min(now),
         }),
         events: 214,
-        methods: vec![Method::AuthenticatorApp, Method::Email, Method::Google],
+        methods: vec![Method::AuthenticatorApp, Method::Google],
         providers: vec![],
         pin_set: false,
         access_secret: None,

@@ -44,7 +44,6 @@ archive carries `THIRD_PARTY_LICENSES.txt` (the licence files of each crate buil
 | `axum`, `hyper`, `hyper-util`, `tower`, `tokio` | organization server | MIT |
 | `chrono` | local time of the activity log | MIT OR Apache-2.0 |
 | `toml` | server configuration file | MIT OR Apache-2.0 |
-| `lettre` | verification codes by e-mail (server) | MIT |
 | `ureq` | HTTPS calls to identity providers, SMS gateways, GitHub | MIT OR Apache-2.0 |
 | `russh`, `russh-sftp` | SFTP sync place | Apache-2.0 |
 | `semver` | comparing published versions (updates) | MIT OR Apache-2.0 |

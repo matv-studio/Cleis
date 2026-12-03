@@ -933,7 +933,6 @@ pub struct CleisApp {
     /// Screenshots and tests: never take the system shortcuts.
     pub no_shortcuts: bool,
     /// An e-mail provider chosen in Settings › Server, put in the boxes at the next drawing.
-    pub pending_preset: Option<usize>,
     /// Notification area icon; while it exists, closing the window hides it (D-55).
     pub tray: Option<crate::tray::Tray>,
     /// Windows: handle of the main window, hidden and shown from the tray.
@@ -1044,7 +1043,6 @@ impl CleisApp {
             main_window: Some(window.window_handle()),
             autofill: Default::default(),
             no_shortcuts: false,
-            pending_preset: None,
             opened: vec![],
             tray: None,
             main_hwnd: crate::tray::hwnd_of(window),

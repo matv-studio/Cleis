@@ -2553,6 +2553,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   d'une invitation affichés avant la réponse du serveur (comme les changements de membre). Molette : les zones qui défilent de côté gardent leur axe
   (`restrict_scroll_to_axis`), Maj + molette fait défiler les tables de côté (`ui::table_x`).
 
+- **D-195 (03/12/2026) — 0.3.8 : envoi d'e-mails retiré.** Demande de l'utilisateur (« retire
+  complètement cette fonctionnalité ») : plus de carte E-mail dans Settings › Server, plus de
+  codes de deuxième étape par e-mail, plus d'invitations ni de codes d'appareil envoyés par le
+  serveur ; `lettre` retiré. Pourquoi : Microsoft 365 coupe par défaut l'authentification de base
+  du SMTP fin décembre 2026 (OAuth seul ensuite) ; plutôt que d'ajouter OAuth, la fonction part.
+  Ce qui reste : le bouton qui ouvre la messagerie de l'admin avec l'invitation écrite
+  (`mailto`), l'adresse du membre (identité, Google / Microsoft). Compatibilité : `[smtp]` d'un
+  ancien `cleis-server.toml` ignoré (et retiré à la prochaine écriture du fichier) ;
+  `Method::Email` gardé pour relire une politique ou un facteur anciens, jamais proposé ni
+  accepté ; un membre dont le facteur était l'e-mail entre sans deuxième étape et en choisit une
+  autre si la politique l'exige ; `InviteReply::emailed` toujours faux. La carte « Sign-in with
+  Google or Microsoft » reste (deuxième étape par le compte Google / Microsoft, sans e-mail).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
