@@ -5,6 +5,10 @@
   « Publish my calendar » servi par toute organisation à serveur, info-bulle quand grisé ;
   transitions de la navigation des réglages ; « / » › Social media planning ; icône `database`
   des dossiers médias. Notes `docs/notes/v0.3.6.md`.
+- Ajouts du 03/12 dans la même version : tri par en-tête (Vault, Contacts), clic sur le bord
+  d'un panneau pour sa largeur d'origine, bouton du panneau dans Calendar › Team.
+- v0.3.6 étiquetée sur d46b3de, construite en local en 21 min 44 s (brouillon : 6 fichiers,
+  archive serveur avec `windows-x64`). À ouvrir sur un Mac Apple silicon, puis publier.
 - Ouvert : refaire l'archive de la 0.3.5 publiée avec le serveur Windows (refusé à Claude : à
   faire par l'utilisateur s'il le veut) ; « project table » : déjà dans « / » (D-153), demander si
   l'utilisateur pensait au menu New page.

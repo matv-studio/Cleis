@@ -85,8 +85,8 @@ Step 'Draft release'
 # A release already holding the tag (published, even as a pre-release): no second one. Replacing its
 # files changes a public page: only when the user agrees (gh release upload <tag> <files> --clobber,
 # then delete the older files).
-& $gh api "repos/matv-studio/Cleis/releases/tags/$Version" --jq .html_url 2>$null
-if ($LASTEXITCODE -eq 0) { throw "a release already has $Version (above): files left in $out\dist" }
+$held = & $gh api "repos/matv-studio/Cleis/releases/tags/$Version" --jq .html_url 2>$null
+if ($LASTEXITCODE -eq 0) { throw "a release already has ${Version}: $held (files left in $out\dist)" }
 # The notes come with the code (the Windows step checked the copy out at the tag).
 $notes = "$ci\depot\docs\notes\$Version.md"
 if (-not (Test-Path $notes)) { $notes = "$out\notes.md"; [IO.File]::WriteAllText($notes, "Draft: write the notes in docs/notes/$Version.md.`n") }
