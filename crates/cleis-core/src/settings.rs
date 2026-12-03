@@ -463,6 +463,9 @@ pub struct CalendarPrefs {
     pub new_in: Option<String>,
     /// My calendar published as a link (D-163).
     pub publish: crate::outside::Publish,
+    /// What was made last, `event` or `task` (03/12/2026): a double click on a day makes it
+    /// again.
+    pub last_new: String,
 }
 
 impl Default for CalendarPrefs {
@@ -491,6 +494,7 @@ impl Default for CalendarPrefs {
             outside: Vec::new(),
             new_in: None,
             publish: Default::default(),
+            last_new: "event".into(),
         }
     }
 }

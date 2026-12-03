@@ -10676,3 +10676,86 @@ fn team_view_hides_and_shows_its_panel(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("cal-panel", cx));
     assert_eq!(panel(cx), ("team".into(), true));
 }
+
+/// 03/12/2026: an event already made turns into a task from its form (its hours become the
+/// task's time and length), Ctrl+Z puts the event back; what was made last is what a double
+/// click on a day makes.
+#[gpui_kit::test]
+fn an_event_becomes_a_task_and_the_last_choice_is_kept(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let id = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .find(|e| e.outside.is_none() && e.start.is_some() && e.end.is_some())
+            .unwrap()
+            .id
+    });
+    let (start, end, title) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = s.agenda.events.iter().find(|e| e.id == id).unwrap();
+        (e.start.unwrap(), e.end.unwrap(), e.title.clone())
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.edit_event(id, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("form-task", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let f = s.agenda.form.as_ref().unwrap();
+        assert_eq!(f.time, Some(start));
+        assert_eq!(f.duration, u32::from(end - start));
+    });
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.agenda.events.iter().all(|e| e.id != id),
+            "the event erased"
+        );
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.title == title)
+            .expect("a task");
+        assert_eq!(k.time, Some(start));
+        assert!(s.vault.events().unwrap().iter().all(|e| e.id != id));
+        assert_eq!(s.prefs.calendar.last_new, "task");
+    });
+    // Undone: the event again, the task gone.
+    app.update(cx, |a, cx| {
+        a.agenda_undo(false, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.events.iter().any(|e| e.id == id));
+        assert!(s.agenda.tasks.iter().all(|k| k.title != title));
+    });
+    // A double click on a day: a task, as last made.
+    let day = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.agenda.day,
+        _ => panic!(),
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            let k = a.last_kind();
+            a.open_new_on(k, Some(day), window, cx)
+        });
+    })
+    .unwrap();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.agenda.form.as_ref().unwrap().kind,
+            cleis_app::screens::agenda::FormKind::Task
+        );
+    });
+}

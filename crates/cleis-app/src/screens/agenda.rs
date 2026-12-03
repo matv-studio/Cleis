@@ -1685,6 +1685,14 @@ fn card(
     };
     let (colour, people, done, private): (Colour, Vec<Person>, bool, bool) = match item {
         Item::Event(e) => (e.colour, e.people.clone(), false, e.private),
+        // 03/12/2026: a task given to no one is its author's: their face, as if they had added
+        // themselves.
+        Item::Task(k) if k.assignees.is_empty() && named.is_empty() => (
+            k.colour,
+            k.author.map(Person::Member).into_iter().collect(),
+            k.done.is_some(),
+            false,
+        ),
         Item::Task(k) => (k.colour, k.assignees.clone(), k.done.is_some(), false),
         Item::Mirror(_, who) => (Colour::None, vec![Person::Member(who)], false, false),
     };
@@ -1784,6 +1792,10 @@ fn card(
                         .text_color(t.text_muted)
                         .child(meta.clone()),
                 )
+            })
+            // 03/12/2026: the faces on a thin card too.
+            .when(!people.is_empty() || !named.is_empty(), |d| {
+                d.child(div().flex_none().child(faces_named(s, t, &people, named)))
             });
     } else {
         d = d
@@ -2113,7 +2125,7 @@ fn day_plus(s: &Session, day: i64, t: &Tokens, cx: &mut Context<CleisApp>) -> im
         .tooltip(tip(tr("New event or task that day")))
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
-            this.open_new_on(FormKind::Event, Some(day), window, cx)
+            this.open_new_on(this.last_kind(), Some(day), window, cx)
         }))
         .test_support()
 }
@@ -2264,7 +2276,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     // A double click on an empty spot: a new event that day; one click there
                     // closes the card shown (30/11/2026).
                     if ev.click_count() >= 2 {
-                        this.open_new_on(FormKind::Event, Some(day), window, cx);
+                        this.open_new_on(this.last_kind(), Some(day), window, cx);
                     } else {
                         this.close_work_detail(cx);
                     }
@@ -2444,9 +2456,22 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             }
         }
         let lanes_h = lanes(long.clone(), w).len();
-        // D-184: full cards over several days when the week keeps room for a full card under
-        // them; the room left for the days is then smaller.
-        let tall_lanes = lanes_h > 0 && extra - lanes_h as f32 * (LANE_TALL - 28.) >= TALL_H + 3.;
+        // What the busiest day of the week needs for full cards (its From Cleis lines under the
+        // top two included).
+        let day_need = |day: i64| -> f32 {
+            let singles = on_day(&sh, day).into_iter().filter(|i| !i.long()).count();
+            let marks_n = all
+                .iter()
+                .filter(|x| x.day == day)
+                .count()
+                .saturating_sub(TOP);
+            singles as f32 * (TALL_H + 3.) + marks_n as f32 * 27.
+        };
+        let busiest = w.iter().map(|d| day_need(*d)).fold(0., f32::max);
+        // D-184, 03/12/2026: full cards over several days whenever the week has the room for
+        // them and the days' full cards (it kept a full card's room even for an empty week,
+        // and went thin when there was no need).
+        let tall_lanes = lanes_h > 0 && lanes_h as f32 * (LANE_TALL - 28.) + busiest <= 26. + extra;
         let extra = if tall_lanes {
             extra - lanes_h as f32 * (LANE_TALL - 28.)
         } else {
@@ -2543,7 +2568,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .on_click(
                     cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                         if ev.click_count() >= 2 {
-                            this.open_new_on(FormKind::Event, Some(day), window, cx);
+                            this.open_new_on(this.last_kind(), Some(day), window, cx);
                         } else {
                             this.close_work_detail(cx);
                         }
@@ -4173,12 +4198,15 @@ pub fn form_dialog(
     let f = s.agenda.form.as_ref()?;
     let event = f.kind == FormKind::Event;
     let editing = f.editing();
+    // 03/12/2026: an event or a task already made changes into the other (saved as the other,
+    // the first erased); not an event of an Outlook or Google calendar, which stays theirs.
+    let locked = editing && f.outside.is_some() && f.event.is_some();
     let kind_seg = seg_box(t)
         .child(
             seg_button("form-event", t, "Event", event)
-                .when(editing && !event, |d| d.opacity(0.4).cursor_default())
+                .when(locked && !event, |d| d.opacity(0.4).cursor_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if !editing {
+                    if !locked {
                         this.form_kind(FormKind::Event, cx)
                     }
                 }))
@@ -4186,9 +4214,9 @@ pub fn form_dialog(
         )
         .child(
             seg_button("form-task", t, "Task", !event)
-                .when(editing && event, |d| d.opacity(0.4).cursor_default())
+                .when(locked && event, |d| d.opacity(0.4).cursor_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if !editing {
+                    if !locked {
                         this.form_kind(FormKind::Task, cx)
                     }
                 }))
@@ -5525,11 +5553,44 @@ impl CleisApp {
 
     fn form_kind(&mut self, kind: FormKind, cx: &mut Context<Self>) {
         if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            // An event or a task already made, turned into the other: its time carried over
+            // (an event's hours become the task's time and length, and back).
+            if f.kind != kind && f.editing() {
+                match kind {
+                    FormKind::Task => {
+                        f.time = (!f.all_day).then_some(f.start);
+                        f.duration = if f.all_day {
+                            0
+                        } else {
+                            u32::from(f.end.saturating_sub(f.start))
+                        };
+                    }
+                    FormKind::Event => {
+                        f.all_day = f.time.is_none();
+                        if let Some(at) = f.time {
+                            let len = if f.duration > 0 { f.duration } else { 60 };
+                            f.start = at;
+                            f.end = (u32::from(at) + len).min(24 * 60 - 1) as u16;
+                        }
+                        if f.day.is_none() {
+                            f.day = Some(today());
+                        }
+                    }
+                }
+            }
             f.kind = kind;
             f.menu = None;
             f.error = None;
         }
         cx.notify();
+    }
+
+    /// What a double click on a day makes: what was made last (03/12/2026).
+    pub fn last_kind(&self) -> FormKind {
+        match &self.phase {
+            crate::app::Phase::Main(s) if s.prefs.calendar.last_new == "task" => FormKind::Task,
+            _ => FormKind::Event,
+        }
     }
 
     fn form_menu(&mut self, m: FormMenu, cx: &mut Context<Self>) {
@@ -5642,17 +5703,33 @@ impl CleisApp {
         let fallback = need && shared_space.is_none();
         let space = shared_space.unwrap_or(home);
         let mut moved_from: Option<(Option<EventId>, Option<TaskId>)> = None;
+        // 03/12/2026: an event saved as a task (or a task as an event): the new one made, the
+        // first erased (Ctrl+Z puts it back).
+        let converted: Option<(Option<EventId>, Option<TaskId>)> = match f.kind {
+            FormKind::Task => f.event.as_ref().map(|e| (Some(e.id), None)),
+            FormKind::Event => f.task.as_ref().map(|k| (None, Some(k.id))),
+        };
         let mut saved_task: Option<TaskId> = None;
         let mut pending_link: Option<(cleis_core::PageId, String, TaskId)> = None;
         let mut step = UndoStep::default();
+        match converted {
+            Some((Some(e), _)) => step.events.push((e, f.event.clone())),
+            Some((_, Some(k))) => step.tasks.push((k, f.task.clone())),
+            _ => {}
+        }
         let result: Result<(), String> = match f.kind {
             FormKind::Event => (|| {
-                let mut e = f.event.clone().unwrap_or_else(|| Event {
-                    space,
-                    author: me,
-                    created: now,
-                    ..Default::default()
-                });
+                let from_task = converted.is_some();
+                let mut e = f
+                    .event
+                    .clone()
+                    .filter(|_| !from_task)
+                    .unwrap_or_else(|| Event {
+                        space,
+                        author: me,
+                        created: now,
+                        ..Default::default()
+                    });
                 // Moving between the personal vault and a calendar makes a new record (the old
                 // one is erased): no copy is left behind on either side.
                 step.events.push((e.id, f.event.clone()));
@@ -5699,12 +5776,17 @@ impl CleisApp {
                 Ok(())
             })(),
             FormKind::Task => (|| {
-                let mut k = f.task.clone().unwrap_or_else(|| Task {
-                    space,
-                    author: me,
-                    created: now,
-                    ..Default::default()
-                });
+                let from_event = converted.is_some();
+                let mut k = f
+                    .task
+                    .clone()
+                    .filter(|_| !from_event)
+                    .unwrap_or_else(|| Task {
+                        space,
+                        author: me,
+                        created: now,
+                        ..Default::default()
+                    });
                 step.tasks.push((k.id, f.task.clone()));
                 if k.space != space {
                     moved_from = Some((None, Some(k.id)));
@@ -5747,6 +5829,24 @@ impl CleisApp {
         };
         match result {
             Ok(()) => {
+                if let Some((e, k)) = converted {
+                    if let Some(e) = e {
+                        let _ = s.vault.purge_event(e);
+                        s.agenda.events.retain(|x| x.id != e);
+                    }
+                    if let Some(k) = k {
+                        let _ = s.vault.purge_task(k);
+                        s.agenda.tasks.retain(|x| x.id != k);
+                    }
+                }
+                if !f.editing() || converted.is_some() {
+                    s.prefs.calendar.last_new = match f.kind {
+                        FormKind::Task => "task",
+                        FormKind::Event => "event",
+                    }
+                    .into();
+                    let _ = s.vault.set_preferences(&s.prefs);
+                }
                 if let Some((e, k)) = moved_from {
                     if let Some(e) = e {
                         let _ = s.vault.purge_event(e);
