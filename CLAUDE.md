@@ -448,3 +448,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Accessibilité du Mac (D-192) : `watch_accessibility` (3 s, 5 min) après Allow, l'interrupteur
   ou un démarrage sans permission ; `Autofill::ax_off` = éteint par Cleis, rallumé seul. Essais :
   `ax_allowed` remplacé, `advance_clock(3 s)`.
+- Autres ordinateurs d'un membre (D-193) : le serveur garde la clé de chaque ordinateur dans
+  `member_keys` et ses copies dans `key_access` / `key_admin` / `key_super` ; `Caller::key` dit
+  avec quelle clé la session a été ouverte ; une `Wrap` porte `key` (le `Pending::account_public`).
+  Toute requête qui donne ou retire une clé à un membre pense à ses autres ordinateurs.
+- Invitation (maquette 58a) : les espaces non réservés sont cochés d'office ; un essai qui clique
+  `inv-sp-…` les décoche.
+- Lecteur de la Library (D-194) : fenêtre par défaut (`viewer-window`), `Viewer::full` pour tout
+  l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation.

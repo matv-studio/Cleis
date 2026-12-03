@@ -2526,7 +2526,25 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Members (section Groups, fenêtre du groupe) ; Calendar › People garde les groupes à cocher,
   « Groups in Settings › » pour les admins seulement ; le serveur refusera les groupes écrits par
   d'autres. Demande au serveur plusieurs clés par membre (connexion, clés d'espaces, clés admin).
-  L'utilisateur veut la 0.3.7 avec ces maquettes (pas de build sans elles).
+  L'utilisateur veut la 0.3.7 avec ces maquettes (pas de build sans elles). Fait :
+  serveur `member_keys` (un code d'appareil, `/v1/invites/device`, ajoute la clé d'un autre
+  ordinateur au membre ; la session garde sa clé ; clés d'espaces, d'admin et de Super Admin
+  enveloppées par ordinateur dans `key_access` / `key_admin` / `key_super`, en attente jusqu'à
+  ce qu'une appli les enveloppe ; rechiffrement, accès retiré, changement de rôle et retrait les
+  effacent). Pas pour un dossier partagé (refusé). Validité des codes (`days`, `forever`,
+  `NO_EXPIRY`), groupes d'une invitation (`join_groups`, appliqués par l'appli d'un admin puis
+  `/v1/members/groups-done`). Enregistrements `group` réservés à Manage. Appli : `org_people.rs`
+  (fenêtre Add a device, section et fenêtre Groups, groupes de l'invitation), « Send by e-mail »
+  par `mailto:` quand le serveur n'a pas envoyé. Essais `another_computer_of_a_member`
+  (serveur), `member_adds_another_computer` (appli contre un vrai serveur),
+  `groups_kept_in_settings`.
+- **D-194 (03/12/2026) — derniers ajouts de la 0.3.7.** Toutes les icônes Cleis dans toutes les
+  grilles (`ui::cleis_icons` : dossiers, espaces, types de contact, pages). Fichiers de la
+  Library : cadre, contour et poignée à la taille de l'image (`Thumb::Image(img, ratio)`,
+  `thumb_ratio`, `aspect_ratio`) ; seule l'image ouvre (pas la ligne) ; lecteur en fenêtre
+  au-dessus de la page par défaut, ⤢ pour plein écran (`Viewer::full`), un clic à côté du
+  document le ferme. Molette : les zones qui défilent de côté gardent leur axe
+  (`restrict_scroll_to_axis`), Maj + molette fait défiler les tables de côté (`ui::table_x`).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

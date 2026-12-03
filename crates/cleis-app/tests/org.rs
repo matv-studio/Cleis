@@ -196,7 +196,8 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        w.click(format!("inv-sp-{general}"), cx);
+        // General is ticked by default (mockup 58a).
+        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
         w.click("inv-send", cx);
     });
     let hugo_code = session(cx, &lea, |s| {
@@ -767,7 +768,8 @@ fn refused_changes_and_moves(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        w.click(format!("inv-sp-{general}"), cx);
+        // General is ticked by default (mockup 58a).
+        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
         w.click("inv-send", cx);
     });
     let hugo_code = session(cx, &lea, |s| {
@@ -1056,7 +1058,8 @@ fn organization_pin(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        w.click(format!("inv-sp-{general}"), cx);
+        // General is ticked by default (mockup 58a).
+        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
         w.click("inv-send", cx);
     });
     let hugo_code = session(cx, &lea, |s| {
@@ -1397,7 +1400,8 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        w.click(format!("inv-sp-{general}"), cx);
+        // General is ticked by default (mockup 58a).
+        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
         w.click("inv-send", cx);
     });
     let code = session(cx, &lea, |s| {

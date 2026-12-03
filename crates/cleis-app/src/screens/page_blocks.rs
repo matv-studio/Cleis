@@ -5041,6 +5041,7 @@ fn grid_block(
         .group(group.clone())
         .w_full()
         .overflow_x_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .gap(px(2.))

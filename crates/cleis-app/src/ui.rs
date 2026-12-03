@@ -1472,6 +1472,27 @@ pub fn table_x(
                 .flex_1()
                 .min_h_0()
                 .overflow_x_scroll()
+                // 03/12/2026: the wheel scrolls the rows only; sideways with a sideways move
+                // (trackpad, tilt) or Shift + wheel.
+                .restrict_scroll_to_axis()
+                .on_scroll({
+                    let h = h.clone();
+                    move |ev: &gpui_kit::ScrollEvent, window, cx| {
+                        if !ev.modifiers.shift {
+                            return;
+                        }
+                        let d = ev.delta.pixel_delta(window.line_height());
+                        if d.y == gpui_kit::px(0.) || d.x != gpui_kit::px(0.) {
+                            return;
+                        }
+                        let mut o = h.offset();
+                        let max = h.max_offset().x;
+                        o.x = (o.x + d.y).clamp(-max, gpui_kit::px(0.));
+                        h.set_offset(o);
+                        cx.stop_propagation();
+                        window.refresh();
+                    }
+                })
                 .track_scroll(&h)
                 .child(
                     div()

@@ -472,6 +472,7 @@ pub fn embedded(
                         .id(SharedString::from(format!("lib-embed-scroll-{}", b.id)))
                         .w_full()
                         .overflow_x_scroll()
+                        .restrict_scroll_to_axis()
                         .track_scroll(&h)
                         .border_1()
                         .border_color(t.line)
@@ -684,6 +685,7 @@ fn toolbar(
                 .flex_1()
                 .min_w_0()
                 .overflow_x_scroll()
+                .restrict_scroll_to_axis()
                 .child(
                     s.library.flip.fitted(crate::ui::slide_layer(
                         &format!("lib-views-{id}"),
@@ -1306,6 +1308,7 @@ fn timeline(
     div()
         .id("lib-timeline")
         .overflow_x_scroll()
+        .restrict_scroll_to_axis()
         .px(px(20.))
         .pt(px(8.))
         .pb(px(24.))
