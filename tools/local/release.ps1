@@ -34,13 +34,16 @@ $wslOut = '/mnt/' + $out.Substring(0, 1).ToLower() + ($out.Substring(2) -replace
 # ran wsl.exe) still holds the distribution's disk, ours fails (ERROR_SHARING_VIOLATION). That VM
 # stops by itself once idle: wait for it (up to 10 minutes) rather than fail.
 $env:WSL_UTF8 = '1'
-for ($i = 0; $i -lt 20; $i++) {
-  $probe = (& wsl.exe -d $wslDistro -u root -- true 2>&1 | Out-String)
-  if ($LASTEXITCODE -eq 0) { Write-Output "WSL ready (probe $i)"; break }
-  if ($probe -notmatch 'SHARING_VIOLATION') { Write-Output $probe; break }
-  if ($i -eq 0) { Write-Output 'WSL disk held by another session; waiting' }
-  Start-Sleep 30
+function Wait-Wsl {
+  for ($i = 0; $i -lt 20; $i++) {
+    $probe = (& wsl.exe -d $wslDistro -u root -- true 2>&1 | Out-String)
+    if ($LASTEXITCODE -eq 0) { Write-Output "WSL ready (probe $i)"; return }
+    if ($probe -notmatch 'SHARING_VIOLATION') { Write-Output $probe; return }
+    if ($i -eq 0) { Write-Output 'WSL disk held by another session; waiting' }
+    Start-Sleep 30
+  }
 }
+Wait-Wsl
 # linux-build.sh from this script's own copy (not the tagged commit's): fixes to the scripts apply
 # to a version already tagged.
 # (copied aside: the Windows step checks the depot out at the tag, scripts included).
@@ -53,6 +56,8 @@ Step 'Windows'
 & "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist" -WinServer "$out\win-server"; Check 'Windows build'
 
 Step 'Server archive (WSL)'
+# 03/12/2026: the disk was held again here, after the Windows build (another session's VM).
+Wait-Wsl
 wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' archive $sha '$wslOut' '$wslOut/win-server'"
 Check 'server archive'
 
