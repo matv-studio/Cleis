@@ -2744,5 +2744,9 @@
   "Another computer joins a shared folder organization with its own invitation.": "Un autre ordinateur rejoint une organisation en dossier partagé avec sa propre invitation.",
   "Your role does not allow adding a computer.": "Votre rôle ne permet pas d'ajouter un ordinateur.",
   "Only a Super Admin adds a computer to an admin.": "Seul un Super Admin ajoute un ordinateur à un admin.",
-  "Invited {} · no expiry": "Invité le {} · sans expiration"
+  "Invited {} · no expiry": "Invité le {} · sans expiration",
+  "Fit": "Ajuster",
+  "Fit to the view": "Ajuster à la vue",
+  "Zoom": "Zoom",
+  "Full screen": "Plein écran"
 }

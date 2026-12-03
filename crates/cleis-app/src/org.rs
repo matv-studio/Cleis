@@ -2558,6 +2558,15 @@ impl CleisApp {
     }
 
     pub fn org_revoke(&mut self, member: MemberId, cx: &mut Context<Self>) {
+        // Out of the list at once (03/12/2026); back with the next state if the server refuses.
+        if let Some(st) = self
+            .session()
+            .and_then(|s| s.org.as_mut())
+            .and_then(|o| o.state.as_mut())
+        {
+            st.members.retain(|m| m.id != member);
+        }
+        cx.notify();
         self.org_request::<_, PushReply>(
             "/v1/members/revoke",
             IdOnly { id: member.0 },
@@ -2745,6 +2754,15 @@ impl CleisApp {
                 cx,
             );
         } else {
+            // Gone from the list at once; the server's answer follows.
+            if let Some(st) = self
+                .session()
+                .and_then(|s| s.org.as_mut())
+                .and_then(|o| o.state.as_mut())
+            {
+                st.invites.retain(|i| i.id != id);
+            }
+            cx.notify();
             self.org_request::<_, PushReply>("/v1/invites/revoke", IdOnly { id }, |_, _, _| {}, cx);
         }
     }
@@ -2757,6 +2775,8 @@ impl CleisApp {
         {
             st.roles = roles.clone();
         }
+        // Shown at once (03/12/2026: the tick waited for the next redraw).
+        cx.notify();
         self.org_request::<_, Vec<Role>>("/v1/roles", roles, |_, _, _| {}, cx);
     }
 

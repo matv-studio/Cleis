@@ -7216,6 +7216,23 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, "viewer-window"));
     act(cx, h, |w, cx| w.click("viewer-full", cx));
     assert!(window_has(cx, h, "viewer-window"));
+    // Zoom by its slider, then fitted to the view again.
+    let zoom = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.library.files.viewer.as_ref().and_then(|v| v.zoom),
+            _ => None,
+        })
+    };
+    assert_eq!(zoom(cx), None, "fitted by default");
+    act(cx, h, |w, cx| {
+        let b = w.find("viewer-zoom").bounds();
+        let from = b.center();
+        let to = gpui_kit::point(b.origin.x + b.size.width - gpui_kit::px(2.), from.y);
+        w.drag(from, to, cx)
+    });
+    assert!(zoom(cx).is_some_and(|z| z > 3.), "{:?}", zoom(cx));
+    act(cx, h, |w, cx| w.click("viewer-fit", cx));
+    assert_eq!(zoom(cx), None);
     // The photo is the last of the page's files: → stays on it, ← goes back through the others.
     act(cx, h, |w, cx| w.press("right", cx));
     assert_eq!(content(cx).unwrap().0, files["photo.png"]);

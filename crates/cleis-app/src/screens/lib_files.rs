@@ -69,7 +69,28 @@ pub struct Viewer {
     pub sheet: usize,
     /// The whole window (03/12/2026: a window over the page by default, ⤢ for the whole).
     pub full: bool,
+    /// The zoom chosen (1 = the file's own size); None: fitted to the view.
+    pub zoom: Option<f32>,
 }
+
+/// A picture's own size in pixels, read from its header.
+pub fn size_of(img: &gpui_kit::Image) -> Option<(f32, f32)> {
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(img.bytes()))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    (w > 0 && h > 0).then_some((w as f32, h as f32))
+}
+
+/// The viewer's zoom slider being dragged.
+#[derive(Clone)]
+pub struct ZoomDrag;
+
+/// The slider's range (03/12/2026): 10 % to 400 %.
+pub const ZOOM_MIN: f32 = 0.1;
+pub const ZOOM_MAX: f32 = 4.;
+const ZOOM_TRACK: f32 = 120.;
 
 /// A file's preview in a list or a page: its picture once read.
 #[derive(Clone)]
@@ -528,6 +549,7 @@ impl CleisApp {
                 content: Content::System,
                 sheet: 0,
                 full,
+                zoom: None,
             });
             cx.notify();
             return;
@@ -538,6 +560,7 @@ impl CleisApp {
             content: Content::Loading,
             sheet: 0,
             full,
+            zoom: None,
         });
         let sealed = match sealed_of(s, file) {
             Ok(f) => f,
@@ -1877,6 +1900,29 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         .map(|p| title_of(&s.library, p))
         .collect();
     let model = ty == FileType::Model;
+    // 03/12/2026: pictures and PDF pages at their own size, fitted to the view by default, a
+    // zoom from 10 % to 400 %.
+    let size: Option<(f32, f32)> = match &v.content {
+        Content::Image(i) => size_of(i),
+        Content::Pdf(p, _) => p.first().and_then(|i| size_of(i)),
+        _ => None,
+    };
+    let pdf = matches!(v.content, Content::Pdf(..));
+    let strip_h = if all.len() > 1 { 84. } else { 0. };
+    let (avail_w, avail_h) = if v.full {
+        (s.win_w - 48., s.win_h - 44. - strip_h - 88.)
+    } else {
+        (s.win_w - 128., s.win_h - 80. - 44. - strip_h - 48.)
+    };
+    let fit = size.map(|(w, h)| {
+        let by_w = (avail_w / w).max(0.05);
+        if pdf {
+            by_w.min(1.)
+        } else {
+            by_w.min((avail_h / h).max(0.05)).min(1.)
+        }
+    });
+    let zoom = v.zoom.or(fit).unwrap_or(1.);
     let body: AnyElement = match &v.content {
         Content::Loading => div()
             .text_color(t.text_muted)
@@ -1891,28 +1937,37 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             .child(icon("warn", 28., t.warning_text))
             .child(e.clone())
             .into_any_element(),
-        Content::Image(img) => div()
-            .size_full()
-            .p(px(24.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .id("viewer-picture")
-                    .max_w_full()
-                    .max_h_full()
-                    .flex()
-                    // A click on the picture keeps it; around it, the viewer closes.
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        gpui_kit::img(img.clone())
-                            .max_w_full()
-                            .max_h_full()
-                            .object_fit(gpui_kit::ObjectFit::Contain),
-                    ),
-            )
-            .into_any_element(),
+        Content::Image(img) => {
+            let (w, h) = size.unwrap_or((800., 600.));
+            div()
+                .id("viewer-scroll")
+                .size_full()
+                .overflow_scroll()
+                .child(
+                    div()
+                        .min_w_full()
+                        .min_h_full()
+                        .p(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .id("viewer-picture")
+                                .flex_none()
+                                .w(px(w * zoom))
+                                .h(px(h * zoom))
+                                // A click on the picture keeps it; around it, it closes.
+                                .on_click(|_, _, cx| cx.stop_propagation())
+                                .child(
+                                    gpui_kit::img(img.clone())
+                                        .size_full()
+                                        .object_fit(gpui_kit::ObjectFit::Contain),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        }
         Content::Pdf(pages, total) => {
             let mut col = div()
                 .flex()
@@ -1927,7 +1982,9 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                         .on_click(|_, _, cx| cx.stop_propagation())
                         .bg(gpui_kit::white())
                         .shadow_lg()
-                        .child(gpui_kit::img(p.clone()).w(px(820.)).max_w_full()),
+                        .child(
+                            gpui_kit::img(p.clone()).w(px(size.map_or(820., |(w, _)| w) * zoom)),
+                        ),
                 );
             }
             if pages.len() < (*total).min(PDF_PAGES) {
@@ -1940,8 +1997,8 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             div()
                 .id("viewer-pdf")
                 .size_full()
-                .overflow_y_scroll()
-                .child(col)
+                .overflow_scroll()
+                .child(div().min_w_full().flex().justify_center().child(col))
                 .into_any_element()
         }
         Content::Text(text) => div()
@@ -2082,6 +2139,9 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     crate::trf!("{} of {}", at + 1, all.len().max(1))
                 )),
         )
+        .when(size.is_some(), |d| {
+            d.child(zoom_controls(zoom, v.zoom.is_none(), t, cx))
+        })
         .child(
             button("viewer-open", t, BtnKind::Default, false)
                 .child(if model {
@@ -2185,10 +2245,20 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             .child(
                 panel
                     .id("viewer-window")
-                    .w_full()
-                    .max_w(px(1100.))
-                    .h_full()
-                    .max_h(px(820.))
+                    // 03/12/2026: as wide as the file shown (its zoom), within the window.
+                    .map(|d| match size {
+                        Some((w, h)) => {
+                            let ww = (w * zoom + 48.).clamp(560., (s.win_w - 80.).max(560.));
+                            let hh = if pdf {
+                                s.win_h - 80.
+                            } else {
+                                (h * zoom + 48. + 44. + strip_h)
+                                    .clamp(320., (s.win_h - 80.).max(320.))
+                            };
+                            d.w(px(ww)).h(px(hh))
+                        }
+                        None => d.w_full().max_w(px(1100.)).h_full().max_h(px(820.)),
+                    })
                     .rounded(RADIUS_LG)
                     .overflow_hidden()
                     .border_1()
@@ -2200,6 +2270,88 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             .test_support()
             .into_any_element(),
     )
+}
+
+/// Fit and the zoom slider of the viewer (03/12/2026).
+fn zoom_controls(zoom: f32, fitted: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    let frac = ((zoom - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)).clamp(0., 1.);
+    let set = |this: &mut CleisApp, z: Option<f32>, cx: &mut Context<CleisApp>| {
+        if let Some(v) = this.session().and_then(|s| s.library.files.viewer.as_mut()) {
+            v.zoom = z;
+        }
+        cx.notify();
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            button("viewer-fit", t, BtnKind::Ghost, true)
+                .when(fitted, |d| d.bg(t.surface_active))
+                .child(tr("Fit"))
+                .tooltip(tip(tr("Fit to the view")))
+                .on_click(cx.listener(move |this, _, _, cx| set(this, None, cx)))
+                .test_support(),
+        )
+        .child(
+            div()
+                .id("viewer-zoom")
+                .w(px(ZOOM_TRACK))
+                .h(px(20.))
+                .relative()
+                .cursor_pointer()
+                .tooltip(tip(tr("Zoom")))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(9.))
+                        .h(px(2.))
+                        .rounded_full()
+                        .bg(t.line_strong),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(9.))
+                        .h(px(2.))
+                        .w(px(ZOOM_TRACK * frac))
+                        .rounded_full()
+                        .bg(t.primary),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(4.))
+                        .left(px(ZOOM_TRACK * frac - 6.))
+                        .size(px(12.))
+                        .rounded_full()
+                        .bg(t.text)
+                        .border_1()
+                        .border_color(t.line_strong),
+                )
+                .on_drag(ZoomDrag, |_, _, _, cx| cx.new(|_| super::dnd::NoGhost))
+                .on_drag_move::<ZoomDrag>(cx.listener(
+                    move |this, ev: &gpui_kit::DragMoveEvent<ZoomDrag>, _, cx| {
+                        let x = f32::from(ev.event.position.x - ev.bounds.left());
+                        let f = (x / ZOOM_TRACK).clamp(0., 1.);
+                        let z = ZOOM_MIN + f * (ZOOM_MAX - ZOOM_MIN);
+                        set(this, Some((z * 20.).round() / 20.), cx);
+                    },
+                ))
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .test_support(),
+        )
+        .child(
+            div()
+                .w(px(40.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(format!("{} %", (zoom * 100.).round())),
+        )
+        .into_any_element()
 }
 
 fn sheet_view(
