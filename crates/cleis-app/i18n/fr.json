@@ -2801,5 +2801,19 @@
   "No calendar in this organization yet": "Pas encore de calendrier dans cette organisation",
   "Per member": "Par membre",
   "Applies to every member; Per member: chosen for each in Members.": "S'applique à tous les membres ; Par membre : choisi pour chacun dans Members.",
-  "Two-step verification required of this member": "Vérification en deux étapes exigée de ce membre"
+  "Two-step verification required of this member": "Vérification en deux étapes exigée de ce membre",
+  "About Cleis": "À propos de Cleis",
+  "Settings…": "Réglages…",
+  "Check for Updates…": "Rechercher des mises à jour…",
+  "Services": "Services",
+  "Hide Cleis": "Masquer Cleis",
+  "Hide Others": "Masquer les autres",
+  "Show All": "Tout afficher",
+  "Cut": "Couper",
+  "Select All": "Tout sélectionner",
+  "View": "Présentation",
+  "Window": "Fenêtre",
+  "Minimize": "Placer dans le Dock",
+  "Help": "Aide",
+  "Cleis on GitHub": "Cleis sur GitHub"
 }

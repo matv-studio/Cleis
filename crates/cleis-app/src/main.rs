@@ -471,6 +471,12 @@ fn main() {
                     }
                     app
                 });
+                // 04/12/2026: the menu bar of macOS.
+                if cfg!(target_os = "macos") {
+                    let handle = window.window_handle();
+                    let v = view.clone();
+                    cx.defer(move |cx| cleis_app::mac_menu::install(cx, v, handle));
+                }
                 let weak = view.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
                     weak.update(cx, |app, cx| app.on_main_close(window, cx))
