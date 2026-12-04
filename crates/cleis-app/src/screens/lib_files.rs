@@ -1414,8 +1414,10 @@ pub fn size_text(bytes: u64) -> String {
         crate::trf!("{} KB", (b / K).round() as u64)
     } else if b < K * K * K {
         crate::trf!("{} MB", one_decimal(b / K / K))
-    } else {
+    } else if b < K * K * K * K {
         crate::trf!("{} GB", one_decimal(b / K / K / K))
+    } else {
+        crate::trf!("{} TB", one_decimal(b / K / K / K / K))
     }
 }
 

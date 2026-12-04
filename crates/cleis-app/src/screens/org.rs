@@ -162,6 +162,11 @@ pub struct NasForm {
     pub probing: bool,
     pub probed: u64,
     pub probe_error: Option<String>,
+    /// Mockup 61a: the data folder chosen (`None`: the system's usual one, `found.data`).
+    pub data: Option<String>,
+    /// Mockup 61b: the machine's disks, and the dialog that shows its folders.
+    pub disks: Vec<crate::nas::Disk>,
+    pub browse: Option<super::data_place::Browse>,
 }
 
 #[derive(Default)]
@@ -2867,6 +2872,7 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 ))),
         )
         .children(found)
+        .children(super::data_place::data_row(n, t, cx))
         .children(probe_error)
         .children(probing)
         .child(toggle)
@@ -4946,6 +4952,9 @@ pub fn join_form(window: &mut Window, cx: &mut Context<CleisApp>) -> (JoinForm, 
         probing: false,
         probed: 0,
         probe_error: None,
+        data: None,
+        disks: vec![],
+        browse: None,
     };
     let mut subs: Vec<Subscription> = [&address, &code]
         .into_iter()
@@ -5359,6 +5368,9 @@ impl CleisApp {
         let password = n.password.read(cx).value().to_string();
         n.found = None;
         n.probe_error = None;
+        n.data = None;
+        n.disks.clear();
+        n.browse = None;
         n.probed += 1;
         let asked = n.probed;
         if host.is_empty() || user.is_empty() || password.is_empty() {
@@ -5389,8 +5401,12 @@ impl CleisApp {
             if !this.update(cx, |app, _| latest(app)).unwrap_or(false) {
                 return;
             }
+            // Mockup 61a: its disks too, for the data folder's free space.
             let r = cx
-                .background_spawn(async move { crate::nas::probe(&nas) })
+                .background_spawn(async move {
+                    crate::nas::probe(&nas)
+                        .map(|f| (crate::nas::disks(&nas, &f).unwrap_or_default(), f))
+                })
                 .await;
             this.update(cx, |app, cx| {
                 if !latest(app) {
@@ -5399,7 +5415,10 @@ impl CleisApp {
                 if let Some(n) = app.join_form_mut().and_then(|j| j.nas.as_mut()) {
                     n.probing = false;
                     match r {
-                        Ok(f) => n.found = Some(f),
+                        Ok((d, f)) => {
+                            n.disks = d;
+                            n.found = Some(f);
+                        }
                         Err(e) => n.probe_error = Some(e),
                     }
                 }
@@ -5799,15 +5818,17 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         // Mockups 47b, 47c: Server, on the NAS or on this computer.
-        "create-server" | "create-server-here" => {
+        "create-server" | "create-server-here" | "data-place" => {
+            // The boxes are made at the first drawing: made now, to be filled.
+            app.ensure_org_inputs(window, cx);
             if let Some(j) = app.join_form_mut() {
-                j.place = if m == "create-server" {
+                j.place = if m != "create-server-here" {
                     OrgPlace::Nas
                 } else {
                     OrgPlace::Here
                 };
                 // Mockup 60b: what was found on the machine.
-                if m == "create-server"
+                if m != "create-server-here"
                     && let Some(n) = j.nas.as_mut()
                 {
                     n.found = Some(crate::nas::Found {
@@ -5815,7 +5836,26 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                         arch: "x86_64",
                         root: false,
                         host_key: "SHA256:example".into(),
+                        data: "/share/CACHEDEV1_DATA/.cleis-server".into(),
                     });
+                    // Mockup 61a: the disks read with it.
+                    n.disks = super::data_place::fake_disks();
+                    for (input, v) in [(&n.address, "nas.example-studio.lan"), (&n.user, "admin")] {
+                        input.update(cx, |i, cx| i.set_value(v, window, cx));
+                    }
+                }
+            }
+            // Mockup 61b: the dialog open in Cleis, Studio picked.
+            if m == "data-place" {
+                app.open_data_place(window, cx);
+                app.browse_to("/share/CACHEDEV1_DATA/Cleis".into(), cx);
+                if let Some(b) = app
+                    .join_form_mut()
+                    .and_then(|j| j.nas.as_mut())
+                    .and_then(|n| n.browse.as_mut())
+                {
+                    b.picked = Some("Studio".into());
+                    b.made.insert("/share/CACHEDEV1_DATA/Cleis/Studio".into());
                 }
             }
         }

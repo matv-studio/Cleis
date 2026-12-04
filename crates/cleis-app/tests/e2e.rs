@@ -11704,3 +11704,60 @@ fn member_columns_chosen(cx: &mut TestAppContext) {
     });
     assert!(kept);
 }
+
+/// Mockups 61a, 61b: the data folder of a new server, chosen on the machine: a folder made,
+/// used, then renamed (the data folder follows) and Escape closes.
+#[gpui_kit::test]
+fn server_data_folder_chosen(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Organization", cx));
+    act(cx, h, |w, cx| w.click("create-server", cx));
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            cleis_app::screens::org::demo_dialog(a, "create-server", window, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let data = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.join.nas.as_ref().and_then(|n| n.data.clone()),
+            _ => None,
+        })
+    };
+    assert!(window_has(cx, h, "data-folder"));
+    assert_eq!(data(cx), None);
+    settings_bottom(cx, h, "data-folder");
+    act(cx, h, |w, cx| w.click("data-change", cx));
+    assert!(window_has(cx, h, "data-cancel"));
+    // A disk's top is never taken whole.
+    act(cx, h, |w, cx| w.click("data-crumb-0", cx));
+    act(cx, h, |w, cx| w.click("data-use", cx));
+    assert!(window_has(cx, h, "data-cancel"));
+    act(cx, h, |w, cx| {
+        w.click("data-new-folder", cx);
+        w.input("Archives 2026", cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("data-use", cx));
+    assert!(!window_has(cx, h, "data-cancel"));
+    assert_eq!(
+        data(cx).as_deref(),
+        Some("/share/CACHEDEV1_DATA/Archives 2026")
+    );
+    act(cx, h, |w, cx| w.click("data-change", cx));
+    act(cx, h, |w, cx| w.right_click("data-folder-0", cx));
+    act(cx, h, |w, cx| {
+        w.click("data-rename", cx);
+        w.input("Org data", cx);
+        w.press("enter", cx);
+    });
+    assert_eq!(data(cx).as_deref(), Some("/share/CACHEDEV1_DATA/Org data"));
+    // A folder that was there already has no menu.
+    act(cx, h, |w, cx| w.right_click("data-folder-1", cx));
+    assert!(!window_has(cx, h, "data-rename"));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(!window_has(cx, h, "data-cancel"));
+}

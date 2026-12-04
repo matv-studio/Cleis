@@ -1,5 +1,17 @@
 # Cleis — état
 
+## 04/12/2026 (0.3.8 en cours, D-197 à D-199)
+- Fait : lots 59 (D-197) et 60 (D-198 : serveur qui se met à jour, création par SSH avec
+  détection du système, macOS et Windows, 2FA par membre, colonnes de Members, menu Mac, ordre
+  des onglets, rejoindre sans attente) ; lot 61 (D-199 : dossier des données choisi sur la
+  machine, dialogue des disques et dossiers).
+- À faire avant le build 0.3.8 (demande du 04/12, option 2 choisie) : serveur joignable par
+  plusieurs adresses (le serveur annonce ses adresses dans `/v1/hello`, l'appli bascule ;
+  adresse modifiable sans rejoindre). Maquette 62 d'abord. Cas réel : NAS en 10 GbE
+  (192.168.5.38) et 1 GbE (192.168.5.216, seule joignable par le VPN) ; Stéphane, membre unique,
+  « Synced » sur 5.216 mais aucun élément : cause à trouver.
+- Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).
+
 ## 03/12/2026 soir (0.3.8 en cours, D-195, D-196)
 - Fait : envoi d'e-mails retiré (D-195) ; lecteur (taille fixe au zoom, molette, glisser, Ctrl +
   molette selon le type), droits de suppression du calendrier, icônes Cleis des modèles, bouton

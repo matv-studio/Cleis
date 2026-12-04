@@ -1230,6 +1230,8 @@ impl CleisApp {
         let port = value(&n.port).parse::<u16>().unwrap_or(22);
         let user = value(&n.user);
         let password = n.password.read(cx).value().to_string();
+        // Mockup 61a: the data folder chosen on the machine.
+        let data = n.data.clone();
         if host.is_empty() || user.is_empty() {
             j.error = Some(tr("Enter the machine's address and its account").into());
             cx.notify();
@@ -1258,9 +1260,17 @@ impl CleisApp {
                 let _ = tx.send_blocking(NasEvent::Step("Getting Cleis Server"));
                 let file = found.package(env!("CARGO_PKG_VERSION"));
                 let bytes = crate::nas::package_bytes(&file)?;
-                let code = crate::nas::install(&nas, &found, name.trim(), &bytes, None, |s| {
-                    let _ = tx.send_blocking(NasEvent::Step(s));
-                })?;
+                let code = crate::nas::install(
+                    &nas,
+                    &found,
+                    name.trim(),
+                    &bytes,
+                    None,
+                    data.as_deref(),
+                    |s| {
+                        let _ = tx.send_blocking(NasEvent::Step(s));
+                    },
+                )?;
                 let _ = tx.send_blocking(NasEvent::Step("Starting the server"));
                 let up = (0..30).any(|_| {
                     if crate::nas::answers(&nas.host) {

@@ -148,6 +148,7 @@ for theme in ${THEMES:-dark}; do
   shot "create-org-$theme" --demo --unlocked --no-org --tab settings --page join --theme $theme
   shot "create-folder-$theme" --demo --unlocked --no-org --tab settings --page join --menu create-folder --theme $theme
   shot "create-server-$theme" --demo --unlocked --no-org --tab settings --page join --menu create-server --theme $theme
+  shot "data-place-$theme" --demo --unlocked --no-org --tab settings --page join --menu data-place --theme $theme
   shot "create-server-here-$theme" --demo --unlocked --no-org --tab settings --page join --menu create-server-here --theme $theme
   shot "members-$theme" --demo --unlocked --tab settings --page members --theme $theme
   shot "members-per-member-$theme" --demo --unlocked --tab settings --page members --menu code-per-member --theme $theme

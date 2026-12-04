@@ -3153,6 +3153,14 @@ impl CleisApp {
         if self.stop_autoscroll(cx) {
             return true;
         }
+        // Mockup 61b: the name typed, the menu, then the dialog.
+        if self
+            .join_form_ref()
+            .and_then(|j| j.nas.as_ref())
+            .is_some_and(|n| n.browse.as_ref().is_some_and(|b| b.shown))
+        {
+            return self.browse_close(cx);
+        }
         let Some(s) = self.session() else {
             return false;
         };

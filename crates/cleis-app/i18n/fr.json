@@ -2842,5 +2842,22 @@
   "A vault shared with others through a place you all reach (a folder kept by OneDrive, Google Drive or a NAS, an SFTP server): no server. It shows in the side panels like an organization.": "Un coffre partagé avec d'autres par un emplacement que vous atteignez tous (un dossier tenu par OneDrive, Google Drive ou un NAS, un serveur SFTP) : sans serveur. Il apparaît dans les panneaux latéraux comme une organisation.",
   "New shared sync": "Nouvelle synchronisation partagée",
   "Not synced yet": "Pas encore synchronisé",
-  "Its settings": "Ses réglages"
+  "Its settings": "Ses réglages",
+  "Data folder": "Dossier des données",
+  "Where the organization's data lives on the machine. Change… to choose another disk or folder.": "Où vivent les données de l'organisation sur la machine. Changer… pour choisir un autre disque ou dossier.",
+  "{} · {} free": "{} · {} libres",
+  "Change…": "Changer…",
+  "Disks": "Disques",
+  "Reading the disks…": "Lecture des disques…",
+  "{} free of {}": "{} libres sur {}",
+  "Enter to create": "Entrée pour créer",
+  "No folder here": "Aucun dossier ici",
+  "empty": "vide",
+  "Made here: right-click to rename or delete": "Créé ici : clic droit pour renommer ou supprimer",
+  "Where its data goes": "Où vont ses données",
+  "Folders only: the machine's files are never shown or changed. Right-click an empty folder made here: Rename, Delete.": "Dossiers seulement : les fichiers de la machine ne sont jamais montrés ni modifiés. Clic droit sur un dossier vide créé ici : Renommer, Supprimer.",
+  "Choose or make a folder on this disk": "Choisissez ou créez un dossier sur ce disque",
+  "This name cannot be a folder's": "Ce nom ne peut pas être celui d'un dossier",
+  "A folder of this name is already there": "Un dossier de ce nom existe déjà ici",
+  "{} TB": "{} To"
 }

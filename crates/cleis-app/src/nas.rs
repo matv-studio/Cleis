@@ -49,6 +49,214 @@ pub struct Found {
     pub root: bool,
     /// The SSH server's key, as shown to the user (SHA256:…).
     pub host_key: String,
+    /// Mockup 61a: where the organization's data goes unless another folder is chosen.
+    pub data: String,
+}
+
+/// A disk (a mounted file system, a Windows drive) of the machine (mockup 61b).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disk {
+    pub name: String,
+    pub mount: String,
+    pub free: u64,
+    pub total: u64,
+}
+
+/// `df -Pk` read: the file systems worth keeping data on (1 GiB or more, not the system's own
+/// ones); `labels`: QNAP's names of its volumes (`/share/<name>` links), by mount point.
+pub fn read_df(text: &str, labels: &[(String, String)]) -> Vec<Disk> {
+    let skip_fs = [
+        "tmpfs", "devtmpfs", "overlay", "none", "udev", "map", "devfs", "shm",
+    ];
+    let skip_mount = [
+        "/boot",
+        "/dev",
+        "/run",
+        "/sys",
+        "/proc",
+        "/snap",
+        "/var/lib/docker",
+        "/System/Volumes/VM",
+        "/System/Volumes/Preboot",
+        "/System/Volumes/Update",
+        "/System/Volumes/xarts",
+        "/System/Volumes/iSCPreboot",
+        "/System/Volumes/Hardware",
+        "/private/var/vm",
+        "/mnt/HDA_ROOT",
+        "/mnt/ext",
+        "/mnt/boot_config",
+    ];
+    let mut out: Vec<Disk> = vec![];
+    for line in text.lines().skip(1) {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 6 {
+            continue;
+        }
+        let (Ok(blocks), Ok(avail)) = (f[1].parse::<u64>(), f[3].parse::<u64>()) else {
+            continue;
+        };
+        let mount = f[5..].join(" ");
+        if blocks * 1024 < 1 << 30
+            || skip_fs.iter().any(|x| f[0].starts_with(x))
+            || skip_mount
+                .iter()
+                .any(|m| mount == *m || mount.starts_with(&format!("{m}/")))
+            || out.iter().any(|d| d.mount == mount)
+        {
+            continue;
+        }
+        let name = labels
+            .iter()
+            .find(|(_, m)| *m == mount)
+            .map(|(n, _)| n.clone())
+            .unwrap_or_else(|| match mount.rsplit('/').next() {
+                Some("") | None => "/".into(),
+                Some(n) => n.to_owned(),
+            });
+        out.push(Disk {
+            name,
+            mount,
+            free: avail * 1024,
+            total: blocks * 1024,
+        });
+    }
+    out
+}
+
+/// The folders of a listing (`E <name>` empty, `F <name>` not).
+pub fn read_folders(text: &str) -> Vec<(String, bool)> {
+    let mut v: Vec<(String, bool)> = text
+        .lines()
+        .filter_map(|l| {
+            let (k, n) = l.trim_end().split_once(' ')?;
+            (!n.is_empty() && (k == "E" || k == "F")).then(|| (n.to_owned(), k == "E"))
+        })
+        .collect();
+    v.sort_by_key(|(n, _)| n.to_lowercase());
+    v
+}
+
+/// What a PowerShell string holds, quoted ('' inside).
+fn ps_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// Mockup 61b: the disks of the machine.
+pub fn disks(nas: &Nas, found: &Found) -> Result<Vec<Disk>, String> {
+    runtime()?.block_on(async {
+        let (s, _) = connect(nas).await?;
+        if found.system == System::Windows {
+            let out = exec(
+                &s,
+                "powershell -NoProfile -Command \"Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name + '|' + $_.Root + '|' + $_.Free + '|' + ($_.Used + $_.Free) }\"",
+                None,
+            )
+            .await?;
+            return Ok(out
+                .stdout
+                .lines()
+                .filter_map(|l| {
+                    let f: Vec<&str> = l.trim().split('|').collect();
+                    let (free, total) = (f.get(2)?.parse().ok()?, f.get(3)?.parse::<u64>().ok()?);
+                    (total > 0).then(|| Disk {
+                        name: format!("{}:", f[0]),
+                        mount: f[1].to_owned(),
+                        free,
+                        total,
+                    })
+                })
+                .collect());
+        }
+        let df = exec(&s, "df -Pk 2>/dev/null", None).await?;
+        let labels = if found.system == System::Qnap {
+            let l = exec(
+                &s,
+                "for l in /share/*; do [ -L \"$l\" ] && printf '%s|%s\\n' \"${l##*/}\" \"$(readlink -f \"$l\")\"; done 2>/dev/null",
+                None,
+            )
+            .await?;
+            l.stdout
+                .lines()
+                .filter_map(|x| x.split_once('|').map(|(a, b)| (a.to_owned(), b.to_owned())))
+                .collect()
+        } else {
+            vec![]
+        };
+        Ok(read_df(&df.stdout, &labels))
+    })
+}
+
+/// Mockup 61b: the folders in `path` (hidden ones left out), and whether each is empty.
+pub fn folders(nas: &Nas, found: &Found, path: &str) -> Result<Vec<(String, bool)>, String> {
+    runtime()?.block_on(async {
+        let (s, _) = connect(nas).await?;
+        let cmd = if found.system == System::Windows {
+            format!(
+                "powershell -NoProfile -Command \"Get-ChildItem -Directory -LiteralPath {} | ForEach-Object {{ if (@(Get-ChildItem -Force -LiteralPath $_.FullName).Count -eq 0) {{ 'E ' + $_.Name }} else {{ 'F ' + $_.Name }} }}\"",
+                ps_quote(path)
+            )
+        } else {
+            format!(
+                "cd -- {} && for d in */; do [ -d \"$d\" ] || continue; n=${{d%/}}; if [ -z \"$(ls -A -- \"$n\" 2>/dev/null)\" ]; then echo \"E $n\"; else echo \"F $n\"; fi; done",
+                quote(path)
+            )
+        };
+        let out = exec(&s, &cmd, None).await?;
+        if out.status != 0 && out.stdout.is_empty() {
+            return Err(out.stderr.trim().lines().last().unwrap_or("cannot read").to_owned());
+        }
+        Ok(read_folders(&out.stdout))
+    })
+}
+
+/// A change to a folder of the machine (mockup 61b).
+pub enum FolderChange {
+    Make,
+    /// Only an empty one.
+    Remove,
+    RenameTo(String),
+}
+
+/// Mockup 61b: a folder made, an empty one taken away or renamed, with the rights the install
+/// will have.
+pub fn change_folder(
+    nas: &Nas,
+    found: &Found,
+    path: &str,
+    change: &FolderChange,
+) -> Result<(), String> {
+    runtime()?.block_on(async {
+        let (s, _) = connect(nas).await?;
+        let out = if found.system == System::Windows {
+            let p = |x: &str| format!("\"{}\"", x.replace('/', "\\").replace('"', ""));
+            let cmd = match change {
+                FolderChange::Make => format!("cmd /c mkdir {}", p(path)),
+                FolderChange::Remove => format!("cmd /c rmdir {}", p(path)),
+                FolderChange::RenameTo(to) => format!("cmd /c move {} {}", p(path), p(to)),
+            };
+            exec(&s, &cmd, None).await?
+        } else {
+            let cmd = match change {
+                FolderChange::Make => format!("mkdir -p -- {}", quote(path)),
+                FolderChange::Remove => format!("rmdir -- {}", quote(path)),
+                FolderChange::RenameTo(to) => {
+                    format!("[ ! -e {t} ] && mv -- {} {t}", quote(path), t = quote(to))
+                }
+            };
+            as_root(&s, nas, found.root || found.system == System::Plain, &cmd).await?
+        };
+        if out.status != 0 {
+            return Err(out
+                .stderr
+                .trim()
+                .lines()
+                .last()
+                .unwrap_or("refused")
+                .to_owned());
+        }
+        Ok(())
+    })
 }
 
 impl Found {
@@ -228,12 +436,16 @@ pub fn probe(nas: &Nas) -> Result<Found, String> {
         if os.status != 0 || os.stdout.trim().is_empty() {
             let arch = exec(&s, "echo %PROCESSOR_ARCHITECTURE%", None).await?;
             return match arch.stdout.trim() {
-                "AMD64" => Ok(Found {
-                    system: System::Windows,
-                    arch: "x86_64",
-                    root: true,
-                    host_key,
-                }),
+                "AMD64" => {
+                    let pd = exec(&s, "echo %ProgramData%", None).await?;
+                    Ok(Found {
+                        system: System::Windows,
+                        arch: "x86_64",
+                        root: true,
+                        host_key,
+                        data: format!(r"{}\CleisServer\data", pd.stdout.trim()),
+                    })
+                }
                 other => Err(format!(
                     "Cleis Server does not run on this machine ({other})"
                 )),
@@ -244,11 +456,30 @@ pub fn probe(nas: &Nas) -> Result<Found, String> {
         if os.stdout.trim() == "Darwin" {
             system = System::Mac;
         }
+        // Mockup 61a: the usual data folder of this system.
+        let data = match system {
+            System::Qnap => {
+                let v = exec(
+                    &s,
+                    "/sbin/getcfg SHARE_DEF defVolMP -f /etc/config/def_share.info",
+                    None,
+                )
+                .await?;
+                format!("{}/.cleis-server", v.stdout.trim())
+            }
+            System::Systemd => "/var/lib/cleis-server".into(),
+            System::Mac => "/Library/Application Support/Cleis Server".into(),
+            _ => {
+                let h = exec(&s, "echo $HOME", None).await?;
+                format!("{}/.cleis-server/data", h.stdout.trim())
+            }
+        };
         Ok(Found {
             system,
             arch,
             root,
             host_key,
+            data,
         })
     })
 }
@@ -272,11 +503,14 @@ pub fn install(
     org: &str,
     package: &[u8],
     copy: Option<&[u8]>,
+    data: Option<&str>,
     step: impl Fn(&'static str),
 ) -> Result<String, String> {
     if found.system == System::Windows {
-        return install_windows(nas, org, package, copy, step);
+        return install_windows(nas, org, package, copy, data, step);
     }
+    // Mockup 61a: the data folder chosen on the machine, else the system's usual one.
+    let chosen = data.map(quote);
     runtime()?.block_on(async {
         let (s, _) = connect(nas).await?;
         step("Sending Cleis Server");
@@ -326,45 +560,58 @@ pub fn install(
 # A QPKG ends with status 10, installed or not: its start script tells.
 sh {file} >/dev/null 2>&1 || true
 [ -x /etc/init.d/CleisServer.sh ] || {{ echo 'App Center did not install Cleis Server' >&2; exit 4; }}
-D=$(/etc/init.d/CleisServer.sh data)
+{qnap_data}
 R=$(/sbin/getcfg CleisServer Install_Path -f /etc/config/qpkg.conf)
 if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this NAS' >&2; exit 3; fi
 mkdir -p \"$D\"
 \"$R/cleis-server\" {setup}
 /etc/init.d/CleisServer.sh start
-rm -rf {tmp}"
+rm -rf {tmp}",
+                qnap_data = match &chosen {
+                    // Kept where the start script reads it at every start (CleisServer.sh).
+                    Some(d) => format!(
+                        "D={d}\n/sbin/setcfg CleisServer Data \"$D\" -f /etc/config/qpkg.conf"
+                    ),
+                    None => "D=$(/etc/init.d/CleisServer.sh data)".into(),
+                }
             ),
             System::Systemd => format!(
                 "set -e
 install -m 0755 {file} /usr/local/bin/cleis-server
-D=/var/lib/cleis-server
+D={d}
+mkdir -p \"$D\"
 if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this machine' >&2; exit 3; fi
 /usr/local/bin/cleis-server {setup}
 /usr/local/bin/cleis-server install --data \"$D\"
-rm -rf {tmp}"
+rm -rf {tmp}",
+                d = chosen.clone().unwrap_or_else(|| "/var/lib/cleis-server".into())
             ),
             System::Mac => format!(
                 "set -e
 mkdir -p /usr/local/bin
 install -m 0755 {file} /usr/local/bin/cleis-server
-D='/Library/Application Support/Cleis Server'
+D={d}
 if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this Mac' >&2; exit 3; fi
 mkdir -p \"$D\"
 /usr/local/bin/cleis-server {setup}
 /usr/local/bin/cleis-server install --data \"$D\"
-rm -rf {tmp}"
+rm -rf {tmp}",
+                d = chosen
+                    .clone()
+                    .unwrap_or_else(|| "'/Library/Application Support/Cleis Server'".into())
             ),
             System::Windows => String::new(),
             System::Plain => format!(
                 "set -e
-B=\"${{CLEIS_SERVER_HOME:-$HOME/.cleis-server}}\"; D=\"$B/data\"
-mkdir -p \"$B\"
+B=\"${{CLEIS_SERVER_HOME:-$HOME/.cleis-server}}\"; D={d}
+mkdir -p \"$B\" \"$D\"
 install -m 0755 {file} \"$B/cleis-server\"
 if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this machine' >&2; exit 3; fi
 \"$B/cleis-server\" {setup}
 nohup \"$B/cleis-server\" run --data \"$D\" >\"$B/cleis-server.log\" 2>&1 </dev/null &
 echo $! >\"$B/pid\"
-rm -rf {tmp}"
+rm -rf {tmp}",
+                d = chosen.clone().unwrap_or_else(|| "\"$B/data\"".into())
             ),
         };
         step("Creating the organization");
@@ -400,6 +647,7 @@ fn install_windows(
     org: &str,
     package: &[u8],
     copy: Option<&[u8]>,
+    data: Option<&str>,
     step: impl Fn(&'static str),
 ) -> Result<String, String> {
     runtime()?.block_on(async {
@@ -439,7 +687,9 @@ fn install_windows(
             let _ = sftp.close().await;
         }
         step("Creating the organization");
-        let data = format!(r"{base}\data");
+        let data = data
+            .map(|d| d.replace('/', r"\"))
+            .unwrap_or_else(|| format!(r"{base}\data"));
         let setup = match copy {
             Some(_) => format!(r#"restore --data "{data}" "{base}\server.db.copy""#),
             None => format!(
@@ -590,6 +840,7 @@ mod tests {
             arch: "arm_64",
             root: true,
             host_key: String::new(),
+            data: String::new(),
         };
         assert_eq!(mac.package("0.3.8"), "cleis-server-macos-arm_64");
         assert_eq!(
@@ -653,6 +904,7 @@ mod tests {
             arch: "arm_64",
             root: true,
             host_key: String::new(),
+            data: String::new(),
         };
         assert_eq!(
             archive_entry(&q.package("0.2.5")).unwrap(),
@@ -720,6 +972,7 @@ mod tests {
             arch: "x86_64",
             root: true,
             host_key: String::new(),
+            data: String::new(),
         };
         assert_eq!(f.package("0.2.2"), "CleisServer_0.2.2_x86_64.qpkg");
         assert_eq!(quote("L'atelier"), r"'L'\''atelier'");
@@ -811,7 +1064,7 @@ mod tests {
         found.system = System::Plain;
         let bin = std::fs::read(server).unwrap();
         let steps = std::cell::RefCell::new(vec![]);
-        let code = install(&nas, &found, "L'atelier Example", &bin, None, |s| {
+        let code = install(&nas, &found, "L'atelier Example", &bin, None, None, |s| {
             steps.borrow_mut().push(s)
         });
         let pid = std::fs::read_to_string(home.join("pid")).unwrap_or_default();

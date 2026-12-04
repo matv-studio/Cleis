@@ -8,6 +8,7 @@ pub mod contact_import;
 pub mod contact_types;
 pub mod contacts;
 pub mod ctx;
+pub mod data_place;
 pub mod devices;
 pub mod dnd;
 pub mod emoji;

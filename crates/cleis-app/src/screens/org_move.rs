@@ -148,6 +148,8 @@ impl CleisApp {
         }
         let Some(s) = self.session() else { return };
         let place = s.join.place;
+        // Mockup 61c: the data folder chosen on the machine.
+        let data = s.join.nas.as_ref().and_then(|n| n.data.clone());
         let nas = s.join.nas.as_ref().map(|n| {
             let v = |e: &gpui_kit::Entity<gpui_kit::component::input::InputState>| {
                 e.read(cx).value().trim().to_owned()
@@ -239,7 +241,15 @@ impl CleisApp {
                         step("Getting Cleis Server");
                         let file = found.package(env!("CARGO_PKG_VERSION"));
                         let bytes = crate::nas::package_bytes(&file)?;
-                        crate::nas::install(&nas, &found, &name, &bytes, Some(&db), step)?;
+                        crate::nas::install(
+                            &nas,
+                            &found,
+                            &name,
+                            &bytes,
+                            Some(&db),
+                            data.as_deref(),
+                            step,
+                        )?;
                         step("Starting the server");
                         let up = (0..30).any(|_| {
                             if crate::nas::answers(&nas.host) {

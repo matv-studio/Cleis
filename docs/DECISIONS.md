@@ -2580,6 +2580,63 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Icônes : modèles en icônes Cleis, bouton de largeur = flèches du plein écran, poignée d'un
   fichier en haut. SMS masqué dans Allowed methods sauf serveur qui l'a encore.
 
+- **D-197 (04/12/2026) — 0.3.8 : maquettes 59 intégrées.** Validées le 03/12 au soir.
+  Carte « Sign-in with a work account » compacte (Add ▾, champs en dialogue ; renommée à la
+  demande de l'utilisateur). Formulaire du calendrier : My calendar ou l'organisation en tête
+  (`CalendarPrefs::new_org`, mémorisé ; avec des membres, l'organisation où il ira), Private en
+  bas à gauche. Un événement privé est publié dans le miroir (`MirrorItem::private`) et dessiné
+  hachuré « Busy » avec la tête de l'auteur ; dans le calendrier d'une organisation,
+  `agenda_org::veiled` le cache aux autres (affichage seulement : l'espace le garde). + New en
+  deux parties (`last_new`), clic à côté = formulaire gardé (`kept_form`). Calendrier d'un compte
+  renommé dans Cleis (`OutsideCal::rename`, `label()`). Messages au milieu de la barre du bas,
+  « Ctrl+Z » devient Undo (`undo_here`). Merge & fix : adresses vérifiées (`email_check` du cœur,
+  MX par `hickory-resolver` et le DNS du système, une question par domaine, hors fil de
+  l'interface ; démo et essais sans réseau : `mail_stand_in`, `demo_answer`), Ignore gardé dans
+  `Preferences::ignored_emails`. Lecteur : redimensionné par ses bords (`LibraryPrefs::
+  viewer_size`), outils par type (pivoter et copier une image, page et impression d'un PDF,
+  édition d'un texte ou d'un CSV : `store_file` + `purge_blobs` + `set_file`), Office par « Open
+  with… » (l'appli du système, choix C de 59m). Image d'une page à gauche / centre / droite (vue
+  `w:<px> a:l|c|r`, barre au survol, glisser de côté par tiers). Abonnements de l'organisation
+  pour tous ou des groupes : enregistrement `osub` (`work::OrgSub`) dans l'espace calendrier,
+  fondu dans les calendriers de chacun (`org_subs_follow`, `OutsideCal::org`, non retirable par
+  le membre) ; un serveur doit être en 0.3.8 pour accepter la sorte `osub`. Synchronisation
+  partagée (59g) : carte de Sync & backups qui liste les organisations en dossier partagé ou
+  SFTP ; New shared sync et Join mènent à la page Organisation. Ce qui reste de 59g : OneDrive,
+  Google Drive, NAS WebDAV et GitHub comme emplacements directs d'une organisation partagée (le
+  `Store` de `folder_store` ne connaît que dossier et SFTP), « Shares » par type de données.
+- **D-198 (04/12/2026) — 0.3.8 : maquettes 60 et demandes du 04/12.** Le serveur se met à jour
+  lui-même (60a, approche B choisie par l'utilisateur) : `POST /v1/server-update` (Perm::Admins),
+  `selfupdate.rs` lit la version sur GitHub, vérifie l'archive serveur par `SHA256SUMS`, en sort
+  le fichier de la machine (QNAP : le paquet installé par un processus à part ; Linux et macOS :
+  programme remplacé puis `exec` ; Windows : renommé à côté, service relancé par PowerShell) ;
+  l'appli suit `GET /v1/server-update` puis `/v1/hello`. Un service systemd qui tourne sous un
+  compte sans droit sur `/usr/local/bin` ne peut pas se remplacer : dit à l'admin (« update it
+  over SSH »). Création (60b) : un seul choix « Another machine (SSH) », la machine regardée après
+  une pause de saisie (`probe_ssh`), macOS (launchd, `/Library/Application Support/Cleis
+  Server`) et Windows (OpenSSH, `%ProgramData%\CleisServer`, service) ajoutés à `nas.rs` ; binaire
+  macOS dans l'archive (`macos-x64`, `macos-arm64`, fait par `mac-package.sh`, archive faite après
+  les Mac dans `release.ps1`). 2FA « Per member » (`Policy::code_per_member`, `code_for`,
+  `code_for_member` côté serveur) ; Members : colonnes « Require 2-step » et statut (On / To set
+  up / Off), Export et Last sign-in masqués (`Preferences::member_columns`, bouton Columns).
+  Menu Mac (`mac_menu.rs`, conventions macOS : Settings… ⌘,, Edit pour les boîtes de saisie).
+  Ordre des onglets par défaut : Vault, Library, Calendar, Contacts, Health, Activity, Settings.
+  Rejoindre : l'invitation lue 350 ms après la dernière lettre, seule la dernière réponse gardée
+  (`JoinForm::asked`) — cause des ~30 s d'erreur signalées.
+- **D-199 (04/12/2026) — 0.3.8 : dossier des données sur la machine (maquettes 61, validées).**
+  Une fois la machine reconnue (création ou Move…), la ligne « Data folder » montre le dossier
+  habituel (`Found::data` : QNAP `<volume par défaut>/.cleis-server`, Linux
+  `/var/lib/cleis-server`, macOS `/Library/Application Support/Cleis Server`, Windows
+  `%ProgramData%\CleisServer\data`, sans service `~/.cleis-server/data`), le disque et sa place
+  libre ; « Change… » ouvre « Where its data goes » (`screens/data_place.rs`) : disques à gauche
+  (`nas::disks`, `df -Pk` filtré, noms QNAP par les liens `/share/<nom>`, Windows `Get-PSDrive`),
+  dossiers à droite (`nas::folders`, cachés exclus), New folder, renommer ou supprimer un dossier
+  vide créé dans ce dialogue (`nas::change_folder`, avec les droits de l'installation) ; jamais
+  de fichier montré ni modifié ; le haut d'un disque n'est pas accepté seul. Le dossier choisi
+  passe à `nas::install(…, data, …)` ; QNAP : gardé dans `qpkg.conf` (`Data`) et relu par
+  `CleisServer.sh` à chaque démarrage (une mise à jour du paquet le garde). Pourquoi : un NAS a
+  plusieurs volumes (SSD, disques, USB) et l'utilisateur veut décider où vit l'organisation.
+  En suspens : les dossiers créés ici et non utilisés restent sur la machine.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

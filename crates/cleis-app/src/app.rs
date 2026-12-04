@@ -2127,7 +2127,8 @@ impl Render for CleisApp {
             Phase::Main(_) => {
                 let t = self.tokens(cx).clone();
                 let gh = crate::screens::github::dialog(self, &t, cx)
-                    .or_else(|| crate::screens::cloud::dialog(self, &t, cx));
+                    .or_else(|| crate::screens::cloud::dialog(self, &t, cx))
+                    .or_else(|| crate::screens::data_place::dialog(self, &t, cx));
                 let main = crate::screens::main::render(self, window, cx).into_any_element();
                 // Mockup 48j: the middle click's anchor; the pointer's moves set its speed; any
                 // press stops it (and does nothing else), releasing the held wheel too.
@@ -2160,6 +2161,7 @@ impl Render for CleisApp {
             let t = self.tokens(cx).clone();
             crate::screens::github::dialog(self, &t, cx)
                 .or_else(|| crate::screens::cloud::dialog(self, &t, cx))
+                .or_else(|| crate::screens::data_place::dialog(self, &t, cx))
         };
         // First launch and unlock: an empty title bar in the frame colour, so the window still
         // moves and keeps its system buttons.
