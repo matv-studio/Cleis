@@ -910,8 +910,19 @@ fn start_options(s: &Session, p: &Preferences) -> Vec<(String, String, bool)> {
     if first > 0 {
         out.push(("-".into(), String::new(), false));
     }
+    // 04/12/2026: every tab shown in the navigation, in the tabs' order.
     for (k, name) in START_IN {
-        out.push((k.into(), tr(name).into(), p.start_in == k));
+        let shown = match k {
+            "library" => p.tabs.library,
+            "calendar" => p.tabs.calendar,
+            "contacts" => p.tabs.contacts,
+            "health" => p.tabs.health,
+            "activity" => p.tabs.activity && s.all_orgs().next().is_some(),
+            _ => true,
+        };
+        if shown {
+            out.push((k.into(), tr(name).into(), p.start_in == k));
+        }
     }
     // A vault tab no longer there (tabs off, organization left): shown as All items.
     if !out.iter().any(|o| o.2)
@@ -922,10 +933,14 @@ fn start_options(s: &Session, p: &Preferences) -> Vec<(String, String, bool)> {
     out
 }
 
-const START_IN: [(&str, &str); 3] = [
+const START_IN: [(&str, &str); 7] = [
     ("all", "All items"),
     ("favorites", "Favorites"),
+    ("library", "Library"),
+    ("calendar", "Calendar"),
     ("contacts", "Contacts"),
+    ("health", "Health"),
+    ("activity", "Activity"),
 ];
 
 /// A select box of the preferences: its menu lists `(value, label, current)`; a value `"-"` is a

@@ -11803,3 +11803,35 @@ fn top_name_follows_the_view(cx: &mut TestAppContext) {
     act(cx, h, |_, _| {});
     assert!(window_has(cx, h, "top-name"));
 }
+
+/// 04/12/2026: Start in offers every tab of the navigation; Cleis opens in the one chosen.
+#[gpui_kit::test]
+fn start_in_any_tab(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.prefs.tabs.library = true;
+            s.prefs.tabs.calendar = true;
+            s.prefs.start_in = "calendar".into();
+            let _ = s.vault.set_preferences(&s.prefs);
+        }
+        cx.notify();
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.lock(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    let tab = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => Some(s.tab),
+        _ => None,
+    });
+    assert_eq!(tab, Some(Tab::Calendar));
+}

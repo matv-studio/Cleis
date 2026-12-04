@@ -1819,6 +1819,20 @@ impl CleisApp {
         if let Some(scope) = start {
             self.open_tab(Tab::Vault, Some(scope), cx);
         }
+        // 04/12/2026: Start in another tab of the navigation (when it is shown).
+        let other = self.session().and_then(|s| {
+            let t = &s.prefs.tabs;
+            match s.prefs.start_in.as_str() {
+                "library" if t.library => Some(Tab::Library),
+                "calendar" if t.calendar => Some(Tab::Calendar),
+                "health" if t.health => Some(Tab::Health),
+                "activity" if t.activity && s.all_orgs().next().is_some() => Some(Tab::Activity),
+                _ => None,
+            }
+        });
+        if let Some(tab) = other {
+            self.open_tab(tab, None, cx);
+        }
         self.open_gate(window, cx);
         self.check_accessibility(cx);
         if !cfg!(test) && !self.no_shortcuts {
