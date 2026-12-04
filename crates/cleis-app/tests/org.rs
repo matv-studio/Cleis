@@ -1362,6 +1362,18 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
             cleis_core::org::SUPER_ADMIN
         );
     });
+    // Mockup 59g: Sync & backups lists it under Shared sync; its ⋯ opens its settings.
+    lea.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.tab = Tab::Settings;
+            s.settings_page = "Sync & backups";
+        }
+        cx.notify();
+    });
+    act(cx, lh, |_, _| {});
+    assert!(window_has(cx, lh, "shared-sync-0"));
+    act(cx, lh, |w, cx| w.click("shared-sync-open-0", cx));
+    assert_eq!(session(cx, &lea, |s| s.settings_page), "Server");
     // Mockup 49l (28/11/2026): alone, Lea cannot leave: no one could let her back in. The
     // question offers Members or the organization's deletion instead; Cancel keeps everything.
     act(cx, lh, |w, cx| w.click("set-Server", cx));

@@ -2837,5 +2837,10 @@
   "Enter the machine's address and its account": "Saisis l'adresse de la machine et son compte",
   "SSH · {}": "SSH · {}",
   "Require 2-step": "Exiger la 2FA",
-  "On: this member must set up two-step verification to use the organization": "Activé : ce membre doit configurer la vérification en deux étapes pour utiliser l'organisation"
+  "On: this member must set up two-step verification to use the organization": "Activé : ce membre doit configurer la vérification en deux étapes pour utiliser l'organisation",
+  "Shared sync": "Synchronisation partagée",
+  "A vault shared with others through a place you all reach (a folder kept by OneDrive, Google Drive or a NAS, an SFTP server): no server. It shows in the side panels like an organization.": "Un coffre partagé avec d'autres par un emplacement que vous atteignez tous (un dossier tenu par OneDrive, Google Drive ou un NAS, un serveur SFTP) : sans serveur. Il apparaît dans les panneaux latéraux comme une organisation.",
+  "New shared sync": "Nouvelle synchronisation partagée",
+  "Not synced yet": "Pas encore synchronisé",
+  "Its settings": "Ses réglages"
 }

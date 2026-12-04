@@ -692,9 +692,140 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         .flex_col()
         .gap(px(16.))
         .child(head)
+        .child(shared_card(s, t, cx))
         .child(sync)
         .child(device)
         .child(backups_sec)
+}
+
+/// Mockup 59g: the vaults shared with others through a place they all reach, without a server
+/// (an organization in a shared folder, D-78): each with its place, its people and its state.
+fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let shared: Vec<&crate::org::OrgSession> = s.all_orgs().filter(|o| o.m.in_folder()).collect();
+    let mut card = section(t).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(section_title(t, tr("Shared sync")))
+            .child(hint(
+                "shared-sync-info",
+                t,
+                "A vault shared with others through a place you all reach (a folder kept by OneDrive, Google Drive or a NAS, an SFTP server): no server. It shows in the side panels like an organization.",
+            ))
+            .child(div().flex_1())
+            .child(
+                button("shared-sync-join", t, BtnKind::Ghost, true)
+                    .child(tr("Join"))
+                    .on_click(cx.listener(|this, _, _, cx| this.new_shared_sync(false, cx)))
+                    .test_support(),
+            )
+            .child(
+                button("shared-sync-new", t, BtnKind::Default, true)
+                    .child(icon("plus", 13., t.text_muted))
+                    .child(tr("New shared sync"))
+                    .on_click(cx.listener(|this, _, _, cx| this.new_shared_sync(true, cx)))
+                    .test_support(),
+            ),
+    );
+    if shared.is_empty() {
+        card = card.child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(tr("None yet")),
+        );
+    }
+    for (i, o) in shared.iter().enumerate() {
+        let place = o
+            .local
+            .folder
+            .as_ref()
+            .map(|f| f.display().to_string())
+            .unwrap_or_default();
+        let sftp = place.starts_with("sftp://");
+        let people: Vec<String> = o
+            .state
+            .as_ref()
+            .map(|st| st.members.iter().take(5).map(|m| m.name.clone()).collect())
+            .unwrap_or_default();
+        let state = match (&o.error, o.local.last_ok) {
+            (Some(_), _) => chip(t, Tone::Warn, tr("Not reached"), false),
+            (None, Some(ts)) => chip(
+                t,
+                Tone::Ok,
+                crate::trf!("Synced {}", crate::format::when(ts, cleis_core::now())),
+                false,
+            ),
+            (None, None) => chip(t, Tone::Neutral, tr("Not synced yet"), false),
+        };
+        let key = o.m.key();
+        let mut faces = div().flex().gap(px(4.)).flex_1();
+        for p in &people {
+            faces = faces.child(avatar(t, &crate::org::initials(p), 22.));
+        }
+        card = card.child(
+            row(t, false)
+                .id(SharedString::from(format!("shared-sync-{i}")))
+                .h(px(52.))
+                .child(icon(
+                    if sftp { "server" } else { "folder" },
+                    16.,
+                    t.text_muted,
+                ))
+                .child(
+                    div()
+                        .w(px(170.))
+                        .flex_none()
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(o.m.name.clone()),
+                )
+                .child(
+                    div()
+                        .w(px(220.))
+                        .flex_none()
+                        .truncate()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(place),
+                )
+                .child(faces)
+                .child(state)
+                .child(
+                    icon_button(
+                        SharedString::from(format!("shared-sync-open-{i}")),
+                        t,
+                        "more",
+                        true,
+                    )
+                    .tooltip(tip(tr("Its settings")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.activate_org(&key);
+                        this.go_to_page("Server", cx);
+                    }))
+                    .test_support(),
+                )
+                .test_support(),
+        );
+    }
+    card
+}
+
+impl CleisApp {
+    /// New shared sync (or Join): the organization page with a shared folder chosen.
+    pub fn new_shared_sync(&mut self, create: bool, cx: &mut Context<Self>) {
+        let page = if self.session().is_some_and(|s| s.org.is_some()) {
+            "Add an organization"
+        } else {
+            "Organization"
+        };
+        if create && let Some(j) = self.join_form_mut() {
+            j.place = super::org::OrgPlace::Folder;
+            j.elsewhere = false;
+        }
+        self.go_to_page(page, cx);
+    }
 }
 
 /// "Show N more" / "Show fewer" under a list of backups (mockups 49i, 50f).
