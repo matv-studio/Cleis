@@ -7,8 +7,8 @@
 set -euo pipefail
 label=$1; servers=$2; out=$3
 case $label in
-  intel)         triple=x86_64-apple-darwin;  arch=x86_64; minimum=10.15 ;;
-  apple-silicon) triple=aarch64-apple-darwin; arch=arm64;  minimum=11.0 ;;
+  intel)         triple=x86_64-apple-darwin;  arch=x86_64; minimum=10.15; qarch=x86_64; dir=macos-x64 ;;
+  apple-silicon) triple=aarch64-apple-darwin; arch=arm64;  minimum=11.0;  qarch=arm_64; dir=macos-arm64 ;;
   *) echo "unknown label: $label" >&2; exit 2 ;;
 esac
 secrets=~/Documents/MATV_LOCAL/_Outils/secrets/cleis.env
@@ -37,10 +37,16 @@ plutil -lint "$app/Contents/Info.plist"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 cp packaging/macos/Cleis.icns "$app/Contents/Resources/"
 for f in "$servers"/*; do install -m 755 "$f" "$app/Contents/Resources/server/"; done
+# Mockup 60b: the Mac's own server, for a Mac reached over SSH from this one.
+install -m 755 "$rel/cleis-server" "$app/Contents/Resources/server/cleis-server-macos-$qarch"
 cp README.md THIRD_PARTY.md crates/cleis-app/assets/fonts/OFL.txt "$app/Contents/Resources/"
 cp deploy/README.md "$app/Contents/Resources/SERVER.md"
 python3 tools/licenses.py -o "$app/Contents/Resources/THIRD_PARTY_LICENSES.txt" --target $triple cleis-app cleis-server
 codesign --force --sign - --timestamp=none "$app/Contents/MacOS/cleis-server"
+codesign --force --sign - --timestamp=none "$app/Contents/Resources/server/cleis-server-macos-$qarch"
+# 04/12/2026: the macOS server for the server archive (release.ps1 takes it back).
+mkdir -p "$out/../$dir"
+cp "$app/Contents/Resources/server/cleis-server-macos-$qarch" "$out/../$dir/cleis-server"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
 

@@ -1231,7 +1231,7 @@ impl CleisApp {
         let user = value(&n.user);
         let password = n.password.read(cx).value().to_string();
         if host.is_empty() || user.is_empty() {
-            j.error = Some(tr("Enter the NAS address and its administrator").into());
+            j.error = Some(tr("Enter the machine's address and its account").into());
             cx.notify();
             return;
         }
@@ -1252,7 +1252,7 @@ impl CleisApp {
         let (tx, rx) = async_channel::unbounded::<NasEvent>();
         cx.background_spawn(async move {
             let run = || -> Result<Membership, String> {
-                let _ = tx.send_blocking(NasEvent::Step("Looking at the NAS"));
+                let _ = tx.send_blocking(NasEvent::Step("Looking at the machine"));
                 let found = crate::nas::probe(&nas)?;
                 let _ = tx.send_blocking(NasEvent::Found(found.clone()));
                 let _ = tx.send_blocking(NasEvent::Step("Getting Cleis Server"));

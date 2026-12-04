@@ -157,6 +157,11 @@ pub struct NasForm {
     pub found: Option<crate::nas::Found>,
     /// What is being done (sending, creating), while it runs.
     pub step: Option<&'static str>,
+    /// Mockup 60b: the machine looked at once the typing pauses (the latest asked), and why
+    /// it could not be.
+    pub probing: bool,
+    pub probed: u64,
+    pub probe_error: Option<String>,
 }
 
 #[derive(Default)]
@@ -2542,18 +2547,13 @@ fn create_section(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 
 /// Mockups 47b, 47c: where the server runs, then what that place needs.
 pub(crate) fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    const WHERE: [(OrgPlace, &str, &str, &str); 3] = [
+    // Mockup 60b: one choice for every machine reached over SSH; what it runs is found there.
+    const WHERE: [(OrgPlace, &str, &str, &str); 2] = [
         (
             OrgPlace::Nas,
             "server",
-            "NAS",
-            "Cleis installs its server on your NAS over SSH (QNAP, Synology, other Linux NAS); to keep only your own vault there, Sync & backups › NAS",
-        ),
-        (
-            OrgPlace::Linux,
-            "window",
-            "Linux server",
-            "Any Linux machine you reach over SSH: a VPS, a mini PC…",
+            "Another machine (SSH)",
+            "A NAS (QNAP, Synology), a Linux server, a Mac or a Windows PC with its SSH server on: Cleis looks at what it runs and installs its server there",
         ),
         (
             OrgPlace::Here,
@@ -2603,7 +2603,10 @@ pub(crate) fn server_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>
         );
     }
     // The highlight slides to the place chosen (D-161).
-    let selected = WHERE.iter().position(|w| w.0 == j.place).unwrap_or(0);
+    let selected = WHERE
+        .iter()
+        .position(|w| w.0 == j.place || (w.0 == OrgPlace::Nas && j.place == OrgPlace::Linux))
+        .unwrap_or(0);
     let seg = crate::ui::slide_under("create-where", t, selected, seg);
     let body = if j.place.over_ssh() {
         nas_fields(j, t, cx)
@@ -2705,29 +2708,59 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let Some(n) = j.nas.as_ref() else {
         return div().child(toggle);
     };
+    // Mockup 60b: what the machine runs, said before anything is installed.
     let found = n.found.as_ref().map(|f| {
-        let what = match f.system {
-            crate::nas::System::Qnap => tr("QNAP · App Center").to_owned(),
-            crate::nas::System::Systemd => tr("Linux · service").to_owned(),
-            crate::nas::System::Plain => tr("Linux · not started with the NAS").to_owned(),
+        use crate::nas::System as S;
+        let (what, does) = match f.system {
+            S::Qnap => ("QNAP", tr("Cleis Server package, in App Center")),
+            S::Systemd => ("Linux · systemd", tr("A service started with the machine")),
+            S::Plain => ("Linux", tr("Started now, not with the machine")),
+            S::Mac => (
+                "macOS",
+                tr("A launchd service; the account must be an administrator"),
+            ),
+            S::Windows => ("Windows", tr("A Windows service and its firewall rule")),
         };
-        row(t, false)
-            .child(div().flex_1().text_color(t.text_muted).child(tr("Found")))
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
             .child(
                 div()
                     .id("nas-found")
                     .tooltip(tip(crate::trf!("SSH key {}", f.host_key)))
                     .child(chip(
                         t,
-                        if f.system == crate::nas::System::Plain {
+                        if f.system == S::Plain {
                             Tone::Warn
                         } else {
                             Tone::Ok
                         },
-                        what,
+                        format!("{what} · {}", f.arch.replace("arm_64", "arm64")),
                         true,
-                    )),
+                    ))
+                    .test_support(),
             )
+            .child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .child(does),
+            )
+    });
+    let probe_error = n.probe_error.clone().map(|e| {
+        div()
+            .id("nas-probe-error")
+            .text_size(TEXT_SM)
+            .text_color(t.warning_text)
+            .child(crate::i18n::tr_dynamic(&e))
+            .test_support()
+    });
+    let probing = n.probing.then(|| {
+        div()
+            .text_size(TEXT_SM)
+            .text_color(t.text_muted)
+            .child(tr("Looking at the machine…"))
     });
     div()
         .flex()
@@ -2739,11 +2772,7 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(12.))
                 .child(div().flex_1().child(field(
                     t,
-                    tr(if j.place == OrgPlace::Linux {
-                        "Server address"
-                    } else {
-                        "NAS address"
-                    }),
+                    tr("Address"),
                     Input::new(&n.address).id("nas-address"),
                 )))
                 .child(div().w(px(90.)).child(field(
@@ -2758,7 +2787,7 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .gap(px(12.))
                 .child(div().flex_1().child(field(
                     t,
-                    tr("Administrator"),
+                    tr("Account"),
                     Input::new(&n.user).id("nas-user"),
                 )))
                 .child(div().flex_1().child(field(
@@ -2768,6 +2797,8 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 ))),
         )
         .children(found)
+        .children(probe_error)
+        .children(probing)
         .child(toggle)
 }
 
@@ -4842,8 +4873,11 @@ pub fn join_form(window: &mut Window, cx: &mut Context<CleisApp>) -> (JoinForm, 
         password: cx.new(|cx| InputState::new(window, cx).masked(true)),
         found: None,
         step: None,
+        probing: false,
+        probed: 0,
+        probe_error: None,
     };
-    let subs = [&address, &code]
+    let mut subs: Vec<Subscription> = [&address, &code]
         .into_iter()
         .map(|e| {
             cx.subscribe_in(e, window, |this: &mut CleisApp, _, ev, _, cx| {
@@ -4853,6 +4887,16 @@ pub fn join_form(window: &mut Window, cx: &mut Context<CleisApp>) -> (JoinForm, 
             })
         })
         .collect();
+    // Mockup 60b: the machine looked at once its address, account and password are typed.
+    for e in [&nas.address, &nas.port, &nas.user, &nas.password] {
+        subs.push(
+            cx.subscribe_in(e, window, |this: &mut CleisApp, _, ev, _, cx| {
+                if let gpui_kit::component::input::InputEvent::Change = ev {
+                    this.probe_ssh(cx);
+                }
+            }),
+        );
+    }
     (
         JoinForm {
             address: Some(address),
@@ -5231,6 +5275,71 @@ impl CleisApp {
     }
 
     /// Looks the invitation code up as soon as it is complete.
+    /// Mockup 60b: what the machine runs, read over SSH 700 ms after the last letter (only the
+    /// latest answer kept); nothing is installed.
+    pub fn probe_ssh(&mut self, cx: &mut Context<Self>) {
+        if self.demo || self.no_shortcuts {
+            return;
+        }
+        let Some(n) = self.join_form_mut().and_then(|j| j.nas.as_mut()) else {
+            return;
+        };
+        let value = |e: &Entity<InputState>| e.read(cx).value().trim().to_owned();
+        let (host, port, user) = (value(&n.address), value(&n.port), value(&n.user));
+        let password = n.password.read(cx).value().to_string();
+        n.found = None;
+        n.probe_error = None;
+        n.probed += 1;
+        let asked = n.probed;
+        if host.is_empty() || user.is_empty() || password.is_empty() {
+            n.probing = false;
+            cx.notify();
+            return;
+        }
+        n.probing = true;
+        cx.notify();
+        let latest = move |app: &mut CleisApp| {
+            app.join_form_mut()
+                .and_then(|j| j.nas.as_ref())
+                .is_some_and(|n| n.probed == asked)
+        };
+        let nas = crate::nas::Nas {
+            host,
+            port: port.parse().unwrap_or(22),
+            user,
+            secret: crate::remote::Secret {
+                token: password,
+                ..Default::default()
+            },
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(700))
+                .await;
+            if !this.update(cx, |app, _| latest(app)).unwrap_or(false) {
+                return;
+            }
+            let r = cx
+                .background_spawn(async move { crate::nas::probe(&nas) })
+                .await;
+            this.update(cx, |app, cx| {
+                if !latest(app) {
+                    return;
+                }
+                if let Some(n) = app.join_form_mut().and_then(|j| j.nas.as_mut()) {
+                    n.probing = false;
+                    match r {
+                        Ok(f) => n.found = Some(f),
+                        Err(e) => n.probe_error = Some(e),
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn check_join_code(&mut self, cx: &mut Context<Self>) {
         if self.demo {
             return;
@@ -5627,6 +5736,17 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 } else {
                     OrgPlace::Here
                 };
+                // Mockup 60b: what was found on the machine.
+                if m == "create-server"
+                    && let Some(n) = j.nas.as_mut()
+                {
+                    n.found = Some(crate::nas::Found {
+                        system: crate::nas::System::Qnap,
+                        arch: "x86_64",
+                        root: false,
+                        host_key: "SHA256:example".into(),
+                    });
+                }
             }
         }
         // Mockup 54 (D-181): moving the organization, step by step.

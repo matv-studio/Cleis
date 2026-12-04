@@ -118,13 +118,8 @@ impl CleisApp {
                 .as_ref()
                 .map(|n| n.address.read(cx).value().trim().to_owned())
                 .filter(|a| !a.is_empty())
-                .map(|a| {
-                    if place == crate::screens::org::OrgPlace::Nas {
-                        crate::trf!("NAS · {}", a)
-                    } else {
-                        crate::trf!("Linux server · {}", a)
-                    }
-                }),
+                // Mockup 60b: one SSH choice, whatever the machine runs.
+                .map(|a| crate::trf!("SSH · {}", a)),
             _ => None,
         };
         let err = match (place, &to) {

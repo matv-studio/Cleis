@@ -591,7 +591,7 @@ fn organization_hosted_here(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| {
         // D-78: the server on this computer, not on a NAS.
         w.click("create-server", cx);
-        w.click("create-where-2", cx);
+        w.click("create-where-1", cx);
         w.click("create-name", cx);
         w.input("Example Studio", cx);
         w.click("create-me", cx);

@@ -3,7 +3,7 @@
 # the user's WSL (Ubuntu 22.04, D-188). Same steps as the server-linux and server-qnap jobs of
 # .github/workflows/release.yml: keep them in step. arm64 is cross-built with cargo-zigbuild.
 # Usage: tools/local/linux-build.sh <commit> <output dir>   (output: a Windows path under /mnt/c is fine)
-#        tools/local/linux-build.sh archive <commit> <output dir> <Windows server dir>
+#        tools/local/linux-build.sh archive <commit> <output dir> <Windows server dir> [<macOS servers dir>]
 #   The first builds the servers and QNAP packages and lays the server archive out in
 #   ~/build/archive; the second (after the Windows build) adds windows-x64 and zips it.
 # Repository copy and build cache: ~/build/cleis inside WSL (never cleaned here).
@@ -16,6 +16,14 @@ if [ "$1" = archive ]; then
   mkdir -p "$d/windows-x64"
   install -m 755 "$win/cleis-server.exe" "$d/windows-x64/cleis-server.exe"
   install -m 644 "$win/THIRD_PARTY_LICENSES.txt" "$d/windows-x64/THIRD_PARTY_LICENSES.txt"
+  # 04/12/2026 (mockup 60b): the macOS servers built on the iMac (macos-x64, macos-arm64).
+  if [ -n "${5:-}" ]; then
+    for m in macos-x64 macos-arm64; do
+      [ -f "$5/$m/cleis-server" ] || { echo "missing $5/$m/cleis-server" >&2; exit 1; }
+      rm -rf "$d/$m"; mkdir -p "$d/$m"
+      install -m 755 "$5/$m/cleis-server" "$d/$m/cleis-server"
+    done
+  fi
   rm -f "$HOME/build/archive/$name.zip"
   (cd "$HOME/build/archive" && zip -qry "$name.zip" "$name")
   mkdir -p "$out/dist"

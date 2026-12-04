@@ -55,12 +55,6 @@ Check 'Linux build'
 Step 'Windows'
 & "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist" -WinServer "$out\win-server"; Check 'Windows build'
 
-Step 'Server archive (WSL)'
-# 03/12/2026: the disk was held again here, after the Windows build (another session's VM).
-Wait-Wsl
-wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' archive $sha '$wslOut' '$wslOut/win-server'"
-Check 'server archive'
-
 # The iMac's output folder of this version starts empty: a disk image of an earlier build of the
 # same version (tag removed and set again) would come back with the new ones.
 ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "rm -rf ~/Documents/MATV_LOCAL/Cleis/$Version"; Check 'iMac reachable'
@@ -72,6 +66,18 @@ foreach ($label in 'apple-silicon', 'intel') {
   Check "Mac $label"
 }
 scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*-$short-*.dmg" "$out\dist\"; Check 'disk images from the iMac'
+# 04/12/2026 (mockup 60b): the macOS servers, for the server archive (made after the Macs).
+New-Item -ItemType Directory -Force "$out\mac-server\macos-x64", "$out\mac-server\macos-arm64" | Out-Null
+foreach ($m in 'macos-x64', 'macos-arm64') {
+  scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/$m/cleis-server" "$out\mac-server\$m\cleis-server"; Check "macOS server $m"
+}
+
+Step 'Server archive (WSL)'
+# 03/12/2026: the disk was held again here, after the Windows build (another session's VM).
+Wait-Wsl
+wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' archive $sha '$wslOut' '$wslOut/win-server' '$wslOut/mac-server'"
+Check 'server archive'
+
 
 Step 'SHA256SUMS'
 $expected = "Cleis-$($Version.Substring(1))-$short-macos-apple-silicon.dmg", "Cleis-$($Version.Substring(1))-$short-macos-intel.dmg",

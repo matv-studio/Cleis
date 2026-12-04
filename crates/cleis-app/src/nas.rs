@@ -34,6 +34,10 @@ pub enum System {
     Systemd,
     /// No way to start with the system that Cleis knows: started now, in the account's home.
     Plain,
+    /// macOS: a launchd daemon (mockup 60b).
+    Mac,
+    /// Windows with its OpenSSH server: a Windows service and its firewall rule (mockup 60b).
+    Windows,
 }
 
 /// What the NAS runs (read before anything is installed).
@@ -52,6 +56,8 @@ impl Found {
     pub fn package(&self, version: &str) -> String {
         match self.system {
             System::Qnap => format!("CleisServer_{version}_{}.qpkg", self.arch),
+            System::Mac => format!("cleis-server-macos-{}", self.arch),
+            System::Windows => "cleis-server.exe".into(),
             _ => format!("cleis-server-{}", self.arch),
         }
     }
@@ -217,8 +223,27 @@ const PROBE: &str = "uname -m; id -u; \
 pub fn probe(nas: &Nas) -> Result<Found, String> {
     runtime()?.block_on(async {
         let (s, host_key) = connect(nas).await?;
+        // A Windows machine's shell has no `uname` (mockup 60b).
+        let os = exec(&s, "uname -s", None).await?;
+        if os.status != 0 || os.stdout.trim().is_empty() {
+            let arch = exec(&s, "echo %PROCESSOR_ARCHITECTURE%", None).await?;
+            return match arch.stdout.trim() {
+                "AMD64" => Ok(Found {
+                    system: System::Windows,
+                    arch: "x86_64",
+                    root: true,
+                    host_key,
+                }),
+                other => Err(format!(
+                    "Cleis Server does not run on this machine ({other})"
+                )),
+            };
+        }
         let out = exec(&s, PROBE, None).await?;
-        let (system, arch, root) = read_probe(&out.stdout)?;
+        let (mut system, arch, root) = read_probe(&out.stdout)?;
+        if os.stdout.trim() == "Darwin" {
+            system = System::Mac;
+        }
         Ok(Found {
             system,
             arch,
@@ -249,6 +274,9 @@ pub fn install(
     copy: Option<&[u8]>,
     step: impl Fn(&'static str),
 ) -> Result<String, String> {
+    if found.system == System::Windows {
+        return install_windows(nas, org, package, copy, step);
+    }
     runtime()?.block_on(async {
         let (s, _) = connect(nas).await?;
         step("Sending Cleis Server");
@@ -315,6 +343,18 @@ if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this mac
 /usr/local/bin/cleis-server install --data \"$D\"
 rm -rf {tmp}"
             ),
+            System::Mac => format!(
+                "set -e
+mkdir -p /usr/local/bin
+install -m 0755 {file} /usr/local/bin/cleis-server
+D='/Library/Application Support/Cleis Server'
+if [ -f \"$D/server.db\" ]; then echo 'An organization already lives on this Mac' >&2; exit 3; fi
+mkdir -p \"$D\"
+/usr/local/bin/cleis-server {setup}
+/usr/local/bin/cleis-server install --data \"$D\"
+rm -rf {tmp}"
+            ),
+            System::Windows => String::new(),
             System::Plain => format!(
                 "set -e
 B=\"${{CLEIS_SERVER_HOME:-$HOME/.cleis-server}}\"; D=\"$B/data\"
@@ -330,6 +370,88 @@ rm -rf {tmp}"
         step("Creating the organization");
         let root = found.root || found.system == System::Plain;
         let out = as_root(&s, nas, root, &script).await?;
+        if out.status != 0 {
+            let why = out
+                .stderr
+                .lines()
+                .map(str::trim)
+                .rfind(|l| !l.is_empty())
+                .unwrap_or("installation failed")
+                .to_owned();
+            return Err(why);
+        }
+        if copy.is_some() {
+            return Ok(String::new());
+        }
+        code_in(&out.stdout).ok_or_else(|| "no invitation code printed".into())
+    })
+}
+
+/// A word for Windows' `cmd`, between double quotes (no quote inside).
+fn cmd_quote(s: &str) -> String {
+    format!("\"{}\"", s.replace(['"', '%', '^', '&', '|', '<', '>'], ""))
+}
+
+/// Windows (mockup 60b): the program sent to `%ProgramData%\\CleisServer` over SFTP, the
+/// organization created there and the service installed (an administrator's account: its SSH
+/// session is elevated).
+fn install_windows(
+    nas: &Nas,
+    org: &str,
+    package: &[u8],
+    copy: Option<&[u8]>,
+    step: impl Fn(&'static str),
+) -> Result<String, String> {
+    runtime()?.block_on(async {
+        let (s, _) = connect(nas).await?;
+        step("Sending Cleis Server");
+        let base = r"%ProgramData%\CleisServer";
+        let mk = exec(&s, &format!(r#"cmd /c if not exist "{base}" mkdir "{base}""#), None).await?;
+        if mk.status != 0 {
+            return Err(mk.stderr.trim().to_owned());
+        }
+        let root = exec(&s, "echo %ProgramData%", None).await?;
+        let pd = root.stdout.trim().replace('\\', "/");
+        let dir = format!("/{pd}/CleisServer");
+        {
+            let ch = s.channel_open_session().await.map_err(|e| e.to_string())?;
+            ch.request_subsystem(true, "sftp")
+                .await
+                .map_err(|e| e.to_string())?;
+            let sftp = SftpSession::new(ch.into_stream())
+                .await
+                .map_err(|e| format!("SFTP: {e}"))?;
+            use tokio::io::AsyncWriteExt;
+            let mut f = sftp
+                .create(format!("{dir}/cleis-server.exe"))
+                .await
+                .map_err(|e| format!("cleis-server.exe: {e}"))?;
+            f.write_all(package).await.map_err(|e| e.to_string())?;
+            f.shutdown().await.map_err(|e| e.to_string())?;
+            if let Some(db) = copy {
+                let mut f = sftp
+                    .create(format!("{dir}/server.db.copy"))
+                    .await
+                    .map_err(|e| format!("server.db: {e}"))?;
+                f.write_all(db).await.map_err(|e| e.to_string())?;
+                f.shutdown().await.map_err(|e| e.to_string())?;
+            }
+            let _ = sftp.close().await;
+        }
+        step("Creating the organization");
+        let data = format!(r"{base}\data");
+        let setup = match copy {
+            Some(_) => format!(r#"restore --data "{data}" "{base}\server.db.copy""#),
+            None => format!(
+                r#"init --data "{data}" --org {} --host {}"#,
+                cmd_quote(org),
+                cmd_quote(&nas.host)
+            ),
+        };
+        let script = format!(
+            r#"cmd /c if exist "{data}\server.db" (echo An organization already lives on this machine 1>&2 & exit 3) else ("{base}\cleis-server.exe" {setup} && "{base}\cleis-server.exe" install --data "{data}")"#
+        );
+        let out = exec(&s, &script, None).await?;
         if out.status != 0 {
             let why = out
                 .stderr
@@ -414,6 +536,9 @@ fn archive_entry(file: &str) -> Option<String> {
     match file {
         "cleis-server-x86_64" => Some("linux-x64/cleis-server".into()),
         "cleis-server-arm_64" => Some("linux-arm64/cleis-server".into()),
+        "cleis-server-macos-x86_64" => Some("macos-x64/cleis-server".into()),
+        "cleis-server-macos-arm_64" => Some("macos-arm64/cleis-server".into()),
+        "cleis-server.exe" => Some("windows-x64/cleis-server.exe".into()),
         _ => None,
     }
 }
@@ -457,6 +582,30 @@ pub fn answers(host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_and_windows_files() {
+        let mac = Found {
+            system: System::Mac,
+            arch: "arm_64",
+            root: true,
+            host_key: String::new(),
+        };
+        assert_eq!(mac.package("0.3.8"), "cleis-server-macos-arm_64");
+        assert_eq!(
+            archive_entry(&mac.package("0.3.8")).as_deref(),
+            Some("macos-arm64/cleis-server")
+        );
+        let win = Found {
+            system: System::Windows,
+            ..mac
+        };
+        assert_eq!(
+            archive_entry(&win.package("0.3.8")).as_deref(),
+            Some("windows-x64/cleis-server.exe")
+        );
+        assert_eq!(cmd_quote("Studio \"A\" & B"), "\"Studio A  B\"");
+    }
 
     /// A server archive as the release workflow makes it (top folder, deflate).
     fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {

@@ -2825,5 +2825,15 @@
   "The server downloads it from GitHub, checks it against SHA256SUMS, replaces itself and restarts. Members are offline for a few seconds.": "Le serveur la télécharge depuis GitHub, la vérifie avec SHA256SUMS, se remplace et redémarre. Les membres sont hors ligne quelques secondes.",
   "The server did not come back with the new version": "Le serveur n'est pas revenu avec la nouvelle version",
   "Server updated to {}": "Serveur mis à jour en {}",
-  "Server not updated: {}": "Serveur non mis à jour : {}"
+  "Server not updated: {}": "Serveur non mis à jour : {}",
+  "Another machine (SSH)": "Une autre machine (SSH)",
+  "A NAS (QNAP, Synology), a Linux server, a Mac or a Windows PC with its SSH server on: Cleis looks at what it runs and installs its server there": "Un NAS (QNAP, Synology), un serveur Linux, un Mac ou un PC Windows avec son serveur SSH actif : Cleis regarde ce qu'il fait tourner et y installe son serveur",
+  "Cleis Server package, in App Center": "Paquet Cleis Server, dans App Center",
+  "A service started with the machine": "Un service lancé avec la machine",
+  "Started now, not with the machine": "Lancé maintenant, pas avec la machine",
+  "A launchd service; the account must be an administrator": "Un service launchd ; le compte doit être administrateur",
+  "A Windows service and its firewall rule": "Un service Windows et sa règle de pare-feu",
+  "Looking at the machine…": "Examen de la machine…",
+  "Enter the machine's address and its account": "Saisis l'adresse de la machine et son compte",
+  "SSH · {}": "SSH · {}"
 }
