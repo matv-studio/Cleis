@@ -11761,3 +11761,45 @@ fn server_data_folder_chosen(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.press("escape", cx));
     assert!(!window_has(cx, h, "data-cancel"));
 }
+
+/// 04/12/2026: the name at the top left follows the picture at the top right: the
+/// organization's in its vault, Library or contacts, yours elsewhere.
+#[gpui_kit::test]
+fn top_name_follows_the_view(cx: &mut TestAppContext) {
+    use cleis_app::app::Scope;
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase {
+            cleis_app::demo::org(s);
+        }
+    });
+    let name = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => cleis_app::screens::main::top_name(s),
+            _ => String::new(),
+        })
+    };
+    let mine = name(cx);
+    assert_ne!(mine, "Example Studio");
+    for tab in [Tab::Vault, Tab::Library, Tab::Contacts] {
+        app.update(cx, |a, cx| {
+            if let Phase::Main(s) = &mut a.phase {
+                let k = s.org.as_ref().unwrap().m.key();
+                s.tab = tab;
+                s.scope = Scope::Org(k);
+                s.library.open = None;
+            }
+            cx.notify();
+        });
+        assert_eq!(name(cx), "Example Studio", "{tab:?}");
+    }
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.tab = Tab::Settings;
+        }
+        cx.notify();
+    });
+    assert_eq!(name(cx), mine);
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "top-name"));
+}

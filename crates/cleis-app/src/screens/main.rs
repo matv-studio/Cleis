@@ -766,16 +766,9 @@ fn topbar(
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
-                        .child(if s.vault_tabs() {
-                            s.org
-                                .as_ref()
-                                .and_then(|o| o.me().map(|m| m.name.clone()))
-                                .unwrap_or_else(|| s.personal_name())
-                        } else {
-                            s.org
-                                .as_ref()
-                                .map_or_else(|| s.personal_name(), |o| o.m.name.clone())
-                        }),
+                        // 04/12/2026: as the picture at the top right: the organization shown
+                        // (its vault, Library or contacts), else you.
+                        .child(div().id("top-name").child(top_name(s)).test_support()),
                 ),
         )
         .child(nav)
@@ -3556,5 +3549,21 @@ impl CleisApp {
         }
         s.toast = Some(crate::trf!("{} moved to the trash", n).into());
         cx.notify();
+    }
+}
+
+/// The name at the top left (04/12/2026): the organization whose vault, Library or contacts are
+/// shown, else the profile's name (the personal vault's when none is set).
+pub fn top_name(s: &Session) -> String {
+    match super::org::org_in_view(s) {
+        Some(o) => o.m.name.clone(),
+        None => {
+            let p = super::profile::effective(s);
+            if p.name.trim().is_empty() {
+                s.personal_name()
+            } else {
+                p.name
+            }
+        }
     }
 }

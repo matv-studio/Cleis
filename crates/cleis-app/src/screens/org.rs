@@ -3958,6 +3958,14 @@ pub fn org_in_view(s: &Session) -> Option<&OrgSession> {
                 _ => None,
             },
         },
+        // 04/12/2026: the page open says whose Library it is; else the tab's organization.
+        Tab::Library => match s.library.open.and_then(|p| s.library.nodes.get(&p)) {
+            Some(n) => s.org_of(n.space),
+            None => match &s.scope {
+                Scope::Org(k) => s.all_orgs().find(|o| o.m.key() == *k),
+                _ => None,
+            },
+        },
         _ => None,
     }
 }
