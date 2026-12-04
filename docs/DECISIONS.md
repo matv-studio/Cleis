@@ -2636,6 +2636,21 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   `CleisServer.sh` à chaque démarrage (une mise à jour du paquet le garde). Pourquoi : un NAS a
   plusieurs volumes (SSD, disques, USB) et l'utilisateur veut décider où vit l'organisation.
   En suspens : les dossiers créés ici et non utilisés restent sur la machine.
+- **D-200 (04/12/2026) — 0.3.8 : un serveur joignable par plusieurs adresses (maquettes 62,
+  validées ; option 2 choisie).** Cas réel : un NAS avec une carte 10 GbE (192.168.5.38) et une
+  carte 1 GbE (192.168.5.216), seule la seconde joignable par le VPN. Le serveur lit ses cartes
+  (`addresses.rs`, crate `if-addrs` ; IPv4, ni boucle, ni lien local, ni pont virtuel ; vitesse
+  par `/sys/class/net` sous Linux ; seulement les adresses écoutées si `listen` en nomme) et les
+  donne dans `/v1/hello` (`Hello::addresses`, port pris de l'en-tête Host), moins celles que
+  les admins éteignent, plus celles qu'ils ajoutent (`[addresses] off / added` de
+  `cleis-server.toml`, `GET/POST /v1/addresses`, Perm::Admins). L'appli garde la liste dans la
+  membership (`Membership::addresses`, et `mine` : ajoutées sur cet ordinateur) ; quand
+  l'adresse en usage ne répond pas (`NetError::Unreachable`), `sync_job` essaie les autres
+  (`answers_at`, 3 s, même épinglage) et continue sur la première qui répond, gardée ensuite
+  en tête. Pastille « +N » de la ligne Address (états, Try now, Use first, Add an address…),
+  carte Addresses pour les admins. Pourquoi : rejoindre et synchroniser depuis n'importe quel
+  réseau sans réglage, le certificat garantissant que c'est le même serveur. En suspens : un
+  serveur avant 0.3.8 ne donne rien (l'adresse tapée seule) ; IPv6 non donnée.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

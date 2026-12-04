@@ -18,7 +18,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    profile|devices|spaces|server-here|shortcuts] [--menu filter|columns|new-column|open-code|invite|invite-code|
    new-role|new-space|rekey|server-code|super-admin|rename-space|delete-space|new-folder|folder-menu|
    delete-folder|create-elsewhere|create-folder|server-sms|server-identity|place-github|place-sftp|
-   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-transfer|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|data-place|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
+   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-transfer|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|data-place|addresses|addresses-menu|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
@@ -458,6 +458,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   et garde les dossiers créés. Démo et essais : machine fictive (`fake_disks`, `fake_tree`),
   `--menu data-place`. Le formulaire de création n'existe qu'au premier dessin :
   `ensure_org_inputs` avant de le remplir (démo).
+- Adresses du serveur (D-200) : `Membership::address` = celle en usage (la dernière qui a
+  répondu), `addresses` (données par le serveur), `mine` (ajoutées ici) ; `Membership::others`
+  dans l'ordre d'essai. Le changement d'adresse arrive par `Outcome::Done` (`conn.client.address`)
+  et s'enregistre après la fin de l'emprunt de `o` (`keep_members`). Démo : `--menu
+  addresses-menu`. Essai : `server_reached_at_another_address` (127.0.0.1:1 ne répond pas).
 - Lecteur de la Library (D-194) : fenêtre par défaut (`viewer-window`), `Viewer::full` pour tout
   l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation. Une seule mise
   en page : `viewer-window` existe dans les deux états, sa taille suit un ressort

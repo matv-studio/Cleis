@@ -1504,6 +1504,8 @@ pub fn org(s: &mut crate::app::Session) {
             address: "vault.example-studio.lan:8443".into(),
             pins: vec![cleis_crypto::hex(&cert)],
             member: lea,
+            addresses: vec![],
+            mine: vec![],
         },
         token: None,
         local: crate::org::Local {
@@ -1649,6 +1651,8 @@ pub fn second_org(s: &mut crate::app::Session) {
             address: "vault.example-acme.com:8443".into(),
             pins: vec![],
             member: me.id,
+            addresses: vec![],
+            mine: vec![],
         },
         token: None,
         local: crate::org::Local {

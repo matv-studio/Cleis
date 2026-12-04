@@ -2859,5 +2859,15 @@
   "Choose or make a folder on this disk": "Choisissez ou créez un dossier sur ce disque",
   "This name cannot be a folder's": "Ce nom ne peut pas être celui d'un dossier",
   "A folder of this name is already there": "Un dossier de ce nom existe déjà ici",
-  "{} TB": "{} To"
+  "{} TB": "{} To",
+  "Addresses of this server": "Adresses de ce serveur",
+  "The server gives its addresses at each sync. Cleis tries them in order, keeps the one that answers and checks the same certificate on each. An address added here stays on this computer.": "Le serveur donne ses adresses à chaque synchronisation. Cleis les essaie dans l'ordre, garde celle qui répond et vérifie le même certificat sur chacune. Une adresse ajoutée ici reste sur cet ordinateur.",
+  "Answers": "Répond",
+  "Not tried": "Pas essayée",
+  "Try now": "Essayer",
+  "Use first": "Utiliser en premier",
+  "Add an address…": "Ajouter une adresse…",
+  "The server's network cards, read by the server. On: given to members' Cleis, which use the first that answers. Add: a name (DNS) or an address the server cannot see, such as a router's public one.": "Les cartes réseau du serveur, lues par lui. Allumée : donnée aux Cleis des membres, qui prennent la première qui répond. Ajouter : un nom (DNS) ou une adresse que le serveur ne voit pas, comme l'adresse publique d'un routeur.",
+  "Port {}": "Port {}",
+  "Added": "Ajoutée"
 }

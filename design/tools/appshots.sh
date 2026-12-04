@@ -159,6 +159,7 @@ for theme in ${THEMES:-dark}; do
   shot "encryption-$theme" --demo --unlocked --tab settings --page encryption --theme $theme
   shot "rekey-$theme" --demo --unlocked --tab settings --page encryption --menu rekey --theme $theme
   shot "server-$theme" --demo --unlocked --tab settings --page server --theme $theme
+  shot "addresses-$theme" --demo --unlocked --tab settings --page server --menu addresses-menu --theme $theme
   shot "org-calendar-$theme" --demo --unlocked --tab settings --page org-calendar --menu org-subscribe --theme $theme
   shot "join-$theme" --demo --no-org --unlocked --tab settings --page join --theme $theme
   shot "create-elsewhere-$theme" --demo --no-org --unlocked --tab settings --page join --menu create-elsewhere --theme $theme

@@ -5,11 +5,9 @@
   détection du système, macOS et Windows, 2FA par membre, colonnes de Members, menu Mac, ordre
   des onglets, rejoindre sans attente) ; lot 61 (D-199 : dossier des données choisi sur la
   machine, dialogue des disques et dossiers).
-- À faire avant le build 0.3.8 (demande du 04/12, option 2 choisie) : serveur joignable par
-  plusieurs adresses (le serveur annonce ses adresses dans `/v1/hello`, l'appli bascule ;
-  adresse modifiable sans rejoindre). Maquette 62 d'abord. Cas réel : NAS en 10 GbE
-  (192.168.5.38) et 1 GbE (192.168.5.216, seule joignable par le VPN) ; Stéphane, membre unique,
-  « Synced » sur 5.216 mais aucun élément : cause à trouver.
+- Lot 62 (D-200, maquettes validées le 04/12) : serveur joignable par plusieurs adresses, fait.
+  Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
+  (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).
 
 ## 03/12/2026 soir (0.3.8 en cours, D-195, D-196)

@@ -228,6 +228,16 @@ pub struct OrgUi {
     pub sending: Option<super::sending::SendingUi>,
     /// D-181: this organization moved and the app followed: where it is now, and when.
     pub moved_to: Option<(String, i64)>,
+    /// Mockup 62 (D-200): the addresses tried, and whether each answered.
+    pub reach: std::collections::BTreeMap<String, bool>,
+    /// The address box adds one on this computer (Add an address…) rather than changing it.
+    pub address_adds: bool,
+    /// Mockup 62b: the server's addresses as its admins see them, asked once per page.
+    pub addresses: Option<cleis_core::org::ServerAddresses>,
+    pub addresses_asked: bool,
+    pub address_new: Option<(Entity<InputState>, Subscription)>,
+    /// Mockup 62a2: the address whose actions are shown (Try now, Use first, Remove).
+    pub addr_menu: Option<String>,
 }
 
 /// The organization's password typed twice (mockup 42f, D-98).
@@ -249,7 +259,14 @@ pub struct DeleteOrgForm {
 impl OrgUi {
     /// Escape: the open menu first, then the open dialog. Returns whether one was open.
     pub fn close_top(&mut self) -> bool {
-        if self.menu.take().is_some() || self.address.take().is_some() {
+        if self.addr_menu.take().is_some() {
+            return true;
+        }
+        self.address_adds = false;
+        if self.menu.take().is_some()
+            || self.address.take().is_some()
+            || self.address_new.take().is_some()
+        {
             return true;
         }
         if self
@@ -2292,12 +2309,16 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                     ))
                                     .child(o.m.address.clone())
                                     .on_click(cx.listener(|this, _, window, cx| {
+                                        if let Some(o) = org_mut(this) {
+                                            o.ui.address_adds = false;
+                                        }
                                         this.edit_server_address(window, cx)
                                     }))
                                     .test_support()
                                     .into_any_element(),
                             })
-                            .child(status),
+                            .child(status)
+                            .children(super::addresses::more_chip(o, t, cx)),
                     )
                 })
                 .child(
@@ -2353,6 +2374,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         ),
                 ),
         )
+        .children(super::addresses::card(s, t, cx))
         .children(server_keys(s, t, cx))
         // Mockup 57 (D-187): what the server sends with, set from here.
         .when(super::sending::shown(s), |d| {
@@ -7089,6 +7111,22 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         "server-update" => {
             super::sending::DEMO_UPDATE.with(|d| d.set(true));
         }
+        // Mockups 62a, 62a2: reached through the 1 GbE card, the 10 GbE one not answering.
+        "addresses" | "addresses-menu" => {
+            if let Some(o) = org_mut(app) {
+                o.m.address = "192.168.5.216:8443".into();
+                o.m.addresses = vec![
+                    "192.168.5.38:8443".into(),
+                    "192.168.5.216:8443".into(),
+                    "vault.example-studio.lan:8443".into(),
+                ];
+                o.ui.reach.insert("192.168.5.38:8443".into(), false);
+                if m == "addresses-menu" {
+                    o.ui.menu = Some(OrgMenu::Policy("addresses"));
+                    o.ui.addr_menu = Some("192.168.5.38:8443".into());
+                }
+            }
+        }
         "signin-dialog" => {
             super::sending::DEMO_DIALOG.with(|d| d.set(Some("google")));
         }
@@ -7808,8 +7846,16 @@ impl CleisApp {
     /// another server at that address is refused.
     pub fn edit_server_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(o) = org_mut(self) else { return };
-        let current = o.m.address.clone();
-        let input = cx.new(|cx| InputState::new(window, cx));
+        // Mockup 62a2: Add an address… starts empty.
+        let current = if o.ui.address_adds {
+            String::new()
+        } else {
+            o.m.address.clone()
+        };
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr("host:port, e.g. vault.example-studio.lan:8443"))
+        });
         input.update(cx, |i, cx| {
             i.set_value(current, window, cx);
             i.focus(window, cx);
@@ -7839,6 +7885,18 @@ impl CleisApp {
             return;
         }
         let Some(s) = self.session() else { return };
+        if let Some(o) = s.org.as_mut()
+            && std::mem::take(&mut o.ui.address_adds)
+        {
+            // Mockup 62a2: Add an address…: kept on this computer, tried after the others.
+            o.ui.address = None;
+            if o.m.address != value && !o.m.mine.iter().any(|a| a == value) {
+                o.m.mine.push(value.to_owned());
+                crate::org::save_memberships(s);
+            }
+            cx.notify();
+            return;
+        }
         if let Some(o) = s.org.as_mut() {
             o.ui.address = None;
             if o.m.address != value {

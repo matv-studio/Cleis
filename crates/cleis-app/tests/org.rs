@@ -2303,3 +2303,59 @@ fn server_update_asked_from_settings(cx: &mut TestAppContext) {
     assert!(failed(cx), "said not updated");
     assert_eq!(version(cx).as_deref(), Some(env!("CARGO_PKG_VERSION")));
 }
+
+/// Mockup 62 (D-200): the address in use stops answering: the sync goes on at another one that
+/// answers with the same certificate; the menu of the Address row puts one first.
+#[gpui_kit::test]
+fn server_reached_at_another_address(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("srv"));
+    let (h, app) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, h, &addr, &code, Some("Lea Martin"));
+    sync(cx, &app);
+    // Nothing answers on port 1 of this machine.
+    let dead = "127.0.0.1:1".to_owned();
+    let (d2, a2) = (dead.clone(), addr.clone());
+    app.update(cx, move |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(o) = s.org.as_mut()
+        {
+            o.m.address = d2;
+            o.m.mine = vec![a2];
+            o.token = None;
+        }
+        cx.notify();
+    });
+    sync(cx, &app);
+    let (now, reach, mine) = session(cx, &app, |s| {
+        let o = s.org.as_ref().unwrap();
+        (o.m.address.clone(), o.ui.reach.clone(), o.m.mine.clone())
+    });
+    assert_eq!(now, addr, "switched to the one that answers");
+    assert_eq!(reach.get(&dead), Some(&false));
+    assert_eq!(reach.get(&addr), Some(&true));
+    assert_eq!(mine, vec![addr.clone()]);
+    // Use first, from the menu of the Address row.
+    let d3 = dead.clone();
+    app.update(cx, move |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            if let Some(o) = s.org.as_mut() {
+                o.m.mine.push(d3);
+            }
+            s.tab = Tab::Settings;
+            s.settings_page = "Server";
+        }
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    act(cx, h, |w, cx| w.click("addr-more", cx));
+    act(cx, h, |w, cx| w.click("addr-more-1", cx));
+    act(cx, h, |w, cx| w.click("addr-first", cx));
+    let now = session(cx, &app, |s| s.org.as_ref().unwrap().m.address.clone());
+    assert_eq!(now, dead);
+    // The next sync comes back to the one that answers.
+    sync(cx, &app);
+    let now = session(cx, &app, |s| s.org.as_ref().unwrap().m.address.clone());
+    assert_eq!(now, addr);
+}

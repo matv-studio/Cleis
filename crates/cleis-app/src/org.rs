@@ -38,6 +38,12 @@ pub struct Membership {
     /// SHA-256 of the certificates trusted, hex.
     pub pins: Vec<String>,
     pub member: MemberId,
+    /// Mockup 62 (D-200): the other addresses the server gave (`host:port`), and those added on
+    /// this computer; `address` is the one in use (the last that answered).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mine: Vec<String>,
 }
 
 /// `Membership::address` of an organization in a shared folder (D-78): the folder itself is
@@ -47,6 +53,17 @@ pub const FOLDER: &str = "folder";
 impl Membership {
     pub fn key(&self) -> String {
         self.org.to_string()
+    }
+
+    /// Mockup 62a: every address but the one in use, those added here first.
+    pub fn others(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for a in self.mine.iter().chain(&self.addresses) {
+            if *a != self.address && !out.contains(a) {
+                out.push(a.clone());
+            }
+        }
+        out
     }
 
     pub fn in_folder(&self) -> bool {
@@ -261,6 +278,8 @@ pub struct Conn {
     pub pin: Option<Zeroizing<String>>,
     /// Shared folder (D-78): no server, the API answered in the app.
     pub folder: Option<FolderSpec>,
+    /// Mockup 62 (D-200): where to try when the address in use does not answer.
+    pub others: Vec<String>,
 }
 
 /// The shared folder's API, opened if needed (rebuilds the copy: off the interface thread).
@@ -393,6 +412,9 @@ pub enum Outcome {
         state: Box<State>,
         /// Changes the server refused (`(kind, id)`): the server's version comes back.
         refused: Vec<(String, String)>,
+        /// Mockup 62: the server's addresses (`None`: it gave none), those that did not answer.
+        addresses: Option<Vec<String>>,
+        unreached: Vec<String>,
     },
     /// The server wants a verification code (`wrong`: the one typed was refused; `message`:
     /// where a code was sent).
@@ -487,15 +509,42 @@ pub fn sync_job(
             }
         }
         let state: State = conn.get("/v1/state")?;
+        // Mockup 62: its addresses, as its admins give them (none before 0.3.8).
+        let addresses = conn
+            .client
+            .get::<Hello>("/v1/hello")
+            .ok()
+            .map(|h| h.addresses)
+            .filter(|a| !a.is_empty());
         Ok(Outcome::Done {
             conn: Box::new(conn.clone()),
             changes,
             more,
             state: Box::new(state),
             refused,
+            addresses,
+            unreached: vec![],
         })
     };
-    match run(&mut conn) {
+    // Mockup 62 (D-200): the address in use does not answer: the first other one that answers
+    // with the same certificate takes over (the session stays: the same server).
+    let mut first = run(&mut conn);
+    let mut unreached = vec![];
+    if matches!(first, Err(NetError::Unreachable(_))) && conn.folder.is_none() {
+        unreached.push(conn.client.address.clone());
+        for alt in conn.others.clone() {
+            if answers_at(&alt, &conn.client.trust) {
+                conn.client.address = alt;
+                first = run(&mut conn);
+                break;
+            }
+            unreached.push(alt);
+        }
+    }
+    if let Ok(Outcome::Done { unreached: u, .. }) = &mut first {
+        *u = unreached;
+    }
+    match first {
         Ok(o) => o,
         Err(e) => match e.code() {
             Some("code_required") => Outcome::NeedCode {
@@ -554,6 +603,13 @@ pub fn sync_job(
     }
 }
 
+/// Mockup 62: whether the server answers at `address` with a certificate it trusts (3 s).
+pub fn answers_at(address: &str, trust: &Trust) -> bool {
+    let mut c = Client::new(address, trust.clone());
+    c.timeout = std::time::Duration::from_secs(3);
+    c.get::<Hello>("/v1/hello").is_ok()
+}
+
 /// What an invitation code is for (first launch, Settings › Organization).
 pub fn lookup(address: &str, code: &str) -> Result<InviteInfo, String> {
     let addr = server_address(address).ok_or("Enter the server address")?;
@@ -599,6 +655,8 @@ pub fn join(
         address: addr,
         pins: vec![hex(&cert)],
         member: reply.member,
+        addresses: vec![],
+        mine: vec![],
     })
 }
 
@@ -1112,6 +1170,8 @@ impl CleisApp {
                 address: FOLDER.into(),
                 pins: vec![],
                 member,
+                addresses: vec![],
+                mine: vec![],
             };
             Ok::<_, String>((m, folder, sftp))
         });
@@ -1205,6 +1265,8 @@ impl CleisApp {
                     address: FOLDER.into(),
                     pins: vec![],
                     member: reply.member,
+                    addresses: vec![],
+                    mine: vec![],
                 },
                 folder,
                 sftp,
@@ -1418,6 +1480,11 @@ impl CleisApp {
             new_remembered: None,
             setup_code: false,
             pin: None,
+            others: if folder.is_some() {
+                vec![]
+            } else {
+                o.m.others()
+            },
             folder,
         })
     }
@@ -1572,6 +1639,7 @@ impl CleisApp {
         let Some(o) = s.org.as_mut() else { return };
         o.busy = false;
         let mut profile = None;
+        let mut keep_members = false;
         match out {
             Outcome::Done {
                 conn,
@@ -1579,8 +1647,25 @@ impl CleisApp {
                 more,
                 state,
                 refused,
+                addresses,
+                unreached,
             } => {
                 o.token = conn.client.token.clone();
+                // Mockup 62 (D-200): the address that answered is kept first; what each said.
+                if conn.client.address != o.m.address && conn.folder.is_none() {
+                    o.m.address = conn.client.address.clone();
+                    keep_members = true;
+                }
+                if let Some(a) = addresses
+                    && a != o.m.addresses
+                {
+                    o.m.addresses = a;
+                    keep_members = true;
+                }
+                for u in unreached {
+                    o.ui.reach.insert(u, false);
+                }
+                o.ui.reach.insert(o.m.address.clone(), true);
                 // The spaces sent whole are done (or resumed below from `full_rest`).
                 o.full.retain(|x| !sent_full.contains(x));
                 o.full_after = None;
@@ -1816,6 +1901,9 @@ impl CleisApp {
                     c.busy = false;
                 }
             }
+        }
+        if keep_members && let Some(s) = self.session() {
+            save_memberships(s);
         }
         if let Some(p) = profile {
             let req = ProfileChange {
