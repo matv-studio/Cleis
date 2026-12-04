@@ -8,7 +8,9 @@
 - Lot 62 (D-200, maquettes validées le 04/12) : serveur joignable par plusieurs adresses, fait.
 - Aussi le 04/12 : nom en haut à gauche selon l'organisation montrée, Start in sur tous les
   onglets, lot 63 (D-201 : verrouiller une partie de Cleis). Version 0.3.8 commitée ; essais
-  Windows OK ; iMac injoignable (Wi-Fi et câble) : essais Mac, étiquette et brouillon en attente.
+  Windows + Mac OK (iMac revenu à 12 h 45) ; v0.3.8 = 9213b14, étiquette par tag.yml, brouillon
+  fait en local en 37 min. Reste : publication par l'utilisateur, serveur du NAS en 0.3.8 puis
+  192.168.5.216 ajoutée dans Server › Addresses, données absentes chez Stéphane.
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).
