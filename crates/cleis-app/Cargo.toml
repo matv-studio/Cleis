@@ -68,7 +68,7 @@ resvg = { version = "0.46", default-features = false, features = ["text", "syste
 ratex-parser = "0.1.16"
 ratex-layout = "0.1.16"
 ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
-hickory-resolver = "0.25"
+hickory-resolver = "0.26"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 # Reads window handles: Quick Access brought in front without GPUI's simulated Alt, main window

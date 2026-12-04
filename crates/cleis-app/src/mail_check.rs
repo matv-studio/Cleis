@@ -26,13 +26,22 @@ pub fn ask(domains: Vec<String>) -> BTreeMap<String, Verdict> {
         let Ok(builder) = hickory_resolver::TokioResolver::builder_tokio() else {
             return BTreeMap::new();
         };
-        let resolver = builder.build();
+        let Ok(resolver) = builder.build() else {
+            return BTreeMap::new();
+        };
         let mut out = BTreeMap::new();
         for d in domains {
             let name = format!("{d}.");
             let verdict = match resolver.mx_lookup(name.as_str()).await {
                 // A "null MX" (RFC 7505): the domain says it takes no mail.
-                Ok(mx) if mx.iter().all(|r| r.exchange().is_root()) => Some(Verdict::NoMail),
+                Ok(mx)
+                    if mx.answers().iter().all(|r| match &r.data {
+                        hickory_resolver::proto::rr::RData::MX(m) => m.exchange.is_root(),
+                        _ => true,
+                    }) =>
+                {
+                    Some(Verdict::NoMail)
+                }
                 Ok(_) => Some(Verdict::Ok),
                 Err(e) if e.is_nx_domain() => Some(Verdict::NoDomain),
                 // No MX: the mail goes to the domain's own address, if it has one (RFC 5321).
