@@ -99,6 +99,9 @@ pub struct OutsideCal {
     /// Its name in Cleis only (mockup 59i); the account keeps its own (`name`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rename: Option<String>,
+    /// A link the organization subscribes everyone to (mockup 59h): its organization's key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org: Option<String>,
 }
 
 fn yes() -> bool {
@@ -276,6 +279,7 @@ mod tests {
             read: None,
             error: None,
             rename: None,
+            org: None,
         };
         assert_eq!(c.host().as_deref(), Some("calendar.example-school.com"));
         assert!(!c.writable());

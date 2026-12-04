@@ -524,6 +524,7 @@ pub fn adopt(
                         read: None,
                         error: None,
                         rename: None,
+                        org: None,
                     });
                 }
                 app.calendar_prefs_with(move |p| p.outside.extend(list), cx);

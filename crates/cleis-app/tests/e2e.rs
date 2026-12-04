@@ -11573,3 +11573,106 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
     assert!(w as f32 > f32::from(before.width), "{w} {:?}", before);
     assert!(hh as f32 > f32::from(before.height), "{hh} {:?}", before);
 }
+
+/// Mockup 59h: an admin subscribes everyone (or a group) to a link from the organization's
+/// Calendar page; it shows among each member's calendars, read only, not removable by them.
+#[gpui_kit::test]
+fn organization_subscribes_everyone(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase {
+            cleis_app::demo::org(s);
+            cleis_app::demo::agenda_shared(s);
+            cleis_app::screens::agenda_org::reload(s);
+        }
+        a.ics_stand_in = Some(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:h@example-holidays.com\r\nSUMMARY:Holiday\r\nDTSTART;VALUE=DATE:20261225\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                .into(),
+        )
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = cleis_app::screens::outside::ORG_CALENDAR;
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let subscribe = |cx: &mut TestAppContext, url: &str, group: bool| {
+        act(cx, h, |w, cx| w.click("org-sub-add", cx));
+        act(cx, h, |w, cx| {
+            w.click("sub-url", cx);
+            w.input(url, cx);
+        });
+        if group {
+            act(cx, h, |w, cx| w.click("sub-for-groups", cx));
+            act(cx, h, |w, cx| w.click("sub-group-0", cx));
+        }
+        act(cx, h, |w, cx| w.click("sub-ok", cx));
+    };
+    subscribe(cx, "https://calendar.example-holidays.com/fr.ics", false);
+    subscribe(cx, "https://example-studio.com/closures.ics", true);
+    let (subs, mine) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (
+            s.agenda.org_subs.clone(),
+            s.prefs
+                .calendar
+                .outside
+                .iter()
+                .filter(|c| c.org.is_some())
+                .map(|c| c.key.clone())
+                .collect::<Vec<_>>(),
+        )
+    });
+    assert_eq!(subs.len(), 2);
+    assert!(window_has(cx, h, "org-sub-1"));
+    let everyone = subs.iter().find(|o| o.groups.is_empty()).unwrap();
+    let grouped = subs.iter().find(|o| !o.groups.is_empty()).unwrap();
+    assert!(mine.contains(&format!("osub:{}", everyone.id)), "{mine:?}");
+    // Lea is in no group of the demo: the group's link is not among her calendars.
+    assert!(!mine.contains(&format!("osub:{}", grouped.id)), "{mine:?}");
+    // In her Settings › Calendar: no Unsubscribe for it.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = "Calendar";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let at = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.prefs
+            .calendar
+            .outside
+            .iter()
+            .filter(|c| !c.is_account())
+            .position(|c| c.org.is_some())
+            .unwrap()
+    });
+    assert!(window_has(cx, h, &format!("set-org-sub-{at}")));
+    assert!(!window_has(cx, h, &format!("set-unsubscribe-{at}")));
+    // Removed for everyone: gone from her calendars.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = cleis_app::screens::outside::ORG_CALENDAR;
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let id = everyone.id.clone();
+    let row = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda.org_subs.iter().position(|o| o.id == id).unwrap()
+    });
+    act(cx, h, |w, cx| w.click(format!("org-sub-remove-{row}"), cx));
+    let left = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.prefs
+            .calendar
+            .outside
+            .iter()
+            .any(|c| c.key == format!("osub:{id}"))
+    });
+    assert!(!left);
+}

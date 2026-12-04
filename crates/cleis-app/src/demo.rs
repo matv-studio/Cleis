@@ -489,6 +489,7 @@ fn outside_calendars(
         read: Some(now - 120),
         error: None,
         rename: None,
+        org: None,
     };
     let gacc = "camille@example-mail.com";
     let google = |id: &str, name: &str, colour, own: Option<&str>, can_edit, default| OutsideCal {
@@ -507,6 +508,7 @@ fn outside_calendars(
         read: Some(now - 180),
         error: None,
         rename: None,
+        org: None,
     };
     let link =
         |id: &str, name: &str, url: &str, colour, every, read, error: Option<&str>| OutsideCal {
@@ -520,6 +522,7 @@ fn outside_calendars(
             read,
             error: error.map(str::to_owned),
             rename: None,
+            org: None,
         };
     let cals = vec![
         outlook("AAMkCal1", "Calendar", Colour::Blue, true, true, true),

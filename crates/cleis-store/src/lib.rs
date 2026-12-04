@@ -917,6 +917,17 @@ impl Vault {
         self.purge("group", &id.to_string())
     }
 
+    /// An organization's calendar link for everyone (mockup 59h), in its calendar space.
+    pub fn put_org_sub(&self, space: SpaceId, o: &cleis_core::work::OrgSub) -> Result<()> {
+        self.put("osub", &o.id, space, o.updated, o)
+    }
+    pub fn org_subs(&self) -> Result<Vec<cleis_core::work::OrgSub>> {
+        self.load_all("osub", false)
+    }
+    pub fn purge_org_sub(&self, id: &str) -> Result<bool> {
+        self.purge("osub", id)
+    }
+
     /// My calendar as an organization's members may see it (one per member and space).
     pub fn put_mirror(&self, space: SpaceId, m: &Mirror) -> Result<()> {
         self.put(

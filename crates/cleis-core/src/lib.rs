@@ -43,7 +43,8 @@ pub mod work;
 pub const RECORD_KINDS: &[&str] = &[
     "entry", "contact", "event", "task", "reply", "group", "mirror", "page", "blob",
     // An organization's contact type and its fields (D-161).
-    "ctype",
+    "ctype", // A calendar link for everyone of an organization (mockup 59h).
+    "osub",
 ];
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};

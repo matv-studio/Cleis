@@ -2789,5 +2789,14 @@
   "Column": "Colonne",
   "Left": "Gauche",
   "Centre": "Centre",
-  "Right": "Droite"
+  "Right": "Droite",
+  "Subscribe for everyone": "Abonner tout le monde",
+  "For": "Pour",
+  "Everyone": "Tout le monde",
+  "Subscriptions for everyone": "Abonnements pour tous",
+  "Links (.ics, webcal) shown in every member's Calendar, read only; members can hide one, not remove it": "Liens (.ics, webcal) affichés dans le calendrier de chaque membre, en lecture seule ; un membre peut en masquer un, pas le retirer",
+  "Subscribe to a link": "S'abonner à un lien",
+  "Remove for everyone": "Retirer pour tout le monde",
+  "Set by the organization for everyone": "Mis par l'organisation pour tout le monde",
+  "No calendar in this organization yet": "Pas encore de calendrier dans cette organisation"
 }

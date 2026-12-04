@@ -55,6 +55,7 @@ fn groups(s: &Session) -> Vec<Group> {
             org.extend([
                 ("users", "Members"),
                 ("folder", "Spaces"),
+                ("calendar", super::outside::ORG_CALENDAR),
                 ("shield", "Security policy"),
                 ("key", "Encryption"),
             ]);
@@ -75,6 +76,7 @@ fn shown_name(name: &str) -> &str {
     match name {
         n if n == super::import::ORG_PAGE => "Import & export",
         n if n == super::org::SYNC_PAGE => "Sync & backups",
+        n if n == super::outside::ORG_CALENDAR => "Calendar",
         "Preferences" => "General",
         "Shortcuts" => "Keyboard shortcuts",
         "Library files" => "Library",
@@ -125,6 +127,7 @@ pub fn page(
         "Navigation" => navigation_page(s, &s.prefs, t, cx),
         ORG_PROFILE => super::org::profile_page(s, t, cx),
         "Spaces" => super::org::spaces(s, t, cx),
+        p if p == super::outside::ORG_CALENDAR => super::outside::org_calendar_page(s, t, cx),
         "Devices" => super::devices::page(s, path, t, cx),
         "Security policy" => super::org::policy(s, t, cx),
         "Encryption" => super::org::encryption(s, t, cx),

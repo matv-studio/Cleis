@@ -26,6 +26,9 @@ pub struct SubscribeForm {
     pub own: Option<String>,
     pub every: u32,
     pub error: Option<SharedString>,
+    /// Mockup 59h: for everyone of this organization (its key), or only these groups.
+    pub for_org: Option<String>,
+    pub groups: Option<Vec<cleis_core::GroupId>>,
     _subs: Vec<Subscription>,
 }
 
@@ -765,17 +768,35 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                             ))
                         }),
                 )
-                .child(
-                    icon_button(
-                        SharedString::from(format!("set-unsubscribe-{i}")),
-                        t,
-                        "trash",
-                        true,
+                .when_some(c.org.as_ref(), |d, key| {
+                    // Mockup 59h: the organization's, for everyone: hidden from the sidebar,
+                    // not removed here.
+                    let name = s
+                        .all_orgs()
+                        .find(|o| &o.m.key() == key)
+                        .map(|o| o.m.name.clone())
+                        .unwrap_or_default();
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("set-org-sub-{i}")))
+                            .child(chip(t, Tone::Neutral, name, false))
+                            .tooltip(tip(tr("Set by the organization for everyone")))
+                            .test_support(),
                     )
-                    .tooltip(tip(tr("Unsubscribe")))
-                    .on_click(cx.listener(move |this, _, _, cx| this.remove_outside(&k2, cx)))
-                    .test_support(),
-                ),
+                })
+                .when(c.org.is_none(), |d| {
+                    d.child(
+                        icon_button(
+                            SharedString::from(format!("set-unsubscribe-{i}")),
+                            t,
+                            "trash",
+                            true,
+                        )
+                        .tooltip(tip(tr("Unsubscribe")))
+                        .on_click(cx.listener(move |this, _, _, cx| this.remove_outside(&k2, cx)))
+                        .test_support(),
+                    )
+                }),
         );
     }
     out.push(sec);
@@ -1182,7 +1203,11 @@ pub fn subscribe_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .text_size(TEXT_LG)
                 .line_height(px(20.))
                 .font_weight(W_MEDIUM)
-                .child(tr("Subscribe to a calendar")),
+                .child(if f.for_org.is_some() {
+                    tr("Subscribe for everyone")
+                } else {
+                    tr("Subscribe to a calendar")
+                }),
         )
         .child(
             div()
@@ -1208,14 +1233,26 @@ pub fn subscribe_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .child(label("Colour").w(px(90.)))
                 .child(colours),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(label("Read again").w(px(90.)))
-                .child(every),
-        )
+        .when(f.for_org.is_none(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(label("Read again").w(px(90.)))
+                    .child(every),
+            )
+        })
+        .when_some(f.for_org.clone(), |d, org| {
+            d.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(label("For").w(px(90.)).pt(px(4.)))
+                    .child(for_whom(s, &org, f.groups.as_deref(), t, cx)),
+            )
+        })
         .when_some(f.error.clone(), |d, e| {
             d.child(
                 div()
@@ -1411,14 +1448,37 @@ impl CleisApp {
                 own: None,
                 every: 60,
                 error: None,
+                for_org: None,
+                groups: None,
                 _subs: subs,
             });
         }
         cx.notify();
     }
 
+    /// Mockup 59h: Subscribe for everyone, from the organization's Calendar page.
+    pub fn open_org_subscribe(&mut self, org: String, window: &mut Window, cx: &mut Context<Self>) {
+        // Its groups as they are now.
+        if let Some(s) = self.session() {
+            super::agenda_org::reload(s);
+        }
+        self.open_subscribe(window, cx);
+        if let Some(f) = self.session().and_then(|s| s.agenda.subscribe.as_mut()) {
+            f.for_org = Some(org);
+        }
+        cx.notify();
+    }
+
     /// The dialog's Subscribe: the address checked, the calendar added and read at once.
     pub fn subscribe_ok(&mut self, cx: &mut Context<Self>) {
+        if self
+            .session()
+            .and_then(|s| s.agenda.subscribe.as_ref())
+            .is_some_and(|f| f.for_org.is_some())
+        {
+            self.org_subscribe_ok(cx);
+            return;
+        }
         let Some(s) = self.session() else { return };
         let Some(f) = s.agenda.subscribe.as_mut() else {
             return;
@@ -1458,6 +1518,7 @@ impl CleisApp {
             read: None,
             error: None,
             rename: None,
+            org: None,
         };
         let key = cal.key.clone();
         s.agenda.subscribe = None;
@@ -1681,4 +1742,260 @@ pub fn form_calendar(
                 )
             }),
     )
+}
+
+/// The organization's Calendar page in Settings (mockup 59h).
+pub const ORG_CALENDAR: &str = "Organization calendar";
+
+/// Everyone, or groups of the organization ticked.
+fn for_whom(
+    s: &Session,
+    org: &str,
+    groups: Option<&[cleis_core::GroupId]>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let all: Vec<&cleis_core::work::Group> = s
+        .agenda
+        .groups
+        .iter()
+        .filter(|g| {
+            g.space
+                .and_then(|sp| s.org_of(sp))
+                .is_some_and(|o| o.m.key() == org)
+        })
+        .collect();
+    let seg = super::agenda::seg_box(t)
+        .child(
+            super::agenda::seg_button("sub-for-all", t, "Everyone", groups.is_none())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut()) {
+                        f.groups = None;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(!all.is_empty(), |d| {
+            d.child(
+                super::agenda::seg_button("sub-for-groups", t, "Groups", groups.is_some())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut())
+                            && f.groups.is_none()
+                        {
+                            f.groups = Some(vec![]);
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+        });
+    let mut col = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(div().flex().child(seg));
+    if let Some(on) = groups {
+        for (i, g) in all.iter().enumerate() {
+            let id = g.id;
+            let ticked = on.contains(&id);
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("sub-group-{i}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .child(crate::ui::tick_box(t, ticked))
+                    .child(g.name.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(Some(list)) = this
+                            .session()
+                            .and_then(|s| s.agenda.subscribe.as_mut())
+                            .map(|f| f.groups.as_mut())
+                        {
+                            if let Some(p) = list.iter().position(|x| *x == id) {
+                                list.remove(p);
+                            } else {
+                                list.push(id);
+                            }
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
+        }
+    }
+    col
+}
+
+pub fn org_calendar_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let org = s.org.as_ref().map(|o| o.m.key()).unwrap_or_default();
+    let subs: Vec<&cleis_core::work::OrgSub> = s
+        .agenda
+        .org_subs
+        .iter()
+        .filter(|o| {
+            o.space
+                .and_then(|sp| s.org_of(sp))
+                .is_some_and(|x| x.m.key() == org)
+        })
+        .collect();
+    let key = org.clone();
+    let mut card = section(t).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(section_title(t, tr("Subscriptions for everyone")))
+            .child(hint(
+                "org-subs-info",
+                t,
+                "Links (.ics, webcal) shown in every member's Calendar, read only; members can hide one, not remove it",
+            ))
+            .child(div().flex_1())
+            .child(
+                button("org-sub-add", t, BtnKind::Default, true)
+                    .child(icon("plus", 13., t.text_muted))
+                    .child(tr("Subscribe to a link"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_org_subscribe(key.clone(), window, cx)
+                    }))
+                    .test_support(),
+            ),
+    );
+    if subs.is_empty() {
+        card = card.child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(tr("No subscription")),
+        );
+    }
+    for (i, o) in subs.iter().enumerate() {
+        let who = if o.groups.is_empty() {
+            tr("Everyone").to_owned()
+        } else {
+            s.agenda
+                .groups
+                .iter()
+                .filter(|g| o.groups.contains(&g.id))
+                .map(|g| g.name.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let id = o.id.clone();
+        card = card.child(
+            row(t, false)
+                .id(SharedString::from(format!("org-sub-{i}")))
+                .child(dot(t, super::agenda::hue(t, o.colour)))
+                .child(
+                    div()
+                        .w(px(210.))
+                        .flex_none()
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(o.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(FONT_MONO)
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(o.url.clone()),
+                )
+                .child(chip(
+                    t,
+                    if o.groups.is_empty() {
+                        Tone::Neutral
+                    } else {
+                        Tone::Auto
+                    },
+                    who,
+                    false,
+                ))
+                .child(
+                    icon_button(
+                        SharedString::from(format!("org-sub-remove-{i}")),
+                        t,
+                        "trash",
+                        true,
+                    )
+                    .tooltip(tip(tr("Remove for everyone")))
+                    .on_click(cx.listener(move |this, _, _, cx| this.remove_org_sub(&id, cx)))
+                    .test_support(),
+                )
+                .test_support(),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(super::org::head(t, tr("Calendar")))
+        .child(card)
+}
+
+impl CleisApp {
+    /// The link kept in the organization's calendar for everyone (or the groups ticked).
+    pub fn org_subscribe_ok(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(f) = s.agenda.subscribe.as_mut() else {
+            return;
+        };
+        let url = f.url.read(cx).value().trim().to_string();
+        let name = f.name.read(cx).value().trim().to_string();
+        let url = match cleis_core::ics::link_address(&url) {
+            Ok(u) => u,
+            Err(e) => {
+                f.error = Some(crate::i18n::tr_dynamic(e).into());
+                cx.notify();
+                return;
+            }
+        };
+        let (org, colour, groups) = (
+            f.for_org.clone().unwrap_or_default(),
+            f.colour,
+            f.groups.clone().unwrap_or_default(),
+        );
+        let Some(space) = self.ensure_calendar(&org, cx) else {
+            if let Some(s) = self.session() {
+                s.toast = Some(tr("No calendar in this organization yet").into());
+            }
+            cx.notify();
+            return;
+        };
+        let Some(s) = self.session() else { return };
+        let o = cleis_core::work::OrgSub {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            space: Some(space),
+            name: if name.is_empty() {
+                cleis_core::ics::name_from_url(&url)
+            } else {
+                name
+            },
+            url,
+            colour,
+            groups,
+            updated: cleis_core::now(),
+        };
+        if let Err(e) = s.vault.put_org_sub(space, &o) {
+            s.toast = Some(crate::trf!("Not saved: {}", e).into());
+            cx.notify();
+            return;
+        }
+        s.agenda.subscribe = None;
+        super::agenda_org::reload(s);
+        cx.notify();
+    }
+
+    pub fn remove_org_sub(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let _ = s.vault.purge_org_sub(id);
+        super::agenda_org::reload(s);
+        cx.notify();
+    }
 }

@@ -79,6 +79,58 @@ pub fn reload(s: &mut Session) {
     s.agenda.replies = v.replies().unwrap_or_default();
     s.agenda.groups = v.groups().unwrap_or_default();
     s.agenda.mirrors = v.mirrors().unwrap_or_default();
+    s.agenda.org_subs = v.org_subs().unwrap_or_default();
+    if org_subs_follow(s) {
+        let _ = s.vault.set_preferences(&s.prefs);
+    }
+}
+
+/// Mockup 59h: the organizations' links for everyone among my calendars (read only, mine to
+/// hide), those no longer for me taken away. Whether the preferences changed.
+pub fn org_subs_follow(s: &mut Session) -> bool {
+    let mut want: Vec<cleis_core::outside::OutsideCal> = vec![];
+    for o in &s.agenda.org_subs {
+        let Some(org) = o.space.and_then(|sp| s.org_of(sp)) else {
+            continue;
+        };
+        let me = org.me().map(|m| m.id);
+        let mine = o.groups.is_empty()
+            || s.agenda
+                .groups
+                .iter()
+                .any(|g| o.groups.contains(&g.id) && me.is_some_and(|m| g.members.contains(&m)));
+        if !mine {
+            continue;
+        }
+        want.push(cleis_core::outside::OutsideCal {
+            key: format!("osub:{}", o.id),
+            source: cleis_core::outside::Source::Link { url: o.url.clone() },
+            name: o.name.clone(),
+            colour: o.colour,
+            own: None,
+            shown: true,
+            every: 360,
+            read: None,
+            error: None,
+            rename: None,
+            org: Some(org.m.key()),
+        });
+    }
+    let p = &mut s.prefs.calendar.outside;
+    let before = p.clone();
+    p.retain(|c| c.org.is_none() || want.iter().any(|w| w.key == c.key));
+    for w in want {
+        match p.iter_mut().find(|c| c.key == w.key) {
+            Some(c) => {
+                c.name = w.name;
+                c.colour = w.colour;
+                c.source = w.source;
+                c.org = w.org;
+            }
+            None => p.push(w),
+        }
+    }
+    *p != before
 }
 
 /// The calendar space of the organization `key`, when this vault has its key.

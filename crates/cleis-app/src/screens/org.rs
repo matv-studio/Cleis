@@ -459,7 +459,7 @@ pub fn check_box(t: &Tokens, on: bool) -> Div {
         .when(on, |d| d.child(icon("check", 12., t.primary_ink)))
 }
 
-fn head(t: &Tokens, title: &str) -> Div {
+pub(crate) fn head(t: &Tokens, title: &str) -> Div {
     div()
         .flex()
         .items_center()
@@ -6763,6 +6763,18 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         // Mockup 59j: a message in the bottom bar, its Undo.
         "toast" => app.toast_for(tr("Deleted · Ctrl+Z to undo"), 60, cx),
+        // Mockup 59h: Subscribe for everyone, its groups shown.
+        "org-subscribe" => {
+            let key = app
+                .session()
+                .and_then(|s| s.org.as_ref().map(|o| o.m.key()));
+            if let Some(k) = key {
+                app.open_org_subscribe(k, window, cx);
+                if let Some(f) = app.session().and_then(|s| s.agenda.subscribe.as_mut()) {
+                    f.groups = Some(vec![]);
+                }
+            }
+        }
         "signin-add" => {
             if let Some(o) = org_mut(app) {
                 o.ui.menu = Some(OrgMenu::Policy("signin-add"));

@@ -126,6 +126,25 @@ pub struct Group {
     pub updated: Timestamp,
 }
 
+/// A calendar link an organization's admins subscribe everyone to (mockup 59h): read in each
+/// member's calendar, read only; members may hide it, not remove it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrgSub {
+    pub id: String,
+    /// The calendar space it is kept in (its organization).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SpaceId>,
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub colour: Colour,
+    /// For these groups only; empty: everyone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<GroupId>,
+    #[serde(default)]
+    pub updated: Timestamp,
+}
+
 /// What others see of my calendar (D-131, Settings › Calendar › My calendar on other screens).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]

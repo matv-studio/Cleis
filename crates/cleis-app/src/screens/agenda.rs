@@ -66,6 +66,8 @@ pub struct AgendaUi {
     pub spaces: Vec<cleis_store::SpaceInfo>,
     pub replies: Vec<cleis_core::work::Reply>,
     pub groups: Vec<cleis_core::work::Group>,
+    /// The organizations' calendar links for everyone (mockup 59h).
+    pub org_subs: Vec<cleis_core::work::OrgSub>,
     pub mirrors: Vec<cleis_core::work::Mirror>,
     /// The People picker, "My calendar on other screens", the bell, an other time proposed.
     pub picker: Option<super::agenda_org::Picker>,

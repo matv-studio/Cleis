@@ -373,6 +373,7 @@ fn main() {
                                     "join" => "Organization",
                                     "devices" => "Devices",
                                     "spaces" => "Spaces",
+                                    "org-calendar" => cleis_app::screens::outside::ORG_CALENDAR,
                                     "shortcuts" => "Shortcuts",
                                     "calendar" => "Calendar",
                                     "files" => "Library files",
