@@ -2651,6 +2651,25 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   carte Addresses pour les admins. Pourquoi : rejoindre et synchroniser depuis n'importe quel
   réseau sans réglage, le certificat garantissant que c'est le même serveur. En suspens : un
   serveur avant 0.3.8 ne donne rien (l'adresse tapée seule) ; IPv6 non donnée.
+- **D-201 (04/12/2026) — 0.3.8 : verrouiller une partie de Cleis (maquettes 63, validées, règle 5
+  précisée par l'utilisateur).** Settings › Account › Locking : « What locks » All of Cleis
+  (comme avant) ou Some parts (`Preferences::lock_parts`, `locked_parts` : vault, library,
+  contacts, calendar, les parties personnelles) ; « Lock button » : ces parties ou tout Cleis
+  (`lock_button_all`). L'inactivité, le bouton, Ctrl+L et la zone de notification passent par
+  `lock_by`. Une partie verrouillée sort des listes, des compteurs et de Health ; My vault, My
+  Library et My contacts montrent la carte de déverrouillage (`screens/parts.rs`) à la place de
+  leur contenu ; le calendrier personnel est retiré de la fenêtre (`stash_work`, relu à
+  l'ouverture ; rien n'est publié ni lu des comptes pendant ce temps). La carte demande la méthode
+  d'ouverture de Cleis (PIN par `open_pin`, mot de passe par une seconde ouverture du coffre,
+  Windows Hello / Touch ID par `hello_check`, rien), hors du fil de l'interface. Quick Access
+  et le remplissage gardent les éléments verrouillés avec un cadenas : un remplissage ou une copie
+  demande la méthode (dialogue `part-dialog`), se fait, la partie reste verrouillée, et rien
+  n'est redemandé pendant 1 minute (`fill_grace`). Les organisations gardent leur verrou (D-98).
+  Pourquoi : garder l'appli et l'organisation à portée sans laisser le coffre perso ouvert.
+  Limite : verrou d'affichage, le coffre reste ouvert en mémoire (seul All of Cleis efface les
+  clés) ; les réglages du verrou sont refusés pendant le verrou, mais d'autres réglages (méthode
+  d'ouverture) restent accessibles. En suspens : titres de pages personnelles visibles par la
+  recherche et les mentions de la Library.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

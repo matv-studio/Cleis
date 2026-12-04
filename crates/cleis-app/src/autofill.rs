@@ -359,6 +359,24 @@ impl CleisApp {
         custom: impl FnOnce(Focus) -> Plan + Send + 'static,
         cx: &mut Context<Self>,
     ) {
+        // Mockup 63: an item of a locked part asks the unlock method first (then not for a minute).
+        if let Some(s) = self.session()
+            && let Some(e) = s.entries.iter().find(|e| e.id == entry)
+            && s.hides("vault", e.space)
+            && !s.fill_free()
+        {
+            self.ask_part(
+                crate::screens::parts::PartWait::Fill {
+                    entry,
+                    fg,
+                    from_quick_access,
+                    method,
+                    custom: Box::new(custom),
+                },
+                cx,
+            );
+            return;
+        }
         // Audit L-4: the role's "Copy, fill" right; L-3: the policy's filling ways.
         let mut method = method;
         if let Some(s) = self.session()

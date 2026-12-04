@@ -111,7 +111,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
     let count = |f: &dyn Fn(&Entry) -> bool| {
         s.entries
             .iter()
-            .filter(|e| s.in_scope(e.space) && f(e))
+            .filter(|e| s.in_scope(e.space) && !s.hides("vault", e.space) && f(e))
             .count()
     };
     let key = shortcut_key(s);
@@ -182,7 +182,8 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     s,
                     t,
                     &format!("sp-{home}"),
-                    "user",
+                    // Mockup 63b: My vault locked.
+                    if s.part_on("vault") { "lock" } else { "user" },
                     s.personal_name(),
                     n,
                     Filter::Personal,
@@ -195,9 +196,12 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         }
         let folders = ordered(
             s,
-            s.spaces
-                .iter()
-                .filter(|sp| !sp.for_contacts && sp.kind == SpaceKind::Personal && sp.id != home),
+            s.spaces.iter().filter(|sp| {
+                !sp.for_contacts
+                    && sp.kind == SpaceKind::Personal
+                    && sp.id != home
+                    && !s.part_on("vault")
+            }),
         );
         let key = format!("sp-{home}");
         let folded = s.prefs.folded_sections.contains(&key);

@@ -165,7 +165,35 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
         }
         m
     };
-    let locking =
+    // Mockup 63a (D-201): all of Cleis, or some parts.
+    let two = |key: &'static str,
+               first: (&'static str, &'static str),
+               second: (&'static str, &'static str),
+               on_second: bool,
+               set: fn(&mut cleis_core::settings::Preferences, bool),
+               cx: &mut Context<CleisApp>| {
+        div().flex().child(crate::ui::slide_seg(
+            key,
+            t,
+            usize::from(on_second),
+            [(false, first), (true, second)]
+                .map(|(v, (id, label))| {
+                    crate::ui::seg_option(id, t, on_second == v)
+                        .px(px(10.))
+                        .child(tr(label))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if parts_closed(this, cx) {
+                                return;
+                            }
+                            this.update_prefs(move |p| set(p, v), cx)
+                        }))
+                        .test_support()
+                        .into_any_element()
+                })
+                .into(),
+        ))
+    };
+    let mut locking =
         section(t).child(section_title(t, tr("Locking"))).child(
             row(t, true)
                 .child(div().flex_1().min_w_0().child(tr("After inactivity")))
@@ -184,6 +212,112 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                         }),
                 ),
         );
+    locking = locking.child(
+        row(t, false)
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(tr("What locks"))
+                    .child(hint(
+                        "lock-what-hint",
+                        t,
+                        "Some parts: when Cleis locks (inactivity, the lock button, its shortcut), only the parts ticked close; the tabs, the organizations (their own lock) and the rest stay open. Cleis stays open behind them for Quick Access and autofill. All of Cleis: the whole window closes and its keys are wiped.",
+                    )),
+            )
+            .child(two(
+                "lock-what",
+                ("lock-all", "All of Cleis"),
+                ("lock-parts", "Some parts"),
+                p.lock_parts,
+                |p, v| p.lock_parts = v,
+                cx,
+            )),
+    );
+    if p.lock_parts {
+        for (key, name, ico, what) in super::parts::PARTS {
+            let on = p.locked_parts.iter().any(|x| x == key);
+            locking = locking.child(
+                row(t, false)
+                    .id(SharedString::from(format!("lock-part-{key}")))
+                    .pl(px(40.))
+                    .cursor_pointer()
+                    .child(tick_box(t, on))
+                    .child(icon(ico, 14., t.text_muted))
+                    .child(div().w(px(130.)).child(tr(name)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(if what.is_empty() {
+                                String::new()
+                            } else {
+                                tr(what).to_owned()
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if parts_closed(this, cx) {
+                            return;
+                        }
+                        this.update_prefs(
+                            move |p| {
+                                if let Some(i) = p.locked_parts.iter().position(|x| x == key) {
+                                    p.locked_parts.remove(i);
+                                } else {
+                                    p.locked_parts.push(key.into());
+                                }
+                            },
+                            cx,
+                        )
+                    }))
+                    .test_support(),
+            );
+        }
+        let how = match s.opening {
+            crate::opening::Mode::Pin => "PIN",
+            crate::opening::Mode::Hello => crate::opening::hello_name().unwrap_or("Password"),
+            crate::opening::Mode::Nothing => "Nothing",
+            crate::opening::Mode::Password => "Password",
+        };
+        locking = locking
+            .child(
+                row(t, false)
+                    .child(div().flex_1().child(tr("Unlock a part with")))
+                    .child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(crate::trf!("As opening Cleis · {}", tr(how))),
+                    ),
+            )
+            .child(
+                row(t, false)
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(tr("Lock button"))
+                            .child(hint(
+                                "lock-button-hint",
+                                t,
+                                "What the lock button at the top left and its shortcut close.",
+                            )),
+                    )
+                    .child(two(
+                        "lock-button",
+                        ("lock-button-parts", "These parts"),
+                        ("lock-button-all", "All of Cleis"),
+                        p.lock_button_all,
+                        |p, v| p.lock_button_all = v,
+                        cx,
+                    )),
+            );
+    }
     let secs = p.clipboard_clear_secs;
     let clip_menu = {
         let mut m = menu_box(t).top(px(32.)).right_0().w(px(220.));
@@ -1297,3 +1431,12 @@ impl CleisApp {
 }
 
 impl CleisApp {}
+
+/// Mockup 63: the parts' lock is not changed while they are locked (it would open them).
+fn parts_closed(app: &mut CleisApp, cx: &mut Context<CleisApp>) -> bool {
+    if app.session().is_some_and(|s| s.parts_locked) {
+        app.toast(tr("Open the locked parts first"), cx);
+        return true;
+    }
+    false
+}

@@ -328,6 +328,12 @@ pub struct Preferences {
     /// Lock after this many minutes without use; `None` = never (personal vault; an
     /// organisation's policy decides for its members, D-02).
     pub lock_after_mins: Option<u32>,
+    /// Mockup 63 (D-201): locking closes only `locked_parts` ("vault", "library", "contacts",
+    /// "calendar": the personal ones); the rest of Cleis stays open. False: all of Cleis.
+    pub lock_parts: bool,
+    pub locked_parts: Vec<String>,
+    /// The lock button (and its shortcut) locks all of Cleis even in parts mode.
+    pub lock_button_all: bool,
     /// When the master password was last changed (seconds since 1970).
     pub password_changed: Option<i64>,
     /// Contact pairs marked "Not a duplicate" in *Merge & fix*.
@@ -537,6 +543,9 @@ impl Default for Preferences {
             start_in: "all".into(),
             open_code: None,
             lock_after_mins: None,
+            lock_parts: false,
+            locked_parts: vec!["vault".into(), "library".into()],
+            lock_button_all: false,
             password_changed: None,
             org_backup_key_saved: None,
             vault_tabs: false,

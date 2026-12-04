@@ -81,6 +81,8 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
         .iter()
         .filter(|e| ui.vault.as_ref().is_none_or(|v| s.scope_has(v, e.space)))
         .filter(|e| ui.space.is_none_or(|sp| e.space == sp))
+        // Mockup 63: a locked part is not judged.
+        .filter(|e| !s.hides("vault", e.space))
         .cloned()
         .collect();
     // Audit L-3: an organization's items are judged by its policy.

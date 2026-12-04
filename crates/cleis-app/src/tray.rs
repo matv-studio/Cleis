@@ -96,7 +96,7 @@ impl CleisApp {
     fn tray_action(&mut self, a: TrayAction, window: &mut Window, cx: &mut Context<Self>) {
         match a {
             TrayAction::Open => self.show_main(cx),
-            TrayAction::Lock => self.lock(window, cx),
+            TrayAction::Lock => self.lock_by(true, window, cx),
             TrayAction::Quit => cx.quit(),
         }
     }

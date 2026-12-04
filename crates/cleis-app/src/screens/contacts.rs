@@ -394,6 +394,8 @@ pub fn listed(s: &Session) -> Vec<&Contact> {
         })
         .filter(|c| q.is_empty() || matches(&c.search_text(), q))
         .filter(|c| ui.picks.keeps(c))
+        // Mockup 63: a locked part stays out of the lists.
+        .filter(|c| !s.hides("contacts", c.space))
         .collect();
     let by_column = s.prefs.contact_sort.as_ref().and_then(|cs| {
         s.columns
@@ -1663,11 +1665,21 @@ fn cards(
         ))
 }
 
-pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
     let ui = &s.contacts_ui;
     let list = listed(s);
     let sel = ui.editor.as_ref().map(|e| e.contact).or(s.selected_contact);
-    let center: AnyElement = if ui.filter == ContactFilter::Merge {
+    // Mockup 63: My contacts locked shows its card in the list's place.
+    let locked_view = s.part_on("contacts")
+        && !s.part_asking
+        && match &ui.filter {
+            ContactFilter::Mine => true,
+            ContactFilter::Folder(sp) => s.org_of(*sp).is_none(),
+            _ => false,
+        };
+    let center: AnyElement = if locked_view {
+        super::parts::card(s, "My contacts", t, window, cx)
+    } else if ui.filter == ContactFilter::Merge {
         merge_page(s, t, cx).into_any_element()
     } else if ui.filter == ContactFilter::Trash {
         trash_page(s, t, cx).into_any_element()

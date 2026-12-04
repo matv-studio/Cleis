@@ -7119,6 +7119,18 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         "server-update" => {
             super::sending::DEMO_UPDATE.with(|d| d.set(true));
         }
+        // Mockups 63a, 63b: Some parts; My vault locked.
+        "parts" | "parts-locked" => {
+            if let Some(s) = app.session() {
+                s.prefs.lock_parts = true;
+                s.prefs.lock_after_mins = Some(15);
+                if m == "parts-locked" {
+                    s.parts_locked = true;
+                    s.filter = crate::app::Filter::Personal;
+                    s.refilter();
+                }
+            }
+        }
         // Mockups 62a, 62a2: reached through the 1 GbE card, the 10 GbE one not answering.
         "addresses" | "addresses-menu" => {
             if let Some(o) = org_mut(app) {

@@ -32,6 +32,7 @@ pub mod org_people;
 pub mod other_vault;
 pub mod outside;
 pub mod page_blocks;
+pub mod parts;
 pub mod pin;
 pub mod places;
 pub mod profile;

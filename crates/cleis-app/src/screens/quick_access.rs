@@ -45,6 +45,8 @@ pub struct Item {
     pub sub: String,
     pub matched: Option<Reason>,
     pub totp: Option<Totp>,
+    /// Mockup 63: of a locked part (the unlock method is asked before a fill).
+    pub locked: bool,
 }
 
 /// Items for the window in front: matches first (by reason), then the others, all filtered
@@ -71,6 +73,7 @@ pub fn items(app: &CleisApp, fg: &Foreground, query: &str) -> Vec<Item> {
             .join(" · "),
         matched,
         totp: e.totp.clone(),
+        locked: s.hides("vault", e.space) && !s.fill_free(),
     };
     let q = query.trim();
     let keep = |e: &cleis_core::Entry| q.is_empty() || matches(&e.search_text(), q);
@@ -391,6 +394,14 @@ impl Render for QuickAccess {
                     .when(sel, |d| d.bg(t.selection))
                     .hover(|d| d.bg(t.surface_hover))
                     .child(site_icon(&t, letter, 28.))
+                    .when(it.locked, |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("qa-lock-{i}")))
+                                .tooltip(crate::ui::tip(tr("Locked: asks before filling")))
+                                .child(crate::ui::icon("lock", 13., t.text_muted)),
+                        )
+                    })
                     .child(
                         div()
                             .flex()

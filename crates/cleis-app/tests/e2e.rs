@@ -11835,3 +11835,147 @@ fn start_in_any_tab(cx: &mut TestAppContext) {
     });
     assert_eq!(tab, Some(Tab::Calendar));
 }
+
+/// Mockups 63a-63c (D-201): Some parts locks My vault only; Quick Access lists its items with a
+/// lock; a fill asks the master password, fills, and My vault stays locked (no question for a
+/// minute); the card opens it.
+#[gpui_kit::test]
+fn some_parts_lock(cx: &mut TestAppContext) {
+    use cleis_app::app::Filter;
+    use cleis_autofill::{Foreground, WindowRef};
+    use cleis_core::autofill::Context;
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            cleis_app::demo::org(s);
+            s.prefs.lock_parts = true;
+            s.prefs.locked_parts = vec!["vault".into()];
+            s.refilter();
+        }
+        a.autofill.dry_run = Some(vec![]);
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.click("lock", cx));
+    let mine = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else {
+            panic!("all of Cleis locked")
+        };
+        assert!(s.parts_locked);
+        assert!(
+            s.visible
+                .iter()
+                .all(|i| s.org_of(s.entries[*i].space).is_some())
+        );
+        s.entries
+            .iter()
+            .find(|e| s.org_of(e.space).is_none())
+            .map(|e| (e.id, e.name.clone()))
+            .unwrap()
+    });
+    // My vault shows its card; the organization its items.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.filter = Filter::Personal;
+            s.refilter();
+        }
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "part-card"));
+    let fg = Foreground {
+        window: WindowRef(42),
+        monitor: None,
+        context: Context {
+            program: "notepad.exe".into(),
+            app_name: "Notepad".into(),
+            title: "Notepad".into(),
+            url: None,
+        },
+    };
+    let locked = app.read_with(cx, |a, _| {
+        cleis_app::screens::quick_access::items(a, &fg, &mine.1)
+            .into_iter()
+            .find(|i| i.id == mine.0)
+            .map(|i| i.locked)
+    });
+    assert_eq!(locked, Some(true));
+    let fg2 = fg.clone();
+    app.update(cx, |a, cx| {
+        a.start_fill_with(
+            mine.0,
+            fg2,
+            true,
+            None,
+            |_| cleis_core::autofill::Plan {
+                now: vec![],
+                later: vec![],
+            },
+            cx,
+        )
+    });
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "part-dialog"));
+    assert_eq!(
+        app.read_with(cx, |a, _| a.autofill.dry_run.clone()),
+        Some(vec![])
+    );
+    let unlocked = |cx: &mut TestAppContext| app.read_with(cx, |a, _| a.part_wait.is_none());
+    act(cx, h, |w, cx| {
+        w.click("part-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.click("part-open", cx);
+    });
+    for _ in 0..200 {
+        act(cx, h, |_, _| {});
+        if unlocked(cx) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    app.read_with(cx, |a, _| {
+        assert_eq!(a.autofill.dry_run.as_deref(), Some(&[(mine.0, None)][..]));
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.parts_locked, "My vault stays locked");
+        assert!(s.fill_free());
+    });
+    // A minute free: the next fill goes at once.
+    let fg3 = fg.clone();
+    app.update(cx, |a, cx| {
+        a.start_fill_with(
+            mine.0,
+            fg3,
+            true,
+            None,
+            |_| cleis_core::autofill::Plan {
+                now: vec![],
+                later: vec![],
+            },
+            cx,
+        )
+    });
+    assert_eq!(
+        app.read_with(cx, |a, _| a.autofill.dry_run.as_ref().map(|d| d.len())),
+        Some(2)
+    );
+    // The card opens My vault.
+    act(cx, h, |w, cx| {
+        w.click("part-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.click("part-open", cx);
+    });
+    for _ in 0..200 {
+        act(cx, h, |_, _| {});
+        if app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if !s.parts_locked),
+        ) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(app.read_with(
+        cx,
+        |a, _| matches!(&a.phase, Phase::Main(s) if !s.parts_locked)
+    ));
+    assert!(!window_has(cx, h, "part-card"));
+}

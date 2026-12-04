@@ -27,6 +27,7 @@ pub fn render(
     app.ensure_org_inputs(window, cx);
     app.ensure_sending(window, cx);
     app.ensure_addresses(cx);
+    app.ensure_part_unlock(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
     app.ensure_library(window, cx);
@@ -93,8 +94,8 @@ pub fn render(
     let page: AnyElement = match tab {
         Tab::Vault => vault_page(s, &t, window, cx).into_any_element(),
         Tab::Calendar => super::agenda::page(s, &t, cx).into_any_element(),
-        Tab::Library => super::library::page(s, &t, cx).into_any_element(),
-        Tab::Contacts => super::contacts::page(s, &t, cx).into_any_element(),
+        Tab::Library => super::library::page(s, &t, window, cx).into_any_element(),
+        Tab::Contacts => super::contacts::page(s, &t, window, cx).into_any_element(),
         Tab::Health => super::health::page(s, &t, cx).into_any_element(),
         Tab::Activity => super::org::activity(s, &t, cx).into_any_element(),
         Tab::Settings => super::settings::page(
@@ -270,7 +271,7 @@ pub fn render(
                 use super::keys::pressed;
                 if pressed(k, &p.app_key("lock")) {
                     cx.stop_propagation();
-                    this.lock(window, cx);
+                    this.lock_by(true, window, cx);
                 } else if pressed(k, &p.app_key("new")) {
                     // Audit U-3: a new item or contact (as the top bar's button).
                     cx.stop_propagation();
@@ -732,7 +733,7 @@ fn topbar(
         let text: SharedString = crate::trf!("Lock ({})", k).into();
         move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
     })
-    .on_click(cx.listener(|this, _, window, cx| this.lock(window, cx)))
+    .on_click(cx.listener(|this, _, window, cx| this.lock_by(true, window, cx)))
     .test_support();
     // The top bar is the window's title bar (charter §5: the frame is the top bar): it moves the
     // window and carries the system's window buttons (Windows, Linux) or leaves room for the
@@ -2491,6 +2492,10 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                 })
                 .when(s.filter != Filter::Trash, |d| {
                     // D-79: an organization whose PIN is asked shows the PIN, not its items.
+                    // Mockup 63b: My vault locked shows its card the same way.
+                    if s.vault_card_shown() {
+                        return d.child(super::parts::card(s, "My vault", t, window, cx));
+                    }
                     match super::org::pin_shown(s) {
                         Some(o) => d.child(super::org::pin_card(o, t, window, cx)),
                         None => d

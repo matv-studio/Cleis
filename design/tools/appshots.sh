@@ -135,6 +135,8 @@ for theme in ${THEMES:-dark}; do
   shot "preferences-$theme" --demo --unlocked --tab settings --theme $theme
   shot "wheel-$theme" --demo --unlocked --tab settings --menu wheel --theme $theme
   shot "security-$theme" --demo --unlocked --tab settings --page security --theme $theme
+  shot "parts-$theme" --demo --unlocked --tab settings --page security --menu parts --theme $theme
+  shot "parts-locked-$theme" --demo --unlocked --menu parts-locked --theme $theme
   shot "recovery-key-$theme" --demo --unlocked --tab settings --page security --menu recovery-key --theme $theme
   shot "open-code-$theme" --demo --unlocked --tab settings --page security --menu open-code --theme $theme
   shot "autofill-$theme" --demo --unlocked --tab settings --page autofill --theme $theme

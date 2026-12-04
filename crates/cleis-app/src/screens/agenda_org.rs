@@ -83,6 +83,8 @@ pub fn reload(s: &mut Session) {
     if org_subs_follow(s) {
         let _ = s.vault.set_preferences(&s.prefs);
     }
+    // Mockup 63: My calendar locked stays out of the window.
+    super::parts::stash_work(s);
 }
 
 /// Mockup 59h: the organizations' links for everyone among my calendars (read only, mine to
@@ -2826,6 +2828,11 @@ impl CleisApp {
 
     /// Every second (the app's ticker): my published calendar follows my changes.
     pub fn agenda_tick(&mut self, cx: &mut Context<Self>) {
+        // Mockup 63: My calendar locked is out of the window: nothing is published nor read from
+        // the accounts until it opens (what is published would miss it).
+        if self.session().is_some_and(|s| s.part_on("calendar")) {
+            return;
+        }
         let due = self
             .session()
             .is_some_and(|s| s.agenda.mirror_dirty && !s.agenda.spaces.is_empty());

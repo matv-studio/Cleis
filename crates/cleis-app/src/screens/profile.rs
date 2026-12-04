@@ -212,7 +212,7 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
                             close(this);
-                            this.lock(window, cx);
+                            this.lock_by(true, window, cx);
                         }))
                         .test_support()
                 })

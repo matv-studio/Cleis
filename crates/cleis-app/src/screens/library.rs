@@ -727,16 +727,29 @@ pub fn save(s: &mut Session, id: PageId) {
 
 // ---------- the page ----------
 
-pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
     let ui = &s.library;
     let side = !s.prefs.library.no_sidebar;
-    let main: AnyElement = match ui.mode {
-        LibMode::Trash => trash_view(s, t, cx).into_any_element(),
-        LibMode::Templates => templates_view(s, t, cx).into_any_element(),
-        LibMode::Page => match ui.open.and_then(|id| ui.nodes.get(&id).map(|n| (id, n))) {
-            Some((id, n)) => open_view(s, id, n, t, cx).into_any_element(),
-            None => empty_view(s, t, cx).into_any_element(),
-        },
+    // Mockup 63: My Library locked shows its card in the page's place.
+    let locked_view = s.part_on("library")
+        && !s.part_asking
+        && ui.mode == LibMode::Page
+        && ((s.part_view == Some("library") && ui.open.is_none())
+            || ui
+                .open
+                .and_then(|id| ui.nodes.get(&id))
+                .is_some_and(|n| s.hides("library", n.space)));
+    let main: AnyElement = if locked_view {
+        super::parts::card(s, "My Library", t, window, cx)
+    } else {
+        match ui.mode {
+            LibMode::Trash => trash_view(s, t, cx).into_any_element(),
+            LibMode::Templates => templates_view(s, t, cx).into_any_element(),
+            LibMode::Page => match ui.open.and_then(|id| ui.nodes.get(&id).map(|n| (id, n))) {
+                Some((id, n)) => open_view(s, id, n, t, cx).into_any_element(),
+                None => empty_view(s, t, cx).into_any_element(),
+            },
+        }
     };
     let status = match ui.mode {
         LibMode::Trash => crate::trf!("Library — {}", tr("Trash")),
@@ -959,6 +972,37 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
         }
         let home = s.vault.home_space();
         for (space, name) in sections(s) {
+            // Mockup 63: My Library locked: its head with a lock, its pages out of sight.
+            if s.hides("library", space) {
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("lib-locked-{space}")))
+                        .h(px(30.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .font_weight(W_MEDIUM)
+                        .when(s.part_view == Some("library") && ui.open.is_none(), |d| {
+                            d.bg(t.surface_hover)
+                        })
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(icon("lock", 14., t.text_muted))
+                        .child(name.clone())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.library.open = None;
+                                s.library.mode = LibMode::Page;
+                                s.part_view = Some("library");
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                );
+                continue;
+            }
             let n = ui
                 .nodes
                 .iter()

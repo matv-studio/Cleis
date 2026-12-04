@@ -294,6 +294,15 @@ pub struct Session {
     pub gate: Option<crate::screens::security::Gate>,
     /// Last mouse or key input, for locking after inactivity.
     pub last_activity: std::time::Instant,
+    /// Mockup 63 (D-201): the parts ticked are locked; their unlock card; no question for a
+    /// fill until then.
+    pub parts_locked: bool,
+    pub part_unlock: Option<crate::screens::parts::PartUnlock>,
+    pub fill_grace: Option<std::time::Instant>,
+    /// A locked part chosen in its tab's sidebar (its card shown): "library".
+    pub part_view: Option<&'static str>,
+    /// Quick Access or autofill waits for the unlock method: the card is in the dialog only.
+    pub part_asking: bool,
     /// This device's sync place and backups (Settings › Sync & backups).
     pub sync: crate::sync::SyncConfig,
     pub sync_menu: bool,
@@ -724,6 +733,8 @@ impl Session {
             })
             .filter(|(_, e)| q.is_empty() || matches(&e.search_text(), &q))
             .filter(|(_, e)| self.in_scope(e.space))
+            // Mockup 63: a locked part stays out of the lists.
+            .filter(|(_, e)| !self.hides("vault", e.space))
             .filter(|(_, e)| self.vault_filter.keeps(e))
             .map(|(i, _)| i)
             .collect();
@@ -931,6 +942,8 @@ pub struct CleisApp {
     pub ax_allowed: fn() -> bool,
     /// Main window, brought back when a shortcut is pressed while the vault is locked.
     pub main_window: Option<gpui_kit::AnyWindowHandle>,
+    /// Mockup 63: a fill or copy of a locked part waiting for the unlock method.
+    pub part_wait: Option<crate::screens::parts::PartWait>,
     pub autofill: crate::autofill::AutofillState,
     /// Screenshots and tests: never take the system shortcuts.
     pub no_shortcuts: bool,
@@ -1029,7 +1042,7 @@ impl CleisApp {
                 // Security › Locking › After inactivity.
                 if let Some(w) = idle {
                     let _ = cx.update_window(w, |_, window, cx| {
-                        let _ = this.update(cx, |app, cx| app.lock(window, cx));
+                        let _ = this.update(cx, |app, cx| app.lock_by(false, window, cx));
                     });
                 }
             }
@@ -1043,6 +1056,7 @@ impl CleisApp {
             ax_needed: cfg!(target_os = "macos"),
             ax_allowed: cleis_autofill::accessibility_allowed,
             main_window: Some(window.window_handle()),
+            part_wait: None,
             autofill: Default::default(),
             no_shortcuts: false,
             opened: vec![],
@@ -1741,6 +1755,11 @@ impl CleisApp {
             security: Default::default(),
             gate: None,
             last_activity: std::time::Instant::now(),
+            parts_locked: false,
+            part_unlock: None,
+            fill_grace: None,
+            part_view: None,
+            part_asking: false,
             sync: crate::sync::load_config(&self.path),
             sync_menu: false,
             place_menu: None,
@@ -2029,6 +2048,22 @@ impl CleisApp {
 
     /// [`Self::copy`] of an item's field; an organization's item is written to its log.
     pub fn copy_of(&mut self, entry: EntryId, text: String, what: &str, cx: &mut Context<Self>) {
+        // Mockup 63: an item of a locked part asks the unlock method first.
+        if let Some(s) = self.session()
+            && let Some(e) = s.entries.iter().find(|e| e.id == entry)
+            && s.hides("vault", e.space)
+            && !s.fill_free()
+        {
+            self.ask_part(
+                crate::screens::parts::PartWait::Copy {
+                    entry,
+                    text: zeroize::Zeroizing::new(text),
+                    what: what.to_owned(),
+                },
+                cx,
+            );
+            return;
+        }
         // Audit L-4: the role's "Copy, fill" right.
         if let Some(s) = self.session()
             && s.entries
@@ -2110,6 +2145,7 @@ impl CleisApp {
 
     fn idle_lock_due(&self) -> bool {
         match &self.phase {
+            Phase::Main(s) if s.parts_locked => false,
             Phase::Main(s) => s.lock_after().is_some_and(|m| {
                 s.last_activity.elapsed() >= Duration::from_secs(u64::from(m) * 60)
             }),
@@ -2142,7 +2178,8 @@ impl Render for CleisApp {
                 let t = self.tokens(cx).clone();
                 let gh = crate::screens::github::dialog(self, &t, cx)
                     .or_else(|| crate::screens::cloud::dialog(self, &t, cx))
-                    .or_else(|| crate::screens::data_place::dialog(self, &t, cx));
+                    .or_else(|| crate::screens::data_place::dialog(self, &t, cx))
+                    .or_else(|| crate::screens::parts::dialog(self, &t, window, cx));
                 let main = crate::screens::main::render(self, window, cx).into_any_element();
                 // Mockup 48j: the middle click's anchor; the pointer's moves set its speed; any
                 // press stops it (and does nothing else), releasing the held wheel too.
