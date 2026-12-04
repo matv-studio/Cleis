@@ -2815,5 +2815,15 @@
   "Window": "Fenêtre",
   "Minimize": "Placer dans le Dock",
   "Help": "Aide",
-  "Cleis on GitHub": "Cleis sur GitHub"
+  "Cleis on GitHub": "Cleis sur GitHub",
+  "Version": "Version",
+  "Updating to {}…": "Mise à jour vers {}…",
+  "Not updated": "Non mis à jour",
+  "{} available": "{} disponible",
+  "Update": "Mettre à jour",
+  "Update the server to {}?": "Mettre à jour le serveur en {} ?",
+  "The server downloads it from GitHub, checks it against SHA256SUMS, replaces itself and restarts. Members are offline for a few seconds.": "Le serveur la télécharge depuis GitHub, la vérifie avec SHA256SUMS, se remplace et redémarre. Les membres sont hors ligne quelques secondes.",
+  "The server did not come back with the new version": "Le serveur n'est pas revenu avec la nouvelle version",
+  "Server updated to {}": "Serveur mis à jour en {}",
+  "Server not updated: {}": "Serveur non mis à jour : {}"
 }

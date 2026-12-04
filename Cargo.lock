@@ -1530,6 +1530,7 @@ dependencies = [
  "cleis-crypto",
  "cleis-net",
  "data-encoding",
+ "flate2",
  "hyper",
  "hyper-util",
  "rcgen",
@@ -1545,6 +1546,7 @@ dependencies = [
  "ureq",
  "uuid",
  "windows-service",
+ "zip",
 ]
 
 [[package]]

@@ -2230,3 +2230,64 @@ fn member_adds_another_computer(cx: &mut TestAppContext) {
     sync(cx, &hugo);
     session(cx, &hugo, |s| assert!(s.vault.space_key(design).is_some()));
 }
+
+/// Mockup 60a: the server's version in Settings › Server; Update when a newer one is known;
+/// a version GitHub cannot give (here no network at all) is said, the server keeps its own.
+#[gpui_kit::test]
+fn server_update_asked_from_settings(cx: &mut TestAppContext) {
+    // Never GitHub from a test: a place that answers nothing.
+    cleis_server::selfupdate::set_api(Some("http://127.0.0.1:9/repos/none".into()));
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("srv"));
+    let (h, app) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, h, &addr, &code, Some("Lea Martin"));
+    sync(cx, &app);
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.tab = Tab::Settings;
+            s.settings_page = "Server";
+        }
+        cx.notify();
+    });
+    let version = |cx: &mut TestAppContext| {
+        session(cx, &app, |s| {
+            s.org
+                .as_ref()
+                .and_then(|o| o.ui.sending.as_ref())
+                .and_then(|u| u.server_version.clone())
+        })
+    };
+    for _ in 0..100 {
+        act(cx, h, |_, _| {});
+        if version(cx).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(version(cx).as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    assert!(!window_has(cx, h, "server-update"), "nothing newer known");
+    cleis_app::update::set_latest(Some("9.9.9".into()));
+    act(cx, h, |_, _| {});
+    act(cx, h, |w, cx| w.click("server-update", cx));
+    act(cx, h, |w, cx| w.click("server-update-go", cx));
+    let failed = |cx: &mut TestAppContext| {
+        session(cx, &app, |s| {
+            s.org
+                .as_ref()
+                .and_then(|o| o.ui.sending.as_ref())
+                .and_then(|u| u.updating.clone())
+                .is_some_and(|u| u.2.is_some())
+        })
+    };
+    for _ in 0..200 {
+        act(cx, h, |_, _| {});
+        if failed(cx) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    cleis_app::update::set_latest(None);
+    assert!(failed(cx), "said not updated");
+    assert_eq!(version(cx).as_deref(), Some(env!("CARGO_PKG_VERSION")));
+}

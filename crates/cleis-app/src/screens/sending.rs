@@ -27,6 +27,11 @@ pub struct SendingUi {
     pub tested: Vec<(&'static str, i64)>,
     /// The provider whose fields are shown in the dialog (mockup 59a3).
     pub dialog: Option<&'static str>,
+    /// Mockup 60a: the server's version, an update asked (its version, its state, what went
+    /// wrong), the confirmation shown.
+    pub server_version: Option<String>,
+    pub updating: Option<(String, String, Option<String>)>,
+    pub confirm_update: bool,
     pub g_id: Entity<InputState>,
     pub g_secret: Entity<InputState>,
     pub g_domains: Entity<InputState>,
@@ -52,6 +57,9 @@ impl SendingUi {
             busy: None,
             tested: vec![],
             dialog: None,
+            server_version: None,
+            updating: None,
+            confirm_update: false,
             g_id: line("….apps.googleusercontent.com", window, cx),
             g_secret: secret("Client secret", window, cx),
             g_domains: line("example-studio.com", window, cx),
@@ -108,6 +116,8 @@ pub fn shown(s: &Session) -> bool {
 thread_local! {
     /// `--menu signin-dialog` (captures): the dialog shown once the demo settings are read.
     pub static DEMO_DIALOG: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    /// `--menu server-update` (captures): the confirmation shown.
+    pub static DEMO_UPDATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl CleisApp {
@@ -135,6 +145,9 @@ impl CleisApp {
         if self.demo {
             if let Some(ui) = org_mut(self).and_then(|o| o.ui.sending.as_mut()) {
                 ui.dialog = DEMO_DIALOG.with(|d| d.take());
+                // Mockup 60a: a server one version behind.
+                ui.server_version = Some("0.3.6".into());
+                ui.confirm_update = DEMO_UPDATE.with(|d| d.take());
                 let v = demo_sending();
                 ui.fill = Some(v.clone());
                 ui.view = Some(v);
@@ -144,6 +157,22 @@ impl CleisApp {
         let Some(mut conn) = self.org_conn() else {
             return;
         };
+        if let Some(mut c2) = self.org_conn() {
+            let hello = cx.background_spawn(async move { c2.get::<Hello>("/v1/hello").ok() });
+            cx.spawn(async move |this, cx| {
+                let h = hello.await;
+                this.update(cx, |app, cx| {
+                    if let (Some(h), Some(ui)) =
+                        (h, org_mut(app).and_then(|o| o.ui.sending.as_mut()))
+                    {
+                        ui.server_version = Some(h.version);
+                    }
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
         let task = cx.background_spawn(async move {
             conn.get::<Sending>("/v1/sending")
                 .map_err(|e| e.to_string())
@@ -560,4 +589,234 @@ fn titled(t: &Tokens, title: &str, info: Option<&'static str>) -> Div {
         .when_some(info, |d, i| {
             d.child(hint(&format!("st-{title}-info"), t, i))
         })
+}
+
+/// The newest version known: this app's, or a newer one GitHub has (the app's own check).
+pub fn latest_known(app_update: Option<&str>) -> String {
+    let mine = crate::update::current().to_owned();
+    match app_update {
+        Some(v) if crate::update::newer(v, &mine) => v.to_owned(),
+        _ => mine,
+    }
+}
+
+/// Mockup 60a: the server's version, and Update when a newer one is known (a Super Admin).
+pub fn version_row(
+    o: &crate::org::OrgSession,
+    latest: &str,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<Div> {
+    let ui = o.ui.sending.as_ref()?;
+    let v = ui.server_version.clone()?;
+    let admin = o.can(Perm::Admins) && !o.m.in_folder();
+    let newer = admin && crate::update::newer(latest, &v);
+    let mut r = row(t, false)
+        .child(div().flex_1().min_w_0().child(tr("Version")))
+        .child(
+            div()
+                .font_family(FONT_MONO)
+                .text_color(t.text_muted)
+                .child(v.clone()),
+        );
+    match &ui.updating {
+        Some((to, state, None)) => {
+            let _ = state;
+            r = r.child(
+                div()
+                    .id("server-updating")
+                    .child(chip(
+                        t,
+                        Tone::Auto,
+                        crate::trf!("Updating to {}…", to),
+                        false,
+                    ))
+                    .test_support(),
+            );
+        }
+        Some((_, _, Some(e))) => {
+            r = r.child(
+                div()
+                    .id("server-update-failed")
+                    .child(chip(t, Tone::Danger, tr("Not updated"), false))
+                    .tooltip(tip(e.clone()))
+                    .test_support(),
+            );
+        }
+        None => {}
+    }
+    if newer {
+        let busy = ui.updating.as_ref().is_some_and(|u| u.2.is_none());
+        if !busy {
+            r = r.child(chip(
+                t,
+                Tone::Set,
+                crate::trf!("{} available", latest),
+                false,
+            ));
+        }
+        r = r.child(
+            button("server-update", t, BtnKind::Default, busy)
+                .child(icon("download", 13., t.text_muted))
+                .child(tr("Update"))
+                .when(!busy, |b| {
+                    b.on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(ui) = org_mut(this).and_then(|o| o.ui.sending.as_mut()) {
+                            ui.confirm_update = true;
+                        }
+                        cx.notify();
+                    }))
+                })
+                .test_support(),
+        );
+    }
+    Some(r)
+}
+
+/// Update the server to … ? (mockup 60a2)
+pub fn update_dialog(
+    o: &crate::org::OrgSession,
+    latest: &str,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<Div> {
+    let ui = o.ui.sending.as_ref()?;
+    if !ui.confirm_update {
+        return None;
+    }
+    let to = latest.to_owned();
+    Some(
+        dialog_box(t)
+            .w(px(500.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("download", 16., t.text))
+                    .child(
+                        div()
+                            .text_size(TEXT_LG)
+                            .font_weight(W_MEDIUM)
+                            .child(crate::trf!("Update the server to {}?", latest)),
+                    ),
+            )
+            .child(div().text_color(t.text_muted).child(tr(
+                "The server downloads it from GitHub, checks it against SHA256SUMS, replaces itself and restarts. Members are offline for a few seconds.",
+            )))
+            .child(
+                div()
+                    .pt(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(format!("{} · {}", o.m.name, o.m.address)),
+                    )
+                    .child(
+                        button("server-update-cancel", t, BtnKind::Default, false)
+                            .child(tr("Cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(ui) = org_mut(this).and_then(|o| o.ui.sending.as_mut()) {
+                                    ui.confirm_update = false;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        button("server-update-go", t, BtnKind::Primary, false)
+                            .child(tr("Update"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.update_server(to.clone(), cx)
+                            }))
+                            .test_support(),
+                    ),
+            ),
+    )
+}
+
+impl CleisApp {
+    /// Asks the server to update itself, then follows it until it answers with the version.
+    pub fn update_server(&mut self, to: String, cx: &mut Context<Self>) {
+        if let Some(ui) = org_mut(self).and_then(|o| o.ui.sending.as_mut()) {
+            ui.confirm_update = false;
+            ui.updating = Some((to.clone(), "downloading".into(), None));
+        }
+        cx.notify();
+        if self.demo {
+            return;
+        }
+        let Some(mut conn) = self.org_conn() else {
+            return;
+        };
+        let target = to.clone();
+        let task = cx.background_spawn(async move {
+            #[derive(serde::Serialize)]
+            struct Ask {
+                version: String,
+            }
+            #[derive(serde::Deserialize)]
+            struct St {
+                state: String,
+                #[serde(default)]
+                error: Option<String>,
+            }
+            let st: St = conn
+                .call(
+                    "/v1/server-update",
+                    &Ask {
+                        version: target.clone(),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+            if st.state == "failed" {
+                return Err(st.error.unwrap_or_default());
+            }
+            // Followed for at most five minutes.
+            for _ in 0..150 {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if let Ok(st) = conn.get::<St>("/v1/server-update")
+                    && st.state == "failed"
+                {
+                    return Err(st.error.unwrap_or_default());
+                }
+                if let Ok(h) = conn.get::<Hello>("/v1/hello")
+                    && h.version.trim_start_matches('v') == target.trim_start_matches('v')
+                {
+                    return Ok(h.version);
+                }
+            }
+            Err(tr("The server did not come back with the new version").to_owned())
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                if let Some(ui) = org_mut(app).and_then(|o| o.ui.sending.as_mut()) {
+                    match &r {
+                        Ok(v) => {
+                            ui.server_version = Some(v.clone());
+                            ui.updating = None;
+                        }
+                        Err(e) => {
+                            ui.updating = Some((to.clone(), "failed".into(), Some(e.clone())))
+                        }
+                    }
+                }
+                app.toast(
+                    match r {
+                        Ok(v) => crate::trf!("Server updated to {}", v),
+                        Err(e) => crate::trf!("Server not updated: {}", e),
+                    },
+                    cx,
+                );
+            })
+            .ok();
+        })
+        .detach();
+    }
 }

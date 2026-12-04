@@ -64,6 +64,7 @@ impl CleisApp {
                         if by_hand && found.is_none() {
                             u.status = Some(tr("Up to date").into());
                         }
+                        crate::update::set_latest(found.as_ref().map(|r| r.version.clone()));
                         u.available = found;
                     }
                     Err(e) => {

@@ -2232,6 +2232,12 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             }),
                         )),
                 )
+                .children(super::sending::version_row(
+                    o,
+                    &super::sending::latest_known(crate::update::latest_seen().as_deref()),
+                    t,
+                    cx,
+                ))
                 .when_some(me, |d, m| {
                     d.child(
                         row(t, false)
@@ -4149,6 +4155,14 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         return Some(overlay(t, d));
     }
     if let Some(d) = super::sending::dialog(o, t, cx) {
+        return Some(overlay(t, d));
+    }
+    if let Some(d) = super::sending::update_dialog(
+        o,
+        &super::sending::latest_known(crate::update::latest_seen().as_deref()),
+        t,
+        cx,
+    ) {
         return Some(overlay(t, d));
     }
     if let Some(d) = super::org_people::group_dialog(o, t, cx) {
@@ -6841,6 +6855,9 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
             if let Some(o) = org_mut(app) {
                 o.ui.menu = Some(OrgMenu::Policy("signin-add"));
             }
+        }
+        "server-update" => {
+            super::sending::DEMO_UPDATE.with(|d| d.set(true));
         }
         "signin-dialog" => {
             super::sending::DEMO_DIALOG.with(|d| d.set(Some("google")));

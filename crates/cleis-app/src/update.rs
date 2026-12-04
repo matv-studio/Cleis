@@ -55,6 +55,24 @@ fn package_suffix() -> Option<&'static str> {
     }
 }
 
+static LATEST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The newer version GitHub has, as the app's own check last found (mockup 60a).
+pub fn set_latest(v: Option<String>) {
+    if let Ok(mut l) = LATEST.lock() {
+        *l = v;
+    }
+}
+
+pub fn latest_seen() -> Option<String> {
+    LATEST.lock().ok().and_then(|l| l.clone())
+}
+
+/// Whether `a` is a newer version than `b` (mockup 60a: the server's).
+pub fn newer(a: &str, b: &str) -> bool {
+    matches!((parse(a), parse(b)), (Some(x), Some(y)) if x > y)
+}
+
 /// `0.2.1-beta.1` → comparable; `None` if it is not a version.
 fn parse(v: &str) -> Option<semver::Version> {
     semver::Version::parse(v.trim().trim_start_matches('v')).ok()
