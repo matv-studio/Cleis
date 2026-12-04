@@ -2835,5 +2835,7 @@
   "A Windows service and its firewall rule": "Un service Windows et sa règle de pare-feu",
   "Looking at the machine…": "Examen de la machine…",
   "Enter the machine's address and its account": "Saisis l'adresse de la machine et son compte",
-  "SSH · {}": "SSH · {}"
+  "SSH · {}": "SSH · {}",
+  "Require 2-step": "Exiger la 2FA",
+  "On: this member must set up two-step verification to use the organization": "Activé : ce membre doit configurer la vérification en deux étapes pour utiliser l'organisation"
 }

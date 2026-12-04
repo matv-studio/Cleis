@@ -469,22 +469,21 @@ fn topbar(
     } else {
         tabs.push((Tab::Vault, None, "tab-Vault".into(), tr("Vault").into()));
     }
-    // D-138: Calendar comes right after the vaults.
-    if s.prefs.tabs.calendar {
-        tabs.push((
-            Tab::Calendar,
-            None,
-            "tab-Calendar".into(),
-            tr("Calendar").into(),
-        ));
-    }
-    // D-133: Library after Calendar.
+    // 04/12/2026 (user's request): Library, then Calendar, after the vaults.
     if s.prefs.tabs.library {
         tabs.push((
             Tab::Library,
             None,
             "tab-Library".into(),
             tr("Library").into(),
+        ));
+    }
+    if s.prefs.tabs.calendar {
+        tabs.push((
+            Tab::Calendar,
+            None,
+            "tab-Calendar".into(),
+            tr("Calendar").into(),
         ));
     }
     if s.prefs.tabs.contacts {

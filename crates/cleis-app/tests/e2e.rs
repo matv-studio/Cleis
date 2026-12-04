@@ -11676,3 +11676,31 @@ fn organization_subscribes_everyone(cx: &mut TestAppContext) {
     });
     assert!(!left);
 }
+
+/// 04/12/2026: Members shows Export and Last sign-in only when asked for, from Columns.
+#[gpui_kit::test]
+fn member_columns_chosen(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase {
+            cleis_app::demo::org(s);
+        }
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = "Members";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(!window_has(cx, h, "h-export"));
+    act(cx, h, |w, cx| w.click("member-cols", cx));
+    act(cx, h, |w, cx| w.click("member-col-export", cx));
+    assert!(window_has(cx, h, "h-export"));
+    let kept = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.member_columns.contains("export"),
+        _ => false,
+    });
+    assert!(kept);
+}

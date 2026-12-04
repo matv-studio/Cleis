@@ -492,6 +492,62 @@ fn titled(t: &Tokens, title: &str, info: Option<&'static str>) -> gpui_kit::Stat
 
 // ---------- Members (07) ----------
 
+/// Columns ▾ (04/12/2026): Export and Last sign-in shown when asked for.
+fn member_columns(s: &Session, o: &OrgSession, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let open = o.ui.menu == Some(OrgMenu::Policy("member-cols"));
+    let mut menu = menu_box(t).relative().w(px(200.));
+    for (key, label) in [("last", "Last sign-in"), ("export", "Export")] {
+        let on = s.prefs.member_columns.contains(key);
+        menu = menu.child(
+            menu_item(
+                SharedString::from(format!("member-col-{key}")),
+                t,
+                None,
+                tr(label).to_owned(),
+                false,
+            )
+            .child(div().flex_1())
+            .child(crate::ui::tick_box(t, on))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.update_prefs(
+                    move |p| {
+                        if !p.member_columns.remove(key) {
+                            p.member_columns.insert(key.to_owned());
+                        }
+                    },
+                    cx,
+                )
+            }))
+            .test_support(),
+        );
+    }
+    div()
+        .relative()
+        .child(
+            button("member-cols", t, BtnKind::Default, false)
+                .child(icon("columns", 14., t.text_muted))
+                .child(tr("Columns"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if this.just_closed("org:member-cols") {
+                        return;
+                    }
+                    if let Some(o) = org_mut(this) {
+                        o.ui.menu = Some(OrgMenu::Policy("member-cols"));
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(open, |d| {
+            d.child(crate::ui::popup_below(
+                crate::ui::drop_in(menu.id("member-cols-menu").occlude()),
+                CONTROL_MD,
+            ))
+        })
+}
+
 pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let Some(o) = s.org.as_ref() else {
         return div();
@@ -515,6 +571,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .child(crate::ui::search_box(i, "member-search", t, cx)),
                 )
             })
+            .child(member_columns(s, o, t, cx))
             .child(
                 button("invite", t, BtnKind::Primary, false)
                     .child(icon("plus", 16., t.primary_ink))
@@ -526,6 +583,8 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let i_admins = o.can(Perm::Admins);
     let per_member = st.policy.code_per_member && !st.policy.code_required;
     let can_rules = o.can(Perm::Rules);
+    let show_export = s.prefs.member_columns.contains("export");
+    let show_last = s.prefs.member_columns.contains("last");
     let role_name = |id: &str| {
         st.roles
             .iter()
@@ -545,19 +604,29 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .child(div().w(px(240.)).child(tr("Member")))
             .child(div().w(px(130.)).child(tr("Role")))
             .child(div().flex_1().min_w_0().child(tr("Spaces")))
-            .child(
-                div()
-                    .w(px(if per_member { 124. } else { 80. }))
-                    .child(tr("2-step")),
-            )
-            .child(
-                div()
-                    .id("h-export")
-                    .w(px(56.))
-                    .child(tr("Export"))
-                    .tooltip(tip(tr("Allowed to export the organization's passwords"))),
-            )
-            .child(div().w(px(140.)).child(tr("Last sign-in")))
+            .when(per_member, |d| {
+                d.child(
+                    div()
+                        .id("h-require")
+                        .w(px(96.))
+                        .child(tr("Require 2-step"))
+                        .tooltip(tip(tr(
+                            "On: this member must set up two-step verification to use the organization",
+                        ))),
+                )
+            })
+            .child(div().w(px(96.)).child(tr("2-step")))
+            .when(show_export, |d| {
+                d.child(
+                    div()
+                        .id("h-export")
+                        .w(px(56.))
+                        .child(tr("Export"))
+                        .tooltip(tip(tr("Allowed to export the organization's passwords")))
+                        .test_support(),
+                )
+            })
+            .when(show_last, |d| d.child(div().w(px(140.)).child(tr("Last sign-in"))))
             .child(div().w(px(28.))),
     );
     for m in st.members.iter().filter(|m| {
@@ -708,13 +777,16 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 )
             })
             .when(spaces_open, |d| d.child(deferred(crate::ui::drop_in(sm))));
+        // 04/12/2026: On when set up; To set up when required of them; Off otherwise.
         let two_fa = if m.pin_locked {
             // D-79: too many wrong PINs; "Unlock PIN" in the member's menu.
             chip(t, Tone::Danger, tr("PIN locked"), true)
         } else if m.two_fa {
             chip(t, Tone::Ok, tr("On"), true)
-        } else {
+        } else if st.policy.code_for_member(id) {
             chip(t, Tone::Warn, tr("To set up"), true)
+        } else {
+            chip(t, Tone::Neutral, tr("Off"), true)
         };
         let export = switch(SharedString::from(format!("export-{id}")), t, m.export)
             .when(admin, |d| {
@@ -785,43 +857,41 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     role_sel
                 }))
                 .child(spaces_cell)
-                .child(
-                    div()
-                        .w(px(if per_member { 124. } else { 80. }))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        // 04/12/2026: Per member, a switch forces it on this one.
-                        .when(per_member, |d| {
-                            let forced = st.policy.code_for.contains(&id);
-                            d.child(
-                                switch(SharedString::from(format!("code-for-{id}")), t, forced)
-                                    .tooltip(tip(tr(
-                                        "Two-step verification required of this member",
-                                    )))
-                                    .when(can_rules, |d| {
-                                        d.on_click(cx.listener(move |this, _, _, cx| {
-                                            this.org_set_policy(
-                                                |p| {
-                                                    if !p.code_for.remove(&id) {
-                                                        p.code_for.insert(id);
-                                                    }
-                                                },
-                                                cx,
-                                            )
-                                        }))
-                                    })
-                                    .test_support(),
-                            )
-                        })
-                        .child(two_fa),
-                )
-                .child(div().w(px(56.)).child(export))
-                .child(div().w(px(140.)).text_color(t.text_muted).child(
-                    m.last_sign_in.map_or("—".into(), |ts| {
-                        crate::format::when_short(ts, cleis_core::now())
-                    }),
-                ))
+                // 04/12/2026: Per member, a column of its own whose switch requires it of
+                // this one; the status beside it.
+                .when(per_member, |d| {
+                    let forced = st.policy.code_for.contains(&id);
+                    d.child(
+                        div().w(px(96.)).flex().child(
+                            switch(SharedString::from(format!("code-for-{id}")), t, forced)
+                                .tooltip(tip(tr(
+                                    "On: this member must set up two-step verification to use the organization",
+                                )))
+                                .when(can_rules, |d| {
+                                    d.on_click(cx.listener(move |this, _, _, cx| {
+                                        this.org_set_policy(
+                                            |p| {
+                                                if !p.code_for.remove(&id) {
+                                                    p.code_for.insert(id);
+                                                }
+                                            },
+                                            cx,
+                                        )
+                                    }))
+                                })
+                                .test_support(),
+                        ),
+                    )
+                })
+                .child(div().w(px(96.)).flex().child(two_fa))
+                .when(show_export, |d| d.child(div().w(px(56.)).child(export)))
+                .when(show_last, |d| {
+                    d.child(div().w(px(140.)).text_color(t.text_muted).child(
+                        m.last_sign_in.map_or("—".into(), |ts| {
+                            crate::format::when_short(ts, cleis_core::now())
+                        }),
+                    ))
+                })
                 .child(
                     div()
                         .w(px(28.))

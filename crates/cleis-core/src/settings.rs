@@ -334,6 +334,10 @@ pub struct Preferences {
     /// Merge & fix › E-mail addresses: the ones ignored (lower case, mockup 59f).
     #[serde(default)]
     pub ignored_emails: std::collections::BTreeSet<String>,
+    /// Settings › Members: the columns shown beyond the usual ones (`export`, `last`,
+    /// 04/12/2026: hidden until asked for).
+    #[serde(default)]
+    pub member_columns: std::collections::BTreeSet<String>,
     pub not_duplicates: std::collections::BTreeSet<(crate::ContactId, crate::ContactId)>,
     /// When the organization's backup key was saved to a file (screen 13).
     pub org_backup_key_saved: Option<i64>,
@@ -528,6 +532,7 @@ impl Default for Preferences {
             reminder_notice: true,
             open_at_login: true,
             not_duplicates: Default::default(),
+            member_columns: Default::default(),
             ignored_emails: Default::default(),
             start_in: "all".into(),
             open_code: None,

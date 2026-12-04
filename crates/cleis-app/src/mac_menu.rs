@@ -140,8 +140,8 @@ pub fn menus() -> Vec<Menu> {
         ]),
         Menu::new(tr("View")).items([
             MenuItem::action(tr("Vault"), ShowVault),
-            MenuItem::action(tr("Calendar"), ShowCalendar),
             MenuItem::action(tr("Library"), ShowLibrary),
+            MenuItem::action(tr("Calendar"), ShowCalendar),
             MenuItem::action(tr("Contacts"), ShowContacts),
             MenuItem::action(tr("Health"), ShowHealth),
         ]),
