@@ -519,6 +519,8 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             ),
     );
     let i_admins = o.can(Perm::Admins);
+    let per_member = st.policy.code_per_member && !st.policy.code_required;
+    let can_rules = o.can(Perm::Rules);
     let role_name = |id: &str| {
         st.roles
             .iter()
@@ -538,7 +540,11 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .child(div().w(px(240.)).child(tr("Member")))
             .child(div().w(px(130.)).child(tr("Role")))
             .child(div().flex_1().min_w_0().child(tr("Spaces")))
-            .child(div().w(px(80.)).child(tr("2-step")))
+            .child(
+                div()
+                    .w(px(if per_member { 124. } else { 80. }))
+                    .child(tr("2-step")),
+            )
             .child(
                 div()
                     .id("h-export")
@@ -774,7 +780,37 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     role_sel
                 }))
                 .child(spaces_cell)
-                .child(div().w(px(80.)).flex().child(two_fa))
+                .child(
+                    div()
+                        .w(px(if per_member { 124. } else { 80. }))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        // 04/12/2026: Per member, a switch forces it on this one.
+                        .when(per_member, |d| {
+                            let forced = st.policy.code_for.contains(&id);
+                            d.child(
+                                switch(SharedString::from(format!("code-for-{id}")), t, forced)
+                                    .tooltip(tip(tr(
+                                        "Two-step verification required of this member",
+                                    )))
+                                    .when(can_rules, |d| {
+                                        d.on_click(cx.listener(move |this, _, _, cx| {
+                                            this.org_set_policy(
+                                                |p| {
+                                                    if !p.code_for.remove(&id) {
+                                                        p.code_for.insert(id);
+                                                    }
+                                                },
+                                                cx,
+                                            )
+                                        }))
+                                    })
+                                    .test_support(),
+                            )
+                        })
+                        .child(two_fa),
+                )
                 .child(div().w(px(56.)).child(export))
                 .child(div().w(px(140.)).text_color(t.text_muted).child(
                     m.last_sign_in.map_or("—".into(), |ts| {
@@ -1319,7 +1355,9 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .child(titled(
             t,
             tr("Signing in to the server"),
-            Some(tr("Applies to every member.")),
+            Some(tr(
+                "Applies to every member; Per member: chosen for each in Members.",
+            )),
         ))
         .child(
             row(t, true)
@@ -1327,9 +1365,23 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .child(seg(
                     "code-req",
                     t,
-                    &["Optional", "Required"],
-                    usize::from(p.code_required),
-                    Rc::new(|app, i, cx| app.org_set_policy(|p| p.code_required = i == 1, cx)),
+                    &["Optional", "Required", "Per member"],
+                    if p.code_required {
+                        1
+                    } else if p.code_per_member {
+                        2
+                    } else {
+                        0
+                    },
+                    Rc::new(|app, i, cx| {
+                        app.org_set_policy(
+                            |p| {
+                                p.code_required = i == 1;
+                                p.code_per_member = i == 2;
+                            },
+                            cx,
+                        )
+                    }),
                     cx,
                 )),
         )
@@ -6772,6 +6824,16 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 app.open_org_subscribe(k, window, cx);
                 if let Some(f) = app.session().and_then(|s| s.agenda.subscribe.as_mut()) {
                     f.groups = Some(vec![]);
+                }
+            }
+        }
+        // 04/12/2026: two-step verification per member.
+        "code-per-member" => {
+            if let Some(st) = org_mut(app).and_then(|o| o.state.as_mut()) {
+                st.policy.code_required = false;
+                st.policy.code_per_member = true;
+                if let Some(m) = st.members.iter().find(|m| m.id != st.me.id) {
+                    st.policy.code_for.insert(m.id);
                 }
             }
         }

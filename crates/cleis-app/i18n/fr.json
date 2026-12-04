@@ -2798,5 +2798,8 @@
   "Subscribe to a link": "S'abonner à un lien",
   "Remove for everyone": "Retirer pour tout le monde",
   "Set by the organization for everyone": "Mis par l'organisation pour tout le monde",
-  "No calendar in this organization yet": "Pas encore de calendrier dans cette organisation"
+  "No calendar in this organization yet": "Pas encore de calendrier dans cette organisation",
+  "Per member": "Par membre",
+  "Applies to every member; Per member: chosen for each in Members.": "S'applique à tous les membres ; Par membre : choisi pour chacun dans Members.",
+  "Two-step verification required of this member": "Vérification en deux étapes exigée de ce membre"
 }

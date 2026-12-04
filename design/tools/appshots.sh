@@ -150,6 +150,7 @@ for theme in ${THEMES:-dark}; do
   shot "create-server-$theme" --demo --unlocked --no-org --tab settings --page join --menu create-server --theme $theme
   shot "create-server-here-$theme" --demo --unlocked --no-org --tab settings --page join --menu create-server-here --theme $theme
   shot "members-$theme" --demo --unlocked --tab settings --page members --theme $theme
+  shot "members-per-member-$theme" --demo --unlocked --tab settings --page members --menu code-per-member --theme $theme
   shot "invite-$theme" --demo --unlocked --tab settings --page members --menu invite --theme $theme
   shot "invite-code-$theme" --demo --unlocked --tab settings --page members --menu invite-code --theme $theme
   shot "new-role-$theme" --demo --unlocked --tab settings --page members --menu new-role --theme $theme
