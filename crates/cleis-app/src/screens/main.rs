@@ -55,6 +55,10 @@ pub fn render(
     if !dragging && matches!(&app.phase, Phase::Main(s) if s.library.files.resizing.is_some()) {
         app.end_img_resize(cx);
     }
+    // A picture dragged sideways let go: its place kept (mockup 59l).
+    if !dragging && matches!(&app.phase, Phase::Main(s) if s.library.files.placing.is_some()) {
+        app.end_img_place(cx);
+    }
     // A side panel's edge let go: its width kept (30/11/2026).
     if !dragging && matches!(&app.phase, Phase::Main(s) if s.panel_drag.is_some()) {
         app.end_panel_resize(cx);

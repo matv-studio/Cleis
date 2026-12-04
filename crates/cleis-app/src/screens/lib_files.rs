@@ -75,6 +75,24 @@ pub struct Viewer {
     pub pan: (f32, f32),
     /// A drag under way: where the pointer and the picture were when it started.
     pub drag: Option<((f32, f32), (f32, f32))>,
+    /// A picture turned by quarter turns (mockup 59k; the view only, not the file).
+    pub turned: u8,
+    /// A text or CSV being edited (mockups 59k2, 59k3).
+    pub edit: Option<FileEdit>,
+}
+
+/// The viewer's window being resized: the pointer and the size at the start, which edges move
+/// (right, bottom).
+pub type Sizing = ((f32, f32), (f32, f32), (bool, bool));
+
+/// What an edited file holds while it is edited.
+pub enum FileEdit {
+    Text(gpui_kit::Entity<gpui_kit::component::input::TextareaState>),
+    /// A CSV's cells, its separator.
+    Csv(
+        Vec<Vec<gpui_kit::Entity<gpui_kit::component::input::InputState>>>,
+        char,
+    ),
 }
 
 /// A picture's own size in pixels, read from its header.
@@ -111,6 +129,13 @@ pub enum Thumb {
 pub struct Files {
     /// An image of a page being made wider or narrower (its block, the width shown).
     pub resizing: Option<(String, f32)>,
+    /// The viewer's window being resized (mockup 59k): the pointer and the size at the start,
+    /// which edges move (right, bottom).
+    pub sizing: Option<Sizing>,
+    /// When a resize ended: the click that ends it must not close the viewer.
+    pub sized_at: Option<std::time::Instant>,
+    /// A picture of a page dragged sideways (mockup 59l): its block, the place it would take.
+    pub placing: Option<(String, char)>,
     /// Files from the computer dragged over a page: the block they would land by (`page`,
     /// `block`, above it).
     pub drop_at: Option<(PageId, String, bool)>,
@@ -558,6 +583,8 @@ impl CleisApp {
                 zoom: None,
                 pan: (0., 0.),
                 drag: None,
+                turned: 0,
+                edit: None,
             });
             cx.notify();
             return;
@@ -571,6 +598,8 @@ impl CleisApp {
             zoom: None,
             pan: (0., 0.),
             drag: None,
+            turned: 0,
+            edit: None,
         });
         let sealed = match sealed_of(s, file) {
             Ok(f) => f,
@@ -1955,8 +1984,22 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     let (area_w, area_h) = VIEW_AREA
         .with(|a| a.get())
         .unwrap_or((s.win_w, s.win_h - 80.));
+    // Mockup 59k: a size given by dragging the window's edges, kept for the next file.
+    let custom = s
+        .prefs
+        .library
+        .viewer_size
+        .filter(|_| !v.full)
+        .map(|(w, h)| {
+            (
+                (w as f32).clamp(POP_MIN.0, (area_w - 16.).max(POP_MIN.0)),
+                (h as f32).clamp(POP_MIN.1, (area_h - 16.).max(POP_MIN.1)),
+            )
+        });
     let (avail_w, avail_h) = if v.full {
         (area_w - 48., area_h - 44. - strip_h - 48.)
+    } else if let Some((w, h)) = custom {
+        (w - 48., h - 44. - strip_h - 48.)
     } else {
         (
             area_w * POP_SHARE - 48.,
@@ -1974,191 +2017,199 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     let zoom = v.zoom.or(fit).unwrap_or(1.);
     // Text, tables and documents: the zoom scales their type (100 % when fitted).
     let k = if size.is_some() { 1. } else { zoom };
-    let body: AnyElement = match &v.content {
-        Content::Loading => div()
-            .text_color(t.text_muted)
-            .child(tr("Opening…"))
-            .into_any_element(),
-        Content::Error(e) => div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(10.))
-            .text_color(t.text_muted)
-            .child(icon("warn", 28., t.warning_text))
-            .child(e.clone())
-            .into_any_element(),
-        Content::Image(img) => {
-            // 03/12/2026: the wheel zooms around the pointer, a drag moves the picture.
-            let (w, h) = size.unwrap_or((800., 600.));
-            let (px_, py_) = v.pan;
-            div()
-                .on_children_prepainted(|b, _, _| {
-                    if let Some(b) = b.first() {
-                        let c = b.center();
-                        STAGE.with(|s| s.set((f32::from(c.x), f32::from(c.y))));
-                    }
-                })
-                .id("viewer-scroll")
-                .size_full()
-                .overflow_hidden()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor(if v.drag.is_some() {
-                    gpui_kit::CursorStyle::ClosedHand
-                } else {
-                    gpui_kit::CursorStyle::OpenHand
-                })
-                .on_scroll(cx.listener(move |this, ev: &gpui_kit::ScrollEvent, _, cx| {
-                    let dy = f32::from(ev.delta.pixel_delta(px(20.)).y);
-                    if dy != 0. {
-                        let at = (f32::from(ev.position.x), f32::from(ev.position.y));
-                        this.viewer_zoom_by((dy * 0.0025).exp(), Some(at), zoom, cx);
-                    }
-                }))
-                .on_mouse_down(
-                    gpui_kit::MouseButton::Left,
-                    cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(v) =
-                            this.session().and_then(|s| s.library.files.viewer.as_mut())
-                        {
-                            v.drag =
-                                Some(((f32::from(ev.position.x), f32::from(ev.position.y)), v.pan));
-                        }
-                        cx.notify();
-                    }),
-                )
-                .on_mouse_move(
-                    cx.listener(move |this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
-                        let Some(v) = this.session().and_then(|s| s.library.files.viewer.as_mut())
-                        else {
-                            return;
-                        };
-                        match (v.drag, ev.pressed_button) {
-                            (Some((from, pan)), Some(gpui_kit::MouseButton::Left)) => {
-                                v.pan = (
-                                    pan.0 + f32::from(ev.position.x) - from.0,
-                                    pan.1 + f32::from(ev.position.y) - from.1,
-                                );
-                                if v.zoom.is_none() {
-                                    v.zoom = Some(zoom);
-                                }
-                                cx.notify();
-                            }
-                            (Some(_), _) => {
-                                v.drag = None;
-                                cx.notify();
-                            }
-                            _ => {}
-                        }
-                    }),
-                )
-                .on_mouse_up(
-                    gpui_kit::MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        if let Some(v) =
-                            this.session().and_then(|s| s.library.files.viewer.as_mut())
-                        {
-                            v.drag = None;
-                        }
-                        cx.notify();
-                    }),
-                )
-                .child(
-                    div()
-                        .id("viewer-picture")
-                        .flex_none()
-                        .relative()
-                        .left(px(px_))
-                        .top(px(py_))
-                        .w(px(w * zoom))
-                        .h(px(h * zoom))
-                        // A click on the picture keeps it; around it, it closes.
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(
-                            gpui_kit::img(img.clone())
-                                .size_full()
-                                .object_fit(gpui_kit::ObjectFit::Contain),
-                        ),
-                )
-                .into_any_element()
-        }
-        Content::Pdf(pages, total) => {
-            let mut col = div()
+    let body: AnyElement = match (&v.edit, &v.content) {
+        (Some(e), _) => edit_view(e, t, cx),
+        (None, c) => match c {
+            Content::Loading => div()
+                .text_color(t.text_muted)
+                .child(tr("Opening…"))
+                .into_any_element(),
+            Content::Error(e) => div()
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(16.))
-                .py(px(24.));
-            for (i, p) in pages.iter().enumerate() {
-                col = col.child(
-                    div()
-                        .id(SharedString::from(format!("pdf-page-{i}")))
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .bg(gpui_kit::white())
-                        .shadow_lg()
-                        .child(
-                            gpui_kit::img(p.clone()).w(px(size.map_or(820., |(w, _)| w) * zoom)),
-                        ),
-                );
+                .gap(px(10.))
+                .text_color(t.text_muted)
+                .child(icon("warn", 28., t.warning_text))
+                .child(e.clone())
+                .into_any_element(),
+            Content::Image(img) => {
+                // 03/12/2026: the wheel zooms around the pointer, a drag moves the picture.
+                let (w, h) = size.unwrap_or((800., 600.));
+                let (px_, py_) = v.pan;
+                div()
+                    .on_children_prepainted(|b, _, _| {
+                        if let Some(b) = b.first() {
+                            let c = b.center();
+                            STAGE.with(|s| s.set((f32::from(c.x), f32::from(c.y))));
+                        }
+                    })
+                    .id("viewer-scroll")
+                    .size_full()
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor(if v.drag.is_some() {
+                        gpui_kit::CursorStyle::ClosedHand
+                    } else {
+                        gpui_kit::CursorStyle::OpenHand
+                    })
+                    .on_scroll(cx.listener(move |this, ev: &gpui_kit::ScrollEvent, _, cx| {
+                        let dy = f32::from(ev.delta.pixel_delta(px(20.)).y);
+                        if dy != 0. {
+                            let at = (f32::from(ev.position.x), f32::from(ev.position.y));
+                            this.viewer_zoom_by((dy * 0.0025).exp(), Some(at), zoom, cx);
+                        }
+                    }))
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Left,
+                        cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(v) =
+                                this.session().and_then(|s| s.library.files.viewer.as_mut())
+                            {
+                                v.drag = Some((
+                                    (f32::from(ev.position.x), f32::from(ev.position.y)),
+                                    v.pan,
+                                ));
+                            }
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(
+                        move |this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
+                            let Some(v) =
+                                this.session().and_then(|s| s.library.files.viewer.as_mut())
+                            else {
+                                return;
+                            };
+                            match (v.drag, ev.pressed_button) {
+                                (Some((from, pan)), Some(gpui_kit::MouseButton::Left)) => {
+                                    v.pan = (
+                                        pan.0 + f32::from(ev.position.x) - from.0,
+                                        pan.1 + f32::from(ev.position.y) - from.1,
+                                    );
+                                    if v.zoom.is_none() {
+                                        v.zoom = Some(zoom);
+                                    }
+                                    cx.notify();
+                                }
+                                (Some(_), _) => {
+                                    v.drag = None;
+                                    cx.notify();
+                                }
+                                _ => {}
+                            }
+                        },
+                    ))
+                    .on_mouse_up(
+                        gpui_kit::MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            if let Some(v) =
+                                this.session().and_then(|s| s.library.files.viewer.as_mut())
+                            {
+                                v.drag = None;
+                            }
+                            cx.notify();
+                        }),
+                    )
+                    .child(
+                        div()
+                            .id("viewer-picture")
+                            .flex_none()
+                            .relative()
+                            .left(px(px_))
+                            .top(px(py_))
+                            .w(px(w * zoom))
+                            .h(px(h * zoom))
+                            // A click on the picture keeps it; around it, it closes.
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .child(
+                                gpui_kit::img(img.clone())
+                                    .size_full()
+                                    .object_fit(gpui_kit::ObjectFit::Contain),
+                            ),
+                    )
+                    .into_any_element()
             }
-            if pages.len() < (*total).min(PDF_PAGES) {
-                col = col.child(
-                    div()
-                        .text_color(t.text_muted)
-                        .child(tr("Drawing the pages…")),
-                );
+            Content::Pdf(pages, total) => {
+                let mut col = div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(16.))
+                    .py(px(24.));
+                for (i, p) in pages.iter().enumerate() {
+                    col = col.child(
+                        div()
+                            .id(SharedString::from(format!("pdf-page-{i}")))
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .bg(gpui_kit::white())
+                            .shadow_lg()
+                            .child(
+                                gpui_kit::img(p.clone())
+                                    .w(px(size.map_or(820., |(w, _)| w) * zoom)),
+                            ),
+                    );
+                }
+                if pages.len() < (*total).min(PDF_PAGES) {
+                    col = col.child(
+                        div()
+                            .text_color(t.text_muted)
+                            .child(tr("Drawing the pages…")),
+                    );
+                }
+                div()
+                    .id("viewer-pdf")
+                    .size_full()
+                    .overflow_scroll()
+                    .track_scroll(&PDF_SCROLL.with(|h| h.clone()))
+                    .on_scroll(ctrl_zoom(zoom, cx))
+                    .child(div().min_w_full().flex().justify_center().child(col))
+                    .into_any_element()
             }
-            div()
-                .id("viewer-pdf")
+            Content::Text(text) => div()
+                .id("viewer-text")
                 .size_full()
                 .overflow_scroll()
                 .on_scroll(ctrl_zoom(zoom, cx))
-                .child(div().min_w_full().flex().justify_center().child(col))
-                .into_any_element()
-        }
-        Content::Text(text) => div()
-            .id("viewer-text")
-            .size_full()
-            .overflow_scroll()
-            .on_scroll(ctrl_zoom(zoom, cx))
-            .p(px(24.))
-            .font_family(FONT_MONO)
-            .text_size(px(13. * k))
-            .text_color(t.text)
-            .whitespace_normal()
-            .children(text.lines().take(20_000).map(|l| div().child(l.to_owned())))
-            .into_any_element(),
-        Content::Sheet(sheets) => sheet_view(sheets, v.sheet, k, zoom, t, cx),
-        Content::Doc(parts) => doc_view(parts, k, zoom, t, cx),
-        Content::System => div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(12.))
-            .child(icon(ty.icon(), 56., t.text_faint))
-            .child(div().font_weight(W_STRONG).child(n.meta.title.clone()))
-            .child(
-                div()
-                    .text_size(TEXT_SM)
-                    .text_color(t.text_muted)
-                    .child(format!("{} · {}", tr(ty.name()), size_text(info.size))),
-            )
-            .child(
-                button("viewer-system-open", t, BtnKind::Primary, false)
-                    .child(if model {
-                        tr("Open in Obview 3D")
-                    } else {
-                        tr("Open with…")
-                    })
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.open_with_system(id, model, cx)),
-                    )
-                    .test_support(),
-            )
-            .into_any_element(),
+                .p(px(24.))
+                .font_family(FONT_MONO)
+                .text_size(px(13. * k))
+                .text_color(t.text)
+                .whitespace_normal()
+                .children(text.lines().take(20_000).map(|l| div().child(l.to_owned())))
+                .into_any_element(),
+            Content::Sheet(sheets) => sheet_view(sheets, v.sheet, k, zoom, t, cx),
+            Content::Doc(parts) => doc_view(parts, k, zoom, t, cx),
+            Content::System => div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(12.))
+                .child(icon(ty.icon(), 56., t.text_faint))
+                .child(div().font_weight(W_STRONG).child(n.meta.title.clone()))
+                .child(
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(format!("{} · {}", tr(ty.name()), size_text(info.size))),
+                )
+                .child(
+                    button("viewer-system-open", t, BtnKind::Primary, false)
+                        .child(if model {
+                            tr("Open in Obview 3D")
+                        } else {
+                            tr("Open with…")
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.open_with_system(id, model, cx)),
+                        )
+                        .test_support(),
+                )
+                .into_any_element(),
+        },
     };
     let mut strip = div()
         .h(px(84.))
@@ -2265,6 +2316,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             ),
             |d| d.child(zoom_controls(zoom, v.zoom.is_none(), t, cx)),
         )
+        .children(type_tools(s, v, &info, size, zoom, t, cx))
         .child(
             button("viewer-open", t, BtnKind::Default, false)
                 .child(if model {
@@ -2322,6 +2374,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         body
     };
     let panel = div()
+        .relative()
         .flex()
         .flex_col()
         .bg(t.bg)
@@ -2366,6 +2419,8 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         }
         None => (max_w.min(1100.), max_h.min(820.)),
     };
+    let (pop_w, pop_h) = custom.unwrap_or((pop_w, pop_h));
+    let panel = panel.when(!v.full, |d| d.children(size_grips(pop_w, pop_h, t, cx)));
     let _ = picture;
     let to = if v.full { 1. } else { 0. };
     let spring = gpui_kit::SpringAnimation::new(gpui_kit::SpringConfig::new(420., 41., 1.)).to(to);
@@ -2404,6 +2459,30 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             }
         })
         .bg(gpui_kit::black().opacity(0.45))
+        .on_mouse_move(cx.listener(|this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
+            let Some(s) = this.session() else { return };
+            let Some(((x0, y0), (w0, h0), (right, bottom))) = s.library.files.sizing else {
+                return;
+            };
+            // The window stays centred: each edge moves by what the pointer moved, the other
+            // with it.
+            let (dx, dy) = (f32::from(ev.position.x) - x0, f32::from(ev.position.y) - y0);
+            let w = if right { w0 + 2. * dx } else { w0 };
+            let h = if bottom { h0 + 2. * dy } else { h0 };
+            s.prefs.library.viewer_size = Some((w.max(POP_MIN.0) as u32, h.max(POP_MIN.1) as u32));
+            cx.notify();
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                let Some(s) = this.session() else { return };
+                if s.library.files.sizing.take().is_some() {
+                    s.library.files.sized_at = Some(std::time::Instant::now());
+                    let _ = s.vault.set_preferences(&s.prefs);
+                    cx.notify();
+                }
+            }),
+        )
         .child(frame);
     use gpui_kit::AnimationExt;
     if let Some(since) = out {
@@ -2424,8 +2503,19 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         layer
             .id("lib-viewer")
             .occlude()
-            // The veil around the window closes it (03/12/2026).
-            .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
+            // The veil around the window closes it (03/12/2026), not the end of a resize.
+            .on_click(cx.listener(|this, _, _, cx| {
+                let resized =
+                    this.session().is_some_and(|s| {
+                        s.library.files.sizing.is_some()
+                            || s.library.files.sized_at.take().is_some_and(|t| {
+                                t.elapsed() < std::time::Duration::from_millis(400)
+                            })
+                    });
+                if !resized {
+                    this.close_viewer(cx)
+                }
+            }))
             .test_support()
             .with_animation(
                 "viewer-in",
@@ -2440,6 +2530,8 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
 thread_local! {
     /// The size of the view the viewer covers, measured at the last drawing: the target of ⤢.
     static VIEW_AREA: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
+    /// The PDF's scrolling, for the page shown (mockup 59k).
+    static PDF_SCROLL: gpui_kit::ScrollHandle = gpui_kit::ScrollHandle::new();
     /// The centre of the picture's stage (window pixels), for a zoom around the pointer.
     static STAGE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0., 0.)) };
 }
@@ -2801,12 +2893,16 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
         .as_ref()
         .filter(|(x, _)| *x == b.id)
         .map(|(_, w)| *w)
-        .or_else(|| {
-            b.view
-                .as_deref()
-                .and_then(|v| v.strip_prefix("w:"))
-                .and_then(|w| w.parse::<f32>().ok())
-        });
+        .or_else(|| img_view(b.view.as_deref()).0);
+    // Mockup 59l: left, centre or right on its line (while dragged: where it would go).
+    let placing = s
+        .library
+        .files
+        .placing
+        .as_ref()
+        .filter(|(x, _)| *x == b.id)
+        .map(|(_, a)| *a);
+    let align = placing.unwrap_or(img_view(b.view.as_deref()).1);
     let group = SharedString::from(format!("blk-img-{bid}"));
     // 03/12/2026: the frame, its outline and its handle are the picture's own size (its width
     // over its height known from the preview), not the page's width.
@@ -2817,7 +2913,47 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
             .id(SharedString::from(format!("blk-file-{bid}")))
             .flex()
             .flex_col()
-            .items_start()
+            .when(align == 'l', |d| d.items_start())
+            .when(align == 'c', |d| d.items_center())
+            .when(align == 'r', |d| d.items_end())
+            .relative()
+            // Dragged sideways: snaps to a third of the line, a line shows where.
+            .on_drag_move::<ImgPlace>({
+                let bid = bid.clone();
+                cx.listener(move |this, ev: &gpui_kit::DragMoveEvent<ImgPlace>, _, cx| {
+                    if ev.drag(cx).block != bid {
+                        return;
+                    }
+                    let w = f32::from(ev.bounds.size.width).max(1.);
+                    let x = f32::from(ev.event.position.x - ev.bounds.left()) / w;
+                    let a = if x < 1. / 3. {
+                        'l'
+                    } else if x < 2. / 3. {
+                        'c'
+                    } else {
+                        'r'
+                    };
+                    if let Some(s) = this.session()
+                        && s.library.files.placing.as_ref().map(|p| p.1) != Some(a)
+                    {
+                        s.library.files.placing = Some((bid.clone(), a));
+                        cx.notify();
+                    }
+                })
+            })
+            .when_some(placing, |d, a| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(2.))
+                        .bg(t.accent_text)
+                        .when(a == 'l', |d| d.left_0())
+                        .when(a == 'c', |d| d.left(gpui_kit::relative(0.5)))
+                        .when(a == 'r', |d| d.right_0()),
+                )
+            })
             .gap(px(4.))
             .child(
                 div()
@@ -2845,6 +2981,12 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                     })
                     // Only the picture opens it (03/12/2026), not the line beside it.
                     .on_click(open)
+                    .on_drag(
+                        ImgPlace {
+                            block: b.id.clone(),
+                        },
+                        |_, _, _, cx| cx.new(|_| super::dnd::NoGhost),
+                    )
                     // Its right edge dragged: wider or narrower, kept with the block.
                     .on_drag_move::<ImgResize>({
                         let bid = bid.clone();
@@ -2863,6 +3005,7 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                             },
                         )
                     })
+                    .child(align_bar(&b.id, align, &group, t, cx))
                     .child(
                         div()
                             .id(SharedString::from(format!("blk-img-edge-{bid}")))
@@ -3863,6 +4006,12 @@ pub struct ImgResize {
     pub block: String,
 }
 
+/// A picture of a page dragged sideways to its place on the line (mockup 59l).
+#[derive(Clone)]
+pub struct ImgPlace {
+    pub block: String,
+}
+
 impl CleisApp {
     /// The drag of an image's edge ended: its width kept with its block (`w:<px>`).
     pub fn end_img_resize(&mut self, cx: &mut Context<Self>) {
@@ -3871,7 +4020,573 @@ impl CleisApp {
             return;
         };
         let Some(page) = s.library.open else { return };
-        let view = format!("w:{w}");
-        self.lib_change(page, |d| d.set_view(&block, Some(&view)), cx);
+        let align = s
+            .library
+            .nodes
+            .get(&page)
+            .and_then(|n| n.doc.block(&block))
+            .map_or('l', |b| img_view(b.view.as_deref()).1);
+        let view = img_view_text(Some(w), align);
+        self.lib_change(page, |d| d.set_view(&block, view.as_deref()), cx);
     }
+
+    /// A picture dragged sideways let go: it takes the place shown.
+    pub fn end_img_place(&mut self, cx: &mut Context<Self>) {
+        let Some((block, a)) = self.session().and_then(|s| s.library.files.placing.take()) else {
+            return;
+        };
+        self.align_picture(&block, a, cx);
+    }
+
+    /// Mockup 59l: a picture placed left, centre or right on its line (its width kept).
+    pub fn align_picture(&mut self, block: &str, align: char, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(page) = s.library.open else { return };
+        let width = s
+            .library
+            .nodes
+            .get(&page)
+            .and_then(|n| n.doc.block(block))
+            .and_then(|b| img_view(b.view.as_deref()).0);
+        let view = img_view_text(width, align);
+        self.lib_change(page, |d| d.set_view(block, view.as_deref()), cx);
+    }
+}
+
+/// The window's right edge, bottom edge and corner, dragged to resize it (mockup 59k).
+fn size_grips(w: f32, h: f32, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<AnyElement> {
+    let grip = |id: &'static str, right: bool, bottom: bool, cx: &mut Context<CleisApp>| {
+        div()
+            .id(id)
+            .absolute()
+            .when(right && !bottom, |d| {
+                d.top(px(44.)).bottom(px(14.)).right_0().w(px(6.))
+            })
+            .when(bottom && !right, |d| {
+                d.left_0().right(px(14.)).bottom_0().h(px(6.))
+            })
+            .when(right && bottom, |d| d.right_0().bottom_0().size(px(14.)))
+            .cursor(if right && bottom {
+                gpui_kit::CursorStyle::ResizeUpLeftDownRight
+            } else if right {
+                gpui_kit::CursorStyle::ResizeLeftRight
+            } else {
+                gpui_kit::CursorStyle::ResizeUpDown
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(s) = this.session() {
+                        let at = (f32::from(ev.position.x), f32::from(ev.position.y));
+                        s.library.files.sizing = Some((at, (w, h), (right, bottom)));
+                    }
+                }),
+            )
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .test_support()
+            .into_any_element()
+    };
+    let corner = div()
+        .absolute()
+        .right(px(3.))
+        .bottom(px(3.))
+        .size(px(9.))
+        .border_r_2()
+        .border_b_2()
+        .border_color(t.text_faint)
+        .rounded_br(px(3.))
+        .into_any_element();
+    vec![
+        grip("viewer-size-right", true, false, cx),
+        grip("viewer-size-bottom", false, true, cx),
+        corner,
+        grip("viewer-size-corner", true, true, cx),
+    ]
+}
+
+/// A file the viewer can change: a text or a CSV, not too big, where it may be written.
+fn editable(s: &Session, file: PageId, info: &FileInfo) -> bool {
+    let ty = FileType::of(&info.ext);
+    let kind = ty == FileType::Text
+        || (ty == FileType::Sheet && matches!(info.ext.as_str(), "csv" | "tsv"));
+    kind && info.size as usize <= TEXT_MAX
+        && file_of(s, file).is_some_and(|(space, _, _)| s.may(space, cleis_core::org::Perm::Edit))
+}
+
+/// The tools of the file's kind in the viewer's bar (mockup 59k): a picture turns and copies,
+/// a PDF says its page and prints, a text or a CSV is edited.
+fn type_tools(
+    s: &Session,
+    v: &Viewer,
+    info: &FileInfo,
+    size: Option<(f32, f32)>,
+    zoom: f32,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Vec<AnyElement> {
+    let mut out: Vec<AnyElement> = vec![];
+    let sep = || {
+        div()
+            .w(px(1.))
+            .h(px(18.))
+            .bg(t.line_strong)
+            .into_any_element()
+    };
+    if let Some(e) = &v.edit {
+        let _ = e;
+        out.push(chip(t, Tone::Auto, tr("Editing"), false).into_any_element());
+        out.push(
+            button("viewer-edit-cancel", t, BtnKind::Default, true)
+                .child(tr("Cancel"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(v) = this.session().and_then(|s| s.library.files.viewer.as_mut()) {
+                        v.edit = None;
+                    }
+                    cx.notify();
+                }))
+                .test_support()
+                .into_any_element(),
+        );
+        out.push(
+            button("viewer-edit-save", t, BtnKind::Primary, true)
+                .child(tr("Save"))
+                .on_click(cx.listener(|this, _, _, cx| this.save_file_edit(cx)))
+                .test_support()
+                .into_any_element(),
+        );
+        return out;
+    }
+    match &v.content {
+        Content::Image(_) => {
+            out.push(sep());
+            out.push(
+                icon_button("viewer-rotate", t, "rotate", false)
+                    .tooltip(tip(tr("Rotate")))
+                    .on_click(cx.listener(|this, _, _, cx| this.turn_picture(cx)))
+                    .test_support()
+                    .into_any_element(),
+            );
+            out.push(
+                icon_button("viewer-copy", t, "copy", false)
+                    .tooltip(tip(tr("Copy the image")))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let img = this.session().and_then(|s| {
+                            match s.library.files.viewer.as_ref().map(|v| &v.content) {
+                                Some(Content::Image(i)) => Some(i.clone()),
+                                _ => None,
+                            }
+                        });
+                        if let Some(i) = img {
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&i));
+                            if let Some(s) = this.session() {
+                                s.toast = Some(tr("Image copied").into());
+                            }
+                            cx.notify();
+                        }
+                    }))
+                    .test_support()
+                    .into_any_element(),
+            );
+        }
+        Content::Pdf(pages, total) => {
+            let step = size.map_or(1100., |(_, h)| h * zoom + 16.);
+            let y = -f32::from(PDF_SCROLL.with(|h| h.offset().y));
+            let at = ((y + step * 0.4) / step).floor().max(0.) as usize + 1;
+            out.push(sep());
+            out.push(
+                div()
+                    .id("viewer-page")
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .child(crate::trf!(
+                        "Page {} / {}",
+                        at.min((*total).max(pages.len())),
+                        total
+                    ))
+                    .into_any_element(),
+            );
+            let file = v.file;
+            out.push(
+                icon_button("viewer-print", t, "printer", false)
+                    .tooltip(tip(tr("Print")))
+                    .on_click(cx.listener(move |this, _, _, cx| this.print_file(file, cx)))
+                    .test_support()
+                    .into_any_element(),
+            );
+        }
+        Content::Text(_) | Content::Sheet(_) if editable(s, v.file, info) => {
+            out.push(
+                button("viewer-edit", t, BtnKind::Default, true)
+                    .child(icon("pen", 13., t.text_muted))
+                    .child(tr("Edit"))
+                    .on_click(cx.listener(|this, _, window, cx| this.edit_file(window, cx)))
+                    .test_support()
+                    .into_any_element(),
+            );
+        }
+        _ => {}
+    }
+    out
+}
+
+/// The text or the cells being edited (mockups 59k2, 59k3).
+fn edit_view(e: &FileEdit, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    match e {
+        FileEdit::Text(st) => div()
+            .id("viewer-edit-text")
+            .size_full()
+            .p(px(18.))
+            .font_family(FONT_MONO)
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(gpui_kit::component::input::Textarea::new(st).h_full())
+            .test_support()
+            .into_any_element(),
+        FileEdit::Csv(rows, _) => {
+            let mut grid = div()
+                .flex()
+                .flex_col()
+                .border_1()
+                .border_color(t.line_strong);
+            for (r, row) in rows.iter().enumerate() {
+                let mut line = div().flex();
+                for (c, cell) in row.iter().enumerate() {
+                    line = line.child(
+                        div()
+                            .w(px(170.))
+                            .flex_none()
+                            .border_r_1()
+                            .when(r > 0, |d| d.border_t_1())
+                            .border_color(t.line)
+                            .when(r == 0, |d| d.bg(t.surface).font_weight(W_STRONG))
+                            .child(
+                                gpui_kit::component::input::Input::new(cell)
+                                    .id(SharedString::from(format!("csv-{r}-{c}")))
+                                    .appearance(false),
+                            ),
+                    );
+                }
+                grid = grid.child(line);
+            }
+            div()
+                .id("viewer-edit-csv")
+                .size_full()
+                .overflow_scroll()
+                .p(px(18.))
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(grid)
+                .child(
+                    div()
+                        .pt(px(10.))
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            button("csv-add-row", t, BtnKind::Ghost, true)
+                                .child(icon("plus", 13., t.text_muted))
+                                .child(tr("Row"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.csv_grow(true, window, cx)
+                                }))
+                                .test_support(),
+                        )
+                        .child(
+                            button("csv-add-col", t, BtnKind::Ghost, true)
+                                .child(icon("plus", 13., t.text_muted))
+                                .child(tr("Column"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.csv_grow(false, window, cx)
+                                }))
+                                .test_support(),
+                        ),
+                )
+                .into_any_element()
+        }
+    }
+}
+
+/// A CSV written back: cells with the separator, a quote or a line break between quotes.
+pub fn csv_text(rows: &[Vec<String>], sep: char) -> String {
+    let mut out = String::new();
+    for row in rows {
+        let line: Vec<String> = row
+            .iter()
+            .map(|c| {
+                if c.contains(sep) || c.contains('"') || c.contains('\n') || c.contains('\r') {
+                    format!("\"{}\"", c.replace('"', "\"\""))
+                } else {
+                    c.clone()
+                }
+            })
+            .collect();
+        out.push_str(&line.join(&sep.to_string()));
+        out.push('\n');
+    }
+    out
+}
+
+impl CleisApp {
+    /// The picture turned a quarter to the right (the view, not the file).
+    pub fn turn_picture(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = self.session().and_then(|s| s.library.files.viewer.as_mut()) else {
+            return;
+        };
+        let Content::Image(img) = &v.content else {
+            return;
+        };
+        let Ok(pic) = image::load_from_memory(img.bytes()) else {
+            return;
+        };
+        let mut png = Vec::new();
+        if pic
+            .rotate90()
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .is_ok()
+        {
+            v.content = Content::Image(Arc::new(gpui_kit::Image::from_bytes(
+                gpui_kit::ImageFormat::Png,
+                png,
+            )));
+            v.turned = (v.turned + 1) % 4;
+            v.zoom = None;
+            v.pan = (0., 0.);
+        }
+        cx.notify();
+    }
+
+    /// A PDF sent to the computer's printer (its copy erased when Cleis locks).
+    pub fn print_file(&mut self, file: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some((_, _, name)) = file_of(s, file) else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("cleis-open-{}", std::process::id()));
+        let path = dir.join(safe_name(&name));
+        s.library.files.temp.push(dir.clone());
+        let dry = self.no_shortcuts;
+        self.write_plain_to(
+            file,
+            path,
+            move |this, path, cx| {
+                let sent = dry || {
+                    #[cfg(target_os = "windows")]
+                    let c = std::process::Command::new("powershell")
+                        .args([
+                            "-NoProfile",
+                            "-Command",
+                            "Start-Process",
+                            "-Verb",
+                            "Print",
+                            "-FilePath",
+                        ])
+                        .arg(&path)
+                        .spawn();
+                    #[cfg(not(target_os = "windows"))]
+                    let c = std::process::Command::new("lp").arg(&path).spawn();
+                    c.is_ok()
+                };
+                if let Some(s) = this.session() {
+                    s.toast = Some(
+                        if sent {
+                            tr("Sent to the printer")
+                        } else {
+                            tr("No printer answered")
+                        }
+                        .into(),
+                    );
+                }
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
+    /// Edit (mockups 59k2, 59k3): the text in a box, a CSV's cells in boxes.
+    pub fn edit_file(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::input::{InputState, TextareaState};
+        let Some(v) = self.session().and_then(|s| s.library.files.viewer.as_ref()) else {
+            return;
+        };
+        let edit = match &v.content {
+            Content::Text(text) => {
+                let text = text.clone();
+                FileEdit::Text(cx.new(|cx| TextareaState::new(window, cx).default_value(text)))
+            }
+            Content::Sheet(sheets) => {
+                let rows = sheets.first().map(|s| s.1.clone()).unwrap_or_default();
+                let sep = match self.session().and_then(|s| file_of(s, v_file(s))) {
+                    Some((_, i, _)) if i.ext == "tsv" => '\t',
+                    _ => ',',
+                };
+                let width = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+                let cells = rows
+                    .into_iter()
+                    .map(|r| {
+                        (0..width)
+                            .map(|c| {
+                                let value = r.get(c).cloned().unwrap_or_default();
+                                cx.new(|cx| InputState::new(window, cx).default_value(value))
+                            })
+                            .collect()
+                    })
+                    .collect();
+                FileEdit::Csv(cells, sep)
+            }
+            _ => return,
+        };
+        if let Some(v) = self.session().and_then(|s| s.library.files.viewer.as_mut()) {
+            v.edit = Some(edit);
+        }
+        cx.notify();
+    }
+
+    /// + Row, + Column while a CSV is edited.
+    pub fn csv_grow(&mut self, row: bool, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::input::InputState;
+        let Some(Some(FileEdit::Csv(rows, _))) = self
+            .session()
+            .and_then(|s| s.library.files.viewer.as_mut())
+            .map(|v| v.edit.as_mut())
+        else {
+            return;
+        };
+        let width = rows.first().map_or(1, Vec::len);
+        let mut fresh = |cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx));
+        if row {
+            let line = (0..width).map(|_| fresh(cx)).collect();
+            rows.push(line);
+        } else {
+            for r in rows.iter_mut() {
+                r.push(fresh(cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Save: the file's new content kept in place of the old (the pieces beyond it erased),
+    /// shown again.
+    pub fn save_file_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(v) = s.library.files.viewer.as_ref() else {
+            return;
+        };
+        let file = v.file;
+        let (bytes, sheet) = match &v.edit {
+            Some(FileEdit::Text(st)) => (st.read(cx).value().to_string().into_bytes(), None),
+            Some(FileEdit::Csv(rows, sep)) => {
+                let values: Vec<Vec<String>> = rows
+                    .iter()
+                    .map(|r| r.iter().map(|c| c.read(cx).value().to_string()).collect())
+                    .collect();
+                (csv_text(&values, *sep).into_bytes(), Some(values))
+            }
+            None => return,
+        };
+        let Some((space, _, name)) = file_of(s, file) else {
+            return;
+        };
+        let info = match store_file(s, space, file, &name, &bytes) {
+            Ok(i) => i,
+            Err(e) => {
+                s.toast = Some(crate::trf!("Not saved: {}", e).into());
+                cx.notify();
+                return;
+            }
+        };
+        let _ = s.vault.purge_blobs(file, info.chunks);
+        self.lib_change(file, |d| d.set_file(&info), cx);
+        if let Some(s) = self.session()
+            && let Some(v) = s.library.files.viewer.as_mut()
+        {
+            v.edit = None;
+            v.content = match sheet {
+                Some(rows) => Content::Sheet(vec![(String::new(), rows)]),
+                None => Content::Text(String::from_utf8_lossy(&bytes).into_owned()),
+            };
+            s.toast = Some(tr("Saved").into());
+        }
+        cx.notify();
+    }
+}
+
+fn v_file(s: &Session) -> PageId {
+    s.library
+        .files
+        .viewer
+        .as_ref()
+        .map(|v| v.file)
+        .unwrap_or_default()
+}
+
+/// A picture block's view: its width (`w:<px>`) and its place on the line (`a:l|c|r`).
+pub fn img_view(view: Option<&str>) -> (Option<f32>, char) {
+    let mut out = (None, 'l');
+    for word in view.unwrap_or_default().split_whitespace() {
+        if let Some(w) = word.strip_prefix("w:") {
+            out.0 = w.parse::<f32>().ok();
+        } else if let Some(a) = word.strip_prefix("a:") {
+            out.1 = match a {
+                "c" => 'c',
+                "r" => 'r',
+                _ => 'l',
+            };
+        }
+    }
+    out
+}
+
+pub fn img_view_text(width: Option<f32>, align: char) -> Option<String> {
+    let mut words = vec![];
+    if let Some(w) = width {
+        words.push(format!("w:{w}"));
+    }
+    if align != 'l' {
+        words.push(format!("a:{align}"));
+    }
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// Left, centre, right: shown over the picture when the pointer is on it (mockup 59l).
+fn align_bar(
+    block: &str,
+    align: char,
+    group: &SharedString,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let mut bar = div()
+        .absolute()
+        .top(px(6.))
+        .right(px(16.))
+        .flex()
+        .gap(px(2.))
+        .p(px(2.))
+        .rounded(RADIUS_MD)
+        .bg(t.surface_raised)
+        .border_1()
+        .border_color(t.line_strong)
+        .invisible()
+        .group_hover(group.clone(), |d| d.visible());
+    for (a, ico, label) in [
+        ('l', "alignL", "Left"),
+        ('c', "alignC", "Centre"),
+        ('r', "alignR", "Right"),
+    ] {
+        let b = block.to_owned();
+        bar = bar.child(
+            icon_button(
+                SharedString::from(format!("blk-align-{a}-{block}")),
+                t,
+                ico,
+                true,
+            )
+            .when(a == align, |d| d.bg(t.accent_soft))
+            .tooltip(tip(tr(label)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.align_picture(&b, a, cx)
+            }))
+            .test_support(),
+        );
+    }
+    bar.into_any_element()
 }

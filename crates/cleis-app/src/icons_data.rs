@@ -462,6 +462,22 @@ pub const ICONS: &[(&str, &[u8])] = &[
         "icons/printer.svg",
         include_bytes!("../assets/icons/printer.svg"),
     ),
+    (
+        "icons/alignL.svg",
+        include_bytes!("../assets/icons/alignL.svg"),
+    ),
+    (
+        "icons/alignC.svg",
+        include_bytes!("../assets/icons/alignC.svg"),
+    ),
+    (
+        "icons/alignR.svg",
+        include_bytes!("../assets/icons/alignR.svg"),
+    ),
+    (
+        "icons/rotate.svg",
+        include_bytes!("../assets/icons/rotate.svg"),
+    ),
     ("icons/tree.svg", include_bytes!("../assets/icons/tree.svg")),
     (
         "icons/ticket.svg",

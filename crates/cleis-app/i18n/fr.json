@@ -2779,5 +2779,15 @@
   "{} addresses removed · Ctrl+Z to undo": "{} adresses retirées · Ctrl+Z pour annuler",
   "Moved to trash · Ctrl+Z to undo": "Mis à la corbeille · Ctrl+Z pour annuler",
   "{} e-mail to check": "{} e-mail à vérifier",
-  "{} e-mails to check": "{} e-mails à vérifier"
+  "{} e-mails to check": "{} e-mails à vérifier",
+  "Editing": "Modification",
+  "Copy the image": "Copier l'image",
+  "Image copied": "Image copiée",
+  "Page {} / {}": "Page {} / {}",
+  "Sent to the printer": "Envoyé à l'imprimante",
+  "No printer answered": "Aucune imprimante n'a répondu",
+  "Column": "Colonne",
+  "Left": "Gauche",
+  "Centre": "Centre",
+  "Right": "Droite"
 }

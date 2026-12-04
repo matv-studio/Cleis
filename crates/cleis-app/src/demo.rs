@@ -2730,7 +2730,8 @@ pub fn library_shot(
             }
         }
         // Files (D-157).
-        "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "protection" | "uploading" => {
+        "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "protection"
+        | "uploading" => {
             let folder = find(
                 app,
                 if what == "viewer-doc" {
@@ -2760,10 +2761,11 @@ pub fn library_shot(
                             s.library.files.selected = Some(id);
                         }
                     }
-                    "viewer" | "viewer-sheet" | "viewer-doc" => {
+                    "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" => {
                         let ext = match what {
                             "viewer" => "pdf",
                             "viewer-sheet" => "csv",
+                            "viewer-image" => "png",
                             _ => "docx",
                         };
                         if let Some(id) = pick(app, ext) {

@@ -7325,6 +7325,47 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
         .and_then(|v| v.parse().ok())
         .expect("a width kept");
     assert!((80. ..1000.).contains(&w), "{w}");
+    // Mockup 59l: centred on its line from the bar over it; its width kept.
+    act(cx, h, |w, cx| w.hover(format!("blk-img-box-{photo}"), cx));
+    act(cx, h, |w, cx| w.click(format!("blk-align-c-{photo}"), cx));
+    let view = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.id == photo)
+            .and_then(|b| b.view.clone())
+    });
+    assert_eq!(
+        cleis_app::screens::lib_files::img_view(view.as_deref()),
+        (Some(w), 'c'),
+        "{view:?}"
+    );
+    assert!(content(cx).is_none(), "the bar does not open the viewer");
+    // Dragged sideways to the right third of the line: placed right.
+    act(cx, h, |w, cx| {
+        let pic = w.find(format!("blk-img-box-{photo}")).bounds();
+        let line = w.find(format!("blk-file-{photo}")).bounds();
+        let from = pic.center();
+        let to = gpui_kit::point(line.origin.x + line.size.width - gpui_kit::px(10.), from.y);
+        w.drag(from, to, cx)
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.render_frame(cx));
+    let view = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.id == photo)
+            .and_then(|b| b.view.clone())
+    });
+    assert_eq!(
+        cleis_app::screens::lib_files::img_view(view.as_deref()).1,
+        'r',
+        "{view:?}"
+    );
+    assert!(content(cx).is_none(), "a drag does not open the viewer");
 
     // A file's block shown as a line, then its preview again (its right-click).
     assert!(content(cx).is_none(), "no viewer open after the drag");
@@ -11404,4 +11445,131 @@ fn merge_and_fix_checks_mail_domains(cx: &mut TestAppContext) {
         assert!(!s.contacts.iter().any(|c| c.id == gone));
         assert!(s.contact_trash.iter().any(|c| c.id == gone));
     });
+}
+
+/// Mockups 59k, 59k2, 59k3: the viewer resized by its corner (kept), a picture turned, a CSV
+/// and a text edited and saved in place.
+#[gpui_kit::test]
+fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let node = |cx: &mut TestAppContext, name: &str| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == name)
+                .map(|(id, _)| *id)
+                .unwrap()
+        })
+    };
+    let open = |cx: &mut TestAppContext, id| {
+        app.update(cx, |a, cx| a.open_file(id, cx));
+        for _ in 0..50 {
+            cx.run_until_parked();
+            let ready = app.read_with(cx, |a, _| match &a.phase {
+                Phase::Main(s) => s.library.files.viewer.as_ref().is_some_and(|v| {
+                    !matches!(v.content, cleis_app::screens::lib_files::Content::Loading)
+                }),
+                _ => false,
+            });
+            if ready {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(600));
+        cx.run_until_parked();
+    };
+    let plain = |cx: &mut TestAppContext, id| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            String::from_utf8(cleis_app::screens::lib_files::read_plain(s, id).unwrap()).unwrap()
+        })
+    };
+
+    // A CSV: Edit, a cell changed, a row added, saved in the file.
+    let csv = node(cx, "Launch budget.csv");
+    open(cx, csv);
+    act(cx, h, |w, cx| w.click("viewer-edit", cx));
+    act(cx, h, |w, cx| {
+        w.click("csv-1-1", cx);
+        w.press("ctrl-a", cx);
+        w.input("777", cx);
+    });
+    act(cx, h, |w, cx| w.click("csv-add-row", cx));
+    act(cx, h, |w, cx| w.click("viewer-edit-save", cx));
+    let text = plain(cx, csv);
+    assert!(text.contains("777"), "{text}");
+    assert!(
+        text.ends_with(",\n")
+            || text
+                .lines()
+                .last()
+                .is_some_and(|l| l.chars().all(|c| c == ',')),
+        "{text:?}"
+    );
+    assert!(!window_has(cx, h, "viewer-edit-save"));
+
+    // A text: edited, Cancel leaves the file as it was; Save keeps the change.
+    let notes = node(cx, "Notes from the shoot.txt");
+    open(cx, notes);
+    let before = plain(cx, notes);
+    act(cx, h, |w, cx| w.click("viewer-edit", cx));
+    act(cx, h, |w, cx| {
+        w.click("viewer-edit-text", cx);
+        w.press("ctrl-end", cx);
+        w.input(" — checked", cx);
+    });
+    act(cx, h, |w, cx| w.click("viewer-edit-cancel", cx));
+    assert_eq!(plain(cx, notes), before);
+    act(cx, h, |w, cx| w.click("viewer-edit", cx));
+    act(cx, h, |w, cx| {
+        w.click("viewer-edit-text", cx);
+        w.press("ctrl-end", cx);
+        w.input(" — checked", cx);
+    });
+    act(cx, h, |w, cx| w.click("viewer-edit-save", cx));
+    assert!(plain(cx, notes).contains("— checked"));
+
+    // A picture: turned a quarter (its width and height swap).
+    let board = node(cx, "Moodboard.png");
+    open(cx, board);
+    let dims = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => match s.library.files.viewer.as_ref().map(|v| &v.content) {
+                Some(cleis_app::screens::lib_files::Content::Image(i)) => {
+                    cleis_app::screens::lib_files::size_of(i)
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    let (w0, h0) = dims(cx).unwrap();
+    act(cx, h, |w, cx| w.click("viewer-rotate", cx));
+    assert_eq!(dims(cx), Some((h0, w0)));
+    // The window made larger by its corner: kept for the next file.
+    let before = cx
+        .update_window(h.into(), |_, w, _| w.find("viewer-window").bounds().size)
+        .unwrap();
+    act(cx, h, |w, cx| {
+        let b = w.find("viewer-size-corner").bounds();
+        let from = b.center();
+        let to = gpui_kit::point(from.x + gpui_kit::px(40.), from.y + gpui_kit::px(30.));
+        w.drag(from, to, cx)
+    });
+    let kept = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.library.viewer_size,
+        _ => None,
+    });
+    assert!(
+        window_has(cx, h, "viewer-window"),
+        "the resize does not close it"
+    );
+    let (w, hh) = kept.expect("a size kept");
+    assert!(w as f32 > f32::from(before.width), "{w} {:?}", before);
+    assert!(hh as f32 > f32::from(before.height), "{hh} {:?}", before);
 }

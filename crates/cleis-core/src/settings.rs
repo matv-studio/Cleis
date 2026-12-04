@@ -412,6 +412,8 @@ pub struct LibraryPrefs {
     pub views: std::collections::BTreeMap<String, String>,
     /// New top folders are Encrypted (Settings › Library files, D-138; Readable by default).
     pub encrypt_new: bool,
+    /// The viewer's window resized by its edges (mockup 59k): kept for the next file.
+    pub viewer_size: Option<(u32, u32)>,
 }
 
 impl LibraryPrefs {
