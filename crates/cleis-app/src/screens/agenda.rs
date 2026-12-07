@@ -518,9 +518,15 @@ pub enum Solo {
 /// Whether a shown event belongs to the calendar shown alone.
 fn in_solo(s: &Session, e: &Event, solo: &Solo) -> bool {
     use super::agenda_org::is_calendar;
+    // 07/12/2026 (user's request): an event of the organization I am in shows with My
+    // calendar as with Team; Team shows the organization's calendar (not only its Team events).
     match solo {
-        Solo::Mine => e.outside.is_none() && !is_calendar(&s.agenda, e.space),
-        Solo::Team => e.team,
+        Solo::Mine => {
+            e.outside.is_none()
+                && (!is_calendar(&s.agenda, e.space)
+                    || super::agenda_org::me_in(s, e.space).is_some_and(|m| e.involves(m)))
+        }
+        Solo::Team => e.outside.is_none() && is_calendar(&s.agenda, e.space),
         Solo::Person(m) => e.involves(*m),
         Solo::Outside(key) => e.outside.as_ref().is_some_and(|o| &o.calendar == key),
     }
@@ -574,7 +580,11 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
             .filter(|t| shows_task(s, t, &people))
             .filter(|t| match &ui.solo {
                 None => true,
-                Some(Solo::Mine) => !super::agenda_org::is_calendar(&s.agenda, t.space),
+                Some(Solo::Mine) => {
+                    !super::agenda_org::is_calendar(&s.agenda, t.space)
+                        || super::agenda_org::me_in(s, t.space).is_some_and(|m| t.done_by(m))
+                }
+                Some(Solo::Team) => super::agenda_org::is_calendar(&s.agenda, t.space),
                 Some(Solo::Person(m)) => t.done_by(*m),
                 Some(_) => false,
             })

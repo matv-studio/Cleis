@@ -2766,6 +2766,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   sans son contenu ; celui qu'une page montre n'y est pas (il est à la page). Choix fait : le
   dossier supprimé avec son bloc va à la corbeille de la Library plutôt qu'être effacé aussitôt
   (Ctrl+Z, restauration) ; il n'apparaît plus dans l'arbre.
+- **D-206 (07/12/2026, demande de 10:42) — calendrier montré seul, élément de l'organisation
+  où je suis.** Remplace en partie D-203 : My calendar seul montre aussi les événements et tâches
+  de l'organisation où je figure (auteur, invité, tâche à faire) ; Team seul montre tout le
+  calendrier de l'organisation affiché (pas seulement les événements « Team »). Avant, un
+  événement d'organisation avec moi et un collègue disparaissait des deux. La version du serveur
+  n'y était pour rien : le filtre est dans l'appli (`agenda::in_solo`).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

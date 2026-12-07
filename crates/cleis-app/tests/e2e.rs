@@ -11399,12 +11399,24 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         _ => vec![],
     });
     assert!(
-        !shown.contains(&"Kept draft".to_owned()),
-        "the organization's hidden"
+        shown.contains(&"Kept draft".to_owned()),
+        "the organization's that I am in shows with My calendar too (07/12/2026)"
     );
     assert_eq!(cal_of_new(cx), None);
     act(cx, h, |w, cx| w.click("cal-mine", cx));
     assert_eq!(cal_of_new(cx), key);
+    // Team alone: the organization's calendar, the events I am in included.
+    app.update(cx, |a, cx| {
+        a.calendar_solo(cleis_app::screens::agenda::Solo::Team, cx)
+    });
+    let shown = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => cleis_app::screens::agenda::shown_titles(s),
+        _ => vec![],
+    });
+    assert!(shown.contains(&"Kept draft".to_owned()));
+    app.update(cx, |a, cx| {
+        a.calendar_solo(cleis_app::screens::agenda::Solo::Team, cx)
+    });
     // Cancel forgets what was typed; the next form starts on the same calendar.
     act(cx, h, |w, cx| w.click("new-work", cx));
     assert_eq!(title(cx).as_deref(), Some(""));
