@@ -212,6 +212,9 @@ fn contains_word(hay: &str, needle: &str) -> bool {
 /// The item "Fill best match" may fill without asking: exactly one item linked to the app or
 /// saved for the site. A match by the window's title fills only when `ask_unlinked` is off;
 /// one by the same site or the site's name never does (Quick Access lists them first, 0.2.4).
+/// 07/12/2026 (user's request): several accounts for the client or the site (linked, saved for
+/// it, on the same site or named after it) are always offered first in Quick Access, even when
+/// one of them is linked or saved for the exact address.
 pub fn best(candidates: &[Candidate], ask_unlinked: bool) -> Option<EntryId> {
     let top = candidates.first()?;
     if matches!(top.reason, Reason::SameSite | Reason::SiteName)
@@ -219,8 +222,13 @@ pub fn best(candidates: &[Candidate], ask_unlinked: bool) -> Option<EntryId> {
     {
         return None;
     }
-    let tied = candidates.iter().filter(|c| c.reason == top.reason).count();
-    (tied == 1).then_some(top.entry)
+    let close = candidates
+        .iter()
+        .filter(|c| {
+            c.reason == top.reason || (top.reason != Reason::Name && c.reason != Reason::Name)
+        })
+        .count();
+    (close == 1).then_some(top.entry)
 }
 
 /// Records that `ctx`'s program uses `entry` (Quick Access, first fill). Browsers are never
@@ -544,6 +552,36 @@ mod tests {
             Some("example-books.co.uk")
         );
         assert_eq!(site_word("example-books.co.uk"), "examplebooks");
+    }
+
+    /// 07/12/2026: one account saved for the address, another for the client's other
+    /// sub-domain: the user picks.
+    #[test]
+    fn best_asks_between_a_clients_accounts() {
+        let a = entry("Example Books", "https://app.example-books.com");
+        let b = entry(
+            "Example Books — billing",
+            "https://billing.example-books.com",
+        );
+        let r = rank(
+            &[a.clone(), b],
+            &ctx(
+                "firefox.exe",
+                "",
+                Some("https://app.example-books.com/login"),
+            ),
+        );
+        assert_eq!(r.len(), 2);
+        assert_eq!(best(&r, false), None);
+        let r = rank(
+            std::slice::from_ref(&a),
+            &ctx(
+                "firefox.exe",
+                "",
+                Some("https://app.example-books.com/login"),
+            ),
+        );
+        assert_eq!(best(&r, false), Some(a.id));
     }
 
     #[test]

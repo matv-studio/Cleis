@@ -4705,7 +4705,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpu
                             |this, p, cx| {
                                 if let Some(s) = this.session() {
                                     s.prefs.library.encrypt_new = p == Protection::Encrypted;
-                                    if let Err(e) = s.vault.set_preferences(&s.prefs) {
+                                    if let Err(e) = s.vault.set_preferences(&mut s.prefs) {
                                         s.toast = Some(crate::trf!("Not saved: {}", e).into());
                                     }
                                 }
@@ -4850,7 +4850,7 @@ impl CleisApp {
         }
         s.library.files.sizing_moved = false;
         s.library.files.sized_at = Some(std::time::Instant::now());
-        let _ = s.vault.set_preferences(&s.prefs);
+        let _ = s.vault.set_preferences(&mut s.prefs);
         cx.notify();
     }
 }

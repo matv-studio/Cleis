@@ -383,7 +383,19 @@ pub fn reload(s: &mut Session) -> cleis_store::Result<()> {
     s.contact_types = s.vault.contact_types()?;
     crate::screens::contact_types::load_shared(s);
     s.contact_trash = s.vault.trashed_contacts()?;
-    s.prefs = s.vault.preferences()?;
+    // D-225: the settings changed here and those changed on another computer, both kept.
+    let theirs = s.vault.preferences()?;
+    let merged = cleis_core::settings::Preferences::merged(&s.prefs, &theirs);
+    if merged != theirs {
+        s.vault.put_preferences(&merged)?;
+    }
+    // A profile changed on another computer is sent to the organization again.
+    if merged.profile != s.prefs.profile
+        && let Some(o) = s.org.as_mut()
+    {
+        o.profile_sent = false;
+    }
+    s.prefs = merged;
     crate::screens::agenda_org::take_calendars(s);
     crate::screens::agenda_org::reload(s);
     crate::screens::library::reload(s);

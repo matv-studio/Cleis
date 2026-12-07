@@ -596,4 +596,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   dans la liste du serveur ; `promote_old_admins` (une fois par membre, `Session::promoted`).
 - Essais qui verrouillent tout Cleis : `whole_lock(cx, &app)` avant Ctrl+L (Tabs par défaut,
   D-224).
+- Préférences (D-225) : `Vault::set_preferences(&mut p)` date chaque réglage changé ;
+  `sync::reload` fusionne (`Preferences::merged`) et écrit par `put_preferences`. Un réglage
+  propre à cet ordinateur ne va pas dans `Preferences`.
 

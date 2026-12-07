@@ -81,7 +81,7 @@ pub fn reload(s: &mut Session) {
     s.agenda.mirrors = v.mirrors().unwrap_or_default();
     s.agenda.org_subs = v.org_subs().unwrap_or_default();
     if org_subs_follow(s) {
-        let _ = s.vault.set_preferences(&s.prefs);
+        let _ = s.vault.set_preferences(&mut s.prefs);
     }
     // Mockup 63: My calendar locked stays out of the window.
     super::parts::stash_work(s);

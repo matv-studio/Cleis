@@ -1785,17 +1785,23 @@ impl CleisApp {
                 }
                 apply_state(s, *state, &changes);
                 // D-101: the profile set in Cleis, sent once to an organization showing another.
-                let mine = s.prefs.profile.clone();
+                // 07/12/2026: also without an e-mail in the profile (optional since 27/11:
+                // the organization keeps its own), so a name or photo changed on another
+                // computer reaches every organization.
+                let mut mine = s.prefs.profile.clone();
                 if let Some(o) = s.org.as_mut()
                     && !o.profile_sent
                     && !mine.name.is_empty()
-                    && mine.email.contains('@')
-                    && o.me().is_some_and(|m| {
-                        m.name != mine.name || m.email != mine.email || m.photo != mine.photo
-                    })
+                    && (mine.email.is_empty() || mine.email.contains('@'))
+                    && let Some(m) = o.me()
                 {
-                    o.profile_sent = true;
-                    profile = Some(mine);
+                    if mine.email.is_empty() {
+                        mine.email = m.email.clone();
+                    }
+                    if m.name != mine.name || m.email != mine.email || m.photo != mine.photo {
+                        o.profile_sent = true;
+                        profile = Some(mine);
+                    }
                 }
                 if was_asked {
                     let _ = crate::sync::reload(s);
@@ -3785,7 +3791,7 @@ impl CleisApp {
                     {
                         let mut p = s.prefs.clone();
                         p.org_backup_key_saved = Some(cleis_core::now());
-                        let _ = s.vault.set_preferences(&p);
+                        let _ = s.vault.set_preferences(&mut p);
                         s.prefs = p;
                     }
                     app.toast(

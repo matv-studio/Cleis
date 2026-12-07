@@ -1327,7 +1327,10 @@ fn sync_folder_and_backup(cx: &mut TestAppContext) {
     });
     let place = place_dir.join("demo.cleis");
     assert!(place.exists(), "copy made in the place");
-    // The other device.
+    // Here, a setting changed (D-225).
+    app.update(cx, |a, cx| a.update_prefs(|p| p.lock_after_mins = Some(7), cx));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    // The other device: an item, and another setting changed there a moment later.
     {
         let v = cleis_store::LockedVault::open(&place)
             .unwrap()
@@ -1335,6 +1338,9 @@ fn sync_folder_and_backup(cx: &mut TestAppContext) {
             .unwrap();
         v.put_entry(&cleis_core::Entry::new(v.home_space(), "Example Wiki"))
             .unwrap();
+        let mut p = v.preferences().unwrap();
+        p.start_in = "calendar".into();
+        v.set_preferences(&mut p).unwrap();
     }
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Sync & backups", cx));
@@ -1344,6 +1350,9 @@ fn sync_folder_and_backup(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(s.entries.iter().any(|e| e.name == "Example Wiki"));
         assert!(s.sync.last_error.is_none());
+        // Both settings kept, each from the computer that changed it.
+        assert_eq!(s.prefs.lock_after_mins, Some(7));
+        assert_eq!(s.prefs.start_in, "calendar");
     });
     assert_eq!(cleis_app::sync::backups(&path).len(), 1);
     // The place's settings stay on this device, beside the vault.
@@ -12465,7 +12474,7 @@ fn start_in_any_tab(cx: &mut TestAppContext) {
             s.prefs.tabs.library = true;
             s.prefs.tabs.calendar = true;
             s.prefs.start_in = "calendar".into();
-            let _ = s.vault.set_preferences(&s.prefs);
+            let _ = s.vault.set_preferences(&mut s.prefs);
         }
         cx.notify();
     });

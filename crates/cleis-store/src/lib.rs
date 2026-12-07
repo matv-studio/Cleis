@@ -1041,7 +1041,16 @@ impl Vault {
         self.setting::<Preferences>("preferences")
             .map(|p| p.map(Preferences::upgraded))
     }
-    pub fn set_preferences(&self, p: &Preferences) -> Result<()> {
+    /// Saved with a stamp on each setting that changed since the saved ones (D-225: merged
+    /// setting by setting after a sync); `p`'s stamps follow.
+    pub fn set_preferences(&self, p: &mut Preferences) -> Result<()> {
+        let before = self.saved_preferences()?.unwrap_or_default();
+        p.stamp_from(&before, now_ms());
+        self.set_setting("preferences", p)
+    }
+
+    /// Saved as given, stamps included (the merge after a sync).
+    pub fn put_preferences(&self, p: &Preferences) -> Result<()> {
         self.set_setting("preferences", p)
     }
 

@@ -298,6 +298,11 @@ impl Profile {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    /// When each setting was last changed here (ms since 1970, by its name), so that two
+    /// computers that changed different settings keep both after a sync (07/12/2026; before,
+    /// the whole set written last won). Set by the store when it saves; see [`Self::merged`].
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stamps: std::collections::BTreeMap<String, i64>,
     pub theme: Theme,
     /// `None` = no accent, or a `#rrggbb` colour. Cleis default: bronze `#977327` (D-81).
     pub accent: Option<String>,
@@ -545,9 +550,56 @@ impl Default for CalendarPrefs {
     }
 }
 
+impl Preferences {
+    /// `self` saved over `before`: the settings that differ get `now` as their stamp, the others
+    /// keep theirs.
+    pub fn stamp_from(&mut self, before: &Preferences, now: i64) {
+        let (a, b) = (fields(before), fields(self));
+        let mut stamps = before.stamps.clone();
+        for (k, v) in &b {
+            if a.get(k) != Some(v) {
+                stamps.insert(k.clone(), now);
+            }
+        }
+        self.stamps = stamps;
+    }
+
+    /// The settings of two computers put together after a sync: each one from the side that
+    /// changed it last (`theirs` on a tie: the copy the sync kept).
+    pub fn merged(mine: &Preferences, theirs: &Preferences) -> Preferences {
+        let (m, t) = (fields(mine), fields(theirs));
+        let mut out = t.clone();
+        let mut stamps = theirs.stamps.clone();
+        for (k, v) in m {
+            let sm = mine.stamps.get(&k).copied().unwrap_or(0);
+            let st = theirs.stamps.get(&k).copied().unwrap_or(0);
+            if sm > st {
+                out.insert(k.clone(), v);
+                stamps.insert(k, sm);
+            }
+        }
+        let mut p: Preferences = serde_json::from_value(serde_json::Value::Object(out))
+            .unwrap_or_else(|_| theirs.clone());
+        p.stamps = stamps;
+        p
+    }
+}
+
+/// The settings by name, as saved (stamps left out).
+fn fields(p: &Preferences) -> serde_json::Map<String, serde_json::Value> {
+    match serde_json::to_value(p) {
+        Ok(serde_json::Value::Object(mut m)) => {
+            m.remove("stamps");
+            m
+        }
+        _ => Default::default(),
+    }
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            stamps: Default::default(),
             theme: Theme::Dark,
             accent: Some(DEFAULT_ACCENT.into()),
             accent_scope: AccentScope::Extended,
@@ -743,6 +795,28 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(own.upgraded().accent.as_deref(), Some("#e06b9a"));
+    }
+
+    /// 07/12/2026: one computer changes the theme, the other the start tab; both stay.
+    #[test]
+    fn settings_of_two_computers_merge() {
+        let base = Preferences::default();
+        let mut a = base.clone();
+        a.lock_after_mins = Some(3);
+        a.stamp_from(&base, 100);
+        let mut b = base.clone();
+        b.start_in = "calendar".into();
+        b.stamp_from(&base, 200);
+        // The sync kept b (written last); a's change comes back.
+        let m = Preferences::merged(&a, &b);
+        assert_eq!(m.lock_after_mins, Some(3));
+        assert_eq!(m.start_in, "calendar");
+        // A setting changed on both: the later wins.
+        let mut c = m.clone();
+        c.start_in = "library".into();
+        c.stamp_from(&m, 300);
+        assert_eq!(Preferences::merged(&m, &c).start_in, "library");
+        assert_eq!(Preferences::merged(&c, &m).start_in, "library");
     }
 
     #[test]

@@ -628,7 +628,7 @@ impl CleisApp {
                 s.agenda.groups.retain(|x| x.id != g.id);
                 if id.is_none() {
                     s.prefs.calendar.groups.push(g.id);
-                    let _ = s.vault.set_preferences(&s.prefs);
+                    let _ = s.vault.set_preferences(&mut s.prefs);
                 }
                 s.agenda.groups.push(g);
                 if let Some(o) = s.org.as_mut() {
@@ -654,7 +654,7 @@ impl CleisApp {
                 s.agenda.groups.retain(|g| g.id != id);
                 s.prefs.calendar.groups.retain(|g| *g != id);
                 s.prefs.calendar.groups_on.remove(&id);
-                let _ = s.vault.set_preferences(&s.prefs);
+                let _ = s.vault.set_preferences(&mut s.prefs);
                 if let Some(o) = s.org.as_mut() {
                     o.ui.group = None;
                 }

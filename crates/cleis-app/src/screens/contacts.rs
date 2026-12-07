@@ -3457,7 +3457,7 @@ impl CleisApp {
     pub fn ignore_address(&mut self, address: &str, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         s.prefs.ignored_emails.insert(address.trim().to_lowercase());
-        if let Err(e) = s.vault.set_preferences(&s.prefs) {
+        if let Err(e) = s.vault.set_preferences(&mut s.prefs) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
         }
         cx.notify();
@@ -4204,7 +4204,7 @@ impl CleisApp {
                 s.prefs.not_duplicates.insert(pair);
             }
         }
-        if let Err(e) = s.vault.set_preferences(&s.prefs) {
+        if let Err(e) = s.vault.set_preferences(&mut s.prefs) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
         }
         s.contacts_ui.review = None;

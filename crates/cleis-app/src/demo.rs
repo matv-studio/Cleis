@@ -454,7 +454,7 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
     // The demo shows Health (off by default since 30/11/2026): its screens and captures.
     let mut prefs = v.preferences()?;
     prefs.tabs.health = true;
-    v.set_preferences(&prefs)?;
+    v.set_preferences(&mut prefs)?;
     Ok(())
 }
 
@@ -716,7 +716,7 @@ fn outside_calendars(
         tasks: false,
         org: String::new(),
     };
-    v.set_preferences(&prefs)?;
+    v.set_preferences(&mut prefs)?;
     Ok(())
 }
 

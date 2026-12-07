@@ -1733,7 +1733,7 @@ impl CleisApp {
         if !s.prefs.tabs.calendar && s.tab == crate::app::Tab::Calendar {
             s.tab = crate::app::Tab::Vault;
         }
-        if let Err(e) = s.vault.set_preferences(&s.prefs) {
+        if let Err(e) = s.vault.set_preferences(&mut s.prefs) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
         }
         let prefs = s.prefs.clone();

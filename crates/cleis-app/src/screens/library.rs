@@ -3651,7 +3651,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                                 if let Some(p) = s.library.picker.as_mut() {
                                     p.tones_open = false;
                                 }
-                                let _ = s.vault.set_preferences(&s.prefs);
+                                let _ = s.vault.set_preferences(&mut s.prefs);
                             }
                             cx.notify();
                         }))
@@ -4061,7 +4061,7 @@ impl CleisApp {
             s.prefs.library.open.insert(p.to_string());
         }
         s.prefs.library.last = Some(id.to_string());
-        let _ = s.vault.set_preferences(&s.prefs);
+        let _ = s.vault.set_preferences(&mut s.prefs);
         if let Some(n) = s.library.nodes.get(&id) {
             s.library
                 .undo
@@ -4079,7 +4079,7 @@ impl CleisApp {
         if !s.prefs.library.open.remove(&k) {
             s.prefs.library.open.insert(k);
         }
-        let _ = s.vault.set_preferences(&s.prefs);
+        let _ = s.vault.set_preferences(&mut s.prefs);
         cx.notify();
     }
 
@@ -4995,7 +4995,7 @@ impl CleisApp {
             r.retain(|x| x != e);
             r.insert(0, e.to_owned());
             r.truncate(18);
-            let _ = s.vault.set_preferences(&s.prefs);
+            let _ = s.vault.set_preferences(&mut s.prefs);
         }
         match p.target {
             IconFor::NewPage => {
@@ -5413,7 +5413,7 @@ impl CleisApp {
                     .or_insert_with(|| cleis_core::library::UndoKeeper::new(&n.doc));
             }
         }
-        let _ = s.vault.set_preferences(&s.prefs);
+        let _ = s.vault.set_preferences(&mut s.prefs);
         cx.notify();
     }
 }

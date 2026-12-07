@@ -1117,7 +1117,7 @@ impl CleisApp {
             let typed = input.read(cx).value().trim().to_string();
             if let Some(c) = s.prefs.calendar.outside.iter_mut().find(|c| c.key == key) {
                 c.rename = (!typed.is_empty() && typed != c.name).then_some(typed);
-                let _ = s.vault.set_preferences(&s.prefs);
+                let _ = s.vault.set_preferences(&mut s.prefs);
             }
         }
         cx.notify();

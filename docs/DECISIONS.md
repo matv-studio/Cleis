@@ -2951,6 +2951,17 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   le mois (un rendez-vous répété gardait la même clé chaque jour : les cartes sautaient), Team :
   jour dans la clé d'un événement répété ou de plusieurs jours ; filtre Events
   (`CalendarPrefs::no_events`). Flèches haut / bas (`arrowU`, `arrowD`) pour Move up / down.
+- **D-225 (07/12/2026, demande de l'utilisateur) — Réglages synchronisés réglage par réglage ;
+  autofill entre les comptes d'un client.** Les préférences étaient une seule valeur : celle
+  écrite en dernier gagnait entière à la synchronisation (un réglage changé sur l'autre ordinateur
+  se perdait). `Preferences::stamps` (date de chaque réglage changé, posée par
+  `Vault::set_preferences`, qui prend maintenant `&mut`), `Preferences::merged` à chaque
+  rechargement après synchronisation (`sync::reload`) : chaque réglage vient de l'ordinateur qui
+  l'a changé en dernier ; `put_preferences` garde les dates. Le profil part aussi vers
+  l'organisation sans e-mail (optionnel depuis le 27/11) et repart quand il arrive d'un autre
+  ordinateur (`profile_sent` remis à faux). Fill best match : plusieurs comptes pour le client ou
+  le site (lié, enregistré pour l'adresse, même site, nom du site) ouvrent Quick Access, les
+  suggérés en tête (`autofill::best`), même quand l'un est lié ou enregistré pour l'adresse exacte.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

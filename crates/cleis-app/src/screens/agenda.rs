@@ -6649,7 +6649,7 @@ impl CleisApp {
     ) {
         let Some(s) = self.session() else { return };
         f(&mut s.prefs.calendar);
-        if let Err(e) = s.vault.set_preferences(&s.prefs) {
+        if let Err(e) = s.vault.set_preferences(&mut s.prefs) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
         }
         s.agenda.mini = None;
@@ -7472,7 +7472,7 @@ impl CleisApp {
                     if f.kind == FormKind::Event {
                         s.prefs.calendar.new_in = f.outside.clone();
                     }
-                    let _ = s.vault.set_preferences(&s.prefs);
+                    let _ = s.vault.set_preferences(&mut s.prefs);
                 }
                 if let Some((e, k)) = moved_from {
                     if let Some(e) = e {
