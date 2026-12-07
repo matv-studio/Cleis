@@ -11,6 +11,11 @@
   Windows + Mac OK (iMac revenu à 12 h 45) ; v0.3.8 = 9213b14, étiquette par tag.yml, brouillon
   fait en local en 37 min. Reste : publication par l'utilisateur, serveur du NAS en 0.3.8 puis
   192.168.5.216 ajoutée dans Server › Addresses, données absentes chez Stéphane.
+- 0.3.9 (07/12) : correctif VPN quand le Mac du collègue sera accessible (Tunnelblick, `dev tun`,
+  routes poussées par le serveur VPN ; tests `nc`, `route`, `PUSH_REPLY`). Fait : poignée du
+  lecteur (07b86a1). Maquettes 64 validées (D-202), 65 à valider (D-203). Ordre : vue code et
+  types de texte, rendu HTML / Markdown et édition, PDF texte, affichages par clic droit et aperçu
+  des liens, éditeurs Word / PowerPoint simples, lecteur audio / vidéo, calendrier (65).
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).

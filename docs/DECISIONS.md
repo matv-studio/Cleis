@@ -2671,6 +2671,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   d'ouverture) restent accessibles. En suspens : titres de pages personnelles visibles par la
   recherche et les mentions de la Library.
 
+- **D-202 (07/12/2026) — 0.3.9 : fichiers dans Cleis (maquettes 64, validées).** HTML, Markdown,
+  SVG s'ouvrent rendus (Preview / Code, Edit ; HTML et Markdown en deux volets à l'édition) ; tout
+  texte s'ouvre dans la vue code (numéros, gouttière, couleurs, guides d'indentation) : l'éditeur
+  de gpui-component avec son surligneur syntect (fonction `syntect` de gpui-kit, environ deux cents
+  langages par two-face), types de texte étendus (.cfg, .conf, .env, Dockerfile…). PDF : texte
+  sélectionnable et copié, recherche, pages. Word et PowerPoint : éditeur Cleis simple (texte,
+  styles, tableaux, images ; diapositives à zones de texte et images), choix de l'utilisateur plutôt
+  que les moteurs de WordCraft / DeckCraft (plus de 170 000 lignes). Vidéo et audio : lecteur Cleis
+  avec ses contrôles par-dessus l'image ; décodage par le matériel (VideoToolbox sur Mac, image
+  posée par l'élément `surface` de GPUI sans copie ; Media Foundation sur Windows, une copie par
+  image), décodeurs Rust de craft-libs (MIT/Apache) en secours, son par symphonia + cpal, horloge
+  du son ; pas de libmpv (LGPL et FFmpeg à construire, rendu logiciel lent). Liens et fichier mis
+  dans une page par « / file » : Card par défaut, Thumbnail, Preview (fichier), Card, Text, Plain
+  link (lien), choisis par le clic droit, la dernière option devient celle des suivants ; pas de
+  bouton de bascule. Pas de crédits dans les réglages (les licences restent dans l'archive).
+- **D-203 (07/12/2026, maquettes 65 à valider) — calendrier perso et organisation.** Dans une
+  organisation, un événement ou une tâche s'écrit dans l'organisation et apparaît chez chaque
+  personne concernée (comme les invitations de Google) ; plus de choix de calendrier dans le
+  formulaire. Private : écrit dans My calendar, l'organisation ne reçoit qu'un bloc Busy. Un clic
+  sur le nom d'un calendrier le montre seul, un second clic (ou Échap) montre tout.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
