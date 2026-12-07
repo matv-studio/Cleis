@@ -11,16 +11,22 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $logs = "C:\MATV_LOCAL\_Interne\_ci\cleis\tests\$($Sha.Substring(0, 7))"
 New-Item -ItemType Directory -Force $logs | Out-Null
 $ok = $true
+# cargo's count ("Building [...] N/M") in the logs, for the windows that follow them (07/12/2026).
+$env:CARGO_TERM_PROGRESS_WHEN = 'always'; $env:CARGO_TERM_PROGRESS_WIDTH = '100'
+$live = 'Documents/MATV_LOCAL/Cleis/mac-live.sh'; $liveLog = '~/Documents/MATV_LOCAL/Cleis/build-live.log'
 Write-Output "== $(Get-Date -Format HH:mm:ss) Windows tests"
 try {
-  & "$here\win-build.ps1" -Sha $Sha -Mode tests *>&1 | Out-File -Encoding utf8 "$logs\windows.log"
+  # Tee: the lines also in this run's own log, followed by watch.ps1.
+  & "$here\win-build.ps1" -Sha $Sha -Mode tests *>&1 | Tee-Object -FilePath "$logs\windows.log"
   Write-Output 'Windows: ok'
 } catch {
   "$_" | Out-File -Append -Encoding utf8 "$logs\windows.log"
   $ok = $false; Write-Output 'Windows: FAILED'
 }
 Write-Output "== $(Get-Date -Format HH:mm:ss) Mac tests"
-ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --force --tags origin && git checkout --quiet --force $Sha && caffeinate -i cargo test --workspace --exclude cleis-app --locked --no-fail-fast && caffeinate -i cargo test -p cleis-app --lib --locked" *>&1 | Out-File -Encoding utf8 "$logs\mac.log"
+scp -q "$here\mac-live.sh" "${Mac}:$live"
+ssh $Mac "bash ~/$live open $liveLog 'Cleis tests $($Sha.Substring(0, 7))' 1"
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --force --tags origin && git checkout --quiet --force $Sha && bash ~/$live run $liveLog 'Mac tests' bash -c 'caffeinate -i cargo test --workspace --exclude cleis-app --locked --no-fail-fast && caffeinate -i cargo test -p cleis-app --lib --locked' && bash ~/$live finish $liveLog 0" *>&1 | Tee-Object -FilePath "$logs\mac.log"
 if ($LASTEXITCODE -ne 0) { $ok = $false; Write-Output 'Mac: FAILED' } else { Write-Output 'Mac: ok' }
 Get-ChildItem $logs | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 4 }
 if (-not $ok) { exit 1 }

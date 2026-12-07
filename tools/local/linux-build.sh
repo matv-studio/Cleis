@@ -43,6 +43,8 @@ git log -1 --format='%h %s'
 ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 short=$(git rev-parse --short=7 HEAD)
 export CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
+# cargo's count ("Building [...] N/M") in the log, for the window of watch.ps1 (07/12/2026).
+export CARGO_TERM_PROGRESS_WHEN=always CARGO_TERM_PROGRESS_WIDTH=100
 
 echo "== server x86_64 (musl)"
 cargo build --release -p cleis-server --locked --target x86_64-unknown-linux-musl

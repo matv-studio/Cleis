@@ -1522,7 +1522,16 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
     let mut found = false;
     for f in walk(&shared) {
         let text = std::fs::read(&f).unwrap_or_default();
-        assert!(!text.windows(4).any(|w| w == b"2468"), "PIN in {f:?}");
+        // The four digits can also turn up inside a longer hex or base64 text (a key, a
+        // signature): only an occurrence standing on its own would be the PIN (07/12/2026, seen
+        // once in genesis.db on Windows).
+        let word = |b: u8| b.is_ascii_alphanumeric() || b == b'+' || b == b'/';
+        let alone = text.windows(4).enumerate().any(|(i, w)| {
+            w == b"2468"
+                && (i == 0 || !word(text[i - 1]))
+                && text.get(i + 4).is_none_or(|&b| !word(b))
+        });
+        assert!(!alone, "PIN in {f:?}");
         found = true;
     }
     assert!(found);

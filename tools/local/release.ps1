@@ -16,6 +16,8 @@ $out = "$ci\$Version"
 $gh = 'C:\Program Files\GitHub CLI\gh.exe'
 $imacRepo = 'Documents/MATV_LOCAL/Cleis/cleis'
 $wslDistro = 'Ubuntu-22.04'
+# cargo's count ("Building [...] N/M") in the log, for the window of watch.ps1 (07/12/2026).
+$env:CARGO_TERM_PROGRESS_WHEN = 'always'; $env:CARGO_TERM_PROGRESS_WIDTH = '100'
 function Step([string] $what) { Write-Output "== $(Get-Date -Format HH:mm:ss) $what" }
 function Check([string] $what) { if ($LASTEXITCODE -ne 0) { throw "failed: $what (exit $LASTEXITCODE)" } }
 
@@ -58,13 +60,18 @@ Step 'Windows'
 # The iMac's output folder of this version starts empty: a disk image of an earlier build of the
 # same version (tag removed and set again) would come back with the new ones.
 ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "rm -rf ~/Documents/MATV_LOCAL/Cleis/$Version"; Check 'iMac reachable'
+# 07/12/2026: the Mac builds also in a Terminal window on the iMac (mac-live.sh, this script's copy).
+$live = 'Documents/MATV_LOCAL/Cleis/mac-live.sh'; $liveLog = '~/Documents/MATV_LOCAL/Cleis/build-live.log'
+scp -q "$here\mac-live.sh" "${Mac}:$live"; Check 'mac-live.sh to the iMac'
+ssh $Mac "bash ~/$live open $liveLog 'Cleis $Version' 2"
 foreach ($label in 'apple-silicon', 'intel') {
   Step "Mac $label (iMac)"
   ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
   scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
-  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && bash ~/$live run $liveLog 'Mac $label' tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
   Check "Mac $label"
 }
+ssh $Mac "bash ~/$live finish $liveLog 0"
 scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*-$short-*.dmg" "$out\dist\"; Check 'disk images from the iMac'
 # 04/12/2026 (mockup 60b): the macOS servers, for the server archive (made after the Macs).
 New-Item -ItemType Directory -Force "$out\mac-server\macos-x64", "$out\mac-server\macos-arm64" | Out-Null

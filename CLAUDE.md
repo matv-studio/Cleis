@@ -57,7 +57,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   verte ; `check.ps1 -Sha <sha>` (essais Windows + Mac) ; **quand l'utilisateur valide** :
   `gh api -X POST repos/matv-studio/Cleis/actions/workflows/tag.yml/dispatches -f ref=main -f
   'inputs[version]=vX.Y.Z' -f 'inputs[commit]=<sha>'` (étiquette, auteur Claude) ; puis
-  `release.ps1 -Version vX.Y.Z` via `detach.ps1` (journal) : Linux + QNAP (WSL), Windows, deux Mac,
+  `release.ps1 -Version vX.Y.Z` via `detach.ps1 -Watch <titre>` (journal ; `-Watch` ouvre sur le
+  bureau du PC une fenêtre qui suit le journal, `watch.ps1` ; le Mac ouvre la sienne dans Terminal,
+  `mac-live.sh` ; pourcentage et compte de cargo) : Linux + QNAP (WSL), Windows, deux Mac,
   `SHA256SUMS`, brouillon par le `gh` du PC (compte matv-studio, accepté). L'utilisateur publie.
   Secours GitHub : `tag.yml` avec `-F 'inputs[build]=true'`, ou `release.yml` en dispatch
   (`inputs[macos]`, `inputs[only]`). Fichiers d'une version : D-108. Notes à corriger après coup :
