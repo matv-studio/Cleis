@@ -50,7 +50,10 @@ jobs:
     runs-on: ${{ matrix.on }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      # The PC already has Rust (rust-toolchain.toml picks the version); the action's bash
+      # steps would find the WSL stub there, which a service cannot start.
+      - if: runner.environment == 'github-hosted'
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: GUI build dependencies (GPUI)
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev pkg-config clang
