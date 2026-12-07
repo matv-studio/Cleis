@@ -3029,30 +3029,30 @@ fn hour_column(
                 .filter(|p| p.0 == day)
                 .map(|(_, a, b, _)| (a, b))
         });
-    if let Some((a, b)) = sweep {
-        col = col.child(
-            div()
-                .absolute()
-                .left(px(3.))
-                .right(px(3.))
-                .top(px(a as f32 / 60. * HOUR_H))
-                .h(px((b - a) as f32 / 60. * HOUR_H))
-                .rounded(px(6.))
-                .bg(t.accent_soft)
-                .border_1()
-                .border_color(t.accent_text.opacity(0.7))
-                .px(px(8.))
-                .py(px(4.))
-                .text_size(TEXT_XS)
-                .text_color(t.accent_text)
-                .font_weight(W_MEDIUM)
-                .child(format!(
-                    "{} – {}",
-                    work::clock(a),
-                    work::clock(b.min(24 * 60 - 1))
-                )),
-        );
-    }
+    // Drawn over the cards: the hours chosen stay seen.
+    let sweep_box = sweep.map(|(a, b)| {
+        div()
+            .absolute()
+            .left(px(3.))
+            .right(px(3.))
+            .top(px(a as f32 / 60. * HOUR_H))
+            .h(px((b - a) as f32 / 60. * HOUR_H))
+            .rounded(px(6.))
+            // 07/12/2026 (15:29): the hours chosen in the accent colour chosen.
+            .bg(t.primary.opacity(0.32))
+            .border_1()
+            .border_color(t.primary)
+            .px(px(8.))
+            .py(px(4.))
+            .text_size(TEXT_XS)
+            .text_color(t.text)
+            .font_weight(W_MEDIUM)
+            .child(format!(
+                "{} – {}",
+                work::clock(a),
+                work::clock(b.min(24 * 60 - 1))
+            ))
+    });
     for (it, a, b, c, n) in placed {
         let top = a as f32 / 60. * HOUR_H;
         let h = ((b - a) as f32 / 60. * HOUR_H - 2.).max(18.);
@@ -3068,6 +3068,7 @@ fn hour_column(
                 .child(card_sized(s, t, it, day, false, Some(h), cx)),
         );
     }
+    col = col.children(sweep_box);
     let cells = s.agenda.hour_cols.clone();
     let cells2 = s.agenda.hour_cols.clone();
     let cells3 = s.agenda.hour_cols.clone();
