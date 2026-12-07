@@ -51,19 +51,13 @@ pub enum Content {
     Text(String),
     /// Each sheet: its name, its rows.
     Sheet(Vec<(String, Vec<Vec<String>>)>),
-    Doc(Vec<DocPart>),
+    /// A Word document (.docx), read and edited (mockup 64g).
+    Word(Box<super::word_view::WordDoc>),
     /// Shown by the computer's own app (video, sound, presentations, 3D…).
     System,
     /// A PDF's text, read after its pages: kept beside them (never shown as such).
     PdfText(Vec<crate::pdf_text::PageText>),
     Error(String),
-}
-
-/// A part of a Word document, as the viewer shows it.
-pub enum DocPart {
-    Heading(u8, String),
-    Para(String),
-    Table(Vec<Vec<String>>),
 }
 
 pub struct Viewer {
@@ -94,6 +88,8 @@ pub struct Viewer {
     pub source: Option<String>,
     /// A PDF's text, its selection and Find (mockup 64f).
     pub pdf: super::pdf_view::PdfUi,
+    /// A Word document's Read / Edit, the paragraph typed in (mockup 64g).
+    pub word: super::word_view::WordUi,
 }
 
 impl Viewer {
@@ -114,6 +110,7 @@ impl Viewer {
             split: Default::default(),
             source: None,
             pdf: Default::default(),
+            word: Default::default(),
         }
     }
 }
@@ -611,6 +608,8 @@ impl CleisApp {
 
     /// The viewer, on `file` (D-139): its content read, then drawn by its kind.
     pub fn open_file(&mut self, file: PageId, cx: &mut Context<Self>) {
+        // A Word document edited is saved before another file shows.
+        self.save_word(cx);
         let Some(s) = self.session() else { return };
         let Some((_, info, _)) = file_of(s, file) else {
             return;
@@ -700,7 +699,9 @@ impl CleisApp {
                     }
                 }
                 FileType::Sheet => read_sheets(&ext, &bytes),
-                FileType::Word => read_docx(&bytes).map(Content::Doc),
+                FileType::Word => {
+                    super::word_view::WordDoc::read(&bytes).map(|d| Content::Word(Box::new(d)))
+                }
                 _ => Ok(Content::System),
             };
             let _ = tx.send_blocking(c);
@@ -736,6 +737,7 @@ impl CleisApp {
     }
 
     pub fn close_viewer(&mut self, cx: &mut Context<Self>) {
+        self.save_word(cx);
         // Tests and the demo close at once; otherwise it fades out (03/12/2026).
         let fade = !self.no_shortcuts;
         let now = std::time::Instant::now();
@@ -1256,115 +1258,6 @@ fn csv_rows(text: &str, sep: char) -> Vec<Vec<String>> {
         rows.push(row);
     }
     rows
-}
-
-/// A Word document's text, headings and tables (its `word/document.xml`).
-fn read_docx(bytes: &[u8]) -> Result<Vec<DocPart>, String> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
-    let mut xml = String::new();
-    {
-        let mut f = z
-            .by_name("word/document.xml")
-            .map_err(|_| tr("This document cannot be read").to_owned())?;
-        std::io::Read::read_to_string(&mut f, &mut xml).map_err(|e| e.to_string())?;
-    }
-    Ok(docx_parts(&xml))
-}
-
-/// The parts of a `document.xml`: each paragraph (its style heading or not), each table.
-pub fn docx_parts(xml: &str) -> Vec<DocPart> {
-    let mut out = vec![];
-    let mut i = 0;
-    let body = xml.find("<w:body").map_or(xml, |b| &xml[b..]);
-    while i < body.len() {
-        let rest = &body[i..];
-        let p = rest
-            .find("<w:p>")
-            .into_iter()
-            .chain(rest.find("<w:p "))
-            .min();
-        let tb = rest.find("<w:tbl>");
-        match (p, tb) {
-            (Some(p), t) if t.is_none_or(|t| p < t) => {
-                let start = p;
-                let end = rest[start..]
-                    .find("</w:p>")
-                    .map_or(rest.len(), |e| start + e + 6);
-                let seg = &rest[start..end];
-                let text = runs_text(seg);
-                let level = seg.find("w:pStyle w:val=\"").and_then(|k| {
-                    let v = &seg[k + 16..];
-                    let v = &v[..v.find('"').unwrap_or(0)];
-                    let l = v.to_ascii_lowercase();
-                    if l.starts_with("heading") || l.starts_with("titre") || l == "title" {
-                        Some(l.chars().last().and_then(|c| c.to_digit(10)).unwrap_or(1) as u8)
-                    } else {
-                        None
-                    }
-                });
-                if !text.trim().is_empty() {
-                    out.push(match level {
-                        Some(l) => DocPart::Heading(l.clamp(1, 3), text),
-                        None => DocPart::Para(text),
-                    });
-                }
-                i += end;
-            }
-            (_, Some(t)) => {
-                let end = rest[t..].find("</w:tbl>").map_or(rest.len(), |e| t + e + 8);
-                let seg = &rest[t..end];
-                let mut rows = vec![];
-                for tr_ in seg.split("<w:tr").skip(1) {
-                    let cells: Vec<String> = tr_
-                        .split("<w:tc>")
-                        .skip(1)
-                        .map(|c| runs_text(c).trim().to_owned())
-                        .collect();
-                    if !cells.is_empty() {
-                        rows.push(cells);
-                    }
-                }
-                out.push(DocPart::Table(rows));
-                i += end;
-            }
-            _ => break,
-        }
-    }
-    out
-}
-
-/// The text of the runs (`<w:t>`) of a part, tabs and breaks kept.
-fn runs_text(seg: &str) -> String {
-    let mut s = String::new();
-    let mut i = 0;
-    while let Some(k) = seg[i..].find("<w:") {
-        let at = i + k;
-        let tag_end = seg[at..].find('>').map_or(seg.len(), |e| at + e + 1);
-        let tag = &seg[at..tag_end];
-        if tag.starts_with("<w:t>") || tag.starts_with("<w:t ") {
-            let close = seg[tag_end..]
-                .find("</w:t>")
-                .map_or(seg.len(), |e| tag_end + e);
-            s.push_str(&unescape(&seg[tag_end..close]));
-            i = close;
-            continue;
-        }
-        if tag.starts_with("<w:tab/") || tag.starts_with("<w:tab ") {
-            s.push('\t');
-        } else if tag.starts_with("<w:br") {
-            s.push('\n');
-        }
-        i = tag_end;
-    }
-    s
-}
-
-fn unescape(t: &str) -> String {
-    t.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
 }
 
 /// The files beside `file` in its folder (or page), in their order.
@@ -2244,7 +2137,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 _ => super::code_view::code_body(v, t, cx),
             },
             Content::Sheet(sheets) => sheet_view(sheets, v.sheet, k, zoom, t, cx),
-            Content::Doc(parts) => doc_view(parts, k, zoom, t, cx),
+            Content::Word(w) => super::word_view::body(v, w, k, t, cx),
             Content::PdfText(_) => div().into_any_element(),
             Content::System => div()
                 .flex()
@@ -2433,7 +2326,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     // Text, sheets and documents fill the view: a click in them keeps it open.
     let fills = matches!(
         v.content,
-        Content::Text(_) | Content::Sheet(_) | Content::Doc(_) | Content::System
+        Content::Text(_) | Content::Sheet(_) | Content::Word(_) | Content::System
     );
     let body = if fills {
         div()
@@ -2857,73 +2750,6 @@ fn sheet_view(
                 .p(px(16.))
                 .child(div().flex().items_start().child(grid)),
         )
-        .into_any_element()
-}
-
-fn doc_view(
-    parts: &[DocPart],
-    k: f32,
-    zoom: f32,
-    t: &Tokens,
-    cx: &mut Context<CleisApp>,
-) -> AnyElement {
-    let mut col = div()
-        .w(px(760. * k))
-        .text_size(px(14. * k))
-        .max_w_full()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .py(px(32.))
-        .px(px(24.));
-    for p in parts {
-        col = col.child(match p {
-            DocPart::Heading(l, text) => div()
-                .text_size(px(match l {
-                    1 => 24.,
-                    2 => 19.,
-                    _ => 16.,
-                } * k))
-                .font_weight(W_STRONG)
-                .pt(px(8.))
-                .child(text.clone()),
-            DocPart::Para(text) => div().line_height(px(22. * k)).child(text.clone()),
-            DocPart::Table(rows) => {
-                let mut g = div()
-                    .flex()
-                    .flex_col()
-                    .border_1()
-                    .border_color(t.line_strong);
-                for (ri, r) in rows.iter().enumerate() {
-                    let mut line = div()
-                        .flex()
-                        .when(ri > 0, |d| d.border_t_1().border_color(t.line));
-                    for (ci, c) in r.iter().enumerate() {
-                        line = line.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .px(px(8.))
-                                .py(px(4.))
-                                .when(ci > 0, |d| d.border_l_1().border_color(t.line))
-                                .text_size(px(13. * k))
-                                .child(c.clone()),
-                        );
-                    }
-                    g = g.child(line);
-                }
-                g
-            }
-        });
-    }
-    div()
-        .id("viewer-doc")
-        .size_full()
-        .overflow_y_scroll()
-        .on_scroll(ctrl_zoom(zoom, cx))
-        .flex()
-        .justify_center()
-        .child(col)
         .into_any_element()
 }
 
@@ -4192,17 +4018,6 @@ mod tests {
     }
 
     #[test]
-    fn docx_paragraphs_headings_tables() {
-        let xml = r#"<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Brief</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:r><w:t>&amp; welcome</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#;
-        let parts = docx_parts(xml);
-        assert!(matches!(&parts[0], DocPart::Heading(1, t) if t == "Brief"));
-        assert!(matches!(&parts[1], DocPart::Para(t) if t == "Hello & welcome"));
-        assert!(
-            matches!(&parts[2], DocPart::Table(r) if r == &vec![vec!["A".to_string(), "B".to_string()]])
-        );
-    }
-
-    #[test]
     fn previews_are_small() {
         let big = image::RgbImage::from_pixel(2000, 1000, image::Rgb([200, 30, 30]));
         let mut png = std::io::Cursor::new(Vec::new());
@@ -4479,6 +4294,13 @@ fn type_tools(
                 t,
                 cx,
             ));
+        }
+        // Mockup 64g: Read / Edit, and whether it is saved.
+        Content::Word(_) => {
+            let may = info.ext == "docx"
+                && file_of(s, v.file)
+                    .is_some_and(|(space, _, _)| s.may(space, cleis_core::org::Perm::Edit));
+            out.extend(super::word_view::tools(&v.word, may, t, cx));
         }
         Content::Sheet(_) if editable(s, v.file, info) => {
             out.push(

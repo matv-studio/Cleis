@@ -173,5 +173,11 @@ const P = {
   tree: '<path d="M8 1.5 3.5 7.5h2L3 11h10l-2.5-3.5h2Z"/><path d="M8 11v3.5"/>',
   ticket: '<path d="M1.5 4.5h13v2.2a1.5 1.5 0 0 0 0 2.6v2.2h-13V9.3a1.5 1.5 0 0 0 0-2.6Z"/><path d="M10 5.5v1M10 7.5v1M10 9.5v1"/>',
   hourglass: '<path d="M4 1.5h8M4 14.5h8M5 1.5c0 3 3 4 3 6.5S5 11.5 5 14.5M11 1.5c0 3-3 4-3 6.5s3 3.5 3 6.5"/>',
+  undo: '<path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6h7a4 4 0 0 1 0 8H7"/>',
+  redo: '<path d="M10.5 3l3 3-3 3"/><path d="M13.5 6h-7a4 4 0 0 0 0 8H9"/>',
+  textL: '<path d="M2.5 3.5h11M2.5 6.5h7M2.5 9.5h11M2.5 12.5h7"/>',
+  textC: '<path d="M2.5 3.5h11M4.5 6.5h7M2.5 9.5h11M4.5 12.5h7"/>',
+  textR: '<path d="M2.5 3.5h11M6.5 6.5h7M2.5 9.5h11M6.5 12.5h7"/>',
+  textJ: '<path d="M2.5 3.5h11M2.5 6.5h11M2.5 9.5h11M2.5 12.5h11"/>',
 };
 export const i = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 16 16" aria-hidden="true">${P[name] || ''}</svg>`;

@@ -66,6 +66,26 @@ impl CleisApp {
     /// The code view's box, made at the drawing that first needs it (it needs the window).
     pub fn ensure_viewer_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        // Demo (mockup 64g): a Word document in Edit, its title typed in and selected.
+        if s.library.files.edit_when_read
+            && s.library
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|v| matches!(v.content, Content::Word(_)))
+        {
+            s.library.files.edit_when_read = false;
+            self.word_mode(true, cx);
+            self.word_edit_at(vec![0], Some(0), window, cx);
+            if let Some(i) = self.word_ui().and_then(|u| u.input.clone()) {
+                i.update(cx, |i, cx| {
+                    let n = i.value().len();
+                    i.set_selected_range(0..n, cx);
+                });
+            }
+            return;
+        }
+        let Some(s) = self.session() else { return };
         // Demo: the text edited once read.
         if s.library.files.edit_when_read
             && s.library

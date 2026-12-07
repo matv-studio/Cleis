@@ -2691,6 +2691,13 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   session (`LibraryUi::web`, pas dans le coffre : rien d'une page lue n'est écrit) ; l'image se lit
   à 4 Mo au plus. L'aspect d'un signet est dans son `color` (`text`, `plain`, rien = carte), le
   dernier choisi dans `LibraryPrefs::link_show`.
+  Word (64g, fait le 07/12) : `cleis_core::office` (parts du zip gardées telles quelles ; corps
+  coupé en paragraphes et tableaux gardés en XML ; seul un paragraphe modifié est réécrit, ses
+  propriétés de paragraphe et de caractère reprises, styles, listes, liens et images ajoutés au
+  besoin). Écart à la maquette : en thème sombre la page est sombre (encre foncée éclaircie),
+  parce que le curseur et le texte de la boîte de saisie suivent le thème ; page blanche en
+  thème clair. Pas encore : police et taille de caractère, suivi des modifications, .doc / .odt /
+  .rtf (ouverts par Open with…), versions gardées à chaque enregistrement.
 - **D-203 (07/12/2026, maquettes 65 validées, précisions de 03:22 et 03:32) — calendrier
   perso et organisation.** Dans une organisation, un événement ou une tâche s'écrit dans
   l'organisation montrée et apparaît chez chaque personne concernée (comme les invitations de

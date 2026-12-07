@@ -2779,10 +2779,11 @@ pub fn library_shot(
         }
         // Files (D-157).
         "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "protection"
-        | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" => {
+        | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text"
+        | "viewer-word" => {
             let folder = find(
                 app,
-                if what == "viewer-doc" {
+                if what == "viewer-doc" || what == "viewer-word" {
                     "Contracts"
                 } else {
                     "Brand assets"
@@ -2810,7 +2811,7 @@ pub fn library_shot(
                         }
                     }
                     "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "viewer-md"
-                    | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" => {
+                    | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" | "viewer-word" => {
                         let ext = match what {
                             "viewer" | "viewer-pdf-text" => "pdf",
                             "viewer-sheet" => "csv",
@@ -2822,7 +2823,7 @@ pub fn library_shot(
                         if let Some(id) = pick(app, ext) {
                             app.open_file(id, cx);
                         }
-                        if what == "viewer-edit-md" {
+                        if what == "viewer-edit-md" || what == "viewer-word" {
                             crate::screens::lib_files::demo_edit_when_read(app, window, cx);
                         }
                         if what == "viewer-pdf-text"
@@ -3134,7 +3135,7 @@ fn sample_docx() -> Vec<u8> {
             "The lease runs for three years from 1 March 2027. Either party may end it with six months' notice.",
         ),
         format!(
-            "<w:tbl>{}{}{}</w:tbl>",
+            "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"single\" w:sz=\"4\"/><w:bottom w:val=\"single\" w:sz=\"4\"/><w:right w:val=\"single\" w:sz=\"4\"/><w:insideH w:val=\"single\" w:sz=\"4\"/><w:insideV w:val=\"single\" w:sz=\"4\"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"5600\"/><w:gridCol w:w=\"3400\"/></w:tblGrid>{}{}{}</w:tbl>",
             row("Monthly rent", "2 400 EUR"),
             row("Deposit", "4 800 EUR"),
             row("Service charge", "180 EUR")
@@ -3144,7 +3145,17 @@ fn sample_docx() -> Vec<u8> {
     ]
     .concat();
     let xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>{body}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1417\" w:right=\"1417\" w:bottom=\"1417\" w:left=\"1417\"/></w:sectPr></w:body></w:document>"
+    );
+    // Its styles, as Word writes them (Calibri 11, blue headings).
+    let styles = concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+        "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\"/><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"160\"/></w:pPr></w:pPrDefault></w:docDefaults>",
+        "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:pPr><w:spacing w:after=\"120\"/></w:pPr></w:style>",
+        "<w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:spacing w:after=\"80\"/></w:pPr><w:rPr><w:b/><w:color w:val=\"1F3864\"/><w:sz w:val=\"44\"/></w:rPr></w:style>",
+        "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:keepNext/><w:spacing w:before=\"240\" w:after=\"80\"/><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/><w:color w:val=\"2F5496\"/><w:sz w:val=\"30\"/></w:rPr></w:style>",
+        "<w:style w:type=\"table\" w:styleId=\"TableGrid\"><w:name w:val=\"Table Grid\"/></w:style>",
+        "</w:styles>"
     );
     let mut out = vec![];
     {
@@ -3153,10 +3164,17 @@ fn sample_docx() -> Vec<u8> {
         let _ = z.start_file("[Content_Types].xml", o);
         let _ = std::io::Write::write_all(
             &mut z,
-            br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#,
+            br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#,
         );
         let _ = z.start_file("word/document.xml", o);
         let _ = std::io::Write::write_all(&mut z, xml.as_bytes());
+        let _ = z.start_file("word/styles.xml", o);
+        let _ = std::io::Write::write_all(&mut z, styles.as_bytes());
+        let _ = z.start_file("word/_rels/document.xml.rels", o);
+        let _ = std::io::Write::write_all(
+            &mut z,
+            br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#,
+        );
         let _ = z.finish();
     }
     out

@@ -24,6 +24,8 @@ hmac.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
+# D-202: Word and PowerPoint files read and written (already in the tree via cleis-app).
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true

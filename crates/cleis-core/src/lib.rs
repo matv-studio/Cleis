@@ -27,6 +27,7 @@ pub mod inline;
 pub mod journal;
 pub mod library;
 pub mod money;
+pub mod office;
 pub mod open_code;
 pub mod org;
 pub mod outside;

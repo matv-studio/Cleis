@@ -52,3 +52,4 @@ pub mod update;
 pub mod web_card;
 pub mod welcome;
 pub mod wheel;
+pub mod word_view;

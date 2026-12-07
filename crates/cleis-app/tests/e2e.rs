@@ -7172,7 +7172,7 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
                     Content::Pdf(p, n) => format!("pdf {}/{n}", p.len()),
                     Content::Text(t) => format!("text {t}"),
                     Content::Sheet(sh) => format!("sheet {}", sh[0].1.len()),
-                    Content::Doc(d) => format!("doc {}", d.len()),
+                    Content::Word(d) => format!("doc {}", d.doc.blocks.len()),
                     Content::System => "system".into(),
                     Content::Error(e) => format!("error {e}"),
                     Content::PdfText(_) => "pdf text".into(),
@@ -12292,4 +12292,112 @@ fn some_parts_lock(cx: &mut TestAppContext) {
         |a, _| matches!(&a.phase, Phase::Main(s) if !s.parts_locked)
     ));
     assert!(!window_has(cx, h, "part-card"));
+}
+
+/// Mockup 64g: a Word document in Edit — a paragraph typed in and made bold, Enter cuts it, the
+/// new one made a heading, a table added after it, a row added then undone; saved as .docx a
+/// second after the last change, read back as written.
+#[gpui_kit::test]
+fn word_document_edited_and_saved(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::Content;
+    use cleis_core::office::docx::{Block, Docx, Kind};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let doc = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Studio lease.docx")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    app.update(cx, |a, cx| a.open_file(doc, cx));
+    for _ in 0..50 {
+        cx.run_until_parked();
+        let ready = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .library
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|v| matches!(v.content, Content::Word(_))),
+            _ => false,
+        });
+        if ready {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "word-page"));
+    assert!(!window_has(cx, h, "word-bar"), "Read first");
+    act(cx, h, |w, cx| w.click("word-mode-1", cx));
+    assert!(window_has(cx, h, "word-bar"));
+
+    // Typed at the end of the second paragraph, then Enter and a new line made Heading 1.
+    act(cx, h, |w, cx| w.click("word-p-1", cx));
+    act(cx, h, |w, cx| {
+        w.press("ctrl-end", cx);
+        w.input(" Updated", cx);
+    });
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("New line", cx));
+    act(cx, h, |w, cx| w.click("word-style", cx));
+    act(cx, h, |w, cx| w.click("word-kind-h1", cx));
+    // The second paragraph all bold.
+    act(cx, h, |w, cx| w.click("word-p-1", cx));
+    act(cx, h, |w, cx| w.press("ctrl-a", cx));
+    act(cx, h, |w, cx| w.press("ctrl-b", cx));
+    // A table after it; a row added from a cell's menu, then undone.
+    act(cx, h, |w, cx| w.click("word-table", cx));
+    act(cx, h, |w, cx| w.right_click("word-p-2-0-0-0", cx));
+    act(cx, h, |w, cx| w.click("word-row-below", cx));
+    let rows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            match s.library.files.viewer.as_ref().map(|v| &v.content) {
+                Some(Content::Word(w)) => match &w.doc.blocks[2] {
+                    Block::Table(t) => t.rows.len(),
+                    _ => 0,
+                },
+                _ => 0,
+            }
+        })
+    };
+    assert_eq!(rows(cx), 4);
+    act(cx, h, |w, cx| w.click("word-undo", cx));
+    assert_eq!(rows(cx), 3);
+
+    // Saved a second after the last change.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1500));
+    cx.run_until_parked();
+    let bytes = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.library.files.viewer.as_ref().map(|v| v.word.saved),
+            Some(cleis_app::screens::word_view::Saved::Saved)
+        );
+        cleis_app::screens::lib_files::read_plain(s, doc).unwrap()
+    });
+    let d = Docx::read(&bytes).unwrap();
+    let para = |i: usize| match &d.blocks[i] {
+        Block::Para(x) => d.para(x),
+        _ => panic!("block {i} is not a paragraph"),
+    };
+    let p1 = para(1);
+    assert!(
+        p1.text().ends_with("Example Street. Updated"),
+        "{}",
+        p1.text()
+    );
+    assert!(p1.runs.iter().all(|r| r.look.bold == Some(true)));
+    assert!(matches!(d.blocks[2], Block::Table(_)));
+    let p3 = para(3);
+    assert_eq!(p3.text(), "New line");
+    assert_eq!(p3.kind, Kind::Heading(1));
+    assert_eq!(para(4).text(), "Terms");
 }

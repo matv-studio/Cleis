@@ -79,7 +79,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `ics` (lecture et écriture iCalendar, événements Graph, D-163), `outside` (agendas Outlook et Google, liens .ics, D-163, D-165), `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
   personnalisés, D-161), `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
   en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
-  D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `web` (carte d'une page web : titre, description, site, D-171), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
+  D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `web` (carte d'une page web : titre, description, site, D-171), `office` (Word, PowerPoint : parts OPC, XML, D-202), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
   (correspondance fenêtre ↔ éléments, séquences de remplissage), `edit` / `contact_edit` (saisie dans
   les inspecteurs), `open_code` (code à l'ouverture).
 - `crates/cleis-autofill` — système : raccourcis globaux (`hotkeys.rs`), fenêtre au premier plan, adresse
@@ -488,6 +488,13 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `app.web_stand_in` (jamais le réseau), la démo ne lit rien. Aspect d'un signet : `color`
   (`bookmark_look`), `bookmark_show` (clic droit › Show as) ; démo `--lib bookmark-menu`,
   `bookmark-text`.
+- Word dans Cleis (D-202, 64g) : `cleis_core::office::docx` (`Docx::read`, `blocks`, chemins
+  `Path` bloc / ligne / cellule / bloc, `para`, `write_para`, `ensure_style`, `ensure_list`,
+  `image_para`, `new_table`) ; `screens/word_view.rs` (`WordDoc` dans `Content::Word`,
+  `WordUi` dans `Viewer::word`) : la boîte suit `Rich` comme la Library, écrite dans le document
+  par `word_commit` (sortie, Entrée, style), enregistrée 1,2 s après (`word_edited`, essais :
+  `advance_clock(1500 ms)`). Annuler : document entier par `word_remember` (une fois par
+  paragraphe ouvert). Démo `--lib viewer-word` ; essai `word_document_edited_and_saved`.
 - Lecteur de la Library (D-194) : fenêtre par défaut (`viewer-window`), `Viewer::full` pour tout
   l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation. Une seule mise
   en page : `viewer-window` existe dans les deux états, sa taille suit un ressort

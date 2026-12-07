@@ -496,4 +496,22 @@ pub const ICONS: &[(&str, &[u8])] = &[
         "icons/hourglass.svg",
         include_bytes!("../assets/icons/hourglass.svg"),
     ),
+    ("icons/undo.svg", include_bytes!("../assets/icons/undo.svg")),
+    ("icons/redo.svg", include_bytes!("../assets/icons/redo.svg")),
+    (
+        "icons/textL.svg",
+        include_bytes!("../assets/icons/textL.svg"),
+    ),
+    (
+        "icons/textC.svg",
+        include_bytes!("../assets/icons/textC.svg"),
+    ),
+    (
+        "icons/textR.svg",
+        include_bytes!("../assets/icons/textR.svg"),
+    ),
+    (
+        "icons/textJ.svg",
+        include_bytes!("../assets/icons/textJ.svg"),
+    ),
 ];
