@@ -964,46 +964,61 @@ fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) 
         .pl(px(28.))
         .child(colour_button(s, t, c, cx))
         .child(name_cell(s, t, c, cx))
-        // Mockup 66e: my tasks written there too (off by default).
-        .when(c.writable() && c.is_account(), |d| {
-            d.child(
-                div()
-                    .id(SharedString::from(format!("set-out-tasks-{}", c.key)))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .cursor_pointer()
-                    .text_size(TEXT_SM)
-                    .text_color(if c.tasks { t.text } else { t.text_muted })
-                    .child(crate::ui::tick_box(t, c.tasks))
-                    .child(tr("Tasks"))
-                    .tooltip(tip(tr(
-                        "My tasks written there too, as events at their time (✓ when done)",
-                    )))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let key = k2.clone();
-                        this.calendar_prefs_with(
-                            move |p| {
-                                if let Some(c) = p.outside.iter_mut().find(|c| c.key == key) {
-                                    c.tasks = !c.tasks;
+        // Mockup 66e: my tasks written there too (off by default). 16:12: the boxes and the
+        // chips each in a column of their own, aligned from one calendar to the next.
+        .child(
+            div()
+                .w(px(76.))
+                .flex_none()
+                .flex()
+                .when(c.writable() && c.is_account(), |d| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("set-out-tasks-{}", c.key)))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .cursor_pointer()
+                            .text_size(TEXT_SM)
+                            .text_color(if c.tasks { t.text } else { t.text_muted })
+                            .child(crate::ui::tick_box(t, c.tasks))
+                            .child(tr("Tasks"))
+                            .tooltip(tip(tr(
+                                "My tasks written there too, as events at their time (✓ when done)",
+                            )))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let key = k2.clone();
+                                this.calendar_prefs_with(
+                                    move |p| {
+                                        if let Some(c) = p.outside.iter_mut().find(|c| c.key == key)
+                                        {
+                                            c.tasks = !c.tasks;
+                                        }
+                                    },
+                                    cx,
+                                );
+                                // Sent at once (never from the demo, which joins no network).
+                                if !this.demo {
+                                    crate::outlook::read_accounts(this, cx);
                                 }
-                            },
-                            cx,
-                        );
-                        // Sent at once (never from the demo, which joins no network).
-                        if !this.demo {
-                            crate::outlook::read_accounts(this, cx);
-                        }
-                    }))
-                    .test_support(),
-            )
-        })
-        .when(!c.writable(), |d| {
-            d.child(chip(t, Tone::Neutral, tr("Read only"), false))
-        })
-        .when(c.is_default(), |d| {
-            d.child(chip(t, Tone::Set, tr("Default"), false))
-        })
+                            }))
+                            .test_support(),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .w(px(84.))
+                .flex_none()
+                .flex()
+                .justify_end()
+                .when(!c.writable(), |d| {
+                    d.child(chip(t, Tone::Neutral, tr("Read only"), false))
+                })
+                .when(c.is_default(), |d| {
+                    d.child(chip(t, Tone::Set, tr("Default"), false))
+                }),
+        )
         .child(
             switch(SharedString::from(format!("set-out-{}", c.key)), t, c.used)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside_used(&k, cx)))
