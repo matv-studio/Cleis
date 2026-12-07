@@ -447,6 +447,32 @@ impl CleisApp {
                 ),
                 "Delete",
             ),
+            A::ErasePlace => {
+                let key = s.place_to_erase.clone().unwrap_or_default();
+                let (name, github) = if key == "main" {
+                    (
+                        s.sync.provider.name(),
+                        s.sync.provider == crate::sync::Provider::GitHub,
+                    )
+                } else {
+                    s.sync
+                        .copies
+                        .iter()
+                        .find(|c| c.id == key)
+                        .map(|c| (c.provider.name(), c.provider == crate::sync::Provider::GitHub))
+                        .unwrap_or(("", false))
+                };
+                (
+                    crate::trf!("Erase Cleis data at {}?", tr(name)),
+                    if github {
+                        tr("The vault's copy, its files and the key there are deleted, the branch's history with them; then this computer stops syncing there. The vault here stays.")
+                    } else {
+                        tr("The vault's copy, its files and the key there are deleted; then this computer stops syncing there. The vault here stays.")
+                    }
+                    .to_owned(),
+                    "Erase",
+                )
+            }
             A::RemovePassword => (
                 tr("Remove the password?").to_owned(),
                 tr("This computer opens Cleis as chosen; any other computer needs the recovery key. Your other devices follow at their next sync.")
@@ -493,6 +519,11 @@ impl CleisApp {
                         Ok(()) => tr("Backup deleted").into(),
                         Err(e) => crate::trf!("Not deleted: {}", e).into(),
                     });
+                }
+            }
+            ConfirmAction::ErasePlace => {
+                if let Some(k) = s.place_to_erase.take() {
+                    self.erase_place(&k, cx);
                 }
             }
             ConfirmAction::DeleteSignLabel => {

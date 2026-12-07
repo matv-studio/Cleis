@@ -76,7 +76,7 @@ mod unlock;
 
 pub use adopt::Imported;
 pub use org::{open_space_info, seal_space_info};
-pub use sync::{FilesPlan, LeftOut, SyncReport, piece_name};
+pub use sync::{FilesPlan, LeftOut, SyncReport, piece_name, pieces_listed};
 pub use unlock::{format_recovery, parse_recovery};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

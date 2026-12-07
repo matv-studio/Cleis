@@ -2772,6 +2772,29 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   calendrier de l'organisation affiché (pas seulement les événements « Team »). Avant, un
   événement d'organisation avec moi et un collègue disparaissait des deux. La version du serveur
   n'y était pour rien : le filtre est dans l'appli (`agenda::in_solo`).
+- **D-207 (07/12/2026, demande de 11:25) — propriétaire d'un espace réservé.** Remplace en partie
+  D-61. Le Super Admin qui crée (ou réserve) un espace réservé en est le propriétaire
+  (`spaces.owner`) : lui seul en change les membres, les autres Super Admins compris ; un autre
+  Super Admin ne peut ni s'y ajouter, ni le libérer, le renommer ou le supprimer. Quand le
+  propriétaire part (retiré de l'organisation, plus Super Admin, transfert du rôle, ou sorti de
+  l'espace), l'espace n'a plus de propriétaire : tous les Super Admins retrouvent les droits et
+  le contenu, par une copie de la clé de l'espace scellée pour la clé Super Admin
+  (`spaces.super_wrapped`, envoyée par tout détenteur de la clé, `/v1/spaces/escrow`), que le
+  serveur ne donne qu'aux Super Admins et seulement quand l'espace est sans propriétaire ;
+  re-chiffrer l'espace efface cette copie (la suivante est renvoyée). Hiérarchie : un Admin ne
+  change jamais les espaces d'un Super Admin ; un Super Admin garde tous les droits sur un espace
+  créé par un Admin ; un Admin ne réserve toujours pas. Interface (Spaces › membres) : la case
+  Access montre l'accès réel (les administrateurs ne sont cochés d'office que pour un espace
+  Standard, qu'ils ouvrent par la clé d'organisation) — c'était le bogue : des Super Admins
+  cochés sans la clé ; étiquette « Owner ». Les espaces réservés d'avant ont pour propriétaire
+  celui qui se les est donnés à la création.
+- **D-208 (07/12/2026, demande de 11:25) — effacer les données Cleis d'une place.** Menu « … »
+  de chaque place (Settings › Sync, principale ou copie) : Erase Cleis data there, après
+  confirmation. Efface la copie du coffre, les morceaux des fichiers de la Library listés par
+  cette copie (`files_apart`, lu sans déchiffrer : `cleis_store::pieces_listed`) et la clé du
+  compte gardée là ; GitHub : l'historique de la branche est ramené au dernier commit (`prune`
+  1). Puis la place est déconnectée ; le coffre de cet ordinateur reste. Un autre ordinateur
+  encore relié à la place y réécrira à sa prochaine synchronisation.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

@@ -220,6 +220,28 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                 .test_support(),
             );
         }
+        // D-208: what Cleis keeps there erased, after a question.
+        let id = key.clone();
+        menu = menu.child(
+            menu_item(
+                SharedString::from(format!("place-erase-{key}")),
+                t,
+                Some("trash"),
+                tr("Erase Cleis data there").to_owned(),
+                true,
+            )
+            .tooltip(tip(tr(
+                "The vault's copy, its files and the key kept there; this computer's vault stays",
+            )))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(s) = this.session() {
+                    s.place_menu = None;
+                    s.place_to_erase = Some(id.clone());
+                }
+                this.ask_action(crate::app::ConfirmAction::ErasePlace, cx)
+            }))
+            .test_support(),
+        );
         let id = key.clone();
         menu = menu.child(
             menu_item(
@@ -251,9 +273,9 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                     true,
                 )
                 .tooltip(tip(if copy {
-                    "What it keeps, make main, disconnect"
+                    "What it keeps, make main, erase, disconnect"
                 } else {
-                    "What it keeps, disconnect"
+                    "What it keeps, erase, disconnect"
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(s) = this.session() {

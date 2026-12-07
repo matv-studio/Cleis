@@ -284,6 +284,16 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
         assert_eq!(sv.mode, cleis_core::org::SpaceMode::EndToEnd);
         sv.id
     });
+    // D-207: Lea owns it, and her app leaves its copy for the Super Admin key.
+    sync(cx, &lea);
+    sync(cx, &lea);
+    session(cx, &lea, |s| {
+        let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
+        let sv = st.spaces.iter().find(|x| x.id == acc).unwrap();
+        assert_eq!(sv.owner, Some(st.me.id));
+        assert!(sv.escrowed, "copy for the Super Admin key");
+        assert!(sv.escrow.is_none(), "not given while she owns it");
+    });
     sync(cx, &hugo);
     session(cx, &hugo, |s| {
         assert!(

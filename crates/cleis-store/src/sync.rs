@@ -119,6 +119,18 @@ fn read_index(c: &Connection) -> Result<Vec<(String, String, String)>> {
     Ok(out)
 }
 
+/// The names of the Library's pieces a place's copy lists beside it (D-208: erasing a place);
+/// none when the file is not a vault or lists nothing.
+pub fn pieces_listed(file: &Path) -> Vec<String> {
+    Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .ok()
+        .and_then(|c| read_index(&c).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|x| x.2)
+        .collect()
+}
+
 /// The list once the plan is carried out (pieces not read yet stay listed).
 fn index_after(
     index: &[(String, String, String)],

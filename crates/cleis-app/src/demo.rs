@@ -1255,6 +1255,9 @@ pub fn org(s: &mut crate::app::Session) {
                 .collect(),
             items: s.entries.iter().filter(|e| e.space == *id).count() as u32,
             needs_rekey: false,
+            owner: e2e.then_some(lea),
+            escrowed: *e2e,
+            escrow: None,
         })
         .collect();
     let policy = Policy {
@@ -1629,6 +1632,9 @@ pub fn second_org(s: &mut crate::app::Session) {
             members: vec![me.id, other.id],
             items: s.entries.iter().filter(|e| e.space == *id).count() as u32,
             needs_rekey: false,
+            owner: None,
+            escrowed: false,
+            escrow: None,
         })
         .collect();
     let mut st = first;

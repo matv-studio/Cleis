@@ -1377,6 +1377,18 @@ fn folder_places_main_and_copy(cx: &mut TestAppContext) {
         );
         assert!(s.sync.copies.is_empty());
     });
+    // D-208: the folder's Cleis data erased, then the place disconnected; the vault stays.
+    act(cx, h, |w, cx| w.click("place-more-main", cx));
+    act(cx, h, |w, cx| w.click("place-erase-main", cx));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    until(cx, "erased there", |cx| {
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.sync.place.is_none()),
+        )
+    });
+    assert!(!b_dir.join("demo.cleis").exists());
+    assert!(path.exists(), "the vault here stays");
 }
 
 /// The browser's answer to Cleis' Outlook sign-in (D-163): the calendars asked for.
@@ -2131,6 +2143,24 @@ fn a_nas_by_webdav(cx: &mut TestAppContext) {
         let conf = std::fs::read_to_string(cleis_app::sync::config_path(&path)).unwrap();
         assert!(!conf.contains("nas-pass"));
     });
+    // D-208: the NAS's Cleis data erased (the vault, its piece), the place disconnected.
+    act(cx, h, |w, cx| w.click("place-more-main", cx));
+    act(cx, h, |w, cx| w.click("place-erase-main", cx));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    until(cx, "nothing of Cleis on the NAS", |_| {
+        !files
+            .lock()
+            .unwrap()
+            .keys()
+            .any(|k| k.starts_with("/home/Cleis/demo."))
+    });
+    until(cx, "disconnected", |cx| {
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.sync.remote.is_none() && !s.sync.busy),
+        )
+    });
+    assert!(path.exists());
 }
 
 /// 01/12/2026 ("the connection must work even without a master password"): the place holds a

@@ -109,6 +109,9 @@ pub enum ConfirmAction {
     /// D-113: a sign-in label used by items (`Session::label_to_delete`); they go back to a
     /// password.
     DeleteSignLabel,
+    /// D-208: what Cleis keeps at a place erased, then the place disconnected
+    /// (`Session::place_to_erase`: `main` or a copy's id).
+    ErasePlace,
 }
 
 pub struct Welcome {
@@ -255,6 +258,8 @@ pub struct Session {
     pub confirm: Option<Confirm>,
     /// The backup the confirmation is about (mockup 49i).
     pub backup_to_delete: Option<std::path::PathBuf>,
+    /// D-208: the place whose Cleis data is about to be erased (`main` or a copy's id).
+    pub place_to_erase: Option<String>,
     /// The sign-in label asked to be deleted (D-113).
     pub label_to_delete: Option<String>,
     /// Mac (28/11/2026): Autofill was switched on without Accessibility; its row pulses until
@@ -1736,6 +1741,7 @@ impl CleisApp {
             history_tab: false,
             confirm: None,
             backup_to_delete: None,
+            place_to_erase: None,
             label_to_delete: None,
             ax_attention: false,
             ax_watch: None,

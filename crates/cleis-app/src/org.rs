@@ -874,14 +874,40 @@ impl OrgSession {
         let k = self.org_key.as_ref()?;
         cleis_crypto::unwrap_key(k, space.org_wrapped.as_ref()?, space.id.0.as_bytes()).ok()
     }
+
+    /// D-207: a reserved space without an owner, through the Super Admin key.
+    pub fn key_via_escrow(&self, space: &SpaceView) -> Option<SymmetricKey> {
+        let k = self.super_key.as_ref()?;
+        cleis_crypto::unwrap_key(
+            k,
+            space.escrow.as_ref()?,
+            &cleis_core::org::escrow_context(space.id),
+        )
+        .ok()
+    }
 }
 
-/// A space key for `space`, from this vault or through the organization key.
+/// A space key for `space`, from this vault, through the organization key or, for a reserved
+/// space left without an owner, through the Super Admin key (D-207).
 fn space_key(s: &Session, org: &OrgSession, sv: &SpaceView) -> Option<SymmetricKey> {
     s.vault
         .space_key(sv.id)
         .cloned()
         .or_else(|| org.key_via_org(sv))
+        .or_else(|| org.key_via_escrow(sv))
+}
+
+/// Who may hand out a reserved space's key (D-207): its owner, or any Super Admin once it has
+/// none.
+fn may_give_reserved(st: &State, sv: &SpaceView, by: Option<MemberId>) -> bool {
+    match sv.owner {
+        Some(o) => by == Some(o),
+        None => by.is_some_and(|m| {
+            st.members
+                .iter()
+                .any(|x| x.id == m && x.role == SUPER_ADMIN)
+        }),
+    }
 }
 
 pub fn initials(name: &str) -> String {
@@ -1926,19 +1952,12 @@ impl CleisApp {
         let Some(o) = s.org.as_ref() else { return };
         let Some(st) = o.state.as_ref() else { return };
         let mut wraps = vec![];
-        let is_super = |m: Option<MemberId>| {
-            m.is_some_and(|m| {
-                st.members
-                    .iter()
-                    .any(|x| x.id == m && x.role == SUPER_ADMIN)
-            })
-        };
         for p in &st.pending {
             let Some(sv) = st.spaces.iter().find(|x| x.id == p.space) else {
                 continue;
             };
-            // A reserved space's key goes only to someone a Super Admin gave it to (D-61).
-            if sv.reserved && !is_super(p.granted_by) {
+            // A reserved space's key goes only to someone its owner gave it to (D-61, D-207).
+            if sv.reserved && !may_give_reserved(st, sv, p.granted_by) {
                 continue;
             }
             if let Some(k) = space_key(s, o, sv)
@@ -1950,6 +1969,27 @@ impl CleisApp {
                     wrapped: w,
                     key: Some(p.account_public.to_vec()),
                 });
+            }
+        }
+        // D-207: a holder of a reserved space's key leaves its copy for the Super Admin key.
+        let mut escrows = vec![];
+        if let Some(sp) = st
+            .org
+            .super_public
+            .as_ref()
+            .and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok())
+        {
+            for sv in st.spaces.iter().filter(|x| x.reserved && !x.escrowed) {
+                if let Some(k) = s.vault.space_key(sv.id)
+                    && let Ok(w) =
+                        wrap_key(&PublicKey(sp), k, &cleis_core::org::escrow_context(sv.id))
+                {
+                    escrows.push(cleis_core::org::Escrow {
+                        space: sv.id,
+                        key_gen: sv.key_gen,
+                        wrapped: w,
+                    });
+                }
             }
         }
         let mut admin = None;
@@ -2061,6 +2101,9 @@ impl CleisApp {
         }
         if !wraps.is_empty() {
             self.org_request::<_, PushReply>("/v1/grants", Grants { wraps }, |_, _, _| {}, cx);
+        }
+        for e in escrows {
+            self.org_request::<_, PushReply>("/v1/spaces/escrow", e, |_, _, _| {}, cx);
         }
         if let Some((req, kp)) = admin {
             self.org_request::<_, PushReply>(

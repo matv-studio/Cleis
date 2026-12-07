@@ -6130,13 +6130,19 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             });
         }
         // Mockup 46f: Spaces, Design unfolded.
-        "space-members" => {
+        "space-members" | "space-members-reserved" => {
+            // D-207: `-reserved`: Accounting, reserved, its owner marked.
+            let name = if m == "space-members" {
+                "Design"
+            } else {
+                "Accounting"
+            };
             if let Some(o) = org_mut(app) {
                 o.ui.space_open = o.state.as_ref().and_then(|st| {
                     st.spaces
                         .iter()
                         .map(|sv| sv.id)
-                        .find(|id| o.names.get(id).is_some_and(|n| n == "Design"))
+                        .find(|id| o.names.get(id).is_some_and(|n| n == name))
                 });
             }
         }
@@ -6697,7 +6703,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         // Mockups 49f, 49g: a main place and two copies (shown only, nothing sent); `add-place`:
         // the Add a place menu open.
-        "sync-places" | "add-place" | "place-kept" | "other-vault" => {
+        "sync-places" | "add-place" | "place-kept" | "other-vault" | "erase-place" => {
             let path = app.path.clone();
             if let Some(s) = app.session() {
                 let now = cleis_core::now();
@@ -6753,6 +6759,10 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 if m == "place-kept" {
                     s.place_menu = Some("demo-folder".into());
                 }
+                // D-208: erasing a place, its question open.
+                if m == "erase-place" {
+                    s.place_to_erase = Some("demo-onedrive".into());
+                }
                 // D-172: the main place holds another vault.
                 if m == "other-vault" {
                     s.other_vault = Some(super::other_vault::Ask {
@@ -6769,6 +6779,9 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                         started: false,
                     });
                 }
+            }
+            if m == "erase-place" {
+                app.ask_action(crate::app::ConfirmAction::ErasePlace, cx);
             }
         }
         // Mockup 49i: 12 dated copies, the 5 latest listed (shown only, in the demo's folder).
@@ -7507,7 +7520,9 @@ fn space_members(
     let space = sv.id;
     let manage = o.can(Perm::Manage);
     let i_super = st.me.role == SUPER_ADMIN;
-    let locked = sv.reserved && !i_super;
+    // D-207: a reserved space is changed by its owner, or by any Super Admin once it has none.
+    let locked = sv.reserved && !(i_super && sv.owner.is_none_or(|o| o == st.me.id));
+    let standard = sv.mode == SpaceMode::Standard;
     let grid = |d: Div| d.flex().items_center().gap(px(12.)).pl(px(56.)).pr(px(16.));
     let col = |w: f32| div().w(px(w)).flex().justify_center();
     let mut panel = div()
@@ -7544,7 +7559,12 @@ fn space_members(
         let admin = is_admin_role(&m.role);
         let role = st.roles.iter().find(|r| r.id == m.role);
         let role_name = role.map(|r| r.name.clone()).unwrap_or_default();
-        let has = admin || m.spaces.contains(&space);
+        // Administrators open every Standard space through the organization key; an
+        // end-to-end space only once its key was given to them.
+        let has = (admin && standard) || m.spaces.contains(&space);
+        let owner = sv.owner == Some(mid);
+        // The hierarchy holds: only a Super Admin changes a Super Admin.
+        let above = m.role == SUPER_ADMIN && !i_super;
         let limit = m.limits.get(&space).copied().unwrap_or_default();
         let current = m.spaces.clone();
         // One box: its state, whether it can be clicked, and why not.
@@ -7570,12 +7590,16 @@ fn space_members(
                     .test_support(),
             )
         };
-        let editable = manage && !admin && !locked;
+        let editable = manage && !(admin && standard) && !locked && !above;
         let why_locked = || {
-            if admin {
-                Some(tr("Administrators see every space").to_owned())
+            if admin && standard {
+                Some(tr("Administrators see every Standard space").to_owned())
+            } else if locked && sv.owner.is_some() {
+                Some(tr("Reserved: its owner changes its members").to_owned())
             } else if locked {
                 Some(tr("Reserved: a Super Admin changes its members").to_owned())
+            } else if above {
+                Some(tr("Only a Super Admin changes a Super Admin").to_owned())
             } else {
                 None
             }
@@ -7615,7 +7639,10 @@ fn space_members(
                      cx: &mut Context<CleisApp>| {
             let allowed = role.is_some_and(|r| r.can(p));
             let (on, why) = if admin {
-                (true, why_locked())
+                (
+                    has,
+                    why_locked().or_else(|| Some(tr("Administrators have every right").to_owned())),
+                )
             } else if !allowed {
                 (
                     false,
@@ -7626,7 +7653,7 @@ fn space_members(
             } else {
                 (on_now, why_locked())
             };
-            let act = (editable && allowed && has).then(|| -> RightAct {
+            let act = (editable && !admin && allowed && has).then(|| -> RightAct {
                 Box::new(move |app, cx| {
                     let mut l = limit;
                     flip(&mut l);
@@ -7666,9 +7693,35 @@ fn space_members(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(m.name.clone()),
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(m.name.clone()),
+                        )
+                        .when(owner, |d| {
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("sm-owner-{space}")))
+                                    .flex_none()
+                                    .px(px(6.))
+                                    .py(px(1.))
+                                    .rounded(px(4.))
+                                    .bg(t.accent_soft)
+                                    .text_color(t.accent_text)
+                                    .text_size(TEXT_XS)
+                                    .font_weight(W_MEDIUM)
+                                    .child(tr("Owner"))
+                                    .tooltip(tip(tr(
+                                        "Made or reserved this space; changes its members",
+                                    )))
+                                    .test_support(),
+                            )
+                        }),
                 )
                 .child(access)
                 .child(edit)

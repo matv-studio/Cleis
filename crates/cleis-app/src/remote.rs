@@ -467,6 +467,51 @@ pub fn remove(place: &RemotePlace, secret: &Secret) -> Result<(), RemoteError> {
     }
 }
 
+/// D-208: everything Cleis keeps at a place taken away: the Library's pieces its copy lists,
+/// the account key, the copy itself; on GitHub, the branch's history cut to that last commit.
+/// `local`: this computer's copy of the place's file, read for the pieces' list (downloaded
+/// when missing). Gives the number of files taken away.
+pub fn erase(place: &RemotePlace, secret: &Secret, local: &Path) -> Result<usize, RemoteError> {
+    let names = if local.exists() {
+        cleis_store::pieces_listed(local)
+    } else {
+        let tmp = temp_piece();
+        let got = download(place, secret, &tmp);
+        let names = cleis_store::pieces_listed(&tmp);
+        let _ = std::fs::remove_file(&tmp);
+        got?;
+        names
+    };
+    let mut n = 0;
+    for name in &names {
+        remove(&piece_place(place, name), secret)?;
+        n += 1;
+    }
+    remove_key(place, secret)?;
+    remove(place, secret)?;
+    n += 1;
+    let _ = prune(place, secret, 1);
+    Ok(n)
+}
+
+/// The same for a vault in a folder (this computer's disk, a NAS share, a synced folder).
+pub fn erase_folder(vault: &Path) -> Result<usize, String> {
+    let mut n = 0;
+    for name in cleis_store::pieces_listed(vault) {
+        match std::fs::remove_file(piece_path(vault, &name)) {
+            Ok(()) => n += 1,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    match std::fs::remove_file(vault) {
+        Ok(()) => n += 1,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    Ok(n)
+}
+
 /// The organization's backup copies (D-65): the place and its secret, sealed in the vault.
 pub const ORG_BACKUP_SETTING: &str = "org_backup_place";
 

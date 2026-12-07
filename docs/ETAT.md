@@ -20,6 +20,11 @@
   audio / vidéo (64d, 64e : crate `cleis-media`, décodage logiciel). Reste : décodage par le
   matériel (VideoToolbox, Media Foundation ; essais sur le PC et l'iMac), audit des animations,
   puis correctif VPN.
+  07/12 après-midi : audit des animations (D-204), bande du lecteur et défilement des dossiers
+  médias (D-205), calendrier seul (D-206), propriétaire des espaces réservés et copie pour la clé
+  Super Admin (D-207), effacer les données d'une place (D-208). Pas de build Windows avant la
+  version 0.3.9 (demande de 11:25). Captures D-207 / D-208 (`space-members-reserved`,
+  `sync-erase-place`) à prendre : disque du conteneur plein.
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).

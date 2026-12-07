@@ -536,6 +536,14 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `viewer-strip-keep`. Démo `--lib viewer-strip-off`, `viewer-strip-peek`.
 - Zone qui défile dans une page (D-205) : `ui::scroll_first(parent, poignée)` sur un parent de
   la zone (la zone écoute avant lui) ; GPUI ne s'arrête pas seul à la zone survolée.
+- Espaces réservés (D-207) : `owner_of` (serveur) = le propriétaire s'il est encore Super Admin
+  et membre ; `guard_reserved` refuse tout autre que lui (tout Super Admin quand `None`). Tout
+  chemin qui retire un Super Admin (rôle, transfert, `drop_access`) remet `spaces.owner` à NULL.
+  Côté appli : clé d'un espace sans propriétaire par `key_via_escrow` ; les clés d'un réservé ne
+  partent que pour un `granted_by` permis (`may_give_reserved`). `SpaceView` construit ailleurs
+  (démo) : `owner`, `escrowed`, `escrow`.
+- Effacer une place (D-208) : `remote::erase` / `erase_folder` ; démo `--menu erase-place`,
+  `space-members-reserved`.
 - Dossier média d'une page (D-205) : tout changement de page passe par `lib_edit`, qui appelle
   `folders_follow(s, page, &avant)` (blocs Folder avant / après) ; `trash_page` retire les blocs
   qui montrent l'élément, `restore_page` en remet un. L'arbre (`kids_of`) saute le contenu des

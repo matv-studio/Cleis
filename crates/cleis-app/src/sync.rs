@@ -559,6 +559,89 @@ impl CleisApp {
         cx.notify();
     }
 
+    /// D-208: what Cleis keeps at a place (the vault's copy, its Library files, the account
+    /// key; GitHub: the history) erased, then the place disconnected. `key`: `main` or a copy's
+    /// id. The vault on this computer stays.
+    pub fn erase_place(&mut self, key: &str, cx: &mut Context<Self>) {
+        let path = self.path.clone();
+        let Some(s) = self.session() else { return };
+        let (name, file, remote, secret) = if key == "main" {
+            let Some(file) = s.sync.place.clone() else {
+                return;
+            };
+            (
+                s.sync.provider.name(),
+                file,
+                s.sync.remote.clone(),
+                s.sync.secret(&s.vault),
+            )
+        } else {
+            let Some(c) = s.sync.copies.iter().find(|c| c.id == key) else {
+                return;
+            };
+            (
+                c.provider.name(),
+                c.place.clone(),
+                c.remote.clone(),
+                s.sync.copy_secret(&s.vault, &c.id),
+            )
+        };
+        let local = if key == "main" {
+            remote_cache(&path)
+        } else {
+            copy_cache(&path, key)
+        };
+        s.sync.busy = true;
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            match remote {
+                Some(r) => {
+                    // D-101: an ended GitHub App token renewed for this call.
+                    let secret = match crate::remote::renewed(&r, &secret) {
+                        Some(next) => next?,
+                        None => secret,
+                    };
+                    crate::remote::erase(&r, &secret, &local).map_err(|e| e.to_string())
+                }
+                // Never the vault itself.
+                None if file != path => crate::remote::erase_folder(&file),
+                None => Ok(0),
+            }
+        });
+        let key = key.to_owned();
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                if let Some(s) = app.session() {
+                    s.sync.busy = false;
+                }
+                match r {
+                    Ok(n) => {
+                        if key == "main" {
+                            app.disconnect_sync(cx);
+                        } else {
+                            app.disconnect_copy(&key, cx);
+                        }
+                        app.toast(
+                            crate::trf!(
+                                "{}: data erased ({})",
+                                tr(name),
+                                crate::i18n::plural(n, "{} file", "{} files")
+                            ),
+                            cx,
+                        );
+                    }
+                    Err(e) => app.toast(
+                        crate::trf!("Not erased: {}", crate::i18n::tr_dynamic(&e)),
+                        cx,
+                    ),
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn disconnect_sync(&mut self, cx: &mut Context<Self>) {
         let cache = remote_cache(&self.path);
         if let Some(s) = self.session() {
