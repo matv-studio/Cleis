@@ -2912,6 +2912,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   serveur sous `photo:<membre>` comme celle que le membre pose lui-même ; même hiérarchie que les
   rôles : un Admin ne change pas celle d'un administrateur, un Super Admin oui. Ajout à un menu
   existant, sans maquette (demandé tel quel). Un serveur plus ancien ignore la photo.
+- **D-221 (07/12/2026, choix de 17:30) — CI Windows sur le PC de l'utilisateur.** Le job
+  `test` Windows de `ci.yml` tourne sur un runner auto-hébergé (`ALUNITES_PC`, étiquettes
+  `self-hosted, Windows, X64`, service sous le compte `matv` qui a Rust et MSVC) : sa compilation
+  reste d'une fois à l'autre (le job hébergé prenait ~21 min, plus à chaque nouvelle dépendance).
+  Linux, lint, audit restent chez GitHub. Sûreté : le dépôt est public, mais ce workflow ne se
+  déclenche que sur une poussée vers `main` et à la main ; mais une pull request venue d'un fork
+  peut apporter son propre workflow (`on: pull_request`, lu dans la PR) : le dépôt doit exiger
+  l'approbation de tous les contributeurs externes (Settings › Actions › General). Branches : le
+  runner n'a pas de réglage par branche (les groupes à « workflows choisis » n'existent que dans
+  une organisation ; `matv-studio` est un compte personnel) ; un ruleset « Restrict creations »
+  sur toutes les branches sauf `main` empêche d'en créer (demande de 17:30). Le PC doit être allumé et le service lancé pour que
+  `main` passe au vert. `rust-cache` seulement sur les machines de GitHub.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

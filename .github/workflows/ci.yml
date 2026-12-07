@@ -38,8 +38,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: ubuntu-latest
+            on: ubuntu-latest
+          # 07/12/2026: Windows on the user's PC (self-hosted runner ALUNITES_PC, service under
+          # the account that has Rust and MSVC): its build stays between runs. This workflow
+          # runs only on pushes to main and by hand. A fork's pull request can bring its own
+          # workflow: the repository requires approval for all external contributors (D-221).
+          - os: windows
+            on: [self-hosted, Windows, X64]
+    runs-on: ${{ matrix.on }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -49,7 +57,9 @@ jobs:
       - name: OpenSSH server for the SFTP test
         if: runner.os == 'Linux'
         run: sudo apt-get install -y -q openssh-server && sudo mkdir -p /run/sshd
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # The self-hosted runner keeps its own target folder.
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # The hosted-server test starts the real cleis-server: built first.
       - run: cargo build -p cleis-server
       - name: Tests on Linux, none skipped (audit X-3)

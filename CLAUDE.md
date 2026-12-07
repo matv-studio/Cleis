@@ -583,3 +583,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `html_static`. Vérifier le crate : `cargo clippy -p cleis-webview --target
   x86_64-pc-windows-msvc` (le Mac ne se vérifie que sur l'iMac). Démo `--lib viewer-html`,
   `viewer-html-code` ; aperçu en page : `preview_text`.
+- CI Windows (D-221) : runner du PC `ALUNITES_PC` (`[self-hosted, Windows, X64]`) ; ne jamais
+  ajouter de déclencheur `pull_request` (ou `pull_request_target`) à un workflow qui l'emploie
+  (dépôt public). PC éteint : le job attend. Éviter de pousser pendant un `release.ps1` (même
+  machine).
