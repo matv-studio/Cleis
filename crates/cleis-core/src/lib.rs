@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod account_contacts;
 pub mod autofill;
 pub mod code;
 pub mod column;

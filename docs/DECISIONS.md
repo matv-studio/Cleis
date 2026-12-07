@@ -2882,6 +2882,16 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Cleis part vers le compte. Les droits sont ceux du compte (délégués et partages ne voient que
   libre/occupé). Barre du calendrier : la recherche au milieu (deux côtés de même largeur), plus
   étroite si besoin ; quand même 130 px n'y tiennent pas, elle suit les flèches.
+- **D-218 (07/12/2026, maquette 66f validée, revue à 14:59) — contacts d'un compte, lus une
+  fois.** La boîte de connexion Microsoft / Google a « Import my contacts too » (décochée) : la
+  portée en lecture seule (`Contacts.Read`, `contacts.readonly`) est demandée sur la même page ; une
+  fois le coffre ouvert, toutes les pages de contacts (Graph `/me/contacts`, People API
+  `people/me/connections`) sont lues, passées en vCard (`cleis_core::account_contacts`) et
+  ajoutées à My contacts comme un import (déjà là : laissés de côté ; un Ctrl+Z). Pas de
+  synchronisation : rien n'est réécrit dans le compte (demande de 14:59, « pour éviter les
+  bugs ») ; pas de groupe à part. Pas avec le choix de dossier de Google Drive (accès seul). En
+  suspens : la même case depuis Calendar › Connect an account et Settings › Accounts ; la portée
+  contacts à ajouter à l'application Microsoft et à l'écran de consentement Google.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

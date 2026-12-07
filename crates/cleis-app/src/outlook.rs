@@ -157,6 +157,101 @@ pub fn task_copy_gone(s: &mut Session, k: &cleis_core::work::Task) {
     }
 }
 
+/// Mockup 66f: an account's contacts read once (every page) with the sign-in's access, then
+/// added to My contacts, those already there (same address or name) left out.
+pub fn import_contacts(c: crate::cloud::Cloud, api: &str, token: &str, cx: &mut Context<CleisApp>) {
+    use cleis_core::account_contacts::{from_graph, from_people, to_vcard};
+    let (api, token) = (api.to_owned(), token.to_owned());
+    let task = cx.background_spawn(async move {
+        let mut url = c.contacts_url(&api);
+        let mut all = vec![];
+        for _ in 0..50 {
+            let (_, v) = match c {
+                Cloud::Microsoft => cloud::graph("GET", &url, &token, None)?,
+                Cloud::Google => cloud::google("GET", &url, &token, None)?,
+            };
+            match c {
+                Cloud::Microsoft => {
+                    all.extend(from_graph(&v));
+                    match v["@odata.nextLink"].as_str() {
+                        Some(n) => url = n.to_owned(),
+                        None => break,
+                    }
+                }
+                Cloud::Google => {
+                    all.extend(from_people(&v));
+                    match v["nextPageToken"].as_str() {
+                        Some(n) => {
+                            let base = url.split("&pageToken=").next().unwrap_or(&url).to_owned();
+                            url = format!("{base}&pageToken={n}");
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+        Ok::<_, String>(to_vcard(&all))
+    });
+    cx.spawn(async move |this, cx| {
+        let r = task.await;
+        this.update(cx, |app, cx| {
+            let Some(s) = app.session() else { return };
+            match r {
+                Ok(text) => {
+                    let Some(space) = crate::screens::contacts::personal_default(s) else {
+                        return;
+                    };
+                    let mut cols: Vec<_> = s
+                        .columns
+                        .iter()
+                        .filter(|c| c.table == cleis_core::column::Table::Contacts)
+                        .cloned()
+                        .collect();
+                    let r = cleis_core::vcard::parse_into(
+                        &text,
+                        space,
+                        &mut cols,
+                        &crate::i18n::tr_dynamic,
+                    );
+                    let new: Vec<_> = r
+                        .contacts
+                        .into_iter()
+                        .filter(|c| !crate::screens::contact_import::already_there(s, c))
+                        .collect();
+                    let n = new.len();
+                    let ids: Vec<_> = new.iter().map(|c| c.id).collect();
+                    s.remember_contacts(&ids);
+                    let saved = if r.new_fields.is_empty() {
+                        Ok(())
+                    } else {
+                        s.vault.set_contact_columns(&cols)
+                    }
+                    .and_then(|()| s.vault.put_contacts(&new));
+                    s.toast = Some(match saved {
+                        Ok(()) => {
+                            if !r.new_fields.is_empty() {
+                                s.columns
+                                    .retain(|c| c.table != cleis_core::column::Table::Contacts);
+                                s.columns.extend(cols);
+                            }
+                            s.contacts.extend(new);
+                            crate::i18n::plural(n, "{} contact imported", "{} contacts imported")
+                                .into()
+                        }
+                        Err(e) => crate::trf!("Not saved: {}", e).into(),
+                    });
+                }
+                Err(e) => {
+                    s.toast = Some(crate::trf!("Contacts not read: {}", e).into());
+                }
+            }
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
+}
+
 /// This computer's time zone, both ways (chrono's local zone).
 pub fn to_local(unix: i64) -> (i64, u16) {
     use chrono::{Local, TimeZone, Timelike};

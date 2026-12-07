@@ -90,6 +90,33 @@ impl Cloud {
         }
     }
 
+    /// Mockup 66f: the contacts, read only.
+    pub fn contacts_scope(self) -> &'static str {
+        match self {
+            Cloud::Microsoft => "Contacts.Read",
+            Cloud::Google => "https://www.googleapis.com/auth/contacts.readonly",
+        }
+    }
+
+    /// Mockup 66f: the address of the account's contacts (Google's People API has its own host).
+    pub fn contacts_url(self, api: &str) -> String {
+        match self {
+            Cloud::Microsoft => format!(
+                "{api}/me/contacts?$top=200&$select=displayName,givenName,surname,emailAddresses,mobilePhone,businessPhones,homePhones,companyName,jobTitle"
+            ),
+            Cloud::Google => {
+                let base = if api == GOOGLE_API {
+                    "https://people.googleapis.com"
+                } else {
+                    api
+                };
+                format!(
+                    "{base}/v1/people/me/connections?pageSize=1000&personFields=names,emailAddresses,phoneNumbers,organizations"
+                )
+            }
+        }
+    }
+
     fn scopes(self, custom: bool) -> &'static str {
         match (self, custom) {
             (Cloud::Microsoft, false) => {

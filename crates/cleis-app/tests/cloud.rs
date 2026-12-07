@@ -456,6 +456,17 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                     }
                     return;
                 }
+                // Mockup 66f: the account's contacts (Graph), read once.
+                if path == "/me/contacts" {
+                    let v = serde_json::json!({ "value": [{
+                        "displayName": "Nora Fictive", "givenName": "Nora", "surname": "Fictive",
+                        "emailAddresses": [{"address": "nora@example-client.com"}],
+                        "mobilePhone": "+33 6 99 00 00 41", "businessPhones": [], "homePhones": [],
+                        "companyName": "Example Client", "jobTitle": "Producer"
+                    }]});
+                    reply(&mut stream, 200, &[], &json(v));
+                    return;
+                }
                 // D-110: OneDrive's own folders (a whole-drive access).
                 if path == "/me/drive/root" {
                     reply(&mut stream, 200, &[], b"{}");
@@ -707,6 +718,13 @@ fn browser_returns(cx: &mut TestAppContext, app: &Entity<CleisApp>) {
     assert!(redirect.starts_with("http://127.0.0.1:"));
     assert_eq!(q["code_challenge_method"], "S256");
     // The calendar ticked: asked on the same page (not with Google's picker).
+    if app.read_with(cx, |a, _| a.contacts_wanted) && !q.contains_key("trigger_onepick") {
+        assert!(
+            q["scope"].contains("Contacts.Read") || q["scope"].contains("contacts.readonly"),
+            "{}",
+            q["scope"]
+        );
+    }
     let calendar = app.read_with(cx, |a, _| a.cloud.as_ref().is_some_and(|c| c.calendar));
     if calendar && !q.contains_key("trigger_onepick") {
         assert!(
@@ -868,7 +886,14 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
     app2.update(cx, |a, _| a.cloud_hosts = hosts.clone());
     cx.run_until_parked();
     // 01/12/2026: the calendar asked on the same page as the vault.
-    sign_in_ticking(cx, h2, &app2, "signin-microsoft", &["cloud-calendar"]);
+    // Mockup 66f: the contacts too, read once and added.
+    sign_in_ticking(
+        cx,
+        h2,
+        &app2,
+        "signin-microsoft",
+        &["cloud-calendar", "cloud-contacts"],
+    );
     until(cx, "the vault found", |cx| {
         app2.read_with(cx, |a, _| match &a.phase {
             Phase::Welcome(w) => w.restore.as_ref().is_some_and(|r| !r.found.is_empty()),
@@ -888,6 +913,11 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.entries.is_empty());
         assert_eq!(s.sync.provider, cleis_app::sync::Provider::OneDrive);
+    });
+    until(cx, "the account's contacts added", |cx| {
+        app2.read_with(cx, |a, _| {
+            matches!(&a.phase, Phase::Main(s) if s.contacts.iter().any(|c| c.given == "Nora"))
+        })
     });
     app2.update(cx, |a, cx| a.sync_now(cx));
     until(cx, "the piece read from the place", |cx| {

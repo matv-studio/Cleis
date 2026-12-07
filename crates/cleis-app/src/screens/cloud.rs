@@ -159,6 +159,31 @@ pub fn dialog(
         d.on_click(cx.listener(move |this, _, _, cx| this.cloud_tick(custom, !calendar, cx)))
     })
     .test_support();
+    // Mockup 66f (07/12/2026): the account's contacts read once and added to Contacts (not
+    // kept in step). Not with Google's picker, which wants its access alone.
+    let contacts = app.contacts_wanted;
+    let contacts_ok = !(which == Cloud::Google && custom);
+    let contacts_row = tick_row(
+        "cloud-contacts",
+        contacts && contacts_ok,
+        "Import my contacts too",
+        if contacts_ok {
+            match which {
+                Cloud::Microsoft => "Outlook's contacts read once and added to Contacts",
+                Cloud::Google => "Google's contacts read once and added to Contacts",
+            }
+        } else {
+            "Not with a folder chosen in Google Drive's window"
+        },
+    )
+    .when(!contacts_ok, |d| d.opacity(0.5))
+    .when(!c.finishing && contacts_ok, |d| {
+        d.on_click(cx.listener(move |this, _, _, cx| {
+            this.contacts_wanted = !this.contacts_wanted;
+            this.cloud_tick(custom, calendar, cx)
+        }))
+    })
+    .test_support();
     let status = match (&c.error, c.finishing, started) {
         (Some(e), _, _) => Some(
             div()
@@ -240,6 +265,7 @@ pub fn dialog(
         })
         .child(custom_row)
         .child(calendar_row)
+        .child(contacts_row)
         .child(
             div()
                 .pt(px(8.))
@@ -453,6 +479,7 @@ impl CleisApp {
         }
         let round = self.cloud.as_ref().map_or(0, |s| s.round) + 1;
         self.cloud = Some(CloudSignIn::ready(c, round, false, false));
+        self.contacts_wanted = false;
         cx.notify();
     }
 
@@ -486,7 +513,12 @@ impl CleisApp {
             return;
         }
         let round = self.cloud.as_ref().map_or(0, |s| s.round) + 1;
-        let scopes = c.sign_in_scopes(custom, calendar);
+        let mut scopes = c.sign_in_scopes(custom, calendar);
+        let contacts = self.contacts_wanted && !(c == Cloud::Google && custom);
+        if contacts {
+            scopes.push(' ');
+            scopes.push_str(c.contacts_scope());
+        }
         let pending = match cloud::prepare_scoped(c, &e, "", custom, &scopes) {
             Ok(p) => p,
             Err(err) => {
@@ -549,6 +581,14 @@ impl CleisApp {
         folder: Option<DriveFolder>,
         cx: &mut Context<Self>,
     ) {
+        // Mockup 66f: the contacts, read once with this sign-in's access.
+        if self.contacts_wanted
+            && !(c == Cloud::Google && self.cloud.as_ref().is_some_and(|s| s.custom))
+        {
+            self.contacts_wanted = false;
+            // Read once a vault is open (now, or when the first launch opens it).
+            self.contacts_after = Some((c, api.to_owned(), g.token.clone()));
+        }
         if let Some(s) = self.cloud.as_ref().filter(|s| s.calendar) {
             let p = provider_of(c);
             // Google's picker came with drive.file alone: the calendar is a second page.
@@ -582,6 +622,9 @@ impl CleisApp {
     pub fn take_calendar_after(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.phase, Phase::Main(_)) {
             return;
+        }
+        if let Some((c, api, token)) = self.contacts_after.take() {
+            crate::outlook::import_contacts(c, &api, &token, cx);
         }
         match self.calendar_after.take() {
             Some(CalendarAfter::Grant(p, g)) => {

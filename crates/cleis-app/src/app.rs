@@ -934,6 +934,10 @@ pub struct CleisApp {
     pub cloud_after: Option<(crate::remote::RemotePlace, crate::remote::Secret)>,
     /// The calendars asked with the vault's sign-in, connected once a vault is open.
     pub calendar_after: Option<crate::screens::cloud::CalendarAfter>,
+    /// Mockup 66f: "Import my contacts too" ticked in the sign-in box.
+    pub contacts_wanted: bool,
+    /// The contacts to read once a vault is open: (provider, API, access token).
+    pub contacts_after: Option<(crate::cloud::Cloud, String, String)>,
     /// Where Microsoft and Google are: their own addresses, or the tests' stand-in.
     pub cloud_hosts: crate::cloud::CloudHosts,
     /// The tests' stand-in for every subscribed link (D-163): read instead of the network.
@@ -1091,6 +1095,8 @@ impl CleisApp {
             cloud: None,
             cloud_after: None,
             calendar_after: None,
+            contacts_wanted: false,
+            contacts_after: None,
             cloud_hosts: Default::default(),
             ics_stand_in: None,
             web_stand_in: None,

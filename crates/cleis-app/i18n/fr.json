@@ -3023,5 +3023,11 @@
   "{} task": "{} tâche",
   "{} tasks": "{} tâches",
   "Moved · Ctrl+Z to undo": "Déplacé · Ctrl+Z pour annuler",
-  "My tasks written there too, as events at their time (✓ when done)": "Mes tâches y sont écrites aussi, en événements à leur heure (✓ une fois faites)"
+  "My tasks written there too, as events at their time (✓ when done)": "Mes tâches y sont écrites aussi, en événements à leur heure (✓ une fois faites)",
+  "{} contact imported": "{} contact importé",
+  "Contacts not read: {}": "Contacts non lus : {}",
+  "Import my contacts too": "Importer aussi mes contacts",
+  "Outlook's contacts read once and added to Contacts": "Les contacts d'Outlook lus une fois et ajoutés aux Contacts",
+  "Google's contacts read once and added to Contacts": "Les contacts Google lus une fois et ajoutés aux Contacts",
+  "Not with a folder chosen in Google Drive's window": "Pas avec un dossier choisi dans la fenêtre de Google Drive"
 }
