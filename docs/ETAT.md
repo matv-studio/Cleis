@@ -24,7 +24,11 @@
   médias (D-205), calendrier seul (D-206), propriétaire des espaces réservés et copie pour la clé
   Super Admin (D-207), effacer les données d'une place (D-208), dossiers sans « matv-studio » avec
   déplacement vérifié (D-209), croix des groupes dans People (D-210). Pas de build Windows avant la
-  version 0.3.9 (demande de 11:25 ; build demandé à 12:19).
+  version 0.3.9 (demande de 11:25 ; build demandé à 12:19). Emplacement du coffre au choix
+  (D-211, bfa2afd, CI verte). Étiquette v0.3.9 posée par erreur sur 2a13e21 (bouton Create vault
+  hors fenêtre à l'adhésion) : build arrêté avant le brouillon ; l'utilisateur supprime
+  l'étiquette, d'autres ajouts viendront avant la 0.3.9 (07/12, 13:50). Reposer l'étiquette sur
+  le commit final, puis `r.ps1` (v0.3.9, `-Mac imac-wifi`).
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).
