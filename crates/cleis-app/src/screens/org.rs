@@ -6301,6 +6301,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
         | "ctx-contacts-sidebar"
         | "ctx-cal-sidebar"
         | "ctx-cal-mine"
+        | "ctx-cal-card"
         | "confirm-transfer"
         | "confirm-remove" => {
             use super::ctx::{CtxMenu, CtxTarget, Sub};
@@ -6372,6 +6373,21 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     Some(Sub::Connect),
                 ),
                 "ctx-cal-mine" => (Some(CtxTarget::CalMine), point(px(150.), px(290.)), None),
+                // Mockup 66c: a card's Calendar ▸.
+                "ctx-cal-card" => (
+                    s.agenda
+                        .events
+                        .iter()
+                        .find(|e| {
+                            e.outside.is_none()
+                                && !super::agenda_org::is_calendar(&s.agenda, e.space)
+                                && e.start.is_some()
+                        })
+                        .map(|e| CtxTarget::Work(Some(e.id), None)),
+                    // Away from the pointer at the window's centre (its hover closes a submenu).
+                    point(px(820.), px(500.)),
+                    Some(Sub::MoveCal),
+                ),
                 // D-161: the contacts' shortcuts, as the Vault's.
                 "ctx-contacts-sidebar" => {
                     s.tab = crate::app::Tab::Contacts;

@@ -8641,6 +8641,69 @@ fn calendar_local_made_deleted_and_made_again(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "cal-mine"));
 }
 
+/// Mockup 66c: a card's Calendar ▸ moves it to an account's calendar (made there, erased
+/// here), Ctrl+Z puts it back; Team Planning takes it too.
+#[gpui_kit::test]
+fn calendar_card_moved_to_another_calendar(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let (id, day, to) = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let e = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| {
+                e.outside.is_none()
+                    && !cleis_app::screens::agenda_org::is_calendar(&s.agenda, e.space)
+                    && e.start.is_some()
+                    && e.end_day == e.day
+            })
+            .cloned()
+            .unwrap();
+        let to = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.used && c.writable() && c.is_account())
+            .map(|c| c.key.clone())
+            .unwrap();
+        s.agenda.day = e.day;
+        s.prefs.calendar.weekends = true;
+        cx.notify();
+        (e.id, e.day, to)
+    });
+    cx.run_until_parked();
+    let card = format!("ev-{id}-{day}");
+    act(cx, h, |w, cx| w.right_click(card.clone(), cx));
+    act(cx, h, |w, cx| w.click("cx-work-cal", cx));
+    assert!(window_has(cx, h, "cx-cal-to-mine"));
+    act(cx, h, |w, cx| w.click(format!("cx-cal-to-out-{to}"), cx));
+    let state = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let old = s.agenda.events.iter().any(|e| e.id == id);
+            let moved = s
+                .agenda
+                .events
+                .iter()
+                .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == to))
+                .count();
+            (old, moved)
+        })
+    };
+    let (old, moved) = state(cx);
+    assert!(!old, "erased where it was");
+    assert!(moved >= 1, "made in the account's calendar");
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    let (old, moved_after) = state(cx);
+    assert!(old, "Ctrl+Z puts it back");
+    assert_eq!(moved_after, moved - 1);
+}
+
 /// A card shown in the calendar closes on a click in the void of a day (30/11/2026).
 #[gpui_kit::test]
 fn calendar_click_in_the_void_closes_the_card(cx: &mut TestAppContext) {

@@ -570,3 +570,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `Sub::Connect`) et `CalMine` (`cx-mine-delete` → `ConfirmAction::DeleteLocalCalendar`,
   `delete_local_calendar`). Démo `--menu cal-none|cal-none-connect|ctx-cal-sidebar|
   ctx-cal-mine|delete-local` (avec `--no-org` pour la vue vide).
+- Changer de calendrier (D-215) : `agenda::move_targets`, `target_of`, `MoveTarget`,
+  `move_work_to` (nouvel id, `UndoStep` à la main) ; menu `Sub::MoveCal` de `work_menu`
+  (`cx-work-cal`, `cx-cal-to-<clé>`). Démo `--menu ctx-cal-card` (menu loin du centre : le
+  pointeur de Xvfb au milieu ferme un sous-menu).

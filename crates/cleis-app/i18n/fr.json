@@ -3021,5 +3021,6 @@
   "{} event": "{} événement",
   "{} events": "{} événements",
   "{} task": "{} tâche",
-  "{} tasks": "{} tâches"
+  "{} tasks": "{} tâches",
+  "Moved · Ctrl+Z to undo": "Déplacé · Ctrl+Z pour annuler"
 }

@@ -70,6 +70,8 @@ pub enum Sub {
     Protection,
     /// The calendar's sidebar: Connect an account ▸ (mockup 66d).
     Connect,
+    /// A card of the calendar: Calendar ▸, the calendars it can move to (mockup 66c).
+    MoveCal,
 }
 
 pub struct CtxMenu {
@@ -286,9 +288,10 @@ fn work_menu(
     s: &Session,
     event: Option<cleis_core::EventId>,
     task: Option<cleis_core::TaskId>,
+    sub: Option<Sub>,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
-) -> Option<Div> {
+) -> Option<Built> {
     let mut r = Rows::new(t);
     if let Some(id) = event {
         let e = s.agenda.events.iter().find(|e| e.id == id)?;
@@ -354,8 +357,72 @@ fn work_menu(
         cx,
         move |this, _, cx| this.duplicate_work(event, task, cx),
     ));
+    // Mockup 66c: Calendar ▸ the calendars Cleis can write to.
+    let targets = super::agenda::move_targets(s, t, event.is_some());
+    let movable = super::agenda_org::may_delete_work(s, event, task)
+        && event
+            .and_then(|id| s.agenda.events.iter().find(|e| e.id == id))
+            .is_none_or(|e| super::outside::cal_of(s, e).is_none_or(|c| c.writable()));
+    let subm = if movable && targets.len() > 1 {
+        r.sep();
+        r.sub_y = r.y;
+        r.row(parent(
+            "cx-work-cal",
+            t,
+            "calendar",
+            "Calendar",
+            Sub::MoveCal,
+            sub == Some(Sub::MoveCal),
+            cx,
+        ));
+        (sub == Some(Sub::MoveCal)).then(|| {
+            let now = super::agenda::target_of(s, event, task);
+            let mut m = menu_box(t).w(px(300.));
+            let head = |m: Div, label: String| {
+                m.child(
+                    div()
+                        .px(px(10.))
+                        .py(px(4.))
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(label),
+                )
+            };
+            m = head(m, tr("Move to").to_owned());
+            let mut account: Option<String> = None;
+            for (target, label, account_of, dot) in targets {
+                if account_of != account {
+                    m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line));
+                    if let Some(a) = &account_of {
+                        m = head(m, a.clone());
+                    }
+                    account = account_of;
+                }
+                let on = now.as_ref() == Some(&target);
+                let id = format!("cx-cal-to-{}", target.key());
+                let el = check_item(id, t, "", on)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .when_some(dot, |d, c| d.child(div().size(px(9.)).rounded_full().bg(c)))
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_ctx(cx);
+                        this.move_work_to(event, task, target.clone(), cx);
+                    }))
+                    .test_support();
+                m = m.child(el);
+            }
+            (r.sub_y, m)
+        })
+    } else {
+        None
+    };
     if !super::agenda_org::may_delete_work(s, event, task) {
-        return Some(r.menu);
+        return Some((r.menu, subm));
     }
     r.sep();
     r.row(act(
@@ -370,7 +437,7 @@ fn work_menu(
         cx,
         move |this, _, cx| this.delete_work(event, task, cx),
     ));
-    Some(r.menu)
+    Some((r.menu, subm))
 }
 
 /// The Library's menu (D-145, D-146; mockup Lib-Context): New page ▸ templates, New folder,
@@ -1430,7 +1497,7 @@ pub fn render(
         CtxTarget::SidebarVoid => (sidebar_void_menu(s, t, cx), None),
         CtxTarget::ContactsVoid => (contacts_void_menu(s, t, cx), None),
         CtxTarget::PasswordField(id) => (password_field_menu(s, id, t, cx)?, None),
-        CtxTarget::Work(e, k) => (work_menu(s, e, k, t, cx)?, None),
+        CtxTarget::Work(e, k) => work_menu(s, e, k, m.sub, t, cx)?,
         CtxTarget::Lib(page, space) => lib_menu(s, page, space, m.sub, t, cx)?,
         CtxTarget::Block(page) => block_menu(s, page, m.sub, t, cx)?,
         CtxTarget::CalSidebar => cal_sidebar_menu(s, m.sub, t, cx),

@@ -1064,6 +1064,207 @@ fn over(panel: AnyElement, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
+/// Mockup 66c: a calendar a card can move to.
+#[derive(Clone, PartialEq, Debug)]
+pub enum MoveTarget {
+    /// My calendar (the vault's own).
+    Mine,
+    /// An organization's Team Planning (its key).
+    Org(String),
+    /// A calendar of an account (its key in Settings › Calendar).
+    Outside(String),
+}
+
+impl MoveTarget {
+    /// A key for ids (no translated text).
+    pub fn key(&self) -> String {
+        match self {
+            MoveTarget::Mine => "mine".into(),
+            MoveTarget::Org(k) => format!("org-{k}"),
+            MoveTarget::Outside(k) => format!("out-{k}"),
+        }
+    }
+}
+
+/// Mockup 66c: where a card can go — My calendar, each organization's Team Planning, and (an
+/// event) the accounts' calendars Cleis can write to: (target, name, account, colour).
+pub fn move_targets(
+    s: &Session,
+    t: &Tokens,
+    event: bool,
+) -> Vec<(MoveTarget, String, Option<String>, Option<gpui_kit::Hsla>)> {
+    let mut v = Vec::new();
+    if !s.prefs.calendar.no_local {
+        v.push((MoveTarget::Mine, tr("My calendar").to_owned(), None, None));
+    }
+    for o in s.all_orgs() {
+        v.push((
+            MoveTarget::Org(o.m.key()),
+            format!("{} — {}", tr("Team Planning"), o.m.name),
+            None,
+            None,
+        ));
+    }
+    if event {
+        for c in s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .filter(|c| c.used && c.writable() && c.is_account())
+        {
+            v.push((
+                MoveTarget::Outside(c.key.clone()),
+                c.label().to_owned(),
+                c.account().map(str::to_owned),
+                super::outside::cal_hue(t, c),
+            ));
+        }
+    }
+    v
+}
+
+/// Mockup 66c: the calendar a card is in.
+pub fn target_of(s: &Session, event: Option<EventId>, task: Option<TaskId>) -> Option<MoveTarget> {
+    let (space, outside) = match (event, task) {
+        (Some(id), _) => {
+            let e = s.agenda.events.iter().find(|e| e.id == id)?;
+            (e.space, e.outside.as_ref().map(|r| r.calendar.clone()))
+        }
+        (_, Some(id)) => (s.agenda.tasks.iter().find(|k| k.id == id)?.space, None),
+        _ => return None,
+    };
+    if let Some(k) = outside {
+        return Some(MoveTarget::Outside(k));
+    }
+    if super::agenda_org::is_calendar(&s.agenda, space) {
+        return s.org_of(space).map(|o| MoveTarget::Org(o.m.key()));
+    }
+    Some(MoveTarget::Mine)
+}
+
+impl CleisApp {
+    /// Mockup 66c: a card (or the cards picked with it) moved to another calendar: made there
+    /// with a new id, erased where it was (an account's event deleted there too); one Ctrl+Z
+    /// puts everything back.
+    pub fn move_work_to(
+        &mut self,
+        event: Option<EventId>,
+        task: Option<TaskId>,
+        to: MoveTarget,
+        cx: &mut Context<Self>,
+    ) {
+        let space = match &to {
+            MoveTarget::Org(k) => match self.ensure_calendar(k, cx) {
+                Some(sp) => Some(sp),
+                None => {
+                    if let Some(s) = self.session() {
+                        s.toast =
+                            Some(tr("An admin opens the organization's calendar first").into());
+                    }
+                    cx.notify();
+                    return;
+                }
+            },
+            _ => None,
+        };
+        let Some(s) = self.session() else { return };
+        let space = space.unwrap_or_else(|| s.vault.home_space());
+        // The cards picked with it move with it.
+        let mut cards = vec![(event, task)];
+        if s.agenda.several.contains(&(event, task)) {
+            cards = s.agenda.several.clone();
+        }
+        let me = s.org_of(space).and_then(|o| o.me()).map(|m| m.id);
+        let mut step = UndoStep::default();
+        let mut moved = 0usize;
+        let mut failed = None;
+        for (ev, tk) in cards {
+            if target_of(s, ev, tk).as_ref() == Some(&to) {
+                continue;
+            }
+            if let Some(id) = ev
+                && let Some(old) = s.agenda.events.iter().find(|e| e.id == id).cloned()
+            {
+                if super::outside::cal_of(s, &old).is_some_and(|c| !c.writable()) {
+                    continue;
+                }
+                let mut e = old.clone();
+                e.id = EventId::new();
+                e.space = space;
+                e.author = me.or(e.author);
+                e.updated = cleis_core::now();
+                e.outside = match &to {
+                    MoveTarget::Outside(k) => Some(cleis_core::outside::OutsideRef {
+                        calendar: k.clone(),
+                        teams: false,
+                        ..Default::default()
+                    }),
+                    _ => None,
+                };
+                // Its replies stay with the old one (a new meeting elsewhere).
+                let pending = old.outside.as_ref().is_some_and(|r| !r.id.is_empty());
+                step.events.push((old.id, Some(old.clone())));
+                step.events.push((e.id, None));
+                let r = s.vault.put_event(&e).and_then(|_| {
+                    if pending {
+                        s.vault.delete_event(old.id)
+                    } else {
+                        s.vault.purge_event(old.id)
+                    }
+                });
+                if let Err(x) = r {
+                    failed = Some(x.to_string());
+                    continue;
+                }
+                if pending {
+                    s.agenda.trash_events.push(old.clone());
+                }
+                s.agenda.events.retain(|x| x.id != old.id);
+                s.agenda.events.push(e);
+                moved += 1;
+            } else if let Some(id) = tk
+                && let Some(old) = s.agenda.tasks.iter().find(|k| k.id == id).cloned()
+                && !matches!(to, MoveTarget::Outside(_))
+            {
+                let mut k = old.clone();
+                k.id = TaskId::new();
+                k.space = space;
+                k.author = me.or(k.author);
+                k.updated = cleis_core::now();
+                step.tasks.push((old.id, Some(old.clone())));
+                step.tasks.push((k.id, None));
+                if let Err(x) = s
+                    .vault
+                    .put_task(&k)
+                    .and_then(|_| s.vault.purge_task(old.id))
+                {
+                    failed = Some(x.to_string());
+                    continue;
+                }
+                if s.agenda.task == Some(old.id) {
+                    s.agenda.task = Some(k.id);
+                }
+                s.agenda.tasks.retain(|x| x.id != old.id);
+                s.agenda.tasks.push(k);
+                moved += 1;
+            }
+        }
+        if moved > 0 {
+            s.agenda.redo.clear();
+            s.agenda.undo.push(step);
+            s.agenda.several.clear();
+            s.agenda.detail = None;
+            s.agenda.mirror_dirty = true;
+        }
+        s.toast = Some(match failed {
+            Some(e) => crate::trf!("Not saved: {}", e).into(),
+            None => tr("Moved · Ctrl+Z to undo").into(),
+        });
+        cx.notify();
+    }
+}
+
 /// The first calendar of an account that takes new events, used in Cleis.
 fn first_writable(s: &Session) -> Option<String> {
     s.prefs

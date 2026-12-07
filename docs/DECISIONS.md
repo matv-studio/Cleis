@@ -2858,6 +2858,14 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   calendar… demandé d'abord) : ses événements et tâches sont effacés pour de bon, les comptes et
   Team Planning restent (pas de Ctrl+Z : confirmé). Le menu « Groups… » de la maquette est fondu
   dans « Show a colleague or a group… » (le même sélecteur).
+- **D-215 (07/12/2026, maquette 66c validée) — changer le calendrier d'une carte.** Clic droit
+  sur une carte › Calendar ▸ : « Move to » My calendar, la Team Planning de chaque organisation,
+  puis, pour un événement, les calendriers des comptes où Cleis peut écrire, rangés par compte
+  avec leur couleur (coche sur le calendrier actuel). Déplacé, il est refait là avec un nouvel id
+  et effacé d'où il venait (un événement de compte y est supprimé aussi, par `trash_events`) ;
+  les cartes choisies avec lui suivent ; un Ctrl+Z remet tout. Une tâche ne va pas dans un
+  calendrier de compte (66e décidera). Pas proposé pour un événement en lecture seule ni à qui
+  ne peut pas le supprimer.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
