@@ -192,6 +192,8 @@ pub struct NewPage {
     pub media: bool,
     /// The "In" menu is open: the section the page goes in (an organization or Private).
     pub pick_in: bool,
+    /// Made from a folder shown in a page (its block): the page stays, the folder shows in it.
+    pub stay: bool,
     pub _sub: Subscription,
 }
 
@@ -413,8 +415,34 @@ fn kids_of(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<PageId
         type Group<'a> = Vec<(&'a Node, PageId)>;
         let mut by: std::collections::HashMap<(SpaceId, Option<PageId>), Group> =
             Default::default();
+        // 07/12/2026 (user's request): a media folder shows in the tree without its contents,
+        // and one a page shows (made by "/" › Media folder) is the page's, not the tree's.
+        let in_pages: std::collections::HashSet<(PageId, PageId)> = ui
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.meta.kind == NodeKind::Page)
+            .flat_map(|(p, n)| {
+                n.blocks
+                    .iter()
+                    .filter(|b| b.kind == BlockKind::Folder)
+                    .filter_map(move |b| match b.target.as_deref().and_then(Target::parse) {
+                        Some(Target::Page(f)) => Some((*p, f)),
+                        _ => None,
+                    })
+            })
+            .collect();
         for (id, n) in &ui.nodes {
             if n.meta.trashed.is_some() || n.meta.template {
+                continue;
+            }
+            if n.meta
+                .parent
+                .and_then(|p| ui.nodes.get(&p))
+                .is_some_and(|p| p.meta.kind == NodeKind::Folder && p.meta.media)
+            {
+                continue;
+            }
+            if n.meta.media && n.meta.parent.is_some_and(|p| in_pages.contains(&(p, *id))) {
                 continue;
             }
             let parent = n.meta.parent.filter(|p| ui.nodes.contains_key(p));
@@ -713,6 +741,76 @@ pub fn made_follow(s: &mut Session, host: PageId) {
         save(s, made);
         s.library.resync = true;
     }
+}
+
+/// The media folders a page's Folder blocks show (D-159).
+pub fn folder_targets(s: &Session, page: PageId) -> std::collections::HashSet<PageId> {
+    s.library
+        .nodes
+        .get(&page)
+        .map(|n| {
+            n.blocks
+                .iter()
+                .filter(|b| b.kind == BlockKind::Folder)
+                .filter_map(|b| match b.target.as_deref().and_then(Target::parse) {
+                    Some(Target::Page(p)) => Some(p),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 07/12/2026 (user's request): a media folder made in a page goes to the trash with the block
+/// that showed it (its files with it: emptying the trash erases them and their content), and
+/// comes back with the block (Ctrl+Z). A folder another page still shows stays.
+pub fn folders_follow(
+    s: &mut Session,
+    page: PageId,
+    before: &std::collections::HashSet<PageId>,
+) -> Vec<String> {
+    let after = folder_targets(s, page);
+    let shown_elsewhere = |s: &Session, f: PageId| {
+        s.library.nodes.iter().any(|(id, n)| {
+            *id != page
+                && n.meta.trashed.is_none()
+                && n.blocks.iter().any(|b| {
+                    b.kind == BlockKind::Folder
+                        && b.target.as_deref() == Some(Target::Page(f).key().as_str())
+                })
+        })
+    };
+    let mut gone = vec![];
+    let mut moves = vec![];
+    for f in before.difference(&after) {
+        if let Some(n) = s.library.nodes.get(f)
+            && n.meta.parent == Some(page)
+            && n.meta.kind == NodeKind::Folder
+            && n.meta.trashed.is_none()
+            && !shown_elsewhere(s, *f)
+        {
+            gone.push(n.meta.title.clone());
+            moves.push((*f, Some(cleis_core::now())));
+        }
+    }
+    for f in after.difference(before) {
+        if s.library
+            .nodes
+            .get(f)
+            .is_some_and(|n| n.meta.parent == Some(page) && n.meta.trashed.is_some())
+        {
+            moves.push((*f, None));
+        }
+    }
+    for (f, at) in moves {
+        if let Some(n) = s.library.nodes.get_mut(&f) {
+            let _ = n.doc.set_trashed(at);
+            n.refresh();
+        }
+        save(s, f);
+        s.library.resync = true;
+    }
+    gone
 }
 
 pub fn save(s: &mut Session, id: PageId) {
@@ -2335,7 +2433,7 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                         .test_support(),
                 )
                 .child(
-                    icon_button("lib-folder-upload-dir", t, "folder", true)
+                    icon_button("lib-folder-upload-dir", t, "folderUp", true)
                         .tooltip(tip(tr("Upload a folder…")))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.upload_prompt_for(
@@ -3907,6 +4005,7 @@ impl CleisApp {
             u.begin(step);
         }
         let steps = s.library.undo.get(&id).map_or(0, |u| u.steps());
+        let folders = folder_targets(s, id);
         let n = s.library.nodes.get_mut(&id)?;
         let out = f(&n.doc);
         if out.is_ok() {
@@ -3935,6 +4034,10 @@ impl CleisApp {
         n.refresh();
         save(s, id);
         files_follow(s, id);
+        let gone = folders_follow(s, id, &folders);
+        if let Some(name) = gone.first() {
+            s.toast = Some(crate::trf!("{} moved to the trash · Ctrl+Z to undo", name).into());
+        }
         cx.notify();
         Some(out)
     }
@@ -4123,6 +4226,7 @@ impl CleisApp {
             embed: None,
             media: false,
             pick_in: false,
+            stay: false,
             _sub: sub,
         });
         cx.notify();
@@ -4500,6 +4604,10 @@ impl CleisApp {
             );
             return;
         }
+        if np.stay {
+            cx.notify();
+            return;
+        }
         self.open_page(id, window, cx);
         // A blank page starts with a line to type in.
         let blank = self
@@ -4549,6 +4657,44 @@ impl CleisApp {
 
     pub fn trash_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         self.lib_change(id, |d| d.set_trashed(Some(cleis_core::now())), cx);
+        // 07/12/2026 (user's request): the folders and files a page shows go out of it with
+        // the item deleted from the tree (no "Folder removed" left behind); restored, a page's
+        // own folder or file comes back at its end.
+        let shown: Vec<(PageId, Vec<String>)> = self
+            .session()
+            .map(|s| {
+                let key = Target::Page(id).key();
+                s.library
+                    .nodes
+                    .iter()
+                    .filter(|(_, n)| n.meta.trashed.is_none())
+                    .filter_map(|(p, n)| {
+                        let ids: Vec<String> = n
+                            .blocks
+                            .iter()
+                            .filter(|b| {
+                                matches!(b.kind, BlockKind::Folder | BlockKind::File)
+                                    && b.target.as_deref() == Some(key.as_str())
+                            })
+                            .map(|b| b.id.clone())
+                            .collect();
+                        (!ids.is_empty()).then_some((*p, ids))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (page, ids) in shown {
+            self.lib_change(
+                page,
+                |d| {
+                    for b in &ids {
+                        d.remove(b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        }
         if let Some(s) = self.session() {
             s.ctx = None;
             if s.library
@@ -4566,14 +4712,26 @@ impl CleisApp {
     pub fn restore_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         self.lib_change(id, |d| d.set_trashed(None), cx);
         // A file of a page comes back with a block of its own, at the end (D-157).
+        // So does a media folder of a page (07/12/2026), unless the page shows it already.
         let page = self.session().and_then(|s| {
             let n = s.library.nodes.get(&id)?;
             let p = n.meta.parent?;
-            (n.meta.kind == NodeKind::File && s.library.nodes.get(&p)?.meta.kind == NodeKind::Page)
-                .then_some(p)
+            let kind = match n.meta.kind {
+                NodeKind::File => BlockKind::File,
+                NodeKind::Folder if n.meta.media => BlockKind::Folder,
+                _ => return None,
+            };
+            let host = s.library.nodes.get(&p)?;
+            let key = Target::Page(id).key();
+            (host.meta.kind == NodeKind::Page
+                && !host
+                    .blocks
+                    .iter()
+                    .any(|b| b.target.as_deref() == Some(key.as_str())))
+            .then_some((p, kind))
         });
-        if let Some(page) = page {
-            let mut b = Block::new(BlockKind::File, "");
+        if let Some((page, kind)) = page {
+            let mut b = Block::new(kind, "");
             b.target = Some(Target::Page(id).key());
             self.lib_change(
                 page,
@@ -4910,6 +5068,7 @@ impl CleisApp {
         let Some(id) = id else {
             return false;
         };
+        let folders = folder_targets(s, id);
         if !done && let Some(u) = s.library.undo.get_mut(&id) {
             done = if redo { u.redo() } else { u.undo() };
         }
@@ -4920,6 +5079,7 @@ impl CleisApp {
             s.library.resync = true;
             save(s, id);
             files_follow(s, id);
+            folders_follow(s, id, &folders);
             made_follow(s, id);
             cx.notify();
         }

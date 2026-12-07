@@ -12697,3 +12697,267 @@ fn media_played_from_the_library(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!window_has(cx, h, "media-mini"));
 }
+
+/// 07/12/2026: the viewer's strip hidden by its tab (kept for the next files), called back by
+/// the arrow that shows near the bottom, peeked at after a second there and kept by its tab;
+/// the wheel over a folder in a page scrolls the folder, not the page, until its end.
+#[gpui_kit::test]
+fn strip_hidden_peeked_and_folder_scrolled_first(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let film = page_named(cx, &app, "Walkthrough.mp4");
+    app.update(cx, |a, cx| a.open_file(film, cx));
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if window_has(cx, h, "viewer-strip") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let off = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.prefs.library.no_strip
+        })
+    };
+    assert!(window_has(cx, h, "viewer-strip"));
+    act(cx, h, |w, cx| w.click("viewer-strip-hide", cx));
+    assert!(off(cx));
+    assert!(!window_has(cx, h, "viewer-strip"));
+    assert!(window_has(cx, h, "viewer-strip-zone"));
+    // The arrow brings it back for good.
+    act(cx, h, |w, cx| w.hover("viewer-strip-zone", cx));
+    act(cx, h, |w, cx| w.click("viewer-strip-show", cx));
+    assert!(!off(cx));
+    assert!(window_has(cx, h, "viewer-strip"));
+    // Hidden again; a second over the bottom: it comes over the file, its tab keeps it.
+    act(cx, h, |w, cx| w.click("viewer-strip-hide", cx));
+    act(cx, h, |w, cx| w.hover("viewer-strip-zone", cx));
+    assert!(!window_has(cx, h, "viewer-strip-peek"));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "viewer-strip-peek"));
+    assert!(off(cx), "a peek changes nothing kept");
+    act(cx, h, |w, cx| w.click("viewer-strip-keep", cx));
+    assert!(!off(cx));
+    assert!(window_has(cx, h, "viewer-strip"));
+    act(cx, h, |w, cx| w.click("viewer-close", cx));
+
+    // The folder in the "Shoot day" page: the wheel scrolls it, the page stays.
+    let page = page_named(cx, &app, "Shoot day");
+    open_lib_page(cx, h, &app, page);
+    let bid = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.kind == cleis_core::library::BlockKind::Folder)
+            .unwrap()
+            .id
+            .clone()
+    });
+    let body: &'static str = Box::leak(format!("blk-folder-body-{bid}").into_boxed_str());
+    let offsets = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let folder = s.library.files.folder_scrolls.borrow()[&bid].offset().y;
+            (
+                f32::from(folder),
+                f32::from(s.library.page_scroll.offset().y),
+            )
+        })
+    };
+    let wheel = |cx: &mut TestAppContext, by: f32| {
+        act(cx, h, |w, cx| {
+            w.scroll(
+                body,
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-by))),
+                cx,
+            )
+        });
+    };
+    wheel(cx, 60.);
+    let (folder, page_y) = offsets(cx);
+    assert!(folder < -1., "the folder scrolled: {folder}");
+    assert!(page_y.abs() < 0.5, "the page did not: {page_y}");
+    // At its end, the wheel goes on to the page.
+    for _ in 0..30 {
+        wheel(cx, 200.);
+    }
+    let (_, page_y) = offsets(cx);
+    assert!(
+        page_y < -1.,
+        "the page scrolled once the folder was at its end: {page_y}"
+    );
+}
+
+/// 07/12/2026: a folder made inside a folder shown in a page (the page stays), a folder of the
+/// computer brought in with its subfolder (media folders too); the block deleted takes its
+/// folder to the trash, Ctrl+Z brings it back, the trash emptied erases its files' content.
+#[gpui_kit::test]
+fn media_folder_block_makes_imports_and_follows(cx: &mut TestAppContext) {
+    use cleis_core::library::{BlockKind, NodeKind};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = page_named(cx, &app, "Shoot day");
+    let rushes = page_named(cx, &app, "Rushes");
+    open_lib_page(cx, h, &app, page);
+    let bid = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Folder)
+            .unwrap()
+            .id
+            .clone()
+    });
+    let id = |p: &str| -> &'static str { Box::leak(format!("{p}-{bid}").into_boxed_str()) };
+    // A new folder, named, made in Rushes; the page stays open.
+    act(cx, h, |w, cx| w.click(id("blk-folder-new"), cx));
+    act(cx, h, |w, cx| {
+        w.input("Day two", cx);
+        w.press("enter", cx);
+    });
+    let (made, open) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let made = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Day two")
+            .map(|(k, n)| (*k, n.meta.parent, n.meta.media, n.meta.kind));
+        (made, s.library.open)
+    });
+    let (day_two, parent, media, kind) = made.expect("made");
+    assert_eq!(
+        (parent, media, kind),
+        (Some(rushes), true, NodeKind::Folder)
+    );
+    assert_eq!(open, Some(page), "the page stays");
+    // A folder of the computer, with a subfolder: both media folders, the files in them.
+    let src = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(src.path().join("Lobby interviews/Good takes")).unwrap();
+    std::fs::write(src.path().join("Lobby interviews/notes.txt"), b"two takes").unwrap();
+    std::fs::write(
+        src.path().join("Lobby interviews/Good takes/take-1.txt"),
+        b"first",
+    )
+    .unwrap();
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&rushes].space
+    });
+    app.update(cx, |a, cx| {
+        a.upload_paths(
+            cleis_app::screens::lib_files::UploadTo {
+                space,
+                parent: Some(day_two),
+                blocks: None,
+            },
+            vec![src.path().join("Lobby interviews")],
+            cx,
+        )
+    });
+    for _ in 0..100 {
+        cx.run_until_parked();
+        let done = app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .values()
+                .any(|n| n.meta.title == "take-1.txt")
+        });
+        if done {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let by = |t: &str| {
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == t)
+                .map(|(k, n)| (*k, n))
+                .unwrap()
+        };
+        let (_, interviews) = by("Lobby interviews");
+        assert!(interviews.meta.media && interviews.meta.parent == Some(day_two));
+        let (takes, t) = by("Good takes");
+        assert!(t.meta.media);
+        assert_eq!(by("take-1.txt").1.meta.parent, Some(takes));
+    });
+
+    // The block deleted: Rushes goes to the trash; Ctrl+Z brings it back.
+    let trashed = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&rushes].meta.trashed.is_some()
+        })
+    };
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.library.block_menu = Some(bid.clone());
+        }
+        a.block_remove(page, cx)
+    });
+    cx.run_until_parked();
+    assert!(trashed(cx));
+    app.update(cx, |a, cx| {
+        a.lib_undo(false, cx);
+    });
+    cx.run_until_parked();
+    assert!(!trashed(cx), "back with its block");
+    // Not in the tree (the page's own), nor its files.
+    let rushes_row: &'static str = Box::leak(format!("lib-node-{rushes}").into_boxed_str());
+    assert!(!window_has(cx, h, rushes_row));
+    // Deleted from elsewhere (its page's menu): the block goes with it, and comes back with it.
+    let blocks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .filter(|b| b.kind == BlockKind::Folder)
+                .count()
+        })
+    };
+    app.update(cx, |a, cx| a.trash_page(rushes, cx));
+    cx.run_until_parked();
+    assert!(trashed(cx));
+    assert_eq!(blocks(cx), 0, "no \"Folder removed\" left");
+    app.update(cx, |a, cx| a.restore_page(rushes, cx));
+    cx.run_until_parked();
+    assert!(!trashed(cx));
+    assert_eq!(blocks(cx), 1);
+    let bid = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Folder)
+            .unwrap()
+            .id
+            .clone()
+    });
+    // Deleted again and the trash emptied: its files and their content are erased.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.library.block_menu = Some(bid.clone());
+        }
+        a.block_remove(page, cx)
+    });
+    let film = page_named(cx, &app, "Walkthrough.mp4");
+    app.update(cx, |a, cx| a.empty_lib_trash(cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.library.nodes.contains_key(&rushes));
+        assert!(!s.library.nodes.contains_key(&film));
+        assert!(!s.library.nodes.contains_key(&day_two));
+        assert!(cleis_app::screens::lib_files::sealed_of(s, film).is_err());
+    });
+}

@@ -169,6 +169,94 @@ pub enum Thumb {
     None,
 }
 
+/// A number that eases to where it is sent (`go`) in `ms`, read at each drawing (07/12/2026:
+/// things whose size the layout needs while they move, as the viewer's strip).
+#[derive(Clone, Copy, Debug)]
+pub struct Glide {
+    from: f32,
+    to: f32,
+    at: Option<std::time::Instant>,
+    ms: f32,
+}
+
+impl Glide {
+    pub const fn still(v: f32) -> Self {
+        Self {
+            from: v,
+            to: v,
+            at: None,
+            ms: 0.,
+        }
+    }
+
+    pub fn value(&self) -> f32 {
+        let Some(at) = self.at else { return self.to };
+        let p = (at.elapsed().as_secs_f32() * 1000. / self.ms.max(1.)).min(1.);
+        let e = 1. - (1. - p).powi(5);
+        self.from + (self.to - self.from) * e
+    }
+
+    pub fn target(&self) -> f32 {
+        self.to
+    }
+
+    pub fn moving(&self) -> bool {
+        self.at
+            .is_some_and(|at| at.elapsed().as_secs_f32() * 1000. < self.ms)
+    }
+
+    /// From where it is now to `to`; `ms` 0: at once.
+    pub fn go(&mut self, to: f32, ms: f32) {
+        if (self.to - to).abs() < f32::EPSILON {
+            return;
+        }
+        self.from = self.value();
+        self.to = to;
+        self.at = (ms > 0.).then(std::time::Instant::now);
+        self.ms = ms;
+    }
+}
+
+/// The strip of files under the viewer (07/12/2026): docked (`shown`, from the preference),
+/// or peeked at over the file while it is hidden; the arrow that calls it back.
+pub struct StripUi {
+    pub shown: Glide,
+    pub peek: Glide,
+    pub arrow: Glide,
+    pub over_zone: bool,
+    pub over_strip: bool,
+    pub zone_since: Option<std::time::Instant>,
+    /// The file the strip was last scrolled to, and its scroll.
+    pub centred: Option<PageId>,
+    pub scroll: gpui_kit::ScrollHandle,
+    pub slide: Glide,
+    /// Read from the preference at the first drawing.
+    pub ready: bool,
+}
+
+impl Default for StripUi {
+    fn default() -> Self {
+        Self {
+            shown: Glide::still(1.),
+            peek: Glide::still(0.),
+            arrow: Glide::still(0.),
+            over_zone: false,
+            over_strip: false,
+            zone_since: None,
+            centred: None,
+            scroll: gpui_kit::ScrollHandle::new(),
+            slide: Glide::still(0.),
+            ready: false,
+        }
+    }
+}
+
+impl StripUi {
+    pub fn moving(&self) -> bool {
+        self.shown.moving() || self.peek.moving() || self.arrow.moving() || self.slide.moving()
+    }
+}
+
 /// The Library's files: uploads under way, the viewer, the file chosen in a folder, previews,
 /// copies opened with the computer's apps (erased when Cleis locks).
 #[derive(Default)]
@@ -203,6 +291,11 @@ pub struct Files {
     pub ticking: bool,
     /// The side the file shown came from: 1 after the one before it, -1 before it, 0 opened.
     pub came: f32,
+    /// Where each folder put in a page is scrolled (its block's id).
+    pub folder_scrolls:
+        std::cell::RefCell<std::collections::HashMap<String, gpui_kit::ScrollHandle>>,
+    /// The strip of files under the viewer: shown or hidden, peeked at, scrolled (07/12/2026).
+    pub strip: std::cell::RefCell<StripUi>,
     /// The viewer just closed, fading out since then.
     pub closing: Option<(Viewer, std::time::Instant)>,
     pub selected: Option<PageId>,
@@ -592,6 +685,14 @@ impl CleisApp {
         let s = self.session()?;
         let id = PageId::new();
         let d = PageDoc::new(id, NodeKind::Folder, name, parent);
+        // A folder brought into a media folder is a media folder too (07/12/2026).
+        if parent
+            .and_then(|p| s.library.nodes.get(&p))
+            .is_some_and(|p| p.meta.media)
+        {
+            let _ = d.set_media(true);
+            let _ = d.set_icon(Some("cleis:image"));
+        }
         if let Some(m) = me(s, space) {
             let _ = d.set_author(m);
             d.touch(Some(m));
@@ -809,6 +910,111 @@ impl CleisApp {
                     break;
                 }
             }
+        })
+        .detach();
+    }
+
+    /// Each drawing: the next one asked for while the strip moves or has not reached the file
+    /// shown yet.
+    pub fn ensure_strip(&mut self, window: &mut gpui_kit::Window) {
+        let Some(s) = self.session() else { return };
+        let Some(id) = s.library.files.viewer.as_ref().map(|v| v.file) else {
+            return;
+        };
+        let st = s.library.files.strip.borrow();
+        if st.moving() || st.slide.at.is_some() || st.centred != Some(id) {
+            window.request_animation_frame();
+        }
+    }
+
+    /// The strip of files shown for good (`true`) or hidden; kept for the next files.
+    pub fn strip_set(&mut self, on: bool, cx: &mut Context<Self>) {
+        let quick = self.no_shortcuts;
+        let ms = |v: f32| if quick { 0. } else { v };
+        if let Some(s) = self.session() {
+            let mut st = s.library.files.strip.borrow_mut();
+            st.ready = true;
+            st.shown.go(if on { 1. } else { 0. }, ms(240.));
+            st.peek = Glide::still(0.);
+            st.arrow = Glide::still(0.);
+            st.over_zone = false;
+            st.over_strip = false;
+        }
+        self.update_prefs(|p| p.library.no_strip = !on, cx);
+        cx.notify();
+    }
+
+    /// The pointer in or out of the band at the bottom of the viewer, the strip hidden.
+    pub fn strip_zone(&mut self, over: bool, cx: &mut Context<Self>) {
+        let quick = self.no_shortcuts;
+        let Some(s) = self.session() else { return };
+        let since = {
+            let mut st = s.library.files.strip.borrow_mut();
+            st.over_zone = over;
+            if over {
+                st.arrow.go(1., if quick { 0. } else { 140. });
+                let now = std::time::Instant::now();
+                st.zone_since = Some(now);
+                Some(now)
+            } else {
+                None
+            }
+        };
+        match since {
+            // A second more there: the strip comes over the file.
+            Some(since) => {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(1000))
+                        .await;
+                    this.update(cx, |this, cx| {
+                        if let Some(s) = this.session() {
+                            let mut st = s.library.files.strip.borrow_mut();
+                            if st.over_zone && st.zone_since == Some(since) {
+                                st.peek.go(1., if quick { 0. } else { 220. });
+                            }
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            None => self.strip_leave_later(cx),
+        }
+        cx.notify();
+    }
+
+    /// The pointer in or out of the strip peeked at.
+    pub fn strip_over(&mut self, over: bool, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.files.strip.borrow_mut().over_strip = over;
+        }
+        if !over {
+            self.strip_leave_later(cx);
+        }
+        cx.notify();
+    }
+
+    /// Out of both the band and the strip for a moment: the strip and the arrow go.
+    fn strip_leave_later(&mut self, cx: &mut Context<Self>) {
+        let quick = self.no_shortcuts;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(250))
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    let mut st = s.library.files.strip.borrow_mut();
+                    if !st.over_zone && !st.over_strip {
+                        st.peek.go(0., if quick { 0. } else { 200. });
+                        st.arrow.go(0., if quick { 0. } else { 160. });
+                        st.zone_since = None;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -2083,7 +2289,16 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     };
     let pdf = matches!(v.content, Content::Pdf(..));
     let picture = matches!(v.content, Content::Image(..));
-    let strip_h = if all.len() > 1 { 84. } else { 0. };
+    // The strip's height as it slides in or out (hidden: 0, the file takes its room).
+    let strip_frac = {
+        let mut st = s.library.files.strip.borrow_mut();
+        if !st.ready {
+            st.ready = true;
+            st.shown = Glide::still(if s.prefs.library.no_strip { 0. } else { 1. });
+        }
+        st.shown.value()
+    };
+    let strip_h = if all.len() > 1 { 84. * strip_frac } else { 0. };
     // 03/12/2026 (user's request): the window takes the file's proportions, between a floor and
     // 85 % of the view, and keeps its size while zooming (only what it shows changes).
     let (area_w, area_h) = VIEW_AREA
@@ -2311,20 +2526,11 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .into_any_element(),
         },
     };
-    let strip = div()
-        .h(px(84.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .px(px(14.))
-        .bg(t.surface)
-        .border_t_1()
-        .border_color(t.line);
-    // 24 at most, the one shown among them; its ring glides to it (07/12/2026).
-    let from = at.saturating_sub(11).min(all.len().saturating_sub(24));
-    let mut row = div().relative().flex().gap(px(8.));
-    for (i, f) in all.iter().enumerate().skip(from).take(24) {
+    // 07/12/2026: every file of the folder (200 around the one shown), scrolled by the wheel;
+    // its ring glides to the file shown and the strip scrolls it into view.
+    let from = at.saturating_sub(100).min(all.len().saturating_sub(200));
+    let mut row = div().relative().flex().flex_none().mx_auto().gap(px(8.));
+    for (i, f) in all.iter().enumerate().skip(from).take(200) {
         let f = *f;
         let on = f == id;
         let fty = type_of(s, f);
@@ -2369,12 +2575,195 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         .rounded(RADIUS_MD)
         .border_2()
         .border_color(t.accent_text);
-    let strip = strip.child(row.child(crate::ui::move_to(
+    let row = row.child(crate::ui::move_to(
         "viewer-ring",
         ring,
         crate::ui::slide_track("viewer-ring", [ring_at, 0.]),
         |d, x, _| d.left(px(x)),
-    )));
+    ));
+    // The file shown is brought into the strip's view (it glides there).
+    let strip_scroll = {
+        let mut st = s.library.files.strip.borrow_mut();
+        let handle = st.scroll.clone();
+        let view = f32::from(handle.bounds().size.width);
+        let max = f32::from(handle.max_offset().x);
+        if st.centred != Some(id) && view > 0. {
+            let want = -(ring_at + 48. - view / 2.).clamp(0., max.max(0.));
+            if st.centred.is_some() {
+                let now = f32::from(handle.offset().x);
+                st.slide = Glide::still(now);
+                st.slide.go(want, 260.);
+            } else {
+                handle.set_offset(gpui_kit::point(px(want), px(0.)));
+            }
+            st.centred = Some(id);
+        }
+        if st.slide.at.is_some() {
+            let x = st.slide.value();
+            handle.set_offset(gpui_kit::point(px(x), px(0.)));
+            if !st.slide.moving() {
+                st.slide.at = None;
+            }
+        }
+        handle
+    };
+    let strip_inner = move |peek: bool, cx: &mut Context<CleisApp>| {
+        div()
+            .id(if peek {
+                "viewer-strip-peek-in"
+            } else {
+                "viewer-strip"
+            })
+            .relative()
+            .h(px(84.))
+            .flex_none()
+            .bg(t.surface)
+            .border_t_1()
+            .border_color(t.line)
+            // The wheel scrolls the strip only, never what is behind it (07/12/2026).
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .id(if peek {
+                        "viewer-strip-scroll-peek"
+                    } else {
+                        "viewer-strip-scroll"
+                    })
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .px(px(14.))
+                    .overflow_x_scroll()
+                    .track_scroll(&strip_scroll)
+                    .child(row),
+            )
+            // The tab on its top edge: hide it (docked), keep it (peeked at).
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id(if peek {
+                                "viewer-strip-keep"
+                            } else {
+                                "viewer-strip-hide"
+                            })
+                            .w(px(40.))
+                            .h(px(14.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_b(RADIUS_SM)
+                            .bg(t.surface_raised)
+                            .border_1()
+                            .border_t_0()
+                            .border_color(t.line)
+                            .cursor_pointer()
+                            .hover(|d| d.bg(t.surface_hover))
+                            .child(icon(
+                                if peek { "chevronU" } else { "chevron" },
+                                11.,
+                                t.text_muted,
+                            ))
+                            .tooltip(tip(tr(if peek {
+                                "Keep the files shown"
+                            } else {
+                                "Hide the files"
+                            })))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.strip_set(peek, cx)
+                            }))
+                            .test_support(),
+                    ),
+            )
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .test_support()
+    };
+    let (shown_target, peek_v, peek_target, arrow_v) = {
+        let st = s.library.files.strip.borrow();
+        (
+            st.shown.target(),
+            st.peek.value(),
+            st.peek.target(),
+            st.arrow.value(),
+        )
+    };
+    let hidden = all.len() > 1 && shown_target < 0.5 && strip_h < 0.5;
+    let peeking = hidden && (peek_v > 0.01 || peek_target > 0.5);
+    let mut docked = None;
+    let mut peeked = None;
+    if all.len() > 1 && strip_h > 0.5 {
+        docked = Some(
+            div()
+                .h(px(strip_h))
+                .flex_none()
+                .overflow_hidden()
+                .child(strip_inner(false, cx)),
+        );
+    } else if peeking {
+        peeked = Some(
+            div()
+                .id("viewer-strip-peek")
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(-84. * (1. - peek_v)))
+                .occlude()
+                .shadow_lg()
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.strip_over(*hovered, cx)))
+                .child(strip_inner(true, cx))
+                .test_support(),
+        );
+    }
+    // Hidden: a band at the bottom shows the arrow when the pointer comes; a second more there
+    // and the strip comes over the file, gone again once the pointer leaves it.
+    let zone = hidden.then(|| {
+        div()
+            .id("viewer-strip-zone")
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(56.))
+            .flex()
+            .items_end()
+            .justify_center()
+            .pb(px(8.))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.strip_zone(*hovered, cx)))
+            .child(
+                div()
+                    .id("viewer-strip-show")
+                    .opacity(arrow_v)
+                    .when(arrow_v < 0.02, |d| d.invisible())
+                    .w(px(44.))
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(t.surface_raised)
+                    .border_1()
+                    .border_color(t.line_strong)
+                    .shadow_lg()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(icon("chevronU", 13., t.text))
+                    .tooltip(tip(tr("Show the files")))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.strip_set(true, cx)
+                    }))
+                    .test_support(),
+            )
+            .test_support()
+    });
+
     // 07/12/2026: over the whole view the arrows sit on the document's edges; around the window
     // they stand outside it, never over it (`outside`).
     let nav = |id: &'static str,
@@ -2555,7 +2944,9 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     d.child(nav("viewer-next", "chevronR", 1, false, false, cx))
                 }),
         )
-        .when(all.len() > 1, |d| d.child(strip));
+        .children(docked)
+        .children(zone)
+        .children(peeked);
     // 03/12/2026: one layout for the window over the page and the whole view; ⤢ makes it
     // grow from one to the other (a spring kept by its id), it opens rising into place and
     // fades away when closed.
@@ -3888,6 +4279,45 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
             t,
             cx,
         ))
+        // 07/12/2026: a folder made or a folder of the computer brought in where it is browsed,
+        // as on the folder's own page.
+        .child(
+            icon_button(
+                SharedString::from(format!("blk-folder-new-{bid}")),
+                t,
+                "folderPlus",
+                true,
+            )
+            .tooltip(tip(tr("New folder")))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.new_media_folder(space, Some(at), window, cx);
+                if let Some(np) = this.session().and_then(|s| s.library.new_page.as_mut()) {
+                    np.stay = true;
+                }
+            }))
+            .test_support(),
+        )
+        .child(
+            icon_button(
+                SharedString::from(format!("blk-folder-import-{bid}")),
+                t,
+                "folderUp",
+                true,
+            )
+            .tooltip(tip(tr("Upload a folder…")))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.upload_prompt_for(
+                    UploadTo {
+                        space,
+                        parent: Some(at),
+                        blocks: None,
+                    },
+                    true,
+                    cx,
+                )
+            }))
+            .test_support(),
+        )
         .child(
             button(
                 SharedString::from(format!("blk-folder-upload-{bid}")),
@@ -3931,7 +4361,16 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
         list.into_any_element()
     };
     let accent = t.accent_soft;
-    div()
+    let scroll = s
+        .library
+        .files
+        .folder_scrolls
+        .borrow_mut()
+        .entry(bid.clone())
+        .or_default()
+        .clone();
+    // 07/12/2026: the wheel over the folder scrolls it first; the page once it is at its end.
+    crate::ui::scroll_first(div(), scroll.clone())
         .id(SharedString::from(format!("blk-folder-{bid}")))
         .w_full()
         .rounded(RADIUS_LG)
@@ -3946,13 +4385,15 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
                 .id(SharedString::from(format!("blk-folder-body-{bid}")))
                 .max_h(px(380.))
                 .overflow_y_scroll()
+                .track_scroll(&scroll)
                 .p(px(12.))
                 // Another folder browsed: its files come in (30/11/2026).
                 // Another display (Preview, Thumbnails, Cards, List) fades in too (07/12/2026).
                 .child(crate::ui::page_in(
                     format!("mf-{bid}-{at}-{view:?}"),
                     div().child(body),
-                )),
+                ))
+                .test_support(),
         )
         // Files dropped on it go into the folder browsed.
         .drag_over::<gpui_kit::ExternalPaths>(move |d, _, _, _| d.bg(accent))

@@ -31,6 +31,7 @@ pub fn render(
     app.ensure_viewer_code(window, cx);
     app.ensure_deck(window, cx);
     app.ensure_media(window, cx);
+    app.ensure_strip(window);
     app.ensure_pdf_find(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);

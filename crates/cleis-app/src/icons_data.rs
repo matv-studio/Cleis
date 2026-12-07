@@ -82,6 +82,14 @@ pub const ICONS: &[(&str, &[u8])] = &[
         "icons/folder.svg",
         include_bytes!("../assets/icons/folder.svg"),
     ),
+    (
+        "icons/folderPlus.svg",
+        include_bytes!("../assets/icons/folderPlus.svg"),
+    ),
+    (
+        "icons/folderUp.svg",
+        include_bytes!("../assets/icons/folderUp.svg"),
+    ),
     ("icons/star.svg", include_bytes!("../assets/icons/star.svg")),
     (
         "icons/clock.svg",

@@ -2955,5 +2955,9 @@
   "Pause": "Pause",
   "Play": "Lire",
   "Stereo": "Stéréo",
-  "Mono": "Mono"
+  "Mono": "Mono",
+  "Hide the files": "Masquer les fichiers",
+  "Show the files": "Afficher les fichiers",
+  "Keep the files shown": "Garder les fichiers affichés",
+  "{} moved to the trash · Ctrl+Z to undo": "{} mis à la corbeille · Ctrl+Z pour annuler"
 }

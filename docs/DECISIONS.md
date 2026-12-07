@@ -2746,6 +2746,26 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   un calendrier montré seul, coché ou décoché, les week-ends : les jours passent en fondu.
   Pas animé exprès : survols, sélection de texte, curseurs, valeurs qui changent en continu
   (temps, forme d'onde).
+- **D-205 (07/12/2026, demandes de 10:12 à 10:30, sans maquette à la demande de
+  l'utilisateur) — bande du lecteur, défilement, dossiers médias d'une page.**
+  Bande de fichiers du lecteur (tous les fichiers) : tous les fichiers du dossier (200 autour de
+  celui montré), défilée par la molette (jamais ce qui est derrière), le fichier montré amené à
+  la vue en glissant. Languette sur son bord haut : la masquer ; réglage gardé
+  (`LibraryPrefs::no_strip`, montrée par défaut). Masquée : la flèche apparaît quand le pointeur
+  vient en bas de la fenêtre et la remet pour de bon ; une seconde de plus en bas, la bande
+  passe par-dessus le fichier le temps de choisir (sa languette la garde) et repart quand le
+  pointeur la quitte (250 ms). Hauteur animée lue au dessin (`Glide`, `StripUi`) : la fenêtre
+  et le fichier suivent. Molette dans une zone qui défile dans une page (dossier média) : la
+  zone d'abord, la page une fois la zone au bout (`ui::scroll_first` ; GPUI fait défiler les
+  deux à la fois sinon). Dossier média d'une page : boutons Nouveau dossier et Téléverser un
+  dossier (sous-dossiers compris) dans le dossier parcouru ; un dossier apporté dans un
+  dossier média en est un aussi. Un dossier média d'une page suit son bloc : bloc supprimé →
+  dossier à la corbeille (Ctrl+Z le rend), vidée → fichiers et contenu effacés ; supprimé
+  ailleurs (menu de sa page, corbeille) → les blocs Folder / File qui le montrent partent avec
+  lui, restauré → bloc remis en fin de page. Arbre de la Library : un dossier média s'y montre
+  sans son contenu ; celui qu'une page montre n'y est pas (il est à la page). Choix fait : le
+  dossier supprimé avec son bloc va à la corbeille de la Library plutôt qu'être effacé aussitôt
+  (Ctrl+Z, restauration) ; il n'apparaît plus dans l'arbre.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

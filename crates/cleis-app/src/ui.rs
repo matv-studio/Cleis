@@ -2522,3 +2522,22 @@ pub fn hatch(colour: Hsla) -> impl IntoElement {
     .left_0()
     .size_full()
 }
+
+/// A scrolling area inside a page that scrolls too (07/12/2026): put on a parent of the area
+/// (`handle` tracks it), the wheel scrolls the area first and reaches the page only once the
+/// area is at its end. The area's own listener runs before this one (children first), so its
+/// offset already holds this turn of the wheel: still within its range, it took all of it.
+pub fn scroll_first<E: InteractiveElement>(el: E, handle: gpui_kit::ScrollHandle) -> E {
+    el.on_scroll(move |ev, _, cx| {
+        let o = handle.offset();
+        let m = handle.max_offset();
+        let d = ev.delta.pixel_delta(px(16.));
+        let within =
+            |v: gpui_kit::Pixels, max: gpui_kit::Pixels| v <= px(0.5) && v >= -max - px(0.5);
+        let took = (d.y != gpui_kit::Pixels::ZERO && m.y > px(0.) && within(o.y, m.y))
+            || (d.x != gpui_kit::Pixels::ZERO && m.x > px(0.) && within(o.x, m.x));
+        if took {
+            cx.stop_propagation();
+        }
+    })
+}

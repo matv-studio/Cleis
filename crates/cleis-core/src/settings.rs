@@ -431,6 +431,8 @@ pub struct LibraryPrefs {
     pub file_show: String,
     /// How the next bookmark shows (mockup 64i): "card" (default), "text", "plain".
     pub link_show: String,
+    /// The strip of files under the viewer hidden (07/12/2026; shown by default).
+    pub no_strip: bool,
 }
 
 impl LibraryPrefs {

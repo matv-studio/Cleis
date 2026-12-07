@@ -529,3 +529,14 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   (glissement par `tab_in` selon `Files::came`, fondu `vc-<fichier>-<lu>`) : un corps en
   `size_full` y a une taille définie. Anneau de la bande : `move_to("viewer-ring")`, vignettes de
   96 px + 8 d'écart.
+- Bande du lecteur (D-205) : `Files::strip` (`StripUi` : `shown`, `peek`, `arrow` en `Glide`,
+  lus au dessin ; `ensure_strip` demande les images tant que ça bouge) ; réglage
+  `LibraryPrefs::no_strip` par `strip_set`. Essais : `viewer-strip-hide`, `viewer-strip-zone`
+  (`w.hover`), `viewer-strip-show`, `advance_clock(1100 ms)` puis `viewer-strip-peek`,
+  `viewer-strip-keep`. Démo `--lib viewer-strip-off`, `viewer-strip-peek`.
+- Zone qui défile dans une page (D-205) : `ui::scroll_first(parent, poignée)` sur un parent de
+  la zone (la zone écoute avant lui) ; GPUI ne s'arrête pas seul à la zone survolée.
+- Dossier média d'une page (D-205) : tout changement de page passe par `lib_edit`, qui appelle
+  `folders_follow(s, page, &avant)` (blocs Folder avant / après) ; `trash_page` retire les blocs
+  qui montrent l'élément, `restore_page` en remet un. L'arbre (`kids_of`) saute le contenu des
+  dossiers médias et les dossiers qu'une page montre.

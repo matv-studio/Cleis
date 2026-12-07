@@ -2782,7 +2782,7 @@ pub fn library_shot(
         | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text"
         | "viewer-word" | "viewer-deck" | "viewer-deck-edit" | "viewer-present"
         | "viewer-video" | "viewer-video-menu" | "viewer-video-ctx" | "viewer-video-bare"
-        | "viewer-audio" | "media-mini" => {
+        | "viewer-audio" | "media-mini" | "viewer-strip-off" | "viewer-strip-peek" => {
             let folder = find(
                 app,
                 if what == "viewer-doc" || what == "viewer-word" {
@@ -2821,8 +2821,22 @@ pub fn library_shot(
                     | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" | "viewer-word"
                     | "viewer-deck" | "viewer-deck-edit" | "viewer-present" | "viewer-video"
                     | "viewer-video-menu" | "viewer-video-ctx" | "viewer-video-bare"
-                    | "viewer-audio" | "media-mini" => {
+                    | "viewer-audio" | "media-mini" | "viewer-strip-off" | "viewer-strip-peek" => {
+                        if what.starts_with("viewer-strip")
+                            && let Some(s) = app.session()
+                        {
+                            use crate::screens::lib_files::Glide;
+                            s.prefs.library.no_strip = true;
+                            let mut st = s.library.files.strip.borrow_mut();
+                            st.ready = true;
+                            st.shown = Glide::still(0.);
+                            st.arrow = Glide::still(1.);
+                            if what == "viewer-strip-peek" {
+                                st.peek = Glide::still(1.);
+                            }
+                        }
                         let ext = match what {
+                            "viewer-strip-off" | "viewer-strip-peek" => "png",
                             "viewer-audio" | "media-mini" => "m4a",
                             w if w.starts_with("viewer-video") => "mp4",
                             "viewer" | "viewer-pdf-text" => "pdf",
