@@ -12,10 +12,13 @@
   fait en local en 37 min. Reste : publication par l'utilisateur, serveur du NAS en 0.3.8 puis
   192.168.5.216 ajoutée dans Server › Addresses, données absentes chez Stéphane.
 - 0.3.9 (07/12) : correctif VPN quand le Mac du collègue sera accessible (Tunnelblick, `dev tun`,
-  routes poussées par le serveur VPN ; tests `nc`, `route`, `PUSH_REPLY`). Fait : poignée du
-  lecteur (07b86a1). Maquettes 64 validées (D-202), 65 à valider (D-203). Ordre : vue code et
-  types de texte, rendu HTML / Markdown et édition, PDF texte, affichages par clic droit et aperçu
-  des liens, éditeurs Word / PowerPoint simples, lecteur audio / vidéo, calendrier (65).
+  routes poussées par le serveur VPN ; tests `nc`, `route`, `PUSH_REPLY`). Maquettes 64 et 65
+  validées (D-202, D-203). Fait et poussé : poignée du lecteur, flèches hors de la fenêtre, vue
+  code et types de texte, rendu HTML / Markdown et édition, PDF texte, affichages des fichiers
+  et dossiers médias, calendrier (65 : seul, formulaire, date de fin), aperçu des liens et
+  signets Card / Text / Plain link (a8d2a3a), Word (c2a6156), PowerPoint (e0937d5). Reste :
+  lecteur audio / vidéo (64d, 64e : moteur Rust, décodage matériel), audit des animations,
+  puis correctif VPN.
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).
