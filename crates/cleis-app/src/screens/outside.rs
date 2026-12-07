@@ -412,18 +412,20 @@ pub fn detail_rows(s: &Session, e: &Event, t: &Tokens, cx: &mut Context<CleisApp
     // My answer to an invitation, changed here (sent to its account).
     let answer = r.answer.as_deref().unwrap_or("");
     if c.is_account() && !matches!(answer, "" | "organizer") {
-        let mut seg = super::agenda::seg_box(t);
+        let mut seg = super::agenda::SegBox::new("detail-answer");
         for (v, label, key) in [
             ("accepted", "Yes", "detail-answer-yes"),
             ("tentative", "Maybe", "detail-answer-maybe"),
             ("declined", "No", "detail-answer-no"),
         ] {
-            seg = seg.child(
+            seg = seg.opt(
                 super::agenda::seg_button(key, t, label, answer == v)
                     .on_click(cx.listener(move |this, _, _, cx| this.answer_outside(id, v, cx)))
                     .test_support(),
+                answer == v,
             );
         }
+        let seg = seg.build(t);
         // Wrapped around its three options, not stretched to the panel's width.
         d = d.child(super::agenda::prop_row(
             t,
@@ -885,20 +887,22 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                     ),
             )
             .child({
-                let mut seg = super::agenda::seg_box(t);
+                let mut seg = super::agenda::SegBox::new("set-details");
                 for (v, label, key) in [
                     (Details::Busy, "Busy times only", "set-details-busy"),
                     (Details::Titles, "Titles", "set-details-titles"),
                     (Details::Everything, "Everything", "set-details-all"),
                 ] {
-                    seg = seg.child(
+                    seg = seg.opt(
                         super::agenda::seg_button(key, t, label, pb.details == v)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.calendar_prefs_with(move |p| p.publish.details = v, cx)
                             }))
                             .test_support(),
+                        pb.details == v,
                     );
                 }
+                let seg = seg.build(t);
                 row(t, false)
                     .child(
                         div()
@@ -1160,7 +1164,7 @@ pub fn subscribe_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         },
         cx,
     );
-    let mut every = super::agenda::seg_box(t);
+    let mut every = super::agenda::SegBox::new("sub-every");
     for (v, label) in EVERY {
         let short = match v {
             15 => "15 min",
@@ -1168,7 +1172,7 @@ pub fn subscribe_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             360 => "6 h",
             _ => "1 day",
         };
-        every = every.child(
+        every = every.opt(
             super::agenda::seg_button(
                 match v {
                     15 => "sub-every-15",
@@ -1188,8 +1192,10 @@ pub fn subscribe_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 cx.notify();
             }))
             .test_support(),
+            f.every == v,
         );
     }
+    let every = every.build(t);
     let label = |l: &str| {
         div()
             .text_size(TEXT_SM)
@@ -1765,31 +1771,36 @@ fn for_whom(
                 .is_some_and(|o| o.m.key() == org)
         })
         .collect();
-    let seg = super::agenda::seg_box(t)
-        .child(
-            super::agenda::seg_button("sub-for-all", t, "Everyone", groups.is_none())
+    let has_groups = !all.is_empty();
+    let seg = super::agenda::SegBox::new("sub-for").opt(
+        super::agenda::seg_button("sub-for-all", t, "Everyone", groups.is_none())
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut()) {
+                    f.groups = None;
+                }
+                cx.notify();
+            }))
+            .test_support(),
+        groups.is_none(),
+    );
+    let seg = if has_groups {
+        seg.opt(
+            super::agenda::seg_button("sub-for-groups", t, "Groups", groups.is_some())
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut()) {
-                        f.groups = None;
+                    if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut())
+                        && f.groups.is_none()
+                    {
+                        f.groups = Some(vec![]);
                     }
                     cx.notify();
                 }))
                 .test_support(),
+            groups.is_some(),
         )
-        .when(!all.is_empty(), |d| {
-            d.child(
-                super::agenda::seg_button("sub-for-groups", t, "Groups", groups.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(f) = this.session().and_then(|s| s.agenda.subscribe.as_mut())
-                            && f.groups.is_none()
-                        {
-                            f.groups = Some(vec![]);
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-            )
-        });
+    } else {
+        seg
+    }
+    .build(t);
     let mut col = div()
         .flex()
         .flex_col()

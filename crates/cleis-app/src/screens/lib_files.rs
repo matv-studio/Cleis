@@ -2019,7 +2019,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         .filter(|_| !v.full)
         .map(|(w, h)| {
             (
-                (w as f32).clamp(POP_MIN.0, (area_w - 16.).max(POP_MIN.0)),
+                (w as f32).clamp(POP_MIN.0, (area_w - ARROWS_ROOM - 16.).max(POP_MIN.0)),
                 (h as f32).clamp(POP_MIN.1, (area_h - 16.).max(POP_MIN.1)),
             )
         });
@@ -2281,25 +2281,33 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .test_support(),
         );
     }
-    let nav =
-        |id: &'static str, ico: &'static str, by: i32, left: bool, cx: &mut Context<CleisApp>| {
-            div()
-                .absolute()
-                .top(gpui_kit::relative(0.5))
-                .when(left, |d| d.left(px(12.)))
-                .when(!left, |d| d.right(px(12.)))
-                .child(
-                    icon_button(id, t, ico, false)
-                        .tooltip(tip(tr(if by < 0 { "Previous" } else { "Next" })))
-                        .size(px(34.))
-                        .bg(t.surface_raised)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.viewer_step(by, cx)
-                        }))
-                        .test_support(),
-                )
-        };
+    // 07/12/2026: over the whole view the arrows sit on the document's edges; around the window
+    // they stand outside it, never over it (`outside`).
+    let nav = |id: &'static str,
+               ico: &'static str,
+               by: i32,
+               left: bool,
+               outside: bool,
+               cx: &mut Context<CleisApp>| {
+        div()
+            .when(!outside, |d| {
+                d.absolute()
+                    .top(gpui_kit::relative(0.5))
+                    .when(left, |d| d.left(px(12.)))
+                    .when(!left, |d| d.right(px(12.)))
+            })
+            .child(
+                icon_button(id, t, ico, false)
+                    .tooltip(tip(tr(if by < 0 { "Previous" } else { "Next" })))
+                    .size(px(34.))
+                    .bg(t.surface_raised)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.viewer_step(by, cx)
+                    }))
+                    .test_support(),
+            )
+    };
     let head = div()
         .h(px(44.))
         .flex_none()
@@ -2418,11 +2426,11 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 // 03/12/2026: a click beside the document closes it, as the cross does.
                 .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
                 .child(body)
-                .when(at > 0, |d| {
-                    d.child(nav("viewer-prev", "chevronL", -1, true, cx))
+                .when(v.full && at > 0, |d| {
+                    d.child(nav("viewer-prev", "chevronL", -1, true, false, cx))
                 })
-                .when(at + 1 < all.len(), |d| {
-                    d.child(nav("viewer-next", "chevronR", 1, false, cx))
+                .when(v.full && at + 1 < all.len(), |d| {
+                    d.child(nav("viewer-next", "chevronR", 1, false, false, cx))
                 }),
         )
         .when(all.len() > 1, |d| d.child(strip));
@@ -2430,8 +2438,24 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     // grow from one to the other (a spring kept by its id), it opens rising into place and
     // fades away when closed.
     let (max_w, max_h) = (
-        (area_w * POP_SHARE).max(POP_MIN.0),
+        (area_w * POP_SHARE)
+            .min(area_w - ARROWS_ROOM - 16.)
+            .max(POP_MIN.0),
         (area_h * POP_SHARE).max(POP_MIN.1),
+    );
+    // Around the window, an arrow on each side when there is a file before or after it.
+    let outer =
+        |id: &'static str, ico: &'static str, by: i32, shown: bool, cx: &mut Context<CleisApp>| {
+            div()
+                .flex_none()
+                .w(px(ARROW_SLOT))
+                .when(shown && !v.full, |d| {
+                    d.child(nav(id, ico, by, by < 0, true, cx))
+                })
+        };
+    let (prev, next) = (
+        outer("viewer-prev", "chevronL", -1, at > 0, cx),
+        outer("viewer-next", "chevronR", 1, at + 1 < all.len(), cx),
     );
     let fitted = fit.unwrap_or(1.);
     let (pop_w, pop_h) = match size {
@@ -2461,20 +2485,29 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         .with_spring("viewer-morph", spring, move |f, p| {
             let p = p.clamp(0., 1.);
             let lerp = |a: f32, b: f32| a + (b - a) * p;
-            f.child(
-                panel
-                    .id("viewer-window")
-                    .flex_none()
-                    .w(px(lerp(pop_w, area_w)))
-                    .h(px(lerp(pop_h, area_h)))
-                    .max_w_full()
-                    .max_h_full()
-                    .rounded(px(lerp(radius, 0.)))
+            // The arrows' room closes as the window grows to the whole view.
+            let slot = |d: gpui_kit::Div| {
+                d.w(px(lerp(ARROW_SLOT, 0.)))
+                    .mx(px(lerp(ARROW_GAP, 0.)))
+                    .opacity(1. - p)
                     .overflow_hidden()
-                    .when(p < 0.98, |d| d.border_1().border_color(line).shadow_lg())
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .test_support(),
-            )
+            };
+            f.child(slot(prev))
+                .child(
+                    panel
+                        .id("viewer-window")
+                        .flex_none()
+                        .w(px(lerp(pop_w, area_w)))
+                        .h(px(lerp(pop_h, area_h)))
+                        .max_w_full()
+                        .max_h_full()
+                        .rounded(px(lerp(radius, 0.)))
+                        .overflow_hidden()
+                        .when(p < 0.98, |d| d.border_1().border_color(line).shadow_lg())
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .test_support(),
+                )
+                .child(slot(next))
         });
     let layer = div()
         .absolute()
@@ -2559,6 +2592,11 @@ thread_local! {
 
 /// The viewer's window: at most this share of the view, at least this size (03/12/2026).
 const POP_SHARE: f32 = 0.85;
+/// An arrow beside the window, and the gap between them (07/12/2026: outside the window).
+const ARROW_SLOT: f32 = 34.;
+const ARROW_GAP: f32 = 12.;
+/// What the two arrows take beside the window.
+const ARROWS_ROOM: f32 = 2. * (ARROW_SLOT + 2. * ARROW_GAP);
 const POP_MIN: (f32, f32) = (560., 360.);
 
 /// Ctrl (⌘ on a Mac) + wheel zooms a PDF, a text, a table or a document; the wheel alone scrolls.
@@ -3810,13 +3848,13 @@ fn protect_seg(
     cx: &mut Context<CleisApp>,
     set: impl Fn(&mut CleisApp, Protection, &mut Context<CleisApp>) + Clone + 'static,
 ) -> impl IntoElement {
-    let mut b = super::agenda::seg_box(t);
+    let mut b = super::agenda::SegBox::new(&id);
     for (k, p, label) in [
         ("r", Protection::Readable, "Readable"),
         ("e", Protection::Encrypted, "Encrypted"),
     ] {
         let set = set.clone();
-        b = b.child(
+        b = b.opt(
             div()
                 .id(SharedString::from(format!("{id}-{k}")))
                 .h(px(22.))
@@ -3826,7 +3864,7 @@ fn protect_seg(
                 .rounded(RADIUS_SM)
                 .cursor_pointer()
                 .font_weight(W_MEDIUM)
-                .when(on == p, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                .when(on == p, |d| d.text_color(t.accent_text))
                 .when(on != p, |d| {
                     d.text_color(t.text_muted)
                         .hover(|d| d.text_color(t.text).bg(t.surface_hover))
@@ -3834,9 +3872,10 @@ fn protect_seg(
                 .child(tr(label))
                 .on_click(cx.listener(move |this, _, _, cx| set(this, p, cx)))
                 .test_support(),
+            on == p,
         );
     }
-    b
+    div().flex().child(b.build(t))
 }
 
 /// Settings › Library files: the protection of each folder and page of the Library (what is

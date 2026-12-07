@@ -1485,7 +1485,7 @@ pub(super) fn seg_named(
         .rounded(RADIUS_SM)
         .cursor_pointer()
         .font_weight(W_MEDIUM)
-        .when(on, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+        .when(on, |d| d.text_color(t.accent_text))
         .when(!on, |d| {
             d.text_color(t.text_muted)
                 .hover(|d| d.text_color(t.text).bg(t.surface_hover))
@@ -1493,6 +1493,35 @@ pub(super) fn seg_named(
         .child(label)
 }
 
+/// A switch among options whose highlight slides from one to the other (07/12/2026: every
+/// switch of the calendar, the Event / Task one included).
+pub(super) struct SegBox {
+    key: String,
+    items: Vec<gpui_kit::AnyElement>,
+    on: usize,
+}
+
+impl SegBox {
+    pub(super) fn new(key: &str) -> Self {
+        SegBox {
+            key: key.to_owned(),
+            items: vec![],
+            on: usize::MAX,
+        }
+    }
+    pub(super) fn opt(mut self, el: impl IntoElement, on: bool) -> Self {
+        if on {
+            self.on = self.items.len();
+        }
+        self.items.push(el.into_any_element());
+        self
+    }
+    pub(super) fn build(self, t: &Tokens) -> Div {
+        crate::ui::slide_seg(&self.key, t, self.on, self.items)
+    }
+}
+
+#[allow(dead_code)]
 pub(super) fn seg_box(t: &Tokens) -> Div {
     div()
         .flex()
@@ -4263,8 +4292,8 @@ pub fn form_dialog(
     // 03/12/2026: an event or a task already made changes into the other (saved as the other,
     // the first erased); not an event of an Outlook or Google calendar, which stays theirs.
     let locked = editing && f.outside.is_some() && f.event.is_some();
-    let kind_seg = seg_box(t)
-        .child(
+    let kind_seg = SegBox::new("form-kind")
+        .opt(
             seg_button("form-event", t, "Event", event)
                 .when(locked && !event, |d| d.opacity(0.4).cursor_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -4273,8 +4302,9 @@ pub fn form_dialog(
                     }
                 }))
                 .test_support(),
+            event,
         )
-        .child(
+        .opt(
             seg_button("form-task", t, "Task", !event)
                 .when(locked && event, |d| d.opacity(0.4).cursor_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -4283,7 +4313,9 @@ pub fn form_dialog(
                     }
                 }))
                 .test_support(),
-        );
+            !event,
+        )
+        .build(t);
     // Mockup 59c: where it is written, My calendar or an organization's; new ones only (an
     // existing one moves by its people or Team, as before).
     let orgs: Vec<(String, String)> = s
@@ -6635,9 +6667,9 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
         (Share::Busy, "Busy times only"),
         (Share::Nobody, "Nobody"),
     ];
-    let mut share = seg_box(t);
+    let mut share = SegBox::new("set-share");
     for (i, (v, label)) in shares.into_iter().enumerate() {
-        share = share.child(
+        share = share.opt(
             seg_button(
                 ["set-share-members", "set-share-busy", "set-share-nobody"][i],
                 t,
@@ -6649,8 +6681,10 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                 this.publish_mirrors(cx);
             }))
             .test_support(),
+            p.share == v,
         );
     }
+    let share = share.build(t);
     div()
         .flex()
         .flex_col()
