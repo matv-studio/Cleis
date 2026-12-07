@@ -10,7 +10,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, SharedString, Window, div, px};
 
 use super::lib_files::{Content, FileEdit, Viewer};
-use crate::app::CleisApp;
+use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
@@ -241,6 +241,172 @@ impl CleisApp {
         }
         cx.notify();
     }
+}
+
+/// 07/12/2026: an HTML page shown by the system's web view (WebView2, WKWebView) over the
+/// viewer's body, styles and scripts included (the user's choice over Cleis' own rendering).
+pub struct WebPage {
+    pub file: cleis_core::PageId,
+    pub page: cleis_webview::Page,
+    pub place: cleis_webview::Place,
+    pub shown: bool,
+}
+
+/// The web view takes this page: a system with one, a page it can hold, not refused before.
+pub fn web_shows(s: &Session, text: &str) -> bool {
+    cleis_webview::supported()
+        && text.len() <= cleis_webview::MAX_HTML
+        && !s.library.files.web_failed.get()
+}
+
+/// The part of the viewer the web view covers: measured each drawing (the web view follows it).
+pub fn web_body(s: &Session, t: &Tokens) -> AnyElement {
+    s.library.files.web_drawn.set(true);
+    let place = s.library.files.web_place.clone();
+    div()
+        .id("viewer-web")
+        .size_full()
+        .bg(t.surface)
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(gpui_kit::canvas(move |b, _, _| place.set(Some(b)), |_, _, _, _| {}).size_full())
+        .test_support()
+        .into_any_element()
+}
+
+impl CleisApp {
+    /// The web view follows the viewer: made over it (it needs the window), moved with it,
+    /// hidden under a menu or a dialog (it is drawn above the window), gone with it.
+    pub fn ensure_viewer_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dark = crate::theme::tokens(cx).mode == Mode::Dark;
+        let Some(s) = self.session() else { return };
+        let drawn = s.library.files.web_drawn.replace(false);
+        let html = s
+            .library
+            .files
+            .viewer
+            .as_ref()
+            .and_then(|v| match &v.content {
+                Content::Text(t)
+                    if drawn
+                        && !v.code_view
+                        && s.library
+                            .nodes
+                            .get(&v.file)
+                            .and_then(|n| n.meta.file.as_ref())
+                            .is_some_and(|i| code::rendering(&i.ext) == Some(Rendering::Html)) =>
+                {
+                    Some((v.file, t.clone()))
+                }
+                _ => None,
+            });
+        let Some((file, html)) = html else {
+            s.library.files.web = None;
+            return;
+        };
+        let Some(b) = s.library.files.web_place.get() else {
+            cx.notify();
+            return;
+        };
+        let place = cleis_webview::Place {
+            x: f32::from(b.origin.x),
+            y: f32::from(b.origin.y),
+            w: f32::from(b.size.width),
+            h: f32::from(b.size.height),
+        };
+        let covered = super::ctx::menu_open(s) || s.confirm.is_some();
+        if s.library.files.web.as_ref().is_some_and(|w| w.file != file) {
+            s.library.files.web = None;
+        }
+        if s.library.files.web.is_none() {
+            match cleis_webview::Page::new(
+                window,
+                &html,
+                place,
+                dark,
+                cleis_webview::open_in_browser,
+            ) {
+                Ok(page) => {
+                    s.library.files.web = Some(WebPage {
+                        file,
+                        page,
+                        place,
+                        shown: true,
+                    })
+                }
+                Err(e) => {
+                    // Cleis' own rendering instead, and why.
+                    s.library.files.web_failed.set(true);
+                    s.toast = Some(crate::trf!("Shown without its scripts: {}", e).into());
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        if let Some(w) = s.library.files.web.as_mut() {
+            if w.place != place {
+                w.place = place;
+                w.page.place(place);
+            }
+            if w.shown == covered {
+                w.shown = !covered;
+                w.page.show(!covered);
+            }
+        }
+    }
+}
+
+/// An HTML page drawn by Cleis itself (no web view: Linux, a page too large, or refused): its
+/// head, styles and scripts left out; with scripts, a line says so and opens it in the
+/// browser.
+pub fn html_static(
+    id: &str,
+    text: &str,
+    file: cleis_core::PageId,
+    k: f32,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let (body, scripts) = code::html_for_preview(text);
+    let view = preview(id, Rendering::Html, &body, k, t);
+    if !scripts {
+        return view;
+    }
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .id(SharedString::from(format!("{id}-scripts")))
+                .flex_none()
+                .h(px(34.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .border_b_1()
+                .border_color(t.line)
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(icon("info", 13., t.text_faint))
+                .child(div().flex_1().child(tr("Its scripts do not run here")))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}-browser")))
+                        .cursor_pointer()
+                        .text_color(t.accent_text)
+                        .hover(|d| d.underline())
+                        .child(tr("Open in the browser"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.open_with_system(file, false, cx)
+                        }))
+                        .test_support(),
+                ),
+        )
+        .child(div().flex_1().min_h_0().child(view))
+        .into_any_element()
 }
 
 /// A rendering of `text`, scrolled, at reading width.

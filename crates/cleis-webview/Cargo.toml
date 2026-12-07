@@ -1,0 +1,19 @@
+[package]
+name = "cleis-webview"
+description = "Cleis: a web page shown as it is (the system's own web view) inside a window of Cleis"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+raw-window-handle = "0.6"
+
+# Windows (WebView2) and macOS (WKWebView) only: Linux keeps Cleis' own rendering (the tests and
+# the CI run there, without WebKitGTK).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+wry = { version = "0.55", default-features = false, features = ["os-webview"] }
+
+[lints]
+workspace = true

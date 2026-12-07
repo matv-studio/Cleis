@@ -577,3 +577,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Tâches vers les comptes (D-216) : `OutsideCal::tasks`, `Task::outside` ; `outlook::tasks_calendar`,
   `task_event` (id = celui de la tâche), `task_copy_gone` (appelé par toute suppression de tâche) ;
   `apply` saute les copies. Essai : fin de `outlook_calendars_read_and_written` (`set-out-tasks-<clé>`).
+- Pages HTML (D-219) : crate `cleis-webview` (`Page::new/place/show`, `supported()` faux sous
+  Linux) ; `code_view::web_body` mesure la zone (`Files::web_place`, `web_drawn`),
+  `ensure_viewer_web` (appelé par `main.rs`) fait, place, cache la vue web ; sans elle
+  `html_static`. Vérifier le crate : `cargo clippy -p cleis-webview --target
+  x86_64-pc-windows-msvc` (le Mac ne se vérifie que sur l'iMac). Démo `--lib viewer-html`,
+  `viewer-html-code` ; aperçu en page : `preview_text`.

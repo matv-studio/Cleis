@@ -276,6 +276,8 @@ for theme in ${THEMES:-dark}; do
   shot "cal-ctx-mine-$theme" --demo --unlocked --tab calendar --menu ctx-cal-mine --theme $theme
   shot "cal-delete-local-$theme" --demo --unlocked --tab calendar --menu delete-local --theme $theme
   shot "cal-ctx-card-$theme" --demo --unlocked --tab calendar --menu ctx-cal-card --theme $theme
+  shot "viewer-html-$theme" --demo --unlocked --tab library --lib viewer-html --theme $theme
+  shot "viewer-html-code-$theme" --demo --unlocked --tab library --lib viewer-html-code --theme $theme
   shot "lib-select-rows-$theme" --demo --unlocked --tab library --lib select-rows --theme $theme
   # D-164 mockups: the new fields, the relation's picker, the kinds offered, a rollup's settings.
   for f in fields relation-pick projects-add rollup-settings gallery list timeline; do

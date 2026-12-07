@@ -29,6 +29,7 @@ pub fn render(
     app.ensure_addresses(cx);
     app.ensure_part_unlock(window, cx);
     app.ensure_viewer_code(window, cx);
+    app.ensure_viewer_web(window, cx);
     app.ensure_deck(window, cx);
     app.ensure_media(window, cx);
     app.ensure_strip(window);

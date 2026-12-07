@@ -2892,6 +2892,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   bugs ») ; pas de groupe à part. Pas avec le choix de dossier de Google Drive (accès seul). En
   suspens : la même case depuis Calendar › Connect an account et Settings › Accounts ; la portée
   contacts à ajouter à l'application Microsoft et à l'écran de consentement Google.
+- **D-219 (07/12/2026, retour de 16:18, choix de 16:3x : « Rendu fidèle par WebView ») —
+  pages HTML montrées telles quelles.** Le lecteur de la Library montre une page HTML par la vue
+  web du système (WebView2 sous Windows, WKWebView sur Mac ; crate `cleis-webview`, `wry` 0.55 :
+  la 0.58 tire gtk 0.19, qui heurte le gtk 0.18 de `tray-icon` dans le verrou). Styles et scripts
+  s'exécutent ; la page est donnée en texte (aucun accès aux fichiers de l'ordinateur), sans
+  pont vers Cleis ni outils de développement ; un lien suivi ou une fenêtre demandée part dans le
+  navigateur (http, https, mailto seulement). La vue web suit la zone du lecteur à chaque dessin
+  et se cache sous un menu ou un dialogue (elle est toujours au-dessus du dessin de la fenêtre).
+  Sans vue web (Linux, page de plus de 1,5 Mo, échec à la création), Cleis dessine la page
+  lui-même : en-tête, styles et scripts laissés de côté (`code::html_for_preview`), et une ligne
+  « Its scripts do not run here · Open in the browser ». Dans une page, l'aperçu d'un fichier
+  HTML ou Markdown (Show as › Preview) montre ce rendu dans une fenêtre de 320 px ; un clic
+  l'ouvre. À vérifier sur Windows et Mac (non essayable ici) : placement, DPI, focus clavier
+  (Échap n'arrive pas à Cleis quand la page a le focus).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

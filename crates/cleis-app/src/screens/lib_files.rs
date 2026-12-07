@@ -298,10 +298,20 @@ pub struct Files {
     pub strip: std::cell::RefCell<StripUi>,
     /// The viewer just closed, fading out since then.
     pub closing: Option<(Viewer, std::time::Instant)>,
+    /// 07/12/2026: an HTML page shown by the system's web view, over the viewer's body.
+    pub web: Option<super::code_view::WebPage>,
+    /// Where the web page's part of the viewer was last drawn, and whether it was drawn.
+    pub web_place: std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    pub web_drawn: std::cell::Cell<bool>,
+    /// The web view could not be made: Cleis' own rendering for the rest of the session.
+    pub web_failed: std::cell::Cell<bool>,
     pub selected: Option<PageId>,
     pub thumbs: std::cell::RefCell<HashMap<(PageId, String), Thumb>>,
     /// Previews being read: a few at a time, so a folder of photos never holds the interface.
     pub thumbs_busy: std::cell::Cell<usize>,
+    /// 07/12/2026: the texts of Markdown and HTML files shown as a preview in a page (read
+    /// once each, `None` when it could not be read).
+    pub texts: std::cell::RefCell<HashMap<(PageId, String), Option<Arc<String>>>>,
     pub temp: Vec<PathBuf>,
     /// A media folder shown in a page (D-159): the folder under it being browsed there (block
     /// id → folder), without leaving the page.
@@ -1774,6 +1784,37 @@ pub fn thumb(
     None
 }
 
+/// 07/12/2026: the text of a Markdown or HTML file shown as a preview in a page, read away
+/// from the interface the first time (`None` meanwhile, and above 512 KB).
+pub fn preview_text(s: &Session, file: PageId, cx: &mut Context<CleisApp>) -> Option<Arc<String>> {
+    let (_, info, _) = file_of(s, file)?;
+    if info.size > 512 * 1024 || cleis_core::code::rendering(&info.ext).is_none() {
+        return None;
+    }
+    let key = (file, info.hash.clone());
+    if let Some(t) = s.library.files.texts.borrow().get(&key) {
+        return t.clone();
+    }
+    s.library.files.texts.borrow_mut().insert(key.clone(), None);
+    let sealed = sealed_of(s, file).ok()?;
+    let task = cx.background_spawn(async move {
+        let bytes = open_sealed(sealed).ok()?;
+        Some(Arc::new(String::from_utf8_lossy(&bytes).into_owned()))
+    });
+    cx.spawn(async move |this, cx| {
+        let text = task.await;
+        this.update(cx, |this, cx| {
+            if let Some(s) = this.session() {
+                s.library.files.texts.borrow_mut().insert(key, text);
+            }
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
+    None
+}
+
 /// A preview's width over its height, read from its header.
 fn ratio_of(img: &gpui_kit::Image) -> Option<f32> {
     let (w, h) = image::ImageReader::new(std::io::Cursor::new(img.bytes()))
@@ -2486,6 +2527,15 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     .into_any_element()
             }
             Content::Text(text) => match cleis_core::code::rendering(&info.ext) {
+                // 07/12/2026: an HTML page as it is (styles and scripts), by the web view.
+                Some(cleis_core::code::Rendering::Html)
+                    if !v.code_view && super::code_view::web_shows(s, text) =>
+                {
+                    super::code_view::web_body(s, t)
+                }
+                Some(cleis_core::code::Rendering::Html) if !v.code_view => {
+                    super::code_view::html_static("viewer-preview", text, v.file, k, t, cx)
+                }
                 Some(kind) if !v.code_view => {
                     super::code_view::preview("viewer-preview", kind, text, k, t)
                 }
@@ -3509,6 +3559,68 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
     // over its height known from the preview), not the page's width.
     let ratio = thumb_ratio(s, id);
     let shown_w = width.or_else(|| ratio.map(|r| (480. * r).min(760.)));
+    // 07/12/2026: a Markdown or HTML file shown as its page (a window on it; a click opens it).
+    if pic.is_none()
+        && let Some(kind) = cleis_core::code::rendering(&info.ext)
+        && kind != cleis_core::code::Rendering::Svg
+        && let Some(text) = preview_text(s, id, cx)
+    {
+        let body = if kind == cleis_core::code::Rendering::Html {
+            cleis_core::code::html_for_preview(&text).0
+        } else {
+            text.to_string()
+        };
+        return div()
+            .id(SharedString::from(format!("blk-file-{bid}")))
+            .w(px(shown_w.unwrap_or(620.)))
+            .max_w_full()
+            .h(px(320.))
+            .rounded(RADIUS_LG)
+            .overflow_hidden()
+            .border_1()
+            .border_color(t.line)
+            .bg(t.surface)
+            .cursor_pointer()
+            .hover(|d| d.border_color(t.line_strong))
+            .relative()
+            .child(super::code_view::preview(
+                &format!("blk-preview-{bid}"),
+                kind,
+                &body,
+                0.9,
+                t,
+            ))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(30.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .bg(t.surface_raised)
+                    .border_t_1()
+                    .border_color(t.line)
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(icon(ty.icon(), 12., t.text_faint))
+                    .child(div().flex_1().truncate().child(name.clone()))
+                    .child(caption.clone()),
+            )
+            // The whole window on the page opens it (its rendering keeps its own clicks).
+            .child(
+                div()
+                    .id(SharedString::from(format!("blk-preview-open-{bid}")))
+                    .absolute()
+                    .inset_0()
+                    .on_click(open),
+            )
+            .test_support()
+            .into_any_element();
+    }
     match pic {
         Some(img) => div()
             .id(SharedString::from(format!("blk-file-{bid}")))

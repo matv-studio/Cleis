@@ -27,6 +27,50 @@ pub fn rendering(ext: &str) -> Option<Rendering> {
     }
 }
 
+/// 07/12/2026: an HTML page for Cleis' own rendering (no web view: a page's preview in a page,
+/// Linux): its head (title, styles), its scripts and styles left out, and whether it had
+/// scripts (what they would have drawn is missing).
+pub fn html_for_preview(html: &str) -> (String, bool) {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut scripts = false;
+    let mut at = 0;
+    while at < html.len() {
+        // The next element to leave out, from its opening to its closing tag.
+        let next = ["<head", "<script", "<style", "<template"]
+            .iter()
+            .filter_map(|t| {
+                let mut from = at;
+                loop {
+                    let i = lower[from..].find(t)? + from;
+                    // `<header>` is not `<head>`: the name ends at a space, `>` or `/`.
+                    match lower.as_bytes().get(i + t.len()) {
+                        Some(b' ' | b'>' | b'/' | b'\t' | b'\n' | b'\r') => return Some((i, *t)),
+                        _ => from = i + t.len(),
+                    }
+                }
+            })
+            .min_by_key(|(i, _)| *i);
+        let Some((i, tag)) = next else {
+            out.push_str(&html[at..]);
+            break;
+        };
+        out.push_str(&html[at..i]);
+        if tag == "<script" {
+            scripts = true;
+        }
+        let close = format!("</{}", &tag[1..]);
+        at = match lower[i..].find(&close) {
+            Some(j) => {
+                let end = i + j;
+                lower[end..].find('>').map_or(html.len(), |k| end + k + 1)
+            }
+            None => html.len(),
+        };
+    }
+    (out, scripts)
+}
+
 /// The token the highlighter finds the language by (its usual extension), from the file's
 /// extension or, without one, its name (Dockerfile, Makefile) or its first line (`#!`).
 pub fn language(ext: &str, name: &str, first_line: &str) -> String {
@@ -207,6 +251,21 @@ pub fn looks_text(bytes: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn html_preview_leaves_head_scripts_and_styles_out() {
+        let page = "<html><HEAD><title>T</title><style>p{}</style></head><body><header>Top</header>\
+            <p>Hi</p><script>document.write('x')</script><style>b{}</style><p>Bye</p></body></html>";
+        let (out, scripts) = super::html_for_preview(page);
+        assert!(scripts);
+        assert!(out.contains("<header>Top</header>"));
+        assert!(out.contains("<p>Hi</p>") && out.contains("<p>Bye</p>"));
+        assert!(!out.contains("<title>") && !out.contains("script") && !out.contains("p{}"));
+        assert_eq!(
+            super::html_for_preview("<p>plain</p>"),
+            ("<p>plain</p>".into(), false)
+        );
+    }
+
     use super::*;
 
     #[test]

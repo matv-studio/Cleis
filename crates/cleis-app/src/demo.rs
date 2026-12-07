@@ -2799,9 +2799,10 @@ pub fn library_shot(
         // Files (D-157).
         "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "protection"
         | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text"
-        | "viewer-word" | "viewer-deck" | "viewer-deck-edit" | "viewer-present"
-        | "viewer-video" | "viewer-video-menu" | "viewer-video-ctx" | "viewer-video-bare"
-        | "viewer-audio" | "media-mini" | "viewer-strip-off" | "viewer-strip-peek" => {
+        | "viewer-word" | "viewer-deck" | "viewer-deck-edit" | "viewer-present" | "viewer-html"
+        | "viewer-html-code" | "viewer-video" | "viewer-video-menu" | "viewer-video-ctx"
+        | "viewer-video-bare" | "viewer-audio" | "media-mini" | "viewer-strip-off"
+        | "viewer-strip-peek" => {
             let folder = find(
                 app,
                 if what == "viewer-doc" || what == "viewer-word" {
@@ -2839,8 +2840,9 @@ pub fn library_shot(
                     "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "viewer-md"
                     | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" | "viewer-word"
                     | "viewer-deck" | "viewer-deck-edit" | "viewer-present" | "viewer-video"
-                    | "viewer-video-menu" | "viewer-video-ctx" | "viewer-video-bare"
-                    | "viewer-audio" | "media-mini" | "viewer-strip-off" | "viewer-strip-peek" => {
+                    | "viewer-html" | "viewer-html-code" | "viewer-video-menu"
+                    | "viewer-video-ctx" | "viewer-video-bare" | "viewer-audio" | "media-mini"
+                    | "viewer-strip-off" | "viewer-strip-peek" => {
                         if what.starts_with("viewer-strip")
                             && let Some(s) = app.session()
                         {
@@ -2863,6 +2865,7 @@ pub fn library_shot(
                             "viewer-image" => "png",
                             "viewer-md" | "viewer-edit-md" => "md",
                             "viewer-code" => "py",
+                            "viewer-html" | "viewer-html-code" => "html",
                             "viewer-deck" | "viewer-deck-edit" | "viewer-present" => "pptx",
                             _ => "docx",
                         };
@@ -2879,6 +2882,12 @@ pub fn library_shot(
                         {
                             s.library.files.edit_when_read = true;
                             s.library.files.present_when_read = what == "viewer-present";
+                        }
+                        if what == "viewer-html-code"
+                            && let Some(v) =
+                                app.session().and_then(|s| s.library.files.viewer.as_mut())
+                        {
+                            v.code_view = true;
                         }
                         if what == "viewer-edit-md" || what == "viewer-word" {
                             crate::screens::lib_files::demo_edit_when_read(app, window, cx);
@@ -3323,6 +3332,8 @@ fn library_files(
                 ("Wrap", &["Raw files by Friday"]),
             ]),
         ),
+        // 07/12/2026: a page whose table its script fills (the HTML preview's case).
+        (brand_id, "Launch kit.html", b"<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Launch kit</title>\n<style>body{font:15px/1.5 system-ui;margin:0;background:#fff;color:#111}.wrap{max-width:900px;margin:0 auto;padding:32px}h1{font-weight:500;margin:0 0 16px}.chip{border:1px solid #ddd;border-radius:8px;padding:4px 12px;background:none}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;border-bottom:1px solid #eee}.y{color:#15803d;font-weight:600}</style>\n</head><body><div class=\"wrap\">\n<h1>Launch kit</h1>\n<div class=\"bar\"><button class=\"chip\" aria-pressed=\"true\">Film</button> <button class=\"chip\">Print</button></div>\n<table><thead><tr><th>Item</th><th>Supplier</th><th>Ready</th></tr></thead><tbody id=\"rows\"></tbody></table>\n</div>\n<script>\nconst D=[[\"Teaser\",\"Example Films\",\"yes\"],[\"Posters\",\"Example Print\",\"no\"],[\"Newsletter\",\"In house\",\"yes\"]];\ndocument.getElementById(\"rows\").innerHTML=D.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td class=\"${r[2]==\"yes\"?\"y\":\"\"}\">${r[2]}</td></tr>`).join(\"\");\n</script></body></html>\n".to_vec()),
         // Mockups 64a, 64b: a text with a rendering, and code.
         (
             brand_id,

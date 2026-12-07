@@ -3029,5 +3029,8 @@
   "Import my contacts": "Importer mes contacts",
   "Outlook's contacts read once and added to Contacts": "Les contacts d'Outlook lus une fois et ajoutés aux Contacts",
   "Google's contacts read once and added to Contacts": "Les contacts Google lus une fois et ajoutés aux Contacts",
-  "Not with a folder chosen in Google Drive's window": "Pas avec un dossier choisi dans la fenêtre de Google Drive"
+  "Not with a folder chosen in Google Drive's window": "Pas avec un dossier choisi dans la fenêtre de Google Drive",
+  "Its scripts do not run here": "Ses scripts ne s'exécutent pas ici",
+  "Open in the browser": "Ouvrir dans le navigateur",
+  "Shown without its scripts: {}": "Affichée sans ses scripts : {}"
 }
