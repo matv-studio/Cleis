@@ -2240,10 +2240,17 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
     }
     // A media folder (D-159): its files and folders as in a file browser, Grid or List.
     let media = n.meta.media;
-    let body: AnyElement = if media && !n.meta.as_list {
-        super::lib_files::media_grid(s, id, super::lib_files::TileIn::Folder, t, cx)
-            .mt(px(4.))
-            .into_any_element()
+    let body: AnyElement = if media && n.meta.folder_view != cleis_core::library::FolderView::List {
+        super::lib_files::media_grid(
+            s,
+            id,
+            super::lib_files::TileIn::Folder,
+            n.meta.folder_view,
+            t,
+            cx,
+        )
+        .mt(px(4.))
+        .into_any_element()
     } else {
         list.into_any_element()
     };
@@ -2351,7 +2358,7 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                     d.child(super::lib_files::media_toggle(
                         "lib-folder-view",
                         id,
-                        !n.meta.as_list,
+                        n.meta.folder_view,
                         t,
                         cx,
                     ))
@@ -4252,6 +4259,16 @@ impl CleisApp {
     /// A media folder shown as tiles or as a list (D-159).
     pub fn set_folder_list(&mut self, folder: PageId, list: bool, cx: &mut Context<Self>) {
         self.lib_change(folder, |d| d.set_as_list(list), cx);
+    }
+
+    /// Mockup 64j: how a media folder shows its files.
+    pub fn set_folder_view(
+        &mut self,
+        folder: PageId,
+        v: cleis_core::library::FolderView,
+        cx: &mut Context<Self>,
+    ) {
+        self.lib_change(folder, |d| d.set_folder_view(v), cx);
     }
 
     /// "/" › Project table or Social media planning: the table made under the page and shown

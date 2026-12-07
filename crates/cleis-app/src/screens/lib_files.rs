@@ -10,7 +10,8 @@ use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
 use cleis_core::library::{
-    Block, BlockKind, CHUNK, FileInfo, FileType, NodeKind, PageDoc, Place, Protection, Target,
+    Block, BlockKind, CHUNK, FileInfo, FileType, FolderView, NodeKind, PageDoc, Place, Protection,
+    Target,
 };
 use cleis_core::{PageId, SpaceId};
 use gpui_kit::TestSupportExt;
@@ -519,6 +520,14 @@ impl CleisApp {
                     {
                         let mut b = Block::new(BlockKind::File, "");
                         b.target = Some(Target::Page(id).key());
+                        // Mockup 64j: as a card, or as the last one was shown; a picture
+                        // shows itself.
+                        b.view = if FileType::of(&info.ext) == FileType::Image {
+                            None
+                        } else {
+                            this.session()
+                                .and_then(|s| file_show_view(&s.prefs.library.file_show))
+                        };
                         let bid = b.id.clone();
                         // "" : above the page's first block.
                         let first = this
@@ -1003,6 +1012,27 @@ impl CleisApp {
             for d in s.library.files.temp.drain(..) {
                 let _ = std::fs::remove_dir_all(d);
             }
+        }
+    }
+
+    /// Right-click › Show as (mockup 64j): a card, a thumbnail or the preview; the next file put
+    /// in a page shows the same.
+    pub fn file_block_show(
+        &mut self,
+        page: PageId,
+        block: &str,
+        show: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let b = block.to_owned();
+        self.lib_change(
+            page,
+            |d| d.set_view(&b, file_show_view(show).as_deref()),
+            cx,
+        );
+        self.update_prefs(|p| p.library.file_show = show.to_owned(), cx);
+        if let Some(s) = self.session() {
+            s.ctx = None;
         }
     }
 
@@ -2897,6 +2927,24 @@ fn doc_view(
         .into_any_element()
 }
 
+/// The view word of a file block shown as `show` ("card", "thumb", "preview").
+pub fn file_show_view(show: &str) -> Option<String> {
+    match show {
+        "thumb" => Some("thumb".into()),
+        "preview" => None,
+        _ => Some("card".into()),
+    }
+}
+
+/// How a file block shows: "card" (also the one line of before 0.3.9), "thumb" or "preview".
+pub fn file_show_of(view: Option<&str>) -> &'static str {
+    match view {
+        Some("card") | Some("link") => "card",
+        Some("thumb") => "thumb",
+        _ => "preview",
+    }
+}
+
 /// A file shown in a page (D-157): an image or a PDF's first page with its name under it, or a
 /// card (icon, name, kind, size); `line`: one line. A click opens the viewer.
 pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
@@ -2929,37 +2977,102 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
         return div().into_any_element();
     };
     let ty = FileType::of(&info.ext);
-    let line = b.view.as_deref() == Some("link");
+    let show = file_show_of(b.view.as_deref());
     let name = n.meta.title.clone();
     let caption = format!("{} · {}", tr(ty.name()), size_text(info.size));
     let open = cx.listener(move |this, _, _, cx| this.open_file(id, cx));
-    if line {
-        // Only its name opens it (03/12/2026), not the rest of the line.
-        return div()
+    // Mockup 64j: a card (its picture or icon, name, size) or a thumbnail (a small picture).
+    if show != "preview" {
+        let pic = thumb(s, id, cx);
+        let thumb_look = show == "thumb";
+        let face = div()
+            .flex_none()
+            .rounded(RADIUS_SM)
+            .overflow_hidden()
+            .bg(t.surface_raised)
             .flex()
+            .items_center()
+            .justify_center()
+            .when(thumb_look, |d| d.w_full().h(px(112.)))
+            .when(!thumb_look, |d| d.size(px(34.)))
+            .map(|d| match &pic {
+                Some(img) => d.child(
+                    gpui_kit::img(img.clone())
+                        .size_full()
+                        .object_fit(gpui_kit::ObjectFit::Cover),
+                ),
+                None => d.child(icon(
+                    if ty == FileType::Video {
+                        "play"
+                    } else {
+                        ty.icon()
+                    },
+                    if thumb_look { 26. } else { 15. },
+                    t.text_muted,
+                )),
+            });
+        let words = div()
+            .min_w_0()
+            .flex()
+            .flex_col()
             .child(
                 div()
-                    .id(SharedString::from(format!("blk-file-{bid}")))
-                    .h(px(32.))
-                    .px(px(6.))
+                    .text_size(TEXT_MD)
+                    .font_weight(W_MEDIUM)
+                    .truncate()
+                    .child(name.clone()),
+            )
+            .child(
+                div()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .truncate()
+                    .child(caption.clone()),
+            );
+        let card = div()
+            .id(SharedString::from(format!("blk-file-{bid}")))
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(t.line)
+            .bg(t.surface)
+            .cursor_pointer()
+            .hover(|d| d.border_color(t.line_strong))
+            .map(|d| {
+                if thumb_look {
+                    return d
+                        .w(px(208.))
+                        .p(px(6.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(face)
+                        .child(div().px(px(4.)).pb(px(2.)).child(words));
+                }
+                d.w(px(360.))
+                    .h(px(52.))
+                    .px(px(10.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .rounded(RADIUS_SM)
-                    .cursor_pointer()
-                    .hover(|d| d.bg(t.surface_hover))
-                    .child(icon(ty.icon(), 15., t.text_muted))
-                    .child(div().text_color(t.accent_text).child(name))
+                    .gap(px(10.))
+                    .child(face)
+                    .child(div().flex_1().min_w_0().child(words))
                     .child(
-                        div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_faint)
-                            .child(size_text(info.size)),
+                        icon_button(
+                            SharedString::from(format!("blk-file-save-{bid}")),
+                            t,
+                            "download",
+                            true,
+                        )
+                        .tooltip(tip(tr("Save a copy…")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.save_file_copy(id, cx)
+                        })),
                     )
-                    .on_click(open)
-                    .test_support(),
-            )
-            .into_any_element();
+            })
+            .on_click(open)
+            .test_support();
+        return div().flex().child(card).into_any_element();
     }
     let pic = thumb(s, id, cx);
     // Its width (30/11/2026): the one dragged now, the one kept (`w:<px>`), or its own.
@@ -3265,9 +3378,16 @@ pub fn media_tile(
     s: &Session,
     id: PageId,
     at: TileIn,
+    look: FolderView,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
+    // Mockup 64j: big tiles, small ones, or a card (a small picture beside the name).
+    let (face_h, card, small) = match look {
+        FolderView::Thumbs => (58., false, true),
+        FolderView::Cards => (30., true, true),
+        _ => (112., false, false),
+    };
     let Some(n) = s.library.nodes.get(&id) else {
         return div().into_any_element();
     };
@@ -3303,8 +3423,9 @@ pub fn media_tile(
     let group = SharedString::from(format!("tile-{id}"));
     let face = div()
         .relative()
-        .h(px(112.))
-        .w_full()
+        .h(px(face_h))
+        .when(!card, |d| d.w_full())
+        .when(card, |d| d.w(px(face_h)).flex_none())
         .rounded(RADIUS_MD)
         .overflow_hidden()
         .border_1()
@@ -3376,11 +3497,19 @@ pub fn media_tile(
                             .child(icon("database", 14., gpui_kit::white())),
                     )
             }
-            (None, true, _) => d.child(icon("database", 30., t.text_muted)),
-            (None, false, FileType::Video) => d.child(icon("play", 34., t.text_muted)),
-            (None, false, ty) => d.child(icon(ty.icon(), 28., t.text_muted)),
+            (None, true, _) => d.child(icon(
+                "database",
+                if small { 15. } else { 30. },
+                t.text_muted,
+            )),
+            (None, false, FileType::Video) => {
+                d.child(icon("play", if small { 16. } else { 34. }, t.text_muted))
+            }
+            (None, false, ty) => {
+                d.child(icon(ty.icon(), if small { 14. } else { 28. }, t.text_muted))
+            }
         })
-        .when(!folder && !ext.is_empty() && pic.is_none(), |d| {
+        .when(!small && !folder && !ext.is_empty() && pic.is_none(), |d| {
             d.child(
                 div()
                     .absolute()
@@ -3400,29 +3529,42 @@ pub fn media_tile(
         .group(group)
         .min_w_0()
         .flex()
-        .flex_col()
-        .gap(px(6.))
+        .when(!card, |d| d.flex_col().gap(px(if small { 4. } else { 6. })))
+        .when(card, |d| {
+            d.items_center()
+                .gap(px(9.))
+                .h(px(46.))
+                .px(px(8.))
+                .rounded(RADIUS_MD)
+                .border_1()
+                .border_color(if selected { t.accent_text } else { t.line })
+                .bg(t.surface_raised)
+                .hover(|d| d.border_color(t.line_strong))
+        })
         .cursor_pointer()
         .child(face)
         .child(
             div()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(px(1.))
                 .child(
                     div()
-                        .text_size(TEXT_MD)
+                        .text_size(if small { TEXT_SM } else { TEXT_MD })
                         .font_weight(W_MEDIUM)
                         .truncate()
                         .child(n.meta.title.clone()),
                 )
-                .child(
-                    div()
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_faint)
-                        .truncate()
-                        .child(meta),
-                ),
+                .when(look != FolderView::Thumbs, |d| {
+                    d.child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .truncate()
+                            .child(meta),
+                    )
+                }),
         )
         .on_mouse_down(
             MouseButton::Right,
@@ -3462,18 +3604,20 @@ pub fn media_grid(
     s: &Session,
     folder: PageId,
     at: TileIn,
+    look: FolderView,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> gpui_kit::Div {
     let space = s.library.nodes.get(&folder).map(|n| n.space);
-    let cols = if s.win_w > 0. && s.win_w < 1180. {
-        3
-    } else {
-        4
+    let narrow = s.win_w > 0. && s.win_w < 1180.;
+    let (cols, gap, drop_h) = match look {
+        FolderView::Thumbs => (if narrow { 6 } else { 8 }, 10., 58.),
+        FolderView::Cards => (if narrow { 3 } else { 4 }, 8., 46.),
+        _ => (if narrow { 3 } else { 4 }, 12., 112.),
     };
-    let mut grid = div().grid().grid_cols(cols).gap(px(12.));
+    let mut grid = div().grid().grid_cols(cols).gap(px(gap));
     for k in media_items(s, folder) {
-        grid = grid.child(media_tile(s, k, at.clone(), t, cx));
+        grid = grid.child(media_tile(s, k, at.clone(), look, t, cx));
     }
     let drop_id = match &at {
         TileIn::Folder => "lib-media-drop".to_owned(),
@@ -3483,7 +3627,7 @@ pub fn media_grid(
         g.child(
             div()
                 .id(SharedString::from(drop_id))
-                .h(px(112.))
+                .h(px(drop_h))
                 .rounded(RADIUS_MD)
                 .border_1()
                 .border_dashed()
@@ -3514,15 +3658,21 @@ pub fn media_grid(
     })
 }
 
-/// Grid or List, side by side (a media folder's view).
+/// Preview, Thumbnails, Cards or List (mockup 64j): icons, their names in tooltips.
 pub fn media_toggle(
     id: &str,
     folder: PageId,
-    tiles: bool,
+    view: FolderView,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> gpui_kit::Div {
-    // The highlight slides between Grid and List (D-161).
+    const VIEWS: [(FolderView, &str, &str); 4] = [
+        (FolderView::Grid, "grid", "Preview"),
+        (FolderView::Thumbs, "thumbs", "Thumbnails"),
+        (FolderView::Cards, "cards", "Cards"),
+        (FolderView::List, "list", "List"),
+    ];
+    // The highlight slides from one to the other (D-161).
     let el = div()
         .flex()
         .flex_none()
@@ -3532,36 +3682,28 @@ pub fn media_toggle(
         .border_1()
         .border_color(t.line_strong)
         .rounded(RADIUS_MD)
-        .children([(true, "grid", "Grid"), (false, "list", "List")].map(
-            |(as_tiles, ico, name)| {
-                let on = tiles == as_tiles;
-                div()
-                    .id(SharedString::from(format!("{id}-{name}")))
-                    .h(px(22.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .rounded(RADIUS_SM)
-                    .cursor_pointer()
-                    .text_size(TEXT_SM)
-                    .when(on, |d| d.text_color(t.accent_text))
-                    .when(!on, |d| {
-                        d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
-                    })
-                    .child(icon(
-                        ico,
-                        13.,
-                        if on { t.accent_text } else { t.text_muted },
-                    ))
-                    .child(tr(name))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_folder_list(folder, !as_tiles, cx)
-                    }))
-                    .test_support()
-            },
-        ));
-    crate::ui::slide_under(id, t, usize::from(!tiles), el)
+        .children(VIEWS.map(|(v, ico, name)| {
+            let on = view == v;
+            div()
+                .id(SharedString::from(format!("{id}-{name}")))
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
+                .child(icon(
+                    ico,
+                    14.,
+                    if on { t.accent_text } else { t.text_muted },
+                ))
+                .tooltip(tip(tr(name)))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_folder_view(folder, v, cx)))
+                .test_support()
+        }));
+    let at = VIEWS.iter().position(|(v, _, _)| *v == view).unwrap_or(0);
+    crate::ui::slide_under(id, t, at, el)
 }
 
 /// A media folder shown in a page (D-159): its head (name, what it holds, Grid or List,
@@ -3621,7 +3763,11 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
         return div().into_any_element();
     };
     let space = n.space;
-    let tiles = s.library.nodes.get(&root).is_some_and(|r| !r.meta.as_list);
+    let view = s
+        .library
+        .nodes
+        .get(&root)
+        .map_or(FolderView::Grid, |r| r.meta.folder_view);
     let open = cx.listener(move |this, _, window, cx| this.open_page(at, window, cx));
     if b.view.as_deref() == Some("link") {
         return div()
@@ -3716,7 +3862,7 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
         .child(media_toggle(
             &format!("blk-folder-view-{bid}"),
             root,
-            tiles,
+            view,
             t,
             cx,
         ))
@@ -3753,8 +3899,8 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
             .on_click(open)
             .test_support(),
         );
-    let body: AnyElement = if tiles {
-        media_grid(s, at, TileIn::Block { block: bid.clone() }, t, cx).into_any_element()
+    let body: AnyElement = if view != FolderView::List {
+        media_grid(s, at, TileIn::Block { block: bid.clone() }, view, t, cx).into_any_element()
     } else {
         let mut list = div().flex().flex_col();
         for k in media_items(s, at) {

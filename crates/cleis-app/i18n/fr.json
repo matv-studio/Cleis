@@ -2902,5 +2902,8 @@
   "End date": "Date de fin",
   "A start and an end: pick the first day, then the last": "Un début et une fin : choisissez le premier jour, puis le dernier",
   "Find": "Rechercher",
-  "Find “{}”": "Rechercher « {} »"
+  "Find “{}”": "Rechercher « {} »",
+  "Thumbnails": "Miniatures",
+  "Show as": "Afficher en",
+  "Thumbnail": "Miniature"
 }

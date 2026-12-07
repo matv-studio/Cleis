@@ -7395,14 +7395,22 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
         w.right_click(format!("blk-file-{pdf_block}"), cx)
     });
     cx.run_until_parked();
-    act(cx, h, |w, cx| w.click("cx-blk-file-view", cx));
-    assert_eq!(view_of(cx).as_deref(), Some("link"));
+    // Mockup 64j: a file put in a page is a card; Show as › Thumbnail, then Preview; the next
+    // file put in a page takes the last one chosen.
+    assert_eq!(view_of(cx).as_deref(), Some("card"));
+    act(cx, h, |w, cx| w.click("cx-blk-file-thumb", cx));
+    assert_eq!(view_of(cx).as_deref(), Some("thumb"));
     act(cx, h, |w, cx| {
         w.right_click(format!("blk-file-{pdf_block}"), cx)
     });
     cx.run_until_parked();
-    act(cx, h, |w, cx| w.click("cx-blk-file-view", cx));
-    assert_ne!(view_of(cx).as_deref(), Some("link"));
+    act(cx, h, |w, cx| w.click("cx-blk-file-preview", cx));
+    assert_eq!(view_of(cx).as_deref(), None);
+    let kept = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.library.file_show.clone(),
+        _ => String::new(),
+    });
+    assert_eq!(kept, "preview");
 
     // Dropped above the page's first block (the line drawn there): it comes first.
     std::fs::write(src.path().join("cover.png"), &png).unwrap();
@@ -8160,10 +8168,28 @@ fn media_folder_in_a_page_browsed_and_opened(cx: &mut TestAppContext) {
         })
     };
     assert!(as_list(cx));
+    // Mockup 64j: Thumbnails and Cards, then Preview (the big tiles) again.
+    let view = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&rushes].meta.folder_view
+        })
+    };
+    use cleis_core::library::FolderView;
     act(cx, h, |w, cx| {
-        w.click(format!("blk-folder-view-{block}-Grid"), cx)
+        w.click(format!("blk-folder-view-{block}-Thumbnails"), cx)
+    });
+    assert_eq!(view(cx), FolderView::Thumbs);
+    assert!(window_has(cx, h, &format!("lib-tile-{selects}")));
+    act(cx, h, |w, cx| {
+        w.click(format!("blk-folder-view-{block}-Cards"), cx)
+    });
+    assert_eq!(view(cx), FolderView::Cards);
+    act(cx, h, |w, cx| {
+        w.click(format!("blk-folder-view-{block}-Preview"), cx)
     });
     assert!(!as_list(cx));
+    assert_eq!(view(cx), FolderView::Grid);
     // Opened in its page: a folder made there is a media folder.
     act(cx, h, |w, cx| {
         w.click(format!("blk-folder-open-{block}"), cx)

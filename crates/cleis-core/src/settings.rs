@@ -426,6 +426,9 @@ pub struct LibraryPrefs {
     pub viewer_size: Option<(u32, u32)>,
     /// Long lines wrapped in the code view (mockup 64b).
     pub code_wrap: bool,
+    /// How the next file put in a page shows (mockup 64j): "card" (default), "thumb",
+    /// "preview": the last one chosen by right-click.
+    pub file_show: String,
 }
 
 impl LibraryPrefs {

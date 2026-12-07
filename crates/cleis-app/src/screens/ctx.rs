@@ -1127,29 +1127,33 @@ fn block_menu(
             .as_deref()
             .and_then(cleis_core::library::Target::parse)
     {
-        let line = b.view.as_deref() == Some("link");
-        let bid2 = bid.clone();
+        let shown = super::lib_files::file_show_of(b.view.as_deref());
         r.row(act(
             item("cx-blk-file-open", t, "expand", tr("Open"), None, false),
             cx,
             move |this, _, cx| this.open_file(f, cx),
         ));
-        r.row(act(
-            item(
-                "cx-blk-file-view",
-                t,
-                if line { "image" } else { "list" },
-                if line {
-                    tr("Show its preview")
-                } else {
-                    tr("Show as a line")
-                },
-                None,
-                false,
-            ),
-            cx,
-            move |this, _, cx| this.file_block_view(page, &bid2, !line, cx),
-        ));
+        // Mockup 64j: Show as a card, a thumbnail or the preview.
+        r.row(
+            div()
+                .px(px(10.))
+                .pt(px(4.))
+                .text_size(TEXT_XS)
+                .text_color(t.text_faint)
+                .child(tr("Show as")),
+        );
+        for (show, label) in [
+            ("card", "Card"),
+            ("thumb", "Thumbnail"),
+            ("preview", "Preview"),
+        ] {
+            let bid2 = bid.clone();
+            r.row(act(
+                check_item(format!("cx-blk-file-{show}"), t, label, shown == show),
+                cx,
+                move |this, _, cx| this.file_block_show(page, &bid2, show, cx),
+            ));
+        }
         r.row(act(
             item(
                 "cx-blk-file-save",

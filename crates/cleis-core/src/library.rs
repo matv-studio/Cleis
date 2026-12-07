@@ -1358,6 +1358,41 @@ pub struct Meta {
     pub wide: bool,
     /// A media folder shown as a list rather than as tiles.
     pub as_list: bool,
+    /// How a media folder shows its files (mockup 64j): big tiles, small ones, cards, a list.
+    pub folder_view: FolderView,
+}
+
+/// How a media folder shows its files (mockup 64j, 07/12/2026).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FolderView {
+    /// Big tiles with their preview (the first view).
+    #[default]
+    Grid,
+    /// Small tiles, many on a line.
+    Thumbs,
+    /// Small cards: picture or icon, name, size.
+    Cards,
+    /// Lines with columns.
+    List,
+}
+
+impl FolderView {
+    pub fn word(self) -> &'static str {
+        match self {
+            FolderView::Grid => "",
+            FolderView::Thumbs => "thumbs",
+            FolderView::Cards => "cards",
+            FolderView::List => "list",
+        }
+    }
+    pub fn of(word: &str) -> Self {
+        match word {
+            "thumbs" => FolderView::Thumbs,
+            "cards" => FolderView::Cards,
+            "list" => FolderView::List,
+            _ => FolderView::Grid,
+        }
+    }
 }
 
 impl PageDoc {
@@ -1539,6 +1574,7 @@ impl PageDoc {
             media: get_bool(&m, "media"),
             wide: get_bool(&m, "wide"),
             as_list: get_str(&m, "view").is_some_and(|v| v == "list"),
+            folder_view: FolderView::of(get_str(&m, "view").as_deref().unwrap_or_default()),
         }
     }
 
@@ -1600,6 +1636,10 @@ impl PageDoc {
     /// A media folder shown as a list, or as tiles.
     pub fn set_as_list(&self, on: bool) -> R<()> {
         self.set_meta("view", if on { "list" } else { "" })
+    }
+    /// How a media folder shows its files (mockup 64j).
+    pub fn set_folder_view(&self, v: FolderView) -> R<()> {
+        self.set_meta("view", v.word())
     }
 
     /// A new file of the Library (D-157).

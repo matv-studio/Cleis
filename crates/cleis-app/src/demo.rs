@@ -2699,9 +2699,22 @@ pub fn library_shot(
             }
         }
         // Media folders (D-159): shown in a page, or opened.
-        "media" | "media-folder" | "media-sub" => {
+        "media" | "media-folder" | "media-sub" | "media-thumbs" | "media-cards" => {
             if let Some(p) = find(app, "Shoot day") {
                 app.open_page(p, window, cx);
+            }
+            // Mockup 64j: the folder's small tiles, or its cards.
+            if matches!(what, "media-thumbs" | "media-cards")
+                && let Some(f) = find(app, "Rushes")
+            {
+                use cleis_core::library::FolderView;
+                let v = if what == "media-thumbs" {
+                    FolderView::Thumbs
+                } else {
+                    FolderView::Cards
+                };
+                app.set_folder_view(f, v, cx);
+                return;
             }
             if what != "media"
                 && let Some(f) = find(app, "Rushes")
