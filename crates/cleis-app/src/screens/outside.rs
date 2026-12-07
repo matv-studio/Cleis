@@ -59,7 +59,7 @@ pub fn cal_of<'a>(s: &'a Session, e: &Event) -> Option<&'a OutsideCal> {
 
 /// Whether the grid shows an event read from outside: its calendar exists and is ticked.
 pub fn shows(s: &Session, e: &Event) -> bool {
-    e.outside.is_none() || cal_of(s, e).is_some_and(|c| c.shown)
+    e.outside.is_none() || cal_of(s, e).is_some_and(|c| c.shown && c.used)
 }
 
 /// A calendar's colour on screen: its own (the wheel's), else the one picked; `None`: default
@@ -236,7 +236,11 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         ("cal-sec-accounts", "Accounts", true),
         ("cal-sec-links", "Subscriptions", false),
     ] {
-        let list: Vec<&OutsideCal> = cals.iter().filter(|c| c.is_account() == accounts).collect();
+        // 07/12/2026: a calendar switched off in Settings is not listed.
+        let list: Vec<&OutsideCal> = cals
+            .iter()
+            .filter(|c| c.is_account() == accounts && c.used)
+            .collect();
         if list.is_empty() {
             continue;
         }
@@ -966,8 +970,8 @@ fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) 
             d.child(chip(t, Tone::Set, tr("Default"), false))
         })
         .child(
-            switch(SharedString::from(format!("set-out-{}", c.key)), t, c.shown)
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside(&k, cx)))
+            switch(SharedString::from(format!("set-out-{}", c.key)), t, c.used)
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside_used(&k, cx)))
                 .test_support(),
         )
 }
@@ -1344,6 +1348,22 @@ impl CleisApp {
         );
     }
 
+    /// Settings › Calendar's switch: the calendar used in Cleis or not (shown again when on).
+    pub fn toggle_outside_used(&mut self, key: &str, cx: &mut Context<Self>) {
+        let key = key.to_owned();
+        self.calendar_prefs_with(
+            move |p| {
+                if let Some(c) = p.outside.iter_mut().find(|c| c.key == key) {
+                    c.used = !c.used;
+                    if c.used {
+                        c.shown = true;
+                    }
+                }
+            },
+            cx,
+        );
+    }
+
     pub fn set_outside_every(&mut self, key: &str, every: u32, cx: &mut Context<Self>) {
         let key = key.to_owned();
         self.calendar_prefs_with(
@@ -1532,6 +1552,7 @@ impl CleisApp {
             colour: f.colour,
             own: f.own.clone(),
             shown: true,
+            used: true,
             every: f.every,
             read: None,
             error: None,

@@ -559,7 +559,7 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
     // A card being dragged is drawn where it would land.
     let pe = ui.preview_event.as_ref();
     let pt = ui.preview_task.as_ref();
-    Shown {
+    let mut out = Shown {
         events: ui
             .events
             .iter()
@@ -589,16 +589,59 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
                 Some(_) => false,
             })
             .collect(),
-        mirrors: shown_mirrors(s, &people)
-            .into_iter()
-            .filter(|m| match &ui.solo {
-                None => true,
-                Some(Solo::Person(p)) => m.member == *p,
-                Some(_) => false,
-            })
-            .flat_map(|m| m.items.iter().map(move |i| (i, m.member)))
-            .collect(),
-    }
+        mirrors: Vec::new(),
+    };
+    // 07/12/2026: one Outlook / Google meeting in several of my calendars (mine and a
+    // group's) shown once.
+    let mut twice = std::collections::HashSet::new();
+    out.events.retain(|e| {
+        e.outside.is_none()
+            || twice.insert((
+                e.day,
+                e.end_day,
+                e.start,
+                e.end,
+                e.title.trim().to_lowercase(),
+            ))
+    });
+    // 07/12/2026: a colleague's meeting shown once — not again when I am in it too (my own
+    // copy is shown), nor once per person or per calendar it sits in.
+    let mut seen = std::collections::HashSet::new();
+    let mirrors: Vec<_> = shown_mirrors(s, &people)
+        .into_iter()
+        .filter(|m| match &ui.solo {
+            None => true,
+            Some(Solo::Person(p)) => m.member == *p,
+            Some(_) => false,
+        })
+        .flat_map(|m| m.items.iter().map(move |i| (i, m.member)))
+        .filter(|(i, who)| {
+            let named = !i.title.is_empty();
+            if named
+                && out.events.iter().any(|e| {
+                    e.on(i.day)
+                        && e.start == i.start
+                        && e.title.trim().eq_ignore_ascii_case(i.title.trim())
+                })
+            {
+                return false;
+            }
+            let key = if named {
+                (
+                    None,
+                    i.day,
+                    i.start,
+                    i.end_day,
+                    i.title.trim().to_lowercase(),
+                )
+            } else {
+                (Some(*who), i.day, i.start, i.end_day, String::new())
+            };
+            seen.insert(key)
+        })
+        .collect();
+    out.mirrors = mirrors;
+    out
 }
 
 /// The titles of the events the grid shows (the tests).
@@ -2488,6 +2531,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     }
                 }),
             );
+        let mut keys: std::collections::HashMap<String, usize> = Default::default();
         for (rank, it) in on_day(&sh, day)
             .into_iter()
             .filter(|i| !i.long())
@@ -2495,11 +2539,17 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         {
             // D-184: a whole-day event is a full card too (the week's days scroll).
             let whole = false;
-            let key = match it {
+            // 07/12/2026: every key once (two cards with one key made the column shake).
+            let mut key = match it {
                 Item::Event(e) => format!("e{}", e.id),
                 Item::Task(k) => format!("k{}", k.id),
-                Item::Mirror(m, who) => format!("m{who}-{}", m.title),
+                Item::Mirror(m, who) => format!("m{who}-{}-{}", m.start.unwrap_or(0), m.title),
             };
+            let n = keys.entry(key.clone()).or_insert(0usize);
+            *n += 1;
+            if *n > 1 {
+                key = format!("{key}#{n}");
+            }
             body = body.child(s.agenda.flip.item(
                 key,
                 format!("{day}-{rank}"),
@@ -2787,10 +2837,16 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 }
                 n += 1;
             }
+            let mut keys: std::collections::HashMap<String, usize> = Default::default();
             for (rank, it) in singles.into_iter().enumerate() {
                 if n < shown_n {
                     // Dropped on another day, the card glides there (D-183).
-                    let key = format!("mo-{}", it.key());
+                    let mut key = format!("mo-{}", it.key());
+                    let c = keys.entry(key.clone()).or_insert(0usize);
+                    *c += 1;
+                    if *c > 1 {
+                        key = format!("{key}#{c}");
+                    }
                     cell = cell.child(s.agenda.month_flip.item(
                         key,
                         format!("{day}-{rank}"),
@@ -2920,7 +2976,7 @@ fn task_check(
 /// (today always, the others when they hold something), those without a date.
 /// A group of My Tasks: its date (or Overdue, No date) and, smaller, Today, Tomorrow or the
 /// weekday.
-type TaskGroup<'a> = ((String, Option<String>), Vec<&'a Task>);
+type TaskGroup<'a> = ((String, Option<String>), Vec<&'a Task>, Option<i64>);
 
 fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
     let now = today();
@@ -2963,7 +3019,7 @@ fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
             .collect();
         late.sort_by_key(|t| (t.day, t.time));
         if !late.is_empty() {
-            out.push(((tr("Overdue").to_owned(), None), late));
+            out.push(((tr("Overdue").to_owned(), None), late, None));
         }
     }
     for &day in &days {
@@ -2980,7 +3036,7 @@ fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
                 t.title.to_lowercase(),
             )
         });
-        if v.is_empty() && day != now && days.len() > 1 {
+        if v.is_empty() && day != now && days.len() > 1 && others_tasks(s, day).is_empty() {
             continue;
         }
         // 01/12/2026: the date first; Today, Tomorrow or the weekday smaller and grey beside it.
@@ -2991,7 +3047,7 @@ fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
         } else {
             tr(work::WEEKDAYS_LONG[work::weekday(day) as usize]).to_owned()
         };
-        out.push(((month_day(day), Some(name)), v));
+        out.push(((month_day(day), Some(name)), v, Some(day)));
     }
     let mut undated: Vec<&Task> = mine
         .iter()
@@ -3000,7 +3056,7 @@ fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
         .collect();
     undated.sort_by_key(|t| t.created);
     if !undated.is_empty() {
-        out.push(((tr("No date").to_owned(), None), undated));
+        out.push(((tr("No date").to_owned(), None), undated, None));
     }
     out
 }
@@ -3016,7 +3072,10 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
         .flex()
         .flex_col();
     let groups = task_groups(s);
-    if groups.iter().all(|(_, v)| v.is_empty()) {
+    if groups
+        .iter()
+        .all(|(_, v, d)| v.is_empty() && d.is_none_or(|d| others_tasks(s, d).is_empty()))
+    {
         list = list.child(
             div()
                 .p(px(24.))
@@ -3037,7 +3096,8 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                 ),
         );
     }
-    for ((name, date), tasks) in groups {
+    for ((name, date), tasks, day) in groups {
+        let others = day.map(|d| others_tasks(s, d)).unwrap_or_default();
         let total: u32 = tasks.iter().filter_map(|t| t.duration).sum();
         list = list.child(
             div()
@@ -3075,9 +3135,9 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                         .text_size(TEXT_XS)
                         .text_color(t.text_muted)
                         .child(if total > 0 {
-                            format!("{} · {}", tasks.len(), work::duration(total))
+                            format!("{} · {}", tasks.len() + others.len(), work::duration(total))
                         } else {
-                            tasks.len().to_string()
+                            (tasks.len() + others.len()).to_string()
                         }),
                 ),
         );
@@ -3220,8 +3280,95 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                     .test_support(),
             );
         }
+        // 07/12/2026: in the Team view, the tasks of the people and groups shown (from what
+        // they publish of their calendar), read only, with their face.
+        for (ix, (m, who)) in others.into_iter().enumerate() {
+            let mut sub = vec![];
+            if let Some(tm) = m.start {
+                sub.push(work::clock(tm));
+            }
+            if let Some(du) = m.minutes {
+                sub.push(work::duration(du));
+            }
+            let name = super::agenda_org::member(s, who)
+                .map(|x| x.name.clone())
+                .unwrap_or_default();
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "other-task-{who}-{}-{ix}",
+                        day.unwrap_or(0)
+                    )))
+                    .min_h(px(47.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(14.))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .child(face_sized(
+                        s,
+                        t,
+                        &cleis_core::work::Person::Member(who),
+                        20.,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .font_weight(W_MEDIUM)
+                                    .text_color(t.text_muted)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(if m.title.is_empty() {
+                                        tr("Busy").to_owned()
+                                    } else {
+                                        m.title.clone()
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_muted)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(if sub.is_empty() {
+                                        name
+                                    } else {
+                                        format!("{} · {name}", sub.join(" · "))
+                                    }),
+                            ),
+                    )
+                    .tooltip(crate::ui::tip(tr("From their calendar"))),
+            );
+        }
     }
     list
+}
+
+/// The tasks of the people and groups the Team view shows on `day` (their published calendar).
+fn others_tasks(
+    s: &Session,
+    day: i64,
+) -> Vec<(&cleis_core::work::MirrorItem, cleis_core::MemberId)> {
+    if s.prefs.calendar.view != "team" {
+        return vec![];
+    }
+    let people = super::agenda_org::shown_people(s);
+    let mut v: Vec<_> = super::agenda_org::shown_mirrors(s, &people)
+        .into_iter()
+        .flat_map(|m| m.items.iter().map(move |i| (i, m.member)))
+        .filter(|(i, _)| i.is_task() && i.day == day)
+        .collect();
+    v.sort_by_key(|(i, _)| (i.start.is_none(), i.start, i.title.to_lowercase()));
+    v
 }
 
 fn task_detail(
@@ -3870,7 +4017,7 @@ fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
     );
     let left_to_do: usize = task_groups(s)
         .iter()
-        .map(|(_, v)| v.iter().filter(|k| k.done.is_none()).count())
+        .map(|(_, v, _)| v.iter().filter(|k| k.done.is_none()).count())
         .sum();
     let mut rem = div().flex().flex_col().gap(px(2.));
     // Two rows of a table with the same title on the same day: one line, counted (D-183: two
@@ -4788,7 +4935,7 @@ pub fn form_dialog(
                 .rounded_full()
                 .bg(t.surface_active)
                 .child(icon("users", 13., t.text_muted))
-                .child(tr("Team"))
+                .child(tr("Team Planning"))
                 .child(
                     div()
                         .id("pill-team-x")

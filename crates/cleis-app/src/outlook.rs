@@ -520,6 +520,7 @@ pub fn adopt(
                         own: None,
                         // The default calendar shown; the others ticked by the person.
                         shown: default,
+                        used: true,
                         every: 5,
                         read: None,
                         error: None,

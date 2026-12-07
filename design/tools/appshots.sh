@@ -61,6 +61,7 @@ for theme in ${THEMES:-dark}; do
   shot "sync-add-place-$theme" --demo --unlocked --tab settings --page sync --menu add-place --theme $theme
   shot "sync-place-kept-$theme" --demo --unlocked --tab settings --page sync --menu place-kept --theme $theme
   # 07/12/2026 (D-207, D-208): a reserved space's owner; a place's data erased.
+  shot "cal-team-tasks-$theme" --demo --unlocked --tab calendar --cal team-tasks --theme $theme
   shot "space-members-reserved-$theme" --demo --unlocked --tab settings --page spaces --menu space-members-reserved --theme $theme
   shot "sync-erase-place-$theme" --demo --unlocked --tab settings --page sync --menu erase-place --theme $theme
   # 01/12/2026 (D-174, D-176): a NAS place, the vault's devices, the Navigation page.

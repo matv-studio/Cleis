@@ -485,6 +485,7 @@ fn outside_calendars(
         colour,
         own: None,
         shown,
+        used: true,
         every: 5,
         read: Some(now - 120),
         error: None,
@@ -504,6 +505,7 @@ fn outside_calendars(
         colour,
         own: own.map(str::to_owned),
         shown: true,
+        used: true,
         every: 5,
         read: Some(now - 180),
         error: None,
@@ -518,6 +520,7 @@ fn outside_calendars(
             colour,
             own: None,
             shown: true,
+            used: true,
             every,
             read,
             error: error.map(str::to_owned),
@@ -1013,6 +1016,7 @@ pub fn agenda_shared(s: &mut crate::app::Session) {
         title: title.into(),
         minutes: None,
         private: false,
+        task: false,
     };
     let mirrors = vec![
         Mirror {
@@ -1022,6 +1026,12 @@ pub fn agenda_shared(s: &mut crate::app::Session) {
             items: vec![
                 item(mon, Some(15 * 60), Some(17 * 60), "Colour grading — teaser"),
                 item(mon + 1, Some(14 * 60), Some(15 * 60), "Newsletter proofs"),
+                // 07/12/2026: a task of Hugo's, listed in My Tasks of the Team view.
+                MirrorItem {
+                    task: true,
+                    minutes: Some(45),
+                    ..item(today, Some(11 * 60), None, "Export the teaser")
+                },
                 // Mockup 59d: a private event, hatched "Busy".
                 MirrorItem {
                     private: true,

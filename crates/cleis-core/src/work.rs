@@ -175,6 +175,16 @@ pub struct MirrorItem {
     /// A private event (mockup 59d): shown hatched, "Busy", never its title.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub private: bool,
+    /// A task (07/12/2026: listed in My Tasks of the Team view); before, a task was known by
+    /// its minutes only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub task: bool,
+}
+
+impl MirrorItem {
+    pub fn is_task(&self) -> bool {
+        self.task || self.minutes.is_some()
+    }
 }
 
 /// My personal calendar published to an organization (kind `mirror`, id = my member id), in its
@@ -636,6 +646,7 @@ pub fn mirror(
                         },
                         minutes: None,
                         private: e.private,
+                        task: false,
                     });
                 }
             }
@@ -652,12 +663,19 @@ pub fn mirror(
                         title: title(&t.title),
                         minutes: t.duration,
                         private: false,
+                        task: true,
                     });
                 }
             }
         }
     }
-    items.sort_by_key(|i| (i.day, i.start));
+    items.sort_by(|a, b| {
+        (a.day, a.start, &a.title, a.end_day, a.end)
+            .cmp(&(b.day, b.start, &b.title, b.end_day, b.end))
+    });
+    // 07/12/2026: one meeting in several of my calendars (an Outlook meeting in a group's
+    // calendar too) is published once.
+    items.dedup();
     Mirror {
         member,
         space: None,
@@ -938,6 +956,20 @@ mod tests {
         assert_eq!(
             mirror(a, Share::Members, &[&e], &[], 0, 20).items[0].title,
             "Review"
+        );
+        // 07/12/2026: one meeting in two of my calendars is published once; a task says so.
+        let twice = mirror(a, Share::Members, &[&e, &e], &[&mine], 0, 20);
+        assert_eq!(
+            twice.items.iter().filter(|i| i.title == "Review").count(),
+            1
+        );
+        assert!(twice.items.iter().any(|i| i.task && i.is_task()));
+        assert!(
+            twice
+                .items
+                .iter()
+                .filter(|i| i.title == "Review")
+                .all(|i| !i.is_task())
         );
     }
 }

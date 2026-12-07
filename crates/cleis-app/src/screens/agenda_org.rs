@@ -111,6 +111,7 @@ pub fn org_subs_follow(s: &mut Session) -> bool {
             colour: o.colour,
             own: None,
             shown: true,
+            used: true,
             every: 360,
             read: None,
             error: None,
@@ -367,7 +368,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 cx,
                 |this, cx| this.calendar_prefs(|p| p.team = !p.team, cx),
             ))
-            .child(div().flex_1().min_w_0().child(tr("Team")))
+            .child(div().flex_1().min_w_0().child(tr("Team Planning")))
             .children(solo_mark(s, &Solo::Team, t))
             .child(
                 div()
@@ -972,7 +973,7 @@ pub fn team_view(
                 .border_r_1()
                 .border_color(t.line)
                 .child(icon("users", 14., t.text_muted))
-                .child(div().font_weight(W_MEDIUM).child(tr("Team")))
+                .child(div().font_weight(W_MEDIUM).child(tr("Team Planning")))
                 .child(
                     div()
                         .text_size(TEXT_XS)

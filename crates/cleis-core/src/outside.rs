@@ -88,6 +88,10 @@ pub struct OutsideCal {
     /// Ticked in the sidebar (drawn in the grid).
     #[serde(default = "yes")]
     pub shown: bool,
+    /// Used in Cleis (Settings › Calendar's switch, 07/12/2026): off, it is not listed in the
+    /// sidebar nor drawn.
+    #[serde(default = "yes")]
+    pub used: bool,
     /// Minutes between two readings of a link (Outlook: read by changes, every few minutes).
     #[serde(default = "hourly")]
     pub every: u32,
@@ -275,6 +279,7 @@ mod tests {
             colour: Colour::Teal,
             own: None,
             shown: true,
+            used: true,
             every: 60,
             read: None,
             error: None,

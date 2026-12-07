@@ -2820,6 +2820,17 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   `<dossier de Cleis>/location.json` (`vault`, `move_to`) ; l'apparence et un serveur hébergé
   restent dans le dossier de Cleis. Fait sans maquette, à la demande (« ajout sommaire »), et
   sans attendre la CI.
+- **D-212 (07/12/2026, demande de 14:28) — calendrier : doublons, cartes qui tremblent, tâches
+  de l'équipe, calendriers éteints, Team Planning.** Une même réunion n'est montrée qu'une fois :
+  publiée une fois par son auteur (`work::mirror` dédoublonne), une fois pour plusieurs
+  collègues (titre, jour, heure), pas du tout quand j'y suis aussi (ma copie suffit), et une fois
+  quand elle est dans plusieurs de mes calendriers Outlook / Google. Les cartes d'un jour ont
+  des clés uniques (deux cartes de même clé faisaient trembler la colonne : `Flip` les
+  replaçait à chaque image). My Tasks de la vue Team liste aussi les tâches des personnes et
+  groupes montrés (`MirrorItem::task`, lecture seule, avec leur visage). Settings › Calendar :
+  l'interrupteur dit si un calendrier sert dans Cleis (`OutsideCal::used`) ; éteint, il n'est
+  plus dans la barre latérale (la case de la barre reste « montré / caché »). Le calendrier de
+  l'organisation s'appelle Team Planning.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

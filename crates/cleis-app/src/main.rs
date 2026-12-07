@@ -263,6 +263,17 @@ fn main() {
                                             .map(|t| t.id);
                                     }
                                     "team" => s.prefs.calendar.view = "team".into(),
+                                    // 07/12/2026: the Team view's tasks, a colleague's among them.
+                                    "team-tasks" => {
+                                        s.prefs.calendar.view = "team".into();
+                                        s.prefs.calendar.panel = true;
+                                        s.prefs.calendar.tasks_span = "day".into();
+                                        if let Some(m) = s.agenda.mirrors.first().map(|m| m.member)
+                                            && !s.prefs.calendar.people.contains(&m)
+                                        {
+                                            s.prefs.calendar.people.push(m);
+                                        }
+                                    }
                                     "detail" => {
                                         s.agenda.detail =
                                             s.agenda.events.iter().find(|e| e.invite).map(|e| {

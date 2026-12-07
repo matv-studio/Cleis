@@ -2992,5 +2992,7 @@
   "The vault is already there": "Le coffre est déjà là",
   "Move the vault to {}?": "Déplacer le coffre vers {} ?",
   "Cleis starts again and moves the vault, its files and backups there, checked before and after. Your sync places do not change.": "Cleis redémarre et y déplace le coffre, ses fichiers et ses sauvegardes, vérifiés avant et après. Vos places de synchronisation ne changent pas.",
-  "Move and restart": "Déplacer et redémarrer"
+  "Move and restart": "Déplacer et redémarrer",
+  "Team Planning": "Planning d'équipe",
+  "From their calendar": "Depuis son calendrier"
 }
