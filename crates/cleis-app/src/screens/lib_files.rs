@@ -55,6 +55,8 @@ pub enum Content {
     Word(Box<super::word_view::WordDoc>),
     /// A PowerPoint deck (.pptx), read, edited and presented (mockup 64h).
     Slides(Box<super::slide_view::DeckDoc>),
+    /// A video or a sound, played by Cleis (mockups 64d, 64e).
+    Media(Box<super::media_view::MediaDoc>),
     /// Shown by the computer's own app (video, sound, presentations, 3D…).
     System,
     /// A PDF's text, read after its pages: kept beside them (never shown as such).
@@ -182,6 +184,8 @@ pub struct Files {
     pub edit_when_read: bool,
     /// Demo: the deck presented once read.
     pub present_when_read: bool,
+    /// Demo: what the player shows once read (`viewer-video-menu`, `viewer-audio`…).
+    pub media_demo: Option<String>,
     /// When a resize ended: the click that ends it must not close the viewer.
     pub sized_at: Option<std::time::Instant>,
     /// A picture of a page dragged sideways (mockup 59l): its block, the place it would take.
@@ -191,6 +195,12 @@ pub struct Files {
     pub drop_at: Option<(PageId, String, bool)>,
     pub uploads: Vec<Upload>,
     pub viewer: Option<Viewer>,
+    /// A sound playing after its viewer closed (the status bar's small player, mockup 64e).
+    pub playing: Option<Box<super::media_view::MediaDoc>>,
+    /// The lengths of sound files read for the list of a folder (seconds), this session.
+    pub lengths: std::collections::HashMap<PageId, f64>,
+    /// The small player's next redraw is asked for.
+    pub ticking: bool,
     /// The viewer just closed, fading out since then.
     pub closing: Option<(Viewer, std::time::Instant)>,
     pub selected: Option<PageId>,
@@ -618,7 +628,25 @@ impl CleisApp {
         // A Word document or deck edited is saved before another file shows.
         self.save_word(cx);
         self.save_deck(cx);
+        self.keep_sound_playing();
         let Some(s) = self.session() else { return };
+        // The sound of the status bar's player, back in the viewer as it is.
+        if s.library
+            .files
+            .playing
+            .as_ref()
+            .is_some_and(|d| d.file == file)
+        {
+            let doc = s.library.files.playing.take();
+            if let (Some(doc), Some((_, info, _))) = (doc, file_of(s, file)) {
+                let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
+                s.library.files.selected = Some(file);
+                s.library.files.viewer =
+                    Some(Viewer::new(file, Content::Media(doc), full, &info.ext));
+                cx.notify();
+                return;
+            }
+        }
         let Some((_, info, _)) = file_of(s, file) else {
             return;
         };
@@ -635,8 +663,11 @@ impl CleisApp {
                 | FileType::Slides
                 | FileType::Other
         ) && info.size <= VIEW_MAX
-            && !(ty == FileType::Word && info.ext != "docx")
-            && !(ty == FileType::Slides && info.ext != "pptx");
+            || matches!(ty, FileType::Video | FileType::Audio)
+                && super::media_view::playable(&info.ext)
+                && info.size <= super::media_view::MEDIA_MAX
+                && !(ty == FileType::Word && info.ext != "docx")
+                && !(ty == FileType::Slides && info.ext != "pptx");
         if !shown_here {
             let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
             s.library.files.viewer = Some(Viewer::new(file, Content::System, full, &info.ext));
@@ -654,6 +685,12 @@ impl CleisApp {
             }
         };
         let ext = info.ext.clone();
+        // Mockup 64d: sound out and the real clock, except in the tests and the demo.
+        let clock = if self.no_shortcuts {
+            cleis_media::Clock::Manual
+        } else {
+            cleis_media::Clock::Device
+        };
         cx.notify();
         // Opened, checked and read away from the interface; a PDF's pages come one by one.
         let (tx, rx) = async_channel::unbounded::<Result<Content, String>>();
@@ -715,6 +752,10 @@ impl CleisApp {
                 FileType::Slides => {
                     super::slide_view::DeckDoc::read(&bytes).map(|d| Content::Slides(Box::new(d)))
                 }
+                FileType::Video | FileType::Audio => {
+                    super::media_view::MediaDoc::open(file, bytes, &ext, clock)
+                        .map(|d| Content::Media(Box::new(d)))
+                }
                 _ => Ok(Content::System),
             };
             let _ = tx.send_blocking(c);
@@ -736,7 +777,12 @@ impl CleisApp {
                         {
                             return false;
                         }
-                        set_content(s, file, r.unwrap_or_else(Content::Error));
+                        let c = r.unwrap_or_else(Content::Error);
+                        let media = matches!(c, Content::Media(_));
+                        set_content(s, file, c);
+                        if media {
+                            this.media_opened(cx);
+                        }
                         cx.notify();
                         true
                     })
@@ -749,9 +795,29 @@ impl CleisApp {
         .detach();
     }
 
+    /// A sound playing in the viewer goes on in the status bar when the viewer shows something
+    /// else or closes (mockup 64e); a film stops.
+    fn keep_sound_playing(&mut self) {
+        let Some(s) = self.session() else { return };
+        let files = &mut s.library.files;
+        let Some(v) = files.viewer.as_mut() else {
+            return;
+        };
+        let Content::Media(d) = &v.content else {
+            return;
+        };
+        if d.info.video.is_some() || !d.player.playing() {
+            return;
+        }
+        if let Content::Media(d) = std::mem::replace(&mut v.content, Content::Loading) {
+            files.playing = Some(d);
+        }
+    }
+
     pub fn close_viewer(&mut self, cx: &mut Context<Self>) {
         self.save_word(cx);
         self.save_deck(cx);
+        self.keep_sound_playing();
         // Tests and the demo close at once; otherwise it fades out (03/12/2026).
         let fade = !self.no_shortcuts;
         let now = std::time::Instant::now();
@@ -1423,7 +1489,8 @@ pub fn thumb(
 ) -> Option<Arc<gpui_kit::Image>> {
     let (_, info, _) = file_of(s, file)?;
     let ty = FileType::of(&info.ext);
-    if !matches!(ty, FileType::Image | FileType::Pdf) || info.size > THUMB_MAX {
+    let film = ty == FileType::Video && super::media_view::playable(&info.ext);
+    if !(matches!(ty, FileType::Image | FileType::Pdf) || film) || info.size > THUMB_MAX {
         return None;
     }
     let key = (file, info.hash.clone());
@@ -1455,6 +1522,8 @@ pub fn thumb(
         let bytes = open_sealed(sealed).ok()?;
         let img = if ty == FileType::Image {
             small_image(&ext, bytes)
+        } else if film {
+            film_picture(&ext, bytes)
         } else {
             pdf_first_page(bytes)
         }?;
@@ -1504,6 +1573,45 @@ pub fn thumb_ratio(s: &Session, file: PageId) -> Option<f32> {
         Some(Thumb::Image(_, r)) => *r,
         _ => None,
     }
+}
+
+/// The round mark over a film's picture, so it reads as a film.
+pub fn film_mark(side: f32) -> gpui_kit::Div {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .size(px(side))
+                .rounded_full()
+                .bg(gpui_kit::rgba(0x00000099))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(crate::ui::icon("playTri", side * 0.5, gpui_kit::white())),
+        )
+}
+
+/// A film's preview (mockup 64d): its picture at a tenth of its length (past a black start),
+/// as a PNG.
+fn film_picture(ext: &str, bytes: Vec<u8>) -> Option<Arc<gpui_kit::Image>> {
+    let bytes = Arc::new(bytes);
+    let info = cleis_media::probe(&bytes, ext).ok()?;
+    let f = cleis_media::picture_at(&bytes, ext, (info.duration * 0.1).min(5.), THUMB_SIDE).ok()?;
+    let mut rgba = f.bgra.clone();
+    for p in rgba.chunks_mut(4) {
+        p.swap(0, 2);
+    }
+    let img = image::RgbaImage::from_raw(f.width, f.height, rgba)?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(Arc::new(gpui_kit::Image::from_bytes(
+        gpui_kit::ImageFormat::Png,
+        out.into_inner(),
+    )))
 }
 
 /// A picture's preview: at most `THUMB_SIDE` on its longest side, as a PNG. A format Cleis
@@ -2155,6 +2263,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             Content::Slides(d) => {
                 super::slide_view::body(v, d, (avail_w, avail_h), (s.win_w, s.win_h), t, cx)
             }
+            Content::Media(d) => super::media_view::body(v, d, s, t, cx),
             Content::PdfText(_) => div().into_any_element(),
             Content::System => div()
                 .flex()
@@ -2218,12 +2327,16 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .child(match pic {
+                .relative()
+                .child(match pic.clone() {
                     Some(img) => gpui_kit::img(img)
                         .size_full()
                         .object_fit(gpui_kit::ObjectFit::Cover)
                         .into_any_element(),
                     None => icon(fty.icon(), 18., t.text_muted).into_any_element(),
+                })
+                .when(pic.is_some() && fty == FileType::Video, |d| {
+                    d.child(film_mark(20.))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.open_file(f, cx)))
                 .test_support(),
@@ -2295,7 +2408,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         .when(
             !matches!(
                 v.content,
-                Content::Loading | Content::Error(_) | Content::System | Content::Slides(_)
+                Content::Loading | Content::Error(_) | Content::System | Content::Slides(_) | Content::Media(_)
             ) && v.edit.is_none()
                 // Mockup 64b: the code view has no zoom (Ctrl + wheel is the editor's).
                 && !super::code_view::code_shown(v, &info.ext),
@@ -2842,12 +2955,17 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
             .justify_center()
             .when(thumb_look, |d| d.w_full().h(px(112.)))
             .when(!thumb_look, |d| d.size(px(34.)))
+            .relative()
             .map(|d| match &pic {
-                Some(img) => d.child(
-                    gpui_kit::img(img.clone())
-                        .size_full()
-                        .object_fit(gpui_kit::ObjectFit::Cover),
-                ),
+                Some(img) => d
+                    .child(
+                        gpui_kit::img(img.clone())
+                            .size_full()
+                            .object_fit(gpui_kit::ObjectFit::Cover),
+                    )
+                    .when(ty == FileType::Video, |d| {
+                        d.child(film_mark(if thumb_look { 28. } else { 16. }))
+                    }),
                 None => d.child(icon(
                     if ty == FileType::Video {
                         "play"
@@ -3295,11 +3413,13 @@ pub fn media_tile(
                     .size_full()
                     .object_fit(gpui_kit::ObjectFit::Contain),
             ),
-            (Some(img), _, _) => d.child(
-                gpui_kit::img(img.clone())
-                    .size_full()
-                    .object_fit(gpui_kit::ObjectFit::Cover),
-            ),
+            (Some(img), _, ty) => d
+                .child(
+                    gpui_kit::img(img.clone())
+                        .size_full()
+                        .object_fit(gpui_kit::ObjectFit::Cover),
+                )
+                .when(ty == FileType::Video, |d| d.child(film_mark(28.))),
             (None, true, _) if !peeks.is_empty() => {
                 // One or two pictures side by side; three or four in two columns.
                 let cols: Vec<Vec<Arc<gpui_kit::Image>>> = match peeks.len() {

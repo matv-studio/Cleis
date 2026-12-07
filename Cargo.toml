@@ -62,6 +62,15 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.sha2]
 opt-level = 3
+# D-202: video and sound decoded fast enough to play in debug builds and tests.
+[profile.dev.package.craft-video]
+opt-level = 3
+[profile.dev.package.craft-audio]
+opt-level = 3
+[profile.dev.package.craft-media]
+opt-level = 3
+[profile.dev.package.cleis-media]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

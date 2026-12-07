@@ -27,6 +27,7 @@ pub mod lib_history;
 pub mod lib_table;
 pub mod library;
 pub mod main;
+pub mod media_view;
 pub mod org;
 pub mod org_move;
 pub mod org_people;

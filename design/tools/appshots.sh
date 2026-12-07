@@ -256,7 +256,7 @@ for theme in ${THEMES:-dark}; do
     shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
   done
   # 30/11/2026 (D-159): a media folder in a page, browsed there, opened; contact types.
-  for f in media media-sub media-folder media-thumbs media-cards bookmark-menu bookmark-text viewer-doc viewer-word viewer-deck viewer-deck-edit viewer-present; do
+  for f in media media-sub media-folder media-thumbs media-cards bookmark-menu bookmark-text viewer-doc viewer-word viewer-deck viewer-deck-edit viewer-present viewer-video viewer-video-menu viewer-video-ctx viewer-video-bare viewer-audio media-mini; do
     shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
   done
   shot "cal-event-form-$theme" --demo --unlocked --tab calendar --menu event-form --theme $theme

@@ -2780,11 +2780,18 @@ pub fn library_shot(
         // Files (D-157).
         "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "protection"
         | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text"
-        | "viewer-word" | "viewer-deck" | "viewer-deck-edit" | "viewer-present" => {
+        | "viewer-word" | "viewer-deck" | "viewer-deck-edit" | "viewer-present"
+        | "viewer-video" | "viewer-video-menu" | "viewer-video-ctx" | "viewer-video-bare"
+        | "viewer-audio" | "media-mini" => {
             let folder = find(
                 app,
                 if what == "viewer-doc" || what == "viewer-word" {
                     "Contracts"
+                } else if what.starts_with("viewer-video")
+                    || what == "viewer-audio"
+                    || what == "media-mini"
+                {
+                    "Rushes"
                 } else {
                     "Brand assets"
                 },
@@ -2812,8 +2819,12 @@ pub fn library_shot(
                     }
                     "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "viewer-md"
                     | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" | "viewer-word"
-                    | "viewer-deck" | "viewer-deck-edit" | "viewer-present" => {
+                    | "viewer-deck" | "viewer-deck-edit" | "viewer-present" | "viewer-video"
+                    | "viewer-video-menu" | "viewer-video-ctx" | "viewer-video-bare"
+                    | "viewer-audio" | "media-mini" => {
                         let ext = match what {
+                            "viewer-audio" | "media-mini" => "m4a",
+                            w if w.starts_with("viewer-video") => "mp4",
                             "viewer" | "viewer-pdf-text" => "pdf",
                             "viewer-sheet" => "csv",
                             "viewer-image" => "png",
@@ -2822,6 +2833,11 @@ pub fn library_shot(
                             "viewer-deck" | "viewer-deck-edit" | "viewer-present" => "pptx",
                             _ => "docx",
                         };
+                        if matches!(ext, "m4a" | "mp4")
+                            && let Some(s) = app.session()
+                        {
+                            s.library.files.media_demo = Some(what.to_owned());
+                        }
                         if let Some(id) = pick(app, ext) {
                             app.open_file(id, cx);
                         }
@@ -3238,14 +3254,6 @@ fn library_files(
             ),
         ],
     );
-    let mut teaser = Vec::with_capacity(3 << 20);
-    let mut x: u32 = 0x9e37_79b9;
-    for _ in 0..(3u32 << 20) {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        teaser.push(x as u8);
-    }
     let files: Vec<(PageId, &str, Vec<u8>)> = vec![
         (brand_id, "Spring brief v3.pdf", brief),
         (brand_id, "Moodboard.png", sample_board()),
@@ -3255,7 +3263,7 @@ fn library_files(
             b"Item,Supplier,Cost (EUR),Paid\nFilm,Example Films,7200,yes\nPhotos,Example Light,2400,yes\nPrint,Example Print,3100,no\nLaunch evening,Example Venue,4300,no\nNewsletter,In house,0,yes\n"
                 .to_vec(),
         ),
-        (brand_id, "Launch teaser.mp4", teaser),
+        (brand_id, "Launch teaser.mp4", MEDIA_FILM.to_vec()),
         (
             brand_id,
             "Bottle.obj",
@@ -3348,6 +3356,12 @@ fn sample_shot(
     );
     jpg
 }
+
+const MEDIA_FILM: &[u8] = include_bytes!("../../cleis-media/tests/data/walkthrough.mp4");
+const MEDIA_INTERVIEW: &[u8] = include_bytes!("../../cleis-media/tests/data/interview.m4a");
+const MEDIA_VOICE: &[u8] = include_bytes!("../../cleis-media/tests/data/voice-over.mp3");
+const MEDIA_AMBIENCE: &[u8] = include_bytes!("../../cleis-media/tests/data/ambience.flac");
+const MEDIA_ROOM: &[u8] = include_bytes!("../../cleis-media/tests/data/room-tone.wav");
 
 /// The "Shoot day" page (D-159): a media folder shown in it, with a folder of selects.
 fn media_demo(
@@ -3448,7 +3462,20 @@ fn media_demo(
                 ],
             ),
         ),
-        (rushes.id, "Walkthrough.mp4", noise.clone()),
+        // Mockups 64d, 64e: a film with its subtitles, and sounds (made for the tests of
+        // cleis-media).
+        (rushes.id, "Walkthrough.mp4", MEDIA_FILM.to_vec()),
+        (
+            rushes.id,
+            "Walkthrough.srt",
+            "1\n00:00:00,300 --> 00:00:02,000\nThe lobby at eight.\n\n2\n00:00:02,200 --> 00:00:03,900\nLight from the left window.\n"
+                .as_bytes()
+                .to_vec(),
+        ),
+        (rushes.id, "Interview \u{2014} Lea.m4a", MEDIA_INTERVIEW.to_vec()),
+        (rushes.id, "Voice-over.mp3", MEDIA_VOICE.to_vec()),
+        (rushes.id, "Ambience.flac", MEDIA_AMBIENCE.to_vec()),
+        (rushes.id, "Room tone.wav", MEDIA_ROOM.to_vec()),
         (rushes.id, "Shot list.pdf", shot_list),
         (rushes.id, "Lobby scan.glb", noise[..(64 << 10)].to_vec()),
         (

@@ -2707,6 +2707,21 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   modifiables (dessinés, pas déplacés), page de notes créée pour une diapositive qui n'en a pas
   (il faudrait un masque de notes), animations et transitions (ignorées, gardées dans le
   fichier), styles de tableau du fichier (dessinés en Medium Style 2).
+  Vidéo et audio (64d, 64e, fait le 07/12) : crate `cleis-media` (`Player` : fils `cleis-video`
+  et `cleis-sound`, six images d'avance, 0,3 s de son ; horloge du son joué quand il y a une
+  sortie, sinon le temps écoulé, `Clock::Manual` pour les essais et la démo). Conteneurs MP4 /
+  MOV / MKV / WebM par `craft-media`, images par `craft-video` (H.264, HEVC, VP9, AV1, fils et
+  mode « draft »), son par `craft-audio` (symphonia : AAC, MP3, FLAC, Vorbis, ALAC, WAV) et
+  `cpal` (Windows, macOS ; pas de son sous Linux, seule la CI y tourne). Conversion YUV → BGRA en
+  virgule fixe (BT.709 / 601, plages limitée et pleine), image réduite à la largeur affichée.
+  Fichier gardé déchiffré en mémoire (1 Gio au plus). Vitesse : rééchantillonnage linéaire, le
+  ton monte avec la vitesse (pas d'étirement du temps). Sous-titres : .srt / .vtt du même nom
+  dans le dossier. Un son qui joue continue dans la barre d'état quand le lecteur se ferme ou
+  montre un autre fichier (`Files::playing`, redessiné deux fois par seconde) ; un film s'arrête.
+  Aperçu d'un film : son image à un dixième de sa durée, marquée d'un rond ▶. ← / → avancent de
+  5 s dans le lecteur (les flèches autour de la fenêtre changent de fichier).
+  Pas encore : décodage par le matériel (VideoToolbox, Media Foundation) décidé plus haut, à
+  faire et à essayer sur le PC et l'iMac ; le décodage est logiciel partout pour l'instant.
 - **D-203 (07/12/2026, maquettes 65 validées, précisions de 03:22 et 03:32) — calendrier
   perso et organisation.** Dans une organisation, un événement ou une tâche s'écrit dans
   l'organisation montrée et apparaît chez chaque personne concernée (comme les invitations de

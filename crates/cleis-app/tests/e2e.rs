@@ -7174,6 +7174,7 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
                     Content::Sheet(sh) => format!("sheet {}", sh[0].1.len()),
                     Content::Word(d) => format!("doc {}", d.doc.blocks.len()),
                     Content::Slides(d) => format!("deck {}", d.deck.slides.len()),
+                    Content::Media(d) => format!("media {:.1}", d.info.duration),
                     Content::System => "system".into(),
                     Content::Error(e) => format!("error {e}"),
                     Content::PdfText(_) => "pdf text".into(),
@@ -12535,4 +12536,164 @@ fn deck_edited_presented_and_saved(cx: &mut TestAppContext) {
     );
     assert!(d.hidden(5));
     assert_eq!(d.shapes(5)[0].text(), "Wrap");
+}
+
+/// Mockups 64d, 64e: a film played with its subtitles, the keys, the settings menu, right-click
+/// (the time copied); a sound with its waveform and its folder, kept playing in the status bar
+/// when the viewer closes, opened again from there and stopped. The engine's clock is moved by
+/// hand (`Clock::Manual`, set by `no_shortcuts`).
+#[gpui_kit::test]
+fn media_played_from_the_library(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::Content;
+    use cleis_app::screens::media_view::MediaMenu;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let named = |cx: &mut TestAppContext, name: &str| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == name)
+                .map(|(id, _)| *id)
+                .unwrap()
+        })
+    };
+    // Waits for what `ready` looks for in the media shown (the work is away from the interface).
+    let wait = |cx: &mut TestAppContext,
+                ready: &dyn Fn(&cleis_app::screens::media_view::MediaDoc) -> bool| {
+        for _ in 0..200 {
+            cx.run_until_parked();
+            let ok = app.read_with(cx, |a, _| match &a.phase {
+                Phase::Main(s) => match s.library.files.viewer.as_ref().map(|v| &v.content) {
+                    Some(Content::Media(d)) => ready(d),
+                    _ => false,
+                },
+                _ => false,
+            });
+            if ok {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("the media never got ready");
+    };
+    let player = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            match s.library.files.viewer.as_ref().map(|v| &v.content) {
+                Some(Content::Media(d)) => d.player.clone(),
+                _ => s.library.files.playing.as_ref().unwrap().player.clone(),
+            }
+        })
+    };
+
+    // The film: its subtitles found beside it, its first picture drawn.
+    let film = named(cx, "Walkthrough.mp4");
+    app.update(cx, |a, cx| a.open_file(film, cx));
+    wait(cx, &|d| d.info.video.is_some() && d.cues.len() == 2);
+    let p = player(cx);
+    assert!(!p.playing(), "a film waits for the click");
+    act(cx, h, |w, cx| w.click("media-play", cx));
+    assert!(p.playing());
+    p.advance(1.0);
+    for _ in 0..100 {
+        if p.caught_up() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    act(cx, h, |w, _| w.refresh());
+    wait(cx, &|d| d.image.is_some());
+    assert!(
+        window_has(cx, h, "media-subtitle"),
+        "0.3 to 2 s: the first line"
+    );
+    // Keys: Space pauses, ← goes back 5 s (to the start), M mutes, period steps one picture.
+    act(cx, h, |w, cx| w.press("space", cx));
+    assert!(!p.playing());
+    act(cx, h, |w, cx| w.press("left", cx));
+    assert!(p.position() < 0.01);
+    act(cx, h, |w, cx| w.press("m", cx));
+    assert!(p.muted());
+    act(cx, h, |w, cx| w.press(".", cx));
+    assert!((p.position() - 1. / 24.).abs() < 0.01, "{}", p.position());
+    // The settings menu: speed 1.5×, loop.
+    act(cx, h, |w, cx| w.click("media-settings", cx));
+    act(cx, h, |w, cx| w.click("media-set-speed", cx));
+    act(cx, h, |w, cx| w.click("media-speed-150", cx));
+    assert_eq!(p.speed(), 1.5);
+    act(cx, h, |w, cx| w.click("media-settings", cx));
+    act(cx, h, |w, cx| w.click("media-set-loop", cx));
+    assert!(p.looping());
+    // Right-click: the time copied.
+    p.seek(2.5);
+    act(cx, h, |w, cx| w.right_click("media-video", cx));
+    let menu = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        match s.library.files.viewer.as_ref().map(|v| &v.content) {
+            Some(Content::Media(d)) => d.menu.clone(),
+            _ => None,
+        }
+    });
+    assert!(matches!(menu, Some(MediaMenu::Context(_))));
+    act(cx, h, |w, cx| w.click("media-cx-time", cx));
+    let clip = cx.update(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(clip.as_deref(), Some("0:02"));
+
+    // A sound: its waveform, the other sounds of its folder with their lengths.
+    let sound = named(cx, "Interview \u{2014} Lea.m4a");
+    app.update(cx, |a, cx| a.open_file(sound, cx));
+    wait(cx, &|d| d.info.video.is_none() && d.peaks.is_some());
+    let lengths = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .files
+                .lengths
+                .values()
+                .filter(|l| **l > 0.)
+                .count()
+        })
+    };
+    for _ in 0..200 {
+        if lengths(cx) == 3 {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(lengths(cx), 3, "mp3, flac and wav read");
+    assert!(window_has(cx, h, "media-wave"));
+    assert!(window_has(cx, h, "media-row-3"));
+    let p = player(cx);
+    act(cx, h, |w, cx| w.click("media-play", cx));
+    p.advance(2.0);
+    // Closed while it plays: it goes on in the status bar.
+    act(cx, h, |w, cx| w.click("viewer-close", cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "media-mini"));
+    assert!(p.playing());
+    // Opened again from there: the same playing, where it was.
+    act(cx, h, |w, cx| w.click("mini-open", cx));
+    assert!(!window_has(cx, h, "media-mini"));
+    assert!(std::sync::Arc::ptr_eq(&p, &player(cx)));
+    assert!((p.position() - 2.).abs() < 0.05, "{}", p.position());
+    act(cx, h, |w, cx| w.click("viewer-close", cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("mini-close", cx));
+    assert!(!window_has(cx, h, "media-mini"));
+    // A film does not go on once closed.
+    app.update(cx, |a, cx| a.open_file(film, cx));
+    wait(cx, &|d| d.info.video.is_some());
+    act(cx, h, |w, cx| w.click("media-play", cx));
+    act(cx, h, |w, cx| w.click("viewer-close", cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(!window_has(cx, h, "media-mini"));
 }

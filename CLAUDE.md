@@ -88,6 +88,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - `crates/cleis-store` — fichier coffre SQLite ; tout le sensible est scellé, AAD = `type/id/espace` ;
   `sync.rs` : fusion de deux copies sans déchiffrer (`changed`, `purged`), copie atomique ;
   `org.rs` : espaces d'organisation (`spaces.org`, `key_gen`, `records.pushed`), rechiffrement.
+- `crates/cleis-media` — lecteur vidéo et audio (D-202) : `Player` (`player.rs`, fils d'images
+  et de son), `video.rs` (craft-media, craft-video), `sound.rs` (anneau, rééchantillonnage, cpal),
+  `convert.rs` (YUV → BGRA), `subtitles.rs` ; `probe`, `peaks`, `picture_at` ; fichiers d'essai
+  `tests/data/` (repris par la démo).
 - `crates/cleis-net` — client HTTPS du serveur (rustls, certificat épinglé, HTTP/1.1 minimal).
 - `crates/cleis-server` — serveur d'organisation (D-59, D-63) : `local.rs` (l'API rejouée dans
   l'appli pour un dossier partagé : horloge et hasard de l'opération, D-78), `api.rs` (requêtes), `db.rs`
@@ -511,3 +515,13 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   (`with_spring("viewer-morph")`, id fixe : les défilements internes sont gardés) vers la zone
   mesurée (`VIEW_AREA`) ; essais : `advance_clock(600 ms)` avant de lire sa taille. Fermeture :
   `Files::closing` s'efface en fondu, sauf avec `no_shortcuts` (essais, démo : fermé aussitôt).
+- Lecteur (D-202, 64d/64e) : `screens/media_view.rs` (`MediaDoc` dans `Content::Media`, un son
+  qui continue dans `Files::playing`) ; l'image arrive par `ensure_media` (appelé par `main.rs` :
+  `RenderImage` neuve, l'ancienne rendue par `drop_image`, image suivante demandée tant que ça
+  joue). Racine du film et du son en `absolute().inset_0()` (la zone du lecteur n'a pas une hauteur
+  définie pour un enfant à 100 % ; jamais `.relative()` après, il défait `absolute`). Touches par
+  `library_key` → `media_key` (focus `main_focus`). Essais et démo : `Clock::Manual`, temps
+  avancé par `player.advance(s)` puis `caught_up()`. Démo : `--lib viewer-video`,
+  `viewer-video-menu`, `viewer-video-ctx`, `viewer-video-bare`, `viewer-audio`, `media-mini` ;
+  essai `media_played_from_the_library`. Profil dev : `opt-level = 3` pour les crates craft et
+  `cleis-media` (sinon le décodage est trop lent).

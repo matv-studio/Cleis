@@ -16,8 +16,9 @@
   validées (D-202, D-203). Fait et poussé : poignée du lecteur, flèches hors de la fenêtre, vue
   code et types de texte, rendu HTML / Markdown et édition, PDF texte, affichages des fichiers
   et dossiers médias, calendrier (65 : seul, formulaire, date de fin), aperçu des liens et
-  signets Card / Text / Plain link (a8d2a3a), Word (c2a6156), PowerPoint (e0937d5). Reste :
-  lecteur audio / vidéo (64d, 64e : moteur Rust, décodage matériel), audit des animations,
+  signets Card / Text / Plain link (a8d2a3a), Word (c2a6156), PowerPoint (e0937d5), lecteur
+  audio / vidéo (64d, 64e : crate `cleis-media`, décodage logiciel). Reste : décodage par le
+  matériel (VideoToolbox, Media Foundation ; essais sur le PC et l'iMac), audit des animations,
   puis correctif VPN.
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).

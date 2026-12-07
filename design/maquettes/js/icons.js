@@ -179,5 +179,12 @@ const P = {
   textC: '<path d="M2.5 3.5h11M4.5 6.5h7M2.5 9.5h11M4.5 12.5h7"/>',
   textR: '<path d="M2.5 3.5h11M6.5 6.5h7M2.5 9.5h11M6.5 12.5h7"/>',
   textJ: '<path d="M2.5 3.5h11M2.5 6.5h11M2.5 9.5h11M2.5 12.5h11"/>',
+  pause: '<path d="M5.5 3.5v9M10.5 3.5v9"/>',
+  playTri: '<path d="M5 3.5v9l7.5-4.5z"/>',
+  skipB: '<path d="M4 3.5v9"/><path d="M12.5 3.5 6 8l6.5 4.5z"/>',
+  skipF: '<path d="M12 3.5v9"/><path d="M3.5 3.5 10 8l-6.5 4.5z"/>',
+  volume: '<path d="M2.5 6v4h2.5l3.5 3V3L5 6z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6 6 0 0 1 0 8.8"/>',
+  mute: '<path d="M2.5 6v4h2.5l3.5 3V3L5 6z"/><path d="M11 6l3.5 4M14.5 6 11 10"/>',
+  captions: '<rect x="2" y="4" width="12" height="8" rx="1.5"/><path d="M7 7.2a1.5 1.5 0 1 0 0 1.6M11.5 7.2a1.5 1.5 0 1 0 0 1.6"/>',
 };
 export const i = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 16 16" aria-hidden="true">${P[name] || ''}</svg>`;

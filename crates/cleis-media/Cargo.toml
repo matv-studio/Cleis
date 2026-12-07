@@ -1,0 +1,22 @@
+[package]
+name = "cleis-media"
+description = "Cleis media: video and audio played in the Library (demux, decode, clock, sound out)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# D-202 (mockups 64d, 64e): clean-room pure-Rust containers and codecs of the Craft apps
+# (MIT OR Apache-2.0), one revision for the three so their types match.
+craft-media = { git = "https://github.com/storytold/craft-libs", rev = "fdaa2ac653118829c273a34321010a92bfd82a0e", features = ["isobmff", "matroska"] }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "fdaa2ac653118829c273a34321010a92bfd82a0e", features = ["h264-decode", "hevc-decode", "vp9-decode", "av1-decode", "threads"] }
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "fdaa2ac653118829c273a34321010a92bfd82a0e", features = ["decode", "peaks"] }
+
+# Sound out on the two systems Cleis ships for (the Linux build is for the tests: no sound).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+cpal = "0.18"
+
+[lints]
+workspace = true

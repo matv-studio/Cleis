@@ -19,6 +19,7 @@ cleis-core.workspace = true
 cleis-crypto.workspace = true
 cleis-store.workspace = true
 cleis-autofill.workspace = true
+cleis-media = { path = "../cleis-media" }
 cleis-net.workspace = true
 uuid.workspace = true
 # D-176: the computer's name on macOS (no COMPUTERNAME there).

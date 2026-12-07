@@ -833,7 +833,7 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                     |d, p| d.child(crate::ui::side_in("lib-history-in", true, p)),
                 ),
         )
-        .child(status_bar(t, status))
+        .child(status_bar(t, status, super::media_view::mini(s, t, cx)))
         .when_some(new_page_dialog(s, t, cx), |d, dlg| d.child(dlg))
         .when_some(icon_picker(s, t, cx), |d, p| d.child(p))
         // A file opened (D-157): the viewer over the Library.
@@ -841,7 +841,7 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         .children(super::lib_files::viewer(s, t, cx))
 }
 
-fn status_bar(t: &Tokens, status: String) -> Div {
+fn status_bar(t: &Tokens, status: String, mini: Option<AnyElement>) -> Div {
     div()
         .h(STATUSBAR_H)
         .flex_none()
@@ -854,6 +854,8 @@ fn status_bar(t: &Tokens, status: String) -> Div {
         .text_size(TEXT_XS)
         .text_color(t.text_muted)
         .child(div().flex_1().truncate().child(status))
+        // Mockup 64e: a sound playing after its viewer closed.
+        .children(mini)
         .child(
             div()
                 .flex()
@@ -4962,6 +4964,16 @@ impl CleisApp {
         let open = s.library.open;
         // The viewer (D-157): Esc closes it, the arrows go to the files beside.
         if s.library.files.viewer.is_some() {
+            // Mockup 64d: the player's keys first (← → move in the film, not to the next file).
+            let media = s
+                .library
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|v| matches!(v.content, super::lib_files::Content::Media(_)));
+            if media && !cmd && self.media_key(&k.key, m.shift, cx) {
+                return true;
+            }
             match k.key.as_str() {
                 "escape" => self.close_viewer(cx),
                 "left" => self.viewer_step(-1, cx),
