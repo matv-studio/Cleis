@@ -5758,6 +5758,18 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         "people" => app.toggle_picker(window, cx),
+        // Mockup 66a: no calendar yet (a new vault without an organization), and its menu.
+        "cal-none" | "cal-none-connect" => {
+            if let Some(s) = app.session() {
+                s.prefs.calendar.no_local = true;
+                for c in &mut s.prefs.calendar.outside {
+                    c.used = false;
+                }
+                s.agenda.connect_menu = m == "cal-none-connect";
+            }
+        }
+        // Mockup 66d: My calendar about to be deleted.
+        "delete-local" => app.ask_action(crate::app::ConfirmAction::DeleteLocalCalendar, cx),
         // Mockup 66b: the filter's menu, and hours swept with their menu.
         "cal-filter" => {
             if let Some(s) = app.session() {
@@ -6287,6 +6299,8 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
         | "ctx-sidebar"
         | "ctx-trash"
         | "ctx-contacts-sidebar"
+        | "ctx-cal-sidebar"
+        | "ctx-cal-mine"
         | "confirm-transfer"
         | "confirm-remove" => {
             use super::ctx::{CtxMenu, CtxTarget, Sub};
@@ -6351,6 +6365,13 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 ),
                 // Mockup 47e: the Trash's menu.
                 "ctx-trash" => (Some(CtxTarget::Trash), point(px(40.), px(760.)), None),
+                // Mockup 66d: the calendar's sidebar, My calendar.
+                "ctx-cal-sidebar" => (
+                    Some(CtxTarget::CalSidebar),
+                    point(px(120.), px(560.)),
+                    Some(Sub::Connect),
+                ),
+                "ctx-cal-mine" => (Some(CtxTarget::CalMine), point(px(150.), px(290.)), None),
                 // D-161: the contacts' shortcuts, as the Vault's.
                 "ctx-contacts-sidebar" => {
                     s.tab = crate::app::Tab::Contacts;

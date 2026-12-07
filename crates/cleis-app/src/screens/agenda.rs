@@ -138,6 +138,8 @@ pub struct AgendaUi {
     /// The filter's menu (mockup 66b), open while the pointer is over it (its button, its menu).
     pub filter_open: bool,
     pub filter_over: [bool; 2],
+    /// Mockup 66a: Connect a calendar's menu (Microsoft, Google, a link).
+    pub connect_menu: bool,
 }
 
 /// Mockup 66b: the filter of the calendar's bar; its menu opens while the pointer is over it
@@ -1062,10 +1064,209 @@ fn over(panel: AnyElement, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
+/// The first calendar of an account that takes new events, used in Cleis.
+fn first_writable(s: &Session) -> Option<String> {
+    s.prefs
+        .calendar
+        .outside
+        .iter()
+        .find(|c| c.used && c.writable())
+        .map(|c| c.key.clone())
+}
+
+/// Mockup 66a: somewhere to write a new event (or task): the local calendar, an
+/// organization's, or (an event) a calendar of an account.
+pub fn can_write(s: &Session, kind: FormKind) -> bool {
+    !s.prefs.calendar.no_local
+        || s.org.is_some()
+        || (kind == FormKind::Event && first_writable(s).is_some())
+}
+
+/// Mockup 66a: no calendar at all yet (no local one, no organization, nothing connected).
+pub fn no_calendar(s: &Session) -> bool {
+    s.prefs.calendar.no_local
+        && s.all_orgs().next().is_none()
+        && !s.prefs.calendar.outside.iter().any(|c| c.used)
+}
+
+/// Mockup 66a (validated 07/12/2026, 14:59: a plain grey ground, small buttons, colour on
+/// hover only): no calendar yet; make a local one or connect one.
+fn no_calendar_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let small = |id: &'static str, label: &'static str| {
+        div()
+            .id(id)
+            .h(px(28.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(RADIUS_SM)
+            .border_1()
+            .border_color(t.line)
+            .text_size(TEXT_SM)
+            .text_color(t.text_muted)
+            .cursor_pointer()
+            .hover(|d| {
+                d.bg(t.primary)
+                    .border_color(t.primary)
+                    .text_color(t.primary_ink)
+            })
+            .child(icon("plus", 12., t.text_muted))
+            .child(tr(label))
+    };
+    let open = s.agenda.connect_menu;
+    div()
+        .id("cal-none")
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        // 15:37: the calendar's own dark ground, not a lighter grey.
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(12.))
+                .child(icon("calendar", 22., t.text_faint))
+                .child(
+                    div()
+                        .text_color(t.text_muted)
+                        .font_weight(W_MEDIUM)
+                        .child(tr("No calendar yet")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            small("cal-none-local", "Create a local calendar")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.calendar_prefs(|p| p.no_local = false, cx)
+                                }))
+                                .test_support(),
+                        )
+                        .child(
+                            div()
+                                .relative()
+                                .child(
+                                    small("cal-none-connect", "Connect a calendar")
+                                        .tooltip(tip(tr("Outlook, Google, or a calendar link")))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if let Some(s) = this.session() {
+                                                s.agenda.connect_menu = !s.agenda.connect_menu;
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .test_support(),
+                                )
+                                .when(open, |d| {
+                                    d.child(popup_below(
+                                        menu_in("cal-connect-menu", connect_menu(t, cx)),
+                                        px(28.),
+                                    ))
+                                }),
+                        ),
+                ),
+        )
+        .test_support()
+}
+
+/// Microsoft, Google or a link (mockups 66a, 66d).
+pub fn connect_menu(t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    use cleis_core::outside::Provider;
+    let row = |id: &'static str, ic: &'static str, label: &'static str| {
+        menu_item(id, t, Some(ic), tr(label), false)
+    };
+    menu_box(t)
+        .relative()
+        .w(px(230.))
+        .child(
+            row("cal-connect-ms", "mail", "Microsoft (Outlook, Teams)")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.close_connect_menu(cx);
+                    this.connect_account(Provider::Microsoft, "", cx)
+                }))
+                .test_support(),
+        )
+        .child(
+            row("cal-connect-google", "globe", "Google")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.close_connect_menu(cx);
+                    this.connect_account(Provider::Google, "", cx)
+                }))
+                .test_support(),
+        )
+        .child(
+            row("cal-connect-link", "link", "Subscribe to a link…")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_connect_menu(cx);
+                    this.open_subscribe(window, cx)
+                }))
+                .test_support(),
+        )
+}
+
+impl CleisApp {
+    pub fn close_connect_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.agenda.connect_menu = false;
+        }
+        cx.notify();
+    }
+
+    /// Mockup 66d: My calendar deleted — its events and tasks deleted for good (the
+    /// accounts' calendars and Team Planning stay); one can be made again.
+    pub fn delete_local_calendar(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let events: Vec<_> = s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.outside.is_none() && !super::agenda_org::is_calendar(&s.agenda, e.space))
+            .map(|e| e.id)
+            .collect();
+        let tasks: Vec<_> = s
+            .agenda
+            .tasks
+            .iter()
+            .filter(|k| !super::agenda_org::is_calendar(&s.agenda, k.space))
+            .map(|k| k.id)
+            .collect();
+        let mut failed = None;
+        for id in &events {
+            if let Err(e) = s.vault.purge_event(*id) {
+                failed = Some(e.to_string());
+            }
+        }
+        for id in &tasks {
+            if let Err(e) = s.vault.purge_task(*id) {
+                failed = Some(e.to_string());
+            }
+        }
+        s.agenda.events.retain(|e| !events.contains(&e.id));
+        s.agenda.tasks.retain(|k| !tasks.contains(&k.id));
+        if s.agenda.solo == Some(Solo::Mine) {
+            s.agenda.solo = None;
+        }
+        s.agenda.mirror_dirty = true;
+        s.toast = Some(match failed {
+            None => tr("My calendar deleted").into(),
+            Some(e) => crate::trf!("Not saved: {}", e).into(),
+        });
+        self.calendar_prefs(|p| p.no_local = true, cx);
+    }
+}
+
 pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let team_view = p.view == "team";
-    let center: AnyElement = if !s.agenda.query.trim().is_empty() {
+    let center: AnyElement = if no_calendar(s) {
+        no_calendar_view(s, t, cx).into_any_element()
+    } else if !s.agenda.query.trim().is_empty() {
         cal_results(s, t, cx).into_any_element()
     } else if team_view {
         // The month is too wide for a line per person: its weeks one by one.
@@ -1186,6 +1387,11 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 .id("cal-side-wrap")
                                 .flex_none()
                                 .h_full()
+                                // Mockup 66d: right-click an empty spot: what can be added.
+                                .on_mouse_down(
+                                    gpui_kit::MouseButton::Right,
+                                    super::ctx::on_right(super::ctx::CtxTarget::CalSidebar, cx),
+                                )
                                 .child(sidebar(s, t, cx)),
                             crate::ui::PanelDrag {
                                 key: "cal-side",
@@ -4957,6 +5163,11 @@ pub fn new_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl I
             button("new-work", t, BtnKind::Primary, false)
                 .no_drag()
                 .occlude()
+                // Mockup 66a: grey until a calendar exists to write in.
+                .when(!can_write(s, FormKind::Event), |d| {
+                    d.opacity(0.45)
+                        .tooltip(tip(tr("Create a local calendar or connect one first")))
+                })
                 .pl(px(10.))
                 .pr(px(8.))
                 .gap(px(7.))
@@ -6384,6 +6595,17 @@ impl CleisApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Mockup 66a: nowhere to write a new one yet (no local calendar, no organization,
+        // no calendar of an account that takes new events).
+        if event.is_none()
+            && task.is_none()
+            && let Some(s) = self.session()
+            && !can_write(s, kind)
+        {
+            s.toast = Some(tr("Create a local calendar or connect one first").into());
+            cx.notify();
+            return;
+        }
         let (title, notes, search) = self.make_inputs(window, cx);
         let text = event
             .as_ref()
@@ -6411,6 +6633,13 @@ impl CleisApp {
                 .outside
                 .iter()
                 .any(|c| &c.key == k && c.writable())
+        });
+        // Mockup 66a: without a local calendar nor an organization, the first calendar of an
+        // account that takes new events.
+        let new_in = new_in.or_else(|| {
+            (s.prefs.calendar.no_local && s.org.is_none())
+                .then(|| first_writable(s))
+                .flatten()
         });
         let wide = text.as_ref().is_some_and(|(_, n)| !n.is_empty());
         // D-203 (mockups 65): as Google does, a new one is written in the organization shown

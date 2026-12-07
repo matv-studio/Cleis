@@ -2844,6 +2844,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   boutons des deux panneaux restent dans la barre (pas de case dans le filtre, 15:20). Tasks
   décoché : plus aucune tâche dans les jours, les miennes ni celles des collègues (vue Team
   comprise ; la charge de la vue Team les compte encore), le panneau My Tasks inchangé.
+- **D-214 (07/12/2026, maquettes 66a et 66d validées à 14:59) — pas de calendrier local
+  d'office.** Un coffre neuf n'a pas de My calendar (`CalendarPrefs::no_local`, mis à la
+  création ; les coffres existants gardent le leur). Sans calendrier du tout (ni local, ni
+  organisation, ni compte), la zone des jours est vide sur le fond du calendrier : « No calendar
+  yet », Create a local calendar, Connect a calendar (Microsoft, Google, lien) ; petits boutons
+  neutres, couleur au survol seulement. New est grisé tant qu'il n'y a nulle part où écrire ;
+  sans local ni organisation, un nouvel événement va au premier calendrier de compte qui en
+  accepte (une tâche demande un calendrier local ou une organisation). Barre latérale : « + »
+  de Calendars et clic droit sur un endroit vide → New local calendar (s'il n'y en a pas),
+  Connect an account ▸, Subscribe to a link…, Show a colleague or a group…, Show all calendars,
+  Calendar settings. My calendar a son menu (Show it alone, What members see…, Delete My
+  calendar… demandé d'abord) : ses événements et tâches sont effacés pour de bon, les comptes et
+  Team Planning restent (pas de Ctrl+Z : confirmé). Le menu « Groups… » de la maquette est fondu
+  dans « Show a colleague or a group… » (le même sélecteur).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

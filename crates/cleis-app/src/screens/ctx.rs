@@ -45,6 +45,10 @@ pub enum CtxTarget {
     LibTrash,
     /// The contacts' Trash (D-161, as the Vault's).
     ContactTrash,
+    /// The calendar's sidebar outside any row (mockup 66d): what can be added.
+    CalSidebar,
+    /// My calendar's row (mockup 66d).
+    CalMine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +68,8 @@ pub enum Sub {
     Tone,
     /// A folder's or a page's protection (D-138, D-157).
     Protection,
+    /// The calendar's sidebar: Connect an account ▸ (mockup 66d).
+    Connect,
 }
 
 pub struct CtxMenu {
@@ -1343,6 +1349,7 @@ pub fn menu_open(s: &Session) -> bool {
         || s.agenda.bell
         || s.agenda.picker.is_some()
         || s.agenda.share_menu
+        || s.agenda.connect_menu
         || s.agenda.out_menu.is_some()
         || s.filter_menu
         || s.picked_move
@@ -1426,6 +1433,8 @@ pub fn render(
         CtxTarget::Work(e, k) => (work_menu(s, e, k, t, cx)?, None),
         CtxTarget::Lib(page, space) => lib_menu(s, page, space, m.sub, t, cx)?,
         CtxTarget::Block(page) => block_menu(s, page, m.sub, t, cx)?,
+        CtxTarget::CalSidebar => cal_sidebar_menu(s, m.sub, t, cx),
+        CtxTarget::CalMine => (cal_mine_menu(s, t, cx), None),
         CtxTarget::Day(day) => {
             use super::agenda::FormKind;
             let mut r = Rows::new(t);
@@ -1838,6 +1847,188 @@ fn list_void_menu(s: &Session, sub: Option<Sub>, t: &Tokens, cx: &mut Context<Cl
         (r.sub_y, m)
     });
     (r.menu, subm)
+}
+
+/// Mockup 66d: a right-click on an empty spot of the calendar's sidebar.
+fn cal_sidebar_menu(
+    s: &Session,
+    sub: Option<Sub>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> (Div, Option<(f32, Div)>) {
+    use cleis_core::outside::Provider;
+    let mut r = Rows::new(t);
+    if s.prefs.calendar.no_local {
+        r.row(act(
+            item(
+                "cx-cal-local",
+                t,
+                "plus",
+                tr("New local calendar"),
+                None,
+                false,
+            ),
+            cx,
+            |this, _, cx| this.calendar_prefs(|p| p.no_local = false, cx),
+        ));
+    }
+    r.sub_y = r.y;
+    r.row(parent(
+        "cx-cal-connect",
+        t,
+        "mail",
+        "Connect an account",
+        Sub::Connect,
+        sub == Some(Sub::Connect),
+        cx,
+    ));
+    r.row(act(
+        item(
+            "cx-cal-link",
+            t,
+            "link",
+            tr("Subscribe to a link…"),
+            None,
+            false,
+        ),
+        cx,
+        |this, window, cx| this.open_subscribe(window, cx),
+    ));
+    if s.org.is_some() {
+        r.sep();
+        r.row(act(
+            item(
+                "cx-cal-people",
+                t,
+                "users",
+                tr("Show a colleague or a group…"),
+                None,
+                false,
+            ),
+            cx,
+            |this, window, cx| this.toggle_picker(window, cx),
+        ));
+    }
+    r.sep();
+    r.row(act(
+        item(
+            "cx-cal-all",
+            t,
+            "eye",
+            tr("Show all calendars"),
+            None,
+            false,
+        ),
+        cx,
+        |this, _, cx| {
+            if let Some(s) = this.session() {
+                s.agenda.solo = None;
+            }
+            this.calendar_prefs(
+                |p| {
+                    p.team = true;
+                    p.hidden.clear();
+                    for c in p.outside.iter_mut().filter(|c| c.used) {
+                        c.shown = true;
+                    }
+                },
+                cx,
+            )
+        },
+    ));
+    r.row(act(
+        item(
+            "cx-cal-settings",
+            t,
+            "gear",
+            tr("Calendar settings"),
+            None,
+            false,
+        ),
+        cx,
+        |this, _, cx| {
+            if let Some(s) = this.session() {
+                s.settings_page = "Calendar";
+            }
+            this.open_tab(crate::app::Tab::Settings, None, cx);
+        },
+    ));
+    let subm = (sub == Some(Sub::Connect)).then(|| {
+        let mut m = menu_box(t).w(px(220.));
+        for (id, ic, label, p) in [
+            (
+                "cx-cal-ms",
+                "mail",
+                "Microsoft (Outlook, Teams)",
+                Provider::Microsoft,
+            ),
+            ("cx-cal-google", "globe", "Google", Provider::Google),
+        ] {
+            m = m.child(sub_act(
+                menu_item(id, t, Some(ic), tr(label), false),
+                cx,
+                move |this, _, cx| this.connect_account(p, "", cx),
+            ));
+        }
+        (r.sub_y, m)
+    });
+    (r.menu, subm)
+}
+
+/// Mockup 66d: My calendar's own menu.
+fn cal_mine_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    use super::agenda::Solo;
+    let mut r = Rows::new(t);
+    let alone = s.agenda.solo == Some(Solo::Mine);
+    r.row(act(
+        item(
+            "cx-mine-alone",
+            t,
+            "eye",
+            tr(if alone {
+                "Show everything"
+            } else {
+                "Show it alone"
+            }),
+            None,
+            false,
+        ),
+        cx,
+        |this, _, cx| this.calendar_solo(Solo::Mine, cx),
+    ));
+    if s.org.is_some() {
+        r.row(act(
+            item(
+                "cx-mine-share",
+                t,
+                "users",
+                tr("What members see…"),
+                None,
+                false,
+            ),
+            cx,
+            |this, _, cx| {
+                if let Some(s) = this.session() {
+                    s.agenda.share_menu = true;
+                }
+                cx.notify();
+            },
+        ));
+    }
+    r.sep();
+    r.row(act(
+        item(
+            "cx-mine-delete",
+            t,
+            "trash",
+            tr("Delete My calendar…"),
+            None,
+            true,
+        ),
+        cx,
+        |this, _, cx| this.ask_action(crate::app::ConfirmAction::DeleteLocalCalendar, cx),
+    ));
+    r.menu
 }
 
 /// A right-click among the contacts outside any contact (as mockup 35 for the vault).
@@ -2896,6 +3087,7 @@ impl CleisApp {
         s.agenda.bell = false;
         s.agenda.picker = None;
         s.agenda.share_menu = false;
+        s.agenda.connect_menu = false;
         s.agenda.out_menu = None;
         s.agenda.proposal = None;
         let wheel = s.wheel.take().is_some();
@@ -3244,11 +3436,13 @@ impl CleisApp {
             || s.agenda.bell
             || s.agenda.picker.is_some()
             || s.agenda.share_menu
+            || s.agenda.connect_menu
         {
             s.agenda.new_menu = false;
             s.agenda.bell = false;
             s.agenda.picker = None;
             s.agenda.share_menu = false;
+            s.agenda.connect_menu = false;
             true
         } else if s.agenda.form.as_ref().is_some_and(|f| f.menu.is_some()) {
             if let Some(f) = s.agenda.form.as_mut() {

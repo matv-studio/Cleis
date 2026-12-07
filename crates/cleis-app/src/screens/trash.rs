@@ -447,6 +447,25 @@ impl CleisApp {
                 ),
                 "Delete",
             ),
+            A::DeleteLocalCalendar => {
+                let mine = |space| !super::agenda_org::is_calendar(&s.agenda, space);
+                let events = s
+                    .agenda
+                    .events
+                    .iter()
+                    .filter(|e| e.outside.is_none() && mine(e.space))
+                    .count();
+                let tasks = s.agenda.tasks.iter().filter(|k| mine(k.space)).count();
+                (
+                    tr("Delete My calendar?").to_owned(),
+                    crate::trf!(
+                        "{} and {} are deleted; your connected calendars and Team Planning stay. A local calendar can be made again later.",
+                        crate::i18n::plural(events, "{} event", "{} events"),
+                        crate::i18n::plural(tasks, "{} task", "{} tasks")
+                    ),
+                    "Delete",
+                )
+            }
             A::ErasePlace => {
                 let key = s.place_to_erase.clone().unwrap_or_default();
                 let (name, github) = if key == "main" {
@@ -522,6 +541,7 @@ impl CleisApp {
                 }
             }
             ConfirmAction::MoveVault => self.move_vault_and_restart(cx),
+            ConfirmAction::DeleteLocalCalendar => self.delete_local_calendar(cx),
             ConfirmAction::ErasePlace => {
                 if let Some(k) = s.place_to_erase.take() {
                     self.erase_place(&k, cx);

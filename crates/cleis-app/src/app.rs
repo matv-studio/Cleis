@@ -114,6 +114,8 @@ pub enum ConfirmAction {
     ErasePlace,
     /// D-211: the vault moved to `Session::vault_move_to` at the next start.
     MoveVault,
+    /// Mockup 66d: My calendar deleted, its events and tasks with it.
+    DeleteLocalCalendar,
 }
 
 pub struct Welcome {
@@ -1445,6 +1447,8 @@ impl CleisApp {
                         None => None,
                     };
                     this.enter(v, window, cx);
+                    // Mockup 66a: a new vault has no local calendar; made on demand.
+                    this.calendar_prefs(|p| p.no_local = true, cx);
                     if let Err(e) = kept {
                         this.toast_for(crate::trf!("Vault place not kept: {}", e), 8, cx);
                     }

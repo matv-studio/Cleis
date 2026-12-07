@@ -270,6 +270,11 @@ for theme in ${THEMES:-dark}; do
   shot "cal-filter-$theme" --demo --unlocked --tab calendar --menu cal-filter --theme $theme
   shot "cal-hours-swept-$theme" --demo --unlocked --tab calendar --cal day-hours --menu hours-swept --theme $theme
   shot "cal-week-hours-$theme" --demo --unlocked --tab calendar --cal week-hours --theme $theme
+  shot "cal-none-$theme" --demo --unlocked --no-org --tab calendar --menu cal-none --theme $theme
+  shot "cal-none-connect-$theme" --demo --unlocked --no-org --tab calendar --menu cal-none-connect --theme $theme
+  shot "cal-ctx-sidebar-$theme" --demo --unlocked --tab calendar --menu ctx-cal-sidebar --theme $theme
+  shot "cal-ctx-mine-$theme" --demo --unlocked --tab calendar --menu ctx-cal-mine --theme $theme
+  shot "cal-delete-local-$theme" --demo --unlocked --tab calendar --menu delete-local --theme $theme
   shot "lib-select-rows-$theme" --demo --unlocked --tab library --lib select-rows --theme $theme
   # D-164 mockups: the new fields, the relation's picker, the kinds offered, a rollup's settings.
   for f in fields relation-pick projects-add rollup-settings gallery list timeline; do

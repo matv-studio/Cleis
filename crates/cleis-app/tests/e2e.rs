@@ -413,6 +413,11 @@ fn first_launch_creates_vault(cx: &mut TestAppContext) {
     assert!(path.exists());
     // The recovery key is shown once (D-76).
     act(cx, h, |w, cx| w.click("recovery-key-done", cx));
+    // Mockup 66a: a new vault has no local calendar.
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.calendar.no_local);
+    });
 
     // New item, favourite, then preferences persist across lock/unlock.
     act(cx, h, |w, cx| w.click("new-item", cx));
@@ -8576,6 +8581,64 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     assert_eq!(task_cards(cx), 0);
     act(cx, h, |w, cx| w.click("cal-filter-tasks", cx));
     assert!(task_cards(cx) > 0);
+}
+
+/// Mockups 66a and 66d: no calendar yet (New greyed, two buttons), a local one made, My
+/// calendar deleted (its events and tasks with it), made again from the sidebar's menu.
+#[gpui_kit::test]
+fn calendar_local_made_deleted_and_made_again(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.prefs.calendar.no_local = true;
+        for c in &mut s.prefs.calendar.outside {
+            c.used = false;
+        }
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    assert!(window_has(cx, h, "cal-none"));
+    assert!(!window_has(cx, h, "cal-mine"));
+    // Nowhere to write: no form.
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    assert!(!window_has(cx, h, "work-form"));
+    // Connect a calendar: Microsoft, Google, a link.
+    act(cx, h, |w, cx| w.click("cal-none-connect", cx));
+    assert!(window_has(cx, h, "cal-connect-google"));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.click("cal-none-local", cx));
+    assert!(!window_has(cx, h, "cal-none"));
+    assert!(window_has(cx, h, "cal-mine"));
+    let mine = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let personal = |sp| !cleis_app::screens::agenda_org::is_calendar(&s.agenda, sp);
+            (
+                s.prefs.calendar.no_local,
+                s.agenda
+                    .events
+                    .iter()
+                    .filter(|e| e.outside.is_none() && personal(e.space))
+                    .count()
+                    + s.agenda.tasks.iter().filter(|k| personal(k.space)).count(),
+            )
+        })
+    };
+    let (_, before) = mine(cx);
+    assert!(before > 0, "the demo's own events and tasks");
+    // 66d: My calendar's menu › Delete…, asked first.
+    act(cx, h, |w, cx| w.right_click("cal-mine", cx));
+    act(cx, h, |w, cx| w.click("cx-mine-delete", cx));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    assert_eq!(mine(cx), (true, 0));
+    assert!(!window_has(cx, h, "cal-mine"));
+    // The sidebar's menu (its + here, a right-click on an empty spot) makes one again.
+    act(cx, h, |w, cx| w.click("cal-add", cx));
+    act(cx, h, |w, cx| w.click("cx-cal-local", cx));
+    assert_eq!(mine(cx), (false, 0));
+    assert!(window_has(cx, h, "cal-mine"));
 }
 
 /// A card shown in the calendar closes on a click in the void of a day (30/11/2026).

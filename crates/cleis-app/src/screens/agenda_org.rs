@@ -314,41 +314,72 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             t,
             cx,
         )
+        // Mockup 66a: what can be added (the sidebar's menu, 66d).
+        .child(
+            div()
+                .id("cal-add")
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon("plus", 13., t.text_muted))
+                .tooltip(tip(tr("Add a calendar")))
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Left,
+                    cx.listener(|this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_ctx(super::ctx::CtxTarget::CalSidebar, ev.position, window, cx);
+                    }),
+                )
+                .test_support(),
+        )
         .test_support(),
     );
     let mut d = div().flex().flex_col().gap(px(2.));
     use super::agenda::{Solo, solo_look, solo_mark, tick};
-    d = d.child(
-        solo_look(row_base("cal-mine", t), s, &Solo::Mine, t)
-            .child(check(t, true, t.accent_text))
-            .child(div().flex_1().min_w_0().child(tr("My calendar")))
-            .children(solo_mark(s, &Solo::Mine, t))
-            .when(s.org.is_some(), |d| {
-                d.child(
-                    div()
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_faint)
-                        .child(share_label(p.share)),
+    // Mockup 66a: no local calendar (a new vault, or deleted, 66d).
+    let local = !p.no_local;
+    if !local && s.all_orgs().next().is_none() {
+        d = d.child(
+            div()
+                .px(px(8.))
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(tr("None yet")),
+        );
+    }
+    d = d.when(local, |d| {
+        d.child(
+            solo_look(row_base("cal-mine", t), s, &Solo::Mine, t)
+                .child(check(t, true, t.accent_text))
+                .child(div().flex_1().min_w_0().child(tr("My calendar")))
+                .children(solo_mark(s, &Solo::Mine, t))
+                .when(s.org.is_some(), |d| {
+                    d.child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .child(share_label(p.share)),
+                    )
+                })
+                .tooltip(tip(tr(
+                    "Click: shown alone; again: everything. Right-click: its menu",
+                )))
+                // Mockup 66d: its own menu (shown alone, what members see, Delete…).
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Right,
+                    super::ctx::on_right(super::ctx::CtxTarget::CalMine, cx),
                 )
-            })
-            .tooltip(tip(tr(
-                "Click: shown alone; again: everything. Right-click: what members see of it",
-            )))
-            .on_mouse_down(
-                gpui_kit::MouseButton::Right,
-                cx.listener(|this, _, _, cx| {
-                    if let Some(s) = this.session()
-                        && s.org.is_some()
-                    {
-                        s.agenda.share_menu = true;
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.calendar_solo(Solo::Mine, cx)))
-            .test_support(),
-    );
+                .on_click(cx.listener(|this, _, _, cx| this.calendar_solo(Solo::Mine, cx)))
+                .test_support(),
+        )
+    });
     if s.agenda.share_menu {
         d = d.child(div().relative().child(share_menu(s, t, cx)));
     }

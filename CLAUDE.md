@@ -564,3 +564,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `hours-<jour>` ; démo `--cal week-hours|day-hours`, `--menu cal-filter|hours-swept`. Le
   filtre (`cal-filter`, survol) : `cal-filter-weekends`, `-hours`, `-tasks`
   (`CalendarPrefs::no_tasks`, appliqué dans `shown()` et la vue Team).
+- Pas de calendrier local (D-214) : `CalendarPrefs::no_local` (mis par `create_vault`) ;
+  `agenda::can_write(s, kind)`, `no_calendar(s)` (vue `cal-none`), `connect_menu` ;
+  menus `CtxTarget::CalSidebar` (`cal-add`, clic droit `cal-side-wrap`, sous-menu
+  `Sub::Connect`) et `CalMine` (`cx-mine-delete` → `ConfirmAction::DeleteLocalCalendar`,
+  `delete_local_calendar`). Démo `--menu cal-none|cal-none-connect|ctx-cal-sidebar|
+  ctx-cal-mine|delete-local` (avec `--no-org` pour la vue vide).
