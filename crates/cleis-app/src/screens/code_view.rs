@@ -66,6 +66,33 @@ impl CleisApp {
     /// The code view's box, made at the drawing that first needs it (it needs the window).
     pub fn ensure_viewer_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        // Demo (mockup 64h): a deck in Edit, its body typed in; or presented.
+        if s.library.files.edit_when_read
+            && s.library
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|v| matches!(v.content, Content::Slides(_)))
+        {
+            s.library.files.edit_when_read = false;
+            let present = std::mem::take(&mut s.library.files.present_when_read);
+            if present {
+                self.deck_present(true, cx);
+                return;
+            }
+            self.deck_mode(true, window, cx);
+            if let Some(u) = self.deck_ui_mut() {
+                u.slide = 1;
+            }
+            let body = self
+                .deck_doc()
+                .and_then(|d| d.shapes.get(1).and_then(|s| s.get(1)).map(|s| s.at));
+            if let Some(at) = body {
+                self.deck_type(at, None, window, cx);
+            }
+            return;
+        }
+        let Some(s) = self.session() else { return };
         // Demo (mockup 64g): a Word document in Edit, its title typed in and selected.
         if s.library.files.edit_when_read
             && s.library

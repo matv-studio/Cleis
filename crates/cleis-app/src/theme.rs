@@ -334,7 +334,9 @@ pub fn apply(appearance: &Appearance, cx: &mut App) {
     col.border = t.line_strong;
     col.input = t.line_strong;
     col.ring = t.focus;
-    col.caret = t.text;
+    // The caret in the accent: seen on the app's surfaces and on a white page or slide
+    // (D-202, Word and PowerPoint edited in Cleis).
+    col.caret = t.primary;
     col.selection = t.text_selection;
     col.muted = t.surface_active;
     col.muted_foreground = t.text_muted;

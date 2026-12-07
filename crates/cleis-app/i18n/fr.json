@@ -2924,5 +2924,17 @@
   "Add a column to the right": "Ajouter une colonne à droite",
   "This picture cannot be read": "Cette image ne peut pas être lue",
   "{} word": "{} mot",
-  "{} words": "{} mots"
+  "{} words": "{} mots",
+  "Slide": "Diapositive",
+  "Layout of new slides": "Disposition des nouvelles diapositives",
+  "Add a text box": "Ajouter une zone de texte",
+  "Present": "Présenter",
+  "Fills the screen; arrows to move, Esc to leave": "Plein écran ; flèches pour avancer, Échap pour sortir",
+  "Click to add a title": "Cliquez pour ajouter un titre",
+  "Click to add text": "Cliquez pour ajouter du texte",
+  "This slide has no notes page": "Cette diapositive n'a pas de page de notes",
+  "Speaker notes": "Notes de l'orateur",
+  "Show the slide": "Afficher la diapositive",
+  "Hide the slide": "Masquer la diapositive",
+  "Layout": "Disposition"
 }

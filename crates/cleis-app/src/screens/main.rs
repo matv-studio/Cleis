@@ -29,6 +29,7 @@ pub fn render(
     app.ensure_addresses(cx);
     app.ensure_part_unlock(window, cx);
     app.ensure_viewer_code(window, cx);
+    app.ensure_deck(window, cx);
     app.ensure_pdf_find(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
@@ -62,6 +63,13 @@ pub fn render(
     // A picture dragged sideways let go: its place kept (mockup 59l).
     if !dragging && matches!(&app.phase, Phase::Main(s) if s.library.files.placing.is_some()) {
         app.end_img_place(cx);
+    }
+    // A shape of a slide let go: its place kept (mockup 64h).
+    if !dragging
+        && matches!(&app.phase, Phase::Main(s)
+            if s.library.files.viewer.as_ref().is_some_and(|v| v.deck.moving.is_some()))
+    {
+        app.end_deck_move(cx);
     }
     // The viewer's edge let go, over the window or anywhere else (07/12/2026).
     if !dragging

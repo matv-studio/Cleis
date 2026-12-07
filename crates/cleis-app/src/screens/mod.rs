@@ -44,6 +44,7 @@ pub mod sending;
 pub mod settings;
 pub mod sidebar;
 pub mod sign_in;
+pub mod slide_view;
 pub mod spin;
 pub mod sync;
 pub mod trash;

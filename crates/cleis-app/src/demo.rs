@@ -2780,7 +2780,7 @@ pub fn library_shot(
         // Files (D-157).
         "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "protection"
         | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text"
-        | "viewer-word" => {
+        | "viewer-word" | "viewer-deck" | "viewer-deck-edit" | "viewer-present" => {
             let folder = find(
                 app,
                 if what == "viewer-doc" || what == "viewer-word" {
@@ -2811,17 +2811,25 @@ pub fn library_shot(
                         }
                     }
                     "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "viewer-md"
-                    | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" | "viewer-word" => {
+                    | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" | "viewer-word"
+                    | "viewer-deck" | "viewer-deck-edit" | "viewer-present" => {
                         let ext = match what {
                             "viewer" | "viewer-pdf-text" => "pdf",
                             "viewer-sheet" => "csv",
                             "viewer-image" => "png",
                             "viewer-md" | "viewer-edit-md" => "md",
                             "viewer-code" => "py",
+                            "viewer-deck" | "viewer-deck-edit" | "viewer-present" => "pptx",
                             _ => "docx",
                         };
                         if let Some(id) = pick(app, ext) {
                             app.open_file(id, cx);
+                        }
+                        if matches!(what, "viewer-deck-edit" | "viewer-present")
+                            && let Some(s) = app.session()
+                        {
+                            s.library.files.edit_when_read = true;
+                            s.library.files.present_when_read = what == "viewer-present";
                         }
                         if what == "viewer-edit-md" || what == "viewer-word" {
                             crate::screens::lib_files::demo_edit_when_read(app, window, cx);
@@ -3260,6 +3268,20 @@ fn library_files(
                 .to_vec(),
         ),
         (contracts_id, "Studio lease.docx", sample_docx()),
+        // Mockup 64h: a deck edited in Cleis.
+        (
+            brand_id,
+            "Shoot plan.pptx",
+            cleis_core::office::pptx::sample(&[
+                ("Shoot plan", &[]),
+                (
+                    "Shoot plan",
+                    &["07:30 gear check", "08:00 rooftop", "13:00 lobby, interviews"],
+                ),
+                ("Crew", &["Producer: Lea Martin", "Camera: Example Crew"]),
+                ("Wrap", &["Raw files by Friday"]),
+            ]),
+        ),
         // Mockups 64a, 64b: a text with a rendering, and code.
         (
             brand_id,

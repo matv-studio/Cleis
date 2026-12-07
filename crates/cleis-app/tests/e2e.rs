@@ -7173,6 +7173,7 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
                     Content::Text(t) => format!("text {t}"),
                     Content::Sheet(sh) => format!("sheet {}", sh[0].1.len()),
                     Content::Word(d) => format!("doc {}", d.doc.blocks.len()),
+                    Content::Slides(d) => format!("deck {}", d.deck.slides.len()),
                     Content::System => "system".into(),
                     Content::Error(e) => format!("error {e}"),
                     Content::PdfText(_) => "pdf text".into(),
@@ -12400,4 +12401,138 @@ fn word_document_edited_and_saved(cx: &mut TestAppContext) {
     assert_eq!(p3.text(), "New line");
     assert_eq!(p3.kind, Kind::Heading(1));
     assert_eq!(para(4).text(), "Terms");
+}
+
+/// Mockup 64h: a deck in Edit — a slide's text typed in, a slide added from its layout, another
+/// copied and hidden, a shape moved by its frame; presented (hidden slides skipped); saved as
+/// .pptx a second after the last change, read back as written.
+#[gpui_kit::test]
+fn deck_edited_presented_and_saved(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::Content;
+    use cleis_core::office::pptx::Deck;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let file = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Shoot plan.pptx")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    app.update(cx, |a, cx| a.open_file(file, cx));
+    for _ in 0..50 {
+        cx.run_until_parked();
+        let ready = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .library
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|v| matches!(v.content, Content::Slides(_))),
+            _ => false,
+        });
+        if ready {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "deck-slide"));
+    assert!(!window_has(cx, h, "deck-bar"), "Read first");
+    act(cx, h, |w, cx| w.click("deck-mode-1", cx));
+    assert!(window_has(cx, h, "deck-bar"));
+    let shapes = |cx: &mut TestAppContext, i: usize| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            match s.library.files.viewer.as_ref().map(|v| &v.content) {
+                Some(Content::Slides(d)) => d.shapes[i].clone(),
+                _ => vec![],
+            }
+        })
+    };
+
+    // The second slide's list: a line added at its end.
+    act(cx, h, |w, cx| w.click("deck-thumb-1", cx));
+    let body = shapes(cx, 1)[1].at;
+    let body_id: &'static str = Box::leak(format!("deck-shape-{body}").into_boxed_str());
+    act(cx, h, |w, cx| w.click(body_id, cx));
+    act(cx, h, |w, cx| {
+        w.press("ctrl-end", cx);
+        w.input("\n18:00 wrap", cx);
+    });
+    // Its title moved by its frame (the drag let go in the main drawing).
+    let title = shapes(cx, 1)[0].clone();
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(v) = s.library.files.viewer.as_mut()
+        {
+            v.deck.moving = Some(cleis_app::screens::slide_view::Moving {
+                at: title.at,
+                from: (0., 0.),
+                start: [title.x, title.y, title.w, title.h],
+                now: [title.x + 20., title.y + 10., title.w, title.h],
+                resize: false,
+                moved: true,
+            });
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(shapes(cx, 1)[0].x, title.x + 20.);
+    // A new slide after it, from its layout; the last one copied, then hidden.
+    act(cx, h, |w, cx| w.click("deck-new-slide", cx));
+    act(cx, h, |w, cx| w.right_click("deck-thumb-4", cx));
+    act(cx, h, |w, cx| w.click("deck-slide-copy", cx));
+    act(cx, h, |w, cx| w.right_click("deck-thumb-5", cx));
+    act(cx, h, |w, cx| w.click("deck-slide-hide", cx));
+
+    // Presented from the first slide: the hidden one skipped, Esc ends the show.
+    act(cx, h, |w, cx| w.click("deck-thumb-0", cx));
+    act(cx, h, |w, cx| w.click("deck-present", cx));
+    assert!(window_has(cx, h, "deck-show"));
+    for _ in 0..4 {
+        act(cx, h, |w, cx| w.press("right", cx));
+    }
+    let shown = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .files
+            .viewer
+            .as_ref()
+            .map(|v| (v.deck.slide, v.deck.present))
+    });
+    assert_eq!(shown, Some((4, true)));
+    // Past the last slide shown (the copy is hidden), the show ends; Esc ends it too.
+    act(cx, h, |w, cx| w.press("right", cx));
+    assert!(!window_has(cx, h, "deck-show"));
+    act(cx, h, |w, cx| w.click("deck-present", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(!window_has(cx, h, "deck-show"));
+
+    // Saved a second after the last change.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1500));
+    cx.run_until_parked();
+    let bytes = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::lib_files::read_plain(s, file).unwrap()
+    });
+    let d = Deck::read(&bytes).unwrap();
+    assert_eq!(d.slides.len(), 6);
+    let s1 = d.shapes(1);
+    assert_eq!(
+        s1[1].text(),
+        "07:30 gear check\n08:00 rooftop\n13:00 lobby, interviews\n18:00 wrap"
+    );
+    assert_eq!(s1[0].x, title.x + 20.);
+    assert!(
+        d.shapes(2).iter().all(|s| s.text().is_empty()),
+        "the new slide is empty"
+    );
+    assert!(d.hidden(5));
+    assert_eq!(d.shapes(5)[0].text(), "Wrap");
 }

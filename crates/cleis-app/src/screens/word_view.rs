@@ -171,10 +171,10 @@ pub fn runs_of(r: &Rich) -> Vec<NewRun> {
         .collect()
 }
 
-/// The colour of a paragraph's text (its first run's), unless the theme's own.
+/// The colour of a paragraph's text (its first run's).
 fn ink_of(p: &Para, t: &Tokens) -> Option<Hsla> {
-    let c = p.runs.first().and_then(|r| r.look.color).or(p.look.color)?;
-    Some(ink(Some(c), t))
+    let c = p.runs.first().and_then(|r| r.look.color).or(p.look.color);
+    Some(ink(c, t))
 }
 
 /// The box's decorations: the paragraph's colour under the marks typed.
@@ -199,24 +199,13 @@ fn decorations(
     out
 }
 
-/// A colour of the document as drawn on this theme's paper: dark ink made light on a dark page.
-fn ink(c: Option<u32>, t: &Tokens) -> Hsla {
-    let Some(c) = c else { return t.text };
-    let mut h: Hsla = gpui_kit::rgb(c).into();
-    if t.mode == Mode::Dark && h.l < 0.6 {
-        h.l = (1. - h.l).clamp(0.65, 0.92);
-    }
-    if t.mode == Mode::Light && h.l > 0.92 {
-        h.l = 0.2;
-    }
-    h
+/// A colour of the document (black when it has none: the page is white, as in Word).
+fn ink(c: Option<u32>, _t: &Tokens) -> Hsla {
+    gpui_kit::rgb(c.unwrap_or(0)).into()
 }
 
-fn paper(t: &Tokens) -> Hsla {
-    match t.mode {
-        Mode::Dark => t.surface_raised,
-        Mode::Light => gpui_kit::rgb(0xffffff).into(),
-    }
+fn paper(_t: &Tokens) -> Hsla {
+    gpui_kit::rgb(0xffffff).into()
 }
 
 /// Points to pixels at zoom `k`.
@@ -306,7 +295,7 @@ pub fn body(
         .shadow_lg()
         .flex()
         .flex_col()
-        .text_color(t.text)
+        .text_color(ink(None, t))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(|this, _, window, cx| {
             // A click below the text: the last paragraph, typed at its end.
@@ -441,12 +430,8 @@ fn installed(name: &str, cx: &mut Context<CleisApp>) -> bool {
     })
 }
 
-fn ink_bg(c: u32, t: &Tokens) -> Hsla {
-    let mut h: Hsla = gpui_kit::rgb(c).into();
-    if t.mode == Mode::Dark {
-        h.a = 0.3;
-    }
-    h
+fn ink_bg(c: u32, _t: &Tokens) -> Hsla {
+    gpui_kit::rgb(c).into()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -583,7 +568,7 @@ fn para_el(
                 });
             }
             if r.link.is_some() {
-                h.color = Some(t.accent_text);
+                h.color = Some(gpui_kit::rgb(0x0563C1).into());
             } else if l.color.is_some() {
                 h.color = Some(ink(l.color, t));
             }

@@ -495,6 +495,16 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   par `word_commit` (sortie, Entrée, style), enregistrée 1,2 s après (`word_edited`, essais :
   `advance_clock(1500 ms)`). Annuler : document entier par `word_remember` (une fois par
   paragraphe ouvert). Démo `--lib viewer-word` ; essai `word_document_edited_and_saved`.
+- PowerPoint dans Cleis (D-202, 64h) : `cleis_core::office::pptx` (`Deck::read`, `shapes(i)`
+  → `Shape::at` = rang dans `p:spTree` pour toute modification, `back`, `set_text`, `set_place`,
+  `set_cell`, `add_*`, `new_slide`, `duplicate`, `set_hidden`, `move_slide`, `remove_slide`,
+  `notes` / `set_notes`, `sample` pour les essais et la démo) ; `screens/slide_view.rs`
+  (`DeckDoc` dans `Content::Slides`, dessin mis en cache par `refresh` après chaque changement ;
+  `DeckUi` dans `Viewer::deck`). Toute modification passe par `deck_change` (Ctrl+Z, `refresh`,
+  enregistrement 1,2 s après). Glisser une forme : `deck_grab` + `ShapeDrag`, lâcher repéré par
+  `main.rs` (`end_deck_move`). Présenter : `deferred` + `anchored` sur toute la fenêtre
+  (`deck-show`), focus pris par `ensure_deck`. Démo `--lib viewer-deck`, `viewer-deck-edit`,
+  `viewer-present` ; essai `deck_edited_presented_and_saved`.
 - Lecteur de la Library (D-194) : fenêtre par défaut (`viewer-window`), `Viewer::full` pour tout
   l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation. Une seule mise
   en page : `viewer-window` existe dans les deux états, sa taille suit un ressort

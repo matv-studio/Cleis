@@ -53,6 +53,8 @@ pub enum Content {
     Sheet(Vec<(String, Vec<Vec<String>>)>),
     /// A Word document (.docx), read and edited (mockup 64g).
     Word(Box<super::word_view::WordDoc>),
+    /// A PowerPoint deck (.pptx), read, edited and presented (mockup 64h).
+    Slides(Box<super::slide_view::DeckDoc>),
     /// Shown by the computer's own app (video, sound, presentations, 3D…).
     System,
     /// A PDF's text, read after its pages: kept beside them (never shown as such).
@@ -90,6 +92,8 @@ pub struct Viewer {
     pub pdf: super::pdf_view::PdfUi,
     /// A Word document's Read / Edit, the paragraph typed in (mockup 64g).
     pub word: super::word_view::WordUi,
+    /// A deck's slide shown, Edit, the text typed in, Present (mockup 64h).
+    pub deck: super::slide_view::DeckUi,
 }
 
 impl Viewer {
@@ -111,6 +115,7 @@ impl Viewer {
             source: None,
             pdf: Default::default(),
             word: Default::default(),
+            deck: Default::default(),
         }
     }
 }
@@ -175,6 +180,8 @@ pub struct Files {
     pub sizing_moved: bool,
     /// Demo (`--lib viewer-edit-md`): edit the text once it is read.
     pub edit_when_read: bool,
+    /// Demo: the deck presented once read.
+    pub present_when_read: bool,
     /// When a resize ended: the click that ends it must not close the viewer.
     pub sized_at: Option<std::time::Instant>,
     /// A picture of a page dragged sideways (mockup 59l): its block, the place it would take.
@@ -608,8 +615,9 @@ impl CleisApp {
 
     /// The viewer, on `file` (D-139): its content read, then drawn by its kind.
     pub fn open_file(&mut self, file: PageId, cx: &mut Context<Self>) {
-        // A Word document edited is saved before another file shows.
+        // A Word document or deck edited is saved before another file shows.
         self.save_word(cx);
+        self.save_deck(cx);
         let Some(s) = self.session() else { return };
         let Some((_, info, _)) = file_of(s, file) else {
             return;
@@ -624,9 +632,11 @@ impl CleisApp {
                 | FileType::Html
                 | FileType::Sheet
                 | FileType::Word
+                | FileType::Slides
                 | FileType::Other
         ) && info.size <= VIEW_MAX
-            && !(ty == FileType::Word && info.ext != "docx");
+            && !(ty == FileType::Word && info.ext != "docx")
+            && !(ty == FileType::Slides && info.ext != "pptx");
         if !shown_here {
             let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
             s.library.files.viewer = Some(Viewer::new(file, Content::System, full, &info.ext));
@@ -702,6 +712,9 @@ impl CleisApp {
                 FileType::Word => {
                     super::word_view::WordDoc::read(&bytes).map(|d| Content::Word(Box::new(d)))
                 }
+                FileType::Slides => {
+                    super::slide_view::DeckDoc::read(&bytes).map(|d| Content::Slides(Box::new(d)))
+                }
                 _ => Ok(Content::System),
             };
             let _ = tx.send_blocking(c);
@@ -738,6 +751,7 @@ impl CleisApp {
 
     pub fn close_viewer(&mut self, cx: &mut Context<Self>) {
         self.save_word(cx);
+        self.save_deck(cx);
         // Tests and the demo close at once; otherwise it fades out (03/12/2026).
         let fade = !self.no_shortcuts;
         let now = std::time::Instant::now();
@@ -2138,6 +2152,9 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             },
             Content::Sheet(sheets) => sheet_view(sheets, v.sheet, k, zoom, t, cx),
             Content::Word(w) => super::word_view::body(v, w, k, t, cx),
+            Content::Slides(d) => {
+                super::slide_view::body(v, d, (avail_w, avail_h), (s.win_w, s.win_h), t, cx)
+            }
             Content::PdfText(_) => div().into_any_element(),
             Content::System => div()
                 .flex()
@@ -2278,7 +2295,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         .when(
             !matches!(
                 v.content,
-                Content::Loading | Content::Error(_) | Content::System
+                Content::Loading | Content::Error(_) | Content::System | Content::Slides(_)
             ) && v.edit.is_none()
                 // Mockup 64b: the code view has no zoom (Ctrl + wheel is the editor's).
                 && !super::code_view::code_shown(v, &info.ext),
@@ -2326,7 +2343,11 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     // Text, sheets and documents fill the view: a click in them keeps it open.
     let fills = matches!(
         v.content,
-        Content::Text(_) | Content::Sheet(_) | Content::Word(_) | Content::System
+        Content::Text(_)
+            | Content::Sheet(_)
+            | Content::Word(_)
+            | Content::Slides(_)
+            | Content::System
     );
     let body = if fills {
         div()
@@ -4294,6 +4315,13 @@ fn type_tools(
                 t,
                 cx,
             ));
+        }
+        // Mockup 64h: Read / Edit, saved, Present.
+        Content::Slides(_) => {
+            let may = info.ext == "pptx"
+                && file_of(s, v.file)
+                    .is_some_and(|(space, _, _)| s.may(space, cleis_core::org::Perm::Edit));
+            out.extend(super::slide_view::tools(&v.deck, may, t, cx));
         }
         // Mockup 64g: Read / Edit, and whether it is saved.
         Content::Word(_) => {
