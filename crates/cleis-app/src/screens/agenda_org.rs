@@ -486,6 +486,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         let gid = *gid;
         d = d.child(
             row_base(format!("group-{gid}"), t)
+                .group(SharedString::from(format!("cal-group-row-{gid}")))
                 .child(check(t, on, t.text_muted))
                 .child(icon("users", 14., t.text_muted))
                 .child(
@@ -503,6 +504,29 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .text_size(TEXT_XS)
                         .text_color(t.text_faint)
                         .child(crate::trf!("group · {}", g.members.len())),
+                )
+                // 07/12/2026: a group leaves the list by its cross, as a person does.
+                .child(
+                    div()
+                        .invisible()
+                        .group_hover(SharedString::from(format!("cal-group-row-{gid}")), |d| {
+                            d.visible()
+                        })
+                        .child(
+                            icon_button(format!("group-x-{gid}"), t, "x", true)
+                                .tooltip(tip(tr("Remove from the list")))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.calendar_prefs_with(
+                                        move |p| {
+                                            p.groups.retain(|x| *x != gid);
+                                            p.groups_on.remove(&gid);
+                                        },
+                                        cx,
+                                    )
+                                }))
+                                .test_support(),
+                        ),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.calendar_prefs_with(

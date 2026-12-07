@@ -43,9 +43,7 @@ pub fn default_dir() -> PathBuf {
     if let Some(d) = DIR.lock().ok().and_then(|d| d.clone()) {
         return d;
     }
-    let base = directories::ProjectDirs::from("com", "matv-studio", "Cleis")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(std::env::temp_dir);
+    let base = crate::folders::data_dir().unwrap_or_else(std::env::temp_dir);
     (1..)
         .map(|n| {
             base.join(if n == 1 {

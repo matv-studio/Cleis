@@ -119,6 +119,21 @@ fn read_index(c: &Connection) -> Result<Vec<(String, String, String)>> {
     Ok(out)
 }
 
+/// SQLite's own check of a vault file, read only (its pages, never the sealed contents): D-209,
+/// before and after Cleis moves its folder.
+pub fn quick_check(file: &Path) -> std::result::Result<(), String> {
+    let c = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| e.to_string())?;
+    let r: String = c
+        .query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if r == "ok" {
+        Ok(())
+    } else {
+        Err(format!("the vault file is damaged ({r})"))
+    }
+}
+
 /// The names of the Library's pieces a place's copy lists beside it (D-208: erasing a place);
 /// none when the file is not a vault or lists nothing.
 pub fn pieces_listed(file: &Path) -> Vec<String> {

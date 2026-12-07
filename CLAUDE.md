@@ -544,6 +544,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   (démo) : `owner`, `escrowed`, `escrow`.
 - Effacer une place (D-208) : `remote::erase` / `erase_folder` ; démo `--menu erase-place`,
   `space-members-reserved`.
+- Dossiers de Cleis (D-209) : toujours `crate::folders::{data_dir, local_dir, appearance_file}`,
+  jamais `ProjectDirs` ailleurs (l'ancien emplacement ne sert qu'à `folders::old`). Le
+  déplacement (`folders::migrate`) se fait dans `main` après la prise du verrou, avant tout ;
+  essais : `folders::tests` (dossiers temporaires).
 - Dossier média d'une page (D-205) : tout changement de page passe par `lib_edit`, qui appelle
   `folders_follow(s, page, &avant)` (blocs Folder avant / après) ; `trash_page` retire les blocs
   qui montrent l'élément, `restore_page` en remet un. L'arbre (`kids_of`) saute le contenu des

@@ -12,12 +12,6 @@ use cleis_app::theme::{self, Mode};
 use gpui_kit::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use std::path::PathBuf;
 
-fn default_vault() -> PathBuf {
-    directories::ProjectDirs::from("com", "matv-studio", "Cleis")
-        .map(|d| d.data_dir().join("vault.cleis"))
-        .unwrap_or_else(|| PathBuf::from("vault.cleis"))
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let flag = |f: &str| args.iter().any(|a| a == f);
@@ -32,9 +26,9 @@ fn main() {
         Some("dark") => Some(Mode::Dark),
         _ => None,
     };
-    let mut path = value("--vault")
-        .map(PathBuf::from)
-        .unwrap_or_else(default_vault);
+    // D-209: the default vault is chosen once the running copy is known (it may move first).
+    let chosen = value("--vault").map(PathBuf::from);
+    let mut path = chosen.clone().unwrap_or_default();
     // `--try-autofill`: demo vault with real shortcuts and fills, plus a sample item for the test
     // form `design/tools/autofill-form.hta` (Windows).
     let try_autofill = flag("--try-autofill");
@@ -106,11 +100,30 @@ fn main() {
     // brings it in front (not at login: it is already there). The demo and the screenshots run
     // beside it.
     use cleis_app::instance::{self, Request};
+    let old = cleis_app::folders::old();
     if flag("--quit") {
         if instance::ask(Request::Quit) {
             instance::wait_gone(std::time::Duration::from_secs(15));
         }
+        // D-209: a 0.3.8 or earlier keeps its lock in the old folder.
+        if let Some(o) = &old
+            && instance::ask_in(&o.local, Request::Quit)
+        {
+            instance::wait_gone_in(&o.local, std::time::Duration::from_secs(15));
+        }
         return;
+    }
+    // D-209: a 0.3.8 or earlier still running (an update started it again, or the tray) quits
+    // before this one moves its folder; if it stays, it is shown and this one stops.
+    if !demo
+        && let Some(o) = &old
+        && !instance::wait_gone_in(&o.local, std::time::Duration::ZERO)
+    {
+        instance::ask_in(&o.local, Request::Quit);
+        if !instance::wait_gone_in(&o.local, std::time::Duration::from_secs(15)) {
+            instance::ask_in(&o.local, Request::Show);
+            return;
+        }
     }
     let single = if demo {
         None
@@ -130,6 +143,12 @@ fn main() {
             }
         }
     };
+    if !demo && chosen.is_none() {
+        path = cleis_app::folders::start();
+        if let Some(o) = &old {
+            cleis_app::folders::tidy_old_local(o);
+        }
+    }
     let restore = flag("--restore");
     let welcome_local = flag("--welcome-local");
     let welcome_signin = flag("--welcome-signin");

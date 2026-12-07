@@ -11264,6 +11264,33 @@ fn groups_kept_in_settings(cx: &mut TestAppContext) {
         assert!(s.vault.groups().unwrap().iter().any(|x| x.id == g.id));
         g.id
     });
+    // 07/12/2026: listed under Calendar › People, the group leaves the list by its cross.
+    app.update(cx, |a, cx| {
+        a.calendar_prefs_with(
+            move |p| {
+                p.groups.push(g);
+                p.groups_on.insert(g);
+            },
+            cx,
+        )
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    assert!(window_has(cx, h, &format!("group-{g}")));
+    act(cx, h, |w, cx| {
+        w.hover(format!("group-{g}"), cx);
+        w.click(format!("group-x-{g}"), cx)
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.prefs.calendar.groups.contains(&g));
+        assert!(!s.prefs.calendar.groups_on.contains(&g));
+        assert!(
+            s.agenda.groups.iter().any(|x| x.id == g),
+            "the group itself stays"
+        );
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Members", cx));
     // Opened again, renamed, then deleted.
     act(cx, h, |w, cx| w.click(format!("group-row-{g}"), cx));
     act(cx, h, |w, cx| w.click("group-delete", cx));

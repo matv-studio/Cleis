@@ -24,7 +24,7 @@ pub struct Guard {
 }
 
 fn dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("com", "matv-studio", "Cleis").map(|d| d.data_local_dir().into())
+    crate::folders::local_dir()
 }
 
 /// Takes the lock in `dir`; `None` when another copy holds it.

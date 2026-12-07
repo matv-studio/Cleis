@@ -1959,6 +1959,19 @@ impl CleisApp {
     /// Plans the removal of a message set directly in `Session::toast` (render calls it): a
     /// confirmation such as "Saved" goes after 1.5 s, anything else after 4 s.
     pub fn watch_toast(&mut self, cx: &mut Context<Self>) {
+        // D-209: a move of the data folder that did not happen, said once the window is open.
+        if let Phase::Main(s) = &mut self.phase
+            && s.toast.is_none()
+            && let Some(n) = crate::folders::take_notice()
+        {
+            s.toast = Some(
+                crate::trf!(
+                    "Cleis' data stays in its old folder: {}",
+                    crate::i18n::tr_dynamic(&n)
+                )
+                .into(),
+            );
+        }
         let Phase::Main(s) = &self.phase else { return };
         let Some(msg) = s.toast.clone() else {
             self.toast_seen = None;
@@ -2246,8 +2259,7 @@ pub fn forget_appearance() {
 }
 
 fn appearance_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("com", "matv-studio", "Cleis")
-        .map(|d| d.config_dir().join("appearance.json"))
+    crate::folders::appearance_file()
 }
 
 /// Theme and accent are not secret: kept in clear so the unlock screen already looks right.

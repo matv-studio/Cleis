@@ -13,6 +13,7 @@ pub mod editor;
 mod emoji_words;
 pub mod folder_org;
 pub mod folder_store;
+pub mod folders;
 pub mod format;
 pub mod github_login;
 pub mod host;

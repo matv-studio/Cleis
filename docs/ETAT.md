@@ -22,9 +22,9 @@
   puis correctif VPN.
   07/12 après-midi : audit des animations (D-204), bande du lecteur et défilement des dossiers
   médias (D-205), calendrier seul (D-206), propriétaire des espaces réservés et copie pour la clé
-  Super Admin (D-207), effacer les données d'une place (D-208). Pas de build Windows avant la
-  version 0.3.9 (demande de 11:25). Captures D-207 / D-208 (`space-members-reserved`,
-  `sync-erase-place`) à prendre : disque du conteneur plein.
+  Super Admin (D-207), effacer les données d'une place (D-208), dossiers sans « matv-studio » avec
+  déplacement vérifié (D-209), croix des groupes dans People (D-210). Pas de build Windows avant la
+  version 0.3.9 (demande de 11:25 ; build demandé à 12:19).
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).

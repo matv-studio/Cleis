@@ -2980,5 +2980,6 @@
   "Erase": "Effacer",
   "{} file": "{} fichier",
   "Not erased: {}": "Non effacé : {}",
-  "{}: data erased ({})": "{} : données effacées ({})"
+  "{}: data erased ({})": "{} : données effacées ({})",
+  "Cleis' data stays in its old folder: {}": "Les données de Cleis restent dans leur ancien dossier : {}"
 }

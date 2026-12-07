@@ -2795,6 +2795,22 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   compte gardée là ; GitHub : l'historique de la branche est ramené au dernier commit (`prune`
   1). Puis la place est déconnectée ; le coffre de cet ordinateur reste. Un autre ordinateur
   encore relié à la place y réécrira à sa prochaine synchronisation.
+- **D-209 (07/12/2026, demande de 12:28) — dossiers de Cleis sans le nom de l'éditeur.** Windows :
+  `%APPDATA%\Cleis` (coffre, fichiers à côté, sauvegardes, `appearance.json`) et
+  `%LOCALAPPDATA%\Cleis` (verrou de la copie en cours) ; Mac : `~/Library/Application
+  Support/Cleis`. Avant : `%APPDATA%\matv-studio\Cleis\data` (+ `config`) et
+  `~/Library/Application Support/com.matv-studio.Cleis`. Linux inchangé. Le premier démarrage de
+  la 0.3.9 (`folders::start`, avant le choix du coffre) : une 0.3.8 encore ouverte est priée de
+  quitter (sinon montrée, et la 0.3.9 s'arrête) ; si le nouveau dossier n'a pas de coffre, tout
+  l'ancien y est déplacé (renommé sur le même disque, sinon copié avec comparaison SHA-256 puis
+  l'original effacé). Contrôle intégré : `PRAGMA quick_check` du coffre avant et après, chaque
+  fichier présent à sa taille ; au moindre écart tout revient et Cleis ouvre le coffre à
+  l'ancienne place (message à l'ouverture, `migration.log` dans le nouveau dossier). Les chemins
+  des copies locales des places (`.sync.json`) suivent. Un serveur hébergé sur l'ordinateur
+  (`server*`, avec `server.db`) reste où il est : un service système peut le servir depuis ce
+  chemin ; l'ancien dossier ne garde alors que lui, sinon il est retiré.
+- **D-210 (07/12/2026, demande de 12:30) — retirer un groupe de Calendar › People** par sa croix
+  au survol, comme une personne ; le groupe lui-même reste (Settings › Members).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
