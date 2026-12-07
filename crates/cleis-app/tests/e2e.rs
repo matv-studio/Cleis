@@ -326,11 +326,13 @@ fn first_vault_in_a_chosen_folder(cx: &mut TestAppContext) {
     let (h, app) = open(cx, &dir.path().join("default").join("vault.cleis"));
     cx.run_until_parked();
     act(cx, h, |w, cx| w.click("local-only", cx));
-    assert!(window_has(cx, h, "first-place-path"));
+    assert!(window_has(cx, h, "first-place-label"));
     let chosen = dir.path().join("Documents");
     std::fs::create_dir_all(&chosen).unwrap();
     let c = chosen.clone();
     app.update(cx, move |a, cx| a.set_vault_place(c, cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "first-place-path"));
     let pw = "a long enough password";
     act(cx, h, |w, cx| {
         w.click("new-password", cx);

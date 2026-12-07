@@ -849,10 +849,9 @@ fn create_here(
                     |d, e| d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e)),
                 ),
         )
-        // D-211: where the vault goes, before it is made.
-        .child(place_choice(w, t, cx))
+        // D-211: where the vault goes, on the row of Create vault (no height added).
         .child(
-            div().flex().justify_end().child(
+            div().flex().items_center().gap(px(12.)).child(place_choice(w, t, cx)).child(
                 button("create", t, BtnKind::Primary, false)
                     .when(busy, |b| b.opacity(0.6))
                     .tooltip(tip(if to_account {
@@ -871,71 +870,85 @@ fn create_here(
         )
 }
 
-/// D-211: Cleis' data folder, or a folder of one's choice (its path under the switch).
+/// D-211: Cleis' data folder, or a folder of one's choice (its path in the tooltip, and under
+/// the switch once chosen).
 fn place_choice(w: &crate::app::Welcome, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let custom = w.custom_place;
     let shown = if custom {
         w.place.clone()
     } else {
         crate::folders::data_dir()
-    };
-    section(t).child(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().flex_1().min_w_0().child(tr("Vault location")))
-                    .child(
-                        div().flex().child(crate::ui::slide_seg(
-                            "first-place",
-                            t,
-                            usize::from(custom),
-                            [
-                                (false, "first-place-default", "Default"),
-                                (true, "first-place-custom", "Choose…"),
-                            ]
-                            .map(|(v, id, label)| {
-                                crate::ui::seg_option(id, t, custom == v)
-                                    .px(px(10.))
-                                    .child(tr(label))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if v {
-                                            this.choose_vault_place(cx);
-                                        } else if let Phase::Welcome(w) = &mut this.phase {
-                                            w.custom_place = false;
-                                            w.error = None;
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .test_support()
-                                    .into_any_element()
-                            })
-                            .into(),
-                        )),
-                    ),
-            )
-            .child(
+    }
+    .map(|p| p.display().to_string());
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("first-place-label")
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(tr("Vault location"))
+                        .when_some(shown.clone(), |d, p| d.tooltip(tip_owned(p)))
+                        .test_support(),
+                )
+                .child(
+                    div().flex().child(crate::ui::slide_seg(
+                        "first-place",
+                        t,
+                        usize::from(custom),
+                        [
+                            (false, "first-place-default", "Default"),
+                            (true, "first-place-custom", "Choose…"),
+                        ]
+                        .map(|(v, id, label)| {
+                            crate::ui::seg_option(id, t, custom == v)
+                                .px(px(10.))
+                                .child(tr(label))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if v {
+                                        this.choose_vault_place(cx);
+                                    } else if let Phase::Welcome(w) = &mut this.phase {
+                                        w.custom_place = false;
+                                        w.error = None;
+                                        cx.notify();
+                                    }
+                                }))
+                                .test_support()
+                                .into_any_element()
+                        })
+                        .into(),
+                    )),
+                ),
+        )
+        .when(custom, |d| {
+            d.child(
                 div()
                     .id("first-place-path")
-                    .text_size(TEXT_SM)
+                    .text_size(TEXT_XS)
                     .text_color(t.text_muted)
                     .font_family(FONT_MONO)
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .child(
-                        shown
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_else(|| tr("No folder chosen").to_owned()),
-                    )
+                    .child(shown.unwrap_or_else(|| tr("No folder chosen").to_owned()))
                     .test_support(),
-            ),
-    )
+            )
+        })
+}
+
+fn tip_owned(
+    text: String,
+) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
+    crate::ui::tip(text)
 }
 
 impl CleisApp {
