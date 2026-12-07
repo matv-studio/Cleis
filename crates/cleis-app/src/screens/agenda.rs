@@ -3245,9 +3245,9 @@ fn hour_column(
             .h(px((b - a) as f32 / 60. * HOUR_H))
             .rounded(px(6.))
             // 07/12/2026 (15:29): the hours chosen in the accent colour chosen.
-            .bg(t.primary.opacity(0.32))
-            .border_1()
-            .border_color(t.primary)
+            .bg(t.primary.opacity(0.55))
+            .border_2()
+            .border_color(t.focus)
             .px(px(8.))
             .py(px(4.))
             .text_size(TEXT_XS)
