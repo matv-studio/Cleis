@@ -485,6 +485,13 @@ pub struct CalendarPrefs {
     /// The sidebar and the right panel shown.
     pub sidebar: bool,
     pub panel: bool,
+    /// Week and Day with their hours (mockup 66b: the filter's Display hours; off by
+    /// default, 07/12/2026).
+    pub hours: bool,
+    /// The tasks hidden from the days (the filter's Tasks unticked, 07/12/2026).
+    pub no_tasks: bool,
+    /// No local calendar (mockup 66a): My calendar not made yet, or deleted.
+    pub no_local: bool,
     /// Outlook calendars and `.ics` links shown with mine (D-163).
     pub outside: Vec<crate::outside::OutsideCal>,
     /// Where a new event goes: `None` my calendar, `Some(key)` an Outlook calendar.
@@ -522,6 +529,9 @@ impl Default for CalendarPrefs {
             tables: Default::default(),
             sidebar: true,
             panel: true,
+            hours: false,
+            no_tasks: false,
+            no_local: false,
             outside: Vec::new(),
             new_in: None,
             publish: Default::default(),

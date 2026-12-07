@@ -263,6 +263,12 @@ fn main() {
                                             .map(|t| t.id);
                                     }
                                     "team" => s.prefs.calendar.view = "team".into(),
+                                    // Mockup 66b: Week or Day with their hours.
+                                    "week-hours" => s.prefs.calendar.hours = true,
+                                    "day-hours" => {
+                                        s.prefs.calendar.hours = true;
+                                        s.prefs.calendar.span = "day".into();
+                                    }
                                     // 07/12/2026: the Team view's tasks, a colleague's among them.
                                     "team-tasks" => {
                                         s.prefs.calendar.view = "team".into();

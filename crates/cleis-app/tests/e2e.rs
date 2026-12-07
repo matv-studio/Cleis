@@ -5793,7 +5793,10 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     });
     // The month, the weekends: kept in the preferences.
     act(cx, h, |w, cx| w.click("span-month", cx));
-    act(cx, h, |w, cx| w.click("cal-weekends", cx));
+    act(cx, h, |w, cx| {
+        w.click("cal-filter", cx);
+        w.click("cal-filter-weekends", cx)
+    });
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.prefs.calendar.span, "month");
@@ -5807,7 +5810,10 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, "new-event"));
     act(cx, h, |w, cx| w.click("new-work-arrow", cx));
     assert!(window_has(cx, h, "new-event"));
-    act(cx, h, |w, cx| w.click("cal-weekends", cx));
+    act(cx, h, |w, cx| {
+        w.click("cal-filter", cx);
+        w.click("cal-filter-weekends", cx)
+    });
     assert!(!window_has(cx, h, "new-event"));
 }
 
@@ -8463,6 +8469,113 @@ fn table_rows_ticked_duplicated_deleted(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[0]), cx));
     act(cx, h, |w, cx| w.click("lib-ticked-delete", cx));
     assert_eq!(count(cx), before + 1);
+}
+
+/// Mockup 66b: the hours of Week and Day. A double click in the hours makes an event of an
+/// hour there; hours swept open a menu (event or task over them); the filter, opened by the
+/// pointer, hides the hours and brings them back, and the tasks (07/12/2026).
+#[gpui_kit::test]
+fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
+    use cleis_app::screens::agenda::today;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let day = today();
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.day = day;
+        s.prefs.calendar.span = "day".into();
+        s.prefs.calendar.weekends = true;
+        s.prefs.calendar.hours = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let col = format!("hours-{day}");
+    assert!(window_has(cx, h, &col), "the hours of the day");
+    // A double click at 10:30 (48 px an hour): an event from 10:30 to 11:30.
+    act(cx, h, |w, cx| {
+        w.click_with_options(
+            col.clone(),
+            gpui_kit::test::ClickOptions::new()
+                .with_count(2)
+                .with_offset(gpui_kit::point(
+                    gpui_kit::px(40.),
+                    gpui_kit::px(10.5 * 48. + 4.),
+                )),
+            cx,
+        )
+    });
+    let form = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda
+                .form
+                .as_ref()
+                .map(|f| (f.start, f.end, f.time, f.duration, f.all_day))
+        })
+    };
+    let (start, end, _, _, all_day) = form(cx).expect("the form of a new event");
+    assert!(!all_day);
+    assert_eq!((start, end), (10 * 60 + 30, 11 * 60 + 30));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // Hours swept from 09:00 to 10:45: the menu, then a task over them.
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.form = None;
+        s.agenda.hour_pick = Some((
+            day,
+            9 * 60,
+            11 * 60,
+            gpui_kit::point(gpui_kit::px(500.), gpui_kit::px(400.)),
+        ));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "hour-new-event"));
+    act(cx, h, |w, cx| w.click("hour-new-task", cx));
+    let (_, _, time, duration, _) = form(cx).expect("the form of a new task");
+    assert_eq!((time, duration), (Some(9 * 60), 120));
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.form = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // The filter opens under the pointer; Display hours off: no hours left.
+    act(cx, h, |w, cx| w.hover("cal-filter", cx));
+    assert!(window_has(cx, h, "cal-filter-menu"));
+    act(cx, h, |w, cx| w.click("cal-filter-hours", cx));
+    assert!(!window_has(cx, h, &col));
+    let hours = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.prefs.calendar.hours
+    });
+    assert!(!hours);
+    act(cx, h, |w, cx| w.click("cal-filter-hours", cx));
+    assert!(window_has(cx, h, &col));
+    // Tasks unticked: no task card left in the day, the events stay.
+    let task_cards = |cx: &mut TestAppContext| {
+        let ids: Vec<String> = app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda
+                .tasks
+                .iter()
+                .filter(|k| k.on(day))
+                .map(|k| format!("tk-{}-{day}", k.id))
+                .collect()
+        });
+        ids.iter().filter(|id| window_has(cx, h, id)).count()
+    };
+    assert!(task_cards(cx) > 0, "the demo's tasks of today");
+    act(cx, h, |w, cx| w.click("cal-filter-tasks", cx));
+    assert_eq!(task_cards(cx), 0);
+    act(cx, h, |w, cx| w.click("cal-filter-tasks", cx));
+    assert!(task_cards(cx) > 0);
 }
 
 /// A card shown in the calendar closes on a click in the void of a day (30/11/2026).
@@ -11409,7 +11522,7 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         w.input("Kept draft", cx);
     });
     // A click beside it: closed, kept.
-    act(cx, h, |w, cx| w.click("cal-weekends", cx));
+    act(cx, h, |w, cx| w.click("cal-filter", cx));
     assert!(!window_has(cx, h, "work-form"));
     act(cx, h, |w, cx| w.click("new-work", cx));
     let title = |cx: &mut TestAppContext| {

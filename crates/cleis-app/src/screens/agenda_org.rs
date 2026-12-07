@@ -1366,7 +1366,14 @@ fn person_line(
                 cx,
             ));
         }
-        for k in s.agenda.tasks.iter().filter(|k| k.on(day) && k.done_by(m)) {
+        // The filter's Tasks unticked (07/12/2026): events only.
+        let tasks = !s.prefs.calendar.no_tasks;
+        for k in s
+            .agenda
+            .tasks
+            .iter()
+            .filter(|k| tasks && k.on(day) && k.done_by(m))
+        {
             cell = cell.child(team_card(
                 &lane,
                 s,
@@ -1405,7 +1412,7 @@ fn person_line(
                 .agenda
                 .tasks
                 .iter()
-                .filter(|k| k.on(day) && !is_calendar(&s.agenda, k.space))
+                .filter(|k| tasks && k.on(day) && !is_calendar(&s.agenda, k.space))
             {
                 cell = cell.child(team_card(
                     &lane,
@@ -1421,7 +1428,10 @@ fn person_line(
                 ));
             }
         } else {
-            for mi in mirror_items(s, m, day) {
+            for mi in mirror_items(s, m, day)
+                .into_iter()
+                .filter(|i| tasks || !i.is_task())
+            {
                 cell = cell.child(team_card(
                     &lane,
                     s,
@@ -2390,6 +2400,36 @@ fn moved_event(e: &Event, edge: Edge, day: i64) -> Event {
     e
 }
 
+/// Mockup 66b: an event moved to minute `m` of its day (its length kept), or its end set there.
+fn at_minute_event(mut e: Event, edge: Edge, m: Option<u16>) -> Event {
+    let Some(m) = m else { return e };
+    match edge {
+        Edge::Move => {
+            let len = match (e.start, e.end) {
+                (Some(a), Some(b)) if b > a => b - a,
+                _ => 60,
+            };
+            e.start = Some(m);
+            e.end = Some((m + len).min(24 * 60 - 5));
+        }
+        Edge::End => {
+            let a = e.start.unwrap_or(m);
+            e.end = Some((m + 15).max(a + 15).min(24 * 60 - 5));
+            e.end_day = e.day;
+        }
+        Edge::Start => {}
+    }
+    e
+}
+
+/// A task moved to minute `m` of its day.
+fn at_minute_task(mut k: Task, edge: Edge, m: Option<u16>) -> Task {
+    if let (Some(m), Edge::Move) = (m, edge) {
+        k.time = Some(m);
+    }
+    k
+}
+
 /// A task as it would be dropped on `day`.
 fn moved_task(k: &Task, edge: Edge, day: i64) -> Task {
     let mut k = k.clone();
@@ -2714,14 +2754,15 @@ impl CleisApp {
             return;
         }
         ui.preview_at = Some(key);
+        let m = ui.drop_minute;
         ui.preview_event = d
             .event
             .and_then(|id| ui.events.iter().find(|e| e.id == id))
-            .map(|e| moved_event(e, d.edge, day));
+            .map(|e| at_minute_event(moved_event(e, d.edge, day), d.edge, m));
         ui.preview_task = d
             .task
             .and_then(|id| ui.tasks.iter().find(|k| k.id == id))
-            .map(|k| moved_task(k, d.edge, day));
+            .map(|k| at_minute_task(moved_task(k, d.edge, day), d.edge, m));
         cx.notify();
     }
 
@@ -2748,11 +2789,13 @@ impl CleisApp {
         s.agenda.preview_at = None;
         s.agenda.preview_event = None;
         s.agenda.preview_task = None;
+        // Mockup 66b: dropped in the hours, at that minute.
+        let m = s.agenda.drop_minute.take();
         let result = if let Some(id) = d.event {
             let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == id) else {
                 return;
             };
-            *e = moved_event(e, d.edge, day);
+            *e = at_minute_event(moved_event(e, d.edge, day), d.edge, m);
             e.updated = now;
             let e = e.clone();
             s.vault.put_event(&e)
@@ -2760,7 +2803,7 @@ impl CleisApp {
             let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == id) else {
                 return;
             };
-            *k = moved_task(k, d.edge, day);
+            *k = at_minute_task(moved_task(k, d.edge, day), d.edge, m);
             k.updated = now;
             let k = k.clone();
             s.vault.put_task(&k)

@@ -557,3 +557,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `folders_follow(s, page, &avant)` (blocs Folder avant / après) ; `trash_page` retire les blocs
   qui montrent l'élément, `restore_page` en remet un. L'arbre (`kids_of`) saute le contenu des
   dossiers médias et les dossiers qu'une page montre.
+- Heures de Week / Day (D-213) : `CalendarPrefs::hours` (éteint par défaut) ; `hour_grid`
+  (`cal-hours`), `hour_column` (`hours-<jour>`), bande sans heure `cal-untimed` (cellules
+  `drop-<jour>` toujours là) ; balayage `hour_drag` → `hour_pick` (`hour_menu`) ; un lâcher
+  pose `drop_minute`. Essais : `click_with_options` (décalage, `with_count(2)`) dans
+  `hours-<jour>` ; démo `--cal week-hours|day-hours`, `--menu cal-filter|hours-swept`. Le
+  filtre (`cal-filter`, survol) : `cal-filter-weekends`, `-hours`, `-tasks`
+  (`CalendarPrefs::no_tasks`, appliqué dans `shown()` et la vue Team).

@@ -2831,6 +2831,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   l'interrupteur dit si un calendrier sert dans Cleis (`OutsideCal::used`) ; éteint, il n'est
   plus dans la barre latérale (la case de la barre reste « montré / caché »). Le calendrier de
   l'organisation s'appelle Team Planning.
+- **D-213 (07/12/2026, maquette 66b validée à 14:59, revue à 15:20) — heures de Week et Day,
+  filtre.** Week et Day peuvent montrer les heures comme Teams (48 px l'heure, gouttière des
+  heures, matin montré d'abord) : une carte horaire est à son heure et aussi haute qu'elle dure
+  (colonnes côte à côte quand elles se chevauchent), une poignée en bas change sa fin, un
+  glisser la pose à un quart d'heure ; ce qui n'a pas d'heure (tâche du jour, journée entière)
+  est dans une bande au-dessus, toujours là (on y lâche une carte pour lui ôter son heure).
+  Balayer des heures ouvre un menu « New event · 09:00–11:00 / New task · 2h » ; double clic :
+  un événement d'une heure. Le filtre (icône de la barre, ouvert au survol, fermé quand la
+  souris le quitte) remplace l'interrupteur Weekends : Display weekends, Display hours (Week et
+  Day seulement), Tasks. **Heures éteintes par défaut** (`CalendarPrefs::hours`, 15:20) ; les
+  boutons des deux panneaux restent dans la barre (pas de case dans le filtre, 15:20). Tasks
+  décoché : plus aucune tâche dans les jours, les miennes ni celles des collègues (vue Team
+  comprise ; la charge de la vue Team les compte encore), le panneau My Tasks inchangé.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

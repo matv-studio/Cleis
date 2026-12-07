@@ -5758,6 +5758,23 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         "people" => app.toggle_picker(window, cx),
+        // Mockup 66b: the filter's menu, and hours swept with their menu.
+        "cal-filter" => {
+            if let Some(s) = app.session() {
+                s.agenda.filter_open = true;
+            }
+        }
+        "hours-swept" => {
+            if let Some(s) = app.session() {
+                let day = crate::screens::agenda::today();
+                s.agenda.hour_pick = Some((
+                    day,
+                    9 * 60,
+                    11 * 60,
+                    gpui_kit::point(gpui_kit::px(560.), gpui_kit::px(560.)),
+                ));
+            }
+        }
         "share" => {
             if let Some(s) = app.session() {
                 s.agenda.share_menu = true;

@@ -123,6 +123,188 @@ pub struct AgendaUi {
     /// The month's cards and the Team view's, gliding to a new day (D-183).
     pub month_flip: crate::ui::Flip,
     pub team_flip: crate::ui::Flip,
+    /// Mockup 66b: each day's column of hours as last drawn (its bounds, for the pointer).
+    pub hour_cols: std::rc::Rc<
+        std::cell::RefCell<std::collections::HashMap<i64, gpui_kit::Bounds<gpui_kit::Pixels>>>,
+    >,
+    /// The hours being swept by the pointer: (day, from, to) in minutes.
+    pub hour_drag: Option<(i64, u16, u16)>,
+    /// The hours swept, their menu open at the pointer: (day, from, to, where).
+    pub hour_pick: Option<(i64, u16, u16, gpui_kit::Point<gpui_kit::Pixels>)>,
+    /// The minute a card is dragged over in the hours (moved there, or its end set there).
+    pub drop_minute: Option<u16>,
+    /// The hours scrolled to the morning once.
+    pub hours_placed: std::cell::Cell<bool>,
+    /// The filter's menu (mockup 66b), open while the pointer is over it (its button, its menu).
+    pub filter_open: bool,
+    pub filter_over: [bool; 2],
+}
+
+/// Mockup 66b: the filter of the calendar's bar; its menu opens while the pointer is over it
+/// and closes when it leaves (both the button and the menu).
+fn filter_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let p = &s.prefs.calendar;
+    let open = s.agenda.filter_open;
+    let hours_apply = p.view != "team" && p.span != "month";
+    let row = |id: &'static str,
+               label: &'static str,
+               on: bool,
+               f: fn(&mut cleis_core::settings::CalendarPrefs)| {
+        div()
+            .id(id)
+            .h(px(30.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_SM)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(crate::ui::tick_box(t, on))
+            .child(tr(label))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.calendar_prefs(f, cx)
+            }))
+            .test_support()
+    };
+    let menu = menu_box(t)
+        .id("cal-filter-menu")
+        .top(px(30.))
+        .right_0()
+        .w(px(220.))
+        .child(row(
+            "cal-filter-weekends",
+            "Display weekends",
+            p.weekends,
+            |p| p.weekends = !p.weekends,
+        ))
+        .when(hours_apply, |d| {
+            d.child(row("cal-filter-hours", "Display hours", p.hours, |p| {
+                p.hours = !p.hours
+            }))
+        })
+        .child(row("cal-filter-tasks", "Tasks", !p.no_tasks, |p| {
+            p.no_tasks = !p.no_tasks
+        }))
+        .on_hover(cx.listener(|this, over: &bool, _, cx| this.filter_hover(1, *over, cx)))
+        .test_support();
+    div()
+        .relative()
+        .child(
+            icon_button("cal-filter", t, "filter", false)
+                .on_hover(cx.listener(|this, over: &bool, _, cx| this.filter_hover(0, *over, cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.agenda.filter_open = true;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(open, |d| {
+            d.child(gpui_kit::deferred(crate::ui::drop_in(menu)).with_priority(2))
+        })
+}
+
+impl CleisApp {
+    /// The pointer over the filter's button (`which` 0) or its menu (1): open, or closed a
+    /// moment after it has left both.
+    pub fn filter_hover(&mut self, which: usize, over: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.agenda.filter_over[which] = over;
+        if over {
+            if !s.agenda.filter_open {
+                s.agenda.filter_open = true;
+                cx.notify();
+            }
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(180))
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session()
+                    && s.agenda.filter_over == [false, false]
+                    && s.agenda.filter_open
+                {
+                    s.agenda.filter_open = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+/// Height of an hour in Week and Day (mockup 66b).
+pub const HOUR_H: f32 = 48.;
+/// The hours' gutter, left of the days.
+pub const GUTTER: f32 = 48.;
+
+/// Start and end (minutes) of an item placed in the hours; `None`: no time (the band above).
+fn timed(it: &Item) -> Option<(u16, u16)> {
+    let day_end = 24 * 60;
+    match it {
+        Item::Event(e) => {
+            let a = e.start?;
+            let b = e.end.filter(|b| *b > a).unwrap_or(a + 60);
+            Some((a, b.min(day_end)))
+        }
+        Item::Task(k) => {
+            let a = k.time?;
+            let d = k.duration.unwrap_or(30).max(15) as u16;
+            Some((a, (a + d).min(day_end)))
+        }
+        Item::Mirror(m, _) => {
+            let a = m.start?;
+            let b = m
+                .end
+                .filter(|b| *b > a)
+                .unwrap_or(a + m.minutes.unwrap_or(60) as u16);
+            Some((a, b.min(day_end)))
+        }
+    }
+}
+
+/// Items of a day placed side by side where they overlap: (item, from, to, column, columns).
+fn hour_lanes<'a>(mut v: Vec<(Item<'a>, u16, u16)>) -> Vec<(Item<'a>, u16, u16, usize, usize)> {
+    v.sort_by_key(|(it, a, b)| (*a, std::cmp::Reverse(*b), it.title().to_lowercase()));
+    let mut out = vec![];
+    let mut cluster: Vec<(Item, u16, u16, usize)> = vec![];
+    let mut cluster_end = 0u16;
+    let flush = |cluster: &mut Vec<(Item<'a>, u16, u16, usize)>, out: &mut Vec<_>| {
+        let n = cluster.iter().map(|c| c.3 + 1).max().unwrap_or(1);
+        for (it, a, b, c) in cluster.drain(..) {
+            out.push((it, a, b, c, n));
+        }
+    };
+    for (it, a, b) in v {
+        if !cluster.is_empty() && a >= cluster_end {
+            flush(&mut cluster, &mut out);
+        }
+        // The first column free at `a`.
+        let mut col = 0;
+        while cluster.iter().any(|c| c.3 == col && c.2 > a) {
+            col += 1;
+        }
+        cluster_end = if cluster.is_empty() {
+            b
+        } else {
+            cluster_end.max(b)
+        };
+        cluster.push((it, a, b, col));
+    }
+    flush(&mut cluster, &mut out);
+    out
+}
+
+/// The minute under a vertical position in a day's hours (to the quarter below).
+fn minute_at(top: f32, y: f32) -> u16 {
+    let m = ((y - top) / HOUR_H * 60.).clamp(0., 24. * 60. - 15.);
+    ((m as u16) / 15) * 15
 }
 
 /// One change of the calendar to undo: each record as it was before (`None`: it did not exist).
@@ -641,6 +823,11 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
         })
         .collect();
     out.mirrors = mirrors;
+    // The filter's Tasks unticked (07/12/2026): events only, mine and the others'.
+    if s.prefs.calendar.no_tasks {
+        out.tasks.clear();
+        out.mirrors.retain(|(i, _)| !i.is_task());
+    }
     out
 }
 
@@ -1098,7 +1285,8 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 .children(above.map(|a| over(a, t)))
                                 .when(!s.agenda.several.is_empty(), |d| {
                                     d.child(picked_bar(s, t, cx))
-                                }),
+                                })
+                                .children(hour_menu(s, t, cx)),
                         ),
                 )
                 .children(beside),
@@ -1742,17 +1930,12 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let txt = |l: &'static str| tr(l).chars().count() as f32 * 7.6;
     let seg = |ls: &[&'static str]| ls.iter().map(|l| txt(l) + 22.).sum::<f32>() + 6.;
     let has_search = s.agenda.search.is_some();
-    let panel_btn = if view != "team" { 36. } else { 0. };
-    let fixed = 24.
-        + 36.
-        + (txt("Today") + 32.)
-        + 72.
-        + seg(&["Day", "Week", "Month"])
-        + panel_btn
-        + 8. * 7.;
+    // Mockup 66b: the filter in place of Weekends; the two side buttons kept (07/12/2026).
+    let fixed =
+        24. + 36. + 36. + (txt("Today") + 32.) + 72. + seg(&["Day", "Week", "Month"]) + 8. * 8.;
     let views_full = seg(&["Grid", "Team"]);
     let views_icons = 70.;
-    let weekends_full = txt("Weekends") + 46.;
+    let weekends_full = 36.;
     let search_full = if has_search { 208. } else { 0. };
     let search_min = if has_search { 138. } else { 0. };
     let level = if fixed + views_full + weekends_full + search_full <= room {
@@ -1762,7 +1945,6 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     } else {
         2
     };
-    let compact = level >= 1;
     let icons_only = level >= 2;
     // The search takes what is left, 130 to 200 px.
     let search_w = if level == 0 {
@@ -1850,22 +2032,8 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .child(search_box(st, "cal-search", t, cx)),
             )
         })
-        .child(
-            div()
-                .id("cal-weekends")
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .cursor_pointer()
-                .text_color(t.text_muted)
-                .when(!compact, |d| d.child(tr("Weekends")))
-                .when(compact, |d| d.tooltip(tip(tr("Weekends"))))
-                .child(switch("cal-weekends-switch", t, p.weekends))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.calendar_prefs(|p| p.weekends = !p.weekends, cx)
-                }))
-                .test_support(),
-        )
+        // Mockup 66b: what is shown, in the filter's menu (open while the pointer is over it).
+        .child(filter_menu(s, t, cx))
         .child(span_box)
         .children(views)
         // The Team view keeps the panel (D-184), and so its button (03/12/2026).
@@ -1898,6 +2066,19 @@ fn card(
     item: Item,
     day: i64,
     line: bool,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    card_sized(s, t, item, day, line, None, cx)
+}
+
+/// A card; `height`: placed in the hours (mockup 66b), as tall as it lasts.
+fn card_sized(
+    s: &Session,
+    t: &Tokens,
+    item: Item,
+    day: i64,
+    line: bool,
+    height: Option<f32>,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
     use super::agenda_org::{CardDrag, Edge, card_ghost, member};
@@ -2038,37 +2219,41 @@ fn card(
                 d.child(div().flex_none().child(faces_named(s, t, &people, named)))
             });
     } else {
+        let short = height.is_some_and(|h| h < 36.);
         d = d
-            .py(px(5.))
+            .py(px(if short { 1. } else { 5. }))
+            .when_some(height, |d, h| d.h(px(h)))
             .flex()
             .flex_col()
             .text_size(TEXT_SM)
             .child(name)
             // D-184: every card the same height (its second line even empty), as long as the
             // day has room; the thin card otherwise.
-            .child(
-                div()
-                    .h(px(18.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .mt(px(1.))
-                    .text_size(TEXT_XS)
-                    .text_color(t.text_muted)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(meta.clone()),
-                    )
-                    .children(private.then(|| icon("lock", 11., t.text_faint)))
-                    .when(!people.is_empty() || !named.is_empty(), |d| {
-                        d.child(faces_named(s, t, &people, named))
-                    }),
-            );
+            .when(!short, |d| {
+                d.child(
+                    div()
+                        .h(px(18.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .mt(px(1.))
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_muted)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(meta.clone()),
+                        )
+                        .children(private.then(|| icon("lock", 11., t.text_faint)))
+                        .when(!people.is_empty() || !named.is_empty(), |d| {
+                            d.child(faces_named(s, t, &people, named))
+                        }),
+                )
+            });
     }
     if mirror {
         let who = match item {
@@ -2153,8 +2338,24 @@ fn card(
                 }
             }),
         )
-        .child(handle(Edge::Start))
-        .child(handle(Edge::End))
+        .when(height.is_none(), |d| {
+            d.child(handle(Edge::Start)).child(handle(Edge::End))
+        })
+        // Mockup 66b: in the hours, its lower edge sets its end.
+        .when(height.is_some() && event.is_some(), |d| {
+            d.child(
+                div()
+                    .id(SharedString::from(format!("{id}-end")))
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(6.))
+                    .cursor_row_resize()
+                    .on_drag(drag(Edge::End), card_ghost)
+                    .test_support(),
+            )
+        })
         .test_support()
         .into_any_element()
 }
@@ -2431,6 +2632,12 @@ fn drop_cell_as(
             move |this, ev: &gpui_kit::DragMoveEvent<super::agenda_org::CardDrag>, _, cx| {
                 if ev.bounds.contains(&ev.event.position) {
                     let d = ev.drag(cx).clone();
+                    if let Some(s) = this.session()
+                        && s.agenda.drop_minute.is_some()
+                    {
+                        s.agenda.drop_minute = None;
+                        s.agenda.preview_at = None;
+                    }
                     this.drag_hover(&d, day, cx);
                 }
             },
@@ -2464,8 +2671,29 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             }
         }
     }
+    // Mockup 66b: the hours, unless the filter's Display hours is unticked.
+    let hours = p.hours;
+    let gutter = |d: Div| {
+        if hours {
+            div()
+                .flex()
+                .flex_none()
+                .child(
+                    div()
+                        .w(px(GUTTER))
+                        .flex_none()
+                        .border_r_1()
+                        .border_color(t.line),
+                )
+                .child(d.flex_1().min_w_0())
+        } else {
+            d
+        }
+    };
     let mut heads = div().flex_none().flex().border_b_1().border_color(t.line);
     let mut bodies = div().flex_1().min_h_0().flex();
+    let mut hour_cols = div().flex_1().min_w_0().flex();
+    let mut untimed_row = div().flex_none().flex().border_b_1().border_color(t.line);
     for (ix, &day) in days.iter().enumerate() {
         let is_today = day == now;
         let (_, _, dd) = work::ymd(day);
@@ -2508,6 +2736,53 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         }),
                 ),
         );
+        if hours {
+            let (timed_items, rest): (Vec<_>, Vec<_>) = on_day(&sh, day)
+                .into_iter()
+                .filter(|i| !i.long())
+                .partition(|i| timed(i).is_some());
+            // Without a time (a task to do that day, an event of the whole day): the band.
+            // Always there, slim when empty: a card dropped there loses its time; a double
+            // click makes a new item without a time (like the days without hours).
+            let mut cell = day_hover(drop_cell(div(), t, day, cx), day, false, cx)
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Right,
+                    super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
+                )
+                .min_h(px(26.))
+                .p(px(3.))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .when(edge, |d| d.border_r_1().border_color(t.line))
+                .on_click(
+                    cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                        if ev.click_count() >= 2 {
+                            this.open_new_on(this.last_kind(), Some(day), window, cx);
+                        } else {
+                            this.close_work_detail(cx);
+                        }
+                    }),
+                );
+            for it in rest {
+                cell = cell.child(card(s, t, it, day, true, cx));
+            }
+            untimed_row = untimed_row.child(cell.test_support());
+            let placed: Vec<_> = timed_items
+                .into_iter()
+                .filter_map(|it| timed(&it).map(|(a, b)| (it, a, b)))
+                .collect();
+            hour_cols = hour_cols.child(hour_column(
+                s,
+                t,
+                day,
+                edge,
+                is_today,
+                hour_lanes(placed),
+                cx,
+            ));
+            continue;
+        }
         let mut body = day_hover(drop_cell(div(), t, day, cx), day, false, cx)
             .on_mouse_down(
                 gpui_kit::MouseButton::Right,
@@ -2558,15 +2833,19 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         }
         bodies = bodies.child(body.test_support());
     }
+    if hours {
+        bodies = hour_grid(s, t, hour_cols, cx);
+    }
     let main = div()
         .flex_1()
         .min_w_0()
+        .min_h_0()
         .flex()
         .flex_col()
-        .child(heads)
+        .child(gutter(heads))
         // From Cleis stays at the very top, above the cards over several days (30/11/2026).
         .when(!all.is_empty(), |d| {
-            let mut row = div().flex_none().flex().border_b_1().border_color(t.line);
+            let mut row = div().flex().border_b_1().border_color(t.line);
             for (ix, &day) in days.iter().enumerate() {
                 let mut cell = div()
                     .flex_1()
@@ -2581,13 +2860,24 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 }
                 row = row.child(cell);
             }
-            d.child(row)
+            d.child(gutter(row))
         })
         // Full cards over several days while they leave the days most of the height.
         .children({
             let n_lanes = lanes(long.clone(), &days).len() as f32;
             let tall = n_lanes * LANE_TALL <= (s.win_h - 200.) * 0.35;
-            lanes_area(s, t, long, &days, tall, cx)
+            lanes_area(s, t, long, &days, tall, cx).map(gutter)
+        })
+        .when(hours, |d| {
+            d.child(gutter(
+                div().flex_none().child(
+                    div()
+                        .id("cal-untimed")
+                        .max_h(px(118.))
+                        .overflow_y_scroll()
+                        .child(untimed_row),
+                ),
+            ))
         })
         .child(bodies);
     crate::marquee::begin("cal");
@@ -2625,6 +2915,352 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         );
     }
     row
+}
+
+/// Mockup 66b: the hours of the days shown, in one area that scrolls (the morning shown first),
+/// the hours' labels on its left.
+fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> Div {
+    let handle = s.scrolls.handle("cal-hours");
+    // The morning shown first, once the hours are laid out (their height known).
+    if !s.agenda.hours_placed.get() {
+        if f32::from(handle.max_offset().y) > 0. {
+            s.agenda.hours_placed.set(true);
+            let at = (7.5 * HOUR_H).min(f32::from(handle.max_offset().y));
+            handle.set_offset(gpui_kit::point(px(0.), px(-at)));
+        } else {
+            cx.notify();
+        }
+    }
+    let mut labels = div()
+        .w(px(GUTTER))
+        .flex_none()
+        .relative()
+        .h(px(24. * HOUR_H))
+        .border_r_1()
+        .border_color(t.line);
+    for h in 1..24 {
+        labels = labels.child(
+            div()
+                .absolute()
+                .top(px(h as f32 * HOUR_H - 7.))
+                .right(px(6.))
+                .text_size(TEXT_XS)
+                .text_color(t.text_faint)
+                .child(format!("{h:02}:00")),
+        );
+    }
+    div().flex_1().min_h_0().flex().child(
+        div()
+            .id("cal-hours")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&handle)
+            .child(div().h(px(24. * HOUR_H)).flex().child(labels).child(cols))
+            .test_support(),
+    )
+}
+
+/// One day of the hours: its lines, its cards at their time and as tall as they last, the
+/// hours swept by the pointer (a new event or task there), cards dropped at a time.
+fn hour_column(
+    s: &Session,
+    t: &Tokens,
+    day: i64,
+    edge: bool,
+    is_today: bool,
+    placed: Vec<(Item, u16, u16, usize, usize)>,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let cells = s.agenda.hour_cols.clone();
+    let lit = t.accent_soft;
+    let mut col = div()
+        .id(SharedString::from(format!("hours-{day}")))
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .when(edge, |d| d.border_r_1().border_color(t.line))
+        .child(
+            gpui_kit::canvas(
+                move |b, _, _| {
+                    cells.borrow_mut().insert(day, b);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        );
+    for h in 1..24 {
+        col = col.child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(h as f32 * HOUR_H))
+                .h(px(1.))
+                .bg(t.line.opacity(0.6)),
+        );
+    }
+    // Now, on today's column.
+    if is_today {
+        use chrono::Timelike;
+        let n = chrono::Local::now();
+        let m = n.hour() as f32 * 60. + n.minute() as f32;
+        col = col.child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(m / 60. * HOUR_H))
+                .h(px(2.))
+                .bg(t.danger_text),
+        );
+    }
+    // The hours swept by the pointer.
+    let sweep = s
+        .agenda
+        .hour_drag
+        .filter(|d| d.0 == day)
+        .map(|(_, a, b)| (a.min(b), a.max(b) + 15))
+        .or_else(|| {
+            s.agenda
+                .hour_pick
+                .filter(|p| p.0 == day)
+                .map(|(_, a, b, _)| (a, b))
+        });
+    if let Some((a, b)) = sweep {
+        col = col.child(
+            div()
+                .absolute()
+                .left(px(3.))
+                .right(px(3.))
+                .top(px(a as f32 / 60. * HOUR_H))
+                .h(px((b - a) as f32 / 60. * HOUR_H))
+                .rounded(px(6.))
+                .bg(t.accent_soft)
+                .border_1()
+                .border_color(t.accent_text.opacity(0.7))
+                .px(px(8.))
+                .py(px(4.))
+                .text_size(TEXT_XS)
+                .text_color(t.accent_text)
+                .font_weight(W_MEDIUM)
+                .child(format!(
+                    "{} – {}",
+                    work::clock(a),
+                    work::clock(b.min(24 * 60 - 1))
+                )),
+        );
+    }
+    for (it, a, b, c, n) in placed {
+        let top = a as f32 / 60. * HOUR_H;
+        let h = ((b - a) as f32 / 60. * HOUR_H - 2.).max(18.);
+        let w = 1. / n as f32;
+        col = col.child(
+            div()
+                .absolute()
+                .top(px(top + 1.))
+                .h(px(h))
+                .left(gpui_kit::relative(c as f32 * w))
+                .w(gpui_kit::relative(w))
+                .px(px(2.))
+                .child(card_sized(s, t, it, day, false, Some(h), cx)),
+        );
+    }
+    let cells = s.agenda.hour_cols.clone();
+    let cells2 = s.agenda.hour_cols.clone();
+    let cells3 = s.agenda.hour_cols.clone();
+    let cells4 = s.agenda.hour_cols.clone();
+    col.drag_over::<super::agenda_org::CardDrag>(move |d, _, _, _| d.bg(lit.opacity(0.35)))
+        .on_drag_move::<super::agenda_org::CardDrag>(cx.listener(
+            move |this, ev: &gpui_kit::DragMoveEvent<super::agenda_org::CardDrag>, _, cx| {
+                if ev.bounds.contains(&ev.event.position) {
+                    let m = minute_at(f32::from(ev.bounds.top()), f32::from(ev.event.position.y));
+                    let d = ev.drag(cx).clone();
+                    if let Some(s) = this.session()
+                        && s.agenda.drop_minute != Some(m)
+                    {
+                        s.agenda.drop_minute = Some(m);
+                        s.agenda.preview_at = None;
+                    }
+                    this.drag_hover(&d, day, cx);
+                }
+            },
+        ))
+        .on_drop(
+            cx.listener(move |this, d: &super::agenda_org::CardDrag, _, cx| {
+                this.drop_card(d, day, cx)
+            }),
+        )
+        .on_mouse_down(
+            gpui_kit::MouseButton::Left,
+            cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                let Some(b) = cells.borrow().get(&day).copied() else {
+                    return;
+                };
+                let m = minute_at(f32::from(b.top()), f32::from(ev.position.y));
+                if let Some(s) = this.session() {
+                    s.agenda.hour_pick = None;
+                    s.agenda.hour_drag = Some((day, m, m));
+                }
+                cx.notify();
+            }),
+        )
+        .on_mouse_move(
+            cx.listener(move |this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
+                if ev.pressed_button != Some(gpui_kit::MouseButton::Left) {
+                    return;
+                }
+                let Some(b) = cells2.borrow().get(&day).copied() else {
+                    return;
+                };
+                let m = minute_at(f32::from(b.top()), f32::from(ev.position.y));
+                if let Some(s) = this.session()
+                    && let Some(d) = s.agenda.hour_drag.as_mut()
+                    && d.0 == day
+                    && d.2 != m
+                {
+                    d.2 = m;
+                    cx.notify();
+                }
+            }),
+        )
+        .on_mouse_up(
+            gpui_kit::MouseButton::Left,
+            cx.listener(move |this, ev: &gpui_kit::MouseUpEvent, window, cx| {
+                let _ = &cells3;
+                this.hours_released(day, ev.position, ev.click_count, window, cx);
+            }),
+        )
+        .on_mouse_up_out(
+            gpui_kit::MouseButton::Left,
+            cx.listener(move |this, _: &gpui_kit::MouseUpEvent, _, cx| {
+                let _ = &cells4;
+                if let Some(s) = this.session()
+                    && s.agenda.hour_drag.is_some_and(|d| d.0 == day)
+                {
+                    s.agenda.hour_drag = None;
+                    cx.notify();
+                }
+            }),
+        )
+        .test_support()
+}
+
+/// The menu of the hours swept (mockup 66b): a new event over them, or a task that long.
+pub(super) fn hour_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let (day, a, b, at) = s.agenda.hour_pick?;
+    let span = b - a;
+    let menu = menu_box(t)
+        .id("hour-menu")
+        .w(px(230.))
+        .child(
+            menu_item(
+                "hour-new-event",
+                t,
+                Some("calendar"),
+                crate::trf!(
+                    "New event · {}–{}",
+                    work::clock(a),
+                    work::clock(b.min(24 * 60 - 1))
+                ),
+                false,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.new_in_hours(FormKind::Event, day, a, b, window, cx)
+            }))
+            .test_support(),
+        )
+        .child(
+            menu_item(
+                "hour-new-task",
+                t,
+                Some("checkbox"),
+                crate::trf!("New task · {}", work::duration(u32::from(span))),
+                false,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.new_in_hours(FormKind::Task, day, a, b, window, cx)
+            }))
+            .test_support(),
+        );
+    Some(
+        gpui_kit::deferred(
+            gpui_kit::anchored()
+                .position(at)
+                .snap_to_window()
+                .child(crate::ui::drop_in(menu)),
+        )
+        .with_priority(2)
+        .into_any_element(),
+    )
+}
+
+impl CleisApp {
+    /// The pointer released over the hours: a sweep of at least a quarter opens its menu; a
+    /// double click makes an event for that hour.
+    pub fn hours_released(
+        &mut self,
+        day: i64,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let Some((d, a, b)) = s.agenda.hour_drag.take() else {
+            return;
+        };
+        if d != day {
+            cx.notify();
+            return;
+        }
+        let (from, to) = (a.min(b), a.max(b) + 15);
+        if a != b {
+            s.agenda.hour_pick = Some((day, from, to, at));
+            cx.notify();
+            return;
+        }
+        if clicks >= 2 {
+            let end = (from + 60).min(24 * 60 - 5);
+            self.new_in_hours(FormKind::Event, day, from, end, window, cx);
+            return;
+        }
+        self.close_work_detail(cx);
+        cx.notify();
+    }
+
+    /// The form of a new event or task over the hours chosen.
+    pub fn new_in_hours(
+        &mut self,
+        kind: FormKind,
+        day: i64,
+        from: u16,
+        to: u16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(s) = self.session() {
+            s.agenda.hour_pick = None;
+            s.agenda.hour_drag = None;
+        }
+        self.show_form(kind, None, None, Some(day), window, cx);
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            match kind {
+                FormKind::Event => {
+                    f.all_day = false;
+                    f.start = from;
+                    f.end = to.min(24 * 60 - 5);
+                }
+                _ => {
+                    f.time = Some(from);
+                    f.duration = u32::from(to - from);
+                }
+            }
+        }
+        cx.notify();
+    }
 }
 
 // ---------- month ----------
