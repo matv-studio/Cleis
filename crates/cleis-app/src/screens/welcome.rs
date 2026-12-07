@@ -395,7 +395,15 @@ fn opening_choice(
         .items_center()
         .gap_x(px(12.))
         .gap_y(px(10.))
-        .child(div().flex_1().min_w_0().child(tr("Unlock Cleis with")))
+        // Its own width, never squeezed: with a basis of 0 (flex_1) the line always "fits" and the
+        // label was cut to a few letters a line (Mac, French, 07/12/2026); grown to fill the line.
+        .child(
+            div()
+                .flex_grow(1.)
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .child(tr("Unlock Cleis with")),
+        )
         // The highlight slides to the way chosen (D-161).
         .child(crate::ui::slide_under("first-opening", t, chosen, seg))
 }

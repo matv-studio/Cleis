@@ -512,8 +512,18 @@ fn opening_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 ))),
         )
         .child(
+            // Same as the first screen: the label keeps its width, the choices go under it
+            // when both do not fit (Mac, French: four long choices, 07/12/2026).
             row(t, true)
-                .child(div().flex_1().min_w_0().child(tr("Unlock Cleis with")))
+                .flex_wrap()
+                .gap_y(px(10.))
+                .child(
+                    div()
+                        .flex_grow(1.)
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .child(tr("Unlock Cleis with")),
+                )
                 .child(seg),
         )
         // Mockup 37e: the PIN's length, the tries allowed, a new PIN.
