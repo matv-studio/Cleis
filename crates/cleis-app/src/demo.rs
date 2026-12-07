@@ -2738,7 +2738,7 @@ pub fn library_shot(
         }
         // Files (D-157).
         "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "protection"
-        | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" => {
+        | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" => {
             let folder = find(
                 app,
                 if what == "viewer-doc" {
@@ -2769,9 +2769,9 @@ pub fn library_shot(
                         }
                     }
                     "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "viewer-md"
-                    | "viewer-code" | "viewer-edit-md" => {
+                    | "viewer-code" | "viewer-edit-md" | "viewer-pdf-text" => {
                         let ext = match what {
-                            "viewer" => "pdf",
+                            "viewer" | "viewer-pdf-text" => "pdf",
                             "viewer-sheet" => "csv",
                             "viewer-image" => "png",
                             "viewer-md" | "viewer-edit-md" => "md",
@@ -2783,6 +2783,12 @@ pub fn library_shot(
                         }
                         if what == "viewer-edit-md" {
                             crate::screens::lib_files::demo_edit_when_read(app, window, cx);
+                        }
+                        if what == "viewer-pdf-text"
+                            && let Some(v) =
+                                app.session().and_then(|s| s.library.files.viewer.as_mut())
+                        {
+                            v.pdf.demo = true;
                         }
                     }
                     "protection" => {

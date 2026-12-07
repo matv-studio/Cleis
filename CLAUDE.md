@@ -474,6 +474,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   montrée, `None` (My calendar) si `Solo::Mine`. Fin d'une tâche : `WorkForm::until`,
   `picking_end` (`form_date` rend vrai tant que le menu reste ouvert). Démo : `--menu
   task-range`, `mine-alone`.
+- Texte d'un PDF (D-202) : `pdf_text.rs` (périphérique hayro qui garde les glyphes, lignes,
+  `find`, `word`, `line`) ; lu après les pages et rangé par `Content::PdfText` dans
+  `Viewer::pdf` (`screens/pdf_view.rs` : sélection, Find, menu) ; Ctrl+C / Ctrl+A passent par la
+  touche de `main.rs`. Démo : `--lib viewer-pdf-text` ; essai : `pdf_text_found_selected_and_copied`.
 - Vue code et rendu (D-202) : `screens/code_view.rs` ; la boîte du code (`EditorState` de
   gpui-component, surligneur syntect par la fonction `syntect` de gpui-kit) se crée au dessin
   (`ensure_viewer_code`, appelé par `main.rs`) ; `code_shown(v, ext)` dit si le code est montré ;

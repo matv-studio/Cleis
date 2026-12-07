@@ -2900,5 +2900,7 @@
   "only": "seul",
   "Click: shown alone; again: everything. Right-click: what members see of it": "Clic : affiché seul ; à nouveau : tout. Clic droit : ce que voient les membres",
   "End date": "Date de fin",
-  "A start and an end: pick the first day, then the last": "Un début et une fin : choisissez le premier jour, puis le dernier"
+  "A start and an end: pick the first day, then the last": "Un début et une fin : choisissez le premier jour, puis le dernier",
+  "Find": "Rechercher",
+  "Find “{}”": "Rechercher « {} »"
 }

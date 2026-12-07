@@ -7175,6 +7175,7 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
                     Content::Doc(d) => format!("doc {}", d.len()),
                     Content::System => "system".into(),
                     Content::Error(e) => format!("error {e}"),
+                    Content::PdfText(_) => "pdf text".into(),
                 };
                 (v.file, what)
             })
@@ -11605,6 +11606,99 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
         _ => None,
     });
     assert_eq!(after, kept, "the size stays once let go");
+}
+
+/// Mockup 64f: a PDF's text is found (every match counted), a word double-clicked is selected
+/// and copied.
+#[gpui_kit::test]
+fn pdf_text_found_selected_and_copied(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::Content;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let id = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Spring brief v3.pdf")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    app.update(cx, |a, cx| a.open_file(id, cx));
+    let has_text = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .library
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|v| matches!(v.content, Content::Pdf(..)) && v.pdf.text.is_some()),
+            _ => false,
+        })
+    };
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if has_text(cx) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(has_text(cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    // Find: the matches counted.
+    act(cx, h, |w, cx| {
+        w.click("pdf-find", cx);
+        w.input("audience", cx);
+    });
+    let found = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s
+            .library
+            .files
+            .viewer
+            .as_ref()
+            .map_or(0, |v| v.pdf.found.len()),
+        _ => 0,
+    });
+    assert_eq!(found, 1);
+    // A double click on "returning": the word selected; Copy puts it in the clipboard.
+    let (x, y) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let v = s.library.files.viewer.as_ref().unwrap();
+        let t = &v.pdf.text.as_ref().unwrap()[0];
+        let (a, _) = t.find("returning")[0];
+        let c = &t.chars[a + 2];
+        ((c.x0 + c.x1) / 2. / t.size.0, (c.y0 + c.y1) / 2. / t.size.0)
+    });
+    act(cx, h, |w, cx| {
+        let b = w.find("pdf-page-0").bounds();
+        let at = gpui_kit::point(b.size.width * x, b.size.width * y);
+        w.click_with_options(
+            "pdf-page-0",
+            gpui_kit::test::ClickOptions::new()
+                .with_offset(at)
+                .with_count(2),
+            cx,
+        );
+    });
+    let sel = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s
+            .library
+            .files
+            .viewer
+            .as_ref()
+            .and_then(|v| v.pdf.selected()),
+        _ => None,
+    });
+    assert_eq!(sel.as_deref(), Some("returning"));
+    app.update(cx, |a, cx| {
+        a.pdf_copy(cx);
+    });
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("returning")
+    );
 }
 
 /// 07/12/2026: a task's date menu has End date (a start, then an end, as Notion does) and no

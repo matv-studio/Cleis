@@ -29,6 +29,7 @@ pub fn render(
     app.ensure_addresses(cx);
     app.ensure_part_unlock(window, cx);
     app.ensure_viewer_code(window, cx);
+    app.ensure_pdf_find(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
     app.ensure_library(window, cx);
@@ -146,6 +147,31 @@ pub fn render(
                     cx.stop_propagation();
                     this.cancel_confirm(cx);
                     return;
+                }
+                // Mockup 64f: Ctrl+C copies the PDF text selected, Ctrl+A selects the page.
+                {
+                    let m = &k.modifiers;
+                    let cmd = if cfg!(target_os = "macos") {
+                        m.platform
+                    } else {
+                        m.control
+                    };
+                    let in_pdf = this.session().is_some_and(|s| {
+                        s.library.files.viewer.as_ref().is_some_and(|v| {
+                            matches!(v.content, crate::screens::lib_files::Content::Pdf(..))
+                        })
+                    });
+                    if in_pdf && cmd && !m.shift && !m.alt {
+                        if k.key == "c" && this.pdf_copy(cx) {
+                            cx.stop_propagation();
+                            return;
+                        }
+                        if k.key == "a" {
+                            cx.stop_propagation();
+                            this.pdf_select_all(cx);
+                            return;
+                        }
+                    }
                 }
                 // Ctrl+Z (⌘Z) on the Calendar: the last change undone (29/11/2026).
                 {

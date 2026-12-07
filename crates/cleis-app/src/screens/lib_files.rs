@@ -53,6 +53,8 @@ pub enum Content {
     Doc(Vec<DocPart>),
     /// Shown by the computer's own app (video, sound, presentations, 3D…).
     System,
+    /// A PDF's text, read after its pages: kept beside them (never shown as such).
+    PdfText(Vec<crate::pdf_text::PageText>),
     Error(String),
 }
 
@@ -89,6 +91,8 @@ pub struct Viewer {
     pub split: super::code_view::Split,
     /// An SVG's text, read when Code is chosen.
     pub source: Option<String>,
+    /// A PDF's text, its selection and Find (mockup 64f).
+    pub pdf: super::pdf_view::PdfUi,
 }
 
 impl Viewer {
@@ -108,6 +112,7 @@ impl Viewer {
             facts: None,
             split: Default::default(),
             source: None,
+            pdf: Default::default(),
         }
     }
 }
@@ -662,6 +667,7 @@ impl CleisApp {
                 FileType::Pdf => {
                     let mut pages: Vec<Arc<gpui_kit::Image>> = vec![];
                     let mut failed = None;
+                    let for_text = bytes.clone();
                     pdf_pages(bytes, 1.6, PDF_PAGES, |r| match r {
                         Ok((img, total)) => {
                             pages.push(img);
@@ -676,7 +682,12 @@ impl CleisApp {
                     match failed {
                         Some(e) => Err(e),
                         None if pages.is_empty() => Err(tr("This PDF cannot be read").to_owned()),
-                        None => return,
+                        // Mockup 64f: its text, once the pages are drawn.
+                        None => {
+                            let text = crate::pdf_text::pdf_text(for_text, PDF_PAGES);
+                            let _ = tx.send_blocking(Ok(Content::PdfText(text)));
+                            return;
+                        }
                     }
                 }
                 FileType::Sheet => read_sheets(&ext, &bytes),
@@ -1037,6 +1048,10 @@ fn place_last(s: &mut Session, d: &PageDoc, space: SpaceId, parent: Option<PageI
 
 fn set_content(s: &mut Session, file: PageId, c: Content) {
     if let Some(v) = s.library.files.viewer.as_mut().filter(|v| v.file == file) {
+        if let Content::PdfText(t) = c {
+            v.pdf.text = Some(Arc::new(t));
+            return;
+        }
         v.content = c;
         v.code = None;
         v.facts = None;
@@ -2171,18 +2186,10 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     .items_center()
                     .gap(px(16.))
                     .py(px(24.));
+                let width = size.map_or(820., |(w, _)| w) * zoom;
                 for (i, p) in pages.iter().enumerate() {
-                    col = col.child(
-                        div()
-                            .id(SharedString::from(format!("pdf-page-{i}")))
-                            .on_click(|_, _, cx| cx.stop_propagation())
-                            .bg(gpui_kit::white())
-                            .shadow_lg()
-                            .child(
-                                gpui_kit::img(p.clone())
-                                    .w(px(size.map_or(820., |(w, _)| w) * zoom)),
-                            ),
-                    );
+                    let img = gpui_kit::img(p.clone()).w(px(width)).into_any_element();
+                    col = col.child(super::pdf_view::page(&v.pdf, i, img, width, t, cx));
                 }
                 if pages.len() < (*total).min(PDF_PAGES) {
                     col = col.child(
@@ -2208,6 +2215,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             },
             Content::Sheet(sheets) => sheet_view(sheets, v.sheet, k, zoom, t, cx),
             Content::Doc(parts) => doc_view(parts, k, zoom, t, cx),
+            Content::PdfText(_) => div().into_any_element(),
             Content::System => div()
                 .flex()
                 .flex_col()
@@ -2342,6 +2350,8 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     crate::trf!("{} of {}", at + 1, all.len().max(1))
                 )),
         )
+        // Mockup 64f: Find in a PDF, before its zoom.
+        .children(super::pdf_view::find_box(&v.pdf, t))
         .when(
             !matches!(
                 v.content,
@@ -2537,7 +2547,8 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 cx.notify();
             },
         ))
-        .child(frame);
+        .child(frame)
+        .children(super::pdf_view::menu(&v.pdf, t, cx));
     use gpui_kit::AnimationExt;
     if let Some(since) = out {
         // Closing: the same view fading and sinking a little, no longer taking clicks.
@@ -2579,6 +2590,13 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             )
             .into_any_element(),
     )
+}
+
+/// Find (mockup 64f): the PDF scrolled to page `page`.
+pub fn scroll_pdf_to(page: usize) {
+    if let Some(dy) = super::pdf_view::page_offset(page) {
+        PDF_SCROLL.with(|h| h.set_offset(gpui_kit::point(px(0.), px(-(dy - 16.).max(0.)))));
+    }
 }
 
 thread_local! {
