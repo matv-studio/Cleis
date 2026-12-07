@@ -257,6 +257,9 @@ impl StripUi {
     }
 }
 
+/// Texts read for previews in pages, by (file, its hash).
+pub type PreviewTexts = HashMap<(PageId, String), Option<Arc<String>>>;
+
 /// The Library's files: uploads under way, the viewer, the file chosen in a folder, previews,
 /// copies opened with the computer's apps (erased when Cleis locks).
 #[derive(Default)]
@@ -311,7 +314,7 @@ pub struct Files {
     pub thumbs_busy: std::cell::Cell<usize>,
     /// 07/12/2026: the texts of Markdown and HTML files shown as a preview in a page (read
     /// once each, `None` when it could not be read).
-    pub texts: std::cell::RefCell<HashMap<(PageId, String), Option<Arc<String>>>>,
+    pub texts: std::cell::RefCell<PreviewTexts>,
     pub temp: Vec<PathBuf>,
     /// A media folder shown in a page (D-159): the folder under it being browsed there (block
     /// id → folder), without leaving the page.
