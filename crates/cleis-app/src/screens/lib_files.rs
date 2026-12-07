@@ -109,6 +109,11 @@ pub fn size_of(img: &gpui_kit::Image) -> Option<(f32, f32)> {
 #[derive(Clone)]
 pub struct ZoomDrag;
 
+/// The viewer's window edge being dragged (07/12/2026: a GPUI drag, so letting go anywhere ends
+/// it, even over the window, which covers the veil).
+#[derive(Clone)]
+pub struct SizeDrag;
+
 /// The slider's range (03/12/2026): 10 % to 400 %.
 pub const ZOOM_MIN: f32 = 0.1;
 pub const ZOOM_MAX: f32 = 4.;
@@ -132,6 +137,8 @@ pub struct Files {
     /// The viewer's window being resized (mockup 59k): the pointer and the size at the start,
     /// which edges move (right, bottom).
     pub sizing: Option<Sizing>,
+    /// The pointer moved since the edge was pressed (the drag started).
+    pub sizing_moved: bool,
     /// When a resize ended: the click that ends it must not close the viewer.
     pub sized_at: Option<std::time::Instant>,
     /// A picture of a page dragged sideways (mockup 59l): its block, the place it would take.
@@ -2461,30 +2468,24 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             }
         })
         .bg(gpui_kit::black().opacity(0.45))
-        .on_mouse_move(cx.listener(|this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
-            let Some(s) = this.session() else { return };
-            let Some(((x0, y0), (w0, h0), (right, bottom))) = s.library.files.sizing else {
-                return;
-            };
-            // The window stays centred: each edge moves by what the pointer moved, the other
-            // with it.
-            let (dx, dy) = (f32::from(ev.position.x) - x0, f32::from(ev.position.y) - y0);
-            let w = if right { w0 + 2. * dx } else { w0 };
-            let h = if bottom { h0 + 2. * dy } else { h0 };
-            s.prefs.library.viewer_size = Some((w.max(POP_MIN.0) as u32, h.max(POP_MIN.1) as u32));
-            cx.notify();
-        }))
-        .on_mouse_up(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
+        .on_drag_move::<SizeDrag>(cx.listener(
+            |this, ev: &gpui_kit::DragMoveEvent<SizeDrag>, _, cx| {
                 let Some(s) = this.session() else { return };
-                if s.library.files.sizing.take().is_some() {
-                    s.library.files.sized_at = Some(std::time::Instant::now());
-                    let _ = s.vault.set_preferences(&s.prefs);
-                    cx.notify();
-                }
-            }),
-        )
+                let Some(((x0, y0), (w0, h0), (right, bottom))) = s.library.files.sizing else {
+                    return;
+                };
+                s.library.files.sizing_moved = true;
+                // The window stays centred: each edge moves by what the pointer moved, the
+                // other with it.
+                let p = ev.event.position;
+                let (dx, dy) = (f32::from(p.x) - x0, f32::from(p.y) - y0);
+                let w = if right { w0 + 2. * dx } else { w0 };
+                let h = if bottom { h0 + 2. * dy } else { h0 };
+                s.prefs.library.viewer_size =
+                    Some((w.max(POP_MIN.0) as u32, h.max(POP_MIN.1) as u32));
+                cx.notify();
+            },
+        ))
         .child(frame);
     use gpui_kit::AnimationExt;
     if let Some(since) = out {
@@ -4055,6 +4056,20 @@ impl CleisApp {
     }
 }
 
+impl CleisApp {
+    /// The viewer's edge let go (anywhere): its size kept for the next file.
+    pub fn end_viewer_resize(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.library.files.sizing.take().is_none() {
+            return;
+        }
+        s.library.files.sizing_moved = false;
+        s.library.files.sized_at = Some(std::time::Instant::now());
+        let _ = s.vault.set_preferences(&s.prefs);
+        cx.notify();
+    }
+}
+
 /// The window's right edge, bottom edge and corner, dragged to resize it (mockup 59k).
 fn size_grips(w: f32, h: f32, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<AnyElement> {
     let grip = |id: &'static str, right: bool, bottom: bool, cx: &mut Context<CleisApp>| {
@@ -4082,10 +4097,20 @@ fn size_grips(w: f32, h: f32, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Any
                     if let Some(s) = this.session() {
                         let at = (f32::from(ev.position.x), f32::from(ev.position.y));
                         s.library.files.sizing = Some((at, (w, h), (right, bottom)));
+                        s.library.files.sizing_moved = false;
                     }
                 }),
             )
-            .on_click(|_, _, cx| cx.stop_propagation())
+            .on_drag(SizeDrag, |_, _, _, cx| cx.new(|_| super::dnd::NoGhost))
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                // Pressed and let go without moving: nothing to keep.
+                if let Some(s) = this.session()
+                    && !s.library.files.sizing_moved
+                {
+                    s.library.files.sizing = None;
+                }
+            }))
             .test_support()
             .into_any_element()
     };

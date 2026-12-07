@@ -11572,6 +11572,19 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
     let (w, hh) = kept.expect("a size kept");
     assert!(w as f32 > f32::from(before.width), "{w} {:?}", before);
     assert!(hh as f32 > f32::from(before.height), "{hh} {:?}", before);
+    // 07/12/2026: the button let go over the window itself ends the resize; the pointer moving
+    // afterwards no longer changes the size.
+    let sizing = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.files.sizing.is_some(),
+        _ => true,
+    });
+    assert!(!sizing, "the resize ended with the button");
+    act(cx, h, |w, cx| w.hover("viewer-window", cx));
+    let after = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.library.viewer_size,
+        _ => None,
+    });
+    assert_eq!(after, kept, "the size stays once let go");
 }
 
 /// Mockup 59h: an admin subscribes everyone (or a group) to a link from the organization's

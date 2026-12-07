@@ -61,6 +61,13 @@ pub fn render(
     if !dragging && matches!(&app.phase, Phase::Main(s) if s.library.files.placing.is_some()) {
         app.end_img_place(cx);
     }
+    // The viewer's edge let go, over the window or anywhere else (07/12/2026).
+    if !dragging
+        && matches!(&app.phase, Phase::Main(s)
+            if s.library.files.sizing.is_some() && s.library.files.sizing_moved)
+    {
+        app.end_viewer_resize(cx);
+    }
     // A side panel's edge let go: its width kept (30/11/2026).
     if !dragging && matches!(&app.phase, Phase::Main(s) if s.panel_drag.is_some()) {
         app.end_panel_resize(cx);
