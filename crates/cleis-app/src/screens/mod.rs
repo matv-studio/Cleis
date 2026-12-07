@@ -49,5 +49,6 @@ pub mod sync;
 pub mod trash;
 pub mod unlock;
 pub mod update;
+pub mod web_card;
 pub mod welcome;
 pub mod wheel;

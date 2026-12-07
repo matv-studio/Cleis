@@ -429,6 +429,8 @@ pub struct LibraryPrefs {
     /// How the next file put in a page shows (mockup 64j): "card" (default), "thumb",
     /// "preview": the last one chosen by right-click.
     pub file_show: String,
+    /// How the next bookmark shows (mockup 64i): "card" (default), "text", "plain".
+    pub link_show: String,
 }
 
 impl LibraryPrefs {

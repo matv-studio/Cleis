@@ -321,7 +321,22 @@ pub fn toc_block(
 }
 
 /// A web page as a card: its title, description and site; a click opens it in the browser.
-pub fn bookmark_block(b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+/// A bookmark's look (mockup 64i), kept in its `color`: a card (default), its title as text,
+/// or the plain address.
+pub fn bookmark_look(b: &Block) -> &'static str {
+    match b.color.as_deref() {
+        Some("text") => "text",
+        Some("plain") => "plain",
+        _ => "card",
+    }
+}
+
+pub fn bookmark_block(
+    s: &Session,
+    b: &Block,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
     let Some(url) = b.target.clone() else {
         return div().into_any_element();
     };
@@ -336,60 +351,163 @@ pub fn bookmark_block(b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyE
         b.text.clone()
     };
     let open = url.clone();
+    let seen = s.library.web.get(&url).cloned();
+    // Its picture and hover card come from the page read once (mockup 64i).
+    if seen.is_none() && !reading {
+        let u = url.clone();
+        let app = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            app.update(cx, |a, cx| a.read_web_card(u, cx)).ok();
+        });
+    }
+    let hover_url = url.clone();
+    let hover_seen = seen.clone();
+    let hover = move |_: &mut Window, cx: &mut gpui_kit::App| -> gpui_kit::AnyView {
+        let (url, seen) = (hover_url.clone(), hover_seen.clone());
+        cx.new(|_| super::web_card::CardView { url, seen }).into()
+    };
+    let click = cx.listener(move |this, _, _, cx| {
+        if !this.demo && !cfg!(test) {
+            cx.open_url(&open);
+        }
+    });
+    let id = SharedString::from(format!("bookmark-{}", b.id));
+    match bookmark_look(b) {
+        // Its title, with the site's globe, in the line (as text).
+        "text" => {
+            return div()
+                .flex()
+                .child(
+                    div()
+                        .id(id)
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(RADIUS_SM)
+                        .bg(t.surface_hover)
+                        .cursor_pointer()
+                        .child(icon("globe", 13., t.text_muted))
+                        .child(div().text_color(t.accent_text).truncate().child(title))
+                        .tooltip(hover)
+                        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation()
+                        })
+                        .on_click(click)
+                        .test_support(),
+                )
+                .into_any_element();
+        }
+        "plain" => {
+            return div()
+                .flex()
+                .child(
+                    div()
+                        .id(id)
+                        .cursor_pointer()
+                        .text_color(t.accent_text)
+                        .underline()
+                        .truncate()
+                        .child(url.clone())
+                        .tooltip(hover)
+                        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation()
+                        })
+                        .on_click(click)
+                        .test_support(),
+                )
+                .into_any_element();
+        }
+        _ => {}
+    }
+    let image = seen.and_then(|s| s.image);
     div()
-        .id(SharedString::from(format!("bookmark-{}", b.id)))
+        .id(id)
         .w_full()
-        .p(px(12.))
         .flex()
-        .flex_col()
-        .gap(px(4.))
         .rounded(RADIUS_MD)
         .border_1()
         .border_color(t.line)
+        .overflow_hidden()
         .cursor_pointer()
         .hover(|d| d.bg(t.surface_hover))
         .child(
             div()
-                .font_weight(W_MEDIUM)
-                .text_color(t.text)
+                .flex_1()
                 .min_w_0()
-                .truncate()
-                .child(title),
+                .p(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .font_weight(W_MEDIUM)
+                        .text_color(t.text)
+                        .min_w_0()
+                        .truncate()
+                        .child(title),
+                )
+                .when_some(b.view.clone().filter(|v| !v.is_empty()), |d, desc| {
+                    d.child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .line_clamp(2)
+                            .child(desc),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(icon("globe", 12., t.text_faint))
+                        .child(div().min_w_0().truncate().child(if reading {
+                            crate::trf!("Reading {}…", site)
+                        } else {
+                            site
+                        })),
+                ),
         )
-        .when_some(b.view.clone().filter(|v| !v.is_empty()), |d, desc| {
+        .when_some(image, |d, img| {
             d.child(
-                div()
-                    .text_size(TEXT_SM)
-                    .text_color(t.text_muted)
-                    .line_clamp(2)
-                    .child(desc),
+                div().w(px(160.)).flex_none().child(
+                    gpui_kit::img(img)
+                        .size_full()
+                        .object_fit(gpui_kit::ObjectFit::Cover),
+                ),
             )
         })
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(TEXT_XS)
-                .text_color(t.text_faint)
-                .child(icon("globe", 12., t.text_faint))
-                .child(div().min_w_0().truncate().child(if reading {
-                    crate::trf!("Reading {}…", site)
-                } else {
-                    site
-                })),
-        )
         .tooltip(tip(url))
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation()
         })
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if !this.demo && !cfg!(test) {
-                cx.open_url(&open);
-            }
-        }))
+        .on_click(click)
         .test_support()
         .into_any_element()
+}
+
+impl CleisApp {
+    /// Right-click › Show as (mockup 64i): a card, its title as text, or the plain address; the
+    /// next bookmark shows the same.
+    pub fn bookmark_show(
+        &mut self,
+        page: PageId,
+        block: &str,
+        look: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let b = block.to_owned();
+        let tone = (look != "card").then_some(look);
+        self.lib_change(page, |d| d.set_color(&b, tone), cx);
+        self.update_prefs(|p| p.library.link_show = look.to_owned(), cx);
+        if let Some(s) = self.session() {
+            s.ctx = None;
+        }
+    }
 }
 
 /// A formula: typeset, or its LaTeX while it is written (the result under it).
@@ -721,11 +839,18 @@ impl CleisApp {
         else {
             return;
         };
+        // Mockup 64i: shown as the last bookmark was.
+        let look = self
+            .session()
+            .map(|s| s.prefs.library.link_show.clone())
+            .filter(|l| l == "text" || l == "plain");
+        let look = look.as_deref();
         self.lib_change(
             page,
             |d| {
                 d.set_text(block, "")?;
                 d.set_kind(block, BlockKind::Bookmark)?;
+                d.set_color(block, look)?;
                 d.set_target(block, Some(&url))
             },
             cx,

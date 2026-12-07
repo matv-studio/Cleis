@@ -1024,7 +1024,24 @@ fn block_row(
             Some(n) => super::lib_history::comments(s, page, n, true, t, cx).into_any_element(),
             None => div().into_any_element(),
         },
-        BlockKind::Bookmark => super::lib_blocks::bookmark_block(b, t, cx),
+        // Right-click › Open, Read again, Show as… (mockup 64i).
+        BlockKind::Bookmark => div()
+            .w_full()
+            .on_mouse_down(MouseButton::Right, {
+                let id = b.id.clone();
+                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_block_menu(page, &id, ev.position, window, cx);
+                })
+            })
+            // A new look fades in (mockup 64i).
+            .child(crate::ui::fade_in(
+                &format!("bm-look-{}-{}", b.id, super::lib_blocks::bookmark_look(b)),
+                div()
+                    .w_full()
+                    .child(super::lib_blocks::bookmark_block(s, b, t, cx)),
+            ))
+            .into_any_element(),
         BlockKind::Equation => super::lib_blocks::equation_block(s, page, b, editing, t, cx),
         BlockKind::Synced => super::lib_blocks::synced_block(s, page, space, b, depth, t, cx),
         BlockKind::Link
@@ -1792,6 +1809,12 @@ pub(crate) fn text_view(
             (r.clone(), url.clone(), card)
         })
         .collect();
+    // Mockup 64i: a web link's card on hover, read the first time it is hovered.
+    let seen: Vec<Option<super::web_card::Seen>> = links
+        .iter()
+        .map(|(_, url)| s.library.web.get(url).cloned())
+        .collect();
+    let app = cx.entity().downgrade();
     let text_el =
         gpui_kit::InteractiveText::new(SharedString::from(format!("blk-rt-{id}")), styled)
             .on_click(ranges, |_, _, _| {})
@@ -1802,6 +1825,19 @@ pub(crate) fn text_view(
                         Some(c) => {
                             let c = c.clone();
                             cx.new(|_| c).into()
+                        }
+                        None if url.starts_with("https://") || url.starts_with("http://") => {
+                            let at = tips.iter().position(|(_, u, _)| u == url).unwrap_or(0);
+                            let seen = seen.get(at).cloned().flatten();
+                            if seen.is_none() {
+                                let u = url.clone();
+                                let app = app.clone();
+                                cx.defer(move |cx| {
+                                    app.update(cx, |a, cx| a.read_web_card(u, cx)).ok();
+                                });
+                            }
+                            let url = url.clone();
+                            cx.new(|_| super::web_card::CardView { url, seen }).into()
                         }
                         None => {
                             let tip: String = if url.starts_with("cleis:") {

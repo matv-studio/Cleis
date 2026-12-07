@@ -483,6 +483,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   (`ensure_viewer_code`, appelé par `main.rs`) ; `code_shown(v, ext)` dit si le code est montré ;
   langage, fins de ligne et retrait : `cleis_core::code`. Démo : `--lib viewer-md`,
   `viewer-code`, `viewer-edit-md` ; essai : `text_files_rendered_coded_and_edited`.
+- Liens d'une page (D-202, 64i) : carte d'une page web lue par `read_web_card` (une fois par
+  session, `LibraryUi::web`), montrée au survol par `web_card::CardView` ; essais :
+  `app.web_stand_in` (jamais le réseau), la démo ne lit rien. Aspect d'un signet : `color`
+  (`bookmark_look`), `bookmark_show` (clic droit › Show as) ; démo `--lib bookmark-menu`,
+  `bookmark-text`.
 - Lecteur de la Library (D-194) : fenêtre par défaut (`viewer-window`), `Viewer::full` pour tout
   l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation. Une seule mise
   en page : `viewer-window` existe dans les deux états, sa taille suit un ressort

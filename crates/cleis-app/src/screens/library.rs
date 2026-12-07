@@ -232,6 +232,8 @@ pub struct LibraryUi {
     /// row read every node again; slow with thousands of imported files).
     pub kids_cache: std::cell::RefCell<Option<KidsIndex>>,
     pub loaded: bool,
+    /// Web pages' cards read for the links of the pages (mockup 64i), by address.
+    pub web: super::web_card::Cards,
     pub nodes: BTreeMap<PageId, Node>,
     pub open: Option<PageId>,
     pub mode: LibMode,

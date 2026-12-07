@@ -1,12 +1,14 @@
 //! What a web page says of itself (D-171: a bookmark of the Library): its title, its description
 //! and its site's name, read from `<title>` and the `og:` / `twitter:` / `description` meta tags.
 
-/// A page's card: title, description, site.
+/// A page's card: title, description, site, and its picture's address (mockup 64i).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Card {
     pub title: String,
     pub description: String,
     pub site: String,
+    /// `og:image` or `twitter:image`, made absolute; empty when the page gives none.
+    pub image: String,
 }
 
 /// The card of the page at `url` whose HTML is `html`. The site falls back to the address's
@@ -68,6 +70,47 @@ pub fn card(html: &str, url: &str) -> Card {
             300,
         ),
         site: cut(&site, 80),
+        image: absolute(&meta(&["og:image", "og:image:url", "twitter:image"]), url),
+    }
+}
+
+/// `src` made absolute against the page `url` (`/a.png`, `//cdn…/a.png`, `https://…`); only
+/// https and http pictures are kept.
+pub fn absolute(src: &str, url: &str) -> String {
+    let src = src.trim();
+    if src.is_empty() {
+        return String::new();
+    }
+    if src.starts_with("https://") || src.starts_with("http://") {
+        return src.to_owned();
+    }
+    let scheme = if url.starts_with("http://") {
+        "http"
+    } else {
+        "https"
+    };
+    if let Some(rest) = src.strip_prefix("//") {
+        return format!("{scheme}://{rest}");
+    }
+    let origin = url
+        .split_once("://")
+        .map(|(sch, rest)| {
+            let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+            format!("{sch}://{host}")
+        })
+        .unwrap_or_default();
+    if origin.is_empty() || src.contains(':') {
+        return String::new();
+    }
+    if src.starts_with('/') {
+        format!("{origin}{src}")
+    } else {
+        let base = url.rsplit_once('/').map_or(url, |(b, _)| b);
+        if base.ends_with(':') || base.ends_with('/') {
+            format!("{origin}/{src}")
+        } else {
+            format!("{base}/{src}")
+        }
     }
 }
 
@@ -191,5 +234,23 @@ mod tests {
             host_of("https://user@www.Example-Studio.com:8443/a"),
             "example-studio.com:8443"
         );
+    }
+
+    #[test]
+    fn picture_address() {
+        let html = r#"<head><meta property="og:image" content="/img/cover.jpg"></head>"#;
+        assert_eq!(
+            card(html, "https://example-colour.com/looks/film").image,
+            "https://example-colour.com/img/cover.jpg"
+        );
+        assert_eq!(
+            absolute("//cdn.example-luts.com/a.png", "https://example-luts.com/"),
+            "https://cdn.example-luts.com/a.png"
+        );
+        assert_eq!(
+            absolute("b.png", "https://example-luts.com/packs/rec709"),
+            "https://example-luts.com/packs/b.png"
+        );
+        assert_eq!(absolute("javascript:x", "https://example-luts.com/"), "");
     }
 }

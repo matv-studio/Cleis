@@ -546,6 +546,23 @@ pub fn fetch_page(url: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The bytes at `url` (a link's picture, mockup 64i), at most `max`.
+pub fn fetch_bytes(url: &str, max: u64) -> Result<Vec<u8>, String> {
+    checked(url)?;
+    let mut r = agent()
+        .get(url)
+        .header("User-Agent", "Mozilla/5.0 (compatible; Cleis)")
+        .call()
+        .map_err(|e| e.to_string())?;
+    if r.status().as_u16() >= 400 {
+        return Err(format!("{}", r.status().as_u16()));
+    }
+    let mut bytes = vec![];
+    use std::io::Read;
+    let _ = r.body_mut().as_reader().take(max).read_to_end(&mut bytes);
+    Ok(bytes)
+}
+
 /// Takes Cleis' access away from the account (Google; every computer).
 pub fn revoke(e: &Endpoints, token: &str) -> Result<(), String> {
     if e.revoke.is_empty() || token.is_empty() {

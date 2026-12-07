@@ -2513,6 +2513,34 @@ pub fn library_shot(
                 }
             }
         }
+        // Mockup 64i: the handbook's bookmark, its right-click (Show as), or shown as text.
+        "bookmark-menu" | "bookmark-text" => {
+            if let Some(p) = find(app, "Studio handbook") {
+                app.open_page(p, window, cx);
+                let bm = app
+                    .session()
+                    .and_then(|s| s.library.nodes.get(&p))
+                    .and_then(|n| {
+                        n.blocks
+                            .iter()
+                            .find(|b| b.kind == cleis_core::library::BlockKind::Bookmark)
+                            .map(|b| b.id.clone())
+                    });
+                if let Some(bm) = bm {
+                    if what == "bookmark-text" {
+                        app.bookmark_show(p, &bm, "text", cx);
+                    } else {
+                        app.open_block_menu(
+                            p,
+                            &bm,
+                            gpui_kit::point(gpui_kit::px(620.), gpui_kit::px(300.)),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+            }
+        }
         // D-171: columns, table of contents, formula, bookmark, synced block; a synced copy
         // and a page's preview; "/" › Synced block.
         "blocks" | "synced" | "slash-synced" => {

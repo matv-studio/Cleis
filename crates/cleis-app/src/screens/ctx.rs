@@ -1118,6 +1118,24 @@ fn block_menu(
             cx,
             move |this, _, cx| this.read_bookmark(page, &bid2, cx),
         ));
+        // Mockup 64i: Show as a card, text or the plain link.
+        let look = super::lib_blocks::bookmark_look(&b);
+        r.row(
+            div()
+                .px(px(10.))
+                .pt(px(4.))
+                .text_size(TEXT_XS)
+                .text_color(t.text_faint)
+                .child(tr("Show as")),
+        );
+        for (l, label) in [("card", "Card"), ("text", "Text"), ("plain", "Plain link")] {
+            let bid3 = bid.clone();
+            r.row(act(
+                check_item(format!("cx-blk-bm-{l}"), t, label, look == l),
+                cx,
+                move |this, _, cx| this.bookmark_show(page, &bid3, l, cx),
+            ));
+        }
         r.sep();
     }
     // A file shown in the page (D-157): open it, one line or its preview, a copy.

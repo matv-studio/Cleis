@@ -2686,6 +2686,11 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   dans une page par « / file » : Card par défaut, Thumbnail, Preview (fichier), Card, Text, Plain
   link (lien), choisis par le clic droit, la dernière option devient celle des suivants ; pas de
   bouton de bascule. Pas de crédits dans les réglages (les licences restent dans l'archive).
+  Liens (64i, fait le 07/12) : la carte d'une page web (titre, description, image `og:image`,
+  site) est lue au premier survol d'un lien ou à l'affichage d'un signet, gardée le temps de la
+  session (`LibraryUi::web`, pas dans le coffre : rien d'une page lue n'est écrit) ; l'image se lit
+  à 4 Mo au plus. L'aspect d'un signet est dans son `color` (`text`, `plain`, rien = carte), le
+  dernier choisi dans `LibraryPrefs::link_show`.
 - **D-203 (07/12/2026, maquettes 65 validées, précisions de 03:22 et 03:32) — calendrier
   perso et organisation.** Dans une organisation, un événement ou une tâche s'écrit dans
   l'organisation montrée et apparaît chez chaque personne concernée (comme les invitations de

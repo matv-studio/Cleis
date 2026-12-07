@@ -9926,6 +9926,33 @@ fn columns_formulas_bookmarks_and_synced_blocks(cx: &mut TestAppContext) {
         ))
     });
     assert!(md.contains("+33 1 99 00 00 00"), "{md}");
+
+    // Mockup 64i: its page's card read once for the hover; right-click › Show as › Text, and the
+    // next bookmark shows as text too.
+    act(cx, h, |w, cx| w.click(format!("lib-node-{page}"), cx));
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.web["https://example-studio.com"]
+            .card
+            .as_ref()
+            .is_some_and(|c| c.title == "Example Studio")
+    }));
+    act(cx, h, |w, cx| {
+        w.right_click(format!("bookmark-{}", bm.id), cx)
+    });
+    assert!(window_has(cx, h, "cx-blk-bm-card"));
+    act(cx, h, |w, cx| w.click("cx-blk-bm-text", cx));
+    let bm = blocks(cx, page)
+        .into_iter()
+        .find(|x| x.id == bm.id)
+        .unwrap();
+    assert_eq!(bm.color.as_deref(), Some("text"));
+    assert!(app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.prefs.library.link_show == "text"
+    }));
+    assert!(window_has(cx, h, &format!("bookmark-{}", bm.id)));
 }
 
 /// D-176 (01/12/2026, "I am signed in on 3 PCs, none is listed"): Settings › Devices lists the
