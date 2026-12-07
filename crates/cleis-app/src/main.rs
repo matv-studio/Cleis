@@ -125,6 +125,10 @@ fn main() {
             return;
         }
     }
+    // D-211: started again by the copy that is quitting (vault moved at this start).
+    if flag("--restarted") {
+        instance::wait_gone(std::time::Duration::from_secs(20));
+    }
     let single = if demo {
         None
     } else {

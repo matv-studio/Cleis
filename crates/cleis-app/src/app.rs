@@ -112,6 +112,8 @@ pub enum ConfirmAction {
     /// D-208: what Cleis keeps at a place erased, then the place disconnected
     /// (`Session::place_to_erase`: `main` or a copy's id).
     ErasePlace,
+    /// D-211: the vault moved to `Session::vault_move_to` at the next start.
+    MoveVault,
 }
 
 pub struct Welcome {
@@ -138,6 +140,10 @@ pub struct Welcome {
     /// Mockup 37h: the PIN, typed twice, when the vault opens with one.
     pub pin: crate::screens::pin::PinBoxes,
     pub pin_confirm: crate::screens::pin::PinBoxes,
+    /// D-211: the folder chosen for the new vault (`None`: Cleis' data folder).
+    pub place: Option<PathBuf>,
+    /// "Choose a location" picked (the folder may not be chosen yet).
+    pub custom_place: bool,
 }
 
 pub struct Unlock {
@@ -260,6 +266,8 @@ pub struct Session {
     pub backup_to_delete: Option<std::path::PathBuf>,
     /// D-208: the place whose Cleis data is about to be erased (`main` or a copy's id).
     pub place_to_erase: Option<String>,
+    /// D-211: the folder the vault moves to once asked.
+    pub vault_move_to: Option<std::path::PathBuf>,
     /// The sign-in label asked to be deleted (D-113).
     pub label_to_delete: Option<String>,
     /// Mac (28/11/2026): Autofill was switched on without Accessibility; its row pulses until
@@ -1182,6 +1190,8 @@ impl CleisApp {
             opening: crate::opening::Mode::Password,
             pin: crate::screens::pin::PinBoxes::new(crate::opening::DEFAULT_PIN_LEN, cx),
             pin_confirm: crate::screens::pin::PinBoxes::new(crate::opening::DEFAULT_PIN_LEN, cx),
+            place: None,
+            custom_place: false,
         }));
         cx.notify();
     }
@@ -1307,9 +1317,32 @@ impl CleisApp {
         } else {
             None
         };
+        // D-211: a folder of one's choice, or Cleis' data folder.
+        let chosen = if w.custom_place {
+            match &w.place {
+                Some(d) => Some(d.join("vault.cleis")),
+                None => {
+                    w.error = Some(tr("Choose a folder for the vault").into());
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(p) = chosen.as_ref().filter(|p| p.exists()) {
+            w.error = Some(crate::trf!("A vault is already there: {}", p.display()).into());
+            cx.notify();
+            return;
+        }
         w.busy = true;
         w.error = None;
         cx.notify();
+        if let Some(p) = &chosen {
+            self.path = p.clone();
+        } else if !self.no_shortcuts && crate::folders::location().vault.is_some() {
+            self.path = crate::folders::default_vault();
+        }
         let path = self.path.clone();
         let challenge = crate::opening::new_challenge();
         cx.spawn_in(window, async move |this, cx| {
@@ -1393,6 +1426,16 @@ impl CleisApp {
             };
             this.update_in(cx, |this, window, cx| match res {
                 Ok((v, joined)) => {
+                    // D-211: where the vault is, for the next starts.
+                    // (Not from the tests and the demo, whose vaults are temporary.)
+                    let kept = if this.no_shortcuts || this.demo {
+                        Ok(())
+                    } else {
+                        let mut loc = crate::folders::location();
+                        loc.vault = (this.path != crate::folders::default_vault())
+                            .then(|| this.path.clone());
+                        crate::folders::save_location(&loc)
+                    };
                     let failed = match joined {
                         Some(Ok(m)) => {
                             let _ = v.set_org_setting(crate::org::SETTING, &Some(m));
@@ -1402,6 +1445,9 @@ impl CleisApp {
                         None => None,
                     };
                     this.enter(v, window, cx);
+                    if let Err(e) = kept {
+                        this.toast_for(crate::trf!("Vault place not kept: {}", e), 8, cx);
+                    }
                     // The recovery key, shown once (mockup 35i: "shown next"); without one, the
                     // account (if signed in) is reached at once.
                     match recovery {
@@ -1742,6 +1788,7 @@ impl CleisApp {
             confirm: None,
             backup_to_delete: None,
             place_to_erase: None,
+            vault_move_to: None,
             label_to_delete: None,
             ax_attention: false,
             ax_watch: None,

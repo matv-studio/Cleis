@@ -2981,5 +2981,16 @@
   "{} file": "{} fichier",
   "Not erased: {}": "Non effacé : {}",
   "{}: data erased ({})": "{} : données effacées ({})",
-  "Cleis' data stays in its old folder: {}": "Les données de Cleis restent dans leur ancien dossier : {}"
+  "Cleis' data stays in its old folder: {}": "Les données de Cleis restent dans leur ancien dossier : {}",
+  "Vault location": "Emplacement du coffre",
+  "No folder chosen": "Aucun dossier choisi",
+  "Choose a folder for the vault": "Choisissez un dossier pour le coffre",
+  "A vault is already there: {}": "Un coffre est déjà là : {}",
+  "Vault place not kept: {}": "Emplacement du coffre non retenu : {}",
+  "The vault, its files and backups to another folder": "Le coffre, ses fichiers et ses sauvegardes vers un autre dossier",
+  "Move the vault": "Déplacer le coffre",
+  "The vault is already there": "Le coffre est déjà là",
+  "Move the vault to {}?": "Déplacer le coffre vers {} ?",
+  "Cleis starts again and moves the vault, its files and backups there, checked before and after. Your sync places do not change.": "Cleis redémarre et y déplace le coffre, ses fichiers et ses sauvegardes, vérifiés avant et après. Vos places de synchronisation ne changent pas.",
+  "Move and restart": "Déplacer et redémarrer"
 }

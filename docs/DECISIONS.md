@@ -2811,6 +2811,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   chemin ; l'ancien dossier ne garde alors que lui, sinon il est retiré.
 - **D-210 (07/12/2026, demande de 12:30) — retirer un groupe de Calendar › People** par sa croix
   au survol, comme une personne ; le groupe lui-même reste (Settings › Members).
+- **D-211 (07/12/2026, demande de 12:59) — emplacement du coffre au choix.** Premier lancement :
+  sous l'ouverture, « Vault location » Default / Choose… (dialogue de dossier du système, chemin
+  montré dessous) avant Create vault. Ensuite : Settings › Sync & backups › This computer, le
+  chemin du coffre et Move… (dossier, question, puis Cleis redémarre par `--restarted` et
+  déplace au démarrage le coffre, ses fichiers `vault.cleis.*` et `backups`, avec le contrôle de
+  D-209 et retour en arrière au moindre écart). L'emplacement est noté dans
+  `<dossier de Cleis>/location.json` (`vault`, `move_to`) ; l'apparence et un serveur hébergé
+  restent dans le dossier de Cleis. Fait sans maquette, à la demande (« ajout sommaire »), et
+  sans attendre la CI.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

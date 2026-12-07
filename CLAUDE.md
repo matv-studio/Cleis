@@ -548,6 +548,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   jamais `ProjectDirs` ailleurs (l'ancien emplacement ne sert qu'à `folders::old`). Le
   déplacement (`folders::migrate`) se fait dans `main` après la prise du verrou, avant tout ;
   essais : `folders::tests` (dossiers temporaires).
+- Emplacement du coffre (D-211) : `folders::location()` / `save_location` (`location.json`),
+  jamais écrit par les essais ni la démo (`no_shortcuts`, `demo`) ; déplacement au démarrage
+  par `folders::move_vault`, demandé par `move_vault_and_restart` (`--restarted` attend la fin
+  de l'ancienne copie). Premier lancement : `Welcome::custom_place` / `place`, essais
+  `set_vault_place`.
 - Dossier média d'une page (D-205) : tout changement de page passe par `lib_edit`, qui appelle
   `folders_follow(s, page, &avant)` (blocs Folder avant / après) ; `trash_page` retire les blocs
   qui montrent l'élément, `restore_page` en remet un. L'arbre (`kids_of`) saute le contenu des

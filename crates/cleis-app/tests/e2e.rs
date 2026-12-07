@@ -319,6 +319,37 @@ fn subscriptions_and_groups(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, &grp) && window_has(cx, h, &format!("row-{twin}")));
 }
 
+/// D-211: the vault made in a folder of one's choice, picked before Create vault.
+#[gpui_kit::test]
+fn first_vault_in_a_chosen_folder(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, app) = open(cx, &dir.path().join("default").join("vault.cleis"));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("local-only", cx));
+    assert!(window_has(cx, h, "first-place-path"));
+    let chosen = dir.path().join("Documents");
+    std::fs::create_dir_all(&chosen).unwrap();
+    let c = chosen.clone();
+    app.update(cx, move |a, cx| a.set_vault_place(c, cx));
+    let pw = "a long enough password";
+    act(cx, h, |w, cx| {
+        w.click("new-password", cx);
+        w.input(pw, cx);
+        w.click("confirm-password", cx);
+        w.input(pw, cx);
+        w.click("create", cx);
+    });
+    app.read_with(cx, |a, _| assert!(matches!(a.phase, Phase::Main(_))));
+    assert!(chosen.join("vault.cleis").exists());
+    assert!(!dir.path().join("default").join("vault.cleis").exists());
+    app.read_with(cx, |a, _| assert_eq!(a.path, chosen.join("vault.cleis")));
+    // Settings › Sync & backups shows where it is.
+    act(cx, h, |w, cx| w.click("recovery-key-done", cx));
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Sync & backups", cx));
+    assert!(window_has(cx, h, "vault-move"));
+}
+
 /// Scenario: first launch creates a vault, then the vault survives a restart.
 #[gpui_kit::test]
 fn first_launch_creates_vault(cx: &mut TestAppContext) {

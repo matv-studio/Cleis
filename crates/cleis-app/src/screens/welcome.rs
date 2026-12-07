@@ -849,6 +849,8 @@ fn create_here(
                     |d, e| d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e)),
                 ),
         )
+        // D-211: where the vault goes, before it is made.
+        .child(place_choice(w, t, cx))
         .child(
             div().flex().justify_end().child(
                 button("create", t, BtnKind::Primary, false)
@@ -867,6 +869,104 @@ fn create_here(
                     .test_support(),
             ),
         )
+}
+
+/// D-211: Cleis' data folder, or a folder of one's choice (its path under the switch).
+fn place_choice(w: &crate::app::Welcome, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let custom = w.custom_place;
+    let shown = if custom {
+        w.place.clone()
+    } else {
+        crate::folders::data_dir()
+    };
+    section(t).child(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().flex_1().min_w_0().child(tr("Vault location")))
+                    .child(
+                        div().flex().child(crate::ui::slide_seg(
+                            "first-place",
+                            t,
+                            usize::from(custom),
+                            [
+                                (false, "first-place-default", "Default"),
+                                (true, "first-place-custom", "Choose…"),
+                            ]
+                            .map(|(v, id, label)| {
+                                crate::ui::seg_option(id, t, custom == v)
+                                    .px(px(10.))
+                                    .child(tr(label))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if v {
+                                            this.choose_vault_place(cx);
+                                        } else if let Phase::Welcome(w) = &mut this.phase {
+                                            w.custom_place = false;
+                                            w.error = None;
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .test_support()
+                                    .into_any_element()
+                            })
+                            .into(),
+                        )),
+                    ),
+            )
+            .child(
+                div()
+                    .id("first-place-path")
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .font_family(FONT_MONO)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(
+                        shown
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| tr("No folder chosen").to_owned()),
+                    )
+                    .test_support(),
+            ),
+    )
+}
+
+impl CleisApp {
+    /// D-211: the folder of the vault to make, picked by the system's dialog.
+    pub fn choose_vault_place(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(tr("Vault location").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.set_vault_place(dir, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The folder chosen for the new vault (the dialog, or the tests).
+    pub fn set_vault_place(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        if let Phase::Welcome(w) = &mut self.phase {
+            w.custom_place = true;
+            w.place = Some(dir);
+            w.error = None;
+            cx.notify();
+        }
+    }
 }
 
 /// Signed in, a vault on the account (mockup 40c): opened here with its password or recovery

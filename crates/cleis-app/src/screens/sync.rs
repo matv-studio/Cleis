@@ -717,7 +717,122 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         .child(shared_card(s, t, cx))
         .child(sync)
         .child(device)
+        .child(vault_place(s, t, cx))
         .child(backups_sec)
+}
+
+/// D-211: where the vault is on this computer; Move… takes it, its files and backups to another
+/// folder at the next start (checked as D-209), then Cleis starts again.
+fn vault_place(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let path = s.vault.path().unwrap_or_default();
+    let shown = path.display().to_string();
+    section(t)
+        .child(section_title(t, tr("This computer")))
+        .child(
+            row(t, false)
+                .child(
+                    div()
+                        .id("vault-path")
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(TEXT_SM)
+                        .font_family(crate::theme::FONT_MONO)
+                        .text_color(t.text_muted)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(shown.clone())
+                        .tooltip(crate::ui::tip(shown))
+                        .test_support(),
+                )
+                .child(
+                    button("vault-move", t, BtnKind::Default, true)
+                        .child(icon("folder", 14., t.text))
+                        .child(tr("Move…"))
+                        .tooltip(tip(tr(
+                            "The vault, its files and backups to another folder",
+                        )))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_vault_move(cx)))
+                        .test_support(),
+                ),
+        )
+}
+
+impl CleisApp {
+    /// D-211: the folder to move the vault to, then the question.
+    pub fn choose_vault_move(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(tr("Move the vault").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.ask_vault_move(dir, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn ask_vault_move(&mut self, dir: std::path::PathBuf, cx: &mut Context<Self>) {
+        let name = self
+            .path
+            .file_name()
+            .map(|n| n.to_owned())
+            .unwrap_or_default();
+        if self.path.parent() == Some(dir.as_path()) {
+            self.toast(tr("The vault is already there"), cx);
+            return;
+        }
+        if dir.join(&name).exists() {
+            self.toast(
+                crate::trf!("A vault is already there: {}", dir.join(&name).display()),
+                cx,
+            );
+            return;
+        }
+        if let Some(s) = self.session() {
+            s.vault_move_to = Some(dir.clone());
+        }
+        self.ask(
+            crate::app::Confirm {
+                title: crate::trf!("Move the vault to {}?", dir.display()).into(),
+                body: tr("Cleis starts again and moves the vault, its files and backups there, checked before and after. Your sync places do not change.").into(),
+                button: tr("Move and restart").into(),
+                action: crate::app::ConfirmAction::MoveVault,
+                alt: None,
+            },
+            cx,
+        );
+    }
+
+    /// The move asked for the next start, then Cleis starts again (D-211).
+    pub fn move_vault_and_restart(&mut self, cx: &mut Context<Self>) {
+        let Some(to) = self.session().and_then(|s| s.vault_move_to.take()) else {
+            return;
+        };
+        let mut loc = crate::folders::location();
+        loc.move_to = Some(to);
+        if loc.vault.is_none() && self.path != crate::folders::default_vault() {
+            loc.vault = Some(self.path.clone());
+        }
+        if let Err(e) = crate::folders::save_location(&loc) {
+            self.toast(crate::trf!("Not moved: {}", e), cx);
+            return;
+        }
+        if self.no_shortcuts {
+            // Tests and the demo: nothing starts again.
+            return;
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).arg("--restarted").spawn();
+        }
+        cx.quit();
+    }
 }
 
 /// Mockup 59g: the vaults shared with others through a place they all reach, without a server

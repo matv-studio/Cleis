@@ -521,6 +521,7 @@ impl CleisApp {
                     });
                 }
             }
+            ConfirmAction::MoveVault => self.move_vault_and_restart(cx),
             ConfirmAction::ErasePlace => {
                 if let Some(k) = s.place_to_erase.take() {
                     self.erase_place(&k, cx);

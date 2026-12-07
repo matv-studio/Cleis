@@ -94,9 +94,81 @@ pub fn take_notice() -> Option<String> {
     NOTICE.lock().ok().and_then(|mut n| n.take())
 }
 
+/// D-211: a vault kept elsewhere than the data folder (chosen at creation or moved later), and
+/// a move asked for the next start. Written in the data folder (`location.json`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Location {
+    pub vault: Option<PathBuf>,
+    pub move_to: Option<PathBuf>,
+}
+
+fn location_file() -> Option<PathBuf> {
+    data_dir().map(|d| d.join("location.json"))
+}
+
+pub fn location() -> Location {
+    location_file()
+        .and_then(|f| std::fs::read(f).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_location(l: &Location) -> Result<(), String> {
+    let f = location_file().ok_or("no data folder")?;
+    if let Some(d) = f.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    if l == &Location::default() {
+        let _ = std::fs::remove_file(&f);
+        return Ok(());
+    }
+    let b = serde_json::to_vec_pretty(l).map_err(|e| e.to_string())?;
+    crate::remote::write_atomic(&f, &b)
+}
+
+/// The vault in the data folder.
+pub fn default_vault() -> PathBuf {
+    data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("vault.cleis")
+}
+
 /// At start, before the vault is chosen: the old folder moved into the new one when the new one
-/// holds no vault yet. Gives the vault to open.
+/// holds no vault yet (D-209), then a move asked from Settings (D-211). Gives the vault to open.
 pub fn start() -> PathBuf {
+    let mut loc = location();
+    let mut vault = match &loc.vault {
+        Some(v) => v.clone(),
+        None => moved_from_old(),
+    };
+    if let Some(to) = loc.move_to.take() {
+        match move_vault(&vault, &to) {
+            Outcome::Moved(n) => {
+                vault = to.join(vault.file_name().unwrap_or("vault.cleis".as_ref()));
+                log(&to, &format!("vault moved here: {n} files"));
+                if let Some(d) = data_dir() {
+                    log(&d, &format!("vault moved to {}: {n} files", to.display()));
+                }
+            }
+            Outcome::Kept(why) => {
+                if let Some(d) = data_dir() {
+                    log(&d, &format!("vault not moved to {}: {why}", to.display()));
+                }
+                if let Ok(mut n) = NOTICE.lock() {
+                    *n = Some(why);
+                }
+            }
+            Outcome::Nothing => {}
+        }
+        loc.vault = (vault != default_vault()).then(|| vault.clone());
+        let _ = save_location(&loc);
+    }
+    vault
+}
+
+/// D-209 at start: the vault to open once the old folder is dealt with.
+fn moved_from_old() -> PathBuf {
     let new = data_dir().unwrap_or_else(|| PathBuf::from("."));
     let vault = new.join("vault.cleis");
     let Some(old) = old() else {
@@ -247,11 +319,94 @@ pub fn migrate(old: &Old, new: &Path) -> Outcome {
     if let Some((_, to)) = moving.iter().find(|(_, to)| to.exists()) {
         return Outcome::Kept(format!("{} is already there", to.display()));
     }
-    if let Err(e) = quick_check(&old_vault) {
+    let count = match move_checked(
+        &moving,
+        &old_vault,
+        &new.join("vault.cleis"),
+        &old.data,
+        new,
+    ) {
+        Outcome::Moved(n) => n,
+        other => return other,
+    };
+    // 5. What is left of the old folders: nothing but a hosted server, or nothing at all.
+    let _ = std::fs::remove_file(old.data.join("instance.lock"));
+    let _ = std::fs::remove_file(old.data.join("instance.port"));
+    for d in [&old.config, &old.data] {
+        let _ = std::fs::remove_dir(d);
+    }
+    if let Some(parent) = old.data.parent() {
+        // Windows: `matv-studio\Cleis\data` → `matv-studio\Cleis`, then `matv-studio`.
+        let _ = std::fs::remove_dir(parent);
+        if let Some(pp) = parent.parent() {
+            let _ = std::fs::remove_dir(pp);
+        }
+    }
+    Outcome::Moved(count)
+}
+
+/// D-211: the vault and what lives beside it (its `vault.cleis.*` files, the backups) moved into
+/// `to`, with the same check as D-209.
+pub fn move_vault(vault: &Path, to: &Path) -> Outcome {
+    let Some(from) = vault.parent() else {
+        return Outcome::Kept("the vault has no folder".into());
+    };
+    let name = vault
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    if !vault.exists() {
+        return Outcome::Kept("the vault is not where it was".into());
+    }
+    if same_dir(from, to) {
+        return Outcome::Nothing;
+    }
+    let mut moving: Vec<(PathBuf, PathBuf)> = vec![];
+    let Ok(rd) = std::fs::read_dir(from) else {
+        return Outcome::Kept("its folder cannot be read".into());
+    };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n == name || n.starts_with(&format!("{name}.")) || n.starts_with(&format!("{name}-")) {
+            moving.push((e.path(), to.join(&n)));
+        }
+    }
+    let backups = crate::sync::backups_dir(vault);
+    if backups.is_dir() {
+        moving.push((backups, to.join("backups")));
+    }
+    if let Some((_, t)) = moving.iter().find(|(_, t)| t.exists()) {
+        return Outcome::Kept(format!("{} is already there", t.display()));
+    }
+    if let Err(e) = std::fs::create_dir_all(to) {
+        return Outcome::Kept(e.to_string());
+    }
+    move_checked(&moving, vault, &to.join(&name), from, to)
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Moves each `(from, to)`, checked before and after (the vault answers `quick_check`, every
+/// file arrives at its size); any difference puts everything back. The sync places' local
+/// copies under `old_dir` follow to `new_dir`.
+fn move_checked(
+    moving: &[(PathBuf, PathBuf)],
+    old_vault: &Path,
+    new_vault: &Path,
+    old_dir: &Path,
+    new: &Path,
+) -> Outcome {
+    if let Err(e) = quick_check(old_vault) {
         return Outcome::Kept(e);
     }
     let mut before: Vec<(PathBuf, u64)> = vec![];
-    for (from, _) in &moving {
+    for (from, _) in moving {
         let mut l = vec![];
         if let Err(e) = files(from, from, &mut l) {
             return Outcome::Kept(e.to_string());
@@ -268,7 +423,7 @@ pub fn migrate(old: &Old, new: &Path) -> Outcome {
             let _ = move_entry(to, from);
         }
     };
-    for (from, to) in &moving {
+    for (from, to) in moving {
         match move_entry(from, to) {
             Ok(_) => done.push((from.clone(), to.clone())),
             Err(e) => {
@@ -294,16 +449,15 @@ pub fn migrate(old: &Old, new: &Path) -> Outcome {
             return Outcome::Kept(format!("{} did not arrive whole", now.display()));
         }
     }
-    let new_vault = new.join("vault.cleis");
-    if let Err(e) = quick_check(&new_vault) {
+    if let Err(e) = quick_check(new_vault) {
         undo(&done);
         return Outcome::Kept(e);
     }
     // 4. Paths written beside the vault: the local copies of the sync places.
-    let mut c = crate::sync::load_config(&new_vault);
+    let mut c = crate::sync::load_config(new_vault);
     let mut changed = false;
     let mut follow = |p: &mut PathBuf| {
-        if let Ok(rel) = p.strip_prefix(&old.data) {
+        if let Ok(rel) = p.strip_prefix(old_dir) {
             *p = new.join(rel);
             changed = true;
         }
@@ -315,20 +469,7 @@ pub fn migrate(old: &Old, new: &Path) -> Outcome {
         follow(&mut copy.place);
     }
     if changed {
-        crate::sync::save_config(&new_vault, &c);
-    }
-    // 5. What is left of the old folders: nothing but a hosted server, or nothing at all.
-    let _ = std::fs::remove_file(old.data.join("instance.lock"));
-    let _ = std::fs::remove_file(old.data.join("instance.port"));
-    for d in [&old.config, &old.data] {
-        let _ = std::fs::remove_dir(d);
-    }
-    if let Some(parent) = old.data.parent() {
-        // Windows: `matv-studio\Cleis\data` → `matv-studio\Cleis`, then `matv-studio`.
-        let _ = std::fs::remove_dir(parent);
-        if let Some(pp) = parent.parent() {
-            let _ = std::fs::remove_dir(pp);
-        }
+        crate::sync::save_config(new_vault, &c);
     }
     Outcome::Moved(before.len())
 }
@@ -449,6 +590,52 @@ mod tests {
         vault_at(&new.join("vault.cleis"));
         assert_eq!(migrate(&old, &new), Outcome::Nothing);
         assert!(old.data.join("vault.cleis").exists());
+    }
+
+    #[test]
+    fn a_vault_moved_with_its_files_and_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("data");
+        std::fs::create_dir_all(from.join("backups")).unwrap();
+        vault_at(&from.join("vault.cleis"));
+        std::fs::write(from.join("vault.cleis.device"), b"d").unwrap();
+        std::fs::write(from.join("vault.cleis.remote"), b"r").unwrap();
+        std::fs::write(from.join("backups/vault-1.cleis"), b"b").unwrap();
+        std::fs::write(from.join("appearance.json"), b"{}").unwrap();
+        let c = crate::sync::SyncConfig {
+            place: Some(from.join("vault.cleis.remote")),
+            device: "d".into(),
+            ..Default::default()
+        };
+        crate::sync::save_config(&from.join("vault.cleis"), &c);
+        let to = dir.path().join("Documents/Coffre");
+        assert_eq!(
+            move_vault(&from.join("vault.cleis"), &to),
+            Outcome::Moved(5)
+        );
+        for f in [
+            "vault.cleis",
+            "vault.cleis.device",
+            "vault.cleis.remote",
+            "backups/vault-1.cleis",
+        ] {
+            assert!(to.join(f).exists(), "{f}");
+            assert!(!from.join(f).exists(), "{f}");
+        }
+        assert!(
+            from.join("appearance.json").exists(),
+            "Cleis' own files stay"
+        );
+        let c = crate::sync::load_config(&to.join("vault.cleis"));
+        assert_eq!(c.place, Some(to.join("vault.cleis.remote")));
+        // A clash moves nothing.
+        std::fs::create_dir_all(dir.path().join("other")).unwrap();
+        std::fs::write(dir.path().join("other/vault.cleis.device"), b"x").unwrap();
+        assert!(matches!(
+            move_vault(&to.join("vault.cleis"), &dir.path().join("other")),
+            Outcome::Kept(_)
+        ));
+        assert!(to.join("vault.cleis").exists());
     }
 
     #[test]
