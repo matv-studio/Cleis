@@ -34,6 +34,8 @@ pub struct Instance {
     /// `SEQUENCE` and `LAST-MODIFIED`, or Graph's `changeKey`.
     pub change: String,
     pub answer: Option<String>,
+    /// Private there (`CLASS`, Graph's `sensitivity`, Google's `visibility`).
+    pub private: bool,
 }
 
 // ---------------------------------------------------------------- lines
@@ -928,6 +930,9 @@ fn instance(
         end: en.filter(|_| st.is_some()),
         change,
         answer: None,
+        private: e
+            .text("CLASS")
+            .is_some_and(|c| matches!(c.trim(), "PRIVATE" | "CONFIDENTIAL")),
     })
 }
 
@@ -1187,6 +1192,7 @@ pub fn from_graph(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
         } else {
             answer
         },
+        private: matches!(v["sensitivity"].as_str(), Some("private" | "confidential")),
     })
 }
 
@@ -1357,6 +1363,7 @@ pub fn from_google(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
         end,
         change: v["etag"].as_str().unwrap_or_default().to_owned(),
         answer,
+        private: matches!(v["visibility"].as_str(), Some("private" | "confidential")),
     })
 }
 
@@ -1615,7 +1622,7 @@ mod tests {
             (t.div_euclid(86_400), (t.rem_euclid(86_400) / 60) as u16)
         };
         let v = serde_json::json!({
-            "id": "AAMk-1", "changeKey": "ck1", "subject": "Client call",
+            "id": "AAMk-1", "changeKey": "ck1", "subject": "Client call", "sensitivity": "private",
             "start": {"dateTime": "2026-12-01T08:00:00.0000000", "timeZone": "UTC"},
             "end": {"dateTime": "2026-12-01T09:00:00.0000000", "timeZone": "UTC"},
             "isAllDay": false, "isOrganizer": false, "type": "singleInstance",
@@ -1628,6 +1635,7 @@ mod tests {
         let i = from_graph(&v, &local).unwrap();
         assert_eq!((i.start, i.end), (Some(9 * 60), Some(10 * 60)));
         assert_eq!(i.answer.as_deref(), Some("tentative"));
+        assert!(i.private, "private there, private here");
         assert_eq!(
             i.join.as_deref(),
             Some("https://teams.microsoft.com/l/meetup-join/xyz")
@@ -1668,7 +1676,7 @@ mod tests {
             (t.div_euclid(86_400), (t.rem_euclid(86_400) / 60) as u16)
         };
         let v = serde_json::json!({
-            "id": "g1", "etag": "\"3\"", "status": "confirmed", "summary": "Client call",
+            "id": "g1", "etag": "\"3\"", "status": "confirmed", "summary": "Client call", "visibility": "private",
             "start": {"dateTime": "2026-12-01T09:00:00+01:00", "timeZone": "Europe/Paris"},
             "end": {"dateTime": "2026-12-01T10:00:00+01:00"},
             "description": "Agenda", "htmlLink": "https://calendar.google.com/event?eid=1",
@@ -1682,6 +1690,7 @@ mod tests {
         let i = from_google(&v, &local).unwrap();
         assert_eq!((i.start, i.end), (Some(9 * 60), Some(10 * 60)));
         assert_eq!(i.answer.as_deref(), Some("tentative"));
+        assert!(i.private);
         assert_eq!(
             i.join.as_deref(),
             Some("https://meet.google.com/abc-defg-hij")

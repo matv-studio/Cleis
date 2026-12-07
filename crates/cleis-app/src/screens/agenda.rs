@@ -1444,6 +1444,9 @@ impl CleisApp {
             }
         }
         for id in &tasks {
+            if let Some(k) = s.agenda.tasks.iter().find(|k| k.id == *id).cloned() {
+                crate::outlook::task_copy_gone(s, &k);
+            }
             if let Err(e) = s.vault.purge_task(*id) {
                 failed = Some(e.to_string());
             }
@@ -2360,6 +2363,20 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         let others = fixed + if icons_only { views_icons } else { views_full } + 38. + 8.;
         (room - others).clamp(130., 200.)
     };
+    // 07/12/2026 (15:54): centred in the bar when both sides fit the width of the wider one
+    // (the filter, the spans, the views and the panel's button); else after the arrows.
+    let right_w = 36.
+        + seg(&["Day", "Week", "Month"])
+        + if icons_only { views_icons } else { views_full }
+        + 36.
+        + 3. * 8.;
+    let centred_w = (room - 24. - 16. - 2. * right_w).min(search_w);
+    let centred = !has_search || centred_w >= 130.;
+    let search_w = if has_search && centred {
+        centred_w
+    } else {
+        search_w
+    };
     // Grid or Team, in its own box right of the span (30/11/2026: always shown; without an
     // organization, Team shows me and the people shown).
     let views = Some(crate::ui::slide_seg(
@@ -2394,66 +2411,85 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .min_h(px(48.))
         .flex_none()
         .flex()
-        .flex_wrap()
         .items_center()
         .gap(px(8.))
         .px(px(12.))
         .py(px(8.))
         .border_b_1()
         .border_color(t.line)
+        // 07/12/2026 (15:54): the search in the middle of the bar, the rest on each side.
         .child(
-            icon_button("cal-sidebar", t, "panelLeft", false)
-                .tooltip(tip(tr("Show or hide the sidebar")))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.session().is_some_and(|s| s.prefs.calendar.sidebar) {
-                        this.mark_leaving("calendar", cx);
-                    }
-                    this.calendar_prefs(|p| p.sidebar = !p.sidebar, cx)
-                }))
-                .test_support(),
+            div()
+                .when(centred, |d| d.flex_1())
+                .when(!centred, |d| d.flex_none())
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    icon_button("cal-sidebar", t, "panelLeft", false)
+                        .tooltip(tip(tr("Show or hide the sidebar")))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.session().is_some_and(|s| s.prefs.calendar.sidebar) {
+                                this.mark_leaving("calendar", cx);
+                            }
+                            this.calendar_prefs(|p| p.sidebar = !p.sidebar, cx)
+                        }))
+                        .test_support(),
+                )
+                .child(
+                    button("cal-today", t, BtnKind::Default, false)
+                        .child(tr("Today"))
+                        .on_click(cx.listener(|this, _, _, cx| this.go_to(today(), cx)))
+                        .test_support(),
+                )
+                .child(
+                    icon_button("cal-prev", t, "chevronL", false)
+                        .tooltip(tip(tr("Previous")))
+                        .on_click(cx.listener(|this, _, _, cx| this.agenda_step(-1, cx)))
+                        .test_support(),
+                )
+                .child(
+                    icon_button("cal-next", t, "chevronR", false)
+                        .tooltip(tip(tr("Next")))
+                        .on_click(cx.listener(|this, _, _, cx| this.agenda_step(1, cx)))
+                        .test_support(),
+                ),
         )
-        .child(
-            button("cal-today", t, BtnKind::Default, false)
-                .child(tr("Today"))
-                .on_click(cx.listener(|this, _, _, cx| this.go_to(today(), cx)))
-                .test_support(),
-        )
-        .child(
-            icon_button("cal-prev", t, "chevronL", false)
-                .tooltip(tip(tr("Previous")))
-                .on_click(cx.listener(|this, _, _, cx| this.agenda_step(-1, cx)))
-                .test_support(),
-        )
-        .child(
-            icon_button("cal-next", t, "chevronR", false)
-                .tooltip(tip(tr("Next")))
-                .on_click(cx.listener(|this, _, _, cx| this.agenda_step(1, cx)))
-                .test_support(),
-        )
-        .child(div().flex_1())
         // The calendar's search (D-161): events and tasks by their words, as the other tabs.
         .when_some(s.agenda.search.as_ref(), |d, (st, _)| {
             d.child(
                 div()
+                    .flex_none()
                     .w(px(search_w))
                     .child(search_box(st, "cal-search", t, cx)),
             )
         })
-        // Mockup 66b: what is shown, in the filter's menu (open while the pointer is over it).
-        .child(filter_menu(s, t, cx))
-        .child(span_box)
-        .children(views)
-        // The Team view keeps the panel (D-184), and so its button (03/12/2026).
         .child(
-            icon_button("cal-panel", t, "panelRight", false)
-                .tooltip(tip(tr("Show or hide the panel")))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.session().is_some_and(|s| s.prefs.calendar.panel) {
-                        this.mark_leaving("cal-panel", cx);
-                    }
-                    this.calendar_prefs(|p| p.panel = !p.panel, cx)
-                }))
-                .test_support(),
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                // Mockup 66b: what is shown, in the filter's menu (open while the pointer is
+                // over it).
+                .child(filter_menu(s, t, cx))
+                .child(span_box)
+                .children(views)
+                // The Team view keeps the panel (D-184), and so its button (03/12/2026).
+                .child(
+                    icon_button("cal-panel", t, "panelRight", false)
+                        .tooltip(tip(tr("Show or hide the panel")))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.session().is_some_and(|s| s.prefs.calendar.panel) {
+                                this.mark_leaving("cal-panel", cx);
+                            }
+                            this.calendar_prefs(|p| p.panel = !p.panel, cx)
+                        }))
+                        .test_support(),
+                ),
         )
 }
 

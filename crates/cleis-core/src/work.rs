@@ -302,6 +302,9 @@ pub struct Task {
     /// Names typed for someone who is not a member (D-184), beside `assignees`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub named: Vec<String>,
+    /// Mockup 66e: its copy in an account's calendar (written there as an event).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<crate::outside::OutsideRef>,
 }
 
 impl Default for Task {
@@ -327,6 +330,7 @@ impl Default for Task {
             updated: t,
             page: None,
             named: Vec::new(),
+            outside: None,
         }
     }
 }

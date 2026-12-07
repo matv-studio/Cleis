@@ -117,6 +117,7 @@ pub fn org_subs_follow(s: &mut Session) -> bool {
             error: None,
             rename: None,
             org: Some(org.m.key()),
+            tasks: false,
         });
     }
     let p = &mut s.prefs.calendar.outside;
@@ -2923,6 +2924,9 @@ impl CleisApp {
                 s.vault.purge_event(id)
             }
         } else if let Some(id) = task {
+            if let Some(k) = s.agenda.tasks.iter().find(|x| x.id == id).cloned() {
+                crate::outlook::task_copy_gone(s, &k);
+            }
             s.agenda.tasks.retain(|x| x.id != id);
             if s.agenda.task == Some(id) {
                 s.agenda.task = None;

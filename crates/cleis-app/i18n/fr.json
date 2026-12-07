@@ -3022,5 +3022,6 @@
   "{} events": "{} événements",
   "{} task": "{} tâche",
   "{} tasks": "{} tâches",
-  "Moved · Ctrl+Z to undo": "Déplacé · Ctrl+Z pour annuler"
+  "Moved · Ctrl+Z to undo": "Déplacé · Ctrl+Z pour annuler",
+  "My tasks written there too, as events at their time (✓ when done)": "Mes tâches y sont écrites aussi, en événements à leur heure (✓ une fois faites)"
 }

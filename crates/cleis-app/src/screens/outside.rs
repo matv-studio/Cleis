@@ -959,10 +959,45 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
 /// One calendar of an account in Settings: colour, name, read only, default, shown.
 fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) -> Div {
     let k = c.key.clone();
+    let k2 = c.key.clone();
     row(t, false)
         .pl(px(28.))
         .child(colour_button(s, t, c, cx))
         .child(name_cell(s, t, c, cx))
+        // Mockup 66e: my tasks written there too (off by default).
+        .when(c.writable() && c.is_account(), |d| {
+            d.child(
+                div()
+                    .id(SharedString::from(format!("set-out-tasks-{}", c.key)))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .text_size(TEXT_SM)
+                    .text_color(if c.tasks { t.text } else { t.text_muted })
+                    .child(crate::ui::tick_box(t, c.tasks))
+                    .child(tr("Tasks"))
+                    .tooltip(tip(tr(
+                        "My tasks written there too, as events at their time (✓ when done)",
+                    )))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let key = k2.clone();
+                        this.calendar_prefs_with(
+                            move |p| {
+                                if let Some(c) = p.outside.iter_mut().find(|c| c.key == key) {
+                                    c.tasks = !c.tasks;
+                                }
+                            },
+                            cx,
+                        );
+                        // Sent at once (never from the demo, which joins no network).
+                        if !this.demo {
+                            crate::outlook::read_accounts(this, cx);
+                        }
+                    }))
+                    .test_support(),
+            )
+        })
         .when(!c.writable(), |d| {
             d.child(chip(t, Tone::Neutral, tr("Read only"), false))
         })
@@ -1558,6 +1593,7 @@ impl CleisApp {
             error: None,
             rename: None,
             org: None,
+            tasks: false,
         };
         let key = cal.key.clone();
         s.agenda.subscribe = None;

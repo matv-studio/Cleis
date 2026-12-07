@@ -83,14 +83,78 @@ pub fn event_id(calendar: &str, id: &str) -> EventId {
 
 /// What an event shows, to see whether Cleis changed it since it was read.
 pub fn fingerprint(e: &Event) -> String {
+    // 07/12/2026: "private" counts too, added only when set (the fingerprints of the events
+    // already sent stay the same).
     let h = cleis_crypto::sha256(
         format!(
-            "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{:?}\u{1}{:?}",
-            e.title, e.notes, e.day, e.end_day, e.start, e.end
+            "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{:?}\u{1}{:?}{}",
+            e.title,
+            e.notes,
+            e.day,
+            e.end_day,
+            e.start,
+            e.end,
+            if e.private { "\u{1}private" } else { "" }
         )
         .as_bytes(),
     );
     data_encoding::HEXLOWER.encode(&h[..8])
+}
+
+/// Mockup 66e: the calendar my tasks are written to — the default one for new events when
+/// its Tasks box is ticked, else the first ticked.
+pub fn tasks_calendar(s: &Session) -> Option<String> {
+    let p = &s.prefs.calendar;
+    let ok = |c: &&OutsideCal| c.tasks && c.used && c.writable() && c.is_account();
+    p.new_in
+        .as_ref()
+        .and_then(|k| p.outside.iter().filter(ok).find(|c| &c.key == k))
+        .or_else(|| p.outside.iter().find(ok))
+        .map(|c| c.key.clone())
+}
+
+/// Mockup 66e: my tasks with a day, not those of an organization's calendar.
+fn sent_task(s: &Session, k: &cleis_core::work::Task) -> bool {
+    k.day.is_some() && !crate::screens::agenda_org::is_calendar(&s.agenda, k.space)
+}
+
+/// Mockup 66e: a task as the event written for it (at its time, or all day; ✓ when done).
+pub fn task_event(k: &cleis_core::work::Task) -> Event {
+    let day = k.day.unwrap_or_default();
+    Event {
+        id: EventId(k.id.0),
+        space: k.space,
+        title: if k.done.is_some() {
+            format!("✓ {}", k.title)
+        } else {
+            k.title.clone()
+        },
+        notes: k.notes.clone(),
+        day,
+        end_day: k.end_day.unwrap_or(day).max(day),
+        start: k.time,
+        end: k
+            .time
+            .map(|t| (u32::from(t) + k.duration.unwrap_or(30).max(5)).min(24 * 60 - 1) as u16),
+        reminder: k.reminder,
+        outside: k.outside.clone(),
+        ..Default::default()
+    }
+}
+
+/// Mockup 66e: a task erased — its copy in an account's calendar is deleted there at the next
+/// reading (kept meanwhile as a deleted event, like an account's event deleted in Cleis).
+pub fn task_copy_gone(s: &mut Session, k: &cleis_core::work::Task) {
+    if k.outside.as_ref().is_some_and(|r| !r.id.is_empty()) {
+        let e = task_event(k);
+        if s.vault
+            .put_event(&e)
+            .and_then(|_| s.vault.delete_event(e.id))
+            .is_ok()
+        {
+            s.agenda.trash_events.push(e);
+        }
+    }
 }
 
 /// This computer's time zone, both ways (chrono's local zone).
@@ -139,6 +203,7 @@ fn event_of(s: &Session, cal: &OutsideCal, i: &Instance, old: Option<&Event>) ->
     e.end_day = i.end_day;
     e.start = i.start;
     e.end = i.end;
+    e.private = i.private;
     e.updated = cleis_core::now();
     let mut r = OutsideRef {
         calendar: cal.key.clone(),
@@ -175,7 +240,16 @@ fn apply(app: &mut CleisApp, key: &str, read: Vec<Instance>, from: i64, to: i64)
     };
     let mut changed = 0;
     let mut seen = std::collections::BTreeSet::new();
-    for i in &read {
+    // Mockup 66e: the copies of my tasks are not read back as events.
+    let copies: std::collections::BTreeSet<String> = s
+        .agenda
+        .tasks
+        .iter()
+        .filter_map(|k| k.outside.as_ref())
+        .filter(|r| r.calendar == key && !r.id.is_empty())
+        .map(|r| r.id.clone())
+        .collect();
+    for i in read.iter().filter(|i| !copies.contains(&i.id)) {
         let id = event_id(&cal.key, &i.id);
         seen.insert(id);
         let old = s.agenda.events.iter().find(|e| e.id == id);
@@ -187,7 +261,12 @@ fn apply(app: &mut CleisApp, key: &str, read: Vec<Instance>, from: i64, to: i64)
             continue;
         }
         let e = event_of(s, &cal, i, old);
-        if old.is_some_and(|o| o.outside == e.outside && o.title == e.title && o.notes == e.notes) {
+        if old.is_some_and(|o| {
+            o.outside == e.outside
+                && o.title == e.title
+                && o.notes == e.notes
+                && o.private == e.private
+        }) {
             continue;
         }
         if s.vault.put_event(&e).is_ok() {
@@ -526,6 +605,7 @@ pub fn adopt(
                         error: None,
                         rename: None,
                         org: None,
+                        tasks: false,
                     });
                 }
                 app.calendar_prefs_with(move |p| p.outside.extend(list), cx);
@@ -881,6 +961,53 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                 }
             }
         }
+        // Mockup 66e: my tasks, written as events to the calendar that takes them; taken
+        // back from one that no longer does.
+        let to_cal = tasks_calendar(s);
+        let mut task_sends: Vec<(EventId, String)> = vec![];
+        for c in &cals {
+            let Some(calendar) = c.remote_id() else {
+                continue;
+            };
+            if !c.writable() {
+                continue;
+            }
+            let takes = to_cal.as_deref() == Some(c.key.as_str());
+            for k in &s.agenda.tasks {
+                let here = k.outside.as_ref().filter(|r| r.calendar == c.key);
+                let wanted = takes && sent_task(s, k);
+                match (here, wanted) {
+                    (Some(r), false) if !r.id.is_empty() => {
+                        sends.push(Send::Delete {
+                            cal: calendar.to_owned(),
+                            id: r.id.clone(),
+                            event: EventId(k.id.0),
+                        });
+                        task_sends.push((EventId(k.id.0), String::new()));
+                    }
+                    (Some(r), true) if !r.id.is_empty() => {
+                        let e = task_event(k);
+                        if r.seen != fingerprint(&e) {
+                            sends.push(Send::Change {
+                                cal: calendar.to_owned(),
+                                id: r.id.clone(),
+                                event: e,
+                            });
+                            task_sends.push((EventId(k.id.0), c.key.clone()));
+                        }
+                    }
+                    (_, true) if k.outside.as_ref().is_none_or(|r| r.id.is_empty()) => {
+                        sends.push(Send::Create {
+                            cal: calendar.to_owned(),
+                            event: task_event(k),
+                            meeting: false,
+                        });
+                        task_sends.push((EventId(k.id.0), c.key.clone()));
+                    }
+                    _ => {}
+                }
+            }
+        }
         let keys: Vec<&str> = cals.iter().map(|c| c.key.as_str()).collect();
         let (mine, others): (Vec<_>, Vec<_>) = std::mem::take(&mut s.agenda.outside_answers)
             .into_iter()
@@ -949,6 +1076,32 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                 .vault
                                 .set_org_setting(&setting_key(p, &account), &Some(acc));
                             for (id, done) in sent {
+                                // Mockup 66e: a task's copy.
+                                if let Some((_, key)) = task_sends.iter().find(|(t, _)| *t == id) {
+                                    let Some(k) =
+                                        s.agenda.tasks.iter_mut().find(|k| k.id.0 == id.0)
+                                    else {
+                                        continue;
+                                    };
+                                    match done {
+                                        Some((gid, ck, _)) => {
+                                            let mut r = k.outside.take().unwrap_or_default();
+                                            r.calendar = key.clone();
+                                            if !gid.is_empty() {
+                                                r.id = gid;
+                                            }
+                                            r.change = ck;
+                                            k.outside = Some(r);
+                                            let fp = fingerprint(&task_event(k));
+                                            if let Some(r) = k.outside.as_mut() {
+                                                r.seen = fp;
+                                            }
+                                        }
+                                        None => k.outside = None,
+                                    }
+                                    let _ = s.vault.put_task(k);
+                                    continue;
+                                }
                                 match done {
                                     Some((gid, ck, join)) => {
                                         if let Some(e) =

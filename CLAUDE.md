@@ -574,3 +574,6 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `move_work_to` (nouvel id, `UndoStep` à la main) ; menu `Sub::MoveCal` de `work_menu`
   (`cx-work-cal`, `cx-cal-to-<clé>`). Démo `--menu ctx-cal-card` (menu loin du centre : le
   pointeur de Xvfb au milieu ferme un sous-menu).
+- Tâches vers les comptes (D-216) : `OutsideCal::tasks`, `Task::outside` ; `outlook::tasks_calendar`,
+  `task_event` (id = celui de la tâche), `task_copy_gone` (appelé par toute suppression de tâche) ;
+  `apply` saute les copies. Essai : fin de `outlook_calendars_read_and_written` (`set-out-tasks-<clé>`).

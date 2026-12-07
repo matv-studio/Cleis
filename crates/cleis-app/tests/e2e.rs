@@ -10887,7 +10887,14 @@ fn every_menu_line_does_something(cx: &mut TestAppContext) {
             let after = print(cx);
             // A submenu opens in place (Move to, Sort, Copy); "Full width" ticks itself
             // and the menu stays.
-            let in_place = ["cx-move", "cx-sort", "cx-copy", "cx-lib-wide"];
+            let in_place = [
+                "cx-move",
+                "cx-sort",
+                "cx-copy",
+                "cx-lib-wide",
+                "cx-work-cal",
+                "cx-cal-connect",
+            ];
             assert!(
                 before != after || in_place.iter().any(|p| id.starts_with(p)),
                 "{kind} {id}: nothing happened"

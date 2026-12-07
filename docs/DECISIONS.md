@@ -2866,6 +2866,22 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   les cartes choisies avec lui suivent ; un Ctrl+Z remet tout. Une tâche ne va pas dans un
   calendrier de compte (66e décidera). Pas proposé pour un événement en lecture seule ni à qui
   ne peut pas le supprimer.
+- **D-216 (07/12/2026, maquette 66e validée) — tâches vers Outlook / Google, par calendrier.**
+  Settings › Calendar : une case Tasks sur chaque calendrier de compte où Cleis écrit, décochée
+  d'office. Mes tâches datées (pas celles d'un calendrier d'organisation) partent vers un seul
+  calendrier : celui de « New events go to » s'il est coché, sinon le premier coché. Chacune y est
+  écrite en événement à son heure et sa durée (journée entière sans heure), « ✓ titre » une fois
+  faite ; sa copie est notée dans `Task::outside` et n'est pas relue comme un événement.
+  Décochée, une copie est retirée du calendrier ; une tâche supprimée l'est là-bas aussi
+  (`task_copy_gone`, par `trash_events`). Une tâche répétée n'envoie que son jour. En suspens :
+  un Ctrl+Z après suppression remet la tâche avec l'id d'une copie déjà effacée (non recréée).
+- **D-217 (07/12/2026, question de 15:54) — événements privés des comptes ; recherche centrée.**
+  Privé s'écrit `sensitivity: private` (Graph) et `visibility: private` (Google), lu aussi
+  désormais (`CLASS` pour un lien) ; l'empreinte d'un événement compte « privé » (ajouté
+  seulement quand il l'est : les empreintes déjà envoyées ne changent pas), donc le cocher dans
+  Cleis part vers le compte. Les droits sont ceux du compte (délégués et partages ne voient que
+  libre/occupé). Barre du calendrier : la recherche au milieu (deux côtés de même largeur), plus
+  étroite si besoin ; quand même 130 px n'y tiennent pas, elle suit les flèches.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

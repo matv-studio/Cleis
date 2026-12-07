@@ -106,6 +106,9 @@ pub struct OutsideCal {
     /// A link the organization subscribes everyone to (mockup 59h): its organization's key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org: Option<String>,
+    /// Mockup 66e: my tasks written there too, as events (off by default).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tasks: bool,
 }
 
 fn yes() -> bool {
@@ -285,6 +288,7 @@ mod tests {
             error: None,
             rename: None,
             org: None,
+            tasks: false,
         };
         assert_eq!(c.host().as_deref(), Some("calendar.example-school.com"));
         assert!(!c.writable());

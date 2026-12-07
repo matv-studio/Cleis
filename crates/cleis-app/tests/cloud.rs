@@ -1612,6 +1612,54 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.vault.events().unwrap().iter().any(|e| e.id == m.id));
     });
+    // Mockup 66e: no task sent while the calendar's Tasks box is unticked; ticked, my task is
+    // written there as an event (not read back as one), ✓ once done, deleted with it.
+    let task = cleis_core::work::Task {
+        space: home,
+        title: "Send the invoices".into(),
+        day: Some(today + 3),
+        time: Some(9 * 60),
+        duration: Some(60),
+        ..Default::default()
+    };
+    let tid = task.id;
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.vault.put_task(&task).unwrap();
+            s.agenda.tasks.push(task.clone());
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    cx.run_until_parked();
+    let in_outlook = |title: &str| {
+        st.events.lock().unwrap()["cal-a"]
+            .iter()
+            .any(|e| e["subject"] == title)
+    };
+    assert!(!in_outlook("Send the invoices"), "off by default");
+    act(cx, h, |w, cx| w.click(format!("set-out-tasks-{key_a}"), cx));
+    app.update(cx, cleis_app::outlook::read_outlook);
+    until(cx, "the task written as an event", |_| {
+        in_outlook("Send the invoices")
+    });
+    app.update(cx, cleis_app::outlook::read_outlook);
+    cx.run_until_parked();
+    assert!(
+        local(cx, "Send the invoices").is_none(),
+        "its copy is not read back as an event"
+    );
+    app.update(cx, |a, cx| {
+        a.toggle_task(tid, cx);
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "done: ✓", |_| in_outlook("✓ Send the invoices"));
+    app.update(cx, |a, cx| {
+        a.delete_work(None, Some(tid), cx);
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "deleted with the task", |_| {
+        !in_outlook("✓ Send the invoices")
+    });
 }
 
 /// Scenario (D-165): Settings › Calendar › Accounts › Connect an account › Google; the browser
