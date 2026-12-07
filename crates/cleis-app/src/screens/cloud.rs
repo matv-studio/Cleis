@@ -35,7 +35,7 @@ pub struct CloudSignIn {
     pub pick: Option<FolderPick>,
     /// 01/12/2026: the browser opens on Continue, after the boxes are ticked (not at once).
     pub started: bool,
-    /// "Connect my calendar too": the account's calendars asked in the same consent (Google's
+    /// "Connect my calendar": the account's calendars asked in the same consent (Google's
     /// folder picker wants its access alone: then a second page, once the vault is open).
     pub calendar: bool,
     /// When the dialog came up: a Continue in the next instant is the same click (or a
@@ -144,7 +144,7 @@ pub fn dialog(
     let calendar_row = tick_row(
         "cloud-calendar",
         calendar,
-        "Connect my calendar too",
+        "Connect my calendar",
         match (which, custom) {
             (Cloud::Microsoft, _) => {
                 "Outlook's calendars in Cleis' Calendar, asked on the same page"
@@ -166,7 +166,7 @@ pub fn dialog(
     let contacts_row = tick_row(
         "cloud-contacts",
         contacts && contacts_ok,
-        "Import my contacts too",
+        "Import my contacts",
         if contacts_ok {
             match which {
                 Cloud::Microsoft => "Outlook's contacts read once and added to Contacts",

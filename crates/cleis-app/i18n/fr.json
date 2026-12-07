@@ -2394,7 +2394,7 @@
   "Me": "Moi",
   "ID": "ID",
   "Always kept: items, folders and settings": "Toujours gardés : éléments, dossiers et réglages",
-  "Connect my calendar too": "Connecter aussi mon agenda",
+  "Connect my calendar": "Connecter mon agenda",
   "Google Calendar in Cleis' Calendar, asked on the same page": "Google Agenda dans le calendrier de Cleis, demandé sur la même page",
   "Google Calendar in Cleis' Calendar: a second page, once the vault is open": "Google Agenda dans le calendrier de Cleis : une seconde page, une fois le coffre ouvert",
   "Kept here": "Gardé ici",
@@ -3026,7 +3026,7 @@
   "My tasks written there too, as events at their time (✓ when done)": "Mes tâches y sont écrites aussi, en événements à leur heure (✓ une fois faites)",
   "{} contact imported": "{} contact importé",
   "Contacts not read: {}": "Contacts non lus : {}",
-  "Import my contacts too": "Importer aussi mes contacts",
+  "Import my contacts": "Importer mes contacts",
   "Outlook's contacts read once and added to Contacts": "Les contacts d'Outlook lus une fois et ajoutés aux Contacts",
   "Google's contacts read once and added to Contacts": "Les contacts Google lus une fois et ajoutés aux Contacts",
   "Not with a folder chosen in Google Drive's window": "Pas avec un dossier choisi dans la fenêtre de Google Drive"

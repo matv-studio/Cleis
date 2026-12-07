@@ -2883,7 +2883,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   libre/occupé). Barre du calendrier : la recherche au milieu (deux côtés de même largeur), plus
   étroite si besoin ; quand même 130 px n'y tiennent pas, elle suit les flèches.
 - **D-218 (07/12/2026, maquette 66f validée, revue à 14:59) — contacts d'un compte, lus une
-  fois.** La boîte de connexion Microsoft / Google a « Import my contacts too » (décochée) : la
+  fois.** La boîte de connexion Microsoft / Google a « Import my contacts » (décochée ; « too » retiré à 16:21, comme de Connect my calendar) : la
   portée en lecture seule (`Contacts.Read`, `contacts.readonly`) est demandée sur la même page ; une
   fois le coffre ouvert, toutes les pages de contacts (Graph `/me/contacts`, People API
   `people/me/connections`) sont lues, passées en vCard (`cleis_core::account_contacts`) et

@@ -934,7 +934,7 @@ pub struct CleisApp {
     pub cloud_after: Option<(crate::remote::RemotePlace, crate::remote::Secret)>,
     /// The calendars asked with the vault's sign-in, connected once a vault is open.
     pub calendar_after: Option<crate::screens::cloud::CalendarAfter>,
-    /// Mockup 66f: "Import my contacts too" ticked in the sign-in box.
+    /// Mockup 66f: "Import my contacts" ticked in the sign-in box.
     pub contacts_wanted: bool,
     /// The contacts to read once a vault is open: (provider, API, access token).
     pub contacts_after: Option<(crate::cloud::Cloud, String, String)>,
