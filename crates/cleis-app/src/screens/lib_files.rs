@@ -303,6 +303,8 @@ pub struct Files {
     pub closing: Option<(Viewer, std::time::Instant)>,
     /// 07/12/2026: an HTML page shown by the system's web view, over the viewer's body.
     pub web: Option<super::code_view::WebPage>,
+    /// The file whose web view a task is making (D-219: never inside the drawing).
+    pub web_making: Option<PageId>,
     /// Where the web page's part of the viewer was last drawn, and whether it was drawn.
     pub web_place: std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     pub web_drawn: std::cell::Cell<bool>,
@@ -744,7 +746,7 @@ impl CleisApp {
         // A Word document or deck edited is saved before another file shows.
         self.save_word(cx);
         self.save_deck(cx);
-        self.keep_sound_playing();
+        self.stop_media();
         let Some(s) = self.session() else { return };
         // 07/12/2026: the file after the one shown comes in from the right, the one before from
         // the left (arrows, strip, a player's next).
@@ -1032,29 +1034,22 @@ impl CleisApp {
         .detach();
     }
 
-    /// A sound playing in the viewer goes on in the status bar when the viewer shows something
-    /// else or closes (mockup 64e); a film stops.
-    fn keep_sound_playing(&mut self) {
+    /// 07/12/2026 (user's request, replaces mockup 64e's sound going on in the status bar): the
+    /// film or sound shown stops when the viewer shows another file or closes. Paused at once:
+    /// the closing fade, or a frame being read, may keep the player a little longer.
+    fn stop_media(&mut self) {
         let Some(s) = self.session() else { return };
-        let files = &mut s.library.files;
-        let Some(v) = files.viewer.as_mut() else {
-            return;
-        };
-        let Content::Media(d) = &v.content else {
-            return;
-        };
-        if d.info.video.is_some() || !d.player.playing() {
-            return;
-        }
-        if let Content::Media(d) = std::mem::replace(&mut v.content, Content::Loading) {
-            files.playing = Some(d);
+        if let Some(v) = s.library.files.viewer.as_ref()
+            && let Content::Media(d) = &v.content
+        {
+            d.player.pause();
         }
     }
 
     pub fn close_viewer(&mut self, cx: &mut Context<Self>) {
         self.save_word(cx);
         self.save_deck(cx);
-        self.keep_sound_playing();
+        self.stop_media();
         // Tests and the demo close at once; otherwise it fades out (03/12/2026).
         let fade = !self.no_shortcuts;
         let now = std::time::Instant::now();
@@ -2783,11 +2778,12 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             .left_0()
             .right_0()
             .bottom_0()
-            .h(px(56.))
+            // 60 % lower than the first 56 px (07/12/2026): a film's controls stay reachable.
+            .h(px(23.))
             .flex()
             .items_end()
             .justify_center()
-            .pb(px(8.))
+            .pb(px(2.))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.strip_zone(*hovered, cx)))
             .child(
                 div()
@@ -2795,7 +2791,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     .opacity(arrow_v)
                     .when(arrow_v < 0.02, |d| d.invisible())
                     .w(px(44.))
-                    .h(px(22.))
+                    .h(px(19.))
                     .flex()
                     .items_center()
                     .justify_center()

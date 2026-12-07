@@ -762,12 +762,12 @@ pub fn org_recovery_sheet(o: &OrgSheet) -> Vec<u8> {
         d.field(if i == 0 { tr("Server key") } else { "" }, f, true);
     }
     if !o.supers.is_empty() {
-        d.field(tr("Super Admins"), &o.supers.join(" · "), false);
+        d.field(tr("Admins"), &o.supers.join(" · "), false);
     }
     d.section(3, tr("When to use it"), None);
     d.steps(&[
         tr("Every admin has lost access, or a space shows Key missing.").to_owned(),
-        tr("A Super Admin opens Settings › Encryption › Use the recovery key.").to_owned(),
+        tr("An Admin opens Settings › Encryption › Use the recovery key.").to_owned(),
         tr("Choose this sheet's PDF there, or a text file with the key typed in: the spaces are given back to the members.")
             .to_owned(),
     ]);
@@ -803,7 +803,7 @@ mod tests {
                 name: "Example Studio".into(),
                 address: "vault.example-studio.lan:8443".into(),
                 server_keys: vec!["SHA256:5ea1·07c3·9b44·2fd8".into()],
-                role: "Super Admin".into(),
+                role: "Admin".into(),
                 recovery: true,
             }],
             backup_key: Some("A6F2QKQTR3XM7DWHE2PBN5JCVZGZ4TQSKJHRW6YAM3FDXQBEQA4A".into()),

@@ -1341,12 +1341,12 @@ fn block_menu(
         move |this, _, cx| this.block_duplicate(page, cx),
     ));
     r.row(act(
-        item("cx-blk-up", t, "chevronL", tr("Move up"), None, false),
+        item("cx-blk-up", t, "arrowU", tr("Move up"), None, false),
         cx,
         move |this, _, cx| this.block_nudge(page, false, cx),
     ));
     r.row(act(
-        item("cx-blk-down", t, "chevronR", tr("Move down"), None, false),
+        item("cx-blk-down", t, "arrowD", tr("Move down"), None, false),
         cx,
         move |this, _, cx| this.block_nudge(page, true, cx),
     ));
@@ -3035,7 +3035,7 @@ fn member_menu(
                 sm = sm.child(if locked {
                     el.opacity(0.45)
                         .cursor_default()
-                        .tooltip(tip(tr("Reserved: a Super Admin changes its members")))
+                        .tooltip(tip(tr("Reserved: its owner changes its members")))
                         .into_any_element()
                 } else {
                     el.on_click(cx.listener(move |this, _, _, cx| {

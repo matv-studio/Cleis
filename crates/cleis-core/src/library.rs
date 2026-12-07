@@ -329,6 +329,14 @@ impl BlockKind {
         matches!(self, BlockKind::Tabs | BlockKind::Columns)
     }
     /// Enter at the end of such a block makes another of the same kind (a list goes on).
+    /// A list item: it may hold a list of its own (Tab after Enter, 07/12/2026).
+    pub fn is_list(self) -> bool {
+        matches!(
+            self,
+            BlockKind::Bullet | BlockKind::Number | BlockKind::Task
+        )
+    }
+
     pub fn continues(self) -> bool {
         matches!(
             self,
@@ -1955,13 +1963,18 @@ impl PageDoc {
         let Some(prev) = map_at(&l, i - 1) else {
             return Ok(false);
         };
-        if BlockKind::from_key(&get_str(&prev, "type").unwrap_or_default()) != BlockKind::Toggle {
+        // Into a toggle above, or a list item into the list item above (a sub-list).
+        let above = BlockKind::from_key(&get_str(&prev, "type").unwrap_or_default());
+        let fits = above == BlockKind::Toggle || (above.is_list() && b.kind.is_list());
+        if !fits {
             return Ok(false);
         }
         let c = list_in(&prev, "children")?;
         l.delete(i, 1)?;
         write_block(&c, c.len(), &b)?;
-        prev.insert("collapsed", false)?;
+        if above == BlockKind::Toggle {
+            prev.insert("collapsed", false)?;
+        }
         self.doc.commit();
         Ok(true)
     }
@@ -2644,6 +2657,32 @@ mod tests {
             1,
             "an original starts with a line"
         );
+    }
+
+    /// 07/12/2026: Tab after Enter in a list makes a sub-list; text does not go under a bullet.
+    #[test]
+    fn list_items_hold_sub_lists() {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, "Shots", None);
+        p.insert(Place::End, &Block::new(BlockKind::Number, "Wide"))
+            .unwrap();
+        let n = p
+            .insert(Place::End, &Block::new(BlockKind::Number, "Close"))
+            .unwrap();
+        assert!(p.indent(&n, false).unwrap());
+        assert_eq!(p.blocks()[0].children[0].text, "Close");
+        let b = p
+            .insert(Place::End, &Block::new(BlockKind::Bullet, "Gear"))
+            .unwrap();
+        let x = p
+            .insert(Place::End, &Block::new(BlockKind::Text, "Note"))
+            .unwrap();
+        assert!(
+            !p.indent(&x, false).unwrap(),
+            "text stays out of a list item"
+        );
+        assert!(p.indent(&n, true).unwrap());
+        assert_eq!(p.blocks()[1].text, "Close");
+        assert_eq!(p.blocks()[2].id, b);
     }
 
     #[test]

@@ -2924,6 +2924,33 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   une organisation ; `matv-studio` est un compte personnel) ; un ruleset « Restrict creations »
   sur toutes les branches sauf `main` empêche d'en créer (demande de 17:30). Le PC doit être allumé et le service lancé pour que
   `main` passe au vert. `rust-cache` seulement sur les machines de GitHub.
+- **D-222 (07/12/2026) — Vue web hors du dessin, journal des plantages.** Cleis s'arrêtait à la
+  première ouverture d'une page HTML sous Windows (0xc0000409, `ucrtbase`) : WebView2 attend son
+  contrôleur en faisant tourner les messages de la fenêtre (`webview2_com::wait_with_pump`), donc
+  GPUI redessinait la fenêtre depuis son propre dessin. La page est faite par une tâche, sans
+  rien d'emprunté (`Files::web_making`, `cleis_webview::Parent` : la poignée gardée comme donnée,
+  seule ligne `unsafe` du crate). Toute panique est écrite dans `crash.log` du dossier local
+  (message, endroit, pile ; dix dernières), une version Windows n'ayant pas de console.
+- **D-223 (07/12/2026, demande de l'utilisateur) — Un seul rôle d'administration.** Le Super Admin
+  s'affiche « Admin » (`Role::label`) ; l'ancien rôle Admin reste dans la liste du serveur
+  (`valid_roles`, compatibilité) mais n'est plus proposé (`Role::offered`) ; ses membres sont
+  passés Super Admin par le premier Super Admin qui ouvre l'organisation
+  (`org::promote_old_admins`, comme « Make Admin » : la clé Super Admin suit le chemin habituel).
+  Plus de « Transfer » (Make Admin, puis changer son propre rôle). Les messages du serveur disent
+  « Admin ». Les espaces réservés : « son propriétaire » (D-207).
+- **D-224 (07/12/2026, demande de l'utilisateur) — Réglages par défaut.** Verrouillage : Tabs (ex
+  « Some parts », bouton « These parts » → « Tabs ») ; effacement après collage allumé (perso et
+  politique de l'organisation) ; effacement après copie à 30 s (déjà) ; Start in sans All items ni
+  Favorites (la valeur « all » reste celle de départ et s'affiche My vault). Lecteur : la lecture
+  s'arrête en changeant de fichier ou en fermant (fin du son continué dans la barre du bas,
+  maquette 64e) ; zone de la bande 23 px au lieu de 56. Library : un dossier médias montré par
+  une page apparaît dans l'arbre (sans son contenu) ; Toggle : Entrée = ligne dans le toggle, Tab
+  sur cette ligne = toggle dedans, Maj+Entrée = toggle suivant ; Tab après Entrée dans une liste à
+  puces / numérotée / de cases = sous-liste (`BlockKind::is_list`, `indent`) ; Callout sans emoji
+  (un visage pâle au survol en choisit un). Calendrier : clés des cartes comptées sur la semaine /
+  le mois (un rendez-vous répété gardait la même clé chaque jour : les cartes sautaient), Team :
+  jour dans la clé d'un événement répété ou de plusieurs jours ; filtre Events
+  (`CalendarPrefs::no_events`). Flèches haut / bas (`arrowU`, `arrowD`) pour Move up / down.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

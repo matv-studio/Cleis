@@ -589,3 +589,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   ajouter de déclencheur `pull_request` (ou `pull_request_target`) à un workflow qui l'emploie
   (dépôt public). PC éteint : le job attend. Éviter de pousser pendant un `release.ps1` (même
   machine).
+- Vue web (D-222) : jamais `Page::new` pendant un dessin (WebView2 fait tourner les messages :
+  arrêt net sous Windows) ; une tâche avec `cleis_webview::Parent::of(window)`,
+  `Files::web_making`. Plantage d'une version : `crash.log` dans `folders::local_dir()`.
+- Rôles (D-223) : afficher `Role::label()`, proposer `Role::offered()` ; l'ancien `ADMIN` reste
+  dans la liste du serveur ; `promote_old_admins` (une fois par membre, `Session::promoted`).
+- Essais qui verrouillent tout Cleis : `whole_lock(cx, &app)` avant Ctrl+L (Tabs par défaut,
+  D-224).
+

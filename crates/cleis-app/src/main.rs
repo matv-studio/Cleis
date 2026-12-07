@@ -13,6 +13,7 @@ use gpui_kit::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions,
 use std::path::PathBuf;
 
 fn main() {
+    note_crashes();
     let args: Vec<String> = std::env::args().collect();
     let flag = |f: &str| args.iter().any(|a| a == f);
     let value = |f: &str| {
@@ -529,4 +530,43 @@ fn main() {
                 cx.activate(true);
             }
         });
+}
+
+/// 07/12/2026: a release build on Windows has no console, and a panic inside the window's
+/// drawing stops Cleis at once: its message, place and stack go to `crash.log` in Cleis' local
+/// folder (no vault data: the panic's own text), the last ten kept.
+fn note_crashes() {
+    let Some(dir) = cleis_app::folders::local_dir() else {
+        return;
+    };
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let at = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
+        let what = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        let stack = std::backtrace::Backtrace::force_capture();
+        let when = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        let entry = format!(
+            "== {when} Cleis {} panicked at {at}: {what}\n{stack}\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        let path = dir.join("crash.log");
+        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut kept: Vec<&str> = old.split("\n== ").collect();
+        let skip = kept.len().saturating_sub(9);
+        kept.drain(..skip);
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(&path, format!("{}{}", kept.join("\n== "), entry));
+        before(info);
+    }));
 }

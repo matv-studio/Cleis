@@ -415,22 +415,8 @@ fn kids_of(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<PageId
         type Group<'a> = Vec<(&'a Node, PageId)>;
         let mut by: std::collections::HashMap<(SpaceId, Option<PageId>), Group> =
             Default::default();
-        // 07/12/2026 (user's request): a media folder shows in the tree without its contents,
-        // and one a page shows (made by "/" › Media folder) is the page's, not the tree's.
-        let in_pages: std::collections::HashSet<(PageId, PageId)> = ui
-            .nodes
-            .iter()
-            .filter(|(_, n)| n.meta.kind == NodeKind::Page)
-            .flat_map(|(p, n)| {
-                n.blocks
-                    .iter()
-                    .filter(|b| b.kind == BlockKind::Folder)
-                    .filter_map(move |b| match b.target.as_deref().and_then(Target::parse) {
-                        Some(Target::Page(f)) => Some((*p, f)),
-                        _ => None,
-                    })
-            })
-            .collect();
+        // 07/12/2026 (user's request, second time): a media folder shows in the tree, also one
+        // a page shows ("/" › Media folder), but never its contents.
         for (id, n) in &ui.nodes {
             if n.meta.trashed.is_some() || n.meta.template {
                 continue;
@@ -440,9 +426,6 @@ fn kids_of(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<PageId
                 .and_then(|p| ui.nodes.get(&p))
                 .is_some_and(|p| p.meta.kind == NodeKind::Folder && p.meta.media)
             {
-                continue;
-            }
-            if n.meta.media && n.meta.parent.is_some_and(|p| in_pages.contains(&(p, *id))) {
                 continue;
             }
             let parent = n.meta.parent.filter(|p| ui.nodes.contains_key(p));

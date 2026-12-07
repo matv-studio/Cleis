@@ -186,6 +186,9 @@ fn filter_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
                 p.hours = !p.hours
             }))
         })
+        .child(row("cal-filter-events", "Events", !p.no_events, |p| {
+            p.no_events = !p.no_events
+        }))
         .child(row("cal-filter-tasks", "Tasks", !p.no_tasks, |p| {
             p.no_tasks = !p.no_tasks
         }))
@@ -829,6 +832,11 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
     if s.prefs.calendar.no_tasks {
         out.tasks.clear();
         out.mirrors.retain(|(i, _)| !i.is_task());
+    }
+    // Events unticked: tasks only.
+    if s.prefs.calendar.no_events {
+        out.events.clear();
+        out.mirrors.retain(|(i, _)| i.is_task());
     }
     out
 }
@@ -3137,6 +3145,9 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
     let mut bodies = div().flex_1().min_h_0().flex();
     let mut hour_cols = div().flex_1().min_w_0().flex();
     let mut untimed_row = div().flex_none().flex().border_b_1().border_color(t.line);
+    // Counted over the whole week, not day by day: a meeting repeated each day keeps one id,
+    // and one key on two days made the cards jump from day to day (07/12/2026).
+    let mut keys: std::collections::HashMap<String, usize> = Default::default();
     for (ix, &day) in days.iter().enumerate() {
         let is_today = day == now;
         let (_, _, dd) = work::ymd(day);
@@ -3249,7 +3260,6 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     }
                 }),
             );
-        let mut keys: std::collections::HashMap<String, usize> = Default::default();
         for (rank, it) in on_day(&sh, day)
             .into_iter()
             .filter(|i| !i.long())
@@ -3781,6 +3791,8 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
     };
     let needs: f32 = weeks.iter().map(|w| need_of(w)).sum();
     let extra = ((s.win_h - 150. - needs) / rows.max(1) as f32).max(0.);
+    // One count for the month (see the week's).
+    let mut keys: std::collections::HashMap<String, usize> = Default::default();
     for (wi, w) in weeks.into_iter().enumerate() {
         let mut long: Vec<Item> = vec![];
         let mut seen = std::collections::BTreeSet::new();
@@ -3917,7 +3929,6 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 }
                 n += 1;
             }
-            let mut keys: std::collections::HashMap<String, usize> = Default::default();
             for (rank, it) in singles.into_iter().enumerate() {
                 if n < shown_n {
                     // Dropped on another day, the card glides there (D-183).

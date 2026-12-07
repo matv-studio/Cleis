@@ -490,6 +490,9 @@ pub struct CalendarPrefs {
     pub hours: bool,
     /// The tasks hidden from the days (the filter's Tasks unticked, 07/12/2026).
     pub no_tasks: bool,
+    /// The events hidden from the days (the filter's Events unticked, 07/12/2026).
+    #[serde(default)]
+    pub no_events: bool,
     /// No local calendar (mockup 66a): My calendar not made yet, or deleted.
     pub no_local: bool,
     /// Outlook calendars and `.ics` links shown with mine (D-163).
@@ -531,6 +534,7 @@ impl Default for CalendarPrefs {
             panel: true,
             hours: false,
             no_tasks: false,
+            no_events: false,
             no_local: false,
             outside: Vec::new(),
             new_in: None,
@@ -552,17 +556,20 @@ impl Default for Preferences {
             tabs: Tabs::default(),
             autofill: Autofill::default(),
             clipboard_clear_secs: Some(30),
-            clipboard_after_paste: false,
+            // 07/12/2026: on by default (copying cleared after 30 s too).
+            clipboard_after_paste: true,
             renewal_notice: true,
             reminder_notice: true,
             open_at_login: true,
             not_duplicates: Default::default(),
             member_columns: Default::default(),
             ignored_emails: Default::default(),
+            // The vault tab as it opens (shown as My vault in Start in, 07/12/2026).
             start_in: "all".into(),
             open_code: None,
             lock_after_mins: None,
-            lock_parts: false,
+            // 07/12/2026 (user's request): Tabs (some parts) by default.
+            lock_parts: true,
             locked_parts: vec!["vault".into(), "library".into()],
             lock_button_all: false,
             password_changed: None,

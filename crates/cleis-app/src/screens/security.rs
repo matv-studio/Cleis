@@ -224,13 +224,13 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                     .child(hint(
                         "lock-what-hint",
                         t,
-                        "Some parts: when Cleis locks (inactivity, the lock button, its shortcut), only the parts ticked close; the tabs, the organizations (their own lock) and the rest stay open. Cleis stays open behind them for Quick Access and autofill. All of Cleis: the whole window closes and its keys are wiped.",
+                        "Tabs: when Cleis locks (inactivity, the lock button, its shortcut), only the tabs ticked close; the organizations (their own lock) and the rest stay open. Cleis stays open behind them for Quick Access and autofill. All of Cleis: the whole window closes and its keys are wiped.",
                     )),
             )
             .child(two(
                 "lock-what",
                 ("lock-all", "All of Cleis"),
-                ("lock-parts", "Some parts"),
+                ("lock-parts", "Tabs"),
                 p.lock_parts,
                 |p, v| p.lock_parts = v,
                 cx,
@@ -310,7 +310,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                     )
                     .child(two(
                         "lock-button",
-                        ("lock-button-parts", "These parts"),
+                        ("lock-button-parts", "Tabs"),
                         ("lock-button-all", "All of Cleis"),
                         p.lock_button_all,
                         |p, v| p.lock_button_all = v,

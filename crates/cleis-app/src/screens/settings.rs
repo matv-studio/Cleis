@@ -903,7 +903,9 @@ fn start_options(s: &Session, p: &Preferences) -> Vec<(String, String, bool)> {
     let mut out: Vec<(String, String, bool)> = v
         .into_iter()
         .map(|(k, n)| {
-            let on = p.start_in == k;
+            // All items and Favorites are gone from the menu (07/12/2026): they start in My vault.
+            let on = p.start_in == k
+                || (k == "vault:personal" && matches!(p.start_in.as_str(), "all" | "favorites"));
             (k, n, on)
         })
         .collect();
@@ -933,9 +935,8 @@ fn start_options(s: &Session, p: &Preferences) -> Vec<(String, String, bool)> {
     out
 }
 
-const START_IN: [(&str, &str); 7] = [
-    ("all", "All items"),
-    ("favorites", "Favorites"),
+// 07/12/2026 (user's request): All items and Favorites are no longer places to start in.
+const START_IN: [(&str, &str); 5] = [
     ("library", "Library"),
     ("calendar", "Calendar"),
     ("contacts", "Contacts"),

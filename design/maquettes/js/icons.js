@@ -75,6 +75,8 @@ const P = {
   winRestore: '<rect x="3.5" y="5.5" width="7" height="7" rx="1.2"/><path d="M5.5 5.5v-.8c0-.7.5-1.2 1.2-1.2h4.6c.7 0 1.2.5 1.2 1.2v4.6c0 .7-.5 1.2-1.2 1.2h-.8"/>',
   winClose: '<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>',
   arrowR: '<path d="M2.5 8h11M9.5 4l4 4-4 4"/>',
+  arrowU: '<path d="M8 13.5v-11M4 6.5l4-4 4 4"/>',
+  arrowD: '<path d="M8 2.5v11M4 9.5l4 4 4-4"/>',
   file: '<path d="M3.5 1.5h6l3 3v10h-9Z"/><path d="M9.5 1.5v3h3"/>',
   globe: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.7 1.7 2.5 3.7 2.5 6S9.7 12.3 8 14C6.3 12.3 5.5 10.3 5.5 8S6.3 3.7 8 2Z"/>',
   repo: '<path d="M3.5 13V3a1.5 1.5 0 0 1 1.5-1.5h7.5v10H5A1.5 1.5 0 0 0 3.5 13Zm0 0A1.5 1.5 0 0 0 5 14.5h7.5"/>',

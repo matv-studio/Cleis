@@ -345,14 +345,14 @@ impl CleisApp {
                 "Remove",
             ),
             A::TransferSuper(id) => (
-                crate::trf!("Transfer Super Admin to {}?", member(id)),
+                crate::trf!("Transfer Admin to {}?", member(id)),
                 tr("You become Admin.").to_owned(),
                 "Transfer",
             ),
             A::MakeSuper(id) => (
-                crate::trf!("Make {} Super Admin?", member(id)),
+                crate::trf!("Make {} Admin?", member(id)),
                 tr("They can do everything, including taking this role from you.").to_owned(),
-                "Make Super Admin",
+                "Make Admin",
             ),
             A::ResetStep(id) => (
                 crate::trf!("Reset two-step verification for {}?", member(id)),

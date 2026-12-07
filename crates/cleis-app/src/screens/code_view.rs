@@ -301,6 +301,7 @@ impl CleisApp {
             });
         let Some((file, html)) = html else {
             s.library.files.web = None;
+            s.library.files.web_making = None;
             return;
         };
         let Some(b) = s.library.files.web_place.get() else {
@@ -317,30 +318,56 @@ impl CleisApp {
         if s.library.files.web.as_ref().is_some_and(|w| w.file != file) {
             s.library.files.web = None;
         }
-        if s.library.files.web.is_none() {
-            match cleis_webview::Page::new(
-                window,
-                &html,
-                place,
-                dark,
-                cleis_webview::open_in_browser,
-            ) {
-                Ok(page) => {
-                    s.library.files.web = Some(WebPage {
-                        file,
-                        page,
-                        place,
-                        shown: true,
-                    })
-                }
-                Err(e) => {
-                    // Cleis' own rendering instead, and why.
-                    s.library.files.web_failed.set(true);
-                    s.toast = Some(crate::trf!("Shown without its scripts: {}", e).into());
+        // Made by a task, never here (inside the window's drawing: WebView2 pumps the window's
+        // messages while it starts, and Cleis stopped at once, 07/12/2026).
+        if s.library.files.web.is_none() && s.library.files.web_making != Some(file) {
+            let Some(parent) = cleis_webview::Parent::of(window) else {
+                s.library.files.web_failed.set(true);
+                return;
+            };
+            s.library.files.web_making = Some(file);
+            cx.spawn(async move |this, cx| {
+                let made = cleis_webview::Page::new(
+                    &parent,
+                    &html,
+                    place,
+                    dark,
+                    cleis_webview::open_in_browser,
+                );
+                this.update(cx, |this, cx| {
+                    let Some(s) = this.session() else { return };
+                    if s.library.files.web_making != Some(file) {
+                        return;
+                    }
+                    s.library.files.web_making = None;
+                    let still = s
+                        .library
+                        .files
+                        .viewer
+                        .as_ref()
+                        .is_some_and(|v| v.file == file);
+                    match made {
+                        Ok(page) if still => {
+                            s.library.files.web = Some(WebPage {
+                                file,
+                                page,
+                                place,
+                                shown: true,
+                            })
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            // Cleis' own rendering instead, and why.
+                            s.library.files.web_failed.set(true);
+                            s.toast = Some(crate::trf!("Shown without its scripts: {}", e).into());
+                        }
+                    }
                     cx.notify();
-                    return;
-                }
-            }
+                })
+                .ok();
+            })
+            .detach();
+            return;
         }
         if let Some(w) = s.library.files.web.as_mut() {
             if w.place != place {

@@ -1001,7 +1001,7 @@ fn slide_menu(
     if i > 0 {
         m = m.child(item(
             "deck-slide-up",
-            "chevronU",
+            "arrowU",
             "Move up",
             |a, i, cx| a.deck_move_slide(i, i - 1, cx),
             cx,
@@ -1010,7 +1010,7 @@ fn slide_menu(
     if i + 1 < n {
         m = m.child(item(
             "deck-slide-down",
-            "caretD",
+            "arrowD",
             "Move down",
             |a, i, cx| a.deck_move_slide(i, i + 1, cx),
             cx,

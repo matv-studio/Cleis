@@ -118,6 +118,7 @@ fn unlock_search_copy_lock(cx: &mut TestAppContext) {
     assert_eq!(clip.as_deref(), Some("design@example-studio.com"));
 
     // Ctrl+L locks from anywhere in the main window (tooltip of the lock button).
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.press("ctrl-l", cx));
     act(cx, h, |w, cx| {
         if w.try_find("lock").is_some() {
@@ -426,6 +427,7 @@ fn first_launch_creates_vault(cx: &mut TestAppContext) {
     // The tabs are on the Navigation page (D-176).
     act(cx, h, |w, cx| w.click("set-Navigation", cx));
     act(cx, h, |w, cx| w.click("tab-contacts", cx));
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.click("lock", cx));
     act(cx, h, |w, cx| {
         w.click("master-password", cx);
@@ -1234,6 +1236,7 @@ fn security_open_code_and_password(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.click("recovery-done", cx));
     // Lock (Ctrl+L), unlock: the code is asked.
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.press("ctrl-l", cx));
     act(cx, h, |w, cx| {
         if w.try_find("lock").is_some() {
@@ -3047,6 +3050,7 @@ fn opening_without_password(cx: &mut TestAppContext) {
     });
 
     // Locked: one click opens it; no password box.
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.click("lock", cx));
     let has_box = cx
         .update_window(h.into(), |_, w, _| w.try_find("master-password").is_some())
@@ -3056,6 +3060,7 @@ fn opening_without_password(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| assert!(matches!(a.phase, Phase::Main(_))));
 
     // The recovery key opens it too (typed in lower case).
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.click("lock", cx));
     act(cx, h, |w, cx| w.click("use-recovery", cx));
     act(cx, h, |w, cx| {
@@ -3095,6 +3100,7 @@ fn opening_without_password(cx: &mut TestAppContext) {
         assert_eq!(s.opening, Mode::Password);
     });
     assert_eq!(cleis_app::opening::mode(&path), Mode::Password);
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.click("lock", cx));
     act(cx, h, |w, cx| {
         w.click("master-password", cx);
@@ -3411,6 +3417,7 @@ fn split_shortcuts_start_in_and_password_menu(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.prefs.start_in, "vault:personal");
     });
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.press("ctrl-l", cx));
     act(cx, h, |w, cx| {
         w.click("master-password", cx);
@@ -3648,6 +3655,7 @@ fn pin_for_my_vault(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "pin-len-4") && window_has(cx, h, "pin-tries"));
 
     // Locked: the boxes have the keyboard.
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.press("ctrl-l", cx));
     assert!(window_has(cx, h, "unlock-pin"));
     act(cx, h, |w, cx| w.input("000000", cx));
@@ -3677,6 +3685,7 @@ fn pin_for_my_vault(cx: &mut TestAppContext) {
     assert_eq!(cleis_app::opening::pin_info(&path).unwrap().tries_left, 5);
 
     // The master password is still the other way in.
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.press("ctrl-l", cx));
     act(cx, h, |w, cx| w.click("pin-other", cx));
     act(cx, h, |w, cx| {
@@ -4940,6 +4949,7 @@ fn show_filters_preferences_and_backups(cx: &mut TestAppContext) {
     );
 
     // Next unlock: My vault's section.
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.press("ctrl-l", cx));
     unlock(cx);
     app.read_with(cx, |a, _| {
@@ -5403,6 +5413,7 @@ fn fill_while_locked_with_hello(cx: &mut TestAppContext) {
         );
         id
     });
+    whole_lock(cx, &app);
     act(cx, h, |w, cx| w.press("ctrl-l", cx));
     app.read_with(cx, |a, _| {
         let Phase::Unlock(u) = &a.phase else {
@@ -10280,6 +10291,12 @@ fn clipboard_after_paste(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Account", cx));
     act(cx, h, |w, cx| w.click("sub-Clipboard", cx));
+    // On by default (07/12/2026); the switch turns it off and on again.
+    act(cx, h, |w, cx| w.click("clip-paste", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.prefs.clipboard_after_paste);
+    });
     act(cx, h, |w, cx| w.click("clip-paste", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -12987,28 +13004,44 @@ fn media_played_from_the_library(cx: &mut TestAppContext) {
     let p = player(cx);
     act(cx, h, |w, cx| w.click("media-play", cx));
     p.advance(2.0);
-    // Closed while it plays: it goes on in the status bar.
+    // Closed while it plays: it stops (07/12/2026, no player left in the status bar).
     act(cx, h, |w, cx| w.click("viewer-close", cx));
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(600));
     cx.run_until_parked();
-    assert!(window_has(cx, h, "media-mini"));
-    assert!(p.playing());
-    // Opened again from there: the same playing, where it was.
-    act(cx, h, |w, cx| w.click("mini-open", cx));
     assert!(!window_has(cx, h, "media-mini"));
-    assert!(std::sync::Arc::ptr_eq(&p, &player(cx)));
-    assert!((p.position() - 2.).abs() < 0.05, "{}", p.position());
-    act(cx, h, |w, cx| w.click("viewer-close", cx));
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(600));
-    cx.run_until_parked();
-    act(cx, h, |w, cx| w.click("mini-close", cx));
-    assert!(!window_has(cx, h, "media-mini"));
+    assert!(!p.playing());
     // A film does not go on once closed.
     app.update(cx, |a, cx| a.open_file(film, cx));
     wait(cx, &|d| d.info.video.is_some());
     act(cx, h, |w, cx| w.click("media-play", cx));
+    let f = player(cx);
+    assert!(f.playing());
+    // Another file shown: the film stops.
+    let sound = page_named(cx, &app, "Interview \u{2014} Lea.m4a");
+    app.update(cx, |a, cx| a.open_file(sound, cx));
+    cx.run_until_parked();
+    assert!(!f.playing());
+    // 07/12/2026: from a film playing, code files one after the other (Cleis stopped on the
+    // first one, on Windows).
+    let film = named(cx, "Walkthrough.mp4");
+    app.update(cx, |a, cx| a.open_file(film, cx));
+    wait(cx, &|d| d.info.video.is_some());
+    act(cx, h, |w, cx| w.click("media-play", cx));
+    for name in [
+        "render_farm.py",
+        "crew-notes.md",
+        "Launch kit.html",
+        "render_farm.py",
+    ] {
+        let id = named(cx, name);
+        app.update(cx, |a, cx| a.open_file(id, cx));
+        for _ in 0..30 {
+            cx.run_until_parked();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(window_has(cx, h, "viewer-window"), "{name}");
+    }
     act(cx, h, |w, cx| w.click("viewer-close", cx));
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(600));
@@ -13277,5 +13310,14 @@ fn media_folder_block_makes_imports_and_follows(cx: &mut TestAppContext) {
         assert!(!s.library.nodes.contains_key(&film));
         assert!(!s.library.nodes.contains_key(&day_two));
         assert!(cleis_app::screens::lib_files::sealed_of(s, film).is_err());
+    });
+}
+
+/// All of Cleis locks (Settings › Account › What locks): Tabs is the default since 07/12/2026.
+fn whole_lock(cx: &mut TestAppContext, app: &Entity<CleisApp>) {
+    app.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.prefs.lock_parts = false;
+        }
     });
 }

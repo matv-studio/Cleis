@@ -611,7 +611,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         st.roles
             .iter()
             .find(|r| r.id == id)
-            .map(|r| crate::i18n::tr_owned(&r.name))
+            .map(|r| crate::i18n::tr_owned(r.label()))
             .unwrap_or_else(|| id.to_owned())
     };
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
@@ -663,11 +663,11 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         let offered: Vec<&Role> = st
             .roles
             .iter()
-            .filter(|r| i_admins || !r.is_admin())
+            .filter(|r| r.offered() && (i_admins || !r.is_admin()))
             .collect();
         let roles: Vec<(String, bool)> = offered
             .iter()
-            .map(|r| (crate::i18n::tr_owned(&r.name), r.id == m.role))
+            .map(|r| (crate::i18n::tr_owned(r.label()), r.id == m.role))
             .collect();
         let role_ids: Vec<String> = offered.iter().map(|r| r.id.clone()).collect();
         let role_sel = select(
@@ -727,7 +727,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .child(check_box(t, on))
                 .when(locked, |d| {
                     d.opacity(0.45)
-                        .tooltip(tip(tr("Reserved: a Super Admin changes its members")))
+                        .tooltip(tip(tr("Reserved: its owner changes its members")))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if locked {
@@ -1032,17 +1032,16 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .border_b_1()
             .border_color(t.line)
             .child(div().flex_1())
-            .children(st.roles.iter().map(|r| {
+            .children(st.roles.iter().filter(|r| r.offered()).map(|r| {
                 div()
                     .id(SharedString::from(format!("role-head-{}", r.id)))
                     .w(px(110.))
                     .flex()
                     .justify_center()
                     .when(r.id == cleis_core::org::ADMIN, |d| {
-                        d.text_color(t.set_text)
-                            .tooltip(tip(tr("Set by a Super Admin")))
+                        d.text_color(t.set_text).tooltip(tip(tr("Set by an Admin")))
                     })
-                    .child(crate::i18n::tr_owned(&r.name))
+                    .child(crate::i18n::tr_owned(r.label()))
             })),
     );
     for p in Perm::ALL {
@@ -1059,7 +1058,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .when_some(perm_tip(p), |d, tx| d.tooltip(tip(tx)))
                     .child(tr(p.label())),
             );
-        for (ri, r) in st.roles.iter().enumerate() {
+        for (ri, r) in st.roles.iter().enumerate().filter(|(_, r)| r.offered()) {
             let on = r.can(p);
             // D-67: the Admin column's delegable rights are set by a Super Admin.
             let delegable = cleis_core::org::DELEGABLE.contains(&p);
@@ -1079,15 +1078,13 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .when(!fixed, |d| d.cursor_pointer())
                         .when(fixed, |d| {
                             d.opacity(0.6).tooltip(tip(if r.is_super() {
-                                "The Super Admin can do everything"
+                                "An Admin can do everything"
                             } else if r.is_admin() {
                                 "Fixed for Admin"
-                            } else if delegable {
-                                "Super Admin and Admin only"
-                            } else if p == Perm::Admins {
-                                "Super Admin only"
+                            } else if delegable || p == Perm::Admins {
+                                "Admin only"
                             } else {
-                                "A Super Admin changes the roles"
+                                "An Admin changes the roles"
                             }))
                         })
                         .child(check_box(t, on))
@@ -1235,31 +1232,19 @@ pub fn member_menu(
         );
     }
     if i_super && m.role != SUPER_ADMIN {
-        menu = menu
-            .child(div().h(px(1.)).my(px(4.)).bg(t.line))
-            .child(
-                menu_item(
-                    format!("mksuper-{id}"),
-                    t,
-                    Some("shield"),
-                    tr("Make Super Admin"),
-                    false,
-                )
-                .on_click(ask(A::MakeSuper(id), cx))
-                .test_support(),
+        menu = menu.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+            menu_item(
+                format!("mksuper-{id}"),
+                t,
+                Some("shield"),
+                tr("Make Admin"),
+                false,
             )
-            .child(
-                menu_item(
-                    format!("transfer-{id}"),
-                    t,
-                    Some("refresh"),
-                    tr("Transfer Super Admin…"),
-                    false,
-                )
-                .tooltip(tip(tr("You become Admin")))
-                .on_click(ask(A::TransferSuper(id), cx))
-                .test_support(),
-            );
+            .on_click(ask(A::MakeSuper(id), cx))
+            .test_support(),
+        );
+        // 07/12/2026: one administrator role, so no "Transfer": Make Admin, then one's own
+        // role changed if one steps down.
     }
     if reach {
         menu = menu.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
@@ -1893,7 +1878,7 @@ fn rules_lock(id: &'static str, rules: bool, d: Div) -> gpui_kit::AnyElement {
                 .absolute()
                 .inset_0()
                 .occlude()
-                .tooltip(tip(tr("Set by a Super Admin"))),
+                .tooltip(tip(tr("Set by an Admin"))),
         )
         .into_any_element()
 }
@@ -2124,16 +2109,11 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             d.child(
                 section(t)
                     .id("keys-locked")
-                    .tooltip(tip("A Super Admin keeps the recovery key"))
+                    .tooltip(tip("An Admin keeps the recovery key"))
                     .child(titled(t, tr("Recovery key"), None))
                     .child(
                         row(t, true)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_color(t.text_muted)
-                                    .child(tr("Super Admin")),
-                            )
+                            .child(div().flex_1().text_color(t.text_muted).child(tr("Admin")))
                             .child(icon("lock", 14., t.text_muted)),
                     ),
             )
@@ -2348,7 +2328,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 "{} · {}",
                                 m.name,
                                 o.role()
-                                    .map(|r| crate::i18n::tr_owned(&r.name))
+                                    .map(|r| crate::i18n::tr_owned(r.label()))
                                     .unwrap_or_default()
                             )),
                     )
@@ -4391,11 +4371,11 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         let offered: Vec<&Role> = st
             .roles
             .iter()
-            .filter(|r| i_admins || !r.is_admin())
+            .filter(|r| r.offered() && (i_admins || !r.is_admin()))
             .collect();
         let roles: Vec<(String, bool)> = offered
             .iter()
-            .map(|r| (crate::i18n::tr_owned(&r.name), r.id == f.role))
+            .map(|r| (crate::i18n::tr_owned(r.label()), r.id == f.role))
             .collect();
         let ids: Vec<String> = offered.iter().map(|r| r.id.clone()).collect();
         // Mockup 58a: the spaces in a list of boxes, the reserved ones locked away by default.
@@ -4583,7 +4563,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                         .gap(px(8.))
                         .cursor_pointer()
                         .tooltip(tip(
-                            "End-to-end; its members are changed by a Super Admin only, other admins do not see it",
+                            "End-to-end; its members are changed by its owner only, other admins do not see it",
                         ))
                         .child(check_box(t, reserved))
                         .child(tr("Reserved"))
@@ -7295,7 +7275,7 @@ pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     let Some(me) = o.me() else {
         return vec![];
     };
-    let role = o.role().map(|r| r.name.clone()).unwrap_or_default();
+    let role = o.role().map(|r| r.label().to_owned()).unwrap_or_default();
     let fp = cleis_crypto::fingerprint(&me.verify_key);
     let fp_copy = fp.clone();
     let mut identity = section(t)
@@ -7612,7 +7592,7 @@ fn space_members(
         let mid = m.id;
         let admin = is_admin_role(&m.role);
         let role = st.roles.iter().find(|r| r.id == m.role);
-        let role_name = role.map(|r| r.name.clone()).unwrap_or_default();
+        let role_name = role.map(|r| r.label().to_owned()).unwrap_or_default();
         // Administrators open every Standard space through the organization key; an
         // end-to-end space only once its key was given to them.
         let has = (admin && standard) || m.spaces.contains(&space);
@@ -7648,12 +7628,10 @@ fn space_members(
         let why_locked = || {
             if admin && standard {
                 Some(tr("Administrators see every Standard space").to_owned())
-            } else if locked && sv.owner.is_some() {
-                Some(tr("Reserved: its owner changes its members").to_owned())
             } else if locked {
-                Some(tr("Reserved: a Super Admin changes its members").to_owned())
+                Some(tr("Reserved: its owner changes its members").to_owned())
             } else if above {
-                Some(tr("Only a Super Admin changes a Super Admin").to_owned())
+                Some(tr("Only an Admin changes an Admin").to_owned())
             } else {
                 None
             }
@@ -7811,7 +7789,7 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .w(px(80.))
                     .child(tr("Reserved"))
                     .tooltip(tip(
-                        "Members changed by a Super Admin only; other admins do not see it",
+                        "Members changed by its owner only; other admins do not see it",
                     )),
             )
             .child(div().w(px(64.))),

@@ -13,8 +13,8 @@ use cleis_core::library::{Block, BlockKind, NodeKind, Place, Target};
 use cleis_core::{PageId, TaskId};
 use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{
-    Backspace, Escape, Indent, IndentInline, InputEvent, InputState, MoveDown, MoveUp, Outdent,
-    OutdentInline, Redo, SelectAll, Textarea, TextareaState, Undo,
+    Backspace, Enter, Escape, Indent, IndentInline, InputEvent, InputState, MoveDown, MoveUp,
+    Outdent, OutdentInline, Redo, SelectAll, Textarea, TextareaState, Undo,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -867,7 +867,7 @@ pub fn block_look(b: &Block, t: &Tokens) -> Div {
         BlockKind::Number => Some("1.".into()),
         BlockKind::Task => Some(if b.checked { "☑" } else { "☐" }.into()),
         BlockKind::Toggle => Some("▸".into()),
-        BlockKind::Callout => Some(b.icon.clone().unwrap_or_else(|| "💡".into())),
+        BlockKind::Callout => b.icon.clone(),
         _ => None,
     };
     let label = match b.kind {
@@ -1087,8 +1087,11 @@ fn block_row(
         BlockKind::Grid => grid_block(s, page, b, t, cx).into_any_element(),
         BlockKind::Callout => {
             let bid = id.clone();
-            let emoji = b.icon.clone().unwrap_or_else(|| "💡".into());
+            // 07/12/2026 (user's request): no emoji by default; a faint face on hover picks one.
+            let emoji = b.icon.clone();
+            let group = SharedString::from(format!("callout-{id}"));
             div()
+                .group(group.clone())
                 .w_full()
                 .flex()
                 .gap(px(10.))
@@ -1103,7 +1106,17 @@ fn block_row(
                         .flex_none()
                         .text_size(px(18.))
                         .cursor_pointer()
-                        .child(emoji)
+                        .map(|d| match emoji {
+                            Some(e) => d.child(e),
+                            None => d
+                                .w(px(18.))
+                                .h(px(22.))
+                                .flex()
+                                .items_center()
+                                .invisible()
+                                .group_hover(group.clone(), |d| d.visible())
+                                .child(crate::ui::icon("smile", 15., t.text_faint)),
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_icon_picker(
                                 super::library::IconFor::Callout(page, bid.clone()),
@@ -1510,6 +1523,19 @@ fn block_row(
             .child(inside)
             .into_any_element();
     }
+    // A list item's own list (Tab after Enter, 07/12/2026), always shown under it.
+    if b.kind.is_list() && !b.children.is_empty() {
+        return div()
+            .flex()
+            .flex_col()
+            .child(row)
+            .child(
+                div()
+                    .pl(px(24.))
+                    .child(list(s, page, space, &b.children, depth + 1, t, cx)),
+            )
+            .into_any_element();
+    }
     row.into_any_element()
 }
 
@@ -1657,6 +1683,11 @@ pub(crate) fn text_view(
                 }
                 cx.stop_propagation();
                 this.block_indent(false, window, cx);
+            }))
+            .capture_action(cx.listener(|this, a: &Enter, window, cx| {
+                if a.shift && this.box_focused(window, cx) && this.toggle_beside(window, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
                 if !this.box_focused(window, cx) {
@@ -3309,7 +3340,9 @@ impl CleisApp {
             ),
             _ => (text[..a].to_owned(), text[z..].to_owned()),
         };
-        let kind = if b.kind.continues() {
+        // A toggle's Enter writes a plain line inside it (Tab makes it a toggle in the toggle;
+        // Shift+Enter is a new toggle beside it), 07/12/2026.
+        let kind = if b.kind.continues() && b.kind != BlockKind::Toggle {
             b.kind
         } else {
             BlockKind::Text
@@ -3512,6 +3545,25 @@ impl CleisApp {
             return;
         }
         let cur = input.read(cx).cursor();
+        if !out {
+            let in_toggle = self
+                .session()
+                .and_then(|s| s.library.nodes.get(&page))
+                .is_some_and(|n| {
+                    n.doc
+                        .block(&block)
+                        .is_some_and(|b| b.kind == BlockKind::Text)
+                        && owner_kind(&n.blocks, &block) == Some(BlockKind::Toggle)
+                });
+            if in_toggle {
+                self.lib_change(page, |d| d.set_kind(&block, BlockKind::Toggle), cx);
+                if let Some(s) = self.session() {
+                    s.library.editing = None;
+                }
+                self.edit_block(page, &block, Some(cur), window, cx);
+                return;
+            }
+        }
         let moved = self.lib_change(page, |d| d.indent(&block, out), cx);
         if moved == Some(true) {
             if let Some(s) = self.session() {
@@ -3519,6 +3571,49 @@ impl CleisApp {
             }
             self.edit_block(page, &block, Some(cur), window, cx);
         }
+    }
+
+    /// Shift+Enter in a toggle (07/12/2026): a new toggle after it, at its level, the text after
+    /// the cursor taken along. False elsewhere (Shift+Enter is then a line break in the block).
+    fn toggle_beside(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((page, block, input)) = self.editing_of() else {
+            return false;
+        };
+        let is_toggle = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| n.doc.block(&block))
+            .is_some_and(|b| b.kind == BlockKind::Toggle);
+        if !is_toggle {
+            return false;
+        }
+        let (text, cur) = {
+            let st = input.read(cx);
+            (st.value().to_string(), st.selected_range())
+        };
+        let (a, z) = (cur.start.min(text.len()), cur.end.min(text.len()));
+        let (before, after) = match self.session().and_then(|s| s.library.editing.as_ref()) {
+            Some(e) => (
+                e.rich.slice(0..a).to_source(),
+                e.rich.slice(z..e.rich.len()).to_source(),
+            ),
+            None => (text[..a].to_owned(), text[z..].to_owned()),
+        };
+        let nb = Block::new(BlockKind::Toggle, &after);
+        let new_id = nb.id.clone();
+        self.lib_change(
+            page,
+            |d| {
+                d.set_text(&block, &before)?;
+                d.insert(Place::After(block.clone()), &nb)
+            },
+            cx,
+        );
+        if let Some(s) = self.session() {
+            s.library.editing = None;
+        }
+        self.edit_block(page, &new_id, Some(0), window, cx);
+        true
     }
 
     /// Escape: closes a menu; else the typing ends and the block is selected, as in Notion
@@ -5876,4 +5971,17 @@ impl CleisApp {
         }
         self.edit_block(page, &block, Some(sel.end), window, cx);
     }
+}
+
+/// The kind of the block whose children hold `id` (None at the page's top).
+fn owner_kind(blocks: &[Block], id: &str) -> Option<BlockKind> {
+    for b in blocks {
+        if b.children.iter().any(|c| c.id == id) {
+            return Some(b.kind);
+        }
+        if let Some(k) = owner_kind(&b.children, id) {
+            return Some(k);
+        }
+    }
+    None
 }

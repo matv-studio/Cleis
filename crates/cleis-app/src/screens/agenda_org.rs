@@ -1141,7 +1141,15 @@ fn team_card(
         _ => format!("tm-busy-{day}-{}", title.len()),
     };
     // Moved to another day, the card glides there along its person's line (D-183).
+    // An event shown on several days (repeated, or lasting days) keys each day apart: one key
+    // in two places made the cards jump (07/12/2026); a single day's event still glides.
+    let spread = event.is_some_and(|e| {
+        s.agenda.events.iter().any(|x| {
+            x.id == e && (x.repeat != cleis_core::work::Repeat::Never || x.end_day > x.day)
+        })
+    });
     let glide = match (event, task) {
+        (Some(e), _) if spread => format!("{lane}-e{e}-{day}"),
         (Some(e), _) => format!("{lane}-e{e}"),
         (_, Some(k)) => format!("{lane}-k{k}"),
         _ => format!("{lane}-b{day}-{title}"),
@@ -1383,7 +1391,7 @@ fn person_line(
             .agenda
             .events
             .iter()
-            .filter(|e| e.on(day) && e.involves(m) && !e.team)
+            .filter(|e| !s.prefs.calendar.no_events && e.on(day) && e.involves(m) && !e.team)
         {
             cell = cell.child(team_card(
                 &lane,

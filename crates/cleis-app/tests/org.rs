@@ -358,8 +358,20 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     act(cx, lh, |w, cx| w.click("set-Security policy", cx));
     act(cx, lh, |w, cx| w.click("code-req-1", cx));
     sync(cx, &lea);
-    // D-177: the organization's items given to one paste only, for every member.
+    // D-177: the organization's items given to one paste only, for every member (on by
+    // default since 07/12/2026: turned off, then on again).
+    session(cx, &hugo, |s| {
+        let p = s.org.as_ref().unwrap().policy().unwrap();
+        assert!(p.clear_after_paste);
+    });
     act(cx, lh, |w, cx| w.click("sub-Autofill and clipboard", cx));
+    act(cx, lh, |w, cx| w.click("pol-paste", cx));
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        let p = s.org.as_ref().unwrap().policy().unwrap();
+        assert!(!p.clear_after_paste);
+    });
     act(cx, lh, |w, cx| w.click("pol-paste", cx));
     sync(cx, &lea);
     sync(cx, &hugo);
@@ -443,37 +455,51 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
         assert!(i.intact, "{i:?}");
     });
 
-    // Super Admin (D-60): Lea transfers the role to Hugo from his row's menu, and becomes Admin;
-    // Hugo transfers it back the same way.
+    // One administrator role (07/12/2026): Lea makes Hugo Admin (Super Admin underneath) from
+    // his row's menu; both stay Admin.
     let lea_id = session(cx, &lea, |s| s.org.as_ref().unwrap().m.member);
     let hugo_id0 = session(cx, &hugo, |s| s.org.as_ref().unwrap().m.member);
+    let _ = lea_id;
     act(cx, lh, |w, cx| w.click("tab-Settings", cx));
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click(format!("more-{hugo_id0}"), cx));
-    act(cx, lh, |w, cx| w.click(format!("transfer-{hugo_id0}"), cx));
+    assert!(!window_has(cx, lh, &format!("transfer-{hugo_id0}")));
+    act(cx, lh, |w, cx| w.click(format!("mksuper-{hugo_id0}"), cx));
     act(cx, lh, |w, cx| w.click("confirm-ok", cx));
     sync(cx, &lea);
     sync(cx, &hugo);
     session(cx, &lea, |s| {
         let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
-        assert_eq!(st.me.role, cleis_core::org::ADMIN);
+        assert_eq!(st.me.role, cleis_core::org::SUPER_ADMIN);
     });
     session(cx, &hugo, |s| {
         let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
         assert_eq!(st.me.role, cleis_core::org::SUPER_ADMIN);
     });
-    act(cx, hh, |w, cx| w.click("tab-Settings", cx));
-    act(cx, hh, |w, cx| w.click("set-Members", cx));
-    // Hugo goes through the row's right-click menu (mockup 33d).
-    act(cx, hh, |w, cx| {
-        w.right_click(format!("member-{lea_id}"), cx)
+    // A member still in the old Admin role (an older Cleis) is made Admin by the first one
+    // who opens the organization.
+    lea.update(cx, |a, cx| {
+        a.org_member(
+            cleis_core::org::MemberChange {
+                member: hugo_id0,
+                role: Some(cleis_core::org::ADMIN.into()),
+                ..Default::default()
+            },
+            cx,
+        )
     });
-    act(cx, hh, |w, cx| w.click(format!("transfer-{lea_id}"), cx));
-    act(cx, hh, |w, cx| w.click("confirm-ok", cx));
+    cx.run_until_parked();
+    lea.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.promoted.clear();
+        }
+    });
+    sync(cx, &lea);
     sync(cx, &lea);
     session(cx, &lea, |s| {
         let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
-        assert_eq!(st.me.role, cleis_core::org::SUPER_ADMIN);
+        let h = st.members.iter().find(|m| m.id == hugo_id0).unwrap();
+        assert_eq!(h.role, cleis_core::org::SUPER_ADMIN);
     });
     // Hugo is Admin now: back to Member before he is removed.
     lea.update(cx, |a, cx| {

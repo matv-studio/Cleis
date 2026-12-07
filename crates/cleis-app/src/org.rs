@@ -1948,6 +1948,7 @@ impl CleisApp {
     /// Keys this app can hand on: spaces given to members who have no key yet, the organization
     /// key for new admins, the organization key itself for its first admin.
     fn org_followups(&mut self, cx: &mut Context<Self>) {
+        self.promote_old_admins(cx);
         let Some(s) = self.session() else { return };
         let Some(o) = s.org.as_ref() else { return };
         let Some(st) = o.state.as_ref() else { return };
@@ -2545,6 +2546,40 @@ impl CleisApp {
     /// A member's role, spaces or limits changed (03/12/2026: shown at once, not after the
     /// next sync's 1.5 to 2.5 s): the change applied here first, the server's answer then
     /// replaces the member; refused, the next sync puts back what the server has.
+    /// 07/12/2026 (user's request): one administrator role. A Super Admin (shown "Admin") who
+    /// opens the organization makes every member still in the old Admin role Super Admin, as
+    /// "Make Admin" does (the server hands them the Super Admin key the usual way). Once per
+    /// member and session.
+    fn promote_old_admins(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(st) = s.org.as_ref().and_then(|o| o.state.as_ref()) else {
+            return;
+        };
+        if st.me.role != SUPER_ADMIN {
+            return;
+        }
+        let old: Vec<_> = st
+            .members
+            .iter()
+            .filter(|m| m.role == cleis_core::org::ADMIN && !m.revoked)
+            .map(|m| m.id)
+            .filter(|id| !s.promoted.contains(id))
+            .collect();
+        for id in old {
+            if let Some(s) = self.session() {
+                s.promoted.insert(id);
+            }
+            self.org_member(
+                MemberChange {
+                    member: id,
+                    role: Some(SUPER_ADMIN.into()),
+                    ..Default::default()
+                },
+                cx,
+            );
+        }
+    }
+
     pub fn org_member(&mut self, change: MemberChange, cx: &mut Context<Self>) {
         if let Some(st) = self
             .session()
@@ -2590,7 +2625,7 @@ impl CleisApp {
             IdOnly { id: member.0 },
             |app, r, cx| {
                 if r.is_ok() {
-                    app.toast(tr("Super Admin transferred"), cx);
+                    app.toast(tr("Admin transferred"), cx);
                 }
             },
             cx,

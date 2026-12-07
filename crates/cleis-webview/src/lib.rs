@@ -7,7 +7,31 @@
 //! to `open_out` (the system's browser) and stays out of the web view.
 //! Elsewhere (Linux: the tests and the CI) [`supported`] is false and nothing is made.
 
-use raw_window_handle::HasWindowHandle;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+/// A window's handle kept as plain data, to make a page outside the window's drawing (see
+/// [`Page::new`]). Read from the window by [`Parent::of`].
+#[derive(Clone, Copy, Debug)]
+pub struct Parent(RawWindowHandle);
+
+impl Parent {
+    /// The handle of `window`, or `None` when it has none.
+    pub fn of(window: &impl HasWindowHandle) -> Option<Parent> {
+        window.window_handle().ok().map(|h| Parent(h.as_raw()))
+    }
+}
+
+impl HasWindowHandle for Parent {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        // The one unsafe line of this crate (D-219): the handle was read from a live window
+        // of Cleis by `Parent::of` and is used at once, on the same thread, while that
+        // window is open (the viewer that asks for the page is in it).
+        #[allow(unsafe_code)]
+        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.0) })
+    }
+}
 
 /// Where the page sits in its window, in logical pixels from the top-left of the window's
 /// content.
@@ -36,6 +60,10 @@ pub const MAX_HTML: usize = 1_500_000;
 
 impl Page {
     /// The page made over `window` at `place`; `open_out` receives the links it follows.
+    ///
+    /// Never from inside the window's drawing: on Windows, WebView2 waits for its controller
+    /// by pumping the thread's messages, so the window would be drawn again from inside its own
+    /// drawing (Cleis stopped at once, 07/12/2026). Call it from a task, with a [`Parent`].
     #[allow(unused_variables)]
     pub fn new(
         window: &impl HasWindowHandle,

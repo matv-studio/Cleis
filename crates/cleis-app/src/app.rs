@@ -248,6 +248,9 @@ pub struct Session {
     pub query: String,
     pub reveal: bool,
     pub toast: Option<SharedString>,
+    /// Members of the old Admin role already asked to become Super Admin this session
+    /// (`org::promote_old_admins`).
+    pub promoted: std::collections::HashSet<cleis_core::MemberId>,
     /// Indices into `entries`, filtered and sorted by name.
     pub visible: Vec<usize>,
     pub selected_contact: Option<cleis_core::ContactId>,
@@ -1787,6 +1790,7 @@ impl CleisApp {
             query: String::new(),
             reveal: false,
             toast: None,
+            promoted: Default::default(),
             visible: vec![],
             selected_contact: None,
             settings_page: "Preferences",
@@ -1868,7 +1872,6 @@ impl CleisApp {
         // The organizations' contact types and their fields (D-161).
         crate::screens::contact_types::load_shared(&mut s);
         match s.prefs.start_in.as_str() {
-            "favorites" => s.filter = Filter::Favorites,
             "contacts" if s.prefs.tabs.contacts => s.tab = Tab::Contacts,
             // Mockup 49e: one Vault tab, My vault's section (all its folders).
             "vault:personal" if !s.vault_tabs() => s.filter = Filter::Personal,
