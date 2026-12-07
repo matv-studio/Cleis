@@ -3032,5 +3032,7 @@
   "Not with a folder chosen in Google Drive's window": "Pas avec un dossier choisi dans la fenêtre de Google Drive",
   "Its scripts do not run here": "Ses scripts ne s'exécutent pas ici",
   "Open in the browser": "Ouvrir dans le navigateur",
-  "Shown without its scripts: {}": "Affichée sans ses scripts : {}"
+  "Shown without its scripts: {}": "Affichée sans ses scripts : {}",
+  "Set a photo…": "Définir une photo…",
+  "Only a Super Admin changes an administrator's photo.": "Seul un Super Admin change la photo d'un administrateur."
 }

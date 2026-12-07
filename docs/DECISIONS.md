@@ -2906,6 +2906,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   HTML ou Markdown (Show as › Preview) montre ce rendu dans une fenêtre de 320 px ; un clic
   l'ouvre. À vérifier sur Windows et Mac (non essayable ici) : placement, DPI, focus clavier
   (Échap n'arrive pas à Cleis quand la page a le focus).
+- **D-220 (07/12/2026, demande de 15:37) — photo d'un membre posée par un administrateur.**
+  Settings › Members, clic droit (ou « ⋯ ») sur un membre : Set a photo… (fichier image, carré
+  centré de 96 px, comme le profil) et Remove the photo. `MemberChange::photo`, gardée par le
+  serveur sous `photo:<membre>` comme celle que le membre pose lui-même ; même hiérarchie que les
+  rôles : un Admin ne change pas celle d'un administrateur, un Super Admin oui. Ajout à un menu
+  existant, sans maquette (demandé tel quel). Un serveur plus ancien ignore la photo.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

@@ -443,6 +443,48 @@ impl CleisApp {
         .detach();
     }
 
+    /// 07/12/2026: an administrator's photo for a member (a picture file, centred square,
+    /// 96 px), sent to the organization at once.
+    pub fn pick_member_photo(&mut self, member: cleis_core::MemberId, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Choose a photo…").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(p) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.member_photo_from(member, &p, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn member_photo_from(
+        &mut self,
+        member: cleis_core::MemberId,
+        path: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        let r = std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| super::contacts::portrait_of(&b, PHOTO_SIDE));
+        match r {
+            Ok(url) => self.org_member(
+                cleis_core::org::MemberChange {
+                    member,
+                    photo: Some(url),
+                    ..Default::default()
+                },
+                cx,
+            ),
+            Err(err) => self.toast(crate::trf!("Photo not read: {}", err), cx),
+        }
+    }
+
     pub fn profile_photo_from(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         let r = std::fs::read(path)
             .map_err(|e| e.to_string())

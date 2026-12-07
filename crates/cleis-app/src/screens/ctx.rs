@@ -2933,6 +2933,45 @@ fn member_menu(
             ));
         }
     }
+    // 07/12/2026: an administrator gives a member a photo (or takes it away), as the member
+    // does in Settings › Profile.
+    if editable {
+        head.row(act(
+            item(
+                "cx-member-photo",
+                t,
+                "image",
+                tr("Set a photo…"),
+                None,
+                false,
+            ),
+            cx,
+            move |this, _, cx| this.pick_member_photo(id, cx),
+        ));
+        if m.photo.is_some() {
+            head.row(act(
+                item(
+                    "cx-member-photo-remove",
+                    t,
+                    "x",
+                    tr("Remove the photo"),
+                    None,
+                    false,
+                ),
+                cx,
+                move |this, _, cx| {
+                    this.org_member(
+                        MemberChange {
+                            member: id,
+                            photo: Some(String::new()),
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                },
+            ));
+        }
+    }
     let actions = super::org::member_menu(o, st, m, t, cx);
     let menu = if editable {
         head.sep();
