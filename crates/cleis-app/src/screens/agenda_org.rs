@@ -316,10 +316,12 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         .test_support(),
     );
     let mut d = div().flex().flex_col().gap(px(2.));
+    use super::agenda::{Solo, solo_look, solo_mark, tick};
     d = d.child(
-        row_base("cal-mine", t)
+        solo_look(row_base("cal-mine", t), s, &Solo::Mine, t)
             .child(check(t, true, t.accent_text))
             .child(div().flex_1().min_w_0().child(tr("My calendar")))
+            .children(solo_mark(s, &Solo::Mine, t))
             .when(s.org.is_some(), |d| {
                 d.child(
                     div()
@@ -328,7 +330,9 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .child(share_label(p.share)),
                 )
             })
-            .tooltip(tip(tr("Right-click: what members see of it")))
+            .tooltip(tip(tr(
+                "Click: shown alone; again: everything. Right-click: what members see of it",
+            )))
             .on_mouse_down(
                 gpui_kit::MouseButton::Right,
                 cx.listener(|this, _, _, cx| {
@@ -341,14 +345,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                     cx.notify();
                 }),
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(s) = this.session()
-                    && s.org.is_some()
-                {
-                    s.agenda.share_menu = !s.agenda.share_menu;
-                }
-                cx.notify();
-            }))
+            .on_click(cx.listener(|this, _, _, cx| this.calendar_solo(Solo::Mine, cx)))
             .test_support(),
     );
     if s.agenda.share_menu {
@@ -356,27 +353,34 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     }
     for o in s.all_orgs() {
         d = d.child(
-            row_base(format!("cal-team-{}", o.m.key()), t)
-                .child(check(
-                    t,
-                    p.team,
-                    hue(t, cleis_core::work::Colour::Blue).unwrap_or(t.accent_text),
-                ))
-                .child(div().flex_1().min_w_0().child(tr("Team")))
-                .child(
-                    div()
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_faint)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(o.m.name.clone()),
-                )
-                .tooltip(tip(tr("The events of the whole organization")))
-                .on_click(
-                    cx.listener(|this, _, _, cx| this.calendar_prefs(|p| p.team = !p.team, cx)),
-                )
-                .test_support(),
+            solo_look(
+                row_base(format!("cal-team-{}", o.m.key()), t),
+                s,
+                &Solo::Team,
+                t,
+            )
+            .child(tick(
+                format!("cal-team-tick-{}", o.m.key()),
+                t,
+                p.team,
+                hue(t, cleis_core::work::Colour::Blue).unwrap_or(t.accent_text),
+                cx,
+                |this, cx| this.calendar_prefs(|p| p.team = !p.team, cx),
+            ))
+            .child(div().flex_1().min_w_0().child(tr("Team")))
+            .children(solo_mark(s, &Solo::Team, t))
+            .child(
+                div()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(o.m.name.clone()),
+            )
+            .tooltip(tip(tr("The events of the whole organization")))
+            .on_click(cx.listener(|this, _, _, cx| this.calendar_solo(Solo::Team, cx)))
+            .test_support(),
         );
     }
     if !folded("cal-sec-calendars") {
@@ -415,9 +419,25 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         let on = !p.hidden.contains(id);
         let id = *id;
         d = d.child(
-            row_base(format!("person-{id}"), t)
+            solo_look(row_base(format!("person-{id}"), t), s, &Solo::Person(id), t)
                 .group(SharedString::from(format!("person-row-{id}")))
-                .child(check(t, on, t.text_muted))
+                .child(tick(
+                    format!("person-tick-{id}"),
+                    t,
+                    on,
+                    t.text_muted,
+                    cx,
+                    move |this, cx| {
+                        this.calendar_prefs_with(
+                            move |p| {
+                                if !p.hidden.remove(&id) {
+                                    p.hidden.insert(id);
+                                }
+                            },
+                            cx,
+                        )
+                    },
+                ))
                 .child(face_sized(s, t, &Person::Member(id), 18.))
                 .child(
                     div()
@@ -451,16 +471,10 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                                 .test_support(),
                         ),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.calendar_prefs_with(
-                        move |p| {
-                            if !p.hidden.remove(&id) {
-                                p.hidden.insert(id);
-                            }
-                        },
-                        cx,
-                    )
-                }))
+                .children(solo_mark(s, &Solo::Person(id), t))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.calendar_solo(Solo::Person(id), cx)),
+                )
                 .test_support(),
         );
     }

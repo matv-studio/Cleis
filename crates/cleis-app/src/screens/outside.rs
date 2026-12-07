@@ -4,7 +4,7 @@
 //! draws them: Settings › Calendar, the calendar's sidebar, an event's panel, the form's
 //! Calendar row and the "Subscribe to a calendar" dialog.
 
-use super::agenda::{Detail, check, hue};
+use super::agenda::{Detail, hue};
 use super::wheel::{Wheel, WheelFor};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
@@ -268,8 +268,10 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             let colour = cal_hue(t, c).unwrap_or(t.text_muted);
             let warn = c.error.is_some();
             let tip_text = read_text(c);
+            let me = super::agenda::Solo::Outside(c.key.clone());
+            let tk = c.key.clone();
             rows = rows.child(
-                div()
+                super::agenda::solo_look(div(), s, &me, t)
                     .id(SharedString::from(format!("out-{}", c.key)))
                     .h(px(28.))
                     .px(px(8.))
@@ -279,7 +281,14 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                     .rounded(RADIUS_MD)
                     .cursor_pointer()
                     .hover(|d| d.bg(t.surface_hover))
-                    .child(check(t, c.shown, colour))
+                    .child(super::agenda::tick(
+                        format!("out-tick-{}", c.key),
+                        t,
+                        c.shown,
+                        colour,
+                        cx,
+                        move |this, cx| this.toggle_outside(&tk, cx),
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -288,12 +297,15 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                             .text_color(if c.shown { t.text } else { t.text_muted })
                             .child(c.label().to_owned()),
                     )
+                    .children(super::agenda::solo_mark(s, &me, t))
                     .when(warn, |d| d.child(icon("warn", 13., t.warning_text)))
                     .when(accounts && !c.writable(), |d| {
                         d.child(icon("lock", 12., t.text_faint))
                     })
                     .tooltip(tip(tip_text))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside(&k, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.calendar_solo(super::agenda::Solo::Outside(k.clone()), cx)
+                    }))
                     .test_support(),
             );
         }

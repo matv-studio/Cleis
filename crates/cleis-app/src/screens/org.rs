@@ -5763,8 +5763,13 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.agenda.share_menu = true;
             }
         }
-        "event-form" | "task-form" => {
+        "event-form" | "task-form" | "task-range" | "mine-alone" => {
             use crate::screens::agenda::FormKind;
+            if m == "mine-alone" {
+                // Mockup 65b: My calendar shown alone.
+                app.calendar_solo(crate::screens::agenda::Solo::Mine, cx);
+                return;
+            }
             let kind = if m == "event-form" {
                 FormKind::Event
             } else {
@@ -5801,7 +5806,14 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     };
                     let t = f.title.clone();
                     t.update(cx, |i, cx| i.set_value(title, window, cx));
+                    // A task over three days, its date menu open (07/12/2026).
+                    if m == "task-range" {
+                        f.until = f.day.map(|d| d + 3);
+                    }
                 }
+            }
+            if m == "task-range" {
+                app.toggle_calendar(crate::screens::calendar::CalTarget::Work, cx);
             }
         }
         "place-github" | "place-sftp" | "place-nas" => {

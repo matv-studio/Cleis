@@ -2686,11 +2686,17 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   dans une page par « / file » : Card par défaut, Thumbnail, Preview (fichier), Card, Text, Plain
   link (lien), choisis par le clic droit, la dernière option devient celle des suivants ; pas de
   bouton de bascule. Pas de crédits dans les réglages (les licences restent dans l'archive).
-- **D-203 (07/12/2026, maquettes 65 à valider) — calendrier perso et organisation.** Dans une
-  organisation, un événement ou une tâche s'écrit dans l'organisation et apparaît chez chaque
-  personne concernée (comme les invitations de Google) ; plus de choix de calendrier dans le
-  formulaire. Private : écrit dans My calendar, l'organisation ne reçoit qu'un bloc Busy. Un clic
-  sur le nom d'un calendrier le montre seul, un second clic (ou Échap) montre tout.
+- **D-203 (07/12/2026, maquettes 65 validées, précisions de 03:22 et 03:32) — calendrier
+  perso et organisation.** Dans une organisation, un événement ou une tâche s'écrit dans
+  l'organisation montrée et apparaît chez chaque personne concernée (comme les invitations de
+  Google) ; plus de choix de calendrier ni de nom d'organisation en tête du formulaire, plus de
+  version agrandie (les notes y sont toujours). Seulement quand My calendar est montré seul (65b),
+  un nouvel élément s'écrit dans My calendar, partagé selon « My calendar on other screens ».
+  Private : écrit dans My calendar, l'organisation ne reçoit qu'un bloc Busy. Un clic sur le nom
+  d'un calendrier (My calendar, Team, une personne, un agenda de compte ou un lien) le montre
+  seul, un second clic ou Échap montre tout ; la case seule coche ou décoche (`Solo`,
+  `calendar_solo`). Menu de date du formulaire : plus de +1 month / +1 year ; une tâche a End
+  date (premier jour puis dernier, comme Notion), gardé dans `Task::end_day`.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

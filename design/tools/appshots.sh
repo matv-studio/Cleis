@@ -261,6 +261,8 @@ for theme in ${THEMES:-dark}; do
   done
   shot "cal-event-form-$theme" --demo --unlocked --tab calendar --menu event-form --theme $theme
   shot "cal-task-form-$theme" --demo --unlocked --tab calendar --menu task-form --theme $theme
+  shot "cal-task-range-$theme" --demo --unlocked --tab calendar --menu task-range --theme $theme
+  shot "cal-mine-alone-$theme" --demo --unlocked --tab calendar --menu mine-alone --theme $theme
   shot "lib-select-rows-$theme" --demo --unlocked --tab library --lib select-rows --theme $theme
   # D-164 mockups: the new fields, the relation's picker, the kinds offered, a rollup's settings.
   for f in fields relation-pick projects-add rollup-settings gallery list timeline; do

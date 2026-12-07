@@ -468,6 +468,12 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   événements filtre `hides`. Un remplissage ou une copie d'un élément verrouillé passe par
   `ask_part` (`PartWait`, `part_asking` : la carte n'est alors que dans le dialogue). Démo :
   `--menu parts`, `parts-locked` ; essai : `some_parts_lock`.
+- Calendrier seul (D-203) : `AgendaUi::solo` (`Solo::Mine`, `Team`, `Person`, `Outside`),
+  filtré dans `agenda::shown` ; un clic sur la ligne : `calendar_solo`, la case : `agenda::tick`
+  (id `…-tick-…`, `out-tick-<clé>`, `person-tick-<id>`). Nouveau formulaire : organisation
+  montrée, `None` (My calendar) si `Solo::Mine`. Fin d'une tâche : `WorkForm::until`,
+  `picking_end` (`form_date` rend vrai tant que le menu reste ouvert). Démo : `--menu
+  task-range`, `mine-alone`.
 - Vue code et rendu (D-202) : `screens/code_view.rs` ; la boîte du code (`EditorState` de
   gpui-component, surligneur syntect par la fonction `syntect` de gpui-kit) se crée au dessin
   (`ensure_viewer_code`, appelé par `main.rs`) ; `code_shown(v, ext)` dit si le code est montré ;

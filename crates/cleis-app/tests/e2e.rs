@@ -8953,9 +8953,9 @@ fn outside_calendars(cx: &mut TestAppContext) {
     assert_eq!(mine(cx).0.len(), 2);
     // Unticked in the sidebar: hidden.
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
-    act(cx, h, |w, cx| w.click(format!("out-{key}"), cx));
+    act(cx, h, |w, cx| w.click(format!("out-tick-{key}"), cx));
     assert!(!mine(cx).1.contains(&"Open day".to_owned()));
-    act(cx, h, |w, cx| w.click(format!("out-{key}"), cx));
+    act(cx, h, |w, cx| w.click(format!("out-tick-{key}"), cx));
     assert!(mine(cx).1.contains(&"Open day".to_owned()));
     // Read only: no form opens.
     let open_day = app.read_with(cx, |a, _| {
@@ -11306,21 +11306,20 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(title(cx).as_deref(), Some("Kept draft"));
-    // The organization's calendar, Private.
-    assert!(window_has(cx, h, "form-cal-mine"));
-    act(cx, h, |w, cx| w.click("form-cal-org-0", cx));
+    // D-203: no choice of calendar in the form, nor a larger form; written in the
+    // organization shown (as Google does). Private.
+    assert!(!window_has(cx, h, "form-cal-mine"));
+    assert!(!window_has(cx, h, "form-wide"));
     act(cx, h, |w, cx| w.click("form-private", cx));
     act(cx, h, |w, cx| w.click("form-save", cx));
-    let (saved, remembered) = app.read_with(cx, |a, _| {
+    let saved = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        let e = s
-            .agenda
+        s.agenda
             .events
             .iter()
             .find(|e| e.title == "Kept draft")
             .cloned()
-            .unwrap();
-        (e, s.prefs.calendar.new_org.clone())
+            .unwrap()
     });
     assert!(saved.private);
     let key = app.read_with(cx, |a, _| {
@@ -11328,7 +11327,28 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         s.org_of(saved.space).map(|o| o.m.key())
     });
     assert!(key.is_some(), "written in the organization's calendar");
-    assert_eq!(remembered, key, "the choice comes back next time");
+    // Mockup 65b: My calendar shown alone, a new one goes there; a second click shows all.
+    let cal_of_new = |cx: &mut TestAppContext| {
+        act(cx, h, |w, cx| w.click("new-work", cx));
+        let cal = app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda.form.as_ref().and_then(|f| f.cal.clone())
+        });
+        act(cx, h, |w, cx| w.click("form-cancel", cx));
+        cal
+    };
+    act(cx, h, |w, cx| w.click("cal-mine", cx));
+    let shown = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => cleis_app::screens::agenda::shown_titles(s),
+        _ => vec![],
+    });
+    assert!(
+        !shown.contains(&"Kept draft".to_owned()),
+        "the organization's hidden"
+    );
+    assert_eq!(cal_of_new(cx), None);
+    act(cx, h, |w, cx| w.click("cal-mine", cx));
+    assert_eq!(cal_of_new(cx), key);
     // Cancel forgets what was typed; the next form starts on the same calendar.
     act(cx, h, |w, cx| w.click("new-work", cx));
     assert_eq!(title(cx).as_deref(), Some(""));
@@ -11585,6 +11605,44 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
         _ => None,
     });
     assert_eq!(after, kept, "the size stays once let go");
+}
+
+/// 07/12/2026: a task's date menu has End date (a start, then an end, as Notion does) and no
+/// +1 month / +1 year; the task keeps both days.
+#[gpui_kit::test]
+fn task_end_date_in_the_date_menu(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
+    act(cx, h, |w, cx| w.click("new-task", cx));
+    act(cx, h, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Grade the teaser", cx);
+    });
+    act(cx, h, |w, cx| w.click("form-date", cx));
+    assert!(window_has(cx, h, "cal-end-date"));
+    assert!(!window_has(cx, h, "cal-month"), "no +1 month in the form");
+    act(cx, h, |w, cx| w.click("cal-end-date", cx));
+    let (y, m) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.calendar.as_ref().unwrap();
+        (c.year, c.month)
+    });
+    act(cx, h, |w, cx| w.click(format!("cal-{y:04}-{m:02}-10"), cx));
+    assert!(window_has(cx, h, "cal-end-date"), "still open for the end");
+    act(cx, h, |w, cx| w.click(format!("cal-{y:04}-{m:02}-13"), cx));
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    let k = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .tasks
+            .iter()
+            .find(|k| k.title == "Grade the teaser")
+            .cloned()
+            .unwrap()
+    });
+    let d = |day: u32| cleis_core::work::days(y as i64, m, day);
+    assert_eq!((k.day, k.end_day), (Some(d(10)), Some(d(13))));
 }
 
 /// Mockups 64a, 64b, 64c (D-202): a Markdown file opens rendered, Code shows its text in the

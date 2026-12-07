@@ -162,6 +162,15 @@ pub fn render(
     let born = birthday.then(|| read_birthday(&text)).flatten();
     let chosen = read(&text);
     let now = today();
+    // A task's span (End date on): its days marked between the start and the end.
+    let work = s
+        .agenda
+        .form
+        .as_ref()
+        .filter(|_| cal.target == CalTarget::Work);
+    let task_form = work.is_some_and(|f| f.kind == super::agenda::FormKind::Task);
+    let span = work.and_then(|f| Some((f.day?, f.until?)));
+    let as_day = |d: NaiveDate| cleis_core::work::days(d.year() as i64, d.month(), d.day());
     let first = NaiveDate::from_ymd_opt(cal.year, cal.month, 1).unwrap_or(now);
     let next = first + Months::new(1);
     let days = (next - first).num_days() as u32;
@@ -219,8 +228,9 @@ pub fn render(
                     && date.day() == u32::from(b.day)
                     && b.year.is_none_or(|y| y == date.year())
             }
-            None => chosen == Some(date),
+            None => chosen == Some(date) || span.is_some_and(|(_, e)| as_day(date) == e),
         };
+        let inside = span.is_some_and(|(b, e)| (b + 1..e).contains(&as_day(date)));
         let is_today = date == now;
         grid = grid.child(
             div()
@@ -243,7 +253,10 @@ pub fn render(
                         .cursor_pointer()
                         .text_size(TEXT_SM)
                         .when(on, |d| d.bg(t.primary).text_color(t.primary_ink))
-                        .when(!on, |d| d.hover(|d| d.bg(t.surface_hover)))
+                        .when(inside && !on, |d| {
+                            d.bg(t.accent_soft).text_color(t.accent_text)
+                        })
+                        .when(!on && !inside, |d| d.hover(|d| d.bg(t.surface_hover)))
                         .when(is_today && !on, |d| {
                             d.border_1()
                                 .border_color(t.line_strong)
@@ -316,7 +329,34 @@ pub fn render(
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .when(!birthday, |d| {
+                // 07/12/2026: a task's End date, as Notion does (start, then end).
+                .when(task_form, |d| {
+                    let on = span.is_some();
+                    d.child(
+                        div()
+                            .id("cal-end-date")
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(6.))
+                            .h(px(28.))
+                            .rounded(RADIUS_SM)
+                            .cursor_pointer()
+                            .hover(|d| d.bg(t.surface_hover))
+                            .child(crate::ui::switch("cal-end-switch", t, on))
+                            .child(tr("End date"))
+                            .tooltip(tip(tr(
+                                "A start and an end: pick the first day, then the last",
+                            )))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.form_end_toggle(cx)
+                            }))
+                            .test_support(),
+                    )
+                })
+                // 07/12/2026: no +1 month / +1 year in the Event / Task form.
+                .when(!birthday && cal.target != CalTarget::Work, |d| {
                     d.child(foot(
                         "cal-month",
                         "+1 month",
@@ -428,7 +468,12 @@ impl CleisApp {
         let Some(cal) = s.calendar.take() else { return };
         if cal.target == CalTarget::Work {
             let day = cleis_core::entry::iso_days(&text);
-            self.form_date(day, cx);
+            // A task's end still to pick: the menu stays (07/12/2026).
+            if self.form_date(day, cx)
+                && let Some(s) = self.session()
+            {
+                s.calendar = Some(cal);
+            }
             return;
         }
         if let Some(i) = contact_input(s, &cal.target) {

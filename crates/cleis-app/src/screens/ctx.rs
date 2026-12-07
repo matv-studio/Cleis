@@ -3191,6 +3191,10 @@ impl CleisApp {
             // Cards picked together (D-167): Esc lets them go.
             s.agenda.several.clear();
             true
+        } else if s.tab == crate::app::Tab::Calendar && s.agenda.solo.is_some() {
+            // Mockup 65b: Esc shows every calendar again.
+            s.agenda.solo = None;
+            true
         } else if s.agenda.subscribe.is_some() {
             // "Subscribe to a calendar" (D-163).
             s.agenda.subscribe = None;

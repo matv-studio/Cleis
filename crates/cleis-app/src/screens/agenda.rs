@@ -72,6 +72,8 @@ pub struct AgendaUi {
     /// The People picker, "My calendar on other screens", the bell, an other time proposed.
     pub picker: Option<super::agenda_org::Picker>,
     pub share_menu: bool,
+    /// Mockup 65b: one calendar shown alone (a click on its name), the ticks kept.
+    pub solo: Option<Solo>,
     pub bell: bool,
     pub proposal: Option<super::agenda_org::Proposal>,
     /// My published calendar is to be written again.
@@ -167,6 +169,10 @@ pub struct WorkForm {
     pub notes: Entity<TextareaState>,
     pub search: Entity<InputState>,
     pub day: Option<i64>,
+    /// A task's last day (07/12/2026, End date in its date menu, as Notion does).
+    pub until: Option<i64>,
+    /// The next day picked in the date menu is the end.
+    pub picking_end: bool,
     pub repeat: Repeat,
     pub people: Vec<Person>,
     /// A task's names typed for someone who is not a member (D-184).
@@ -496,6 +502,44 @@ impl<'a> Item<'a> {
 }
 
 /// Everything the grid shows (D-131): mine, the Team calendar's, the people shown.
+/// The calendar shown alone (mockup 65b).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Solo {
+    /// My calendar: what is written in it (not the organization's, not an account's).
+    Mine,
+    /// The organization's Team calendar.
+    Team,
+    /// A colleague.
+    Person(cleis_core::MemberId),
+    /// An Outlook or Google calendar, or a link (its key).
+    Outside(String),
+}
+
+/// Whether a shown event belongs to the calendar shown alone.
+fn in_solo(s: &Session, e: &Event, solo: &Solo) -> bool {
+    use super::agenda_org::is_calendar;
+    match solo {
+        Solo::Mine => e.outside.is_none() && !is_calendar(&s.agenda, e.space),
+        Solo::Team => e.team,
+        Solo::Person(m) => e.involves(*m),
+        Solo::Outside(key) => e.outside.as_ref().is_some_and(|o| &o.calendar == key),
+    }
+}
+
+impl CleisApp {
+    /// A click on a calendar's name: shown alone, or everything again (mockup 65b).
+    pub fn calendar_solo(&mut self, solo: Solo, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.agenda.solo = if s.agenda.solo.as_ref() == Some(&solo) {
+                None
+            } else {
+                Some(solo)
+            };
+        }
+        cx.notify();
+    }
+}
+
 pub(super) struct Shown<'a> {
     pub events: Vec<&'a Event>,
     pub tasks: Vec<&'a Task>,
@@ -518,6 +562,7 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
                 _ => e,
             })
             .filter(|e| shows_event(s, e, &people))
+            .filter(|e| ui.solo.as_ref().is_none_or(|so| in_solo(s, e, so)))
             .collect(),
         tasks: ui
             .tasks
@@ -527,9 +572,20 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
                 _ => k,
             })
             .filter(|t| shows_task(s, t, &people))
+            .filter(|t| match &ui.solo {
+                None => true,
+                Some(Solo::Mine) => !super::agenda_org::is_calendar(&s.agenda, t.space),
+                Some(Solo::Person(m)) => t.done_by(*m),
+                Some(_) => false,
+            })
             .collect(),
         mirrors: shown_mirrors(s, &people)
             .into_iter()
+            .filter(|m| match &ui.solo {
+                None => true,
+                Some(Solo::Person(p)) => m.member == *p,
+                Some(_) => false,
+            })
             .flat_map(|m| m.items.iter().map(move |i| (i, m.member)))
             .collect(),
     }
@@ -1034,6 +1090,51 @@ fn layer_row(
         )
         .on_click(cx.listener(move |this, _, _, cx| this.calendar_prefs(f, cx)))
         .test_support()
+}
+
+/// A calendar's tick in the sidebar (mockup 65b): it alone shows or hides the calendar; a
+/// click elsewhere on the row shows the calendar alone.
+pub(super) fn tick(
+    id: impl Into<SharedString>,
+    t: &Tokens,
+    on: bool,
+    colour: Hsla,
+    cx: &mut Context<CleisApp>,
+    act: impl Fn(&mut CleisApp, &mut Context<CleisApp>) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(gpui_kit::ElementId::Name(id.into()))
+        .p(px(2.))
+        .m(px(-2.))
+        .rounded(RADIUS_SM)
+        .child(check(t, on, colour))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            act(this, cx)
+        }))
+        .test_support()
+}
+
+/// A sidebar row seen through the calendar shown alone: it, marked; the others, faded.
+pub(super) fn solo_look<E: Styled>(el: E, s: &Session, me: &Solo, t: &Tokens) -> E {
+    match &s.agenda.solo {
+        Some(x) if x == me => el.bg(t.surface_active),
+        Some(_) => el.opacity(0.5),
+        None => el,
+    }
+}
+
+/// The little "only" of the calendar shown alone.
+pub(super) fn solo_mark(s: &Session, me: &Solo, t: &Tokens) -> Option<impl IntoElement> {
+    (s.agenda.solo.as_ref() == Some(me)).then(|| {
+        div()
+            .px(px(6.))
+            .rounded(RADIUS_SM)
+            .bg(t.accent_soft)
+            .text_color(t.accent_text)
+            .text_size(TEXT_XS)
+            .child(tr("only"))
+    })
 }
 
 /// A square check box in a colour (the layers', the calendars').
@@ -4316,12 +4417,7 @@ pub fn form_dialog(
             !event,
         )
         .build(t);
-    // Mockup 59c: where it is written, My calendar or an organization's; new ones only (an
-    // existing one moves by its people or Team, as before).
-    let orgs: Vec<(String, String)> = s
-        .all_orgs()
-        .map(|o| (o.m.key(), o.m.name.clone()))
-        .collect();
+    // D-203: where it is written comes from what the calendar shows (no choice in the form).
     // Members among its people take it to their organization's calendar (D-149): shown so.
     let member_org = f.people.iter().find_map(|p| match p {
         Person::Member(id) => s
@@ -4334,45 +4430,11 @@ pub fn form_dialog(
             .map(|o| o.m.key()),
         Person::Contact(_) => None,
     });
-    let with_members = member_org.is_some();
-    let goes = f.cal.clone().or(member_org);
-    let goes_org = goes.clone();
-    let cal_switch = (!orgs.is_empty() && !editing && f.outside.is_none()).then(|| {
-        let mut b = seg_box(t).child(
-            seg_button("form-cal-mine", t, "My calendar", goes.is_none())
-                .when(with_members, |d| {
-                    d.opacity(0.4).cursor_default().tooltip(tip(tr(
-                        "With members among its people, it goes to their organization's calendar",
-                    )))
-                })
-                .when(!with_members, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                            f.cal = None;
-                        }
-                        cx.notify();
-                    }))
-                })
-                .test_support(),
-        );
-        for (i, (key, name)) in orgs.into_iter().enumerate() {
-            let on = goes.as_deref() == Some(key.as_str());
-            b = b.child(
-                seg_named(SharedString::from(format!("form-cal-org-{i}")), t, name, on)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                            f.cal = Some(key.clone());
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-            );
-        }
-        b
-    });
-    let date_label = match f.day {
-        Some(d) => short_date(d),
-        None => tr("No date").to_owned(),
+    let goes_org = f.cal.clone().or(member_org);
+    let date_label = match (f.day, f.until) {
+        (Some(d), Some(e)) if e > d && !event => format!("{} → {}", short_date(d), short_date(e)),
+        (Some(d), _) => short_date(d),
+        _ => tr("No date").to_owned(),
     };
     let cal_open = s
         .calendar
@@ -5053,7 +5115,7 @@ pub fn form_dialog(
         .tooltip(tip(tr(
             "On: the people answer yes, maybe or no. Off: it is simply in their calendars",
         )));
-    let width = if f.wide { 680. } else { FORM_W };
+    let width = FORM_W;
     let card = div()
         .id("work-form")
         .occlude()
@@ -5089,23 +5151,6 @@ pub fn form_dialog(
                 .gap(px(8.))
                 .child(kind_seg)
                 .child(div().flex_1())
-                .children(cal_switch)
-                .child(div().flex_1())
-                .child(
-                    icon_button("form-wide", t, "expand", true)
-                        .tooltip(tip(if f.wide {
-                            tr("Smaller")
-                        } else {
-                            tr("Larger, with notes")
-                        }))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                                f.wide = !f.wide;
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
-                )
                 .child(
                     icon_button("form-close", t, "x", true)
                         .tooltip(tip(tr("Close (Esc)")))
@@ -5155,13 +5200,12 @@ pub fn form_dialog(
                 .child(form_row(t, "Colour", swatches))
                 .child(form_row(t, "Reminder", reminder))
                 .when(event, |d| d.child(form_row(t, "Create invite", invite)))
-                .when(f.wide, |d| {
-                    d.child(
-                        div()
-                            .pt(px(6.))
-                            .child(gpui_kit::component::input::Textarea::new(&f.notes)),
-                    )
-                })
+                // 07/12/2026: no larger form; its notes are always there.
+                .child(
+                    div()
+                        .pt(px(6.))
+                        .child(gpui_kit::component::input::Textarea::new(&f.notes)),
+                )
                 .when_some(f.error.clone(), |d, e| {
                     d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
                 }),
@@ -5556,17 +5600,19 @@ impl CleisApp {
                 .any(|c| &c.key == k && c.writable())
         });
         let wide = text.as_ref().is_some_and(|(_, n)| !n.is_empty());
-        // Mockup 59c: the calendar chosen last, while its organization is open.
-        let new_org = s
-            .prefs
-            .calendar
-            .new_org
-            .clone()
-            .filter(|k| s.all_orgs().any(|o| &o.m.key() == k));
+        // D-203 (mockups 65): as Google does, a new one is written in the organization shown
+        // and appears for each person concerned; with My calendar shown alone (65b), in My
+        // calendar, shared as its settings say.
+        let new_org = match s.agenda.solo {
+            Some(Solo::Mine) => None,
+            _ => s.org.as_ref().map(|o| o.m.key()),
+        };
         let f = match (&event, &task) {
             (Some(e), _) => WorkForm {
                 kind: FormKind::Event,
                 day: Some(e.day),
+                until: None,
+                picking_end: false,
                 start: e.start.unwrap_or(first),
                 end: e
                     .end
@@ -5603,6 +5649,8 @@ impl CleisApp {
             (_, Some(k)) => WorkForm {
                 kind: FormKind::Task,
                 day: k.day,
+                until: k.end_day.filter(|e| k.day.is_some_and(|d| *e > d)),
+                picking_end: false,
                 start: first,
                 end: first + 60,
                 all_day: false,
@@ -5635,6 +5683,8 @@ impl CleisApp {
             },
             _ => WorkForm {
                 kind,
+                until: None,
+                picking_end: false,
                 event: None,
                 task: None,
                 title,
@@ -5850,13 +5900,50 @@ impl CleisApp {
     }
 
     /// The form's date, when the calendar under "When" picks one (`None`: Clear).
-    pub fn form_date(&mut self, day: Option<i64>, cx: &mut Context<Self>) {
+    /// A day picked in the form's date menu. With End date on (a task), the first pick is the
+    /// start and the next the end: true while the menu should stay open for it.
+    pub fn form_date(&mut self, day: Option<i64>, cx: &mut Context<Self>) -> bool {
+        let mut keep = false;
         if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
             match (f.kind, day) {
+                (FormKind::Task, Some(d)) if f.until.is_some() => {
+                    if f.picking_end && f.day.is_some_and(|start| d >= start) {
+                        f.until = Some(d);
+                        f.picking_end = false;
+                    } else {
+                        f.day = Some(d);
+                        f.until = Some(d);
+                        f.picking_end = true;
+                        keep = true;
+                    }
+                }
                 (_, Some(d)) => f.day = Some(d),
                 // An event always has its day.
                 (FormKind::Event, None) => {}
-                (FormKind::Task, None) => f.day = None,
+                (FormKind::Task, None) => {
+                    f.day = None;
+                    f.until = None;
+                    f.picking_end = false;
+                }
+            }
+        }
+        cx.notify();
+        keep
+    }
+
+    /// End date in a task's date menu (07/12/2026): on, the next two days picked are its start
+    /// and its end.
+    pub fn form_end_toggle(&mut self, cx: &mut Context<Self>) {
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            if f.until.is_some() {
+                f.until = None;
+                f.picking_end = false;
+            } else {
+                // The next day picked is the start, the one after it the end.
+                let day = f.day.unwrap_or_else(today);
+                f.day = Some(day);
+                f.until = Some(day);
+                f.picking_end = false;
             }
         }
         cx.notify();
@@ -6039,11 +6126,12 @@ impl CleisApp {
                     k.author = me.or(k.author);
                     step.tasks.push((k.id, None));
                 }
-                let span = k.span();
                 k.title = title.clone();
                 k.notes = notes.clone();
                 k.day = f.day;
-                k.end_day = f.day.filter(|_| span > 0).map(|d| d + span);
+                // 07/12/2026: End date chosen in the date menu (a span dragged before is kept
+                // there too, read into `until` when the form opened).
+                k.end_day = f.until.filter(|e| f.day.is_some_and(|d| *e > d));
                 k.time = f.time;
                 k.duration = (f.duration > 0).then_some(f.duration);
                 k.repeat = f.repeat;
@@ -6094,8 +6182,6 @@ impl CleisApp {
                     if f.kind == FormKind::Event {
                         s.prefs.calendar.new_in = f.outside.clone();
                     }
-                    // Mockup 59c: the calendar chosen in the header comes back next time.
-                    s.prefs.calendar.new_org = f.cal.clone();
                     let _ = s.vault.set_preferences(&s.prefs);
                 }
                 if let Some((e, k)) = moved_from {
