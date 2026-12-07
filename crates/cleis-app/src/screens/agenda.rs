@@ -1003,6 +1003,25 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                         let mut h =
                                             std::collections::hash_map::DefaultHasher::new();
                                         (&p.span, &p.view).hash(&mut h);
+                                        // 07/12/2026: a calendar shown alone, ticked or
+                                        // unticked, the week-ends shown: the days fade to
+                                        // what they show now.
+                                        (
+                                            format!("{:?}", s.agenda.solo),
+                                            &p.hidden,
+                                            &p.people,
+                                            &p.groups_on,
+                                            p.team,
+                                            p.renewals,
+                                            p.birthdays,
+                                            &p.off,
+                                            &p.tables,
+                                            p.weekends,
+                                        )
+                                            .hash(&mut h);
+                                        for c in &p.outside {
+                                            (&c.key, c.shown).hash(&mut h);
+                                        }
                                         h.finish()
                                     };
                                     let (v0, p0, d0) = s.agenda.shown.get();

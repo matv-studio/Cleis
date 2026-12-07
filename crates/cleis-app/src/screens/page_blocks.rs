@@ -1062,7 +1062,13 @@ fn block_row(
                     this.open_block_menu(page, &id, ev.position, window, cx);
                 })
             })
-            .child(super::lib_files::file_block(s, b, t, cx))
+            // Another look (Show as) fades in (07/12/2026).
+            .child(crate::ui::fade_in(
+                &format!("file-look-{}-{:?}", b.id, b.view),
+                div()
+                    .w_full()
+                    .child(super::lib_files::file_block(s, b, t, cx)),
+            ))
             .into_any_element(),
         // A folder's files in the page (D-159): tiles or lines, a drop puts files in it.
         BlockKind::Folder => div()

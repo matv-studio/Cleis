@@ -314,7 +314,11 @@ pub fn body(
     let page = page.test_support();
     let mut col = div().size_full().flex().flex_col().relative();
     if ui.editing {
-        col = col.child(bar(ui, t, cx));
+        // Edit: the bar comes down into place (07/12/2026).
+        col = col.child(crate::ui::unfold(
+            "word-bar-in",
+            div().child(bar(ui, t, cx)),
+        ));
     }
     col.child(
         div()

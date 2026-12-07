@@ -373,17 +373,19 @@ pub fn edit_body(
             .bg(t.surface)
             .child(preview("viewer-live", kind, &text, 1., t))
     };
-    match v.split {
-        Split::Code => div().size_full().flex().child(editor).into_any_element(),
-        Split::Preview => div().size_full().flex().child(live()).into_any_element(),
+    // 07/12/2026: another split fades in.
+    let key = format!("split-{}", v.split as u8);
+    let el = match v.split {
+        Split::Code => div().size_full().flex().child(editor),
+        Split::Preview => div().size_full().flex().child(live()),
         Split::Split => div()
             .size_full()
             .flex()
             .child(editor)
             .child(div().w(px(1.)).h_full().bg(t.line))
-            .child(live())
-            .into_any_element(),
-    }
+            .child(live()),
+    };
+    crate::ui::fade_in(&key, el).into_any_element()
 }
 
 /// The bar's tools for a text (mockups 64a, 64b, 64c).

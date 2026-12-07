@@ -100,71 +100,74 @@ impl gpui_kit::Render for CardView {
             .filter(|c| !c.title.is_empty());
         let image = self.seen.as_ref().and_then(|s| s.image.clone());
         let host = cleis_core::web::host_of(&self.url);
-        div()
-            .w(px(320.))
-            .rounded(RADIUS_LG)
-            .border_1()
-            .border_color(t.line_strong)
-            .bg(t.surface_raised)
-            .shadow_lg()
-            .overflow_hidden()
-            .when_some(image, |d, img| {
-                d.child(
-                    div().h(px(150.)).w_full().overflow_hidden().child(
-                        gpui_kit::img(img)
-                            .size_full()
-                            .object_fit(gpui_kit::ObjectFit::Cover),
-                    ),
-                )
-            })
-            .child(
-                div()
-                    .p(px(12.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .map(|d| match &card {
-                        Some(c) => d
-                            .child(
-                                div()
-                                    .font_weight(W_STRONG)
-                                    .text_color(t.text)
-                                    .line_clamp(2)
-                                    .child(c.title.clone()),
-                            )
-                            .when(!c.description.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .text_size(TEXT_SM)
-                                        .text_color(t.text_muted)
-                                        .line_clamp(3)
-                                        .child(c.description.clone()),
-                                )
-                            }),
-                        None => d.child(
-                            div()
-                                .text_size(TEXT_SM)
-                                .text_color(t.text_muted)
-                                .truncate()
-                                .child(self.url.clone()),
+        // It drops in as the other cards and menus (07/12/2026).
+        crate::ui::drop_in(
+            div()
+                .w(px(320.))
+                .rounded(RADIUS_LG)
+                .border_1()
+                .border_color(t.line_strong)
+                .bg(t.surface_raised)
+                .shadow_lg()
+                .overflow_hidden()
+                .when_some(image, |d, img| {
+                    d.child(
+                        div().h(px(150.)).w_full().overflow_hidden().child(
+                            gpui_kit::img(img)
+                                .size_full()
+                                .object_fit(gpui_kit::ObjectFit::Cover),
                         ),
-                    })
-                    .child(
-                        div()
-                            .pt(px(4.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(TEXT_XS)
-                            .text_color(t.text_faint)
-                            .child(icon("globe", 12., t.text_faint))
-                            .child(
-                                card.as_ref()
-                                    .map(|c| c.site.clone())
-                                    .filter(|s| !s.is_empty())
-                                    .unwrap_or(host),
+                    )
+                })
+                .child(
+                    div()
+                        .p(px(12.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .map(|d| match &card {
+                            Some(c) => d
+                                .child(
+                                    div()
+                                        .font_weight(W_STRONG)
+                                        .text_color(t.text)
+                                        .line_clamp(2)
+                                        .child(c.title.clone()),
+                                )
+                                .when(!c.description.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .text_size(TEXT_SM)
+                                            .text_color(t.text_muted)
+                                            .line_clamp(3)
+                                            .child(c.description.clone()),
+                                    )
+                                }),
+                            None => d.child(
+                                div()
+                                    .text_size(TEXT_SM)
+                                    .text_color(t.text_muted)
+                                    .truncate()
+                                    .child(self.url.clone()),
                             ),
-                    ),
-            )
+                        })
+                        .child(
+                            div()
+                                .pt(px(4.))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .child(icon("globe", 12., t.text_faint))
+                                .child(
+                                    card.as_ref()
+                                        .map(|c| c.site.clone())
+                                        .filter(|s| !s.is_empty())
+                                        .unwrap_or(host),
+                                ),
+                        ),
+                ),
+        )
     }
 }

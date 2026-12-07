@@ -2733,6 +2733,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   seul, un second clic ou Échap montre tout ; la case seule coche ou décoche (`Solo`,
   `calendar_solo`). Menu de date du formulaire : plus de +1 month / +1 year ; une tâche a End
   date (premier jour puis dernier, comme Notion), gardé dans `Task::end_day`.
+- **D-204 (07/12/2026) — revue des animations (0.3.9).** Menus, dialogues, choix exclusifs,
+  interrupteurs, cases, panneaux et sections étaient déjà animés (D-156, D-161, D-169, D-183,
+  D-190) ; vérifié par un relevé de chaque `menu_box`, `dialog_box` et `scrim` jusqu'à son
+  appelant. Manquaient, et sont faits : lecteur — un autre fichier glisse depuis son côté
+  (`Files::came`), le contenu lu apparaît en fondu, l'anneau de la bande glisse jusqu'au fichier
+  montré ; affichage d'un dossier (Preview, Thumbnails, Cards, List) et « Show as » d'un fichier
+  en fondu ; vue code : Code / Split / Preview en fondu ; Word et PowerPoint : la barre d'Edit
+  descend en place ; diapositive et présentation en fondu ; lecteur audio / vidéo : commandes en
+  fondu à l'aller comme au retour, sous-titre qui glisse au-dessus d'elles, listes des réglages
+  et petit lecteur de la barre d'état en fondu ; carte d'un lien qui tombe en place ; calendrier :
+  un calendrier montré seul, coché ou décoché, les week-ends : les jours passent en fondu.
+  Pas animé exprès : survols, sélection de texte, curseurs, valeurs qui changent en continu
+  (temps, forme d'onde).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

@@ -80,6 +80,9 @@ pub struct MediaDoc {
     pub cues: Vec<Cue>,
     pub subs_on: bool,
     pub aspect: Aspect,
+    /// The controls were hidden at the last drawing; how many times they came back.
+    pub ctl_hidden: std::cell::Cell<bool>,
+    pub ctl_epoch: std::cell::Cell<u32>,
 }
 
 impl MediaDoc {
@@ -105,6 +108,8 @@ impl MediaDoc {
             cues: vec![],
             subs_on: true,
             aspect: Aspect::Original,
+            ctl_hidden: Default::default(),
+            ctl_epoch: Default::default(),
         })
     }
 }
@@ -416,14 +421,22 @@ fn video_el(d: &MediaDoc, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement 
                         .test_support(),
                 ),
         );
-    let controls = div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .opacity(alpha)
-        .when(!shown, |d| d.invisible())
-        .child(controls);
+    // Shown again (the pointer moved): they fade in, 07/12/2026.
+    if shown && d.ctl_hidden.get() {
+        d.ctl_epoch.set(d.ctl_epoch.get() + 1);
+    }
+    d.ctl_hidden.set(!shown);
+    let controls = crate::ui::fade_in(
+        &format!("media-ctl-{}", d.ctl_epoch.get()),
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .opacity(alpha)
+            .when(!shown, |d| d.invisible())
+            .child(controls),
+    );
     let menu = d.menu.clone().map(|m| media_menu(d, m, t, cx));
     let picture: AnyElement = match &d.image {
         Some(img) => gpui_kit::img(img.clone())
@@ -477,26 +490,32 @@ fn video_el(d: &MediaDoc, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement 
         }))
         .child(picture)
         .when_some(sub, |e, text| {
+            // It glides above the controls when they show, down when they go (07/12/2026).
+            let low = if shown { 92. } else { 36. };
             e.child(
-                div()
-                    .id("media-subtitle")
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(px(if shown { 92. } else { 36. }))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .px(px(10.))
-                            .py(px(3.))
-                            .rounded(RADIUS_SM)
-                            .bg(gpui_kit::rgba(0x000000a0))
-                            .text_color(white)
-                            .text_size(px(18.))
-                            .child(text),
-                    )
-                    .test_support(),
+                crate::ui::move_to(
+                    "media-sub",
+                    div().absolute().left_0().right_0(),
+                    crate::ui::slide_track("media-sub", [low, 0.]),
+                    |d, b, _| d.bottom(px(b)),
+                )
+                .child(
+                    div()
+                        .id("media-subtitle")
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .px(px(10.))
+                                .py(px(3.))
+                                .rounded(RADIUS_SM)
+                                .bg(gpui_kit::rgba(0x000000a0))
+                                .text_color(white)
+                                .text_size(px(18.))
+                                .child(text),
+                        )
+                        .test_support(),
+                ),
             )
         })
         .child(controls)
@@ -714,11 +733,15 @@ fn media_menu(d: &MediaDoc, m: MediaMenu, t: &Tokens, cx: &mut Context<CleisApp>
         )
         .with_priority(10)
         .into_any_element(),
-        _ => div()
+        // Settings › Speed, Audio track: the next list fades in in its place (07/12/2026).
+        other => div()
             .absolute()
             .right(px(16.))
             .bottom(px(64.))
-            .child(drop_in(boxed))
+            .child(crate::ui::menu_in(
+                format!("media-menu-{other:?}"),
+                div().child(boxed),
+            ))
             .into_any_element(),
     }
 }
@@ -1127,55 +1150,61 @@ pub fn mini(s: &crate::app::Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     let name = file_of(s, d.file).map(|(_, _, n)| n).unwrap_or_default();
     let playing = d.player.playing();
     let file = d.file;
+    // It fades in when the viewer closes over a sound playing (07/12/2026).
     Some(
-        div()
-            .id("media-mini")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .mr(px(16.))
-            .child(
+        crate::ui::fade_in(
+            &format!("media-mini-{}", d.file),
+            div().child(
                 div()
-                    .id("mini-play")
-                    .cursor_pointer()
-                    .child(icon(if playing { "pause" } else { "playTri" }, 12., t.text))
-                    .on_click(cx.listener(|this, _, _, cx| this.media_toggle(cx)))
+                    .id("media-mini")
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .mr(px(16.))
+                    .child(
+                        div()
+                            .id("mini-play")
+                            .cursor_pointer()
+                            .child(icon(if playing { "pause" } else { "playTri" }, 12., t.text))
+                            .on_click(cx.listener(|this, _, _, cx| this.media_toggle(cx)))
+                            .test_support(),
+                    )
+                    .child(
+                        div()
+                            .id("mini-open")
+                            .max_w(px(260.))
+                            .truncate()
+                            .cursor_pointer()
+                            .text_color(t.text)
+                            .child(format!("{name} · {}", clock(d.player.position())))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_file(file, cx)))
+                            .test_support(),
+                    )
+                    .child(
+                        div()
+                            .id("mini-next")
+                            .cursor_pointer()
+                            .child(icon("skipF", 12., t.text_muted))
+                            .on_click(cx.listener(|this, _, _, cx| this.mini_next(cx)))
+                            .test_support(),
+                    )
+                    .child(
+                        div()
+                            .id("mini-close")
+                            .cursor_pointer()
+                            .child(icon("x", 12., t.text_muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(s) = this.session() {
+                                    s.library.files.playing = None;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
                     .test_support(),
-            )
-            .child(
-                div()
-                    .id("mini-open")
-                    .max_w(px(260.))
-                    .truncate()
-                    .cursor_pointer()
-                    .text_color(t.text)
-                    .child(format!("{name} · {}", clock(d.player.position())))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_file(file, cx)))
-                    .test_support(),
-            )
-            .child(
-                div()
-                    .id("mini-next")
-                    .cursor_pointer()
-                    .child(icon("skipF", 12., t.text_muted))
-                    .on_click(cx.listener(|this, _, _, cx| this.mini_next(cx)))
-                    .test_support(),
-            )
-            .child(
-                div()
-                    .id("mini-close")
-                    .cursor_pointer()
-                    .child(icon("x", 12., t.text_muted))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(s) = this.session() {
-                            s.library.files.playing = None;
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-            )
-            .test_support()
-            .into_any_element(),
+            ),
+        )
+        .into_any_element(),
     )
 }
 

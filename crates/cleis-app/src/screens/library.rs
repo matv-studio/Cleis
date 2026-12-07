@@ -2368,7 +2368,11 @@ fn folder_list(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<C
                     ))
                 }),
         )
-        .child(body)
+        // Another display fades in (07/12/2026).
+        .child(crate::ui::fade_in(
+            &format!("folder-view-{id}-{:?}", n.meta.folder_view),
+            div().child(body),
+        ))
         .when(!media, |d| {
             d.child(
                 div()

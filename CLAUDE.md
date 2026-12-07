@@ -525,3 +525,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `viewer-video-menu`, `viewer-video-ctx`, `viewer-video-bare`, `viewer-audio`, `media-mini` ;
   essai `media_played_from_the_library`. Profil dev : `opt-level = 3` pour les crates craft et
   `cleis-media` (sinon le décodage est trop lent).
+- Corps du lecteur (D-204) : posé dans `div().absolute().inset_0()` puis un `size_full` centré
+  (glissement par `tab_in` selon `Files::came`, fondu `vc-<fichier>-<lu>`) : un corps en
+  `size_full` y a une taille définie. Anneau de la bande : `move_to("viewer-ring")`, vignettes de
+  96 px + 8 d'écart.

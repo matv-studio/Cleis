@@ -201,6 +201,8 @@ pub struct Files {
     pub lengths: std::collections::HashMap<PageId, f64>,
     /// The small player's next redraw is asked for.
     pub ticking: bool,
+    /// The side the file shown came from: 1 after the one before it, -1 before it, 0 opened.
+    pub came: f32,
     /// The viewer just closed, fading out since then.
     pub closing: Option<(Viewer, std::time::Instant)>,
     pub selected: Option<PageId>,
@@ -630,6 +632,22 @@ impl CleisApp {
         self.save_deck(cx);
         self.keep_sound_playing();
         let Some(s) = self.session() else { return };
+        // 07/12/2026: the file after the one shown comes in from the right, the one before from
+        // the left (arrows, strip, a player's next).
+        s.library.files.came = s
+            .library
+            .files
+            .viewer
+            .as_ref()
+            .map(|v| v.file)
+            .filter(|cur| *cur != file)
+            .and_then(|cur| {
+                let all = siblings(s, cur);
+                let a = all.iter().position(|x| *x == cur)?;
+                let b = all.iter().position(|x| *x == file)?;
+                Some(if b > a { 1. } else { -1. })
+            })
+            .unwrap_or(0.);
         // The sound of the status bar's player, back in the viewer as it is.
         if s.library
             .files
@@ -2293,25 +2311,26 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .into_any_element(),
         },
     };
-    let mut strip = div()
+    let strip = div()
         .h(px(84.))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(8.))
         .px(px(14.))
         .bg(t.surface)
         .border_t_1()
         .border_color(t.line);
-    // 24 at most, the one shown among them.
+    // 24 at most, the one shown among them; its ring glides to it (07/12/2026).
     let from = at.saturating_sub(11).min(all.len().saturating_sub(24));
+    let mut row = div().relative().flex().gap(px(8.));
     for (i, f) in all.iter().enumerate().skip(from).take(24) {
         let f = *f;
         let on = f == id;
         let fty = type_of(s, f);
         let pic = thumb(s, f, cx);
-        strip = strip.child(
+        let _ = on;
+        row = row.child(
             div()
                 .id(SharedString::from(format!("viewer-thumb-{i}")))
                 .w(px(96.))
@@ -2320,9 +2339,8 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .rounded(RADIUS_MD)
                 .overflow_hidden()
                 .bg(t.surface_raised)
-                .border_color(if on { t.accent_text } else { t.line })
-                .when(on, |d| d.border_2())
-                .when(!on, |d| d.border_1())
+                .border_color(t.line)
+                .border_1()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -2342,6 +2360,21 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .test_support(),
         );
     }
+    let ring_at = (at.saturating_sub(from)) as f32 * 104.;
+    let ring = div()
+        .absolute()
+        .top_0()
+        .w(px(96.))
+        .h(px(64.))
+        .rounded(RADIUS_MD)
+        .border_2()
+        .border_color(t.accent_text);
+    let strip = strip.child(row.child(crate::ui::move_to(
+        "viewer-ring",
+        ring,
+        crate::ui::slide_track("viewer-ring", [ring_at, 0.]),
+        |d, x, _| d.left(px(x)),
+    )));
     // 07/12/2026: over the whole view the arrows sit on the document's edges; around the window
     // they stand outside it, never over it (`outside`).
     let nav = |id: &'static str,
@@ -2492,7 +2525,29 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .justify_center()
                 // 03/12/2026: a click beside the document closes it, as the cross does.
                 .on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))
-                .child(body)
+                // 07/12/2026 (animations): another file slides in from its side; what was
+                // being read fades in once it is.
+                .child({
+                    let loaded = !matches!(v.content, Content::Loading);
+                    let came = s.library.files.came;
+                    let held = |el: AnyElement| {
+                        div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(el)
+                    };
+                    let read = crate::ui::fade_in(&format!("vc-{}-{loaded}", v.file), held(body));
+                    let key = format!("vf-{}", v.file);
+                    let moving: AnyElement = if came == 0. {
+                        held(read.into_any_element()).into_any_element()
+                    } else {
+                        crate::ui::tab_in(key, -came, held(read.into_any_element()))
+                            .into_any_element()
+                    };
+                    div().absolute().inset_0().child(moving)
+                })
                 .when(v.full && at > 0, |d| {
                     d.child(nav("viewer-prev", "chevronL", -1, true, false, cx))
                 })
@@ -3893,8 +3948,9 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
                 .overflow_y_scroll()
                 .p(px(12.))
                 // Another folder browsed: its files come in (30/11/2026).
+                // Another display (Preview, Thumbnails, Cards, List) fades in too (07/12/2026).
                 .child(crate::ui::page_in(
-                    format!("mf-{bid}-{at}"),
+                    format!("mf-{bid}-{at}-{view:?}"),
                     div().child(body),
                 )),
         )

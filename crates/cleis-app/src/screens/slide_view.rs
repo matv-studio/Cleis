@@ -720,36 +720,46 @@ pub fn body(
             gpui_kit::anchored()
                 .position_mode(gpui_kit::AnchoredPositionMode::Window)
                 .position(gpui_kit::point(px(0.), px(0.)))
-                .child(
-                    div()
-                        .id("deck-show")
-                        .occlude()
-                        .w(px(win.0))
-                        .h(px(win.1))
-                        .bg(gpui_kit::black())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when_some(focus, |d, f| d.track_focus(&f))
-                        .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, cx| {
-                            match ev.keystroke.key.as_str() {
-                                "right" | "down" | "space" | "pagedown" | "enter" => {
-                                    this.deck_step(1, cx)
+                // The show fades in over the window (07/12/2026).
+                .child(crate::ui::fade_in(
+                    "deck-show-in",
+                    div().child(
+                        div()
+                            .id("deck-show")
+                            .occlude()
+                            .w(px(win.0))
+                            .h(px(win.1))
+                            .bg(gpui_kit::black())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when_some(focus, |d, f| d.track_focus(&f))
+                            .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, cx| {
+                                match ev.keystroke.key.as_str() {
+                                    "right" | "down" | "space" | "pagedown" | "enter" => {
+                                        this.deck_step(1, cx)
+                                    }
+                                    "left" | "up" | "pageup" | "backspace" => {
+                                        this.deck_step(-1, cx)
+                                    }
+                                    "escape" => this.deck_present(false, cx),
+                                    _ => return,
                                 }
-                                "left" | "up" | "pageup" | "backspace" => this.deck_step(-1, cx),
-                                "escape" => this.deck_present(false, cx),
-                                _ => return,
-                            }
-                            cx.stop_propagation();
-                        }))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.deck_step(1, cx)
-                        }))
-                        .child(slide_el(d, None, cur, s, "deck-present-slide", t, cx))
-                        .test_support(),
-                ),
+                                cx.stop_propagation();
+                            }))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.deck_step(1, cx)
+                            }))
+                            // Each slide fades in from black (07/12/2026).
+                            .child(crate::ui::fade_in(
+                                &format!("deck-show-{cur}"),
+                                div().child(slide_el(d, None, cur, s, "deck-present-slide", t, cx)),
+                            ))
+                            .test_support(),
+                    ),
+                )),
         )
         .with_priority(20)
     });
@@ -849,7 +859,11 @@ pub fn body(
             },
         ));
     if ui.editing {
-        main = main.child(bar(d, ui, t, cx));
+        // Edit: the bar comes down into place (07/12/2026).
+        main = main.child(crate::ui::unfold(
+            "deck-bar-in",
+            div().child(bar(d, ui, t, cx)),
+        ));
     }
     let shape_menu = match ui.menu {
         Some(DeckMenu::Shape(at)) => Some(
@@ -886,7 +900,11 @@ pub fn body(
             .items_center()
             .justify_center()
             .p(px(16.))
-            .child(slide.test_support()),
+            // Another slide fades in (07/12/2026).
+            .child(crate::ui::fade_in(
+                &format!("deck-cur-{cur}"),
+                div().child(slide.test_support()),
+            )),
     );
     let notes: AnyElement = match (&ui.notes, ui.editing, d.deck.notes(cur)) {
         (_, _, None) => div()
