@@ -27,7 +27,7 @@ data-encoding.workspace = true
 # Local time of the activity log and history.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Pinned exactly: GPUI is pre-1.0 and gpui-kit fixes the matching gpui-pre snapshot (D-33).
-gpui-kit = "=0.11.0"
+gpui-kit = { version = "=0.11.0", features = ["syntect"] }
 directories = "6"
 # First launch: the system's language (U-9).
 sys-locale = "0.3"

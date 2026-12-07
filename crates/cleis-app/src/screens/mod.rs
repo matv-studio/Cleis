@@ -4,6 +4,7 @@ pub mod agenda;
 pub mod agenda_org;
 pub mod calendar;
 pub mod cloud;
+pub mod code_view;
 pub mod columns;
 pub mod contact_import;
 pub mod contact_types;

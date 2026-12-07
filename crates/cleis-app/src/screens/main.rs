@@ -28,6 +28,7 @@ pub fn render(
     app.ensure_sending(window, cx);
     app.ensure_addresses(cx);
     app.ensure_part_unlock(window, cx);
+    app.ensure_viewer_code(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
     app.ensure_library(window, cx);

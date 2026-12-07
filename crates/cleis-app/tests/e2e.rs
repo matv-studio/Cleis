@@ -11587,6 +11587,102 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
     assert_eq!(after, kept, "the size stays once let go");
 }
 
+/// Mockups 64a, 64b, 64c (D-202): a Markdown file opens rendered, Code shows its text in the
+/// code view (numbers, language, layout), Edit puts the code beside a live preview and Save
+/// keeps it; a Python file opens straight in the code view.
+#[gpui_kit::test]
+fn text_files_rendered_coded_and_edited(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::Content;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let node = |cx: &mut TestAppContext, name: &str| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == name)
+                .map(|(id, _)| *id)
+                .unwrap()
+        })
+    };
+    let open = |cx: &mut TestAppContext, id| {
+        app.update(cx, |a, cx| a.open_file(id, cx));
+        for _ in 0..50 {
+            cx.run_until_parked();
+            let ready = app.read_with(cx, |a, _| match &a.phase {
+                Phase::Main(s) => s
+                    .library
+                    .files
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|v| !matches!(v.content, Content::Loading)),
+                _ => false,
+            });
+            if ready {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(600));
+        cx.run_until_parked();
+    };
+    let lang = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .library
+                .files
+                .viewer
+                .as_ref()
+                .and_then(|v| v.facts.as_ref())
+                .map(|f| (f.lang.clone(), f.layout.width)),
+            _ => None,
+        })
+    };
+
+    // Markdown: rendered first, then its code.
+    let md = node(cx, "crew-notes.md");
+    open(cx, md);
+    assert!(window_has(cx, h, "viewer-preview"));
+    assert!(!window_has(cx, h, "viewer-code"));
+    act(cx, h, |w, cx| w.click("viewer-mode-1", cx));
+    assert!(window_has(cx, h, "viewer-code"));
+    assert_eq!(lang(cx).map(|l| l.0), Some("md".to_owned()));
+
+    // Edit: the code beside its preview; Save writes the file.
+    act(cx, h, |w, cx| w.click("viewer-edit", cx));
+    assert!(window_has(cx, h, "viewer-edit-text"));
+    assert!(window_has(cx, h, "viewer-live"));
+    act(cx, h, |w, cx| w.click("viewer-split-0", cx));
+    assert!(!window_has(cx, h, "viewer-live"));
+    act(cx, h, |w, cx| {
+        w.click("viewer-edit-text", cx);
+        w.press("ctrl-end", cx);
+        w.input("\n## Wrap\n", cx);
+    });
+    act(cx, h, |w, cx| w.click("viewer-edit-save", cx));
+    let text = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        String::from_utf8(cleis_app::screens::lib_files::read_plain(s, md).unwrap()).unwrap()
+    });
+    assert!(text.ends_with("## Wrap\n"), "{text}");
+
+    // Python: the code view at once, its language and indentation read.
+    let py = node(cx, "render_farm.py");
+    open(cx, py);
+    assert!(window_has(cx, h, "viewer-code"));
+    assert!(!window_has(cx, h, "viewer-mode-0"), "no Preview for code");
+    assert_eq!(lang(cx), Some(("py".to_owned(), 4)));
+    // Wrap lines is kept for the next files.
+    act(cx, h, |w, cx| w.click("viewer-wrap", cx));
+    let wrap = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.library.code_wrap,
+        _ => false,
+    });
+    assert!(wrap);
+}
+
 /// Mockup 59h: an admin subscribes everyone (or a group) to a link from the organization's
 /// Calendar page; it shows among each member's calendars, read only, not removable by them.
 #[gpui_kit::test]

@@ -424,6 +424,8 @@ pub struct LibraryPrefs {
     pub encrypt_new: bool,
     /// The viewer's window resized by its edges (mockup 59k): kept for the next file.
     pub viewer_size: Option<(u32, u32)>,
+    /// Long lines wrapped in the code view (mockup 64b).
+    pub code_wrap: bool,
 }
 
 impl LibraryPrefs {

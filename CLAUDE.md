@@ -468,6 +468,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   événements filtre `hides`. Un remplissage ou une copie d'un élément verrouillé passe par
   `ask_part` (`PartWait`, `part_asking` : la carte n'est alors que dans le dialogue). Démo :
   `--menu parts`, `parts-locked` ; essai : `some_parts_lock`.
+- Vue code et rendu (D-202) : `screens/code_view.rs` ; la boîte du code (`EditorState` de
+  gpui-component, surligneur syntect par la fonction `syntect` de gpui-kit) se crée au dessin
+  (`ensure_viewer_code`, appelé par `main.rs`) ; `code_shown(v, ext)` dit si le code est montré ;
+  langage, fins de ligne et retrait : `cleis_core::code`. Démo : `--lib viewer-md`,
+  `viewer-code`, `viewer-edit-md` ; essai : `text_files_rendered_coded_and_edited`.
 - Lecteur de la Library (D-194) : fenêtre par défaut (`viewer-window`), `Viewer::full` pour tout
   l'écran ; tout ce qui ne doit pas fermer le lecteur au clic arrête la propagation. Une seule mise
   en page : `viewer-window` existe dans les deux états, sa taille suit un ressort

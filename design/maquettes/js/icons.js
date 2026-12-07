@@ -91,6 +91,7 @@ const P = {
   // 0.2.4 (28/11/2026): icons a folder can take, and the middle-click scroll anchor.
   briefcase: '<rect x="2" y="5" width="12" height="8.5" rx="1.5"/><path d="M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 9h12"/>',
   bank: '<path d="M2 6 8 2.5 14 6M2.5 13.5h11M4 7.5v4.5M6.7 7.5v4.5M9.3 7.5v4.5M12 7.5v4.5"/>',
+  wrap: '<path d="M2.5 4h11M2.5 8h9a2 2 0 0 1 0 4H8M9.5 10.5 8 12l1.5 1.5M2.5 12h3"/>',
   code: '<path d="m5 4.5-3.5 3.5L5 11.5M11 4.5 14.5 8 11 11.5M9.3 3 6.7 13"/>',
   palette: '<path d="M8 2a6 6 0 0 0 0 12c.9 0 1.4-.6 1.4-1.2 0-.4-.2-.7-.4-1s-.4-.6-.4-1c0-.7.6-1.2 1.3-1.2h1.6A2.5 2.5 0 0 0 14 7c0-2.8-2.7-5-6-5Z"/><circle cx="5" cy="7.2" r=".6" fill="currentColor"/><circle cx="7.6" cy="4.9" r=".6" fill="currentColor"/><circle cx="10.6" cy="5.8" r=".6" fill="currentColor"/>',
   home: '<path d="M2.5 7 8 2.5 13.5 7v5.5a1 1 0 0 1-1 1h-3v-4h-3v4h-3a1 1 0 0 1-1-1Z"/>',

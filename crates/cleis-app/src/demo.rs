@@ -2738,7 +2738,7 @@ pub fn library_shot(
         }
         // Files (D-157).
         "files" | "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "protection"
-        | "uploading" => {
+        | "uploading" | "viewer-md" | "viewer-code" | "viewer-edit-md" => {
             let folder = find(
                 app,
                 if what == "viewer-doc" {
@@ -2768,15 +2768,21 @@ pub fn library_shot(
                             s.library.files.selected = Some(id);
                         }
                     }
-                    "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" => {
+                    "viewer" | "viewer-sheet" | "viewer-doc" | "viewer-image" | "viewer-md"
+                    | "viewer-code" | "viewer-edit-md" => {
                         let ext = match what {
                             "viewer" => "pdf",
                             "viewer-sheet" => "csv",
                             "viewer-image" => "png",
+                            "viewer-md" | "viewer-edit-md" => "md",
+                            "viewer-code" => "py",
                             _ => "docx",
                         };
                         if let Some(id) = pick(app, ext) {
                             app.open_file(id, cx);
+                        }
+                        if what == "viewer-edit-md" {
+                            crate::screens::lib_files::demo_edit_when_read(app, window, cx);
                         }
                     }
                     "protection" => {
@@ -3189,6 +3195,19 @@ fn library_files(
                 .to_vec(),
         ),
         (contracts_id, "Studio lease.docx", sample_docx()),
+        // Mockups 64a, 64b: a text with a rendering, and code.
+        (
+            brand_id,
+            "crew-notes.md",
+            b"# Shoot day \xe2\x80\x94 crew notes\n\nUpdated before each shoot. Questions to the producer.\n\n## Call times\n\n- **07:30** \xe2\x80\x94 gear check at the lobby\n- **08:00** \xe2\x80\x94 first set-up, rooftop\n- Lunch at [Example Caf\xc3\xa9](https://example-cafe.com)\n\n## Checklist\n\n- [x] Batteries charged\n- [ ] Release forms printed\n\n> Keep the lobby clear before 9:00 \xe2\x80\x94 guests check in.\n\n```sh\nrsync -av ./rushes/ nas:/shoots/2026-12-07/\n```\n"
+                .to_vec(),
+        ),
+        (
+            brand_id,
+            "render_farm.py",
+            b"# Render farm: picks the worker for a job\nfrom dataclasses import dataclass\n\nWORKERS = 8\n\n\ndef pick_worker(jobs, limit=4):\n    # the least busy first\n    for w in sorted(jobs, key=lambda j: j.load):\n        if w.free > 0 and w.load < limit:\n            return w\n    return None\n\n\n@dataclass\nclass Worker:\n    name: str\n    free: int = 0\n"
+                .to_vec(),
+        ),
     ];
     let mut brief_id = None;
     for (i, (parent, name, bytes)) in files.into_iter().enumerate() {

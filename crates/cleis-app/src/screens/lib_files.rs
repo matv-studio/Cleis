@@ -79,6 +79,37 @@ pub struct Viewer {
     pub turned: u8,
     /// A text or CSV being edited (mockups 59k2, 59k3).
     pub edit: Option<FileEdit>,
+    /// A text's code shown rather than its rendering (mockup 64a; always for plain code).
+    pub code_view: bool,
+    /// The code view's box (mockup 64b), made at the next drawing.
+    pub code: Option<gpui_kit::Entity<gpui_kit::component::input::EditorState>>,
+    /// The language and layout shown in the code view's bar.
+    pub facts: Option<super::code_view::Facts>,
+    /// Code, Split or Preview while editing a rendered text (mockup 64c).
+    pub split: super::code_view::Split,
+    /// An SVG's text, read when Code is chosen.
+    pub source: Option<String>,
+}
+
+impl Viewer {
+    pub fn new(file: PageId, content: Content, full: bool, ext: &str) -> Self {
+        Viewer {
+            file,
+            content,
+            sheet: 0,
+            full,
+            zoom: None,
+            pan: (0., 0.),
+            drag: None,
+            turned: 0,
+            edit: None,
+            code_view: !cleis_core::code::renders(ext),
+            code: None,
+            facts: None,
+            split: Default::default(),
+            source: None,
+        }
+    }
 }
 
 /// The viewer's window being resized: the pointer and the size at the start, which edges move
@@ -87,7 +118,7 @@ pub type Sizing = ((f32, f32), (f32, f32), (bool, bool));
 
 /// What an edited file holds while it is edited.
 pub enum FileEdit {
-    Text(gpui_kit::Entity<gpui_kit::component::input::TextareaState>),
+    Text(gpui_kit::Entity<gpui_kit::component::input::EditorState>),
     /// A CSV's cells, its separator.
     Csv(
         Vec<Vec<gpui_kit::Entity<gpui_kit::component::input::InputState>>>,
@@ -139,6 +170,8 @@ pub struct Files {
     pub sizing: Option<Sizing>,
     /// The pointer moved since the edge was pressed (the drag started).
     pub sizing_moved: bool,
+    /// Demo (`--lib viewer-edit-md`): edit the text once it is read.
+    pub edit_when_read: bool,
     /// When a resize ended: the click that ends it must not close the viewer.
     pub sized_at: Option<std::time::Instant>,
     /// A picture of a page dragged sideways (mockup 59l): its block, the place it would take.
@@ -578,36 +611,17 @@ impl CleisApp {
                 | FileType::Html
                 | FileType::Sheet
                 | FileType::Word
+                | FileType::Other
         ) && info.size <= VIEW_MAX
             && !(ty == FileType::Word && info.ext != "docx");
         if !shown_here {
             let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
-            s.library.files.viewer = Some(Viewer {
-                file,
-                content: Content::System,
-                sheet: 0,
-                full,
-                zoom: None,
-                pan: (0., 0.),
-                drag: None,
-                turned: 0,
-                edit: None,
-            });
+            s.library.files.viewer = Some(Viewer::new(file, Content::System, full, &info.ext));
             cx.notify();
             return;
         }
         let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
-        s.library.files.viewer = Some(Viewer {
-            file,
-            content: Content::Loading,
-            sheet: 0,
-            full,
-            zoom: None,
-            pan: (0., 0.),
-            drag: None,
-            turned: 0,
-            edit: None,
-        });
+        s.library.files.viewer = Some(Viewer::new(file, Content::Loading, full, &info.ext));
         let sealed = match sealed_of(s, file) {
             Ok(f) => f,
             Err(e) => {
@@ -635,7 +649,9 @@ impl CleisApp {
                     )))),
                     None => Ok(Content::System),
                 },
-                FileType::Text | FileType::Html => {
+                // Mockup 64k: a file of unknown kind whose start is text opens as text.
+                FileType::Other if !cleis_core::code::looks_text(&bytes) => Ok(Content::System),
+                FileType::Text | FileType::Html | FileType::Other => {
                     let mut text =
                         String::from_utf8_lossy(&bytes[..bytes.len().min(TEXT_MAX)]).into_owned();
                     if bytes.len() > TEXT_MAX {
@@ -1022,6 +1038,8 @@ fn place_last(s: &mut Session, d: &PageDoc, space: SpaceId, parent: Option<PageI
 fn set_content(s: &mut Session, file: PageId, c: Content) {
     if let Some(v) = s.library.files.viewer.as_mut().filter(|v| v.file == file) {
         v.content = c;
+        v.code = None;
+        v.facts = None;
     }
 }
 
@@ -2027,7 +2045,7 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     // Text, tables and documents: the zoom scales their type (100 % when fitted).
     let k = if size.is_some() { 1. } else { zoom };
     let body: AnyElement = match (&v.edit, &v.content) {
-        (Some(e), _) => edit_view(e, t, cx),
+        (Some(e), _) => edit_view(v, e, &info.ext, t, cx),
         (None, c) => match c {
             Content::Loading => div()
                 .text_color(t.text_muted)
@@ -2042,6 +2060,10 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 .child(icon("warn", 28., t.warning_text))
                 .child(e.clone())
                 .into_any_element(),
+            // Mockup 64a: an SVG's source, in the code view.
+            Content::Image(_) if super::code_view::code_shown(v, &info.ext) => {
+                super::code_view::code_body(v, t, cx)
+            }
             Content::Image(img) => {
                 // 03/12/2026: the wheel zooms around the pointer, a drag moves the picture.
                 let (w, h) = size.unwrap_or((800., 600.));
@@ -2178,18 +2200,12 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     .child(div().min_w_full().flex().justify_center().child(col))
                     .into_any_element()
             }
-            Content::Text(text) => div()
-                .id("viewer-text")
-                .size_full()
-                .overflow_scroll()
-                .on_scroll(ctrl_zoom(zoom, cx))
-                .p(px(24.))
-                .font_family(FONT_MONO)
-                .text_size(px(13. * k))
-                .text_color(t.text)
-                .whitespace_normal()
-                .children(text.lines().take(20_000).map(|l| div().child(l.to_owned())))
-                .into_any_element(),
+            Content::Text(text) => match cleis_core::code::rendering(&info.ext) {
+                Some(kind) if !v.code_view => {
+                    super::code_view::preview("viewer-preview", kind, text, k, t)
+                }
+                _ => super::code_view::code_body(v, t, cx),
+            },
             Content::Sheet(sheets) => sheet_view(sheets, v.sheet, k, zoom, t, cx),
             Content::Doc(parts) => doc_view(parts, k, zoom, t, cx),
             Content::System => div()
@@ -2322,7 +2338,9 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             !matches!(
                 v.content,
                 Content::Loading | Content::Error(_) | Content::System
-            ),
+            ) && v.edit.is_none()
+                // Mockup 64b: the code view has no zoom (Ctrl + wheel is the editor's).
+                && !super::code_view::code_shown(v, &info.ext),
             |d| d.child(zoom_controls(zoom, v.zoom.is_none(), t, cx)),
         )
         .children(type_tools(s, v, &info, size, zoom, t, cx))
@@ -4136,6 +4154,7 @@ fn size_grips(w: f32, h: f32, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Any
 fn editable(s: &Session, file: PageId, info: &FileInfo) -> bool {
     let ty = FileType::of(&info.ext);
     let kind = ty == FileType::Text
+        || ty == FileType::Html
         || (ty == FileType::Sheet && matches!(info.ext.as_str(), "csv" | "tsv"));
     kind && info.size as usize <= TEXT_MAX
         && file_of(s, file).is_some_and(|(space, _, _)| s.may(space, cleis_core::org::Perm::Edit))
@@ -4163,6 +4182,7 @@ fn type_tools(
     if let Some(e) = &v.edit {
         let _ = e;
         out.push(chip(t, Tone::Auto, tr("Editing"), false).into_any_element());
+        out.extend(super::code_view::tools(v, &info.ext, true, t, cx));
         out.push(
             button("viewer-edit-cancel", t, BtnKind::Default, true)
                 .child(tr("Cancel"))
@@ -4185,7 +4205,13 @@ fn type_tools(
         return out;
     }
     match &v.content {
+        Content::Image(_) if super::code_view::code_shown(v, &info.ext) => {
+            out.extend(super::code_view::tools(v, &info.ext, false, t, cx));
+        }
         Content::Image(_) => {
+            if info.ext.eq_ignore_ascii_case("svg") {
+                out.extend(super::code_view::tools(v, &info.ext, false, t, cx));
+            }
             out.push(sep());
             out.push(
                 icon_button("viewer-rotate", t, "rotate", false)
@@ -4242,7 +4268,16 @@ fn type_tools(
                     .into_any_element(),
             );
         }
-        Content::Text(_) | Content::Sheet(_) if editable(s, v.file, info) => {
+        Content::Text(_) => {
+            out.extend(super::code_view::tools(
+                v,
+                &info.ext,
+                editable(s, v.file, info),
+                t,
+                cx,
+            ));
+        }
+        Content::Sheet(_) if editable(s, v.file, info) => {
             out.push(
                 button("viewer-edit", t, BtnKind::Default, true)
                     .child(icon("pen", 13., t.text_muted))
@@ -4258,17 +4293,17 @@ fn type_tools(
 }
 
 /// The text or the cells being edited (mockups 59k2, 59k3).
-fn edit_view(e: &FileEdit, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+fn edit_view(
+    v: &Viewer,
+    e: &FileEdit,
+    ext: &str,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
     match e {
-        FileEdit::Text(st) => div()
-            .id("viewer-edit-text")
-            .size_full()
-            .p(px(18.))
-            .font_family(FONT_MONO)
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(gpui_kit::component::input::Textarea::new(st).h_full())
-            .test_support()
-            .into_any_element(),
+        FileEdit::Text(st) => {
+            super::code_view::edit_body(v, st, cleis_core::code::rendering(ext), t, cx)
+        }
         FileEdit::Csv(rows, _) => {
             let mut grid = div()
                 .flex()
@@ -4429,14 +4464,30 @@ impl CleisApp {
 
     /// Edit (mockups 59k2, 59k3): the text in a box, a CSV's cells in boxes.
     pub fn edit_file(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
-        use gpui_kit::component::input::{InputState, TextareaState};
+        use gpui_kit::component::input::{EditorState, InputState};
         let Some(v) = self.session().and_then(|s| s.library.files.viewer.as_ref()) else {
             return;
         };
         let edit = match &v.content {
             Content::Text(text) => {
                 let text = text.clone();
-                FileEdit::Text(cx.new(|cx| TextareaState::new(window, cx).default_value(text)))
+                let lang = v.facts.as_ref().map(|f| f.lang.clone()).unwrap_or_else(|| {
+                    let ext = self
+                        .session()
+                        .and_then(|s| file_of(s, v_file(s)))
+                        .map(|(_, i, _)| i.ext)
+                        .unwrap_or_default();
+                    cleis_core::code::language(&ext, "", text.lines().next().unwrap_or_default())
+                });
+                let st = cx.new(|cx| {
+                    EditorState::new(window, cx)
+                        .language(lang)
+                        .line_number(true)
+                        .searchable(true)
+                        .default_value(text)
+                });
+                st.update(cx, |st, cx| st.focus(window, cx));
+                FileEdit::Text(st)
             }
             Content::Sheet(sheets) => {
                 let rows = sheets.first().map(|s| s.1.clone()).unwrap_or_default();
@@ -4525,6 +4576,8 @@ impl CleisApp {
             && let Some(v) = s.library.files.viewer.as_mut()
         {
             v.edit = None;
+            v.code = None;
+            v.facts = None;
             v.content = match sheet {
                 Some(rows) => Content::Sheet(vec![(String::new(), rows)]),
                 None => Content::Text(String::from_utf8_lossy(&bytes).into_owned()),
@@ -4533,6 +4586,18 @@ impl CleisApp {
         }
         cx.notify();
     }
+}
+
+/// Demo: the file opened is edited as soon as its text is read.
+pub fn demo_edit_when_read(
+    app: &mut CleisApp,
+    _: &mut gpui_kit::Window,
+    cx: &mut Context<CleisApp>,
+) {
+    if let Some(s) = app.session() {
+        s.library.files.edit_when_read = true;
+    }
+    cx.notify();
 }
 
 fn v_file(s: &Session) -> PageId {

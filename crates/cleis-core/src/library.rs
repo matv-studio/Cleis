@@ -126,9 +126,22 @@ impl FileType {
             "glb" | "gltf" | "obj" | "stl" | "fbx" | "step" | "stp" | "iges" | "igs" | "ply"
             | "3mf" | "usdz" | "dae" => FileType::Model,
             "html" | "htm" => FileType::Html,
-            "txt" | "md" | "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "log" | "rs"
-            | "py" | "js" | "ts" | "css" | "sh" | "bat" | "ps1" | "c" | "h" | "cpp" | "java"
-            | "go" | "sql" | "srt" | "vtt" => FileType::Text,
+            // Mockup 64k: every text format Cleis knows opens in the code view.
+            "txt" | "md" | "markdown" | "mdx" | "json" | "jsonc" | "json5" | "xml" | "xsl"
+            | "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "config" | "env"
+            | "properties" | "editorconfig" | "gitignore" | "gitattributes" | "dockerfile"
+            | "makefile" | "mk" | "cmake" | "gradle" | "log" | "rs" | "py" | "pyw" | "pyi"
+            | "js" | "mjs" | "cjs" | "ts" | "mts" | "cts" | "jsx" | "tsx" | "vue" | "svelte"
+            | "css" | "scss" | "sass" | "less" | "sh" | "bash" | "zsh" | "fish" | "bat" | "cmd"
+            | "ps1" | "psm1" | "psd1" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
+            | "m" | "mm" | "cs" | "fs" | "fsx" | "vb" | "java" | "kt" | "kts" | "swift" | "go"
+            | "php" | "rb" | "pl" | "pm" | "lua" | "r" | "dart" | "scala" | "zig" | "nim"
+            | "ex" | "exs" | "erl" | "hrl" | "hs" | "clj" | "cljs" | "edn" | "graphql" | "gql"
+            | "proto" | "tf" | "hcl" | "nix" | "sql" | "reg" | "plist" | "csproj" | "fsproj"
+            | "vbproj" | "vcxproj" | "sln" | "props" | "targets" | "tex" | "bib" | "rst"
+            | "adoc" | "org" | "diff" | "patch" | "srt" | "vtt" | "ass" | "ssa" | "lrc" | "ics"
+            | "vcf" | "gcode" | "glsl" | "vert" | "frag" | "hlsl" | "wgsl" | "metal" | "cu"
+            | "asm" | "s" | "lock" => FileType::Text,
             "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "bz2" | "xz" => FileType::Archive,
             _ => FileType::Other,
         }

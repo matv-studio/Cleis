@@ -2888,5 +2888,13 @@
   "Lock button": "Bouton de verrouillage",
   "What the lock button at the top left and its shortcut close.": "Ce que ferment le bouton de verrouillage en haut à gauche et son raccourci.",
   "These parts": "Ces parties",
-  "Open the locked parts first": "Ouvrez d'abord les parties verrouillées"
+  "Open the locked parts first": "Ouvrez d'abord les parties verrouillées",
+  "Wrap lines": "Retour à la ligne",
+  "Copy all": "Tout copier",
+  "Split": "Côte à côte",
+  "Spaces: {}": "Espaces : {}",
+  "Ln {}, Col {}": "Ln {}, Col {}",
+  "Edit (Ctrl+E)": "Modifier (Ctrl+E)",
+  "Preview": "Aperçu",
+  "Plain text": "Texte brut"
 }
