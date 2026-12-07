@@ -29,6 +29,14 @@
   hors fenêtre à l'adhésion) : build arrêté avant le brouillon ; l'utilisateur supprime
   l'étiquette, d'autres ajouts viendront avant la 0.3.9 (07/12, 13:50). Reposer l'étiquette sur
   le commit final, puis `r.ps1` (v0.3.9, `-Mac imac-wifi`).
+  07/12 fin d'après-midi : calendrier (D-212 doublons, D-213 heures et filtre, D-214 pas de
+  calendrier local d'office, D-215 changer de calendrier, D-216 tâches vers Outlook / Google,
+  D-217 privé lu et écrit, recherche centrée), contacts d'un compte importés une fois (D-218),
+  pages HTML par la vue web du système (D-219, crate `cleis-webview`, à essayer sur Windows et
+  Mac), photo d'un membre par un administrateur (D-220). Build 0.3.9 demandé (16:18) : CI puis
+  `check.ps1 -Sha e33312f` (Windows + Mac, lancé 16:5x), étiquette, `r.ps1`.
+  À faire côté utilisateur : Entra (`Contacts.Read`), Google (portées agenda + contacts,
+  People API, vérification).
   Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).
