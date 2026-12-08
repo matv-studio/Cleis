@@ -1,5 +1,19 @@
 # Cleis — état
 
+## 08/12/2026 (0.4.0, D-202 à D-229)
+- 0.3.9 jamais publiée (brouillon sur 9b78368) : remplacée par 0.4.0, qui reprend ses notes
+  (`docs/notes/v0.4.0.md`) et tout ce qui a suivi (liste de 19 points du 07/12, Library :
+  Turn into de la sélection, tableaux à soi, barre des tableaux dans une page, vues supprimées,
+  tableaux étirés, Suppr / Retour arrière dans l'arbre ; heures balayées par heure entière ;
+  un seul rôle Admin ; réglages fusionnés réglage par réglage).
+- v0.4.0 = ce38e51 : CI verte, `check.ps1` Windows + Mac sans échec, étiquette par tag.yml,
+  `release.ps1` lancé le 08/12 à 03:4x avec les fenêtres de suivi (PC : « Cleis build 0.4.0 » ;
+  Mac : Terminal par `mac-live.sh`). `folders::migrate` reste au démarrage (déplacement des
+  dossiers pour qui saute la 0.3.9). Serveur à mettre à jour avec l'appli.
+- Reste : publication par l'utilisateur ; brouillon v0.3.9 à retirer (son accord) ; bouton de
+  mise à jour du serveur dans Cleis (attente de l'info-bulle / du journal) ; fenêtre Terminal du
+  Mac à vérifier ; vue HTML sous Windows à revérifier ; D-216 (copie de tâche restante), D-218.
+
 ## 04/12/2026 (0.3.8 en cours, D-197 à D-199)
 - Fait : lots 59 (D-197) et 60 (D-198 : serveur qui se met à jour, création par SSH avec
   détection du système, macOS et Windows, 2FA par membre, colonnes de Members, menu Mac, ordre
