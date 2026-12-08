@@ -2933,14 +2933,32 @@ pub fn library_shot(
             }
         }
         // 08/12/2026: a table shown in a page, with its whole bar; "view-ctx": a tab's menu.
-        "table-in-page" | "view-ctx" => {
-            if let (Some(p), Some(table)) = (find(app, "Notes"), find(app, "Projects")) {
+        "table-in-page" | "view-ctx" | "table-wide" => {
+            if what == "table-wide"
+                && let Some(p) = find(app, "Camera kit")
+            {
+                app.lib_change(p, |d| d.set_wide(true), cx);
+            }
+            let host = if what == "table-wide" {
+                "Camera kit"
+            } else {
+                "Notes"
+            };
+            if let (Some(p), Some(table)) = (find(app, host), find(app, "Projects")) {
                 let mut b =
                     cleis_core::library::Block::new(cleis_core::library::BlockKind::TableView, "");
                 b.target = Some(cleis_core::library::Target::Page(table).key());
                 app.lib_change(
                     p,
-                    |d| d.insert(cleis_core::library::Place::End, &b).map(|_| ()),
+                    |d| {
+                        let at = d
+                            .blocks()
+                            .iter()
+                            .find(|x| x.kind == cleis_core::library::BlockKind::Grid)
+                            .map(|x| cleis_core::library::Place::After(x.id.clone()))
+                            .unwrap_or(cleis_core::library::Place::End);
+                        d.insert(at, &b).map(|_| ())
+                    },
                     cx,
                 );
                 app.open_page(p, window, cx);

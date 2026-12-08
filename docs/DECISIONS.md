@@ -2976,6 +2976,11 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   est celle choisie pour le tableau (`prefs.library.views`), sinon celle du bloc. Clic droit sur
   un onglet de vue : Rename, Delete view (`LibTableUi::view_ctx`, `delete_view` ; la dernière vue
   reste).
+- **D-228 (08/12/2026, demande de l'utilisateur) — Tableaux à la largeur donnée.** Les colonnes
+  d'un tableau (page du tableau ou tableau dans une page) s'étirent pour remplir la largeur
+  mesurée au dessin (`TableUi::fit`, `measure_fit`, `stretch`), jamais en dessous de leur largeur
+  propre (sinon défilement de côté comme avant) ni pendant qu'on en élargit une. Un tableau simple
+  (Grid) s'étire de même dans une page en pleine largeur (`LibraryUi::grid_fit`).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

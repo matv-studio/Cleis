@@ -5077,6 +5077,17 @@ fn grid_block(
     {
         *x = *w;
     }
+    // A page in full width (08/12/2026): the columns stretch to the width given, kept as
+    // they are while one is being widened.
+    let wide = s.library.nodes.get(&page).is_some_and(|n| n.meta.wide);
+    let room = s.library.grid_fit.borrow().get(&gid).copied().unwrap_or(0.) - 20.;
+    let sum: f32 = widths.iter().sum();
+    if wide && s.library.grid_resize.is_none() && sum > 0. && room > sum {
+        let k = room / sum;
+        for w in &mut widths {
+            *w *= k;
+        }
+    }
     let group: SharedString = format!("grid-{gid}-g").into();
     let mut table = div()
         .flex()
@@ -5200,10 +5211,31 @@ fn grid_block(
             .test_support()
     };
     let total: f32 = widths.iter().sum::<f32>() + 2.;
+    let fit = s.library.grid_fit.clone();
+    let key = gid.clone();
     div()
         .id(SharedString::from(format!("grid-scroll-{}", b.id)))
         .group(group.clone())
+        .relative()
         .w_full()
+        // Its width measured for the stretch above.
+        .child(
+            gpui_kit::canvas(
+                move |b, window, _| {
+                    let w = f32::from(b.size.width);
+                    let mut m = fit.borrow_mut();
+                    if m.get(&key).is_none_or(|o| (o - w).abs() > 1.) {
+                        m.insert(key.clone(), w);
+                        window.refresh();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
         .overflow_x_scroll()
         .restrict_scroll_to_axis()
         .flex()

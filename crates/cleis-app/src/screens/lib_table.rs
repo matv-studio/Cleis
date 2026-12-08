@@ -56,6 +56,9 @@ pub struct TableUi {
     pub resize: Option<(PageId, String, f32, f32)>,
     /// The sideways scroll of each table shown in a page (its block), for its bar.
     pub embed_scroll: std::cell::RefCell<BTreeMap<String, gpui_kit::ScrollHandle>>,
+    /// The width each table has on screen, measured as it is drawn (08/12/2026): narrower
+    /// columns are stretched to fill it (full width, a wide window).
+    pub fit: std::rc::Rc<std::cell::RefCell<BTreeMap<PageId, f32>>>,
     /// The field opened in the panel of a table's fields (its name, kind, labels).
     pub set_open: Option<String>,
     /// A view's tab dragged over another: table, that view, before it (D-155).
@@ -148,6 +151,38 @@ fn default_width(k: &FieldKind) -> f32 {
         FieldKind::LongText => 360.,
         _ => 170.,
     }
+}
+
+/// How much the columns are stretched so that a table fills the width it is given (08/12/2026,
+/// user's request: in full width, the columns take the whole screen); 1 when they are wider.
+fn stretch(ui: &TableUi, table: PageId, fields: &[&Field]) -> f32 {
+    let sum: f32 = fields.iter().map(|f| width_of(ui, table, f)).sum();
+    let room = ui.fit.borrow().get(&table).copied().unwrap_or(0.) - 40. - GUTTER - 4.;
+    if ui.resize.is_some() || sum <= 0. || room <= sum {
+        1.
+    } else {
+        room / sum
+    }
+}
+
+/// Measures the width a table is given (see `stretch`); drawn over its area.
+fn measure_fit(ui: &TableUi, table: PageId) -> impl IntoElement {
+    let fit = ui.fit.clone();
+    gpui_kit::canvas(
+        move |b, window, _| {
+            let w = f32::from(b.size.width);
+            let mut m = fit.borrow_mut();
+            if m.get(&table).is_none_or(|o| (o - w).abs() > 1.) {
+                m.insert(table, w);
+                window.refresh();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 fn width_of(ui: &TableUi, table: PageId, f: &Field) -> f32 {
@@ -354,6 +389,7 @@ pub fn table_page(
                 .min_w_0()
                 .relative()
                 .flex()
+                .child(measure_fit(&s.library.table, id))
                 .child(
                     div()
                         .id("lib-table-scroll")
@@ -472,6 +508,7 @@ pub fn embedded(
                 .relative()
                 .w_full()
                 .pb(px(10.))
+                .child(measure_fit(&s.library.table, table))
                 .child(
                     div()
                         .id(SharedString::from(format!("lib-embed-scroll-{}", b.id)))
@@ -1418,7 +1455,8 @@ fn grid(
     let fields = shown_fields(n, v);
     let ui = &s.library.table;
     let locked = n.meta.locked;
-    let total: f32 = fields.iter().map(|f| width_of(ui, id, f)).sum::<f32>() + 40. + GUTTER;
+    let k = stretch(ui, id, &fields);
+    let total: f32 = fields.iter().map(|f| width_of(ui, id, f) * k).sum::<f32>() + 40. + GUTTER;
     let ticked = ticked_in(ui, id);
     let all_on = ticked.is_some_and(|set| !rows.is_empty() && rows.iter().all(|r| set.contains(r)));
     let all_rows: Vec<PageId> = rows.to_vec();
@@ -1460,7 +1498,7 @@ fn grid(
                 .test_support(),
         );
     for f in &fields {
-        let w = width_of(ui, id, f);
+        let w = width_of(ui, id, f) * k;
         let fid = f.id.clone();
         let menu_open = ui.field_menu.as_ref() == Some(&(id, f.id.clone()));
         // Renamed in the panel of the fields when it is open: the box is shown there only.
@@ -1864,8 +1902,9 @@ fn row(
             MouseButton::Right,
             super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(r), Some(rn.space)), cx),
         );
+    let k = stretch(&s.library.table, table, fields);
     for f in fields {
-        let w = width_of(&s.library.table, table, f);
+        let w = width_of(&s.library.table, table, f) * k;
         d = d.child(
             div()
                 // An id: GPUI follows the hover from one frame to the next only for an element

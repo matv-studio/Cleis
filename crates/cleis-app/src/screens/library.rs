@@ -311,6 +311,8 @@ pub struct LibraryUi {
     /// A column of a simple table being widened: page, table, column, x at the start, the
     /// widths then, the width now.
     pub grid_resize: Option<(PageId, String, usize, f32, Vec<f32>, f32)>,
+    /// The width each simple table is given, measured as it is drawn (full width stretch).
+    pub grid_fit: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, f32>>>,
     /// The "/" menu scrolls to the line chosen with the arrows.
     pub slash_scroll: gpui_kit::ScrollHandle,
     /// The open page's scroll (the table of contents moves it, D-171).
