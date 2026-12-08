@@ -4,6 +4,9 @@
 - L'utilisateur a retiré l'étiquette v0.4.0 : la 0.4.0 est refaite avec D-230 (clavier et menus
   des blocs, Advanced table, ouverture en mode Tabs, calendrier) et D-231 (maquettes 67 :
   onglets verrouillés par l'organisation, journal de la mise à jour du serveur).
+- v0.4.0 = 4aa2401 : CI verte, `check.ps1` Windows + Mac sans échec, étiquette par tag.yml,
+  brouillon fait en local (16:49, six fichiers). Reste : publication par l'utilisateur ; serveur
+  du NAS à mettre en 0.4.0 une fois à la main (le journal de mise à jour vient avec lui).
 - En suspens : panneau de droite décalé après Team + plein écran (étapes demandées).
 
 ## 08/12/2026 (0.4.0, D-202 à D-229)
