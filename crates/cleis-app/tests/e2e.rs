@@ -6144,8 +6144,10 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.hover(format!("lib-trashed-{page}"), cx));
     act(cx, h, |w, cx| w.click(format!("lib-restore-{page}"), cx));
     assert!(window_has(cx, h, &format!("lib-node-{page}")));
-    act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
-    act(cx, h, |w, cx| w.click("cx-lib-trash", cx));
+    // Chosen in the tree, Backspace (or Del) sends it to the trash (08/12/2026).
+    act(cx, h, |w, cx| w.click(format!("lib-node-{page}"), cx));
+    act(cx, h, |w, cx| w.press("backspace", cx));
+    assert!(!window_has(cx, h, &format!("lib-node-{page}")));
     act(cx, h, |w, cx| w.click("lib-trash", cx));
     act(cx, h, |w, cx| w.hover(format!("lib-trashed-{page}"), cx));
     act(cx, h, |w, cx| w.click(format!("lib-erase-{page}"), cx));
@@ -8520,7 +8522,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let col = format!("hours-{day}");
     assert!(window_has(cx, h, &col), "the hours of the day");
-    // A double click at 10:30 (48 px an hour): an event from 10:30 to 11:30.
+    // A double click at 10:30 (48 px an hour): an event for that hour, 10:00 to 11:00.
     act(cx, h, |w, cx| {
         w.click_with_options(
             col.clone(),
@@ -8544,7 +8546,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     };
     let (start, end, _, _, all_day) = form(cx).expect("the form of a new event");
     assert!(!all_day);
-    assert_eq!((start, end), (10 * 60 + 30, 11 * 60 + 30));
+    assert_eq!((start, end), (10 * 60, 11 * 60));
     act(cx, h, |w, cx| w.press("escape", cx));
     // Hours swept from 09:00 to 10:45: the menu, then a task over them.
     app.update(cx, |a, cx| {
@@ -8562,6 +8564,10 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(window_has(cx, h, "hour-new-event"));
+    // The hour cells lit, not a box drawn over them.
+    assert!(window_has(cx, h, &format!("hour-lit-{day}-9")));
+    assert!(window_has(cx, h, &format!("hour-lit-{day}-10")));
+    assert!(!window_has(cx, h, &format!("hour-lit-{day}-11")));
     act(cx, h, |w, cx| w.click("hour-new-task", cx));
     let (_, _, time, duration, _) = form(cx).expect("the form of a new task");
     assert_eq!((time, duration), (Some(9 * 60), 120));

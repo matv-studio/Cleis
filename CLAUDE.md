@@ -596,6 +596,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   dans la liste du serveur ; `promote_old_admins` (une fois par membre, `Session::promoted`).
 - Essais qui verrouillent tout Cleis : `whole_lock(cx, &app)` avant Ctrl+L (Tabs par défaut,
   D-224).
+- Heures balayées (D-229) : `agenda::swept(a, b)` donne les heures entières ; les cases teintées
+  `hour-lit-<jour>-<heure>` sont sous les cartes. Suppr / Retour arrière dans l'arbre de la
+  Library : `LibraryUi::tree_aimed` (remis à faux par `edit_block` et un clic dans la page).
 - Préférences (D-225) : `Vault::set_preferences(&mut p)` date chaque réglage changé ;
   `sync::reload` fusionne (`Preferences::merged`) et écrit par `put_preferences`. Un réglage
   propre à cet ordinateur ne va pas dans `Preferences`.

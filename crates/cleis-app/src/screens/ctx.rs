@@ -3299,6 +3299,7 @@ impl CleisApp {
             && !m.alt
             && !m.shift
             && (k.key == "delete" || (cfg!(target_os = "macos") && k.key == "backspace"));
+        let plain_back = !cmd && !m.alt && !m.shift && k.key == "backspace";
         // Audit U-3: arrows move the selection through the list.
         let step = match (cmd || m.alt || m.shift, k.key.as_str()) {
             (false, "down") => Some(1isize),
@@ -3443,10 +3444,27 @@ impl CleisApp {
             }
             // The Library: Del sends the page aimed by its menu to the trash (never the page
             // open: Del there belongs to its blocks).
-            Tab::Library if del || super::keys::pressed(k, &s.prefs.app_key("trash")) => {
-                let Some(CtxTarget::Lib(Some(id), _)) = aimed else {
-                    return false;
+            // 08/12/2026: also the page just chosen in the tree, with Del, Suppr or Backspace.
+            Tab::Library
+                if del
+                    || super::keys::pressed(k, &s.prefs.app_key("trash"))
+                    || (plain_back && s.library.tree_aimed) =>
+            {
+                let id = match aimed {
+                    Some(CtxTarget::Lib(Some(id), _)) => id,
+                    _ if s.library.tree_aimed
+                        && s.library.editing.is_none()
+                        && s.library.blocks_selected.is_empty()
+                        && s.library.mode == super::library::LibMode::Page =>
+                    {
+                        let Some(id) = s.library.open else {
+                            return false;
+                        };
+                        id
+                    }
+                    _ => return false,
                 };
+                s.library.tree_aimed = false;
                 s.ctx = None;
                 self.trash_page(id, cx);
                 true

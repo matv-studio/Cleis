@@ -5761,9 +5761,9 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 let day = crate::screens::agenda::today();
                 s.agenda.hour_pick = Some((
                     day,
-                    9 * 60,
-                    11 * 60,
-                    gpui_kit::point(gpui_kit::px(560.), gpui_kit::px(560.)),
+                    17 * 60,
+                    19 * 60,
+                    gpui_kit::point(gpui_kit::px(600.), gpui_kit::px(800.)),
                 ));
             }
         }

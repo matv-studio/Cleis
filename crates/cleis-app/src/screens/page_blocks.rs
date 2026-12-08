@@ -2849,6 +2849,9 @@ impl CleisApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(s) = self.session() {
+            s.library.tree_aimed = false;
+        }
         let elsewhere = self
             .session()
             .and_then(|s| s.library.slash.as_ref())

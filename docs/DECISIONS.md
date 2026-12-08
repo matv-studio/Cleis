@@ -2981,6 +2981,14 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   mesurée au dessin (`TableUi::fit`, `measure_fit`, `stretch`), jamais en dessous de leur largeur
   propre (sinon défilement de côté comme avant) ni pendant qu'on en élargit une. Un tableau simple
   (Grid) s'étire de même dans une page en pleine largeur (`LibraryUi::grid_fit`).
+- **D-229 (08/12/2026, demande de l'utilisateur) — Suppr / Retour arrière dans l'arbre ; heures
+  balayées par heure entière.** Une page ou un élément choisi dans l'arbre de la Library part à la
+  corbeille par Suppr ou Retour arrière (`LibraryUi::tree_aimed`, posé par le clic sur la ligne,
+  qui donne le clavier à `main_focus` ; retiré par un clic dans la page ou l'ouverture d'un bloc,
+  où ces touches restent aux blocs). Week / Day : un balayage couvre les heures entières sous
+  ses deux bouts (`agenda::swept`), un double clic fait l'événement de l'heure sous le pointeur ;
+  les cases des heures choisies sont teintées sous les cartes (`hour-lit-<jour>-<heure>`), plus
+  de boîte dessinée par-dessus.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

@@ -312,6 +312,14 @@ fn minute_at(top: f32, y: f32) -> u16 {
     ((m as u16) / 15) * 15
 }
 
+/// The whole hours a sweep covers (08/12/2026: by the hour, not by the quarter): from the hour
+/// under its first point to the end of the hour under its last.
+pub(crate) fn swept(a: u16, b: u16) -> (u16, u16) {
+    let from = a.min(b) / 60 * 60;
+    let to = (a.max(b) / 60 + 1) * 60;
+    (from, to.min(24 * 60))
+}
+
 /// One change of the calendar to undo: each record as it was before (`None`: it did not exist).
 #[derive(Default)]
 pub struct UndoStep {
@@ -3475,37 +3483,31 @@ fn hour_column(
         .agenda
         .hour_drag
         .filter(|d| d.0 == day)
-        .map(|(_, a, b)| (a.min(b), a.max(b) + 15))
+        .map(|(_, a, b)| swept(a, b))
         .or_else(|| {
             s.agenda
                 .hour_pick
                 .filter(|p| p.0 == day)
                 .map(|(_, a, b, _)| (a, b))
         });
-    // Drawn over the cards: the hours chosen stay seen.
-    let sweep_box = sweep.map(|(a, b)| {
-        div()
-            .absolute()
-            .left(px(3.))
-            .right(px(3.))
-            .top(px(a as f32 / 60. * HOUR_H))
-            .h(px((b - a) as f32 / 60. * HOUR_H))
-            .rounded(px(6.))
-            // 07/12/2026 (15:29): the hours chosen in the accent colour chosen.
-            .bg(t.primary.opacity(0.55))
-            .border_2()
-            .border_color(t.focus)
-            .px(px(8.))
-            .py(px(4.))
-            .text_size(TEXT_XS)
-            .text_color(t.text)
-            .font_weight(W_MEDIUM)
-            .child(format!(
-                "{} – {}",
-                work::clock(a),
-                work::clock(b.min(24 * 60 - 1))
-            ))
-    });
+    // 08/12/2026: the hour cells swept are lit, under the cards (no box drawn over them).
+    if let Some((a, b)) = sweep {
+        for h in a / 60..b.div_ceil(60) {
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("hour-lit-{day}-{h}")))
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(h as f32 * HOUR_H + if h == 0 { 0. } else { 1. }))
+                    .h(px(HOUR_H - if h == 0 { 0. } else { 1. }))
+                    .bg(t
+                        .primary
+                        .opacity(if t.surface.l < 0.5 { 0.4 } else { 0.16 }))
+                    .test_support(),
+            );
+        }
+    }
     for (it, a, b, c, n) in placed {
         let top = a as f32 / 60. * HOUR_H;
         let h = ((b - a) as f32 / 60. * HOUR_H - 2.).max(18.);
@@ -3521,7 +3523,6 @@ fn hour_column(
                 .child(card_sized(s, t, it, day, false, Some(h), cx)),
         );
     }
-    col = col.children(sweep_box);
     let cells = s.agenda.hour_cols.clone();
     let cells2 = s.agenda.hour_cols.clone();
     let cells3 = s.agenda.hour_cols.clone();
@@ -3652,8 +3653,8 @@ pub(super) fn hour_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
 }
 
 impl CleisApp {
-    /// The pointer released over the hours: a sweep of at least a quarter opens its menu; a
-    /// double click makes an event for that hour.
+    /// The pointer released over the hours: a sweep opens the menu of the whole hours it
+    /// covers; a double click makes an event for the hour under it.
     pub fn hours_released(
         &mut self,
         day: i64,
@@ -3670,14 +3671,15 @@ impl CleisApp {
             cx.notify();
             return;
         }
-        let (from, to) = (a.min(b), a.max(b) + 15);
+        let (from, to) = swept(a, b);
         if a != b {
             s.agenda.hour_pick = Some((day, from, to, at));
             cx.notify();
             return;
         }
         if clicks >= 2 {
-            let end = (from + 60).min(24 * 60 - 5);
+            // The hour under the pointer.
+            let end = to.min(24 * 60 - 5);
             self.new_in_hours(FormKind::Event, day, from, end, window, cx);
             return;
         }
@@ -8189,4 +8191,20 @@ pub fn project_table(s: &Session) -> Option<cleis_core::PageId> {
             cleis_core::text::fold(&super::library::title_of(&s.library, *t)).contains("project")
         })
         .or_else(|| tables.first().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::swept;
+
+    #[test]
+    fn sweeps_cover_whole_hours() {
+        // 09:15 → 10:20: 09:00 to 11:00, either way.
+        assert_eq!(swept(9 * 60 + 15, 10 * 60 + 15), (9 * 60, 11 * 60));
+        assert_eq!(swept(10 * 60 + 15, 9 * 60 + 15), (9 * 60, 11 * 60));
+        // Within one hour: that hour.
+        assert_eq!(swept(14 * 60, 14 * 60 + 45), (14 * 60, 15 * 60));
+        // The last hour ends at midnight.
+        assert_eq!(swept(23 * 60 + 45, 23 * 60 + 45), (23 * 60, 24 * 60));
+    }
 }

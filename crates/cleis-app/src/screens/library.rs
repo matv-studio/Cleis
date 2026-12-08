@@ -292,6 +292,9 @@ pub struct LibraryUi {
     /// Blocks of the open page selected (Ctrl+A twice, a click on handles, Shift / Ctrl
     /// with it): Delete, Ctrl+C, Ctrl+X and a drag act on them all (D-155).
     pub blocks_selected: Vec<String>,
+    /// The open page was chosen in the tree, and nothing in it touched since (08/12/2026):
+    /// Del / Backspace send it to the trash.
+    pub tree_aimed: bool,
     /// The handle clicked last: Shift+click selects from it.
     pub select_anchor: Option<String>,
     /// A new blank page: its title takes the keyboard at the next frame.
@@ -1614,6 +1617,12 @@ fn node_row(
                     this.start_rename(id, window, cx);
                 } else {
                     this.open_page(id, window, cx);
+                    // Del / Backspace now aim at it (08/12/2026), the keyboard on the list.
+                    if let Some(s) = this.session() {
+                        s.library.tree_aimed = true;
+                        let f = s.main_focus.clone();
+                        window.focus(&f, cx);
+                    }
                 }
             }),
         )
@@ -1959,6 +1968,15 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
         crate::marquee::begin("lib");
         let scroll = div()
             .id("lib-page-scroll")
+            // A click in the page: Del belongs to its blocks again.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    if let Some(s) = this.session() {
+                        s.library.tree_aimed = false;
+                    }
+                }),
+            )
             .flex_1()
             .min_h_0()
             .track_scroll(&s.library.page_scroll)
