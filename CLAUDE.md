@@ -599,6 +599,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Heures balayées (D-229) : `agenda::swept(a, b)` donne les heures entières ; les cases teintées
   `hour-lit-<jour>-<heure>` sont sous les cartes. Suppr / Retour arrière dans l'arbre de la
   Library : `LibraryUi::tree_aimed` (remis à faux par `edit_block` et un clic dans la page).
+- Coins arrondis (D-230) : GPUI coupe les enfants en rectangle ; une barre de couleur au bord d'une
+  carte : `ui::left_bar` ; un cadre arrondi que ses enfants touchent : `ui::corner_caps` en dernier
+  enfant. Mode Tabs : clé de démarrage `opening::keep_start` (jamais en démo ni en essai).
 - Préférences (D-225) : `Vault::set_preferences(&mut p)` date chaque réglage changé ;
   `sync::reload` fusionne (`Preferences::merged`) et écrit par `put_preferences`. Un réglage
   propre à cet ordinateur ne va pas dans `Preferences`.

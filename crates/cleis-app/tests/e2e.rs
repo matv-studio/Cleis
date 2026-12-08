@@ -13620,3 +13620,57 @@ fn toggles_and_lists_go_on_with_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(b[at + 1].kind, BlockKind::Bullet, "{b:?}");
     assert_eq!(b[at + 1].text, "Back out");
 }
+
+/// 08/12/2026: Ctrl+Z takes back a column just made (its name box open) and a page just made
+/// from the tree.
+#[gpui_kit::test]
+fn new_column_and_new_page_undone(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = page_named(cx, &app, "Projects");
+    open_lib_page(cx, h, &app, table);
+    let fields = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&table].fields.len()
+        })
+    };
+    let before = fields(cx);
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| a.add_table_field(table, "text", window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(fields(cx), before + 1);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(fields(cx), before, "the new column taken back");
+    // A page made from the tree's right-click.
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Made then undone", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = page_named(cx, &app, "Made then undone");
+    let trashed = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page].meta.trashed.is_some()
+        })
+    };
+    assert!(!trashed(cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // Its title typed and its first line first, then the page itself.
+    for _ in 0..3 {
+        if !trashed(cx) {
+            app.update(cx, |a, cx| a.lib_undo(false, cx));
+        }
+    }
+    assert!(trashed(cx), "the new page taken back");
+    app.update(cx, |a, cx| a.lib_undo(true, cx));
+    assert!(!trashed(cx), "and brought again");
+    assert!(window_has(cx, h, &format!("lib-node-{page}")));
+}

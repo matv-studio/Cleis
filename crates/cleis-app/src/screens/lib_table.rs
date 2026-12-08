@@ -4798,14 +4798,10 @@ impl CleisApp {
         self.start_lib_rename(Renaming::Option(table, field.to_owned(), oid), window, cx);
     }
 
-    pub fn start_lib_rename(
-        &mut self,
-        what: Renaming,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(s) = self.session() else { return };
-        let current = match &what {
+    /// The name a rename box opened with (column, view, option).
+    pub fn rename_initial(&mut self, what: &Renaming) -> Option<String> {
+        let s = self.session()?;
+        match what {
             Renaming::Field(t, f) => s
                 .library
                 .nodes
@@ -4826,7 +4822,16 @@ impl CleisApp {
                 .and_then(|x| x.kind.options())
                 .and_then(|options| options.iter().find(|y| &y.id == o).map(|y| y.label.clone())),
         }
-        .unwrap_or_default();
+        .map(|x| x.trim().to_string())
+    }
+
+    pub fn start_lib_rename(
+        &mut self,
+        what: Renaming,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.rename_initial(&what).unwrap_or_default();
         let st = cx.new(|cx| InputState::new(window, cx));
         st.update(cx, |i, cx| {
             i.set_value(current.clone(), window, cx);

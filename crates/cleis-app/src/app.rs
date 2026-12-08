@@ -976,6 +976,8 @@ pub struct CleisApp {
     pub main_hwnd: Option<u64>,
     /// Demo vault (`--demo`, `--try-autofill`): nothing is registered on the computer.
     pub demo: bool,
+    /// Opened at launch by the start key of "Tabs" locking: the tabs chosen lock as it opens.
+    pub start_locked: bool,
     /// Middle-click scrolling under way (mockup 48j).
     pub autoscroll: Option<crate::scroll::Auto>,
     /// Pages opened from the vault (a site's address), kept instead of opened in screenshots
@@ -1085,6 +1087,7 @@ impl CleisApp {
             tray: None,
             main_hwnd: crate::tray::hwnd_of(window),
             demo: false,
+            start_locked: false,
             autoscroll: None,
             update: crate::screens::update::UpdateState {
                 pre: true,
@@ -1128,11 +1131,32 @@ impl CleisApp {
             // "Nothing" on this computer (D-76): the vault opens by itself at launch.
             if crate::opening::mode(&app.path) == crate::opening::Mode::Nothing {
                 app.unlock_device(window, cx);
+            } else if !app.demo && crate::opening::has_start(&app.path) {
+                // "Tabs" locking (08/12/2026, user's choice): Cleis opens, the tabs chosen
+                // locked; the way of opening unlocks them. A start key that no longer opens
+                // the vault leaves the usual screen.
+                if let Ok(v) = crate::opening::open_start(&app.path) {
+                    app.start_locked = true;
+                    app.enter(v, window, cx);
+                }
             }
         } else {
             app.show_welcome(window, cx);
         }
         app
+    }
+
+    /// "Tabs" locking: this computer's start key follows the setting (08/12/2026). Not for the
+    /// demo and the tests, whose vaults are temporary.
+    pub fn keep_start_key(&mut self) {
+        if self.demo || self.no_shortcuts {
+            return;
+        }
+        let path = self.path.clone();
+        let Some(s) = self.session() else { return };
+        let on = s.prefs.lock_parts && !s.prefs.locked_parts.is_empty();
+        // Refused (a Mac keychain closed…): Cleis keeps asking at launch, as before.
+        let _ = crate::opening::keep_start(&path, &s.vault, on);
     }
 
     /// No contact shown: its panel closes (click in the void, its "×").
@@ -1880,6 +1904,16 @@ impl CleisApp {
         s.refilter();
         window.focus(&s.main_focus.clone(), cx);
         self.phase = Phase::Main(Box::new(s));
+        // Opened by the start key of "Tabs" locking: the tabs chosen locked at once.
+        if std::mem::take(&mut self.start_locked) {
+            let parts = self
+                .session()
+                .is_some_and(|s| s.prefs.lock_parts && !s.prefs.locked_parts.is_empty());
+            if parts {
+                self.lock_parts(cx);
+            }
+        }
+        self.keep_start_key();
         self.load_agenda();
         self.load_org(cx);
         // D-176: this computer among the vault's devices.

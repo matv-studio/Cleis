@@ -2989,6 +2989,31 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ses deux bouts (`agenda::swept`), un double clic fait l'événement de l'heure sous le pointeur ;
   les cases des heures choisies sont teintées sous les cartes (`hour-lit-<jour>-<heure>`), plus
   de boîte dessinée par-dessus.
+- **D-230 (08/12/2026, demandes de l'utilisateur) — Clavier et menus des blocs, tableau avancé,
+  ouverture en mode Tabs, calendrier.**
+  - Blocs : Maj+Entrée dans une ligne écrite dans un toggle sort du toggle et fait le toggle
+    suivant (`owner_toggle`) ; un sous-élément de liste vide + Entrée remonte d'un niveau, toujours
+    élément de liste (plus d'impasse après Tab). Un clic droit n'importe où sur un bloc (tableau,
+    image, marges), choisi ou non, ouvre le menu du bloc, jamais celui de la page ; une partie qui
+    a son menu (cellule, ligne, vue) le garde.
+  - Un tableau ou un dossier fait dans une page suit son bloc à la corbeille et en revient par
+    Ctrl+Z (`shows_own`, `folders_follow`) ; `lib_undo` relève les blocs montrés avant le pas
+    (après, rien ne différait) ; `made_follow` regarde tout bloc qui montre l'élément.
+  - Ctrl+Z : une page faite depuis l'arbre ou New page naît « à la corbeille » puis en sort par un
+    pas à elle (comme une ligne, D-184) ; dans la case du nom d'une colonne, d'une vue ou d'une
+    option juste ouverte et non changée, Ctrl+Z ferme la case et défait (`rename_initial`).
+  - « Table with columns » devient « Advanced table » (modèle et « / ») ; Done en première colonne.
+  - Mode Tabs (choix de l'utilisateur, contrepartie expliquée) : Cleis s'ouvre au lancement sans
+    rien demander, les onglets cochés verrouillés ; une clé de démarrage scelle les secrets du
+    compte pour le compte Windows / le trousseau (`opening::keep_start`, `open_start`,
+    `start_sealed` / `start_key` dans `<coffre>.unlock`), gardée par un changement de méthode,
+    retirée quand le mode Tabs s'éteint. Tout Cleis : la demande au lancement reste.
+  - Calendrier : barre de couleur des cartes et coins de la scène dessinés à la forme arrondie
+    (`ui::left_bar`, `ui::corner_caps` : GPUI ne coupe ses enfants qu'en rectangle) ; « + » au
+    survol d'une case d'heure (`hour-add-<jour>-<heure>`). Vue Team : tâches seulement
+    (`TEAM_EVENTS`), une personne décochée dans People n'y est plus.
+  - En suspens : panneau de droite décalé après passage en Team puis plein écran (non reproduit
+    sous Linux).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

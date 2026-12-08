@@ -159,7 +159,7 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
     ),
     (
         Pick::Table,
-        "Table with columns",
+        "Advanced table",
         "table",
         "table advanced avancé tableau base database columns colonnes checkbox cases cocher liste list",
     ),

@@ -49,7 +49,8 @@ impl Template {
     pub fn name(self) -> &'static str {
         match self {
             Template::Blank => "Blank page",
-            Template::Table => "Table",
+            // 08/12/2026 (user's request): "Advanced table".
+            Template::Table => "Advanced table",
             Template::ProjectTable => "Project Table",
             Template::ProjectPage => "Project page",
             Template::MeetingNotes => "Meeting notes",
@@ -328,7 +329,12 @@ pub fn build(
                     .count();
                 let _ = p.move_field(TITLE, at);
             } else if t == Template::Table {
+                // Done first, at the far left (08/12/2026, user's request), then the name.
+                let done = p.fields().iter().any(|f| f.id == "done");
                 let _ = p.move_field(TITLE, 0);
+                if done {
+                    let _ = p.move_field("done", 0);
+                }
             } else {
                 let at = p
                     .fields()

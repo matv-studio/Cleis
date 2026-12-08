@@ -382,6 +382,9 @@ pub fn render(
                     s.tab_dir,
                     div().flex_1().min_h_0().flex().flex_col().child(page),
                 ))
+                // The stage's corners over what reaches them (08/12/2026: square corners showed
+                // past the rounded frame).
+                .child(crate::ui::corner_caps(10., t.chrome, t.stage_line))
                 .when_some(toast, |d, msg| {
                     // Mockup 59j: in the middle of the bottom bar, gone after 4 s (it rises in
                     // and fades out, D-161); "· Ctrl+Z to undo" becomes a clickable Undo.

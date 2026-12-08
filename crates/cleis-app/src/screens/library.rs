@@ -935,6 +935,33 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         // A file opened (D-157): the viewer over the Library.
         .relative()
         .children(super::lib_files::viewer(s, t, cx))
+        // 08/12/2026: Ctrl+Z in the name box of a column, a view or an option just made, its
+        // name not changed: the box closes and the making is taken back (the box kept it).
+        .capture_action(
+            cx.listener(|this, _: &gpui_kit::component::input::Undo, window, cx| {
+                let Some((what, input)) = this
+                    .session()
+                    .and_then(|s| s.library.table.rename.as_ref())
+                    .map(|(w, i, _)| (w.clone(), i.clone()))
+                else {
+                    return;
+                };
+                if !gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window) {
+                    return;
+                }
+                let now = input.read(cx).value().trim().to_string();
+                if this.rename_initial(&what) != Some(now) {
+                    return;
+                }
+                cx.stop_propagation();
+                if let Some(s) = this.session() {
+                    s.library.table.rename = None;
+                    let f = s.main_focus.clone();
+                    window.focus(&f, cx);
+                }
+                this.lib_undo(false, cx);
+            }),
+        )
 }
 
 fn status_bar(t: &Tokens, status: String, mini: Option<AnyElement>) -> Div {
@@ -4553,11 +4580,21 @@ impl CleisApp {
             let _ = doc.set_author(m);
             doc.touch(Some(m));
         }
+        // 08/12/2026: made as if in the trash, then taken out by a step of its own (as a new
+        // row, D-184): Ctrl+Z takes the new page back, Ctrl+Y brings it again. Not from "/",
+        // whose block already does it (D-183).
+        let fresh = np.embed.is_none();
+        if fresh {
+            let _ = doc.set_trashed(Some(0));
+        }
         s.library.nodes.insert(id, Node::new(np.space, doc));
         if let Some(p) = np.parent {
             s.prefs.library.open.insert(p.to_string());
         }
         save(s, id);
+        if fresh {
+            self.lib_edit(id, true, |d| d.set_trashed(None), cx);
+        }
         self.make_missing_tables(id, cx);
         let Some(s) = self.session() else { return };
         let _ = &s;

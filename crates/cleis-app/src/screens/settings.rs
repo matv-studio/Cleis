@@ -1739,6 +1739,7 @@ impl CleisApp {
         let prefs = s.prefs.clone();
         self.apply_appearance(&prefs, cx);
         self.sync_open_at_login();
+        self.keep_start_key();
         if !self.no_shortcuts {
             self.sync_autofill(cx);
         }

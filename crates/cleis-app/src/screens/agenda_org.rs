@@ -986,7 +986,7 @@ pub fn team_view(
         );
     }
     grid = grid.child(headrow);
-    // The Team calendar: everyone's events.
+    // The Team calendar: everyone's events (not shown since 08/12/2026: tasks only).
     let team: Vec<&Event> = s.agenda.events.iter().filter(|e| e.team).collect();
     let mut row = div()
         .flex()
@@ -1032,8 +1032,10 @@ pub fn team_view(
         }
         row = row.child(cell);
     }
-    grid = grid.child(row);
-    // Me, then the people listed.
+    if TEAM_EVENTS {
+        grid = grid.child(row);
+    }
+    // Me, then the people listed, but those unticked in People (08/12/2026).
     let mut people: Vec<MemberId> = s
         .org
         .as_ref()
@@ -1042,7 +1044,7 @@ pub fn team_view(
         .into_iter()
         .collect();
     for m in &s.prefs.calendar.people {
-        if !people.contains(m) {
+        if !people.contains(m) && !s.prefs.calendar.hidden.contains(m) {
             people.push(*m);
         }
     }
@@ -1173,9 +1175,7 @@ fn team_card(
             d.cursor_pointer().hover(|d| d.border_color(t.line_strong))
         })
         .when(event.is_none() && task.is_none(), |d| d.opacity(0.7))
-        .when_some(bar, |d, c| {
-            d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(c))
-        })
+        .when_some(bar, |d, c| d.child(crate::ui::left_bar(c, 5., 3.)))
         .child(
             div()
                 .flex_1()
@@ -1212,6 +1212,9 @@ fn team_card(
 
 /// Minutes planned for `m` over `days`: their events' lengths, their tasks' durations, what
 /// their published calendar holds.
+/// The Team view's events (08/12/2026, user's request: tasks only there; its load too).
+const TEAM_EVENTS: bool = false;
+
 fn load(s: &Session, m: MemberId, days: &[i64]) -> u32 {
     let mut total = 0u32;
     let me = my_ids(s).contains(&m);
@@ -1221,7 +1224,7 @@ fn load(s: &Session, m: MemberId, days: &[i64]) -> u32 {
                 .agenda
                 .events
                 .iter()
-                .filter(|e| e.on(day) && !is_calendar(&s.agenda, e.space))
+                .filter(|e| TEAM_EVENTS && e.on(day) && !is_calendar(&s.agenda, e.space))
             {
                 total += e.minutes().unwrap_or(0);
             }
@@ -1238,14 +1241,17 @@ fn load(s: &Session, m: MemberId, days: &[i64]) -> u32 {
             .agenda
             .events
             .iter()
-            .filter(|e| e.on(day) && e.involves(m))
+            .filter(|e| TEAM_EVENTS && e.on(day) && e.involves(m))
         {
             total += e.minutes().unwrap_or(0);
         }
         for k in s.agenda.tasks.iter().filter(|k| k.on(day) && k.done_by(m)) {
             total += k.duration.unwrap_or(0) / (k.span() as u32 + 1);
         }
-        for mi in mirror_items(s, m, day) {
+        for mi in mirror_items(s, m, day)
+            .into_iter()
+            .filter(|i| TEAM_EVENTS || i.is_task())
+        {
             total += mi.minutes.unwrap_or(match (mi.start, mi.end) {
                 (Some(a), Some(b)) if b > a => u32::from(b - a),
                 _ => 0,
@@ -1387,11 +1393,12 @@ fn person_line(
         );
     for (i, &day) in days.iter().enumerate() {
         let mut cell = day_cell(t, i + 1 < days.len());
+        // 08/12/2026 (user's request): the Team view shows tasks only.
         for e in s
             .agenda
             .events
             .iter()
-            .filter(|e| !s.prefs.calendar.no_events && e.on(day) && e.involves(m) && !e.team)
+            .filter(|e| TEAM_EVENTS && e.on(day) && e.involves(m) && !e.team)
         {
             cell = cell.child(team_card(
                 &lane,
@@ -1433,7 +1440,7 @@ fn person_line(
                 .agenda
                 .events
                 .iter()
-                .filter(|e| e.on(day) && !is_calendar(&s.agenda, e.space))
+                .filter(|e| TEAM_EVENTS && e.on(day) && !is_calendar(&s.agenda, e.space))
             {
                 cell = cell.child(team_card(
                     &lane,
@@ -1470,7 +1477,7 @@ fn person_line(
         } else {
             for mi in mirror_items(s, m, day)
                 .into_iter()
-                .filter(|i| tasks || !i.is_task())
+                .filter(|i| tasks && i.is_task())
             {
                 cell = cell.child(team_card(
                     &lane,

@@ -2541,3 +2541,105 @@ pub fn scroll_first<E: InteractiveElement>(el: E, handle: gpui_kit::ScrollHandle
         }
     })
 }
+
+/// A card's colour bar at its left edge, cut by the card's rounded corners (08/12/2026: a
+/// straight bar showed its square ends past them). Put in the card (`relative`), over its
+/// border: `radius` is the card's.
+pub fn left_bar(colour: Hsla, radius: f32, width: f32) -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            use gpui_kit::{PathBuilder, point};
+            let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+            let h = f32::from(b.size.height);
+            let r = radius.min(h / 2.);
+            let edge = x0 + width;
+            let p = |x: f32, y: f32| point(px(x.min(edge)), px(y));
+            let mut pb = PathBuilder::fill();
+            // Down the left edge: the top arc from its top, then the bottom one.
+            let steps = 12;
+            let (cx, top_cy, bot_cy) = (x0 + r, y0 + r, y0 + h - r);
+            pb.move_to(p(edge, y0));
+            for i in 0..=steps {
+                let a = std::f32::consts::FRAC_PI_2 * i as f32 / steps as f32;
+                pb.line_to(p(cx - r * a.sin(), top_cy - r * a.cos()));
+            }
+            for i in 0..=steps {
+                let a = std::f32::consts::FRAC_PI_2 * i as f32 / steps as f32;
+                pb.line_to(p(cx - r * a.cos(), bot_cy + r * a.sin()));
+            }
+            pb.line_to(p(edge, y0 + h));
+            pb.close();
+            if let Ok(path) = pb.build() {
+                window.paint_path(path, colour);
+            }
+        },
+    )
+    .absolute()
+    .top(px(-1.))
+    .bottom(px(-1.))
+    .left(px(-1.))
+    .right(px(-1.))
+}
+
+/// The rounded frame of a box whose children reach its corners (08/12/2026): GPUI clips
+/// children to a rectangle, so their square corners showed past the frame. Painted last in the
+/// box: the room outside the curve in `outside` (what is behind the box), then the frame's
+/// line. `radius` is the box's; the box has a 1 px border (the caps cover it).
+pub fn corner_caps(radius: f32, outside: Hsla, line: Hsla) -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            use gpui_kit::{PathBuilder, point};
+            let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+            let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+            let (x1, y1) = (x0 + w, y0 + h);
+            let p = |x: f32, y: f32| point(px(x), px(y));
+            // A quarter circle as one cubic.
+            const K: f32 = 0.552_284_8;
+            let r = radius;
+            for (cx, cy, sx, sy) in [
+                (x0, y0, 1., 1.),
+                (x1, y0, -1., 1.),
+                (x1, y1, -1., -1.),
+                (x0, y1, 1., -1.),
+            ] {
+                let mut pb = PathBuilder::fill();
+                pb.move_to(p(cx, cy));
+                pb.line_to(p(cx + sx * r, cy));
+                pb.cubic_bezier_to(
+                    p(cx, cy + sy * r),
+                    p(cx + sx * r * (1. - K), cy),
+                    p(cx, cy + sy * r * (1. - K)),
+                );
+                pb.close();
+                if let Ok(path) = pb.build() {
+                    window.paint_path(path, outside);
+                }
+            }
+            // The line, half a pixel in.
+            let (a, bx, c, d) = (x0 + 0.5, x1 - 0.5, y0 + 0.5, y1 - 0.5);
+            let r = (radius - 0.5).max(0.);
+            let k = r * K;
+            let mut pb = PathBuilder::stroke(px(1.));
+            pb.move_to(p(a + r, c));
+            pb.line_to(p(bx - r, c));
+            pb.cubic_bezier_to(p(bx, c + r), p(bx - r + k, c), p(bx, c + r - k));
+            pb.line_to(p(bx, d - r));
+            pb.cubic_bezier_to(p(bx - r, d), p(bx, d - r + k), p(bx - r + k, d));
+            pb.line_to(p(a + r, d));
+            pb.cubic_bezier_to(p(a, d - r), p(a + r - k, d), p(a, d - r + k));
+            pb.line_to(p(a, c + r));
+            pb.cubic_bezier_to(p(a + r, c), p(a, c + r - k), p(a + r - k, c));
+            pb.close();
+            if let Ok(path) = pb.build() {
+                window.paint_path(path, line);
+            }
+        },
+    )
+    .absolute()
+    .top(px(-1.))
+    .bottom(px(-1.))
+    .left(px(-1.))
+    .right(px(-1.))
+}

@@ -34,7 +34,7 @@ pub const DEFAULT_PIN_LEN: usize = 6;
 pub const PIN_TRIES: [u8; 3] = [3, 5, 10];
 pub const DEFAULT_PIN_TRIES: u8 = 5;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct LocalFile {
     mode: Mode,
     /// The account secrets sealed with this computer's key.
@@ -57,6 +57,13 @@ struct LocalFile {
     max_tries: u8,
     #[serde(default)]
     tries_left: u8,
+    /// "Tabs" locking (08/12/2026, user's choice): Cleis opens at launch without asking, the
+    /// tabs chosen locked. The account secrets sealed again with a key kept for the Windows
+    /// account (as "nothing"), whatever the way of opening.
+    #[serde(default)]
+    start_sealed: Vec<u8>,
+    #[serde(default)]
+    start_key: Vec<u8>,
 }
 
 /// The PIN settings of this computer, when it opens with a PIN.
@@ -195,6 +202,25 @@ pub fn new_challenge() -> Vec<u8> {
 }
 
 fn write(vault: &Path, f: &LocalFile) -> Result<(), String> {
+    // A new way of opening keeps the start key of "Tabs" locking.
+    let kept;
+    let f = if f.start_sealed.is_empty()
+        && let Some(old) = read(vault)
+        && !old.start_sealed.is_empty()
+    {
+        kept = LocalFile {
+            start_sealed: old.start_sealed,
+            start_key: old.start_key,
+            ..f.clone()
+        };
+        &kept
+    } else {
+        f
+    };
+    write_as_is(vault, f)
+}
+
+fn write_as_is(vault: &Path, f: &LocalFile) -> Result<(), String> {
     let path = file_of(vault);
     let bytes = serde_json::to_vec(f).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("unlock-new");
@@ -249,8 +275,55 @@ impl LocalFile {
             pin_len: 0,
             max_tries: 0,
             tries_left: 0,
+            start_sealed: Vec::new(),
+            start_key: Vec::new(),
         }
     }
+}
+
+/// Whether Cleis opens at launch without asking ("Tabs" locking on this computer).
+pub fn has_start(vault: &Path) -> bool {
+    read(vault).is_some_and(|f| !f.start_sealed.is_empty() && f.mode != Mode::Nothing)
+}
+
+/// "Tabs" locking on (`on`) or off: the start key made or removed. Nothing changes when it is
+/// already so.
+pub fn keep_start(vault: &Path, v: &Vault, on: bool) -> Result<(), String> {
+    let f = read(vault);
+    let has = f.as_ref().is_some_and(|f| !f.start_sealed.is_empty());
+    if on == has {
+        return Ok(());
+    }
+    let mut f = f.unwrap_or_else(|| LocalFile::empty(Mode::Password));
+    if on {
+        let key: Zeroizing<[u8; 32]> =
+            Zeroizing::new(cleis_crypto::random_bytes().map_err(|e| e.to_string())?);
+        f.start_sealed = v.seal_for_device(&key).map_err(|e| e.to_string())?;
+        f.start_key = cleis_autofill::unlock::protect(&*key)?;
+    } else {
+        f.start_sealed.clear();
+        f.start_key.clear();
+        if f.mode == Mode::Password {
+            forget(vault);
+            return Ok(());
+        }
+    }
+    write_as_is(vault, &f)
+}
+
+/// Opens the vault at launch with the start key of "Tabs" locking.
+pub fn open_start(path: &Path) -> Result<Vault, String> {
+    let f = read(path).ok_or_else(|| "This computer has no key for this vault".to_string())?;
+    let locked = LockedVault::open(path).map_err(|e| e.to_string())?;
+    let raw = Zeroizing::new(cleis_autofill::unlock::unprotect(&f.start_key)?);
+    let key: Zeroizing<[u8; 32]> = Zeroizing::new(
+        raw.as_slice()
+            .try_into()
+            .map_err(|_| "This computer's key is damaged".to_string())?,
+    );
+    locked
+        .unlock_device(&key, &f.start_sealed)
+        .map_err(|e| e.to_string())
 }
 
 /// Costs of the PIN's Argon2id: the vault's defaults (about half a second), cheap in tests.
@@ -443,6 +516,33 @@ mod tests {
         forget(&path);
         assert_eq!(mode(&path), Mode::Password);
         assert!(open(&path, None).is_err());
+    }
+
+    /// 08/12/2026: "Tabs" locking keeps a start key: the vault opens at launch without the
+    /// password or the PIN, a new way of opening keeps the key, turning it off removes it.
+    #[test]
+    fn start_key_opens_and_follows_the_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v.cleis");
+        let v = Vault::create(&path, "pw", cleis_crypto::KdfParams::insecure_for_tests()).unwrap();
+        let home = v.home_space();
+        assert!(!has_start(&path));
+        let r = keep_start(&path, &v, true);
+        if no_keychain(&r) {
+            return;
+        }
+        r.unwrap();
+        assert!(has_start(&path));
+        assert_eq!(mode(&path), Mode::Password, "still the password otherwise");
+        assert_eq!(open_start(&path).unwrap().home_space(), home);
+        set_pin(&path, &v, "123456", 6, 3).unwrap();
+        assert!(has_start(&path), "kept by a new way of opening");
+        assert_eq!(mode(&path), Mode::Pin);
+        assert_eq!(open_start(&path).unwrap().home_space(), home);
+        keep_start(&path, &v, false).unwrap();
+        assert!(!has_start(&path));
+        assert_eq!(mode(&path), Mode::Pin, "the PIN stays");
+        assert!(open_start(&path).is_err());
     }
 
     #[test]

@@ -2642,8 +2642,10 @@ fn card_sized(
         .when(in_several, |d| {
             d.border_color(t.accent_text).bg(t.accent_soft)
         })
+        // The colour bar follows the card's rounded corners (08/12/2026: its square ends
+        // showed past them).
         .when_some(bar, |d, c| {
-            d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(c))
+            d.child(crate::ui::left_bar(c, if line { 5. } else { 6. }, 3.))
         });
     let name = div()
         .flex_1()
@@ -3461,6 +3463,49 @@ fn hour_column(
                 .top(px(h as f32 * HOUR_H))
                 .h(px(1.))
                 .bg(t.line.opacity(0.6)),
+        );
+    }
+    // The "+" of the hour under the pointer (08/12/2026, as the "+" of a day without the
+    // hours): a new event or task over that hour. Under the cards.
+    for h in 0..24u16 {
+        let group = SharedString::from(format!("hour-cell-{day}-{h}"));
+        col = col.child(
+            div()
+                .id(group.clone())
+                .group(group.clone())
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(h as f32 * HOUR_H))
+                .h(px(HOUR_H))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("hour-add-{day}-{h}")))
+                        .absolute()
+                        .top(px(3.))
+                        .right(px(4.))
+                        .size(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .invisible()
+                        .group_hover(group.clone(), |d| d.visible())
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(icon("plus", 12., t.text_muted))
+                        .tooltip(tip(tr("New event or task at that hour")))
+                        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation()
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            let kind = this.last_kind();
+                            let from = h * 60;
+                            this.new_in_hours(kind, day, from, from + 60, window, cx);
+                        }))
+                        .test_support(),
+                ),
         );
     }
     // Now, on today's column.

@@ -224,7 +224,7 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                     .child(hint(
                         "lock-what-hint",
                         t,
-                        "Tabs: when Cleis locks (inactivity, the lock button, its shortcut), only the tabs ticked close; the organizations (their own lock) and the rest stay open. Cleis stays open behind them for Quick Access and autofill. All of Cleis: the whole window closes and its keys are wiped.",
+                        "Tabs: Cleis opens at launch without asking, the tabs ticked locked; when Cleis locks (inactivity, the lock button, its shortcut), only they close; the organizations (their own lock) and the rest stay open. Cleis stays open behind them for Quick Access and autofill. All of Cleis: the whole window closes and its keys are wiped, and the launch asks for the way of opening.",
                     )),
             )
             .child(two(
@@ -1165,6 +1165,8 @@ impl CleisApp {
         match done {
             Ok(msg) => {
                 s.opening = mode;
+                // The password only: the start key of "Tabs" locking went with the file.
+                self.keep_start_key();
                 self.toast(msg, cx);
             }
             Err(e) => {
