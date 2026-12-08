@@ -12,6 +12,9 @@ use crate::library::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Template {
     Blank,
+    /// A table made by hand (08/12/2026, "/" › Table): a name, a box to tick, columns added
+    /// afterwards.
+    Table,
     ProjectTable,
     ProjectPage,
     MeetingNotes,
@@ -31,6 +34,7 @@ impl Template {
     pub fn key(self) -> &'static str {
         match self {
             Template::Blank => "blank",
+            Template::Table => "table",
             Template::ProjectTable => "project_table",
             Template::ProjectPage => "project_page",
             Template::MeetingNotes => "meeting_notes",
@@ -45,6 +49,7 @@ impl Template {
     pub fn name(self) -> &'static str {
         match self {
             Template::Blank => "Blank page",
+            Template::Table => "Table",
             Template::ProjectTable => "Project Table",
             Template::ProjectPage => "Project page",
             Template::MeetingNotes => "Meeting notes",
@@ -55,6 +60,7 @@ impl Template {
     pub fn blurb(self) -> &'static str {
         match self {
             Template::Blank => "Text, toggles, tabs, tasks",
+            Template::Table => "Rows with your own columns and boxes to tick",
             Template::ProjectTable => "Table of projects; each one gets its page",
             Template::ProjectPage => "Projects, tasks and notes",
             Template::MeetingNotes => "Agenda, then minutes",
@@ -66,7 +72,7 @@ impl Template {
     pub fn icon(self) -> &'static str {
         match self {
             Template::Blank => "cleis:file",
-            Template::ProjectTable => "cleis:table",
+            Template::Table | Template::ProjectTable => "cleis:table",
             // 03/12/2026: Cleis icons, not emoji (user's request).
             Template::ProjectPage => "cleis:briefcase",
             Template::MeetingNotes => "cleis:users",
@@ -76,7 +82,7 @@ impl Template {
     }
     pub fn kind(self) -> NodeKind {
         match self {
-            Template::ProjectTable | Template::SocialPlanning => NodeKind::Table,
+            Template::Table | Template::ProjectTable | Template::SocialPlanning => NodeKind::Table,
             _ => NodeKind::Page,
         }
     }
@@ -113,6 +119,14 @@ fn choice(tr: &dyn Fn(&str) -> String, items: &[(&str, Option<&str>)]) -> FieldK
 /// The options of a table template (`None`: nothing to choose).
 pub fn options(t: Template, currency: &str, tr: &dyn Fn(&str) -> String) -> Option<TableOptions> {
     match t {
+        Template::Table => Some(TableOptions {
+            fields: vec![
+                (field("done", tr("Done"), FieldKind::Checkbox), true),
+                (field("notes", tr("Notes"), FieldKind::Text), true),
+            ],
+            views: vec![(View::new(&tr("Table"), ViewKind::Table), true)],
+            row_blocks: vec![],
+        }),
         Template::ProjectTable => {
             let fields = vec![
                 (
@@ -284,11 +298,11 @@ pub fn build(
     let text = |k: BlockKind, s: &str| Block::new(k, s);
     match t {
         Template::Blank => {}
-        Template::ProjectTable | Template::SocialPlanning => {
-            let title_name = if t == Template::ProjectTable {
-                tr("Project")
-            } else {
-                tr("Subject")
+        Template::Table | Template::ProjectTable | Template::SocialPlanning => {
+            let title_name = match t {
+                Template::ProjectTable => tr("Project"),
+                Template::Table => tr("Name"),
+                _ => tr("Subject"),
             };
             let _ = p.put_field(&field(TITLE, title_name, FieldKind::Title));
             let fallback;
@@ -313,6 +327,8 @@ pub fn build(
                     .take_while(|f| f.id == "no")
                     .count();
                 let _ = p.move_field(TITLE, at);
+            } else if t == Template::Table {
+                let _ = p.move_field(TITLE, 0);
             } else {
                 let at = p
                     .fields()

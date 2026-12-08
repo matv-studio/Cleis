@@ -4259,7 +4259,7 @@ impl CleisApp {
             return;
         };
         let space = n.space;
-        let empty: Vec<String> = super::page_blocks::flatten(&n.blocks)
+        let empty: Vec<String> = every_block(&n.blocks)
             .into_iter()
             .filter(|b| b.kind == cleis_core::library::BlockKind::TableView && b.target.is_none())
             .map(|b| b.id.clone())
@@ -4652,12 +4652,15 @@ impl CleisApp {
                     .iter()
                     .filter(|(_, n)| n.meta.trashed.is_none())
                     .filter_map(|(p, n)| {
-                        let ids: Vec<String> = n
-                            .blocks
-                            .iter()
+                        // 08/12/2026: tables too (a Project Table deleted from the tree stayed in
+                        // its page), and blocks in toggles or columns.
+                        let ids: Vec<String> = every_block(&n.blocks)
+                            .into_iter()
                             .filter(|b| {
-                                matches!(b.kind, BlockKind::Folder | BlockKind::File)
-                                    && b.target.as_deref() == Some(key.as_str())
+                                matches!(
+                                    b.kind,
+                                    BlockKind::Folder | BlockKind::File | BlockKind::TableView
+                                ) && b.target.as_deref() == Some(key.as_str())
                             })
                             .map(|b| b.id.clone())
                             .collect();
@@ -4702,13 +4705,14 @@ impl CleisApp {
             let kind = match n.meta.kind {
                 NodeKind::File => BlockKind::File,
                 NodeKind::Folder if n.meta.media => BlockKind::Folder,
+                // A page's own table comes back in it too (08/12/2026).
+                NodeKind::Table => BlockKind::TableView,
                 _ => return None,
             };
             let host = s.library.nodes.get(&p)?;
             let key = Target::Page(id).key();
             (host.meta.kind == NodeKind::Page
-                && !host
-                    .blocks
+                && !every_block(&host.blocks)
                     .iter()
                     .any(|b| b.target.as_deref() == Some(key.as_str())))
             .then_some((p, kind))
@@ -5297,7 +5301,7 @@ impl CleisApp {
                 let after = match drop_at.as_ref().filter(|x| x.0 == p) {
                     Some((_, b, false)) => Some(b.clone()),
                     Some((_, b, true)) => {
-                        let flat = super::page_blocks::flatten(&n.blocks);
+                        let flat = every_block(&n.blocks);
                         match flat.iter().position(|x| &x.id == b) {
                             Some(0) => Some(String::new()),
                             Some(i) => Some(flat[i - 1].id.clone()),
@@ -5426,4 +5430,17 @@ pub fn has_comments_block(blocks: &[cleis_core::library::Block]) -> bool {
             || has_comments_block(&b.children)
             || b.tabs.iter().any(|t| has_comments_block(&t.children))
     })
+}
+
+/// Every block of a page, folded toggles and columns included.
+fn every_block(items: &[Block]) -> Vec<&Block> {
+    let mut v = vec![];
+    for b in items {
+        v.push(b);
+        v.extend(every_block(&b.children));
+        for t in &b.tabs {
+            v.extend(every_block(&t.children));
+        }
+    }
+    v
 }

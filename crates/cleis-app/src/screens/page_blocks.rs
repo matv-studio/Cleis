@@ -158,6 +158,12 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "collection folder dossier groupe group pages",
     ),
     (
+        Pick::Table,
+        "Table with columns",
+        "table",
+        "table advanced avancé tableau base database columns colonnes checkbox cases cocher liste list",
+    ),
+    (
         Pick::ProjectTable,
         "Project table",
         "table",
@@ -168,12 +174,6 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "Social media planning",
         "megaphone",
         "social media réseaux sociaux planning posts publications calendrier éditorial instagram linkedin",
-    ),
-    (
-        Pick::Kind(BlockKind::TableView),
-        "Linked table",
-        "table",
-        "linked view vue tableau liste base existing",
     ),
     (
         Pick::Kind(BlockKind::Tasks),
@@ -217,6 +217,8 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     Kind(BlockKind),
+    /// A new table made by hand (08/12/2026): a name, a box to tick, own columns after.
+    Table,
     /// A new table of projects, shown in the page (D-153: an element, not a template).
     ProjectTable,
     /// A new social media planning, shown in the page (03/12/2026).
@@ -232,6 +234,7 @@ impl Pick {
     pub fn key(self) -> &'static str {
         match self {
             Pick::Kind(k) => k.key(),
+            Pick::Table => "table_columns",
             Pick::ProjectTable => "project_table",
             Pick::SocialPlanning => "social_planning",
             Pick::SubPage => "sub_page",
@@ -2512,7 +2515,8 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
             let mut group = "";
             for (i, (k, name, ico)) in kinds.into_iter().enumerate() {
                 let g = match k {
-                    Pick::ProjectTable
+                    Pick::Table
+                    | Pick::ProjectTable
                     | Pick::SocialPlanning
                     | Pick::Kind(
                         BlockKind::Grid
@@ -3911,15 +3915,15 @@ impl CleisApp {
                 );
                 self.edit_block(page, &first, Some(0), window, cx);
             }
-            Pick::ProjectTable | Pick::SocialPlanning => {
+            Pick::Table | Pick::ProjectTable | Pick::SocialPlanning => {
                 if let Some(s) = self.session() {
                     s.library.slash = None;
                     s.library.editing = None;
                 }
-                let tpl = if p == Pick::ProjectTable {
-                    cleis_core::templates::Template::ProjectTable
-                } else {
-                    cleis_core::templates::Template::SocialPlanning
+                let tpl = match p {
+                    Pick::Table => cleis_core::templates::Template::Table,
+                    Pick::ProjectTable => cleis_core::templates::Template::ProjectTable,
+                    _ => cleis_core::templates::Template::SocialPlanning,
                 };
                 self.new_embedded_table(page, block, tpl, window, cx)
             }
@@ -4486,21 +4490,43 @@ impl CleisApp {
     }
 
     /// A block's menu: its kind, its colour, a copy, removed.
+    /// Turn into and Color act on every selected block when the menu was opened on one of
+    /// them (08/12/2026, as Duplicate and Delete do), in one Ctrl+Z.
     pub fn block_turn_into(&mut self, page: PageId, k: BlockKind, cx: &mut Context<Self>) {
-        let Some(b) = self.session().and_then(|s| s.library.block_menu.clone()) else {
+        let ids = self.menu_blocks(page);
+        if ids.is_empty() {
             return;
-        };
-        self.lib_change(page, |d| d.set_kind(&b, k), cx);
+        }
+        self.lib_change(
+            page,
+            |d| {
+                for b in &ids {
+                    d.set_kind(b, k)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
         if let Some(s) = self.session() {
             s.ctx = None;
         }
     }
 
     pub fn block_tone(&mut self, page: PageId, tone: Option<&str>, cx: &mut Context<Self>) {
-        let Some(b) = self.session().and_then(|s| s.library.block_menu.clone()) else {
+        let ids = self.menu_blocks(page);
+        if ids.is_empty() {
             return;
-        };
-        self.lib_change(page, |d| d.set_color(&b, tone), cx);
+        }
+        self.lib_change(
+            page,
+            |d| {
+                for b in &ids {
+                    d.set_color(b, tone)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
         if let Some(s) = self.session() {
             s.ctx = None;
         }

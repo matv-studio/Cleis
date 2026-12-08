@@ -2962,6 +2962,14 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ordinateur (`profile_sent` remis à faux). Fill best match : plusieurs comptes pour le client ou
   le site (lié, enregistré pour l'adresse, même site, nom du site) ouvrent Quick Access, les
   suggérés en tête (`autofill::best`), même quand l'un est lié ou enregistré pour l'adresse exacte.
+- **D-226 (08/12/2026, demandes de l'utilisateur) — Library : sélection, tableaux, suppression.**
+  Turn into et Color agissent sur tous les blocs sélectionnés quand le menu est ouvert sur l'un
+  d'eux (`menu_blocks`, un Ctrl+Z). « / › Linked table » retiré (un tableau se glisse dans la
+  page) ; « / › Table with columns » (`Template::Table`, `Pick::Table`) fait un tableau à soi :
+  un nom, une case Done, des notes, colonnes ajoutées ensuite. Un élément mis à la corbeille depuis
+  l'arbre quitte aussi les pages qui le montrent, tableaux compris et à toute profondeur
+  (`every_block`) ; restauré, le tableau propre d'une page y revient. Le filtre des tableaux est
+  dessiné comme celui du Vault (titre par colonne, une ligne et une case par valeur).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

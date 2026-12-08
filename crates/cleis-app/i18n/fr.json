@@ -3029,5 +3029,7 @@
   "An Admin keeps the recovery key": "Un Admin garde la clé de récupération",
   "Only an Admin changes an Admin": "Seul un Admin modifie un Admin",
   "End-to-end; its members are changed by its owner only, other admins do not see it": "De bout en bout ; ses membres ne sont changés que par son propriétaire, les autres admins ne le voient pas",
-  "Members changed by its owner only; other admins do not see it": "Membres changés par son propriétaire seulement ; les autres admins ne le voient pas"
+  "Members changed by its owner only; other admins do not see it": "Membres changés par son propriétaire seulement ; les autres admins ne le voient pas",
+  "Table with columns": "Tableau avec colonnes",
+  "Rows with your own columns and boxes to tick": "Des lignes, vos colonnes et des cases à cocher"
 }

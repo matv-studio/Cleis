@@ -1328,7 +1328,9 @@ fn sync_folder_and_backup(cx: &mut TestAppContext) {
     let place = place_dir.join("demo.cleis");
     assert!(place.exists(), "copy made in the place");
     // Here, a setting changed (D-225).
-    app.update(cx, |a, cx| a.update_prefs(|p| p.lock_after_mins = Some(7), cx));
+    app.update(cx, |a, cx| {
+        a.update_prefs(|p| p.lock_after_mins = Some(7), cx)
+    });
     std::thread::sleep(std::time::Duration::from_millis(5));
     // The other device: an item, and another setting changed there a moment later.
     {
@@ -13329,4 +13331,117 @@ fn whole_lock(cx: &mut TestAppContext, app: &Entity<CleisApp>) {
             s.prefs.lock_parts = false;
         }
     });
+}
+
+/// 08/12/2026: with several blocks selected, the block menu's Turn into and Color change them all.
+#[gpui_kit::test]
+fn turn_into_changes_every_selected_block(cx: &mut TestAppContext) {
+    use cleis_core::library::BlockKind;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = page_named(cx, &app, "Shoot day");
+    let ids: Vec<String> = app.update(cx, |a, cx| {
+        let mut ids = vec![];
+        for t in ["One", "Two", "Three"] {
+            let b = cleis_core::library::Block::new(BlockKind::Text, t);
+            ids.push(b.id.clone());
+            a.lib_change(
+                page,
+                |d| d.insert(cleis_core::library::Place::End, &b).map(|_| ()),
+                cx,
+            );
+        }
+        ids
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.library.blocks_selected = vec![ids[0].clone(), ids[1].clone()];
+            s.library.block_menu = Some(ids[1].clone());
+        }
+        a.block_turn_into(page, BlockKind::Bullet, cx);
+        if let Phase::Main(s) = &mut a.phase {
+            s.library.block_menu = Some(ids[0].clone());
+        }
+        a.block_tone(page, Some("blue"), cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&page];
+        let kind = |i: usize| n.doc.block(&ids[i]).unwrap().kind;
+        assert_eq!(kind(0), BlockKind::Bullet);
+        assert_eq!(kind(1), BlockKind::Bullet);
+        assert_eq!(kind(2), BlockKind::Text, "not selected");
+        let tone = |i: usize| n.doc.block(&ids[i]).unwrap().color.clone();
+        assert_eq!(tone(1).as_deref(), Some("blue"));
+        assert_eq!(tone(2), None);
+    });
+}
+
+/// 08/12/2026: "/" › Table with columns makes a table of one's own (a name, a box to tick, notes)
+/// shown in the page; moved to the trash from the tree, it leaves the page; restored, it comes
+/// back. "Linked table" is no longer in the "/" menu.
+#[gpui_kit::test]
+fn slash_table_with_boxes_leaves_the_page_with_its_item(cx: &mut TestAppContext) {
+    use cleis_app::screens::page_blocks::{Pick, slash_kinds};
+    use cleis_core::library::{BlockKind, FieldKind, NodeKind};
+    assert!(
+        slash_kinds("advanced")
+            .iter()
+            .any(|(p, _, _)| *p == Pick::Table)
+    );
+    assert!(
+        slash_kinds("checkbox")
+            .iter()
+            .any(|(p, _, _)| *p == Pick::Table)
+    );
+    assert!(
+        !slash_kinds("linked")
+            .iter()
+            .any(|(p, _, _)| *p == Pick::Kind(BlockKind::TableView))
+    );
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = page_named(cx, &app, "Shoot day");
+    open_lib_page(cx, h, &app, page);
+    let last = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.library.nodes[&page].blocks.last().unwrap().id.clone(),
+        _ => panic!(),
+    });
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            a.add_block_after(page, &last, BlockKind::Text, true, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.input("/advanced", cx));
+    assert!(window_has(cx, h, "slash-table_columns"));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    cx.run_until_parked();
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (id, n) = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.kind == NodeKind::Table && n.meta.parent == Some(page))
+            .expect("table made under the page");
+        assert!(n.fields.iter().any(|f| f.kind == FieldKind::Checkbox));
+        *id
+    });
+    let shows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let key = cleis_core::library::Target::Page(table).key();
+            s.library.nodes[&page].blocks.iter().any(|b| {
+                b.kind == BlockKind::TableView && b.target.as_deref() == Some(key.as_str())
+            })
+        })
+    };
+    assert!(shows(cx));
+    app.update(cx, |a, cx| a.trash_page(table, cx));
+    assert!(!shows(cx), "gone from the page with the item");
+    app.update(cx, |a, cx| a.restore_page(table, cx));
+    assert!(shows(cx), "back in its page");
 }

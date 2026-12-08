@@ -3038,6 +3038,8 @@ pub fn library_shot(
                             ));
                         }
                         "social-columns" => s.library.table.settings = Some(p),
+                        // 08/12/2026: the filter drawn as the Vault's.
+                        "table-filter" => s.library.table.filter_menu = Some(p),
                         "rollup-settings" => {
                             s.library.table.settings = Some(p);
                             s.library.table.set_open = Some("shoot_days".into());

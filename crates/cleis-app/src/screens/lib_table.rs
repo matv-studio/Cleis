@@ -825,7 +825,7 @@ fn filter_menu(
     let mut m = menu_box(t)
         // Its own size: `popup_below` aligns it on the right of the filter button.
         .relative()
-        .w(px(300.))
+        .w(px(240.))
         .max_h(px(420.))
         .id("lib-filter-menu")
         .overflow_y_scroll();
@@ -869,27 +869,40 @@ fn filter_menu(
         if values.is_empty() {
             continue;
         }
+        // 08/12/2026 (user's request): drawn as the Vault's filter (a head per column, a line
+        // with a box per value), no longer as chips.
+        if any {
+            m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line));
+        }
         any = true;
         m = m.child(
             div()
                 .px(px(8.))
-                .pt(px(8.))
-                .pb(px(4.))
+                .pt(px(6.))
+                .pb(px(2.))
                 .text_size(TEXT_XS)
-                .font_weight(W_STRONG)
+                .font_weight(W_MEDIUM)
                 .text_color(t.text_muted)
                 .child(f.name.clone()),
         );
-        let mut chips = div().px(px(6.)).pb(px(4.)).flex().flex_wrap().gap(px(4.));
         for (val, label, on) in values {
             let fid = f.id.clone();
             let vid = vid.clone();
-            chips = chips.child(
-                tag_toggle(
+            m = m.child(
+                menu_item(
                     SharedString::from(format!("lib-filter-{}-{}", f.id, val)),
                     t,
-                    &label,
-                    on,
+                    None,
+                    label,
+                    false,
+                )
+                .relative()
+                .pl(px(32.))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(8.))
+                        .child(crate::ui::tick_box(t, on)),
                 )
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.toggle_filter(id, &vid, &fid, &val, cx)),
@@ -897,7 +910,6 @@ fn filter_menu(
                 .test_support(),
             );
         }
-        m = m.child(chips);
     }
     if !any {
         m = m.child(
