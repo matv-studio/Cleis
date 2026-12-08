@@ -1481,11 +1481,19 @@ impl CleisApp {
     }
 }
 
-pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let team_view = p.view == "team";
     let center: AnyElement = if no_calendar(s) {
         no_calendar_view(s, t, cx).into_any_element()
+    } else if let Some(o) = super::org::pin_shown(s) {
+        // Mockup 67a: its organization locked, its Team Planning clicked: its card.
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(super::org::pin_card(o, t, window, cx))
+            .into_any_element()
     } else if !s.agenda.query.trim().is_empty() {
         cal_results(s, t, cx).into_any_element()
     } else if team_view {

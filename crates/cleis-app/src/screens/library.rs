@@ -837,7 +837,17 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                 .open
                 .and_then(|id| ui.nodes.get(&id))
                 .is_some_and(|n| s.hides("library", n.space)));
-    let main: AnyElement = if locked_view {
+    let org_card = (ui.open.is_none() && ui.mode == LibMode::Page)
+        .then(|| super::org::pin_shown(s))
+        .flatten();
+    let main: AnyElement = if let Some(o) = org_card {
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(super::org::pin_card(o, t, window, cx))
+            .into_any_element()
+    } else if locked_view {
         super::parts::card(s, "My Library", t, window, cx)
     } else {
         match ui.mode {
@@ -1118,11 +1128,21 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                         .hover(|d| d.bg(t.surface_hover))
                         .child(icon("lock", 14., t.text_muted))
                         .child(name.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(s) = this.session() {
                                 s.library.open = None;
                                 s.library.mode = LibMode::Page;
-                                s.part_view = Some("library");
+                                // An organization's: its own card (mockup 67a).
+                                match s.org_of(space).map(|o| o.m.key()) {
+                                    Some(k) => {
+                                        s.org_card = Some(k);
+                                        s.part_view = None;
+                                    }
+                                    None => {
+                                        s.org_card = None;
+                                        s.part_view = Some("library");
+                                    }
+                                }
                             }
                             cx.notify();
                         }))

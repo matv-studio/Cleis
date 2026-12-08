@@ -13516,6 +13516,88 @@ fn views_deleted_by_right_click_and_bar_in_a_page(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(window_has(cx, h, "lib-filter"));
     assert!(window_has(cx, h, &format!("lib-view-{}", after[0])));
+    // In the page too, a view's right-click opens the view's menu, not the block's.
+    act(cx, h, |w, cx| {
+        w.right_click(format!("lib-view-{}", after[0]), cx)
+    });
+    assert!(window_has(cx, h, "lib-view-delete"));
+    assert!(!window_has(cx, h, "cx-blk-delete"));
+}
+
+/// Mockup 67a (08/12/2026): an organization locked by "Tabs" closes the tabs its policy ticks
+/// only: its Library shows a locked head whose click shows its card in the page's place, its
+/// Vault items stay when the Vault is not ticked; the Security policy page sets it.
+#[gpui_kit::test]
+fn organization_locks_its_tabs(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        cleis_app::demo::library(s);
+        let o = s.org.as_mut().unwrap();
+        o.local.lock_parts = Some(cleis_core::org::LockParts {
+            vault: false,
+            library: true,
+            contacts: false,
+            calendar: true,
+        });
+        o.local.access_with = Some(cleis_core::org::AccessWith::Password);
+        o.pin = Some(cleis_app::org::prompt_for(&o.local, false));
+        cleis_app::org::hide_org_entries(s);
+        cx.notify();
+    });
+    let (cal, items) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let o = s.org.as_ref().unwrap();
+        let cal = cleis_app::screens::library::sections(s)
+            .into_iter()
+            .map(|x| x.0)
+            .find(|sp| s.org_of(*sp).is_some())
+            .unwrap();
+        let items = s
+            .entries
+            .iter()
+            .filter(|e| s.org_of(e.space).is_some())
+            .count();
+        assert!(o.closes("library") && !o.closes("vault"));
+        (cal, items)
+    });
+    assert!(items > 0, "the Vault not ticked: its items stay");
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    assert!(window_has(cx, h, &format!("lib-locked-{cal}")));
+    act(cx, h, |w, cx| w.click(format!("lib-locked-{cal}"), cx));
+    assert!(
+        window_has(cx, h, "org-password"),
+        "its card in the page's place"
+    );
+    // The policy page: Tabs and its ticks.
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let st = s.org.as_mut().unwrap().state.as_mut().unwrap();
+        st.policy.access.on = true;
+        s.tab = Tab::Settings;
+        s.settings_page = "Security policy";
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.click("pol-what-1", cx));
+    let tabs = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.org
+            .as_ref()
+            .unwrap()
+            .state
+            .as_ref()
+            .unwrap()
+            .policy
+            .access
+            .tabs
+    });
+    assert!(tabs);
+    assert!(window_has(cx, h, "pol-part-contacts"));
 }
 
 /// 08/12/2026: Shift+Enter in a toggle makes a toggle below it, at its level; in a list, Enter

@@ -2641,6 +2641,72 @@ pub fn library_shot(
                 }
             }
         }
+        // 08/12/2026: a block's own right-click menu, on a table shown in a page or on a line of
+        // text; the "+" of a block, its menu, then Page chosen in it.
+        "block-menu-table" | "block-menu-text" | "plus" | "plus-page" => {
+            if let Some(p) = find(app, "Shoot day") {
+                app.open_page(p, window, cx);
+                let table = find(app, "Projects");
+                let first = app.session().and_then(|s| {
+                    s.library
+                        .nodes
+                        .get(&p)
+                        .and_then(|n| n.blocks.first().map(|b| b.id.clone()))
+                });
+                match what {
+                    "block-menu-table" => {
+                        let mut b = cleis_core::library::Block::new(
+                            cleis_core::library::BlockKind::TableView,
+                            "",
+                        );
+                        b.target = table.map(|t| cleis_core::library::Target::Page(t).key());
+                        let id = b.id.clone();
+                        let place = match &first {
+                            Some(f) => cleis_core::library::Place::Before(f.clone()),
+                            None => cleis_core::library::Place::End,
+                        };
+                        app.lib_change(p, |d| d.insert(place, &b).map(|_| ()), cx);
+                        app.open_block_menu(
+                            p,
+                            &id,
+                            gpui_kit::point(gpui_kit::px(760.), gpui_kit::px(190.)),
+                            window,
+                            cx,
+                        );
+                    }
+                    "block-menu-text" => {
+                        if let Some(id) = first {
+                            app.open_block_menu(
+                                p,
+                                &id,
+                                gpui_kit::point(gpui_kit::px(560.), gpui_kit::px(170.)),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                    _ => {
+                        if let Some(id) = first {
+                            app.plus_block(p, &id, false, window, cx);
+                            if what == "plus-page" {
+                                let at = app.session().and_then(|s| {
+                                    s.library.editing.as_ref().map(|e| e.block.clone())
+                                });
+                                if let Some(at) = at {
+                                    app.choose_pick(
+                                        p,
+                                        &at,
+                                        crate::screens::page_blocks::Pick::SubPage,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // 01/12/2026: a page's menu, Full width ticked (a box, the menu stays open).
         "context-page" => {
             if let Some(p) = find(app, "Studio handbook") {

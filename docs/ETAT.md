@@ -1,5 +1,11 @@
 # Cleis — état
 
+## 08/12/2026, après-midi (0.4.0 refaite, D-230, D-231)
+- L'utilisateur a retiré l'étiquette v0.4.0 : la 0.4.0 est refaite avec D-230 (clavier et menus
+  des blocs, Advanced table, ouverture en mode Tabs, calendrier) et D-231 (maquettes 67 :
+  onglets verrouillés par l'organisation, journal de la mise à jour du serveur).
+- En suspens : panneau de droite décalé après Team + plein écran (étapes demandées).
+
 ## 08/12/2026 (0.4.0, D-202 à D-229)
 - 0.3.9 publiée (9b78368) ; 0.4.0 = tout ce qui a suivi (`docs/notes/v0.4.0.md` : liste de
   19 points du 07/12, Library :

@@ -111,6 +111,10 @@ pub struct Local {
     /// Shared folder: wrong tries in a row on this computer, and when it locked itself.
     pub fails: u32,
     pub locked_at: Option<i64>,
+    /// Mockup 67a: the tabs of the organization its lock closes, as last received; `None`:
+    /// all of it.
+    #[serde(default)]
+    pub lock_parts: Option<cleis_core::org::LockParts>,
     /// The organization's logo (PNG, base64), shown when it asks (D-98).
     pub logo: Option<String>,
     /// Shared folder (D-78): where the organization's folder is on this computer.
@@ -788,6 +792,18 @@ pub struct OrgSession {
     /// D-192: the live wait on the server (`/v1/wait`): one at a time, the count last seen,
     /// and after a failure, not before this time.
     pub live: Live,
+}
+
+impl OrgSession {
+    /// Whether its lock closes `part` (mockup 67a): all of it unless the policy says "Tabs".
+    pub fn locks(&self, part: &str) -> bool {
+        self.local.lock_parts.is_none_or(|p| p.has(part))
+    }
+
+    /// Whether `part` of it is closed now (its PIN, password or Hello asked).
+    pub fn closes(&self, part: &str) -> bool {
+        self.offline_locked || self.pin.is_some() && self.locks(part)
+    }
 }
 
 /// The live wait of an organization (D-192).
@@ -1721,6 +1737,7 @@ impl CleisApp {
                 o.local.pin_len = (asks && rule.with == AccessWith::Pin).then_some(rule.length);
                 o.local.access_with = asks.then_some(rule.with);
                 o.local.idle_mins = rule.idle_mins.filter(|_| asks);
+                o.local.lock_parts = rule.tabs.then_some(rule.parts);
                 o.local.tries = rule.tries;
                 o.local.secret = state.access_secret.clone();
                 o.local.logo = state
@@ -3927,10 +3944,11 @@ pub fn parse_recovery(text: &str) -> Option<KeyPair> {
 /// Hides the organization's entries and contacts: not reached for longer than the policy
 /// allows, or its PIN not given yet (D-79).
 pub fn hide_org_entries(s: &mut Session) {
-    // Only those organizations (D-69: each has its own policy).
+    // Only those organizations (D-69: each has its own policy); locked by "Tabs" (mockup
+    // 67a) without its Vault: its items stay, its other tabs filter by `Session::hides`.
     let org_spaces: Vec<SpaceId> = s
         .all_orgs()
-        .filter(|o| o.offline_locked || o.pin.is_some())
+        .filter(|o| o.offline_locked || o.pin.is_some() && o.locks("vault"))
         .flat_map(|o| {
             s.vault
                 .org_spaces(&o.m.key())
@@ -3949,8 +3967,21 @@ pub fn hide_org_entries(s: &mut Session) {
         s.selected = None;
     }
     s.entries.retain(|e| !org_spaces.contains(&e.space));
-    s.contacts.retain(|c| !org_spaces.contains(&c.space));
     s.spaces.retain(|sp| !org_spaces.contains(&sp.id));
+    // Contacts: with the Vault, unless "Tabs" leaves them open.
+    let keep_contacts: Vec<SpaceId> = s
+        .all_orgs()
+        .filter(|o| !o.offline_locked && !o.locks("contacts"))
+        .flat_map(|o| {
+            s.vault
+                .org_spaces(&o.m.key())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|x| x.0)
+        })
+        .collect();
+    s.contacts
+        .retain(|c| !org_spaces.contains(&c.space) || keep_contacts.contains(&c.space));
     s.refilter();
 }
 

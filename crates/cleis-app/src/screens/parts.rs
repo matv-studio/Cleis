@@ -73,7 +73,12 @@ impl Session {
 
     /// Whether what lives in `space` is hidden: a personal space of a locked part.
     pub fn hides(&self, part: &str, space: SpaceId) -> bool {
-        self.part_on(part) && self.org_of(space).is_none()
+        match self.org_of(space) {
+            None => self.part_on(part),
+            // Mockup 67a: an organization locked hides its tabs its policy names (all of it
+            // without "Tabs"); its Vault and contacts also leave the window (hide_org_entries).
+            Some(o) => o.closes(part),
+        }
     }
 
     /// Quick Access and autofill fill a locked item without asking (a minute after a fill).

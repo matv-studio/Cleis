@@ -32,6 +32,12 @@ pub struct SendingUi {
     pub server_version: Option<String>,
     pub updating: Option<(String, String, Option<String>)>,
     pub confirm_update: bool,
+    /// Mockup 67b: the panel of the update open (till Close), what it did, line by line (the
+    /// server's own log, then what this app saw), when it began and how it ended.
+    pub panel: bool,
+    pub log: Vec<String>,
+    pub began: Option<std::time::Instant>,
+    pub took: Option<u64>,
     pub g_id: Entity<InputState>,
     pub g_secret: Entity<InputState>,
     pub g_domains: Entity<InputState>,
@@ -60,6 +66,10 @@ impl SendingUi {
             server_version: None,
             updating: None,
             confirm_update: false,
+            panel: false,
+            log: vec![],
+            began: None,
+            took: None,
             g_id: line("….apps.googleusercontent.com", window, cx),
             g_secret: secret("Client secret", window, cx),
             g_domains: line("example-studio.com", window, cx),
@@ -118,6 +128,8 @@ thread_local! {
     pub static DEMO_DIALOG: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     /// `--menu server-update` (captures): the confirmation shown.
     pub static DEMO_UPDATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// `--menu update-log|update-done|update-failed` (captures, mockups 67b-67d): the panel.
+    pub static DEMO_LOG: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 }
 
 impl CleisApp {
@@ -148,6 +160,9 @@ impl CleisApp {
                 // Mockup 60a: a server one version behind.
                 ui.server_version = Some("0.3.6".into());
                 ui.confirm_update = DEMO_UPDATE.with(|d| d.take());
+                if let Some(state) = DEMO_LOG.with(|d| d.take()) {
+                    demo_log(ui, state);
+                }
                 let v = demo_sending();
                 ui.fill = Some(v.clone());
                 ui.view = Some(v);
@@ -619,25 +634,37 @@ pub fn version_row(
                 .text_color(t.text_muted)
                 .child(v.clone()),
         );
+    // 08/12/2026 (user's request): a click on the state opens the update's panel again.
+    let reopen = |el: gpui_kit::Stateful<Div>, cx: &mut Context<CleisApp>| {
+        el.cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| this.open_update_panel(cx)))
+    };
+    let asked = ui.updating.is_some();
     match &ui.updating {
-        Some((to, state, None)) => {
-            let _ = state;
+        Some((_, state, None)) if state == "done" => {
             r = r.child(
-                div()
-                    .id("server-updating")
+                reopen(div().id("server-up-to-date"), cx)
+                    .child(chip(t, Tone::Ok, tr("Up to date"), false))
+                    .tooltip(tip(tr("Show what the update did")))
+                    .test_support(),
+            );
+        }
+        Some((to, _, None)) => {
+            r = r.child(
+                reopen(div().id("server-updating"), cx)
                     .child(chip(
                         t,
                         Tone::Auto,
                         crate::trf!("Updating to {}…", to),
                         false,
                     ))
+                    .tooltip(tip(tr("Show the update's log")))
                     .test_support(),
             );
         }
         Some((_, _, Some(e))) => {
             r = r.child(
-                div()
-                    .id("server-update-failed")
+                reopen(div().id("server-update-failed"), cx)
                     .child(chip(t, Tone::Danger, tr("Not updated"), false))
                     .tooltip(tip(e.clone()))
                     .test_support(),
@@ -646,14 +673,20 @@ pub fn version_row(
         None => {}
     }
     if newer {
-        let busy = ui.updating.as_ref().is_some_and(|u| u.2.is_none());
+        let busy = ui
+            .updating
+            .as_ref()
+            .is_some_and(|u| u.2.is_none() && u.1 != "done");
         if !busy {
-            r = r.child(chip(
-                t,
-                Tone::Set,
-                crate::trf!("{} available", latest),
-                false,
-            ));
+            let c = chip(t, Tone::Set, crate::trf!("{} available", latest), false);
+            // An update tried before: its panel again.
+            r = r.child(if asked {
+                reopen(div().id("server-available"), cx)
+                    .child(c)
+                    .into_any_element()
+            } else {
+                c.into_any_element()
+            });
         }
         r = r.child(
             button("server-update", t, BtnKind::Default, busy)
@@ -746,6 +779,10 @@ impl CleisApp {
         if let Some(ui) = org_mut(self).and_then(|o| o.ui.sending.as_mut()) {
             ui.confirm_update = false;
             ui.updating = Some((to.clone(), "downloading".into(), None));
+            ui.panel = true;
+            ui.log.clear();
+            ui.began = Some(std::time::Instant::now());
+            ui.took = None;
         }
         cx.notify();
         if self.demo {
@@ -755,6 +792,9 @@ impl CleisApp {
             return;
         };
         let target = to.clone();
+        // Mockup 67b: what the server said and what this app saw, read by the panel as it goes.
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let shared = seen.clone();
         let task = cx.background_spawn(async move {
             #[derive(serde::Serialize)]
             struct Ask {
@@ -765,7 +805,23 @@ impl CleisApp {
                 state: String,
                 #[serde(default)]
                 error: Option<String>,
+                #[serde(default)]
+                log: Vec<String>,
             }
+            let mine: std::cell::RefCell<Vec<String>> = Default::default();
+            let push = |server: &[String], mine: &[String]| {
+                if let Ok(mut v) = shared.lock() {
+                    *v = server.iter().chain(mine).cloned().collect();
+                }
+            };
+            let note = |line: &str| {
+                mine.borrow_mut().push(format!(
+                    "{}  {}",
+                    chrono::Utc::now().format("%H:%M:%S"),
+                    line
+                ));
+            };
+            let mut server_log: Vec<String> = vec![];
             let st: St = conn
                 .call(
                     "/v1/server-update",
@@ -777,30 +833,84 @@ impl CleisApp {
             if st.state == "failed" {
                 return Err(st.error.unwrap_or_default());
             }
-            // Followed for at most five minutes.
-            for _ in 0..150 {
+            let mut away = false;
+            // Followed for at most ten minutes (a QNAP package takes its time).
+            for _ in 0..300 {
                 std::thread::sleep(std::time::Duration::from_secs(2));
-                if let Ok(st) = conn.get::<St>("/v1/server-update")
-                    && st.state == "failed"
-                {
-                    return Err(st.error.unwrap_or_default());
+                match conn.get::<St>("/v1/server-update") {
+                    Ok(st) => {
+                        if !st.log.is_empty() {
+                            server_log = st.log;
+                        }
+                        if st.state == "failed" {
+                            push(&server_log, &mine.borrow());
+                            return Err(st.error.unwrap_or_default());
+                        }
+                    }
+                    Err(_) if !away => {
+                        away = true;
+                        // The log stays in English, as the server's (its steps are read from it).
+                        note("the server stopped answering: it restarts");
+                    }
+                    Err(_) => {}
                 }
-                if let Ok(h) = conn.get::<Hello>("/v1/hello")
-                    && h.version.trim_start_matches('v') == target.trim_start_matches('v')
-                {
-                    return Ok(h.version);
+                if let Ok(h) = conn.get::<Hello>("/v1/hello") {
+                    if h.version.trim_start_matches('v') == target.trim_start_matches('v') {
+                        note(&format!("the server answered · version {}", h.version));
+                        push(&server_log, &mine.borrow());
+                        return Ok(h.version);
+                    }
+                    if away {
+                        away = false;
+                        note(&format!(
+                            "the server answers, still in version {}",
+                            h.version
+                        ));
+                    }
                 }
+                push(&server_log, &mine.borrow());
             }
             Err(tr("The server did not come back with the new version").to_owned())
         });
+        // The panel follows the log once a second while it runs.
+        let follow = seen.clone();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let lines = follow.lock().map(|v| v.clone()).unwrap_or_default();
+                let going = this
+                    .update(cx, |app, cx| {
+                        let Some(ui) = org_mut(app).and_then(|o| o.ui.sending.as_mut()) else {
+                            return false;
+                        };
+                        if !lines.is_empty() {
+                            ui.log = lines;
+                        }
+                        cx.notify();
+                        ui.took.is_none() && ui.updating.as_ref().is_some_and(|u| u.2.is_none())
+                    })
+                    .unwrap_or(false);
+                if !going {
+                    break;
+                }
+            }
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let r = task.await;
+            let lines = seen.lock().map(|v| v.clone()).unwrap_or_default();
             this.update(cx, |app, cx| {
                 if let Some(ui) = org_mut(app).and_then(|o| o.ui.sending.as_mut()) {
+                    if !lines.is_empty() {
+                        ui.log = lines;
+                    }
+                    ui.took = ui.began.map(|b| b.elapsed().as_secs());
                     match &r {
                         Ok(v) => {
                             ui.server_version = Some(v.clone());
-                            ui.updating = None;
+                            ui.updating = Some((v.clone(), "done".into(), None));
                         }
                         Err(e) => {
                             ui.updating = Some((to.clone(), "failed".into(), Some(e.clone())))
@@ -819,4 +929,267 @@ impl CleisApp {
         })
         .detach();
     }
+
+    /// The update's panel shown again (a click on the version's state).
+    pub fn open_update_panel(&mut self, cx: &mut Context<Self>) {
+        if let Some(ui) = org_mut(self).and_then(|o| o.ui.sending.as_mut())
+            && ui.updating.is_some()
+        {
+            ui.panel = true;
+        }
+        cx.notify();
+    }
+
+    /// Close of the update's panel (mockup 67c, 67d).
+    pub fn close_update_panel(&mut self, cx: &mut Context<Self>) {
+        if let Some(ui) = org_mut(self).and_then(|o| o.ui.sending.as_mut()) {
+            ui.panel = false;
+        }
+        cx.notify();
+    }
+}
+
+/// Mockups 67b-67d: the panel at the bottom of the window while the server updates: the steps
+/// on the left, the log on the right; Close once it ended. An older server sends no log: the
+/// steps follow what this app sees.
+pub fn update_panel(
+    s: &Session,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<gpui_kit::AnyElement> {
+    let o = s.org.as_ref()?;
+    let ui = o.ui.sending.as_ref()?;
+    if !ui.panel {
+        return None;
+    }
+    let (to, state, err) = ui.updating.clone()?;
+    let done = state == "done";
+    let failed = err.is_some();
+    let has = |needle: &str| ui.log.iter().any(|l| l.contains(needle));
+    // Each step done when the log says so (or, the update done, all of them).
+    let marks = [
+        ("Version read on GitHub", has("read on GitHub")),
+        ("Archive downloaded", has(" MB")),
+        ("Checked against SHA256SUMS", has("matches SHA256SUMS")),
+        // The server stops while it installs: done once it went away (or it answers).
+        ("Installed", has("stopped answering") || done),
+        ("Server started again", has("answered") || done),
+        ("Answering", done),
+    ];
+    let first_open = marks.iter().position(|(_, ok)| !ok && !done);
+    let steps = marks.iter().enumerate().fold(
+        div().flex().flex_col().gap(px(4.)),
+        |d, (i, (label, ok))| {
+            let ok = *ok || done;
+            let now = first_open == Some(i);
+            let mark = if ok {
+                icon("check", 13., t.success_text).into_any_element()
+            } else if now && failed {
+                icon("x", 13., t.danger_text).into_any_element()
+            } else if now {
+                icon("refresh", 13., t.accent_text).into_any_element()
+            } else {
+                div()
+                    .size(px(11.))
+                    .mx(px(1.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(t.text_faint)
+                    .into_any_element()
+            };
+            d.child(
+                div()
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .text_color(if ok || now { t.text } else { t.text_faint })
+                    .child(mark)
+                    .child(tr(label)),
+            )
+        },
+    );
+    let log = if ui.log.is_empty() {
+        div().text_color(t.text_faint).child(tr(
+            "This server sends no log of its update (before 0.4.0): only what Cleis sees is shown.",
+        ))
+    } else {
+        ui.log.iter().fold(div().flex().flex_col(), |d, l| {
+            let inst = l.contains("[installer]");
+            d.child(
+                div()
+                    .font_family(FONT_MONO)
+                    .text_size(TEXT_XS)
+                    .line_height(px(20.))
+                    .text_color(if inst { t.accent_text } else { t.text_muted })
+                    .whitespace_nowrap()
+                    .child(l.clone()),
+            )
+        })
+    };
+    let head_icon = if done {
+        icon("check", 15., t.success_text)
+    } else if failed {
+        icon("warn", 15., t.danger_text)
+    } else {
+        icon("refresh", 15., t.accent_text)
+    };
+    let title = if done {
+        crate::trf!("The server runs {}", to)
+    } else if failed {
+        crate::trf!("The update stopped: {}", err.clone().unwrap_or_default())
+    } else {
+        crate::trf!("Updating the server to {}", to)
+    };
+    let all = ui.log.join("\n");
+    let head = div()
+        .h(px(46.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(20.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(head_icon)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .font_weight(W_MEDIUM)
+                .child(title),
+        )
+        .when_some(ui.took.filter(|_| done), |d, secs| {
+            d.child(
+                div()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_faint)
+                    .child(crate::trf!(
+                        "Done in {}",
+                        if secs >= 60 {
+                            format!("{} min {} s", secs / 60, secs % 60)
+                        } else {
+                            format!("{secs} s")
+                        }
+                    )),
+            )
+        })
+        .child(
+            button("srv-update-copy", t, BtnKind::Ghost, false)
+                .child(icon("copy", 13., t.text_muted))
+                .child(tr("Copy"))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(all.clone()))
+                }))
+                .test_support(),
+        )
+        // Running, it can be hidden too; a click on the version's state shows it again.
+        .child(
+            button(
+                "srv-update-close",
+                t,
+                if done {
+                    BtnKind::Primary
+                } else {
+                    BtnKind::Default
+                },
+                false,
+            )
+            .child(tr(if done || failed { "Close" } else { "Hide" }))
+            .on_click(cx.listener(|this, _, _, cx| this.close_update_panel(cx)))
+            .test_support(),
+        );
+    Some(
+        div()
+            .id("srv-update-panel")
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(330.))
+            .flex()
+            .flex_col()
+            .bg(t.surface)
+            .border_t_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
+            .occlude()
+            .child(head)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(
+                        div()
+                            .w(px(300.))
+                            .flex_none()
+                            .px(px(20.))
+                            .py(px(12.))
+                            .border_r_1()
+                            .border_color(t.line)
+                            .child(steps),
+                    )
+                    .child(
+                        div()
+                            .id("srv-update-log")
+                            .flex_1()
+                            .min_w_0()
+                            .px(px(20.))
+                            .py(px(12.))
+                            .overflow_y_scroll()
+                            .child(log),
+                    ),
+            )
+            .test_support()
+            .into_any_element(),
+    )
+}
+
+/// Mockups 67b-67d in the demo: an update running, done, or stopped by the installer.
+fn demo_log(ui: &mut SendingUi, state: &str) {
+    let mut log: Vec<String> = [
+        "14:42:07  0.3.6 → v0.4.0, read on GitHub",
+        "14:42:08  downloading Cleis-Server-0.4.0-ce38e51.zip",
+        "14:42:19  Cleis-Server-0.4.0-ce38e51.zip · 18.4 MB",
+        "14:42:19  matches SHA256SUMS",
+        "14:42:20  qnap/CleisServer_0.4.0_x86_64.qpkg taken out",
+        "14:42:20  the QNAP package installs (it stops this server)",
+    ]
+    .iter()
+    .map(|l| (*l).to_owned())
+    .collect();
+    ui.panel = true;
+    match state {
+        "update-done" => {
+            log.extend([
+                "14:42:31  [installer] CleisServer 0.4.0 installed".to_owned(),
+                "14:42:33  the server stopped answering: it restarts".to_owned(),
+                "14:43:19  the server answered · version 0.4.0".to_owned(),
+            ]);
+            ui.server_version = Some("0.4.0".into());
+            ui.updating = Some(("0.4.0".into(), "done".into(), None));
+            ui.took = Some(72);
+        }
+        "update-failed" => {
+            log.extend([
+                "14:42:31  [installer] Need root to install the package".to_owned(),
+                "14:42:36  [installer] exit 1".to_owned(),
+                "14:42:36  the server kept its version".to_owned(),
+            ]);
+            ui.updating = Some((
+                "0.4.0".into(),
+                "failed".into(),
+                Some("The installer ended (exit 1): Need root to install the package".into()),
+            ));
+        }
+        _ => {
+            log.push("14:42:24  [installer] Extracting…".to_owned());
+            ui.updating = Some(("0.4.0".into(), "downloading".into(), None));
+        }
+    }
+    ui.log = log;
 }

@@ -319,6 +319,9 @@ pub struct Session {
     pub fill_grace: Option<std::time::Instant>,
     /// A locked part chosen in its tab's sidebar (its card shown): "library".
     pub part_view: Option<&'static str>,
+    /// Mockup 67a: the organization (its key) whose card shows in the Library or the Calendar,
+    /// its locked head clicked.
+    pub org_card: Option<String>,
     /// Quick Access or autofill waits for the unlock method: the card is in the dialog only.
     pub part_asking: bool,
     /// This device's sync place and backups (Settings › Sync & backups).
@@ -1850,6 +1853,7 @@ impl CleisApp {
             part_unlock: None,
             fill_grace: None,
             part_view: None,
+            org_card: None,
             part_asking: false,
             sync: crate::sync::load_config(&self.path),
             sync_menu: false,

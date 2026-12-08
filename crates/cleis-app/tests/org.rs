@@ -2347,6 +2347,22 @@ fn server_update_asked_from_settings(cx: &mut TestAppContext) {
     cleis_app::update::set_latest(None);
     assert!(failed(cx), "said not updated");
     assert_eq!(version(cx).as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    // Mockups 67b-67d: the panel shows the server's own log, Close hides it, a click on the
+    // version's state shows it again.
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "srv-update-panel"));
+    let log = session(cx, &app, |s| {
+        s.org
+            .as_ref()
+            .and_then(|o| o.ui.sending.as_ref())
+            .map(|u| u.log.clone())
+            .unwrap_or_default()
+    });
+    assert!(log.iter().any(|l| l.contains("read on GitHub")), "{log:?}");
+    act(cx, h, |w, cx| w.click("srv-update-close", cx));
+    assert!(!window_has(cx, h, "srv-update-panel"));
+    act(cx, h, |w, cx| w.click("server-update-failed", cx));
+    assert!(window_has(cx, h, "srv-update-panel"));
 }
 
 /// Mockup 62 (D-200): the address in use stops answering: the sync goes on at another one that

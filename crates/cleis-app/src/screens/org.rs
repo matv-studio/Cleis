@@ -1483,60 +1483,39 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     cx,
                 )),
         );
-    let methods = section(t)
-        .child(titled(t, tr("Allowed methods"), None))
-        .child(
-            div()
-                .flex()
-                .gap(px(24.))
-                .child(
-                    div()
-                        .flex_1()
-                        .child(method(Method::AuthenticatorApp, cx))
-                        // 03/12/2026: SMS has no card any more; shown only while a server
-                        // still has `[sms]` set by hand.
-                        .when(st.methods.contains(&Method::Sms), |d| {
-                            d.child(method(Method::Sms, cx))
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .child(method(Method::Google, cx))
-                        .child(method(Method::Microsoft, cx)),
-                ),
-        );
+    // Mockup 67a: the methods allowed, a line of Signing in.
+    let signing = signing.child(
+        row(t, false)
+            .child(div().flex_1().min_w_0().child(tr("Allowed methods")))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(18.))
+                    .child(method(Method::AuthenticatorApp, cx))
+                    // 03/12/2026: SMS has no card any more; shown only while a server still
+                    // has `[sms]` set by hand.
+                    .when(st.methods.contains(&Method::Sms), |d| {
+                        d.child(method(Method::Sms, cx))
+                    })
+                    .child(method(Method::Google, cx))
+                    .child(method(Method::Microsoft, cx)),
+            ),
+    );
     // Mockups 42a-42f (D-98): what the organization asks before its spaces show. How each
     // member opens Cleis and their own vault stays theirs.
     let acc = p.access;
     let mut access = section(t)
         .child(titled(
             t,
-            &crate::trf!("Accessing {}", o.m.name),
+            &crate::trf!("Locking {}", o.m.name),
             Some(tr(
                 "Asked before the organization's spaces show. How each member opens Cleis and their own vault stays their choice.",
             )),
         ))
         .child(
             row(t, true)
-                .child(
-                    div()
-                        .id("offline-l")
-                        .flex_1()
-                        .child(tr("Offline access"))
-                        .tooltip(tip(tr("How long the organization's spaces stay readable without reaching the server"))),
-                )
-                .child(sel(
-                    "offline",
-                    160.,
-                    OFFLINE.iter().map(|(d, l)| ((*l).into(), *d == p.offline_days)).collect(),
-                    Rc::new(|app, i, cx| app.org_set_policy(|p| p.offline_days = OFFLINE[i].0, cx)),
-                    cx,
-                )),
-        )
-        .child(
-            row(t, false)
-                .child(div().flex_1().min_w_0().child(tr("Ask for authentication")))
+                .child(div().flex_1().min_w_0().child(tr("Ask to unlock")))
                 .child(
                     switch("pol-access", t, acc.on)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1548,7 +1527,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     if acc.on {
         access = access.child(
             row(t, false)
-                .child(div().flex_1().min_w_0().child(tr("With")))
+                .child(div().flex_1().min_w_0().child(tr("Unlock with")))
                 .child(sel(
                     "pol-access-with",
                     220.,
@@ -1623,6 +1602,52 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         ),
                 );
         }
+        // Mockup 67a: all of the organization, or the tabs ticked (as Settings › Account).
+        access = access.child(
+            row(t, false)
+                .child(
+                    div()
+                        .id("pol-what-l")
+                        .flex_1()
+                        .child(tr("What locks"))
+                        .tooltip(tip(tr(
+                            "Tabs: when the organization locks (asked again, inactivity), only the tabs ticked close for it; its other parts stay open. All of the organization: nothing of it shows until it is unlocked.",
+                        ))),
+                )
+                .child(div().flex().child(seg(
+                    "pol-what",
+                    t,
+                    &["All of the organization", "Tabs"],
+                    usize::from(acc.tabs),
+                    Rc::new(|app, i, cx| app.org_set_policy(|p| p.access.tabs = i == 1, cx)),
+                    cx,
+                ))),
+        );
+        if acc.tabs {
+            for (key, name, ico, what) in ORG_PARTS {
+                let on = acc.parts.has(key);
+                access = access.child(
+                    row(t, false)
+                        .id(SharedString::from(format!("pol-part-{key}")))
+                        .pl(px(40.))
+                        .cursor_pointer()
+                        .child(check_box(t, on))
+                        .child(icon(ico, 14., t.text_muted))
+                        .child(div().w(px(150.)).child(tr(name)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_faint)
+                                .child(tr(what)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.org_set_policy(move |p| p.access.parts.flip(key), cx)
+                        }))
+                        .test_support(),
+                );
+            }
+        }
         access = access
             .child(
                 row(t, false)
@@ -1695,6 +1720,29 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             );
         }
     }
+    // Mockup 67a: Offline access closes the card.
+    let access = access.child(
+        row(t, false)
+            .child(
+                div()
+                    .id("offline-l")
+                    .flex_1()
+                    .child(tr("Offline access"))
+                    .tooltip(tip(tr(
+                        "How long the organization's spaces stay readable without reaching the server",
+                    ))),
+            )
+            .child(sel(
+                "offline",
+                160.,
+                OFFLINE
+                    .iter()
+                    .map(|(d, l)| ((*l).into(), *d == p.offline_days))
+                    .collect(),
+                Rc::new(|app, i, cx| app.org_set_policy(|p| p.offline_days = OFFLINE[i].0, cx)),
+                cx,
+            )),
+    );
     let passwords = section(t)
         .child(titled(
             t,
@@ -1857,11 +1905,28 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .child(head(t, tr("Security policy")))
         .child(rules_lock("pol-lock-access", rules, access))
         .child(rules_lock("pol-lock-signing", rules, signing))
-        .child(rules_lock("pol-lock-methods", rules, methods))
         .child(passwords)
-        .child(rules_lock("pol-lock-log", rules, log))
         .child(autofill)
+        .child(rules_lock("pol-lock-log", rules, log))
 }
+
+/// The tabs an organization's lock can close (mockup 67a): key, name, icon, what is in it.
+const ORG_PARTS: [(&str, &str, &str, &str); 4] = [
+    (
+        "vault",
+        "Vault",
+        "lock",
+        "The organization's spaces and items",
+    ),
+    ("library", "Library", "book", "Its pages, tables and files"),
+    ("contacts", "Contacts", "users", "Shared contacts and types"),
+    (
+        "calendar",
+        "Calendar",
+        "calendar",
+        "Team Planning, groups, people",
+    ),
+];
 
 /// D-67: sign-in and log rules seen by an Admin without the Rules right: shown, dimmed, not
 /// clickable.
@@ -3953,7 +4018,12 @@ pub fn org_in_view(s: &Session) -> Option<&OrgSession> {
 /// The organization whose PIN is asked, when the vault shows it (its tab, or its section in the
 /// sidebar) (D-79).
 pub fn pin_shown(s: &Session) -> Option<&OrgSession> {
-    use crate::app::{Filter, Scope};
+    use crate::app::{Filter, Scope, Tab};
+    // Mockup 67a: the Library and the Calendar show it when its locked head was clicked.
+    if matches!(s.tab, Tab::Library | Tab::Calendar) {
+        let key = s.org_card.as_ref()?;
+        return s.all_orgs().find(|o| o.pin.is_some() && o.m.key() == *key);
+    }
     s.all_orgs().find(|o| {
         o.pin.is_some()
             && match (&s.scope, &s.filter) {
@@ -6437,12 +6507,14 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         // Mockups 42b, 42g (D-98): a password set by the admin; asked of a member.
-        "policy-access" => {
+        "policy-access" | "policy-tabs" => {
             if let Some(st) = app
                 .session()
                 .and_then(|s| s.org.as_mut())
                 .and_then(|o| o.state.as_mut())
             {
+                // Mockup 67a: Tabs, the Library, Vault and Calendar ticked.
+                st.policy.access.tabs = m == "policy-tabs";
                 st.policy.access.on = true;
                 st.policy.access.with = AccessWith::Password;
                 st.policy.access.idle_mins = Some(15);
@@ -7177,6 +7249,14 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         "server-update" => {
             super::sending::DEMO_UPDATE.with(|d| d.set(true));
+        }
+        "update-log" | "update-done" | "update-failed" => {
+            let state: &'static str = match m {
+                "update-done" => "update-done",
+                "update-failed" => "update-failed",
+                _ => "update-log",
+            };
+            super::sending::DEMO_LOG.with(|d| d.set(Some(state)));
         }
         // Mockups 63a, 63b: Some parts; My vault locked.
         "parts" | "parts-locked" => {

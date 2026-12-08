@@ -113,7 +113,7 @@ pub fn render(
     let tab = s.tab;
     let page: AnyElement = match tab {
         Tab::Vault => vault_page(s, &t, window, cx).into_any_element(),
-        Tab::Calendar => super::agenda::page(s, &t, cx).into_any_element(),
+        Tab::Calendar => super::agenda::page(s, &t, window, cx).into_any_element(),
         Tab::Library => super::library::page(s, &t, window, cx).into_any_element(),
         Tab::Contacts => super::contacts::page(s, &t, window, cx).into_any_element(),
         Tab::Health => super::health::page(s, &t, cx).into_any_element(),
@@ -382,6 +382,8 @@ pub fn render(
                     s.tab_dir,
                     div().flex_1().min_h_0().flex().flex_col().child(page),
                 ))
+                // Mockup 67b: the server's update, its log at the bottom.
+                .children(super::sending::update_panel(s, &t, cx))
                 // The stage's corners over what reaches them (08/12/2026: square corners showed
                 // past the rounded frame).
                 .child(crate::ui::corner_caps(10., t.chrome, t.stage_line))

@@ -3014,6 +3014,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     (`TEAM_EVENTS`), une personne décochée dans People n'y est plus.
   - En suspens : panneau de droite décalé après passage en Team puis plein écran (non reproduit
     sous Linux).
+- **D-231 (08/12/2026, maquettes 67a à 67d validées) — Onglets verrouillés par l'organisation ;
+  journal de la mise à jour du serveur.**
+  - Security policy regroupée : Locking {organisation} (Ask to unlock, Unlock with, What locks :
+    All of the organization / Tabs, cases Vault, Library, Contacts, Calendar, Offline access en
+    dernier), puis Signing in, Passwords, Autofill, Log. `AccessRule::tabs` + `LockParts`
+    (défaut : tout sauf Contacts) ; `AccessRule::locks(partie)`. Pourquoi : même logique que le
+    verrouillage par onglets des réglages privés (D-201, D-224).
+  - Appli : `Local::lock_parts` (copie de la règle, sans réseau) ; `OrgSession::closes(partie)` ;
+    `Session::hides` passe par lui pour un espace d'organisation. Un élément d'une partie non
+    verrouillée reste visible tant que l'accès n'est pas ouvert. Library et Calendar : une ligne
+    d'organisation verrouillée montre le cadenas ; son clic pose `Session::org_card` et la page
+    montre la carte d'accès (`org::pin_shown`).
+  - Mise à jour du serveur : le serveur garde un journal (`Status::log`, heures, sortie de
+    l'installateur QNAP suivie jusqu'à `CLEIS-EXIT`, échec si l'installateur finit sans
+    redémarrage) ; l'appli ouvre un volet en bas de la page Server (`srv-update-panel` : étapes,
+    journal, Copy, Hide / Close), suivi chaque seconde, 10 min au plus. L'étiquette d'état
+    (Updating, Update available, Update failed, Up to date) rouvre le volet. Le serveur du NAS
+    doit être mis en 0.4.0 une fois à la main pour en profiter.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

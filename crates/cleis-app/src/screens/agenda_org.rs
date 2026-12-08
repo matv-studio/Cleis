@@ -219,6 +219,10 @@ pub fn shows_event(s: &Session, e: &Event, shown: &[MemberId]) -> bool {
     if !is_calendar(&s.agenda, e.space) {
         return true;
     }
+    // Mockup 67a: its organization locked, with its Calendar.
+    if s.hides("calendar", e.space) {
+        return false;
+    }
     let me = me_in(s, e.space);
     me.is_some_and(|m| e.involves(m))
         || (e.team && s.prefs.calendar.team)
@@ -231,6 +235,9 @@ pub fn shows_task(s: &Session, t: &Task, shown: &[MemberId]) -> bool {
     if !is_calendar(&s.agenda, t.space) {
         return true;
     }
+    if s.hides("calendar", t.space) {
+        return false;
+    }
     let me = me_in(s, t.space);
     me.is_some_and(|m| t.done_by(m)) || shown.iter().any(|m| t.done_by(*m))
 }
@@ -239,6 +246,9 @@ pub fn shows_task(s: &Session, t: &Task, shown: &[MemberId]) -> bool {
 pub fn my_task(s: &Session, t: &Task) -> bool {
     if !is_calendar(&s.agenda, t.space) {
         return true;
+    }
+    if s.hides("calendar", t.space) {
+        return false;
     }
     me_in(s, t.space).is_some_and(|m| t.done_by(m))
 }
@@ -385,6 +395,29 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         d = d.child(div().relative().child(share_menu(s, t, cx)));
     }
     for o in s.all_orgs() {
+        // Mockup 67a: the organization locked with its Calendar: a lock; its card on a click.
+        if o.closes("calendar") {
+            let key = o.m.key();
+            d = d.child(
+                row_base(format!("cal-team-{key}"), t)
+                    .child(icon("lock", 13., t.text_muted))
+                    .child(div().flex_1().min_w_0().child(tr("Team Planning")))
+                    .child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .child(o.m.name.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.org_card = Some(key.clone());
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
+            continue;
+        }
         d = d.child(
             solo_look(
                 row_base(format!("cal-team-{}", o.m.key()), t),
@@ -1279,6 +1312,7 @@ pub fn mirror_items(s: &Session, m: MemberId, day: i64) -> Vec<&MirrorItem> {
         .mirrors
         .iter()
         .filter(|x| x.member == m && x.share != Share::Nobody)
+        .filter(|x| x.space.is_none_or(|sp| !s.hides("calendar", sp)))
         .flat_map(|x| x.items.iter())
         .filter(|i| (i.day..=i.end_day.max(i.day)).contains(&day))
         .collect()
@@ -1419,7 +1453,7 @@ fn person_line(
             .agenda
             .tasks
             .iter()
-            .filter(|k| tasks && k.on(day) && k.done_by(m))
+            .filter(|k| tasks && k.on(day) && k.done_by(m) && !s.hides("calendar", k.space))
         {
             cell = cell.child(team_card(
                 &lane,
@@ -1455,12 +1489,12 @@ fn person_line(
                     cx,
                 ));
             }
-            for k in s
-                .agenda
-                .tasks
-                .iter()
-                .filter(|k| tasks && k.on(day) && !is_calendar(&s.agenda, k.space))
-            {
+            for k in s.agenda.tasks.iter().filter(|k| {
+                tasks
+                    && k.on(day)
+                    && !is_calendar(&s.agenda, k.space)
+                    && !s.hides("calendar", k.space)
+            }) {
                 cell = cell.child(team_card(
                     &lane,
                     s,

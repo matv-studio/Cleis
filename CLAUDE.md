@@ -605,4 +605,11 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 - Préférences (D-225) : `Vault::set_preferences(&mut p)` date chaque réglage changé ;
   `sync::reload` fusionne (`Preferences::merged`) et écrit par `put_preferences`. Un réglage
   propre à cet ordinateur ne va pas dans `Preferences`.
+- Onglets verrouillés par l'organisation (D-231) : `AccessRule::locks(partie)` côté règle,
+  `OrgSession::closes(partie)` côté appli (jamais `pin.is_some()` seul pour cacher une partie) ;
+  `Session::hides` le fait pour un espace d'organisation. Carte d'accès dans Library / Calendar :
+  `Session::org_card` + `org::pin_shown`. Essai : `organization_locks_its_tabs` (installer
+  `demo::org(s)` après `demo_open`, qui n'a pas d'organisation).
+- Journal de mise à jour du serveur (D-231) : lignes de l'appli en anglais (les étapes du volet
+  les repèrent), `SendingUi::panel` / `log` ; démo `--menu update-log|update-done|update-failed`.
 
