@@ -42,6 +42,8 @@ pub struct TableUi {
     pub settings: Option<PageId>,
     /// The menu of a table's filters; the menu adding a view; adding a field.
     pub filter_menu: Option<PageId>,
+    /// A view tab's right-click menu (08/12/2026): Rename, Delete.
+    pub view_ctx: Option<(PageId, String)>,
     pub view_menu: Option<PageId>,
     pub add_field: Option<PageId>,
     /// The Columns panel just closed by a click elsewhere (that click must not open it again).
@@ -415,10 +417,18 @@ pub fn embedded(
     let Some(n) = s.library.nodes.get(&table) else {
         return div().text_color(t.text_faint).child(tr("Table removed"));
     };
-    let v = b
-        .view
-        .as_deref()
-        .and_then(|w| n.views.iter().find(|v| v.id == w))
+    // The view chosen for the table (its tabs below), else the block's own, else the first.
+    let v = s
+        .prefs
+        .library
+        .views
+        .get(&table.to_string())
+        .and_then(|w| n.views.iter().find(|v| &v.id == w))
+        .or_else(|| {
+            b.view
+                .as_deref()
+                .and_then(|w| n.views.iter().find(|v| v.id == w))
+        })
         .or_else(|| n.views.first());
     let _ = page;
     div()
@@ -442,17 +452,12 @@ pub fn embedded(
                         .hover(|d| d.underline())
                         .child(title_of(&s.library, table)),
                 )
-                .when_some(v, |d, v| {
-                    d.child(
-                        div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
-                            .child(v.name.clone()),
-                    )
-                })
                 .on_click(cx.listener(move |this, _, window, cx| this.open_page(table, window, cx)))
                 .test_support(),
         )
+        // 08/12/2026 (user's request): the table's whole bar (views, lock, filter, search,
+        // columns, New) in the page too, without opening the table.
+        .child(toolbar(s, table, n, v, t, cx).px(px(0.)).mb(px(6.)))
         .child({
             // Wider than the page: it scrolls sideways, its bar under it (D-154).
             let h = s
@@ -601,6 +606,71 @@ fn toolbar(
                                         .when(!before, |d| d.right(px(-2.))),
                                 )
                             })
+                        })
+                        // Right-click (08/12/2026): Rename, Delete the view.
+                        .when(!locked, |d| {
+                            let vid = view.id.clone();
+                            d.on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(s) = this.session() {
+                                        s.library.table.view_ctx = Some((id, vid.clone()));
+                                    }
+                                    cx.notify();
+                                }),
+                            )
+                        })
+                        .when(ui.view_ctx.as_ref() == Some(&(id, view.id.clone())), |d| {
+                            let (v1, v2) = (view.id.clone(), view.id.clone());
+                            let last = n.views.len() <= 1;
+                            let m = menu_box(t)
+                                .w(px(180.))
+                                .id("lib-view-ctx")
+                                .child(
+                                    menu_item(
+                                        "lib-view-rename",
+                                        t,
+                                        Some("pen"),
+                                        tr("Rename"),
+                                        false,
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if let Some(s) = this.session() {
+                                            s.library.table.view_ctx = None;
+                                        }
+                                        this.start_lib_rename(
+                                            Renaming::View(id, v1.clone()),
+                                            window,
+                                            cx,
+                                        );
+                                    }))
+                                    .test_support(),
+                                )
+                                .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                                .child(
+                                    menu_item(
+                                        "lib-view-delete",
+                                        t,
+                                        Some("trash"),
+                                        tr("Delete view"),
+                                        true,
+                                    )
+                                    .when(last, |d| {
+                                        d.opacity(0.45)
+                                            .tooltip(tip(tr("A table keeps one view at least")))
+                                    })
+                                    .when(!last, |d| {
+                                        d.on_click(cx.listener(move |this, _, _, cx| {
+                                            this.delete_view(id, &v2, cx)
+                                        }))
+                                    })
+                                    .test_support(),
+                                );
+                            d.child(popup_below_left(
+                                menu_in("lib-vctx-in", div().child(m)),
+                                px(28.),
+                            ))
                         })
                         .on_click(cx.listener(
                             move |this, ev: &gpui_kit::ClickEvent, window, cx| {
@@ -4837,6 +4907,36 @@ impl CleisApp {
             },
             cx,
         );
+    }
+
+    /// A view deleted from its tab's right-click menu (08/12/2026); the table keeps one.
+    pub fn delete_view(&mut self, table: PageId, view: &str, cx: &mut Context<Self>) {
+        let left = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&table))
+            .map_or(0, |n| n.views.len());
+        if let Some(s) = self.session() {
+            s.library.table.view_ctx = None;
+        }
+        if left <= 1 {
+            cx.notify();
+            return;
+        }
+        let v = view.to_owned();
+        self.lib_change(table, |d| d.remove_view(&v), cx);
+        let key = table.to_string();
+        let shown = self
+            .session()
+            .is_some_and(|s| s.prefs.library.views.get(&key).is_some_and(|x| x == view));
+        if shown {
+            self.update_prefs(
+                move |p| {
+                    p.library.views.remove(&key);
+                },
+                cx,
+            );
+        }
+        cx.notify();
     }
 
     fn add_view(&mut self, table: PageId, k: ViewKind, cx: &mut Context<Self>) {

@@ -2932,6 +2932,26 @@ pub fn library_shot(
                 }
             }
         }
+        // 08/12/2026: a table shown in a page, with its whole bar; "view-ctx": a tab's menu.
+        "table-in-page" | "view-ctx" => {
+            if let (Some(p), Some(table)) = (find(app, "Notes"), find(app, "Projects")) {
+                let mut b =
+                    cleis_core::library::Block::new(cleis_core::library::BlockKind::TableView, "");
+                b.target = Some(cleis_core::library::Target::Page(table).key());
+                app.lib_change(
+                    p,
+                    |d| d.insert(cleis_core::library::Place::End, &b).map(|_| ()),
+                    cx,
+                );
+                app.open_page(p, window, cx);
+                if what == "view-ctx"
+                    && let Some(s) = app.session()
+                    && let Some(v) = s.library.nodes.get(&table).and_then(|n| n.views.get(1))
+                {
+                    s.library.table.view_ctx = Some((table, v.id.clone()));
+                }
+            }
+        }
         "rich" | "textbar" | "grid-menu" => {
             if let Some(p) = find(app, "Camera kit") {
                 app.open_page(p, window, cx);

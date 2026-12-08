@@ -3031,5 +3031,7 @@
   "End-to-end; its members are changed by its owner only, other admins do not see it": "De bout en bout ; ses membres ne sont changés que par son propriétaire, les autres admins ne le voient pas",
   "Members changed by its owner only; other admins do not see it": "Membres changés par son propriétaire seulement ; les autres admins ne le voient pas",
   "Table with columns": "Tableau avec colonnes",
-  "Rows with your own columns and boxes to tick": "Des lignes, vos colonnes et des cases à cocher"
+  "Rows with your own columns and boxes to tick": "Des lignes, vos colonnes et des cases à cocher",
+  "Delete view": "Supprimer la vue",
+  "A table keeps one view at least": "Un tableau garde au moins une vue"
 }

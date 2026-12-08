@@ -1411,6 +1411,7 @@ pub fn menu_open(s: &Session) -> bool {
         || lt.field_menu.is_some()
         || lt.filter_menu.is_some()
         || lt.view_menu.is_some()
+        || lt.view_ctx.is_some()
         || lt.add_field.is_some()
         || s.agenda.new_menu
         || s.agenda.bell
@@ -3184,6 +3185,7 @@ impl CleisApp {
             lt.field_menu = None;
             lt.filter_menu = None;
             lt.view_menu = None;
+            lt.view_ctx = None;
             lt.add_field = None;
         }
         s.filter_menu = false;
@@ -3489,6 +3491,7 @@ impl CleisApp {
             || lt.field_menu.is_some()
             || lt.filter_menu.is_some()
             || lt.view_menu.is_some()
+            || lt.view_ctx.is_some()
             || lt.add_field.is_some();
         let closed = if s.agenda.cal_rename.is_some() {
             // Mockup 59i: Esc leaves the name as it was.
@@ -3528,6 +3531,7 @@ impl CleisApp {
             lt.pick = None;
             lt.field_menu = None;
             lt.filter_menu = None;
+            lt.view_ctx = None;
             lt.view_menu = None;
             lt.add_field = None;
             true

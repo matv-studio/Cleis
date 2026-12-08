@@ -13445,3 +13445,48 @@ fn slash_table_with_boxes_leaves_the_page_with_its_item(cx: &mut TestAppContext)
     app.update(cx, |a, cx| a.restore_page(table, cx));
     assert!(shows(cx), "back in its page");
 }
+
+/// 08/12/2026: a view deleted from its tab's right-click menu; the last one stays. A table in a
+/// page shows its whole bar there (views, filter, columns, New).
+#[gpui_kit::test]
+fn views_deleted_by_right_click_and_bar_in_a_page(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = page_named(cx, &app, "Projects");
+    open_lib_page(cx, h, &app, table);
+    let views = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&table]
+                .views
+                .iter()
+                .map(|v| v.id.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = views(cx);
+    assert!(before.len() > 1);
+    let second = before[1].clone();
+    act(cx, h, |w, cx| {
+        w.right_click(format!("lib-view-{second}"), cx)
+    });
+    act(cx, h, |w, cx| w.click("lib-view-delete", cx));
+    let after = views(cx);
+    assert_eq!(after.len(), before.len() - 1);
+    assert!(!after.contains(&second));
+    // A page showing the table: its bar is there.
+    let page = page_named(cx, &app, "Shoot day");
+    open_lib_page(cx, h, &app, page);
+    app.update(cx, |a, cx| {
+        let mut b = cleis_core::library::Block::new(cleis_core::library::BlockKind::TableView, "");
+        b.target = Some(cleis_core::library::Target::Page(table).key());
+        a.lib_change(
+            page,
+            |d| d.insert(cleis_core::library::Place::End, &b).map(|_| ()),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "lib-filter"));
+    assert!(window_has(cx, h, &format!("lib-view-{}", after[0])));
+}

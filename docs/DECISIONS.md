@@ -2970,6 +2970,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   l'arbre quitte aussi les pages qui le montrent, tableaux compris et à toute profondeur
   (`every_block`) ; restauré, le tableau propre d'une page y revient. Le filtre des tableaux est
   dessiné comme celui du Vault (titre par colonne, une ligne et une case par valeur).
+- **D-227 (08/12/2026, demande de l'utilisateur) — Tableau dans une page : toute sa barre ; vues
+  supprimées au clic droit.** Un tableau montré dans une page (`lib_table::embedded`) porte la
+  barre du tableau (`toolbar` : vues, verrou, filtre, recherche, colonnes, New) ; la vue montrée
+  est celle choisie pour le tableau (`prefs.library.views`), sinon celle du bloc. Clic droit sur
+  un onglet de vue : Rename, Delete view (`LibTableUi::view_ctx`, `delete_view` ; la dernière vue
+  reste).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
