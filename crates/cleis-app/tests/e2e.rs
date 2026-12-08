@@ -13450,6 +13450,27 @@ fn slash_table_with_boxes_leaves_the_page_with_its_item(cx: &mut TestAppContext)
     assert!(!shows(cx), "gone from the page with the item");
     app.update(cx, |a, cx| a.restore_page(table, cx));
     assert!(shows(cx), "back in its page");
+    // The other way (08/12/2026): the block deleted from its own right-click menu (on the
+    // table's bar, not its text), the table leaves the tree; Ctrl+Z brings both back.
+    let trashed = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&table].meta.trashed.is_some()
+        })
+    };
+    act(cx, h, |w, cx| w.right_click("lib-filter", cx));
+    assert!(
+        window_has(cx, h, "cx-blk-delete"),
+        "the block's menu, not the page's"
+    );
+    assert!(!window_has(cx, h, "cx-lib-new-page"));
+    act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
+    assert!(!shows(cx));
+    assert!(trashed(cx), "the table follows its block to the trash");
+    assert!(!window_has(cx, h, &format!("lib-node-{table}")));
+    app.update(cx, |a, cx| a.lib_undo(false, cx));
+    assert!(shows(cx));
+    assert!(!trashed(cx), "back with Ctrl+Z");
 }
 
 /// 08/12/2026: a view deleted from its tab's right-click menu; the last one stays. A table in a
@@ -13495,4 +13516,107 @@ fn views_deleted_by_right_click_and_bar_in_a_page(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(window_has(cx, h, "lib-filter"));
     assert!(window_has(cx, h, &format!("lib-view-{}", after[0])));
+}
+
+/// 08/12/2026: Shift+Enter in a toggle makes a toggle below it, at its level; in a list, Enter
+/// after Tab makes the next item at the same depth (never a dead end).
+#[gpui_kit::test]
+fn toggles_and_lists_go_on_with_the_keyboard(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Keys", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let (toggle, bullet) = app.update(cx, |a, cx| {
+        let t = Block::new(BlockKind::Toggle, "Open me");
+        let b = Block::new(BlockKind::Bullet, "First");
+        let ids = (t.id.clone(), b.id.clone());
+        a.lib_change(
+            page,
+            |d| {
+                d.insert(Place::End, &t)?;
+                d.insert(Place::End, &b).map(|_| ())
+            },
+            cx,
+        );
+        ids
+    });
+    let blocks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page].blocks.clone()
+        })
+    };
+    let editing = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.editing.as_ref().map(|e| e.block.clone())
+        })
+    };
+    // Toggle: Shift+Enter, a toggle below, at its level, the cursor in it.
+    act(cx, h, |w, cx| w.click(format!("blk-text-{toggle}"), cx));
+    act(cx, h, |w, cx| w.press("end", cx));
+    act(cx, h, |w, cx| w.press("shift-enter", cx));
+    let b = blocks(cx);
+    let at = b.iter().position(|x| x.id == toggle).unwrap();
+    assert_eq!(b[at].kind, BlockKind::Toggle);
+    assert_eq!(b[at + 1].kind, BlockKind::Toggle, "{:?}", b);
+    assert_eq!(editing(cx).as_deref(), Some(b[at + 1].id.as_str()));
+    act(cx, h, |w, cx| w.input("Second toggle", cx));
+    // From a line written inside a toggle: Shift+Enter leaves it, a toggle after the toggle.
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("Inside", cx));
+    act(cx, h, |w, cx| w.press("shift-enter", cx));
+    act(cx, h, |w, cx| w.input("Third toggle", cx));
+    let b = blocks(cx);
+    let at = b.iter().position(|x| x.id == toggle).unwrap();
+    let second = &b[at + 1];
+    assert_eq!(second.text, "Second toggle");
+    assert_eq!(second.children.len(), 1, "{b:?}");
+    assert_eq!(second.children[0].text, "Inside");
+    assert_eq!(b[at + 2].kind, BlockKind::Toggle, "{b:?}");
+    assert_eq!(b[at + 2].text, "Third toggle");
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // List: Enter, Tab, text, Enter: the next item at the same depth.
+    act(cx, h, |w, cx| w.click(format!("blk-text-{bullet}"), cx));
+    act(cx, h, |w, cx| w.press("end", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.press("tab", cx));
+    act(cx, h, |w, cx| w.input("Sub one", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("Sub two", cx));
+    let b = blocks(cx);
+    let first = b.iter().find(|x| x.id == bullet).unwrap();
+    let subs: Vec<_> = first
+        .children
+        .iter()
+        .map(|c| (c.kind, c.text.clone()))
+        .collect();
+    assert_eq!(
+        subs,
+        vec![
+            (BlockKind::Bullet, "Sub one".to_string()),
+            (BlockKind::Bullet, "Sub two".to_string())
+        ],
+        "{b:?}"
+    );
+    // An empty sub-item and Enter: back to the first level, still a bullet.
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("Back out", cx));
+    let b = blocks(cx);
+    let at = b.iter().position(|x| x.id == bullet).unwrap();
+    assert_eq!(b[at + 1].kind, BlockKind::Bullet, "{b:?}");
+    assert_eq!(b[at + 1].text, "Back out");
 }

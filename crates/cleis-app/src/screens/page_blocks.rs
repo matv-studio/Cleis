@@ -1241,6 +1241,16 @@ fn block_row(
         .id(SharedString::from(format!("blk-{id}")))
         .group(group.clone())
         .relative()
+        // 08/12/2026: a right-click anywhere on a block (a table, a picture, its margins…),
+        // selected or not, opens its menu, never the page's; a part with a menu of its own
+        // (a cell, a row, a view) keeps it.
+        .on_mouse_down(MouseButton::Right, {
+            let bid = id.clone();
+            cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_block_menu(page, &bid, ev.position, window, cx)
+            })
+        })
         .child(crate::marquee::mark("lib", id.clone()))
         // The table of contents scrolls to a heading by where it was drawn (D-171).
         .when(
@@ -3330,6 +3340,23 @@ impl CleisApp {
             let st = input.read(cx);
             (st.value().to_string(), st.selected_range())
         };
+        // An empty sub-item goes back one level, still an item (08/12/2026, as Notion does).
+        let nested = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| owner_kind(&n.blocks, &block))
+            .is_some_and(|k| k.is_list());
+        if text.is_empty() && b.kind.is_list() && nested {
+            let cur = input.read(cx).cursor();
+            let moved = self.lib_change(page, |d| d.indent(&block, true), cx);
+            if moved == Some(true) {
+                if let Some(s) = self.session() {
+                    s.library.editing = None;
+                }
+                self.edit_block(page, &block, Some(cur), window, cx);
+                return;
+            }
+        }
         // An empty list item ends the list.
         if text.is_empty() && b.kind.continues() {
             self.lib_change(page, |d| d.set_kind(&block, BlockKind::Text), cx);
@@ -3586,14 +3613,24 @@ impl CleisApp {
         let Some((page, block, input)) = self.editing_of() else {
             return false;
         };
-        let is_toggle = self
+        // In the toggle's title, the new one follows it; in a line inside it (08/12/2026), the
+        // new one follows the toggle that holds the line.
+        let Some(after_id) = self
             .session()
             .and_then(|s| s.library.nodes.get(&page))
-            .and_then(|n| n.doc.block(&block))
-            .is_some_and(|b| b.kind == BlockKind::Toggle);
-        if !is_toggle {
+            .and_then(|n| {
+                let b = n.doc.block(&block)?;
+                if b.kind == BlockKind::Toggle {
+                    Some(block.clone())
+                } else if b.kind == BlockKind::Text {
+                    owner_toggle(&n.blocks, &block)
+                } else {
+                    None
+                }
+            })
+        else {
             return false;
-        }
+        };
         let (text, cur) = {
             let st = input.read(cx);
             (st.value().to_string(), st.selected_range())
@@ -3608,11 +3645,16 @@ impl CleisApp {
         };
         let nb = Block::new(BlockKind::Toggle, &after);
         let new_id = nb.id.clone();
+        let inside = after_id != block;
         self.lib_change(
             page,
             |d| {
                 d.set_text(&block, &before)?;
-                d.insert(Place::After(block.clone()), &nb)
+                // An empty line left inside the toggle goes.
+                if inside && before.is_empty() {
+                    d.remove(&block)?;
+                }
+                d.insert(Place::After(after_id.clone()), &nb)
             },
             cx,
         );
@@ -6035,6 +6077,19 @@ impl CleisApp {
 }
 
 /// The kind of the block whose children hold `id` (None at the page's top).
+/// The toggle whose content holds the block `id` directly.
+fn owner_toggle(blocks: &[Block], id: &str) -> Option<String> {
+    for b in blocks {
+        if b.kind == BlockKind::Toggle && b.children.iter().any(|c| c.id == id) {
+            return Some(b.id.clone());
+        }
+        if let Some(t) = owner_toggle(&b.children, id) {
+            return Some(t);
+        }
+    }
+    None
+}
+
 fn owner_kind(blocks: &[Block], id: &str) -> Option<BlockKind> {
     for b in blocks {
         if b.children.iter().any(|c| c.id == id) {

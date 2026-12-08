@@ -706,10 +706,16 @@ pub fn made_follow(s: &mut Session, host: PageId) {
             continue;
         }
         let key = Target::Page(*made).key();
+        // Its block, or any block of the page that shows it (08/12/2026: the "/" block is
+        // replaced by the one that shows the table, which made a restored table go back to
+        // the trash).
         let shown = n
             .doc
             .block(block)
-            .is_some_and(|b| b.target.as_deref() == Some(key.as_str()));
+            .is_some_and(|b| b.target.as_deref() == Some(key.as_str()))
+            || every_block(&n.blocks)
+                .into_iter()
+                .any(|b| b.target.as_deref() == Some(key.as_str()));
         let gone = s
             .library
             .nodes
@@ -737,9 +743,9 @@ pub fn folder_targets(s: &Session, page: PageId) -> std::collections::HashSet<Pa
         .nodes
         .get(&page)
         .map(|n| {
-            n.blocks
-                .iter()
-                .filter(|b| b.kind == BlockKind::Folder)
+            every_block(&n.blocks)
+                .into_iter()
+                .filter(|b| shows_own(b.kind))
                 .filter_map(|b| match b.target.as_deref().and_then(Target::parse) {
                     Some(Target::Page(p)) => Some(p),
                     _ => None,
@@ -747,6 +753,11 @@ pub fn folder_targets(s: &Session, page: PageId) -> std::collections::HashSet<Pa
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Blocks that show an item made in the page: a folder, a table (08/12/2026).
+fn shows_own(k: BlockKind) -> bool {
+    matches!(k, BlockKind::Folder | BlockKind::TableView)
 }
 
 /// 07/12/2026 (user's request): a media folder made in a page goes to the trash with the block
@@ -762,9 +773,8 @@ pub fn folders_follow(
         s.library.nodes.iter().any(|(id, n)| {
             *id != page
                 && n.meta.trashed.is_none()
-                && n.blocks.iter().any(|b| {
-                    b.kind == BlockKind::Folder
-                        && b.target.as_deref() == Some(Target::Page(f).key().as_str())
+                && every_block(&n.blocks).into_iter().any(|b| {
+                    shows_own(b.kind) && b.target.as_deref() == Some(Target::Page(f).key().as_str())
                 })
         })
     };
@@ -773,7 +783,7 @@ pub fn folders_follow(
     for f in before.difference(&after) {
         if let Some(n) = s.library.nodes.get(f)
             && n.meta.parent == Some(page)
-            && n.meta.kind == NodeKind::Folder
+            && matches!(n.meta.kind, NodeKind::Folder | NodeKind::Table)
             && n.meta.trashed.is_none()
             && !shown_elsewhere(s, *f)
         {
@@ -5050,18 +5060,23 @@ impl CleisApp {
         // is known (its keeper made before the order was kept).
         let mut done = false;
         let mut id = s.library.open;
+        // The folders and tables the page showed before the step (08/12/2026: taken after it,
+        // they never differed, and a table or folder stayed in the trash).
+        let mut shown = None;
         loop {
-            let lib = &mut s.library;
             let next = if redo {
-                lib.redo_order.pop()
+                s.library.redo_order.pop()
             } else {
-                lib.undo_order.pop()
+                s.library.undo_order.pop()
             };
             let Some(p) = next else { break };
+            let before = folder_targets(s, p);
+            let lib = &mut s.library;
             let Some(u) = lib.undo.get_mut(&p) else {
                 continue;
             };
             if if redo { u.redo() } else { u.undo() } {
+                shown = Some(before);
                 if redo {
                     lib.undo_order.push(p);
                 } else {
@@ -5075,7 +5090,7 @@ impl CleisApp {
         let Some(id) = id else {
             return false;
         };
-        let folders = folder_targets(s, id);
+        let folders = shown.unwrap_or_else(|| folder_targets(s, id));
         if !done && let Some(u) = s.library.undo.get_mut(&id) {
             done = if redo { u.redo() } else { u.undo() };
         }
