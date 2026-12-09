@@ -633,4 +633,11 @@ exactement ceci (seul le numéro de version change) :
   social-label|social-cell|social-void|social-filter|social-wrap|social-month`.
 - Vues : `View::off` (masquée), `View::wrap` ; tout nouvel onglet se compte parmi les visibles
   (`shown_views` dans `toolbar`). Vues par mois d'un planning : `follow_month_views`.
-
+- Listes longues (D-233) : table et cartes des Contacts en `uniform_list` (`Scrolls::contacts`,
+  `Scrolls::cards`, une ligne = `contact_row` ; carte de hauteur fixe `CARD_H`) ; jamais une
+  boucle qui dessine tous les contacts. `contacts::duplicates(s)` est gardé dans
+  `Session::dups_seen` (clé : id et `updated` de chaque contact) : un changement de contact doit
+  toucher `updated`.
+- Windows Hello absent (D-233) : `opening::hello_check` passe par
+  `cleis_autofill::unlock::account_password_check` (boîte de Windows + `LogonUserW`) ;
+  `opening::hello_by_password()` change le libellé. Ne se vérifie que sur un vrai PC.

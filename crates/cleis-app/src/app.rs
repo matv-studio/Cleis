@@ -226,6 +226,10 @@ pub struct Session {
     /// Items in the trash (restorable until emptied).
     pub trash: Vec<Entry>,
     pub contacts: Vec<Contact>,
+    /// The duplicates found among the contacts, kept while they are unchanged (09/12/2026:
+    /// looked for at every frame, they slowed 3,000 contacts down).
+    pub dups_seen:
+        std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<cleis_core::dedupe::DuplicateGroup>>)>>,
     pub spaces: Vec<SpaceInfo>,
     pub columns: Vec<ColumnDef>,
     /// The contacts' types (D-159).
@@ -1804,6 +1808,7 @@ impl CleisApp {
             entries,
             trash,
             contacts,
+            dups_seen: Default::default(),
             spaces,
             columns,
             contact_types,

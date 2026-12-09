@@ -3177,6 +3177,8 @@ impl CleisApp {
             lt.pick = None;
             lt.field_menu = None;
             lt.filter_menu = None;
+            // Its Views submenu closes with it (09/12/2026).
+            lt.views_sub = None;
             lt.view_menu = None;
             lt.view_ctx = None;
             lt.add_field = None;
@@ -3542,6 +3544,8 @@ impl CleisApp {
             lt.pick = None;
             lt.field_menu = None;
             lt.filter_menu = None;
+            // Its Views submenu closes with it (09/12/2026).
+            lt.views_sub = None;
             lt.view_ctx = None;
             lt.view_menu = None;
             lt.add_field = None;

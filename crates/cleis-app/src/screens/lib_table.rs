@@ -897,6 +897,9 @@ fn toolbar(
                 .id(SharedString::from(format!("lib-views-x-{id}")))
                 .flex_1()
                 .min_w_0()
+                // A flex row with a child at its own width: a block child took the strip's
+                // width, so nothing ran past it and the wheel had nothing to scroll (09/12/2026).
+                .flex()
                 .overflow_x_scroll()
                 .restrict_scroll_to_axis()
                 .track_scroll(&h)
@@ -913,17 +916,20 @@ fn toolbar(
                     cx.stop_propagation();
                 })
                 .child(
-                    s.library.flip.fitted(crate::ui::slide_layer(
-                        &format!("lib-views-{id}"),
-                        shown_views
-                            .iter()
-                            .position(|x| v.is_some_and(|v| v.id == x.id))
-                            .unwrap_or(0),
-                        tabs,
-                        0.,
-                        t.surface_active,
-                        RADIUS_SM,
-                    )),
+                    s.library
+                        .flip
+                        .fitted(crate::ui::slide_layer(
+                            &format!("lib-views-{id}"),
+                            shown_views
+                                .iter()
+                                .position(|x| v.is_some_and(|v| v.id == x.id))
+                                .unwrap_or(0),
+                            tabs,
+                            0.,
+                            t.surface_active,
+                            RADIUS_SM,
+                        ))
+                        .flex_none(),
                 )
         })
         .child(
@@ -5649,6 +5655,7 @@ impl CleisApp {
             };
             let was = *slot;
             ui.filter_menu = None;
+            ui.views_sub = None;
             ui.view_menu = None;
             ui.add_field = None;
             ui.field_menu = None;
@@ -5672,6 +5679,7 @@ impl CleisApp {
                 Some(k)
             };
             ui.filter_menu = None;
+            ui.views_sub = None;
             ui.view_menu = None;
             ui.add_field = None;
         }

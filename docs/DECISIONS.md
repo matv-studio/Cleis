@@ -3057,6 +3057,39 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     politique ne le coche pas. Une politique enregistrée sur un serveur 0.3.9 a perdu ses onglets
     (champs inconnus) : la réenregistrer.
 
+- **D-233 (09/12/2026, retours de 14:32 et 15:07 sur la 0.4.1) — listes longues, import
+  des contacts d'une organisation, Windows Hello absent, menus de la Library.** 3 000 contacts :
+  chaque image recherchait les doublons (`dedupe::find_duplicates`, noms repliés à chaque paire :
+  25 s par image en debug avec des noms de même initiale). Les noms sont repliés une fois
+  (`NameKeys`) et les groupes gardés dans `Session::dups_seen` tant que les contacts (id, `updated`)
+  et les paires écartées ne changent pas. La table et les cartes des Contacts passent par
+  `uniform_list` (`Scrolls::contacts`, `Scrolls::cards`, cartes de hauteur fixe, autant par rangée
+  que la largeur mesurée en tient : `ContactsUi::cards_w`) : 50 ms par image. Le Vault était déjà
+  en `uniform_list` (130 ms par image avec 3 000 éléments en debug) : rien à changer. Import des
+  contacts depuis la section d'une organisation : vers son « Uncategorized », sinon son premier
+  dossier où le membre écrit, sinon un « Uncategorized » créé par un admin (comme un nouveau
+  contact) ; il partait dans My contacts. Organisation en Windows Hello sur un PC sans Hello :
+  le mot de passe de la session Windows, demandé par la boîte de Windows
+  (`CredUIPromptForWindowsCredentialsW`, compte courant) et vérifié par `LogonUserW` (compte
+  Microsoft : nom en UPN ; trois essais), comme macOS demande le mot de passe du Mac sans
+  Touch ID (`cleis_autofill::unlock::account_password_check`, bouton « Open with the Windows
+  password »). Library : les onglets des vues défilent de côté à la molette (l'enveloppe des
+  onglets, un bloc, prenait la largeur de la bande : rien ne dépassait) ; le sous-menu Views se
+  ferme avec Filter ; les publications d'un Social media planning ne sont plus proposées comme
+  projets (formulaire Event / Task). En suspens : essai réel du mot de passe Windows (compte
+  local et compte Microsoft) sur un PC sans Windows Hello.
+- **D-234 (09/12/2026, maquettes 69a à 69e validées à 15:3x) — à faire.** 69a : vues des mois
+  et années passés décochées par défaut, rangées sous « Past » (repliée) dans Filter › Views.
+  69b : bouton Page au coin haut droit de la case au survol, titre jusqu'au bout de la case.
+  69c / 69c2 : Shared sync sous Sync ; « New shared sync » ouvre le menu des places ; onglets et
+  dossiers partagés choisis, et modifiables ensuite (« ··· › What is shared »). 69d : contacts
+  d'une organisation tenus dans une boîte mail (Outlook, Google), connexion scellée dans
+  l'organisation (tout ordinateur d'admin synchronise), choix « Read only » ou « Read and
+  write ». 69e : par compte, « Read only » ou « Read and write » (My calendar écrit dans le
+  calendrier choisi), puis un interrupteur pour partager ou non les tâches. Team Planning : la
+  ligne de la barre latérale du calendrier masquée quand la vue Team (personnes, groupes) est
+  choisie.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

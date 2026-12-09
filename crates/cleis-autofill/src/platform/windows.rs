@@ -509,6 +509,150 @@ pub fn hello_sign(name: &str, challenge: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out.to_vec())
 }
 
+/// Windows Hello not set up (09/12/2026, as macOS asks the Mac's password without Touch ID):
+/// Windows' own credential prompt, for the account signed in, then its password checked by a
+/// logon that is closed at once. Blocks until the prompt closes.
+pub fn account_password_check(caption: &str, message: &str) -> Result<(), String> {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE};
+    use windows::Win32::Security::Credentials::{
+        CRED_PACK_PROTECTED_CREDENTIALS, CREDUI_INFOW, CREDUIWIN_ENUMERATE_CURRENT_USER,
+        CREDUIWIN_GENERIC, CredUIPromptForWindowsCredentialsW, CredUnPackAuthenticationBufferW,
+    };
+    use windows::Win32::Security::{
+        LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, LogonUserW,
+    };
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::core::{HSTRING, PCWSTR, PWSTR};
+    let caption = HSTRING::from(caption);
+    let message = HSTRING::from(message);
+    let info = CREDUI_INFOW {
+        cbSize: std::mem::size_of::<CREDUI_INFOW>() as u32,
+        pszCaptionText: PCWSTR(caption.as_ptr()),
+        pszMessageText: PCWSTR(message.as_ptr()),
+        ..Default::default()
+    };
+    let mut error = 0u32;
+    for _ in 0..3 {
+        let mut package = 0u32;
+        let mut out: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut out_len = 0u32;
+        raise_password_prompt();
+        // SAFETY: `info` and its strings live for the call; Windows allocates `out`
+        // (CoTaskMemAlloc), freed below once read.
+        let r = unsafe {
+            CredUIPromptForWindowsCredentialsW(
+                Some(&info),
+                error,
+                &mut package,
+                None,
+                0,
+                &mut out,
+                &mut out_len,
+                None,
+                CREDUIWIN_ENUMERATE_CURRENT_USER | CREDUIWIN_GENERIC,
+            )
+        };
+        if r == ERROR_CANCELLED.0 {
+            return Err("Canceled".into());
+        }
+        if r != 0 || out.is_null() {
+            return Err(format!("Windows could not ask the password ({r})"));
+        }
+        let mut user = [0u16; 514];
+        let mut domain = [0u16; 338];
+        let mut password = zeroize::Zeroizing::new([0u16; 514]);
+        let (mut nu, mut nd, mut np) = (user.len() as u32, domain.len() as u32, 514u32);
+        // SAFETY: `out` holds `out_len` bytes from the prompt; the buffers are as long as said.
+        let unpacked = unsafe {
+            CredUnPackAuthenticationBufferW(
+                CRED_PACK_PROTECTED_CREDENTIALS,
+                out,
+                out_len,
+                Some(PWSTR(user.as_mut_ptr())),
+                &mut nu,
+                Some(PWSTR(domain.as_mut_ptr())),
+                Some(&mut nd),
+                Some(PWSTR(password.as_mut_ptr())),
+                &mut np,
+            )
+        };
+        // SAFETY: the buffer came from the prompt; wiped before it is given back.
+        unsafe {
+            std::ptr::write_bytes(out as *mut u8, 0, out_len as usize);
+            CoTaskMemFree(Some(out));
+        }
+        unpacked.map_err(|e| e.to_string())?;
+        let text = |b: &[u16]| {
+            let n = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+            String::from_utf16_lossy(&b[..n])
+        };
+        let (name, dom) = (text(&user), text(&domain));
+        // "DOMAIN\name" or "MicrosoftAccount\name@example.com" in the user name, or a UPN.
+        let (name, dom) = match (dom.is_empty(), name.split_once('\\')) {
+            (true, Some((d, n))) => (n.to_owned(), d.to_owned()),
+            _ => (name, dom),
+        };
+        let mut tries: Vec<(String, Option<String>)> = Vec::new();
+        if dom.eq_ignore_ascii_case("MicrosoftAccount") || (dom.is_empty() && name.contains('@')) {
+            tries.push((name.clone(), None));
+        }
+        tries.push((
+            name.clone(),
+            Some(if dom.is_empty() { ".".into() } else { dom }),
+        ));
+        let ok = tries.into_iter().any(|(n, d)| {
+            let mut token = HANDLE::default();
+            let n = HSTRING::from(n);
+            let d = d.map(HSTRING::from);
+            // SAFETY: the strings live for the call; the token, if any, is closed at once.
+            let r = unsafe {
+                LogonUserW(
+                    &n,
+                    d.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
+                    PCWSTR(password.as_ptr()),
+                    LOGON32_LOGON_INTERACTIVE,
+                    LOGON32_PROVIDER_DEFAULT,
+                    &mut token,
+                )
+            };
+            if r.is_ok() {
+                unsafe {
+                    let _ = CloseHandle(token);
+                }
+                true
+            } else {
+                false
+            }
+        });
+        if ok {
+            return Ok(());
+        }
+        // ERROR_LOGON_FAILURE: the prompt again, with Windows' own "wrong password" line.
+        error = 1326;
+    }
+    Err("Wrong password".into())
+}
+
+/// The credential prompt brought to the front, as the Windows Hello one.
+fn raise_password_prompt() {
+    std::thread::spawn(|| {
+        use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            // SAFETY: plain window lookups by class name; the handle is only passed back.
+            let found = unsafe {
+                FindWindowW(windows::core::w!("Credential Dialog Xaml Host"), None)
+                    .ok()
+                    .filter(|w| !w.is_invalid())
+            };
+            if let Some(w) = found {
+                let _ = activate(WindowRef(w.0 as usize as u64));
+                return;
+            }
+        }
+    });
+}
+
 fn blob(data: &[u8]) -> windows::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB {
     windows::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB {
         cbData: data.len() as u32,

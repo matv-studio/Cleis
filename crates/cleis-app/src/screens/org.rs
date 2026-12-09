@@ -4145,6 +4145,9 @@ pub fn pin_card(o: &OrgSession, t: &Tokens, window: &Window, cx: &mut Context<Cl
                 match crate::opening::hello_name() {
                     Some("Touch ID") => tr("Open with Touch ID"),
                     Some("Mac password") => tr("Open with the Mac password"),
+                    _ if crate::opening::hello_by_password() => {
+                        tr("Open with the Windows password")
+                    }
                     _ => tr("Open with Windows Hello"),
                 },
                 Some("fingerprint"),
@@ -4169,9 +4172,11 @@ pub fn pin_card(o: &OrgSession, t: &Tokens, window: &Window, cx: &mut Context<Cl
                     .when_some(ico, |b, i| b.child(icon(i, 16., t.primary_ink)))
                     .child(open_label)
                     .when(p.with == AccessWith::Hello, |b| {
-                        b.tooltip(tip(tr(crate::opening::hello_tip(
-                            crate::opening::hello_available(),
-                        ))))
+                        b.tooltip(tip(tr(if crate::opening::hello_by_password() {
+                            "Windows Hello is not set up on this computer: your Windows password is asked"
+                        } else {
+                            crate::opening::hello_tip(crate::opening::hello_available())
+                        })))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let key = key.clone();

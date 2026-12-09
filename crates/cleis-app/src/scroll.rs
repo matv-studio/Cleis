@@ -25,6 +25,11 @@ pub struct Scrolls {
     areas: RefCell<HashMap<&'static str, ScrollHandle>>,
     /// The vault's list (a uniform list).
     pub list: UniformListScrollHandle,
+    /// The contacts' list (a uniform list too, 09/12/2026: 3,000 contacts drawn row by row
+    /// took seconds).
+    pub contacts: UniformListScrollHandle,
+    /// The contacts' cards.
+    pub cards: UniformListScrollHandle,
 }
 
 impl Scrolls {
@@ -142,7 +147,17 @@ pub fn list_area(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
-    let h = scrolls.list.clone();
+    uniform_area(&scrolls.list, list, t, cx)
+}
+
+/// A uniform list with its bar and middle-click scrolling (`handle` tracks it).
+pub fn uniform_area(
+    handle: &UniformListScrollHandle,
+    list: impl IntoElement,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let h = handle.clone();
     let base = h.0.borrow().base_handle.clone();
     div()
         .flex_1()

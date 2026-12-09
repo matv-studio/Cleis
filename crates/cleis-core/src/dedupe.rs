@@ -35,12 +35,27 @@ fn name_key(c: &Contact) -> Option<(String, String)> {
     (!family.is_empty()).then_some((family, given))
 }
 
-fn similar_names(a: &Contact, b: &Contact) -> bool {
-    let (Some((fa, ga)), Some((fb, gb))) = (name_key(a), name_key(b)) else {
-        let (x, y) = (fold(&a.display_name()), fold(&b.display_name()));
-        return !x.is_empty() && x == y;
+/// What the name comparison reads of a contact, folded once (09/12/2026: folded again for
+/// every pair, 3,000 contacts took seconds).
+struct NameKeys {
+    key: Option<(String, String)>,
+    display: String,
+}
+
+impl NameKeys {
+    fn of(c: &Contact) -> Self {
+        Self {
+            key: name_key(c),
+            display: fold(&c.display_name()),
+        }
+    }
+}
+
+fn similar_names(a: &NameKeys, b: &NameKeys) -> bool {
+    let (Some((fa, ga)), Some((fb, gb))) = (&a.key, &b.key) else {
+        return !a.display.is_empty() && a.display == b.display;
     };
-    if strsim::jaro_winkler(&fa, &fb) < 0.94 {
+    if strsim::jaro_winkler(fa, fb) < 0.94 {
         return false;
     }
     let ga = ga.trim_end_matches('.');
@@ -115,11 +130,13 @@ pub fn find_duplicates(
         }
     }
     // Name similarity: bucket by the first letter of the folded family name to stay ~linear.
+    let keys: Vec<NameKeys> = contacts.iter().map(NameKeys::of).collect();
     let mut buckets: BTreeMap<char, Vec<usize>> = BTreeMap::new();
-    for (i, c) in contacts.iter().enumerate() {
-        let k = name_key(c)
-            .map(|(f, _)| f)
-            .unwrap_or_else(|| fold(&c.display_name()));
+    for (i, k) in keys.iter().enumerate() {
+        let k = k
+            .key
+            .as_ref()
+            .map_or(k.display.as_str(), |(f, _)| f.as_str());
         if let Some(ch) = k.chars().next() {
             buckets.entry(ch).or_default().push(i);
         }
@@ -127,7 +144,7 @@ pub fn find_duplicates(
     for idx in buckets.values() {
         for (x, &a) in idx.iter().enumerate() {
             for &b in &idx[x + 1..] {
-                if similar_names(&contacts[a], &contacts[b]) {
+                if similar_names(&keys[a], &keys[b]) {
                     link(&mut parent, a, b, Reason::SimilarName);
                 }
             }

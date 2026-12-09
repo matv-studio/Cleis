@@ -3079,5 +3079,8 @@
   "Select all rows": "Sélectionner toutes les lignes",
   "Export as CSV": "Exporter en CSV",
   "Ascending": "Croissant",
-  "Descending": "Décroissant"
+  "Descending": "Décroissant",
+  "Open with the Windows password": "Ouvrir avec le mot de passe Windows",
+  "Your Windows password, to open the organization": "Votre mot de passe Windows, pour ouvrir l'organisation",
+  "Windows Hello is not set up on this computer: your Windows password is asked": "Windows Hello n'est pas configuré sur cet ordinateur : votre mot de passe Windows est demandé"
 }

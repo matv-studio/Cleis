@@ -749,12 +749,51 @@ fn step_review(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>) 
 impl CleisApp {
     /// Contacts › Import: the import page.
     pub fn open_contact_import(&mut self, cx: &mut Context<Self>) {
+        // Into the folder shown, or the organization shown (its "Uncategorized", else its
+        // first folder this member may write to, else an "Uncategorized" an admin makes, as
+        // for a new contact), unless another was chosen for this file. 09/12/2026: an
+        // organization's section imported into My contacts.
+        let shown = self.session().and_then(|s| {
+            if s.contacts_ui.import.file.is_some() {
+                return None;
+            }
+            match &s.contacts_ui.filter {
+                super::contacts::ContactFilter::Folder(sp) => Some(Ok(*sp)),
+                super::contacts::ContactFilter::Org(k) => Some(Err(k.clone())),
+                _ => None,
+            }
+        });
+        let folder = match shown {
+            Some(Ok(sp)) => Some(sp),
+            Some(Err(k)) => {
+                let existing = self.session().and_then(|s| {
+                    let list = folders(s);
+                    let ours = |sp: &SpaceId| s.org_of(*sp).is_some_and(|o| o.m.key() == k);
+                    super::contacts::unfiled_of(s, &k)
+                        .filter(|sp| list.iter().any(|(id, _)| id == sp))
+                        .or_else(|| list.iter().map(|(sp, _)| *sp).find(ours))
+                });
+                existing.or_else(|| {
+                    let manage = self.session().is_some_and(|s| {
+                        s.all_orgs()
+                            .find(|o| o.m.key() == k)
+                            .is_some_and(|o| o.can(cleis_core::org::Perm::Manage))
+                    });
+                    manage
+                        .then(|| {
+                            self.in_org(&k, |app| {
+                                app.org_new_contacts_space("Uncategorized".into(), true, cx)
+                            })
+                            .flatten()
+                        })
+                        .flatten()
+                })
+            }
+            None => None,
+        };
         if let Some(s) = self.session() {
-            // Into the folder shown, unless another was chosen for this file.
-            if let super::contacts::ContactFilter::Folder(sp) = s.contacts_ui.filter
-                && s.contacts_ui.import.file.is_none()
-            {
-                s.contacts_ui.import.folder = Some(sp);
+            if folder.is_some() {
+                s.contacts_ui.import.folder = folder;
             }
             s.contacts_ui.filter = super::contacts::ContactFilter::Import;
             s.contacts_ui.editor = None;

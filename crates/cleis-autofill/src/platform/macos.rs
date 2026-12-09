@@ -302,6 +302,11 @@ fn touch_id(reason: &str) -> Result<(), String> {
 }
 
 /// The key of `name` for `challenge`, after Touch ID (the secret made the first time).
+/// macOS asks the Mac's password itself when Touch ID is off (`touch_id`).
+pub fn account_password_check(_caption: &str, message: &str) -> Result<(), String> {
+    touch_id(message)
+}
+
 pub fn hello_sign(name: &str, challenge: &[u8]) -> Result<Vec<u8>, String> {
     use security_framework::passwords::{
         PasswordOptions, generic_password, set_generic_password_options,

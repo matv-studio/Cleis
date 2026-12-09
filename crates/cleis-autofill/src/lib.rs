@@ -78,6 +78,12 @@ pub mod unlock {
         crate::platform::hello_biometric()
     }
 
+    /// Windows Hello not set up: the Windows account's password, asked by Windows and checked
+    /// (macOS: the Mac's password or Touch ID). Blocks: call it off the interface thread.
+    pub fn account_password_check(caption: &str, message: &str) -> Result<(), String> {
+        crate::platform::account_password_check(caption, message)
+    }
+
     /// The Windows Hello signature of `challenge` by the key `name`: the user is asked first.
     /// Blocks until the prompt closes: call it off the interface thread.
     pub fn hello_sign(name: &str, challenge: &[u8]) -> Result<Vec<u8>, String> {

@@ -651,6 +651,10 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String)> {
             if table.meta.kind != NodeKind::Table || table.meta.trashed.is_some() {
                 return None;
             }
+            // A Social media planning's posts are no projects (09/12/2026).
+            if cleis_core::library::is_social(&table.fields) {
+                return None;
+            }
             let name = title_of(&s.library, *id);
             (q.is_empty() || cleis_core::text::fold(&name).contains(&q))
                 .then(|| (*id, name, title_of(&s.library, parent)))

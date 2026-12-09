@@ -4432,6 +4432,14 @@ fn organization_view_targets(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.contacts_ui.filter, ContactFilter::Org(key.clone()));
     });
+    // Its import goes into the organization, not My contacts (09/12/2026).
+    act(cx, h, |w, cx| w.click("cf-import", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let sp = cleis_app::screens::contact_import::chosen_folder(s).unwrap();
+        assert_eq!(s.org_of(sp).map(|o| o.m.key()), Some(key.clone()));
+    });
+    act(cx, h, |w, cx| w.click(format!("cf-org-{key}"), cx));
     // My contacts: a new contact is personal.
     act(cx, h, |w, cx| w.click("cf-mine", cx));
     assert!(!in_view(cx));
@@ -13779,6 +13787,12 @@ fn table_menus_labels_wrap_and_months(cx: &mut TestAppContext) {
     });
     let (_, views) = node(cx);
     assert!(views.iter().any(|v| v.id == month_view && !v.off));
+    // The filters closed, their Views submenu closes too: shut when they open again.
+    act(cx, h, |w, cx| w.click("lib-filter", cx));
+    act(cx, h, |w, cx| w.click("lib-filter", cx));
+    assert!(window_has(cx, h, "lib-filter-views"));
+    assert!(!window_has(cx, h, &format!("lib-views-tick-{month_view}")));
+    act(cx, h, |w, cx| w.click("lib-filter", cx));
     // A post moved to a month without a view: its view comes.
     let far = cleis_core::work::days(2031, 5, 4);
     app.update(cx, |a, cx| {
@@ -14066,5 +14080,62 @@ fn contacts_menu_opens_the_contacts_import(cx: &mut TestAppContext) {
             s.contacts_ui.filter,
             cleis_app::screens::contacts::ContactFilter::Import
         );
+    });
+}
+
+/// The view tabs scroll sideways under the wheel when they run past the strip (09/12/2026).
+#[gpui_kit::test]
+fn view_tabs_scroll_with_the_wheel(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = page_named(cx, &app, cleis_app::i18n::tr("Social media planning"));
+    open_lib_page(cx, h, &app, table);
+    // Ten more views: more tabs than the strip holds.
+    app.update(cx, |a, cx| {
+        for k in 0..10 {
+            let v = cleis_core::library::View::new(
+                &format!("View {k}"),
+                cleis_core::library::ViewKind::Table,
+            );
+            a.lib_change(table, |d| d.put_view(&v), cx);
+        }
+    });
+    cx.run_until_parked();
+    let first = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&table].views[0].id.clone()
+    });
+    let offset = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let m = s.library.table.views_scroll.borrow();
+            let h = &m[&table];
+            (h.offset().x, h.max_offset().x)
+        })
+    };
+    let (o0, max) = offset(cx);
+    assert!(max > px(0.), "the tabs run past the strip");
+    act(cx, h, |w, cx| {
+        w.scroll(
+            format!("lib-view-{first}"),
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-120.))),
+            cx,
+        )
+    });
+    let (o1, _) = offset(cx);
+    assert!(o1 < o0, "the wheel scrolled the tabs: {o0:?} -> {o1:?}");
+}
+
+/// The project picker of an event or a task lists projects, not a planning's posts (09/12/2026).
+#[gpui_kit::test]
+fn project_picker_leaves_plannings_out(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let found = cleis_app::screens::page_blocks::projects(s, "");
+        assert!(!found.is_empty());
+        let social = cleis_app::i18n::tr("Social media planning");
+        assert!(found.iter().all(|(_, _, table)| table != social));
     });
 }

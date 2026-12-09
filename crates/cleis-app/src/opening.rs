@@ -163,6 +163,11 @@ pub fn hello_tip(available: bool) -> &'static str {
     }
 }
 
+/// An organization asks Windows Hello where it is not set up: the Windows password instead.
+pub fn hello_by_password() -> bool {
+    cfg!(windows) && !hello_available()
+}
+
 /// The tooltip of "Nothing".
 pub fn nothing_tip() -> &'static str {
     if cfg!(windows) {
@@ -178,6 +183,14 @@ pub fn nothing_tip() -> &'static str {
 /// key comes out of it. Blocks: run it off the interface thread.
 pub fn hello_check() -> Result<(), String> {
     if !hello_available() {
+        // Windows Hello not set up on this PC (09/12/2026): the Windows account's password,
+        // as macOS asks the Mac's password without Touch ID.
+        if cfg!(windows) {
+            return cleis_autofill::unlock::account_password_check(
+                "Cleis",
+                crate::i18n::tr("Your Windows password, to open the organization"),
+            );
+        }
         return Err(hello_tip(false).into());
     }
     let challenge: [u8; 32] = cleis_crypto::random_bytes().map_err(|e| e.to_string())?;

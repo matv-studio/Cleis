@@ -86,6 +86,10 @@ pub fn hello_available() -> bool {
     false
 }
 
+pub fn account_password_check(_caption: &str, _message: &str) -> Result<(), String> {
+    Err("Not available here".into())
+}
+
 pub fn hello_sign(_name: &str, _challenge: &[u8]) -> Result<Vec<u8>, String> {
     Err("Windows Hello is not available on this system".into())
 }

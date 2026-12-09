@@ -66,6 +66,8 @@ pub enum ContactMenu {
 #[derive(Default)]
 pub struct ContactsUi {
     pub filter: ContactFilter,
+    /// The cards' area width at the last frame (how many cards a row holds).
+    pub cards_w: std::rc::Rc<std::cell::Cell<f32>>,
     pub search: Option<Entity<InputState>>,
     pub query: String,
     pub editor: Option<ContactEditor>,
@@ -165,8 +167,29 @@ fn birthday_soon(c: &Contact) -> bool {
     c.birthday.is_some_and(|b| b.days_until(m, d) <= 30)
 }
 
-pub fn duplicates(s: &Session) -> Vec<DuplicateGroup> {
-    dedupe::find_duplicates(&s.contacts, &s.prefs.not_duplicates)
+pub fn duplicates(s: &Session) -> std::rc::Rc<Vec<DuplicateGroup>> {
+    use std::hash::{Hash, Hasher};
+    // The same contacts (each one's id and last change) and the same pairs set aside: the
+    // same groups.
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.contacts.len().hash(&mut h);
+    for c in &s.contacts {
+        c.id.hash(&mut h);
+        c.updated.hash(&mut h);
+    }
+    s.prefs.not_duplicates.hash(&mut h);
+    let key = h.finish();
+    if let Some((k, v)) = s.dups_seen.borrow().as_ref()
+        && *k == key
+    {
+        return v.clone();
+    }
+    let v = std::rc::Rc::new(dedupe::find_duplicates(
+        &s.contacts,
+        &s.prefs.not_duplicates,
+    ));
+    *s.dups_seen.borrow_mut() = Some((key, v.clone()));
+    v
 }
 
 /// Contacts listed with the current folder, label and search, sorted by name (birthdays: by
@@ -1343,6 +1366,58 @@ fn contact_cell(
     }
 }
 
+/// A line of the contacts' list.
+enum Line {
+    /// A folder's line and how many contacts it holds.
+    Folder(SpaceId, usize),
+    Contact(ContactId),
+}
+
+/// A contact's row in the table.
+fn contact_row(
+    s: &Session,
+    c: &Contact,
+    sel: Option<ContactId>,
+    cols: &[ColumnDef],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::AnyElement {
+    let id = c.id;
+    let selected = sel == Some(id) || s.picked_contacts.contains(&id);
+    let mut row = div()
+        .id(SharedString::from(format!("c-{id}")))
+        .on_drag(
+            super::dnd::DraggedContact {
+                id,
+                name: c.display_name().into(),
+                more: picked_with(s, id),
+            },
+            super::dnd::contact_ghost,
+        )
+        .group("crow")
+        .w_full()
+        .h(ROW_H)
+        .flex_none()
+        .flex()
+        .border_b_1()
+        .border_color(t.line)
+        .cursor_pointer()
+        .when(selected, |d| d.bg(t.selection))
+        .when(!selected, |d| d.hover(|s| s.bg(t.surface_hover)))
+        .on_mouse_down(
+            gpui_kit::MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Contact(id), cx),
+        )
+        .on_click(cx.listener(select(id)));
+    for col in cols {
+        row = row.child(contact_cell(s, c, col, selected, t, cx));
+    }
+    if s.aimed(super::ctx::CtxTarget::Contact(id)) {
+        row = row.relative().child(super::ctx::aim_ring(t, RADIUS_SM));
+    }
+    row.test_support().into_any_element()
+}
+
 fn table(
     s: &Session,
     list: &[&Contact],
@@ -1434,75 +1509,83 @@ fn table(
             .test_support(),
         );
     }
-    // A click below the rows lets go of the contact and closes its panel.
-    let mut rows = div()
-        .id("contacts")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .on_click(cx.listener(|this, _, _, cx| this.deselect_contact(cx)))
-        .on_mouse_down(
-            gpui_kit::MouseButton::Right,
-            super::ctx::on_right(super::ctx::CtxTarget::ContactsVoid, cx),
-        );
+    // The rows as lines: a folder's line, then its contacts (folded away under it, D-161).
     let lines = folder_lines(s);
-    // Mockup 49c: the vault's name only when the list holds more than one vault.
-    let with_vault = s.mixes_vaults(list.iter().map(|c| c.space));
+    let mut shown: Vec<Line> = Vec::with_capacity(list.len());
     let mut current = None;
     let mut folded = false;
     for (k, c) in list.iter().enumerate() {
         if lines && current != Some(c.space) {
             current = Some(c.space);
             let n = list[k..].iter().take_while(|x| x.space == c.space).count();
-            let (vault, name) = s.folder_label(c.space, with_vault);
-            // A folder's line folds its contacts under it (D-161).
             folded = s
                 .prefs
                 .folded_sections
                 .contains(&super::main::line_key(c.space));
-            rows = rows.child(super::main::folder_line(
-                c.space, &vault, &name, n, false, folded, t, cx,
-            ));
+            shown.push(Line::Folder(c.space, n));
         }
-        if lines && folded {
-            continue;
+        if !(lines && folded) {
+            shown.push(Line::Contact(c.id));
         }
-        let id = c.id;
-        let selected = sel == Some(id) || s.picked_contacts.contains(&id);
-        let mut row = div()
-            .id(SharedString::from(format!("c-{id}")))
-            .on_drag(
-                super::dnd::DraggedContact {
-                    id,
-                    name: c.display_name().into(),
-                    more: picked_with(s, id),
-                },
-                super::dnd::contact_ghost,
-            )
-            .group("crow")
-            .w_full()
-            .h(ROW_H)
-            .flex_none()
-            .flex()
-            .border_b_1()
-            .border_color(t.line)
-            .cursor_pointer()
-            .when(selected, |d| d.bg(t.selection))
-            .when(!selected, |d| d.hover(|s| s.bg(t.surface_hover)))
-            .on_mouse_down(
-                gpui_kit::MouseButton::Right,
-                super::ctx::on_right(super::ctx::CtxTarget::Contact(id), cx),
-            )
-            .on_click(cx.listener(select(id)));
-        for col in &cols {
-            row = row.child(contact_cell(s, c, col, selected, t, cx));
-        }
-        if s.aimed(super::ctx::CtxTarget::Contact(id)) {
-            row = row.relative().child(super::ctx::aim_ring(t, RADIUS_SM));
-        }
-        rows = rows.child(row.test_support());
     }
+    // Mockup 49c: the vault's name only when the list holds more than one vault.
+    let with_vault = s.mixes_vaults(list.iter().map(|c| c.space));
+    // 09/12/2026: only the rows in sight are drawn (3,000 contacts took seconds a frame).
+    let shown = std::rc::Rc::new(shown);
+    let row_cols = std::rc::Rc::new(cols.clone());
+    let n = shown.len();
+    let list_el = gpui_kit::uniform_list(
+        "contacts",
+        n,
+        cx.processor(
+            move |this: &mut CleisApp, range: std::ops::Range<usize>, _window, cx| {
+                let t = this.tokens(cx).clone();
+                let crate::app::Phase::Main(s) = &this.phase else {
+                    return vec![];
+                };
+                let sel = s.selected_contact;
+                range
+                    .filter_map(|r| shown.get(r))
+                    .filter_map(|line| match line {
+                        Line::Folder(sp, n) => {
+                            let (vault, name) = s.folder_label(*sp, with_vault);
+                            let folded = s
+                                .prefs
+                                .folded_sections
+                                .contains(&super::main::line_key(*sp));
+                            Some(super::main::folder_line(
+                                *sp, &vault, &name, *n, false, folded, &t, cx,
+                            ))
+                        }
+                        Line::Contact(id) => {
+                            let c = s.contacts.iter().find(|c| c.id == *id)?;
+                            Some(contact_row(s, c, sel, &row_cols, &t, cx))
+                        }
+                    })
+                    .collect()
+            },
+        ),
+    )
+    .track_scroll(&s.scrolls.contacts)
+    .flex_1();
+    // A click below the rows lets go of the contact and closes its panel.
+    let rows = div()
+        .id("contacts")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .on_click(cx.listener(|this, _, _, cx| this.deselect_contact(cx)))
+        .on_mouse_down(
+            gpui_kit::MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::ContactsVoid, cx),
+        )
+        .child(crate::scroll::uniform_area(
+            &s.scrolls.contacts,
+            list_el,
+            t,
+            cx,
+        ));
     // D-183: past the columns' minimums, the table scrolls sideways (as the vault's).
     let min_w = crate::ui::table_min(
         cols.iter().map(|c| {
@@ -1525,12 +1608,7 @@ fn table(
         // Another folder or section: its contacts come in, as the vault's items (27/11/2026).
         .child(crate::ui::page_in(
             format!("crows-{:?}", s.contacts_ui.filter),
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(crate::scroll::area("contacts", &s.scrolls, rows, t, cx)),
+            div().flex_1().min_h_0().flex().flex_col().child(rows),
         ));
     crate::ui::table_x(
         "contacts-x",
@@ -1541,132 +1619,195 @@ fn table(
     )
 }
 
-fn cards(
-    scrolls: &crate::scroll::Scrolls,
-    list: &[&Contact],
-    sel: Option<ContactId>,
+/// A contact's card (fixed height: the cards are drawn row by row, 09/12/2026).
+fn card(
+    c: &Contact,
+    selected: bool,
     picked: &std::collections::BTreeSet<ContactId>,
     aimed: Option<ContactId>,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
-) -> Div {
-    let mut grid = div().flex().flex_wrap().gap(px(12.)).p(px(12.));
-    for c in list {
-        let id = c.id;
-        let selected = sel == Some(id) || picked.contains(&id);
-        let sub = [c.job_title.as_str(), c.company.as_str()]
-            .iter()
-            .filter(|s| !s.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" · ");
-        grid = grid.child(
+) -> gpui_kit::AnyElement {
+    let id = c.id;
+    let sub = [c.job_title.as_str(), c.company.as_str()]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    div()
+        .id(SharedString::from(format!("card-{id}")))
+        .on_drag(
+            super::dnd::DraggedContact {
+                id,
+                name: c.display_name().into(),
+                more: if picked.contains(&id) {
+                    picked.iter().copied().collect()
+                } else {
+                    vec![]
+                },
+            },
+            super::dnd::contact_ghost,
+        )
+        .relative()
+        .when(aimed == Some(id), |d| {
+            d.child(super::ctx::aim_ring(t, RADIUS_LG))
+        })
+        .w(px(CARD_W))
+        .h(px(CARD_H))
+        .flex_none()
+        .overflow_hidden()
+        .p(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .bg(t.surface_raised)
+        .border_1()
+        .border_color(if selected { t.primary } else { t.line })
+        .rounded(RADIUS_LG)
+        .cursor_pointer()
+        .hover(|d| d.bg(t.surface_hover))
+        .on_mouse_down(
+            gpui_kit::MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Contact(id), cx),
+        )
+        .on_click(cx.listener(select(id)))
+        .child(
             div()
-                .id(SharedString::from(format!("card-{id}")))
-                .on_drag(
-                    super::dnd::DraggedContact {
-                        id,
-                        name: c.display_name().into(),
-                        more: if picked.contains(&id) {
-                            picked.iter().copied().collect()
-                        } else {
-                            vec![]
-                        },
-                    },
-                    super::dnd::contact_ghost,
-                )
-                .relative()
-                .when(aimed == Some(id), |d| {
-                    d.child(super::ctx::aim_ring(t, RADIUS_LG))
-                })
-                .w(px(240.))
-                .p(px(12.))
                 .flex()
-                .flex_col()
+                .items_center()
                 .gap(px(8.))
-                .bg(t.surface_raised)
-                .border_1()
-                .border_color(if selected { t.primary } else { t.line })
-                .rounded(RADIUS_LG)
-                .cursor_pointer()
-                .hover(|d| d.bg(t.surface_hover))
-                .on_mouse_down(
-                    gpui_kit::MouseButton::Right,
-                    super::ctx::on_right(super::ctx::CtxTarget::Contact(id), cx),
-                )
-                .on_click(cx.listener(select(id)))
+                .child(contact_avatar(t, c, 32.))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(contact_avatar(t, c, 32.))
+                        .flex_col()
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .font_weight(W_MEDIUM)
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(c.display_name()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(TEXT_SM)
-                                        .text_color(t.text_muted)
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(sub),
-                                ),
+                                .font_weight(W_MEDIUM)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(c.display_name()),
                         )
-                        .when(c.favorite, |d| {
-                            d.child(icon("starFill", 12., t.warning_text))
-                        }),
+                        .child(
+                            div()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_muted)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(sub),
+                        ),
                 )
-                .child(
-                    div()
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_muted)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(c.primary_email().unwrap_or_default()),
-                )
-                .child(
-                    div()
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_muted)
-                        .child(c.primary_phone().unwrap_or_default()),
-                )
-                .child(labels_row(t, c))
-                .test_support(),
-        );
-    }
+                .when(c.favorite, |d| {
+                    d.child(icon("starFill", 12., t.warning_text))
+                }),
+        )
+        .child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(c.primary_email().unwrap_or_default()),
+        )
+        .child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(c.primary_phone().unwrap_or_default()),
+        )
+        .child(labels_row(t, c))
+        .test_support()
+        .into_any_element()
+}
+
+const CARD_W: f32 = 240.;
+const CARD_H: f32 = 148.;
+const CARD_GAP: f32 = 12.;
+
+fn cards(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    // As many cards a row as the width measured at the last frame holds.
+    let width = match s.contacts_ui.cards_w.get() {
+        w if w > 0. => w,
+        _ => 960.,
+    };
+    let per = (((width - CARD_GAP) / (CARD_W + CARD_GAP)).floor() as usize).max(1);
+    let ids: std::rc::Rc<Vec<ContactId>> = std::rc::Rc::new(list.iter().map(|c| c.id).collect());
+    let rows = ids.len().div_ceil(per);
+    let grid = gpui_kit::uniform_list(
+        "contact-cards",
+        rows,
+        cx.processor(
+            move |this: &mut CleisApp, range: std::ops::Range<usize>, _window, cx| {
+                let t = this.tokens(cx).clone();
+                let crate::app::Phase::Main(s) = &this.phase else {
+                    return vec![];
+                };
+                let sel = s
+                    .contacts_ui
+                    .editor
+                    .as_ref()
+                    .map(|e| e.contact)
+                    .or(s.selected_contact);
+                let aimed = s.ctx.as_ref().and_then(|m| match m.target {
+                    super::ctx::CtxTarget::Contact(id) => Some(id),
+                    _ => None,
+                });
+                range
+                    .map(|r| {
+                        let mut row = div()
+                            .w_full()
+                            .h(px(CARD_H + CARD_GAP))
+                            .flex()
+                            .gap(px(CARD_GAP))
+                            .px(px(CARD_GAP))
+                            .pt(px(CARD_GAP));
+                        for id in ids.iter().skip(r * per).take(per) {
+                            if let Some(c) = s.contacts.iter().find(|c| c.id == *id) {
+                                let selected = sel == Some(*id) || s.picked_contacts.contains(id);
+                                row =
+                                    row.child(card(c, selected, &s.picked_contacts, aimed, &t, cx));
+                            }
+                        }
+                        row.into_any_element()
+                    })
+                    .collect()
+            },
+        ),
+    )
+    .track_scroll(&s.scrolls.cards)
+    .flex_1();
+    let seen = s.contacts_ui.cards_w.clone();
     div()
         .flex_1()
         .min_h_0()
         .flex()
         .flex_col()
-        .child(crate::scroll::area(
-            "contact-cards",
-            scrolls,
+        .on_children_prepainted(move |b, window, _| {
+            if let Some(b) = b.first() {
+                let w = f32::from(b.size.width);
+                if (w - seen.get()).abs() > 1. {
+                    seen.set(w);
+                    window.refresh();
+                }
+            }
+        })
+        .child(
             div()
                 .id("contact-cards")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
+                .flex()
+                .flex_col()
                 .on_click(cx.listener(|this, _, _, cx| this.deselect_contact(cx)))
                 .on_mouse_down(
                     gpui_kit::MouseButton::Right,
                     super::ctx::on_right(super::ctx::CtxTarget::ContactsVoid, cx),
                 )
-                .child(grid),
-            t,
-            cx,
-        ))
+                .child(crate::scroll::uniform_area(&s.scrolls.cards, grid, t, cx)),
+        )
 }
 
 pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
@@ -1766,21 +1907,14 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                     .into(),
             ));
         let body = if ui.cards {
-            let aimed = s.ctx.as_ref().and_then(|m| match m.target {
-                super::ctx::CtxTarget::Contact(id) => Some(id),
-                _ => None,
-            });
             crate::ui::page_in(
                 format!("ccards-{:?}", ui.filter),
-                div().flex_1().min_h_0().flex().flex_col().child(cards(
-                    &s.scrolls,
-                    &list,
-                    sel,
-                    &s.picked_contacts,
-                    aimed,
-                    t,
-                    cx,
-                )),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(cards(s, &list, t, cx)),
             )
             .into_any_element()
         } else {
@@ -3137,9 +3271,9 @@ fn merge_card(
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(s) = this.session() {
                 let group = duplicates(s)
-                    .into_iter()
+                    .iter()
                     .find(|g| g.contacts.contains(&id))
-                    .map(|g| g.contacts);
+                    .map(|g| g.contacts.clone());
                 if let Some(g) = group {
                     s.contacts_ui.review = Some((g, id));
                 }
@@ -4255,7 +4389,7 @@ impl CleisApp {
     fn merge_all(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let groups = duplicates(s);
-        for g in groups {
+        for g in groups.iter() {
             // Keep the most complete contact of each group.
             let keep = {
                 let Some(s) = self.session() else { return };

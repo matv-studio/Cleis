@@ -13,6 +13,11 @@
   caché en bas : Skip en tête, la molette fait défiler le menu) ; export Outlook en français
   (deux « Titre », « Adresse de courrier », adresses Exchange). Contacts de l'équipe :
   `Contacts Alunites - Cleis.csv` (3 135 lignes → 3 120 contacts, 15 doublons fusionnés).
+- Après-midi (D-233) : 3 000 contacts fluides (doublons gardés, listes virtuelles), import des
+  contacts d'une organisation, mot de passe Windows quand Windows Hello manque, onglets de vues à
+  la molette, sous-menu Views, projets sans le planning. Maquettes 69a à 69e validées (D-234) :
+  à coder ensuite (mois passés, bouton Page, Shared sync, contacts d'org dans une boîte mail,
+  calendrier écrit sur un compte, Team Planning masqué en vue Team).
 - En suspens : l'import du Vault pourrait reconnaître un fichier de contacts et l'envoyer vers
   l'import des Contacts (à maquetter si voulu).
 
