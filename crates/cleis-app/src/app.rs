@@ -335,6 +335,8 @@ pub struct Session {
     pub place_menu: Option<String>,
     /// Mockups 69c, 69c2: the dialog of a shared sync, what the one being made will share.
     pub shared: crate::screens::shared_sync::SharedUi,
+    /// Mockup 69d: the mailbox page of the organization shown.
+    pub mailbox: crate::mailbox::MailboxUi,
     /// The account's menu, under its picture at the top right (mockup 40d).
     pub account_menu: bool,
     /// Mockup 46c: the profile edited under its picture.
@@ -1060,6 +1062,10 @@ impl CleisApp {
                         app.in_org(&key, |app| {
                             if app.org_sync_due() {
                                 app.org_sync(None, cx);
+                            }
+                            // Mockup 69d: its contacts kept in a mailbox.
+                            if app.mailbox_due() {
+                                app.mailbox_sync(cx);
                             }
                             // D-192: a write by someone wakes this vault at once.
                             if app.org_live_due() {
@@ -1873,6 +1879,7 @@ impl CleisApp {
             sync_menu: false,
             place_menu: None,
             shared: Default::default(),
+            mailbox: Default::default(),
             account_menu: false,
             profile_edit: None,
             health: Default::default(),

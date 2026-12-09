@@ -22,6 +22,9 @@
   commun Google Drive / OneDrive par le web, SFTP, dossier ; dossiers du Vault et des Contacts
   cochés, gardés dans le coffre et copiés dans le shared sync, suivis dans les deux sens. Reste :
   Library et Calendar partagés, NAS et GitHub, 69d, puis l'audit complet.
+- 18 h (D-237) : 69d codé : contacts d'une organisation tenus dans une boîte mail Outlook ou
+  Google (Settings › organisation › Contacts), Read only / Read and write, dossiers liés,
+  connexion dans l'espace des admins. Reste : l'audit complet (16:16).
 - En suspens : l'import du Vault pourrait reconnaître un fichier de contacts et l'envoyer vers
   l'import des Contacts (à maquetter si voulu).
 

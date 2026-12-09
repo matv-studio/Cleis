@@ -22,6 +22,7 @@ pub mod instance;
 pub mod kit;
 pub mod mac_menu;
 pub mod mail_check;
+pub mod mailbox;
 pub mod marquee;
 pub mod math;
 pub mod nas;

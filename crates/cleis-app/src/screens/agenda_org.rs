@@ -40,8 +40,10 @@ pub struct Proposal {
 /// Moves the organizations' calendar spaces out of the vault's spaces (they are never listed in
 /// the Vault) into the calendar's.
 pub fn take_calendars(s: &mut Session) {
+    // Mockup 69d: the admins' space is never listed either.
     let (cal, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut s.spaces)
         .into_iter()
+        .filter(|sp| !sp.admin)
         .partition(|sp| sp.calendar);
     s.spaces = rest;
     s.agenda.spaces = cal;

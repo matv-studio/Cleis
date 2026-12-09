@@ -27,6 +27,7 @@ pub mod import_notion;
 pub mod inline;
 pub mod journal;
 pub mod library;
+pub mod mailbox;
 pub mod money;
 pub mod office;
 pub mod open_code;
@@ -48,6 +49,8 @@ pub const RECORD_KINDS: &[&str] = &[
     // An organization's contact type and its fields (D-161).
     "ctype", // A calendar link for everyone of an organization (mockup 59h).
     "osub",
+    // An organization's mailbox of contacts (mockup 69d), in its admins' space.
+    "mbox",
 ];
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};

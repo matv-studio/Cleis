@@ -30,6 +30,7 @@ pub mod library;
 pub mod main;
 pub mod media_view;
 pub mod org;
+pub mod org_contacts;
 pub mod org_move;
 pub mod org_people;
 pub mod other_vault;

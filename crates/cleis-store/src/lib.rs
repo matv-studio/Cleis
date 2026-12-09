@@ -115,6 +115,10 @@ pub struct SpaceInfo {
     /// Vault.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub calendar: bool,
+    /// The organization's admins' own space (mockup 69d): the mailbox of its contacts; opened
+    /// through the organization key, never listed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin: bool,
 }
 
 #[derive(Serialize, Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
@@ -490,6 +494,7 @@ impl Vault {
             unfiled: false,
             icon: None,
             calendar: false,
+            admin: false,
         };
         let wrapped = wrap_key(&self.account.public(), &key, id.0.as_bytes())?;
         let sealed = seal(
@@ -926,6 +931,24 @@ impl Vault {
     }
     pub fn purge_org_sub(&self, id: &str) -> Result<bool> {
         self.purge("osub", id)
+    }
+
+    /// An organization's mailbox of contacts (mockup 69d), in its admins' space.
+    pub fn put_mailbox(&self, m: &cleis_core::mailbox::Mailbox) -> Result<()> {
+        self.put(
+            "mbox",
+            &format!("{}-{}", m.id, m.space),
+            m.space,
+            m.updated,
+            m,
+        )
+    }
+    /// Every mailbox this vault opens (an admin of its organization).
+    pub fn mailboxes(&self) -> Result<Vec<cleis_core::mailbox::Mailbox>> {
+        self.load_all("mbox", false)
+    }
+    pub fn purge_mailbox(&self, space: SpaceId, id: &str) -> Result<bool> {
+        self.purge("mbox", &format!("{id}-{space}"))
     }
 
     /// My calendar as an organization's members may see it (one per member and space).

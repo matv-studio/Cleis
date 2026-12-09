@@ -56,6 +56,7 @@ fn groups(s: &Session) -> Vec<Group> {
                 ("users", "Members"),
                 ("folder", "Spaces"),
                 ("calendar", super::outside::ORG_CALENDAR),
+                ("users", super::org_contacts::ORG_CONTACTS),
                 ("shield", "Security policy"),
                 ("key", "Encryption"),
             ]);
@@ -77,6 +78,7 @@ fn shown_name(name: &str) -> &str {
         n if n == super::import::ORG_PAGE => "Import & export",
         n if n == super::org::SYNC_PAGE => "Sync & backups",
         n if n == super::outside::ORG_CALENDAR => "Calendar",
+        n if n == super::org_contacts::ORG_CONTACTS => "Contacts",
         "Preferences" => "General",
         "Shortcuts" => "Keyboard shortcuts",
         "Library files" => "Library",
@@ -128,6 +130,7 @@ pub fn page(
         ORG_PROFILE => super::org::profile_page(s, t, cx),
         "Spaces" => super::org::spaces(s, t, cx),
         p if p == super::outside::ORG_CALENDAR => super::outside::org_calendar_page(s, t, cx),
+        p if p == super::org_contacts::ORG_CONTACTS => super::org_contacts::page(s, t, cx),
         "Devices" => super::devices::page(s, path, t, cx),
         "Security policy" => super::org::policy(s, t, cx),
         "Encryption" => super::org::encryption(s, t, cx),
@@ -1838,6 +1841,8 @@ impl CleisApp {
         let Some(y) = crate::ui::subs::top_of(key) else {
             return;
         };
+        // Tests and the demo: at once (a smooth scroll ran late on a busy CI, 09/12/2026).
+        let at_once = self.no_shortcuts;
         let Some(s) = self.session() else { return };
         let handle = s.scrolls.handle("settings-body");
         let top = f32::from(handle.bounds().origin.y);
@@ -1846,7 +1851,7 @@ impl CleisApp {
         // 24 px: the page's own top padding.
         let to = (f32::from(from.y) - (y - top - 24.)).clamp(-max, 0.);
         crate::ui::subs::flash(key);
-        if cx.reduce_motion() || (to - f32::from(from.y)).abs() < 2. {
+        if at_once || cx.reduce_motion() || (to - f32::from(from.y)).abs() < 2. {
             handle.set_offset(gpui_kit::point(from.x, px(to)));
             cx.notify();
             return;

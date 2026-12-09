@@ -3128,6 +3128,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   au moment de « Join » (le premier est pris) ; un membre arrivé après la création reçoit les
   dossiers par Members, comme pour une organisation ; 69d.
 
+- **D-237 (09/12/2026, maquette 69d, « Read only » / « Read and write », « Tout admin ») —
+  contacts d'une organisation dans une boîte mail.** Settings › <organisation> › Contacts
+  (`screens/org_contacts.rs`, admins). Une boîte par organisation (`cleis_core::mailbox::Mailbox`,
+  enregistrement `mbox`) gardée dans l'**espace des admins** (`SpaceInfo::admin`, mode Standard :
+  tout admin l'ouvre par la clé de l'organisation ; jamais listé : `take_calendars`,
+  `OrgSession::hidden`). Connexion par le navigateur : Microsoft `Contacts.ReadWrite`, Google
+  `…/auth/contacts` (accès sensible, à déclarer sur l'écran de consentement). Un dossier Cleis
+  est lié à un dossier de contacts Outlook (créé s'il manque ; Uncategorized → le dossier
+  Contacts par défaut) ou à un groupe Google (`myContacts` par défaut). `mailbox::plan` compare
+  les deux côtés avec le dernier état lié (`Linked` : id, `changeKey` / `etag`, date Cleis) :
+  nouveau, changé, supprimé de chaque côté ; changé des deux côtés : le dernier gagne (le
+  contact Cleis garde son historique d'annulation, pas une version à part). Read only : rien ne
+  part, un contact supprimé dans Cleis revient. Mêmes champs dans les deux sens (noms, société,
+  e-mails, téléphones, adresses, anniversaire, notes) ; champs personnalisés, étiquettes, photo,
+  type restent dans Cleis. Synchro toutes les 3 min par le minuteur (`mailbox_due`, jamais en
+  démo ni en essai), « Sync now », ligne « synced … by <ordinateur> ». Essais :
+  `mailbox::tests` (conversions, plan), `organization_contacts_in_a_mailbox` (cloud.rs, faux
+  Graph `/me/contactFolders`, `/me/contacts`). **Restent** : essai réel Outlook et Google ;
+  deux admins qui synchronisent au même instant (le dernier enregistrement de la boîte gagne) ;
+  plus de trois e-mails côté Outlook (les suivants restent dans Cleis).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

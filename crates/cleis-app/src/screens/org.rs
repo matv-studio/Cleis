@@ -6848,6 +6848,49 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 }
             }
         }
+        // Mockup 69d: the organization's contacts kept in a mailbox (shown only, nothing sent).
+        "mailbox" | "mailbox-connect" => {
+            if let Some(s) = app.session() {
+                if m == "mailbox-connect" {
+                    s.mailbox.menu = Some("connect");
+                } else if let Ok(space) = s.vault.create_space(
+                    "Admins",
+                    cleis_store::SpaceKind::Organization,
+                    cleis_store::EncryptionMode::Standard,
+                    false,
+                ) {
+                    let folders = crate::mailbox::org_folders(s);
+                    let now = cleis_core::now();
+                    let mb = cleis_core::mailbox::Mailbox {
+                        id: cleis_core::mailbox::MAILBOX_ID.into(),
+                        space,
+                        account: "contacts@example-studio.com".into(),
+                        write: true,
+                        folders: folders
+                            .iter()
+                            .map(|f| cleis_core::mailbox::FolderLink {
+                                space: f.id,
+                                remote: String::new(),
+                                remote_name: if f.unfiled {
+                                    "Contacts".into()
+                                } else {
+                                    format!("Contacts › {}", f.name)
+                                },
+                                links: Default::default(),
+                            })
+                            .collect(),
+                        last_by: "Lea Martin's computer".into(),
+                        last_at: now - 180,
+                        updated: now,
+                        ..Default::default()
+                    };
+                    let _ = s.vault.put_mailbox(&mb);
+                    if let Some(o) = s.org.as_mut() {
+                        o.hidden.insert(space);
+                    }
+                }
+            }
+        }
         // Mockups 69c, 69c2: the menu of New shared sync; its dialog, two folders ticked.
         "shared-new" => {
             if let Some(s) = app.session() {
@@ -7951,7 +7994,7 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .child(div().w(px(64.))),
     );
     let i_super = st.me.role == SUPER_ADMIN;
-    for sv in &st.spaces {
+    for sv in st.spaces.iter().filter(|sv| !o.hidden.contains(&sv.id)) {
         let id = sv.id;
         let reserved = sv.reserved;
         let holds = s.vault.space_key(id).is_some() && (!reserved || i_super);

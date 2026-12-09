@@ -95,6 +95,9 @@ struct Cloud {
     made: AtomicU32,
     /// D-173: OneDrive files read (downloads).
     reads: AtomicU32,
+    /// Mockup 69d: Outlook's contact folders (id, name) and contacts (folder, contact).
+    ofolders: Mutex<Vec<(String, String)>>,
+    ocontacts: Mutex<Vec<(String, serde_json::Value)>>,
 }
 
 fn id_token(email: &str) -> String {
@@ -254,6 +257,84 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         &[],
                         &json(serde_json::json!({ "mail": email })),
                     );
+                    return;
+                }
+                // Mockup 69d: Outlook's contacts and their folders.
+                if path == "/me/contactFolders" {
+                    let mut f = st.ofolders.lock().unwrap();
+                    if method == "POST" {
+                        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        let id = format!("f{}", f.len() + 1);
+                        f.push((id.clone(), v["displayName"].as_str().unwrap().to_owned()));
+                        reply(&mut stream, 201, &[], &json(serde_json::json!({"id": id})));
+                    } else {
+                        let value: Vec<_> = f
+                            .iter()
+                            .map(|(id, n)| serde_json::json!({"id": id, "displayName": n}))
+                            .collect();
+                        reply(
+                            &mut stream,
+                            200,
+                            &[],
+                            &json(serde_json::json!({"value": value})),
+                        );
+                    }
+                    return;
+                }
+                // (The account's own contacts of 66f below, when no mailbox is used.)
+                let mailbox = !st.ofolders.lock().unwrap().is_empty();
+                let folder_of = if path == "/me/contacts" {
+                    mailbox.then(String::new)
+                } else {
+                    path.strip_prefix("/me/contactFolders/")
+                        .and_then(|p| p.strip_suffix("/contacts"))
+                        .map(str::to_owned)
+                };
+                if let Some(folder) = folder_of {
+                    let mut all = st.ocontacts.lock().unwrap();
+                    if method == "POST" {
+                        let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        let n = st.made.fetch_add(1, Ordering::SeqCst);
+                        v["id"] = serde_json::json!(format!("c{n}"));
+                        v["changeKey"] = serde_json::json!("k1");
+                        v["lastModifiedDateTime"] = serde_json::json!("2026-12-09T10:00:00Z");
+                        all.push((folder, v.clone()));
+                        reply(&mut stream, 201, &[], &json(v));
+                    } else {
+                        let value: Vec<_> = all
+                            .iter()
+                            .filter(|(f, _)| *f == folder)
+                            .map(|(_, v)| v.clone())
+                            .collect();
+                        reply(
+                            &mut stream,
+                            200,
+                            &[],
+                            &json(serde_json::json!({"value": value})),
+                        );
+                    }
+                    return;
+                }
+                if let Some(id) = path.strip_prefix("/me/contacts/") {
+                    let mut all = st.ocontacts.lock().unwrap();
+                    let Some(i) = all.iter().position(|(_, v)| v["id"] == id) else {
+                        reply(&mut stream, 404, &[], b"{}");
+                        return;
+                    };
+                    if method == "DELETE" {
+                        all.remove(i);
+                        reply(&mut stream, 204, &[], b"");
+                    } else {
+                        let patch: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        let v = &mut all[i].1;
+                        for (k, x) in patch.as_object().unwrap() {
+                            v[k] = x.clone();
+                        }
+                        let k = v["changeKey"].as_str().unwrap_or("k0").to_owned();
+                        v["changeKey"] = serde_json::json!(format!("{k}+"));
+                        let out = v.clone();
+                        reply(&mut stream, 200, &[], &json(out));
+                    }
                     return;
                 }
                 if method == "GET" && path == "/me/calendars" {
@@ -2324,6 +2405,193 @@ fn shared_sync_in_an_account(cx: &mut TestAppContext) {
             s.settings_page,
             "Organization" | "Add an organization"
         ));
+    });
+}
+
+/// Mockup 69d (D-237): an organization's contacts kept in an Outlook mailbox: connected from
+/// Settings › Contacts, a folder linked, then both ways (made, changed, deleted).
+#[gpui_kit::test]
+fn organization_contacts_in_a_mailbox(cx: &mut TestAppContext) {
+    let (base, st) = fake_cloud();
+    let hosts = cleis_app::cloud::CloudHosts::stand_in(&base);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    app.update(cx, |a, _| a.cloud_hosts = hosts.clone());
+    cx.run_until_parked();
+    unlock(cx, h);
+    let wait =
+        |cx: &mut TestAppContext, what: &str, f: &dyn Fn(&cleis_app::app::Session) -> bool| {
+            for _ in 0..100 {
+                cx.run_until_parked();
+                if app.read_with(cx, |a, _| match &a.phase {
+                    Phase::Main(s) => f(s),
+                    _ => false,
+                }) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("{what}");
+        };
+    // An organization in a shared folder (no server needed), with a contacts folder.
+    let shared = dir.path().join("Share");
+    std::fs::create_dir_all(&shared).unwrap();
+    h.update(cx, |_, window, cx| {
+        app.update(cx, |a, cx| {
+            a.open_shared_form(
+                cleis_app::screens::shared_sync::SharePlace::Folder(shared.clone()),
+                window,
+                cx,
+            )
+        })
+    })
+    .unwrap();
+    act(cx, h, |w, cx| {
+        w.click("shared-name", cx);
+        w.input("Example Studio", cx);
+        w.click("shared-go", cx);
+    });
+    wait(cx, "organization", &|s| s.org.is_some());
+    let org_sync = |cx: &mut TestAppContext| {
+        for _ in 0..4 {
+            app.update(cx, |a, cx| a.org_sync(None, cx));
+            cx.run_until_parked();
+        }
+    };
+    org_sync(cx);
+    let clients = app
+        .update(cx, |a, cx| {
+            a.org_new_contacts_space("Clients".into(), false, cx)
+        })
+        .unwrap();
+    org_sync(cx);
+    let lea = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut c = cleis_core::Contact::new(clients);
+        c.given = "Lea".into();
+        c.family = "Martin".into();
+        c.emails.push(cleis_core::contact::Labeled::new(
+            "Work",
+            "lea@example-studio.com".into(),
+        ));
+        s.vault.put_contact(&c).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+        c.id
+    });
+    // Settings › Example Studio › Contacts: Connect a mailbox › Microsoft (Outlook).
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.tab = cleis_app::app::Tab::Settings;
+            s.settings_page = cleis_app::screens::org_contacts::ORG_CONTACTS;
+        }
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    act(cx, h, |w, cx| w.click("mbox-connect", cx));
+    click_now(cx, h, "mbox-microsoft");
+    account_browser(cx, &app, "Contacts.ReadWrite");
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    wait(cx, "mailbox kept", &|s| {
+        s.org.as_ref().is_some_and(|o| !o.hidden.is_empty())
+            && s.vault.mailboxes().is_ok_and(|m| !m.is_empty())
+    });
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "mbox-account"));
+    // The admins' space is never listed with the folders.
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.spaces.iter().any(|x| x.admin));
+    });
+    // Read and write, then Clients linked: the folder made in Outlook, Lea sent there.
+    act(cx, h, |w, cx| w.click("mbox-rw", cx));
+    act(cx, h, |w, cx| w.click("mbox-link", cx));
+    let link = format!("mbox-link-{clients}");
+    act(cx, h, |w, cx| w.click(link, cx));
+    let sent = |st: &Cloud| {
+        st.ocontacts
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(f, v)| f == "f1" && v["givenName"] == "Lea")
+    };
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if sent(&st) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(sent(&st), "{:?}", st.ocontacts.lock().unwrap());
+    assert_eq!(st.ofolders.lock().unwrap()[0].1, "Clients");
+    wait(cx, "synced", &|s| !s.mailbox.busy);
+    let sync = |cx: &mut TestAppContext| {
+        app.update(cx, |a, cx| a.mailbox_sync(cx));
+        wait(cx, "synced", &|s| !s.mailbox.busy);
+    };
+    // Made in Outlook: it comes to Cleis.
+    st.ocontacts.lock().unwrap().push((
+        "f1".into(),
+        serde_json::json!({"id": "z1", "changeKey": "z", "givenName": "Zoe", "surname": "Petit",
+            "lastModifiedDateTime": "2026-12-09T10:00:00Z"}),
+    ));
+    sync(cx);
+    let zoe = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contacts
+            .iter()
+            .find(|c| c.given == "Zoe" && c.space == clients)
+            .expect("from Outlook")
+            .id
+    });
+    // Changed in Outlook: taken here.
+    {
+        let mut all = st.ocontacts.lock().unwrap();
+        let v = &mut all
+            .iter_mut()
+            .find(|(_, v)| v["givenName"] == "Lea")
+            .unwrap()
+            .1;
+        v["jobTitle"] = serde_json::json!("Producer");
+        v["changeKey"] = serde_json::json!("k2");
+    }
+    sync(cx);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.contacts.iter().find(|c| c.id == lea).unwrap();
+        assert_eq!(c.job_title, "Producer");
+    });
+    // Changed here: sent; deleted here: deleted in Outlook.
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut c = s.contacts.iter().find(|c| c.id == lea).unwrap().clone();
+        c.company = "Example Studio".into();
+        c.updated = cleis_core::now() + 5;
+        s.vault.put_contact(&c).unwrap();
+        s.vault.delete_contact(zoe).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+    });
+    sync(cx);
+    {
+        let all = st.ocontacts.lock().unwrap();
+        assert!(
+            all.iter()
+                .any(|(_, v)| v["companyName"] == "Example Studio"),
+            "{all:?}"
+        );
+        assert!(!all.iter().any(|(_, v)| v["givenName"] == "Zoe"), "{all:?}");
+    }
+    // Deleted in Outlook: to the trash here.
+    st.ocontacts.lock().unwrap().clear();
+    sync(cx);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.contacts.iter().any(|c| c.id == lea));
     });
 }
 

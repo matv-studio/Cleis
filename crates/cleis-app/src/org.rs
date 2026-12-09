@@ -782,6 +782,8 @@ pub struct OrgSession {
     /// The organization's PIN is asked (D-79): its spaces stay closed until it is given.
     pub pin: Option<PinPrompt>,
     /// Names of the organization's spaces this session can open.
+    /// The admins' space (mockup 69d): never listed with the others.
+    pub hidden: std::collections::BTreeSet<SpaceId>,
     pub names: BTreeMap<SpaceId, String>,
     /// The organization's spaces are hidden: not reached for longer than the policy allows.
     pub offline_locked: bool,
@@ -1007,6 +1009,7 @@ impl CleisApp {
                 code: None,
                 pin,
                 names: BTreeMap::new(),
+                hidden: Default::default(),
                 offline_locked,
                 ui: Default::default(),
                 profile_sent: false,
@@ -3033,7 +3036,21 @@ impl CleisApp {
             false,
             (for_contacts, false, false),
             false,
-            true,
+            (true, false),
+            cx,
+        )
+    }
+
+    /// Mockup 69d: the admins' space of the organization shown (its mailbox), Standard so that
+    /// every admin opens it through the organization key.
+    pub fn org_new_admin_space(&mut self, cx: &mut Context<Self>) -> Option<SpaceId> {
+        self.org_create_space_for(
+            "Admins".into(),
+            SpaceMode::Standard,
+            false,
+            (false, false, false),
+            false,
+            (false, true),
             cx,
         )
     }
@@ -3111,10 +3128,10 @@ impl CleisApp {
         show: bool,
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
-        self.org_create_space_for(name, mode, reserved, kind, show, false, cx)
+        self.org_create_space_for(name, mode, reserved, kind, show, (false, false), cx)
     }
 
-    /// `all`: the key wrapped for every member right away.
+    /// `all`: the key wrapped for every member right away; `admin`: the admins' space.
     #[allow(clippy::too_many_arguments)]
     fn org_create_space_for(
         &mut self,
@@ -3123,7 +3140,7 @@ impl CleisApp {
         reserved: bool,
         (for_contacts, unfiled, calendar): (bool, bool, bool),
         show: bool,
-        all: bool,
+        (all, admin): (bool, bool),
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
         // A reserved space is end-to-end (D-61).
@@ -3143,6 +3160,7 @@ impl CleisApp {
             unfiled,
             icon: None,
             calendar,
+            admin,
         };
         // "Uncategorized" and the calendar are everyone's: the key wrapped for each member
         // right away.
@@ -4144,6 +4162,9 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
         if let Some(k) = k
             && let Ok(info) = cleis_store::open_space_info(&k, sv.id, &sv.sealed)
         {
+            if info.admin {
+                o.hidden.insert(sv.id);
+            }
             names.insert(sv.id, info.name);
         }
     }

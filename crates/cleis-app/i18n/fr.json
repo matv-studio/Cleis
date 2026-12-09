@@ -3095,5 +3095,21 @@
   "No shared sync in this account": "Aucune synchronisation partagée dans ce compte",
   "A Google account everybody signs in to; Cleis sees only its own files": "Un compte Google auquel tout le monde se connecte ; Cleis ne voit que ses propres fichiers",
   "A Microsoft account everybody signs in to; Cleis sees only its own folder": "Un compte Microsoft auquel tout le monde se connecte ; Cleis ne voit que son propre dossier",
-  "A folder on this computer, a network share, or one kept in step by a drive's app": "Un dossier de cet ordinateur, un partage réseau, ou un dossier tenu à jour par l'appli d'un drive"
+  "A folder on this computer, a network share, or one kept in step by a drive's app": "Un dossier de cet ordinateur, un partage réseau, ou un dossier tenu à jour par l'appli d'un drive",
+  "Mailbox": "Boîte mail",
+  "The organization's contacts kept in this mailbox: a contact made or changed on one side shows on the other at the next sync (every few minutes); deleted on one side, it goes to the other side's trash. Its sign-in is kept sealed in the organization: any admin's Cleis syncs it.": "Les contacts de l'organisation tenus dans cette boîte mail : un contact créé ou modifié d'un côté apparaît de l'autre à la synchronisation suivante (toutes les quelques minutes) ; supprimé d'un côté, il part dans la corbeille de l'autre. Sa connexion est gardée scellée dans l'organisation : le Cleis de n'importe quel admin la synchronise.",
+  "Microsoft (Outlook)": "Microsoft (Outlook)",
+  "Signing in…": "Connexion…",
+  "Connect a mailbox": "Connecter une boîte mail",
+  "{} · not synced yet": "{} · pas encore synchronisé",
+  "{} · synced {}": "{} · synchronisé {}",
+  "{} · synced {} by {}": "{} · synchronisé {} par {}",
+  "{}'s computer": "l'ordinateur de {}",
+  "Read only: the mailbox's contacts come to Cleis. Read and write: what changes in Cleis goes to the mailbox too": "Lecture seule : les contacts de la boîte mail arrivent dans Cleis. Lecture et écriture : ce qui change dans Cleis part aussi dans la boîte mail",
+  "Cleis folder": "Dossier Cleis",
+  "{} folder": "Dossier {}",
+  "Unlink: the contacts stay on both sides": "Délier : les contacts restent des deux côtés",
+  "Link a folder": "Lier un dossier",
+  "A folder not listed stays in Cleis only": "Un dossier non listé reste dans Cleis seulement",
+  "Organization contacts": "Contacts de l'organisation"
 }

@@ -417,6 +417,9 @@ fn main() {
                                     "devices" => "Devices",
                                     "spaces" => "Spaces",
                                     "org-calendar" => cleis_app::screens::outside::ORG_CALENDAR,
+                                    "org-contacts" => {
+                                        cleis_app::screens::org_contacts::ORG_CONTACTS
+                                    }
                                     "shortcuts" => "Shortcuts",
                                     "calendar" => "Calendar",
                                     "files" => "Library files",

@@ -647,3 +647,9 @@ exactement ceci (seul le numéro de version change) :
   `shared_sync::pair(id, org)` (jamais de table). Place par compte : `SftpSecret::place` +
   `folder_store::store_of` (jamais `store_for` seul) ; faux serveurs : `:/children` (Graph),
   `pageSize` (Drive). Démo `--menu shared-new|shared-form`.
+- Boîte mail des contacts (D-237) : `cleis_core::mailbox` (conversions Graph / People, `plan`),
+  `crate::mailbox` (réseau, `mailbox_sync`, `mailbox_due`), page `screens/org_contacts.rs`
+  (`ORG_CONTACTS`). Enregistrement `mbox` dans l'espace `SpaceInfo::admin` (Standard, jamais
+  listé : `OrgSession::hidden`). Essai : `organization_contacts_in_a_mailbox` (organisation en
+  dossier partagé, faux Graph : `ofolders` / `ocontacts`, `/me/contacts` réservé à 66f tant qu'aucun
+  dossier n'existe). Démo `--page org-contacts --menu mailbox|mailbox-connect`.
