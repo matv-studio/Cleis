@@ -205,6 +205,12 @@ pub fn shown_people(s: &Session) -> Vec<MemberId> {
             }
         }
     }
+    // 09/12/2026 (user's request): a person shown alone shows even unticked.
+    if let Some(super::agenda::Solo::Person(m)) = &s.agenda.solo
+        && !v.contains(m)
+    {
+        v.push(*m);
+    }
     let me = my_ids(s);
     v.retain(|m| !me.contains(m));
     v
@@ -226,7 +232,7 @@ pub fn shows_event(s: &Session, e: &Event, shown: &[MemberId]) -> bool {
     }
     let me = me_in(s, e.space);
     me.is_some_and(|m| e.involves(m))
-        || (e.team && s.prefs.calendar.team)
+        || (e.team && (s.prefs.calendar.team || s.agenda.solo == Some(super::agenda::Solo::Team)))
         || shown.iter().any(|m| e.involves(*m))
 }
 

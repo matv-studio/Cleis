@@ -59,7 +59,9 @@ pub fn cal_of<'a>(s: &'a Session, e: &Event) -> Option<&'a OutsideCal> {
 
 /// Whether the grid shows an event read from outside: its calendar exists and is ticked.
 pub fn shows(s: &Session, e: &Event) -> bool {
-    e.outside.is_none() || cal_of(s, e).is_some_and(|c| c.shown && c.used)
+    // 09/12/2026: a calendar shown alone shows even unticked.
+    let alone = |c: &OutsideCal| matches!(&s.agenda.solo, Some(super::agenda::Solo::Outside(k)) if *k == c.key);
+    e.outside.is_none() || cal_of(s, e).is_some_and(|c| c.used && (c.shown || alone(c)))
 }
 
 /// A calendar's colour on screen: its own (the wheel's), else the one picked; `None`: default

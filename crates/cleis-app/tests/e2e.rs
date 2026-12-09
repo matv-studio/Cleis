@@ -14261,3 +14261,60 @@ fn calendar_back_and_forward(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click_with_options("tab-Calendar", fwd, cx));
     assert!(state(cx).2, "the form open again");
 }
+
+/// A calendar clicked while unticked still shows alone; clicked again, everything is back
+/// (09/12/2026).
+#[gpui_kit::test]
+fn unticked_calendar_shows_alone(cx: &mut TestAppContext) {
+    use cleis_app::screens::agenda::Solo;
+    use cleis_core::outside::{OutsideCal, OutsideRef, Source};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let key = "ics:test".to_owned();
+    let k = key.clone();
+    let event = app.update(cx, |a, cx| {
+        a.calendar_prefs_with(
+            move |p| {
+                p.outside.push(OutsideCal {
+                    key: k,
+                    source: Source::Link {
+                        url: "https://example-club.com/cal.ics".into(),
+                    },
+                    name: "Club".into(),
+                    colour: Default::default(),
+                    own: None,
+                    shown: false,
+                    used: true,
+                    every: 60,
+                    read: None,
+                    error: None,
+                    rename: None,
+                    org: None,
+                    tasks: false,
+                    mine: false,
+                });
+            },
+            cx,
+        );
+        cleis_core::work::Event {
+            title: "Club night".into(),
+            outside: Some(OutsideRef {
+                calendar: "ics:test".into(),
+                id: "u1".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    });
+    let shows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::outside::shows(s, &event)
+        })
+    };
+    assert!(!shows(cx), "unticked: not shown");
+    app.update(cx, |a, cx| a.calendar_solo(Solo::Outside(key.clone()), cx));
+    assert!(shows(cx), "alone: shown though unticked");
+    app.update(cx, |a, cx| a.calendar_solo(Solo::Outside(key.clone()), cx));
+    assert!(!shows(cx), "clicked again: as before");
+}
