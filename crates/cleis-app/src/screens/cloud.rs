@@ -480,6 +480,7 @@ impl CleisApp {
         let round = self.cloud.as_ref().map_or(0, |s| s.round) + 1;
         self.cloud = Some(CloudSignIn::ready(c, round, false, false));
         self.contacts_wanted = false;
+        self.cloud_shared = None;
         cx.notify();
     }
 
@@ -544,11 +545,14 @@ impl CleisApp {
         let api = e.api.clone();
         cx.spawn_in(window, async move |this, cx| {
             let r = task.await;
-            this.update_in(cx, |this, _window, cx| {
+            this.update_in(cx, |this, window, cx| {
+                let shared = this.cloud_shared.is_some();
                 let Some(s) = this.cloud.as_mut().filter(|s| s.round == round) else {
                     return;
                 };
                 match r {
+                    // Mockup 69c: the account of a shared sync, not the vault's place.
+                    Ok(g) if shared => this.shared_signed(c, &api, g, window, cx),
                     Ok(g) if custom => {
                         s.finishing = true;
                         cx.notify();

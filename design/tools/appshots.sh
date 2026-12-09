@@ -59,6 +59,8 @@ for theme in ${THEMES:-dark}; do
   shot "preferences-$theme" --demo --unlocked --tab settings --page preferences --theme $theme
   shot "sync-places-$theme" --demo --unlocked --tab settings --page sync --menu sync-places --theme $theme
   shot "sync-add-place-$theme" --demo --unlocked --tab settings --page sync --menu add-place --theme $theme
+  shot "shared-new-$theme" --demo --unlocked --tab settings --page sync --menu shared-new --theme $theme
+  shot "shared-form-$theme" --demo --unlocked --tab settings --page sync --menu shared-form --theme $theme
   shot "sync-place-kept-$theme" --demo --unlocked --tab settings --page sync --menu place-kept --theme $theme
   # 07/12/2026 (D-207, D-208): a reserved space's owner; a place's data erased.
   shot "cal-team-tasks-$theme" --demo --unlocked --tab calendar --cal team-tasks --theme $theme

@@ -144,6 +144,10 @@ pub struct FolderSpec {
 pub struct SftpSecret {
     pub secret: crate::remote::Secret,
     pub host_key: String,
+    /// Mockup 69c: a shared sync kept at a place reached by an account (OneDrive, Google
+    /// Drive): its folder there, `secret` its sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::remote::RemotePlace>,
 }
 
 pub fn sftp_setting(key: &str) -> String {
@@ -298,12 +302,8 @@ pub fn folder_api(
     let folder = f.folder.as_ref().ok_or_else(|| {
         NetError::Unreachable(tr("Choose the organization's shared folder").into())
     })?;
-    let store = crate::folder_store::store_for(
-        folder,
-        f.sftp.as_ref().map(|s| &s.secret),
-        f.sftp.as_ref().map_or("", |s| s.host_key.as_str()),
-    )
-    .map_err(NetError::Unreachable)?;
+    let store = crate::folder_store::store_of(folder, f.sftp.as_ref(), &f.key)
+        .map_err(NetError::Unreachable)?;
     let engine = crate::folder_org::Engine::open_store(
         store,
         &folder.display().to_string(),
@@ -1174,6 +1174,9 @@ impl CleisApp {
             let mut sftp = sftp;
             let store: Box<dyn crate::folder_store::Store> =
                 match crate::folder_store::SftpPlace::parse(&folder.to_string_lossy()) {
+                    _ if sftp.as_ref().is_some_and(|s| s.place.is_some()) => {
+                        crate::folder_store::store_of(&folder, sftp.as_ref(), "")?
+                    }
                     Some(place) => {
                         let sec = sftp.clone().unwrap_or_default();
                         let mut st =
@@ -1242,9 +1245,19 @@ impl CleisApp {
                 if let (Some(sec), Some(s)) = (sftp, self.session()) {
                     let _ = s.vault.set_org_setting(&sftp_setting(&key), &sec);
                 }
+                // Mockup 69c2: what a new shared sync shares.
+                self.shared_made(&key);
                 self.org_joined(Ok(m), cx);
             }
-            Err(e) => self.org_joined(Err(e), cx),
+            Err(e) => {
+                if self
+                    .session()
+                    .is_some_and(|s| s.shared.pending.take().is_some())
+                {
+                    self.toast(crate::i18n::tr_dynamic(&e).to_string(), cx);
+                }
+                self.org_joined(Err(e), cx)
+            }
         }
     }
 
@@ -1267,13 +1280,12 @@ impl CleisApp {
         let task = cx.background_spawn(async move {
             let mut sftp = sftp;
             let info = {
-                let mut store =
-                    crate::folder_store::store_for(&folder, sftp.as_ref().map(|s| &s.secret), "")?;
+                let mut store = crate::folder_store::store_of(&folder, sftp.as_ref(), "")?;
                 crate::folder_org::Engine::org_file_in(store.as_mut())
                     .ok_or_else(|| crate::trf!("No Cleis organization in {}", folder.display()))?
             };
             if let (Some(sec), Some(place)) = (
-                sftp.as_mut(),
+                sftp.as_mut().filter(|s| s.place.is_none()),
                 crate::folder_store::SftpPlace::parse(&folder.to_string_lossy()),
             ) {
                 let mut st =
@@ -1640,6 +1652,9 @@ impl CleisApp {
 
     /// One sync with this connection (sign-in, push, pull, state) off the interface thread.
     fn org_run(&mut self, conn: Conn, cx: &mut Context<Self>) {
+        // Mockup 69c: a shared sync's folders and their copies, carried first.
+        self.shared_follow(cx);
+        self.keep_renewed_sign_in();
         let Some(s) = self.session() else { return };
         let Some(o) = s.org.as_mut() else { return };
         let key = o.m.key();
@@ -3005,6 +3020,42 @@ impl CleisApp {
         self.org_create_space(name, mode, reserved, (false, false, false), true, cx);
     }
 
+    /// Mockup 69c: the copy of a folder of the vault in a shared sync, given to everybody.
+    pub fn org_new_shared_space(
+        &mut self,
+        name: String,
+        for_contacts: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<SpaceId> {
+        self.org_create_space_for(
+            name,
+            SpaceMode::EndToEnd,
+            false,
+            (for_contacts, false, false),
+            false,
+            true,
+            cx,
+        )
+    }
+
+    /// A shared sync's sign-in renewed by its store (the token of an account lasts an hour):
+    /// kept in the vault, as the next one comes from it.
+    fn keep_renewed_sign_in(&mut self) {
+        let path = self.path.clone();
+        let Some(s) = self.session() else { return };
+        let Some(o) = s.org.as_ref().filter(|o| o.m.in_folder()) else {
+            return;
+        };
+        let key = o.m.key();
+        let rkey = replica_dir(&path, &key).display().to_string();
+        if let Some(next) = crate::folder_store::take_renewed(&rkey)
+            && let Ok(Some(mut sec)) = s.vault.org_setting::<SftpSecret>(&sftp_setting(&key))
+        {
+            sec.secret = next;
+            let _ = s.vault.set_org_setting(&sftp_setting(&key), &sec);
+        }
+    }
+
     /// A space made by an import (D-102): usable at once, the list stays where it is.
     pub fn org_new_space_quiet(&mut self, name: String, cx: &mut Context<Self>) -> Option<SpaceId> {
         self.org_create_space(
@@ -3056,8 +3107,23 @@ impl CleisApp {
         name: String,
         mode: SpaceMode,
         reserved: bool,
+        kind: (bool, bool, bool),
+        show: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<SpaceId> {
+        self.org_create_space_for(name, mode, reserved, kind, show, false, cx)
+    }
+
+    /// `all`: the key wrapped for every member right away.
+    #[allow(clippy::too_many_arguments)]
+    fn org_create_space_for(
+        &mut self,
+        name: String,
+        mode: SpaceMode,
+        reserved: bool,
         (for_contacts, unfiled, calendar): (bool, bool, bool),
         show: bool,
+        all: bool,
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
         // A reserved space is end-to-end (D-61).
@@ -3080,7 +3146,7 @@ impl CleisApp {
         };
         // "Uncategorized" and the calendar are everyone's: the key wrapped for each member
         // right away.
-        let everyone: Vec<(MemberId, [u8; 32])> = if unfiled || calendar {
+        let everyone: Vec<(MemberId, [u8; 32])> = if unfiled || calendar || all {
             st.members
                 .iter()
                 .filter(|m| !m.revoked && m.id != st.me.id)

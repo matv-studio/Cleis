@@ -1409,6 +1409,8 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
     act(cx, lh, |_, _| {});
     assert!(window_has(cx, lh, "shared-sync-0"));
     act(cx, lh, |w, cx| w.click("shared-sync-open-0", cx));
+    assert!(window_has(cx, lh, "shared-what-0"));
+    act(cx, lh, |w, cx| w.click("shared-settings-0", cx));
     assert_eq!(session(cx, &lea, |s| s.settings_page), "Server");
     // Mockup 49l (28/11/2026): alone, Lea cannot leave: no one could let her back in. The
     // question offers Members or the organization's deletion instead; Cancel keeps everything.
@@ -1626,6 +1628,180 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
 }
 
 /// Every file under `dir`.
+#[gpui_kit::test]
+fn shared_sync_mirrors_a_folder(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("Drive/Studio share");
+    std::fs::create_dir_all(&shared).unwrap();
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    act(cx, lh, |w, cx| {
+        w.click("local-only", cx);
+        w.click("new-password", cx);
+        w.input("correct horse battery staple", cx);
+        w.click("confirm-password", cx);
+        w.input("correct horse battery staple", cx);
+        w.click("create", cx);
+    });
+    act(cx, lh, |w, cx| w.click("recovery-key-done", cx));
+    // A folder of her vault with one item.
+    let mine = lea.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let sp = s.spaces.iter().find(|x| !x.for_contacts).unwrap().id;
+        let mut e = cleis_core::Entry::new(sp, "Netflix");
+        e.password = "netflix-pass-2026".into();
+        s.vault.put_entry(&e).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+        (sp, e.id)
+    });
+    // Mockup 69c: Shared sync under Sync; New shared sync opens the menu of places.
+    lea.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.tab = Tab::Settings;
+            s.settings_page = "Sync & backups";
+        }
+        cx.notify();
+    });
+    act(cx, lh, |_, _| {});
+    act(cx, lh, |w, cx| w.click("shared-sync-new", cx));
+    for id in [
+        "shared-new-gdrive",
+        "shared-new-onedrive",
+        "shared-new-sftp",
+        "shared-new-folder",
+    ] {
+        assert!(window_has(cx, lh, id), "{id}");
+    }
+    // The folder dialog of the system is not driven here: the folder is given as it would be.
+    let place = shared.clone();
+    lh.update(cx, |_, window, cx| {
+        lea.update(cx, |a, cx| {
+            a.open_shared_form(
+                cleis_app::screens::shared_sync::SharePlace::Folder(place),
+                window,
+                cx,
+            )
+        })
+    })
+    .unwrap();
+    act(cx, lh, |_, _| {});
+    // Mockup 69c2: no name, nothing made; then the folder ticked and Create.
+    act(cx, lh, |w, cx| w.click("shared-go", cx));
+    session(cx, &lea, |s| {
+        assert!(s.shared.form.as_ref().unwrap().error.is_some());
+    });
+    let tick = format!("shared-folder-{}", mine.0);
+    act(cx, lh, |w, cx| {
+        w.click("shared-name", cx);
+        w.input("Studio share", cx);
+        w.click(tick, cx);
+    });
+    act(cx, lh, |w, cx| w.click("shared-go", cx));
+    for _ in 0..50 {
+        cx.run_until_parked();
+        if session(cx, &lea, |s| s.org.is_some() || s.join.error.is_some()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    session(cx, &lea, |s| {
+        assert!(s.join.error.is_none(), "{:?}", s.join.error);
+        assert!(s.shared.form.is_none());
+        assert!(s.org.as_ref().unwrap().m.in_folder());
+    });
+    assert!(shared.join("cleis-org.json").is_file());
+    sync(cx, &lea);
+    sync(cx, &lea);
+    // The folder has its copy in the shared sync, the item carried there; hers stays.
+    let (copy_space, copy) = session(cx, &lea, |s| {
+        let key = s.org.as_ref().unwrap().m.key();
+        let c = cleis_app::screens::shared_sync::shared_of(s, &key).unwrap();
+        let there = c.spaces[0].1.expect("copy made");
+        assert!(s.is_org_space(there));
+        let e = s
+            .entries
+            .iter()
+            .find(|e| e.space == there)
+            .expect("item carried");
+        assert_eq!(
+            (e.name.as_str(), e.password.as_str()),
+            ("Netflix", "netflix-pass-2026")
+        );
+        assert!(
+            s.entries
+                .iter()
+                .any(|e| e.id == mine.1 && e.space == mine.0)
+        );
+        (there, e.clone())
+    });
+    // Its line says the place and what it shares.
+    lea.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.tab = Tab::Settings;
+            s.settings_page = "Sync & backups";
+        }
+        cx.notify();
+    });
+    act(cx, lh, |_, _| {});
+    assert!(window_has(cx, lh, "shared-sync-0"));
+    session(cx, &lea, |s| {
+        let key = s.org.as_ref().unwrap().m.key();
+        assert!(cleis_app::screens::shared_sync::summary(s, &key).starts_with("Vault: "));
+    });
+    // Changed in the shared sync (by another member): the change comes back to her folder.
+    lea.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut e = copy.clone();
+        e.password = "changed-by-hugo".into();
+        e.updated += 10;
+        s.vault.put_entry(&e).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+    });
+    sync(cx, &lea);
+    session(cx, &lea, |s| {
+        let e = s.entries.iter().find(|e| e.id == mine.1).unwrap();
+        assert_eq!(e.password, "changed-by-hugo");
+    });
+    // A new item in the copy reaches her folder; one she deletes leaves the copy.
+    lea.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let e = cleis_core::Entry::new(copy_space, "Canva");
+        s.vault.put_entry(&e).unwrap();
+        s.vault.delete_entry(mine.1).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+    });
+    sync(cx, &lea);
+    session(cx, &lea, |s| {
+        assert!(
+            s.entries
+                .iter()
+                .any(|e| e.space == mine.0 && e.name == "Canva")
+        );
+        assert!(
+            !s.entries.iter().any(|e| e.name == "Netflix"),
+            "deleted on both sides"
+        );
+    });
+    // "···" › What is shared: unticked, the folder is no longer carried.
+    act(cx, lh, |w, cx| w.click("shared-sync-open-0", cx));
+    act(cx, lh, |w, cx| w.click("shared-what-0", cx));
+    assert!(window_has(cx, lh, "shared-form"));
+    let tick = format!("shared-folder-{}", mine.0);
+    act(cx, lh, |w, cx| w.click(tick, cx));
+    act(cx, lh, |w, cx| w.click("shared-go", cx));
+    session(cx, &lea, |s| {
+        let key = s.org.as_ref().unwrap().m.key();
+        let c = cleis_app::screens::shared_sync::shared_of(s, &key).unwrap();
+        assert!(c.spaces.is_empty() && s.shared.form.is_none());
+    });
+}
+
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {

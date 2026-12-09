@@ -746,6 +746,88 @@ pub fn onedrive_folders(api: &str, path: &str, token: &str) -> Result<Vec<String
     Ok(out)
 }
 
+/// Mockup 69c: the names of the files in a folder of the place (`path` under the app folder or
+/// the folder chosen); none when the folder is not there yet.
+pub fn onedrive_names(
+    api: &str,
+    folder: Option<&DriveFolder>,
+    path: &str,
+    token: &str,
+) -> Result<Vec<String>, RemoteError> {
+    let c = Cloud::Microsoft;
+    let mut url = format!(
+        "{}:/children?$select=name&$top=999",
+        od_item(api, folder, path)
+    );
+    let mut out = vec![];
+    for _ in 0..200 {
+        let (st, body, _) = call(c, "GET", &url, token, &[], None)?;
+        match st {
+            200 => {}
+            404 => return Ok(out),
+            _ => return Err(status_error(c, st, &body)),
+        }
+        let v: serde_json::Value =
+            serde_json::from_slice(&body).map_err(|e| RemoteError::Other(e.to_string()))?;
+        for it in v["value"].as_array().into_iter().flatten() {
+            if let Some(n) = it["name"].as_str() {
+                out.push(n.to_owned());
+            }
+        }
+        match v["@odata.nextLink"].as_str() {
+            Some(next) => url = next.to_owned(),
+            None => break,
+        }
+    }
+    Ok(out)
+}
+
+/// The names of every file of the place's folder (the app data folder, or the folder picked).
+pub fn gdrive_names(
+    api: &str,
+    folder: Option<&DriveFolder>,
+    token: &str,
+) -> Result<Vec<String>, RemoteError> {
+    let c = Cloud::Google;
+    let mut q = String::from("trashed = false");
+    let space = match folder {
+        Some(f) => {
+            q.push_str(&format!(" and '{}' in parents", gd_quote(&f.id)));
+            "drive"
+        }
+        None => "appDataFolder",
+    };
+    let mut out = vec![];
+    let mut page = String::new();
+    for _ in 0..200 {
+        let mut url = format!(
+            "{}/drive/v3/files?spaces={space}&pageSize=1000&fields={}&q={}",
+            api.trim_end_matches('/'),
+            pct("nextPageToken,files(name)"),
+            pct(&q)
+        );
+        if !page.is_empty() {
+            url.push_str(&format!("&pageToken={}", pct(&page)));
+        }
+        let (st, body, _) = call(c, "GET", &url, token, &[], None)?;
+        if st != 200 {
+            return Err(status_error(c, st, &body));
+        }
+        let v: serde_json::Value =
+            serde_json::from_slice(&body).map_err(|e| RemoteError::Other(e.to_string()))?;
+        for it in v["files"].as_array().into_iter().flatten() {
+            if let Some(n) = it["name"].as_str() {
+                out.push(n.to_owned());
+            }
+        }
+        match v["nextPageToken"].as_str() {
+            Some(next) if !next.is_empty() => page = next.to_owned(),
+            _ => break,
+        }
+    }
+    Ok(out)
+}
+
 pub fn onedrive_read(
     api: &str,
     folder: Option<&DriveFolder>,

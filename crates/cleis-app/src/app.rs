@@ -333,6 +333,8 @@ pub struct Session {
     pub sync_menu: bool,
     /// Sync & backups (mockups 49f, 49g): `add`, `main` or a copy place's id, its menu open.
     pub place_menu: Option<String>,
+    /// Mockups 69c, 69c2: the dialog of a shared sync, what the one being made will share.
+    pub shared: crate::screens::shared_sync::SharedUi,
     /// The account's menu, under its picture at the top right (mockup 40d).
     pub account_menu: bool,
     /// Mockup 46c: the profile edited under its picture.
@@ -946,6 +948,9 @@ pub struct CleisApp {
     pub calendar_after: Option<crate::screens::cloud::CalendarAfter>,
     /// Mockup 66f: "Import my contacts" ticked in the sign-in box.
     pub contacts_wanted: bool,
+    /// Mockup 69c: the sign-in under way is for a shared sync (`true`: a new one, `false`: to
+    /// join the one the account holds), not for the vault's place.
+    pub cloud_shared: Option<bool>,
     /// The contacts to read once a vault is open: (provider, API, access token).
     pub contacts_after: Option<(crate::cloud::Cloud, String, String)>,
     /// Where Microsoft and Google are: their own addresses, or the tests' stand-in.
@@ -1111,6 +1116,7 @@ impl CleisApp {
             cloud_after: None,
             calendar_after: None,
             contacts_wanted: false,
+            cloud_shared: None,
             contacts_after: None,
             cloud_hosts: Default::default(),
             ics_stand_in: None,
@@ -1866,6 +1872,7 @@ impl CleisApp {
             sync: crate::sync::load_config(&self.path),
             sync_menu: false,
             place_menu: None,
+            shared: Default::default(),
             account_menu: false,
             profile_edit: None,
             health: Default::default(),

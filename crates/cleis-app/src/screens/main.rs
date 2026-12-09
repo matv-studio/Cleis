@@ -476,6 +476,9 @@ pub fn render(
         .when_some(super::places::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-places", dlg))
         })
+        .when_some(super::shared_sync::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-shared", dlg))
+        })
         .when_some(update_dialog, |d, dlg| d.child(dlg))
         .when_some(other_vault, |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-other-vault", dlg))

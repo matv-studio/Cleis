@@ -714,8 +714,9 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         .flex_col()
         .gap(px(16.))
         .child(head)
-        .child(shared_card(s, t, cx))
+        // Mockup 69c: Shared sync under Sync.
         .child(sync)
+        .child(shared_card(s, t, cx))
         .child(device)
         .child(vault_place(s, t, cx))
         .child(backups_sec)
@@ -839,6 +840,7 @@ impl CleisApp {
 /// (an organization in a shared folder, D-78): each with its place, its people and its state.
 fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let shared: Vec<&crate::org::OrgSession> = s.all_orgs().filter(|o| o.m.in_folder()).collect();
+    let open = s.place_menu.clone();
     let mut card = section(t).child(
         div()
             .flex()
@@ -852,17 +854,39 @@ fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             ))
             .child(div().flex_1())
             .child(
-                button("shared-sync-join", t, BtnKind::Ghost, true)
-                    .child(tr("Join"))
-                    .on_click(cx.listener(|this, _, _, cx| this.new_shared_sync(false, cx)))
-                    .test_support(),
+                div()
+                    .relative()
+                    .child(
+                        button("shared-sync-join", t, BtnKind::Ghost, true)
+                            .child(tr("Join"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_place_menu("shared-join", cx)
+                            }))
+                            .test_support(),
+                    )
+                    .when(open.as_deref() == Some("shared-join"), |d| {
+                        d.child(deferred(crate::ui::drop_in(
+                            super::shared_sync::place_menu(false, t, cx),
+                        )))
+                    }),
             )
             .child(
-                button("shared-sync-new", t, BtnKind::Default, true)
-                    .child(icon("plus", 13., t.text_muted))
-                    .child(tr("New shared sync"))
-                    .on_click(cx.listener(|this, _, _, cx| this.new_shared_sync(true, cx)))
-                    .test_support(),
+                div()
+                    .relative()
+                    .child(
+                        button("shared-sync-new", t, BtnKind::Default, true)
+                            .child(icon("plus", 13., t.text_muted))
+                            .child(tr("New shared sync"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_place_menu("shared-new", cx)
+                            }))
+                            .test_support(),
+                    )
+                    .when(open.as_deref() == Some("shared-new"), |d| {
+                        d.child(deferred(crate::ui::drop_in(
+                            super::shared_sync::place_menu(true, t, cx),
+                        )))
+                    }),
             ),
     );
     if shared.is_empty() {
@@ -880,7 +904,20 @@ fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .as_ref()
             .map(|f| f.display().to_string())
             .unwrap_or_default();
-        let sftp = place.starts_with("sftp://");
+        let icon_name = if place.starts_with("sftp://") {
+            "server"
+        } else if place.starts_with("onedrive://") || place.starts_with("gdrive://") {
+            "cloud"
+        } else {
+            "folder"
+        };
+        // Mockup 69c: its place, then what it shares.
+        let what = super::shared_sync::summary(s, &o.m.key());
+        let line = if what.is_empty() {
+            place
+        } else {
+            format!("{place} · {what}")
+        };
         let people: Vec<String> = o
             .state
             .as_ref()
@@ -897,51 +934,92 @@ fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             (None, None) => chip(t, Tone::Neutral, tr("Not synced yet"), false),
         };
         let key = o.m.key();
-        let mut faces = div().flex().gap(px(4.)).flex_1();
+        let mut faces = div().flex().gap(px(4.)).flex_none();
         for p in &people {
             faces = faces.child(avatar(t, &crate::org::initials(p), 22.));
         }
+        let menu_key = format!("shared-more-{i}");
+        let shown = open.as_deref() == Some(menu_key.as_str());
+        let (k1, k2) = (key.clone(), key.clone());
+        let menu = menu_box(t)
+            .top(px(30.))
+            .right_0()
+            .w(px(200.))
+            .child(
+                menu_item(
+                    SharedString::from(format!("shared-what-{i}")),
+                    t,
+                    Some("folder"),
+                    tr("What is shared").to_owned(),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_shared_edit(k1.clone(), window, cx)
+                }))
+                .test_support(),
+            )
+            .child(
+                menu_item(
+                    SharedString::from(format!("shared-settings-{i}")),
+                    t,
+                    Some("settings"),
+                    tr("Its settings").to_owned(),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.place_menu = None;
+                    }
+                    this.activate_org(&k2);
+                    this.go_to_page("Server", cx);
+                }))
+                .test_support(),
+            );
         card = card.child(
             row(t, false)
                 .id(SharedString::from(format!("shared-sync-{i}")))
                 .h(px(52.))
-                .child(icon(
-                    if sftp { "server" } else { "folder" },
-                    16.,
-                    t.text_muted,
-                ))
+                .child(icon(icon_name, 16., t.text_muted))
                 .child(
                     div()
-                        .w(px(170.))
-                        .flex_none()
-                        .truncate()
-                        .font_weight(W_MEDIUM)
-                        .child(o.m.name.clone()),
-                )
-                .child(
-                    div()
-                        .w(px(220.))
-                        .flex_none()
-                        .truncate()
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_muted)
-                        .child(place),
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(W_MEDIUM)
+                                .child(o.m.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("shared-line-{i}")))
+                                .truncate()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_muted)
+                                .child(line.clone())
+                                .tooltip(crate::ui::tip(line)),
+                        ),
                 )
                 .child(faces)
                 .child(state)
                 .child(
-                    icon_button(
-                        SharedString::from(format!("shared-sync-open-{i}")),
-                        t,
-                        "more",
-                        true,
-                    )
-                    .tooltip(tip(tr("Its settings")))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.activate_org(&key);
-                        this.go_to_page("Server", cx);
-                    }))
-                    .test_support(),
+                    div()
+                        .relative()
+                        .child(
+                            icon_button(
+                                SharedString::from(format!("shared-sync-open-{i}")),
+                                t,
+                                "more",
+                                true,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_place_menu(&menu_key, cx)
+                            }))
+                            .test_support(),
+                        )
+                        .when(shown, |d| d.child(deferred(crate::ui::drop_in(menu)))),
                 )
                 .test_support(),
         );
@@ -950,6 +1028,18 @@ fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 }
 
 impl CleisApp {
+    /// Opens the menu `key` of Sync & backups, or closes it when it is the one open.
+    pub fn toggle_place_menu(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.place_menu = if s.place_menu.as_deref() == Some(key) {
+                None
+            } else {
+                Some(key.to_owned())
+            };
+        }
+        cx.notify();
+    }
+
     /// New shared sync (or Join): the organization page with a shared folder chosen.
     pub fn new_shared_sync(&mut self, create: bool, cx: &mut Context<Self>) {
         let page = if self.session().is_some_and(|s| s.org.is_some()) {

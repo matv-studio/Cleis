@@ -112,6 +112,8 @@ pub struct JoinForm {
     pub sftp: Option<SftpForm>,
     /// Join an organization whose folder is on an SSH server (`sftp://…` address): its password.
     pub sftp_password: Option<Entity<InputState>>,
+    /// Mockup 69c: the shared sync found in the account signed in to (Join), its sign-in.
+    pub remote: Option<crate::org::SftpSecret>,
 }
 
 /// A shared folder on an SSH server (D-78).
@@ -5207,6 +5209,8 @@ impl CleisApp {
             join.elsewhere = s.join.elsewhere;
             join.place = s.join.place;
             join.folder = s.join.folder.clone();
+            join.remote = s.join.remote.clone();
+            join.address_fill = s.join.address_fill.clone();
             if let Some(s) = self.session() {
                 s.join = join;
                 s.join_subs = subs;
@@ -5390,6 +5394,7 @@ impl CleisApp {
                         ..Default::default()
                     },
                     host_key: String::new(),
+                    place: None,
                 };
                 self.org_create_in_folder(
                     n,
@@ -5632,6 +5637,14 @@ impl CleisApp {
         }
         // D-78: a shared folder holding an organization, in the place of a server address.
         let folder = std::path::PathBuf::from(address.trim());
+        // Mockup 69c: a shared sync kept in an account everybody signs in to.
+        if let Some(sign_in) = s.join.remote.clone()
+            && (address.starts_with("onedrive://") || address.starts_with("gdrive://"))
+        {
+            self.org_join_folder(folder, Some(sign_in), code, name, email, cx);
+            cx.notify();
+            return;
+        }
         if folder.join(crate::folder_org::ORG_FILE).is_file() {
             self.org_join_folder(folder, None, code, name, email, cx);
             cx.notify();
@@ -5651,6 +5664,7 @@ impl CleisApp {
                     ..Default::default()
                 },
                 host_key: String::new(),
+                place: None,
             };
             self.org_join_folder(folder, Some(secret), code, name, email, cx);
             cx.notify();
@@ -6831,6 +6845,41 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                         year: b.and_then(|b| b.year).unwrap_or(now.year()),
                         month: b.map_or(now.month(), |b| u32::from(b.month)),
                     });
+                }
+            }
+        }
+        // Mockups 69c, 69c2: the menu of New shared sync; its dialog, two folders ticked.
+        "shared-new" => {
+            if let Some(s) = app.session() {
+                s.place_menu = Some("shared-new".into());
+            }
+        }
+        "shared-form" => {
+            app.open_shared_form(
+                super::shared_sync::SharePlace::Account {
+                    cloud: crate::cloud::Cloud::Microsoft,
+                    api: "https://graph.microsoft.com/v1.0".into(),
+                    account: "share@example-studio.com".into(),
+                    secret: Default::default(),
+                },
+                window,
+                cx,
+            );
+            if let Some(s) = app.session() {
+                let own: Vec<_> = s
+                    .spaces
+                    .iter()
+                    .filter(|sp| !sp.calendar && !s.is_org_space(sp.id))
+                    .map(|sp| (sp.id, sp.for_contacts))
+                    .collect();
+                if let Some(f) = s.shared.form.as_mut() {
+                    f.name
+                        .update(cx, |i, cx| i.set_value("Studio share", window, cx));
+                    for want in [false, true] {
+                        if let Some((id, _)) = own.iter().rev().find(|(_, c)| *c == want) {
+                            f.ticks.insert(*id);
+                        }
+                    }
                 }
             }
         }

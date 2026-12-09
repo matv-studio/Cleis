@@ -301,6 +301,58 @@ pub fn download(place: &RemotePlace, secret: &Secret, to: &Path) -> Result<Versi
     }
 }
 
+/// Mockup 69c (a shared sync kept at a place): the file's bytes and version, `None` when the
+/// place has none. Not for SFTP (its own store, `folder_store::SftpStore`).
+pub fn read_bytes(
+    place: &RemotePlace,
+    secret: &Secret,
+) -> Result<Option<(String, Vec<u8>)>, RemoteError> {
+    match place {
+        RemotePlace::GitHub {
+            repo,
+            path,
+            branch,
+            api,
+        } => GitHub::new(api, repo, path, branch, &secret.token)?.read(),
+        RemotePlace::Sftp { .. } => Err(RemoteError::Other("SFTP has its own store".into())),
+        RemotePlace::WebDav {
+            url,
+            user,
+            path,
+            cert,
+        } => crate::webdav::read(url, user, &secret.token, cert, path),
+        RemotePlace::OneDrive {
+            path, api, folder, ..
+        } => crate::cloud::onedrive_read(api, folder.as_ref(), path, &secret.token),
+        RemotePlace::GoogleDrive {
+            name, api, folder, ..
+        } => crate::cloud::gdrive_read(api, folder.as_ref(), name, &secret.token),
+    }
+}
+
+/// The names of the files kept in the place's folder (`path` / `name` is a folder here, as
+/// for `RemotePlace::file`). OneDrive and Google Drive only for now.
+pub fn names(place: &RemotePlace, secret: &Secret) -> Result<Vec<String>, RemoteError> {
+    match place {
+        RemotePlace::OneDrive {
+            path, api, folder, ..
+        } => crate::cloud::onedrive_names(api, folder.as_ref(), path, &secret.token),
+        // The app data folder has no folders: the name carries the path (`file`).
+        RemotePlace::GoogleDrive {
+            name, api, folder, ..
+        } => {
+            let prefix = format!("{}-", name.trim_end_matches('/').replace('/', "-"));
+            Ok(
+                crate::cloud::gdrive_names(api, folder.as_ref(), &secret.token)?
+                    .into_iter()
+                    .filter_map(|n| n.strip_prefix(&prefix).map(str::to_owned))
+                    .collect(),
+            )
+        }
+        _ => Err(RemoteError::Other("Not listed at this place".into())),
+    }
+}
+
 /// The file read (or none yet) written to `to`, its version given back.
 fn stored(read: Option<(String, Vec<u8>)>, to: &Path) -> Result<Version, RemoteError> {
     match read {
@@ -323,28 +375,38 @@ pub fn upload(
     version: Version,
 ) -> Result<(), RemoteError> {
     let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
+    send(place, secret, &bytes, version)
+}
+
+/// `upload` from bytes in memory.
+pub fn send(
+    place: &RemotePlace,
+    secret: &Secret,
+    bytes: &[u8],
+    version: Version,
+) -> Result<(), RemoteError> {
     match place {
         RemotePlace::GitHub {
             repo,
             path,
             branch,
             api,
-        } => GitHub::new(api, repo, path, branch, &secret.token)?.write(&bytes, version),
-        RemotePlace::Sftp { .. } => crate::sftp::upload(place, secret, &bytes),
+        } => GitHub::new(api, repo, path, branch, &secret.token)?.write(bytes, version),
+        RemotePlace::Sftp { .. } => crate::sftp::upload(place, secret, bytes),
         RemotePlace::WebDav {
             url,
             user,
             path,
             cert,
-        } => crate::webdav::write(url, user, &secret.token, cert, path, &bytes, version),
+        } => crate::webdav::write(url, user, &secret.token, cert, path, bytes, version),
         RemotePlace::OneDrive {
             path, api, folder, ..
         } => {
-            crate::cloud::onedrive_write(api, folder.as_ref(), path, &secret.token, &bytes, version)
+            crate::cloud::onedrive_write(api, folder.as_ref(), path, &secret.token, bytes, version)
         }
         RemotePlace::GoogleDrive {
             name, api, folder, ..
-        } => crate::cloud::gdrive_write(api, folder.as_ref(), name, &secret.token, &bytes, version),
+        } => crate::cloud::gdrive_write(api, folder.as_ref(), name, &secret.token, bytes, version),
     }
 }
 

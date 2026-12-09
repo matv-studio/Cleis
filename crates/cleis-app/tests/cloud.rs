@@ -503,6 +503,35 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                     );
                     return;
                 }
+                // Mockup 69c: the files of a folder of the app folder (a shared sync's).
+                if let Some(under) = path
+                    .strip_prefix("/me/drive/special/approot:/")
+                    .and_then(|p| p.strip_suffix(":/children"))
+                    .map(unpct)
+                {
+                    let files = st.onedrive.lock().unwrap();
+                    let mut names: Vec<String> = files
+                        .keys()
+                        .filter_map(|k| k.strip_prefix(&format!("{under}/")))
+                        .map(|rest| rest.split('/').next().unwrap_or_default().to_owned())
+                        .collect();
+                    names.dedup();
+                    if names.is_empty() {
+                        reply(&mut stream, 404, &[], b"{}");
+                        return;
+                    }
+                    let value: Vec<_> = names
+                        .iter()
+                        .map(|n| serde_json::json!({ "name": n }))
+                        .collect();
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "value": value })),
+                    );
+                    return;
+                }
                 // OneDrive's app folder.
                 if path == "/me/drive/special/approot" {
                     reply(&mut stream, 200, &[], b"{}");
@@ -554,6 +583,23 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                     return;
                 }
                 // Google Drive's app data folder (files by id = their name here).
+                // Mockup 69c: every name of the app data folder.
+                if path == "/drive/v3/files" && method == "GET" && q.contains_key("pageSize") {
+                    assert_eq!(q.get("spaces").map(String::as_str), Some("appDataFolder"));
+                    let files = st.gdrive.lock().unwrap();
+                    let list: Vec<_> = files
+                        .keys()
+                        .filter(|k| !k.contains('/'))
+                        .map(|k| serde_json::json!({ "name": k }))
+                        .collect();
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "files": list })),
+                    );
+                    return;
+                }
                 if path == "/drive/v3/files" && method == "GET" {
                     let want = q.get("q").cloned().unwrap_or_default();
                     let mut name = want.split('\'').nth(1).unwrap_or_default().to_owned();
@@ -2121,6 +2167,165 @@ fn a_place_holding_another_vault(cx: &mut TestAppContext) {
 /// sign-in, files with ETags (If-Match / If-None-Match), PROPFIND on the folder.
 /// The NAS's files: path → (version, content).
 type DavFiles = Arc<Mutex<HashMap<String, (u32, Vec<u8>)>>>;
+
+/// Mockups 69c, 69c2 (D-236): a shared sync kept in an account everybody signs in to, by the
+/// web: made in OneDrive's app folder, found there by a second vault, and one in Google Drive.
+#[gpui_kit::test]
+fn shared_sync_in_an_account(cx: &mut TestAppContext) {
+    let (base, st) = fake_cloud();
+    let hosts = cleis_app::cloud::CloudHosts::stand_in(&base);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    app.update(cx, |a, _| a.cloud_hosts = hosts.clone());
+    cx.run_until_parked();
+    unlock(cx, h);
+    settings_sync(cx, h);
+    let session = |cx: &mut TestAppContext, app: &Entity<CleisApp>| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => (
+                s.org.as_ref().map(|o| (o.m.key(), o.error.clone())),
+                s.join.error.clone(),
+            ),
+            _ => panic!("not unlocked"),
+        })
+    };
+    let made = |cx: &mut TestAppContext, app: &Entity<CleisApp>, n: usize| {
+        for _ in 0..100 {
+            cx.run_until_parked();
+            let count = app.read_with(cx, |a, _| match &a.phase {
+                Phase::Main(s) => s.all_orgs().count(),
+                _ => 0,
+            });
+            if count >= n {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("no shared sync: {:?}", session(cx, app).1);
+    };
+    for (i, (item, word, cloud)) in [
+        ("shared-new-onedrive", "onedrive://", "OneDrive"),
+        ("shared-new-gdrive", "gdrive://", "Google Drive"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        act(cx, h, |w, cx| w.click("shared-sync-new", cx));
+        // The account's sign-in, as for the vault's place; then the dialog of the shared sync.
+        sign_in_with(cx, h, &app, item);
+        cx.run_until_parked();
+        assert!(window_has(cx, h, "shared-form"), "{cloud}");
+        app.read_with(cx, |a, _| {
+            assert!(a.cloud.is_none() && a.cloud_shared.is_none());
+            let Phase::Main(s) = &a.phase else { panic!() };
+            assert!(s.sync.place.is_none(), "not the vault's place");
+        });
+        let folder = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => {
+                s.spaces
+                    .iter()
+                    .find(|x| !x.for_contacts && !s.is_org_space(x.id))
+                    .unwrap()
+                    .id
+            }
+            _ => panic!(),
+        });
+        let tick = format!("shared-folder-{folder}");
+        act(cx, h, |w, cx| {
+            w.click("shared-name", cx);
+            w.input(&format!("Studio share {i}"), cx);
+            w.click(tick, cx);
+        });
+        act(cx, h, |w, cx| w.click("shared-go", cx));
+        made(cx, &app, i + 1);
+        let (org, err) = session(cx, &app);
+        assert!(err.is_none(), "{err:?}");
+        let key = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .all_orgs()
+                .find(|o| o.m.name == format!("Studio share {i}"))
+                .map(|o| (o.m.key(), o.local.folder.clone().unwrap()))
+                .unwrap(),
+            _ => panic!(),
+        });
+        assert!(key.1.display().to_string().starts_with(word), "{:?}", key.1);
+        assert!(org.is_some());
+        for _ in 0..4 {
+            app.update(cx, |a, cx| {
+                a.in_org(&key.0, |a| a.org_sync(None, cx));
+            });
+            cx.run_until_parked();
+        }
+        // The files are flat at the place, under the shared sync's folder.
+        let dir_name = format!("Studio_share_{i}");
+        if i == 0 {
+            let files = st.onedrive.lock().unwrap();
+            let own: Vec<&String> = files
+                .keys()
+                .filter(|k| k.starts_with(&format!("Cleis-share/{dir_name}/")))
+                .collect();
+            assert!(
+                own.iter().any(|k| k.ends_with("/cleis-org.json")),
+                "{own:?}"
+            );
+            assert!(own.iter().any(|k| k.contains("ops~")), "{own:?}");
+        } else {
+            let files = st.gdrive.lock().unwrap();
+            let pre = format!("Cleis-share-{dir_name}-");
+            let own: Vec<&String> = files.keys().filter(|k| k.starts_with(&pre)).collect();
+            assert!(own.iter().any(|k| k.ends_with("cleis-org.json")), "{own:?}");
+            assert!(own.iter().any(|k| k.contains("ops~")), "{own:?}");
+        }
+        // The folder's items are carried to its copy.
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let o = s.all_orgs().find(|o| o.m.key() == key.0).unwrap();
+            assert!(o.error.is_none(), "{:?}", o.error);
+            let c = cleis_app::screens::shared_sync::shared_of(s, &key.0).unwrap();
+            let there = c.spaces[0].1.expect("copy made");
+            let n = s.entries.iter().filter(|e| e.space == folder).count();
+            assert!(n > 0);
+            assert_eq!(s.entries.iter().filter(|e| e.space == there).count(), n);
+        });
+        settings_sync(cx, h);
+    }
+    // Join, on another vault: the same account signed in to, the shared sync found there.
+    let path2 = dir.path().join("hugo.cleis");
+    cleis_app::demo::create(&path2).unwrap();
+    let (h2, hugo) = open(cx, &path2);
+    hugo.update(cx, |a, _| a.cloud_hosts = hosts.clone());
+    cx.run_until_parked();
+    unlock(cx, h2);
+    settings_sync(cx, h2);
+    act(cx, h2, |w, cx| w.click("shared-sync-join", cx));
+    sign_in_with(cx, h2, &hugo, "shared-join-onedrive");
+    for _ in 0..40 {
+        cx.run_until_parked();
+        if hugo.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.join.remote.is_some(),
+            _ => false,
+        }) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    hugo.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let r = s.join.remote.as_ref().expect("found in the account");
+        match r.place.as_ref().unwrap() {
+            cleis_app::remote::RemotePlace::OneDrive { path, .. } => {
+                assert_eq!(path, "Cleis-share/Studio_share_0")
+            }
+            p => panic!("{p:?}"),
+        }
+        assert!(matches!(
+            s.settings_page,
+            "Organization" | "Add an organization"
+        ));
+    });
+}
 
 fn fake_webdav() -> (String, DavFiles) {
     let files: DavFiles = Arc::default();

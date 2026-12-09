@@ -18,6 +18,10 @@
   la molette, sous-menu Views, projets sans le planning. Maquettes 69a à 69e validées (D-234) :
   à coder ensuite (mois passés, bouton Page, Shared sync, contacts d'org dans une boîte mail,
   calendrier écrit sur un compte, Team Planning masqué en vue Team).
+- 17 h (D-236) : Shared sync codé (69c / 69c2) : carte sous Sync, menu des places, compte
+  commun Google Drive / OneDrive par le web, SFTP, dossier ; dossiers du Vault et des Contacts
+  cochés, gardés dans le coffre et copiés dans le shared sync, suivis dans les deux sens. Reste :
+  Library et Calendar partagés, NAS et GitHub, 69d, puis l'audit complet.
 - En suspens : l'import du Vault pourrait reconnaître un fichier de contacts et l'envoyer vers
   l'import des Contacts (à maquetter si voulu).
 

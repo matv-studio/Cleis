@@ -342,6 +342,154 @@ impl Store for SftpStore {
     }
 }
 
+/// Mockup 69c: a shared sync kept at a place reached with an account everybody signs in to
+/// (OneDrive, Google Drive). The place's `path` / `name` is a folder; the files in it are flat:
+/// `ops/a/1.json` is kept as `ops~a~1.json` (the app data folder of Google Drive has no folders).
+pub struct RemoteStore {
+    place: crate::remote::RemotePlace,
+    secret: Secret,
+    /// Names the renewed sign-in in `RENEWED` (the copy's key).
+    key: String,
+    /// Every name of the folder, read a moment ago.
+    names: Option<(std::time::Instant, Vec<String>)>,
+}
+
+/// Sign-ins renewed by a store since they were last taken: kept in the vault by the interface
+/// (`take_renewed`), as the next token comes from the newest one.
+static RENEWED: Mutex<Vec<(String, Secret)>> = Mutex::new(Vec::new());
+
+pub fn take_renewed(key: &str) -> Option<Secret> {
+    let mut all = RENEWED.lock().ok()?;
+    let i = all.iter().position(|(k, _)| k == key)?;
+    Some(all.remove(i).1)
+}
+
+fn flat(rel: &str) -> String {
+    rel.trim_matches('/').replace('/', "~")
+}
+
+impl RemoteStore {
+    pub fn new(place: crate::remote::RemotePlace, secret: Secret, key: &str) -> RemoteStore {
+        RemoteStore {
+            place,
+            secret,
+            key: key.to_owned(),
+            names: None,
+        }
+    }
+
+    /// A token about to end is renewed first.
+    fn fresh(&mut self) -> Result<(), String> {
+        if self.secret.expires != 0 && self.secret.expires - cleis_core::now() < 120 {
+            match crate::remote::renewed(&self.place, &self.secret) {
+                Some(Ok(next)) => {
+                    self.secret = next.clone();
+                    if let Ok(mut all) = RENEWED.lock() {
+                        all.retain(|(k, _)| *k != self.key);
+                        all.push((self.key.clone(), next));
+                    }
+                }
+                Some(Err(e)) => return Err(e),
+                None => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn all(&mut self) -> Result<&mut Vec<String>, String> {
+        let stale = self
+            .names
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(5));
+        if stale {
+            self.fresh()?;
+            let names =
+                crate::remote::names(&self.place, &self.secret).map_err(|e| e.to_string())?;
+            self.names = Some((std::time::Instant::now(), names));
+        }
+        Ok(&mut self.names.as_mut().expect("just read").1)
+    }
+}
+
+impl Store for RemoteStore {
+    fn read(&mut self, rel: &str) -> Result<Option<Vec<u8>>, String> {
+        self.fresh()?;
+        crate::remote::read_bytes(&self.place.file(&flat(rel)), &self.secret)
+            .map(|r| r.map(|(_, b)| b))
+            .map_err(|e| e.to_string())
+    }
+
+    fn list(&mut self, rel: &str) -> Result<Vec<String>, String> {
+        let prefix = match flat(rel) {
+            p if p.is_empty() => p,
+            p => format!("{p}~"),
+        };
+        let mut out: Vec<String> = vec![];
+        for n in self.all()?.iter() {
+            if let Some(first) = n
+                .strip_prefix(&prefix)
+                .and_then(|rest| rest.split('~').next())
+                .filter(|f| !f.is_empty())
+                && !out.iter().any(|o| o == first)
+            {
+                out.push(first.to_owned());
+            }
+        }
+        Ok(out)
+    }
+
+    fn write(&mut self, rel: &str, bytes: &[u8]) -> Result<(), String> {
+        self.fresh()?;
+        let name = flat(rel);
+        let at = self.place.file(&name);
+        // New most of the time (an operation has its own name); over a file there, with the
+        // version it has now.
+        let sent = match crate::remote::send(&at, &self.secret, bytes, None) {
+            Err(crate::remote::RemoteError::Conflict) => {
+                let v =
+                    crate::remote::current_version(&at, &self.secret).map_err(|e| e.to_string())?;
+                crate::remote::send(&at, &self.secret, bytes, v)
+            }
+            r => r,
+        };
+        sent.map_err(|e| e.to_string())?;
+        if let Some((_, names)) = self.names.as_mut()
+            && !names.contains(&name)
+        {
+            names.push(name);
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, rel: &str) {
+        if self.fresh().is_err() {
+            return;
+        }
+        let name = flat(rel);
+        let _ = crate::remote::remove(&self.place.file(&name), &self.secret);
+        if let Some((_, names)) = self.names.as_mut() {
+            names.retain(|n| *n != name);
+        }
+    }
+}
+
+/// The store of a shared folder: the place of its sign-in when it has one (mockup 69c), or
+/// the folder as `Local::folder` keeps it.
+pub fn store_of(
+    folder: &Path,
+    sign_in: Option<&crate::org::SftpSecret>,
+    key: &str,
+) -> Result<Box<dyn Store>, String> {
+    if let Some((place, s)) = sign_in.and_then(|s| s.place.clone().map(|p| (p, s))) {
+        return Ok(Box::new(RemoteStore::new(place, s.secret.clone(), key)));
+    }
+    store_for(
+        folder,
+        sign_in.map(|s| &s.secret),
+        sign_in.map_or("", |s| s.host_key.as_str()),
+    )
+}
+
 /// The store of a folder as `Local::folder` keeps it: a path, or an `sftp://` place.
 pub fn store_for(
     folder: &Path,

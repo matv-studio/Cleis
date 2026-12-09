@@ -641,3 +641,9 @@ exactement ceci (seul le numéro de version change) :
 - Windows Hello absent (D-233) : `opening::hello_check` passe par
   `cleis_autofill::unlock::account_password_check` (boîte de Windows + `LogonUserW`) ;
   `opening::hello_by_password()` change le libellé. Ne se vérifie que sur un vrai PC.
+- Shared sync (D-236) : une organisation en dossier partagé plus `shared_sync::Shared` (réglage
+  `shared_sync:<clé>`) ; `shared_follow` tourne avant chaque synchro (`org_run`) sur
+  l'organisation montrée : tout essai passe par `org_sync`. Le pair d'un élément :
+  `shared_sync::pair(id, org)` (jamais de table). Place par compte : `SftpSecret::place` +
+  `folder_store::store_of` (jamais `store_for` seul) ; faux serveurs : `:/children` (Graph),
+  `pageSize` (Drive). Démo `--menu shared-new|shared-form`.

@@ -3088,5 +3088,12 @@
   "Read and write: the events of My calendar written in the calendar chosen, kept up to date there": "Lecture et écriture : les événements de Mon calendrier écrits dans le calendrier choisi et tenus à jour",
   "Rename…": "Renommer…",
   "Enter a name.": "Saisissez un nom.",
-  "Only an Admin renames an administrator.": "Seul un Admin renomme un administrateur."
+  "Only an Admin renames an administrator.": "Seul un Admin renomme un administrateur.",
+  "What is shared": "Ce qui est partagé",
+  "Name the shared sync": "Donnez un nom à la synchronisation partagée",
+  "This folder already holds a shared sync: join it": "Ce dossier contient déjà une synchronisation partagée : rejoignez-la",
+  "No shared sync in this account": "Aucune synchronisation partagée dans ce compte",
+  "A Google account everybody signs in to; Cleis sees only its own files": "Un compte Google auquel tout le monde se connecte ; Cleis ne voit que ses propres fichiers",
+  "A Microsoft account everybody signs in to; Cleis sees only its own folder": "Un compte Microsoft auquel tout le monde se connecte ; Cleis ne voit que son propre dossier",
+  "A folder on this computer, a network share, or one kept in step by a drive's app": "Un dossier de cet ordinateur, un partage réseau, ou un dossier tenu à jour par l'appli d'un drive"
 }

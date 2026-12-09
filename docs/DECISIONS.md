@@ -3104,6 +3104,30 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   par l'API), 69d (contacts d'organisation dans une boîte mail, Read only / Read and write),
   puis l'audit complet demandé à 16:16.
 
+- **D-236 (09/12/2026, maquettes 69c / 69c2, réponses de 16:57 et 16:59) — Shared sync.** La
+  carte passe sous Sync. « New shared sync » et « Join » ouvrent un menu de places : Google
+  Drive, OneDrive, SFTP, Folder. Google Drive et OneDrive : par le web, avec **un compte commun
+  auquel tout le monde se connecte** (choix de l'utilisateur) — `drive.file` / le dossier
+  d'appli ne donnent à Cleis que ses propres fichiers, les mêmes pour toute connexion à ce
+  compte ; « chacun son compte » demanderait l'accès restreint `drive` chez Google et
+  `Files.ReadWrite.All` chez Microsoft (`sharedWithMe` retiré en novembre 2026) : écarté. Un
+  shared sync reste une organisation en dossier partagé (D-78) ; son magasin à une place est
+  `folder_store::RemoteStore` (fichiers à plat : `ops/a/1.json` → `ops~a~1.json`, sous
+  `Cleis-share/<nom>` ; liste par `remote::names` ; connexion renouvelée gardée par
+  `keep_renewed_sign_in`), sa connexion dans `SftpSecret::place`. Ce qui est partagé
+  (`shared_sync::Shared`, réglage `shared_sync:<clé>`) : des dossiers du Vault et des Contacts ;
+  le dossier **reste dans le coffre**, sa copie est un espace du shared sync donné à tous
+  (`org_new_shared_space`), et `shared_follow` (avant chaque synchro) porte les changements
+  dans les deux sens : même élément = id tourné par l'id du shared sync (`pair`, sans table),
+  le dernier changement gagne, un élément déjà porté et inchangé qui manque d'un côté a été
+  supprimé (`seen`). « ··· › What is shared » rouvre les cases ; un dossier décoché n'est plus
+  suivi (sa copie reste aux autres). Essais : `shared_sync_mirrors_a_folder` (org.rs),
+  `shared_sync_in_an_account` (cloud.rs, faux Graph et Drive : `:/children`, `pageSize`).
+  **Restent** : Library et Calendar dans ce qui est partagé ; NAS (WebDAV) et GitHub dans le
+  menu (liste des fichiers à écrire et à essayer) ; plusieurs shared syncs dans un même compte
+  au moment de « Join » (le premier est pris) ; un membre arrivé après la création reçoit les
+  dossiers par Members, comme pour une organisation ; 69d.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
