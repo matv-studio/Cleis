@@ -394,7 +394,9 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     if s.agenda.share_menu {
         d = d.child(div().relative().child(share_menu(s, t, cx)));
     }
-    for o in s.all_orgs() {
+    // 09/12/2026 (user's request): the Team view shows people and groups, not Team Planning.
+    let team_view = p.view == "team";
+    for o in s.all_orgs().filter(|_| !team_view) {
         // Mockup 67a: the organization locked with its Calendar: a lock; its card on a click.
         if o.closes("calendar") {
             let key = o.m.key();

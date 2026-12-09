@@ -11402,6 +11402,13 @@ fn a_click_on_a_panel_edge_puts_its_width_back(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn team_view_hides_and_shows_its_panel(cx: &mut TestAppContext) {
     let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase
+            && s.org.is_none()
+        {
+            cleis_app::demo::org(s);
+        }
+    });
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     act(cx, h, |w, cx| w.click("view-team", cx));
     let panel = |cx: &mut TestAppContext| {
@@ -11411,6 +11418,15 @@ fn team_view_hides_and_shows_its_panel(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(panel(cx), ("team".into(), true));
+    // The Team view lists people and groups: no Team Planning line in the side panel.
+    let orgs: Vec<String> = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.all_orgs().map(|o| o.m.key()).collect(),
+        _ => panic!(),
+    });
+    assert!(!orgs.is_empty());
+    for k in &orgs {
+        assert!(!window_has(cx, h, &format!("cal-team-{k}")));
+    }
     act(cx, h, |w, cx| w.click("cal-panel", cx));
     assert_eq!(panel(cx), ("team".into(), false));
     cx.executor()
@@ -13767,9 +13783,10 @@ fn table_menus_labels_wrap_and_months(cx: &mut TestAppContext) {
     let v = views.iter().find(|v| v.id == current.id).unwrap();
     assert!(v.filters.iter().any(|f| f.op == FilterOp::Next));
     // A view hidden by its tab's right-click, kept; shown again from the filter's Views.
+    let today = cleis_app::screens::agenda::today();
     let month_view = views
         .iter()
-        .find(|v| cleis_core::library::month_of_view(v).is_some())
+        .find(|v| cleis_core::library::month_of_view(v).is_some() && !v.past(today))
         .map(|v| v.id.clone())
         .unwrap();
     act(cx, h, |w, cx| w.press("escape", cx));
@@ -13793,6 +13810,31 @@ fn table_menus_labels_wrap_and_months(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "lib-filter-views"));
     assert!(!window_has(cx, h, &format!("lib-views-tick-{month_view}")));
     act(cx, h, |w, cx| w.click("lib-filter", cx));
+    // Mockup 69a: a past month's view has no tab; it waits under Views › Past, kept when
+    // ticked there.
+    let (y, m, _) = cleis_core::work::ymd(today);
+    let (py, pm) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+    let gone = cleis_core::work::days(py, pm, 3);
+    app.update(cx, |a, cx| {
+        a.set_cell(row, "date", Some(Cell::Date(gone)), cx)
+    });
+    cx.run_until_parked();
+    let (_, views) = node(cx);
+    let past = views
+        .iter()
+        .find(|v| cleis_core::library::month_of_view(v) == Some((py, pm)))
+        .map(|v| v.id.clone())
+        .unwrap();
+    assert!(!window_has(cx, h, &format!("lib-view-{past}")));
+    act(cx, h, |w, cx| w.click("lib-filter", cx));
+    act(cx, h, |w, cx| w.click("lib-filter-views", cx));
+    assert!(!window_has(cx, h, &format!("lib-views-tick-{past}")));
+    act(cx, h, |w, cx| w.click("lib-views-past", cx));
+    act(cx, h, |w, cx| w.click(format!("lib-views-tick-{past}"), cx));
+    let (_, views) = node(cx);
+    assert!(views.iter().any(|v| v.id == past && v.kept));
+    assert!(window_has(cx, h, &format!("lib-view-{past}")));
+    act(cx, h, |w, cx| w.press("escape", cx));
     // A post moved to a month without a view: its view comes.
     let far = cleis_core::work::days(2031, 5, 4);
     app.update(cx, |a, cx| {

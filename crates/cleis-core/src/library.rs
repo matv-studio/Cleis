@@ -969,9 +969,23 @@ pub struct View {
     /// a tab's right-click.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// A past month's view shown anyway (mockup 69a): past months are hidden by themselves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 impl View {
+    /// A view of a month that ended before `today`'s (days since 1970).
+    pub fn past(&self, today: i64) -> bool {
+        let (y, m, _) = crate::work::ymd(today);
+        month_of_view(self).is_some_and(|x| x < (y, m))
+    }
+
+    /// Its tab hidden: by hand (`off`), or a past month's not kept (mockup 69a).
+    pub fn hidden_on(&self, today: i64) -> bool {
+        self.off || (self.past(today) && !self.kept)
+    }
+
     pub fn new(name: &str, kind: ViewKind) -> Self {
         Self {
             id: new_id(),
@@ -985,6 +999,7 @@ impl View {
             hidden: vec![],
             wrap: vec![],
             off: false,
+            kept: false,
         }
     }
 
@@ -2581,6 +2596,21 @@ mod rollup_tests {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn past_month_views_hide_themselves() {
+        let today = crate::work::days(2026, 12, 9);
+        let past = View::of_month("Nov", "date", Some((2026, 11)));
+        let now = View::of_month("Dec", "date", Some((2026, 12)));
+        let year = View::new("This year", ViewKind::Table);
+        assert!(past.hidden_on(today));
+        assert!(!now.hidden_on(today) && !year.hidden_on(today));
+        let mut kept = past.clone();
+        kept.kept = true;
+        assert!(!kept.hidden_on(today));
+        // January: December went by.
+        assert!(now.hidden_on(crate::work::days(2027, 1, 2)));
+    }
 
     #[test]
     fn month_and_next_days_filters() {

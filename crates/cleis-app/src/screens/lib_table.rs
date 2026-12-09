@@ -77,6 +77,8 @@ pub struct TableUi {
     pub views_scroll: std::cell::RefCell<BTreeMap<PageId, gpui_kit::ScrollHandle>>,
     /// The filter's "Views ▸" open (its tabs, ticked to show).
     pub views_sub: Option<PageId>,
+    /// Its "Past" group unfolded (mockup 69a).
+    pub views_past: bool,
 }
 
 /// What a right-click in a table aimed at.
@@ -605,11 +607,12 @@ fn toolbar(
     let ui = &s.library.table;
     let locked = n.meta.locked;
     let mut tabs = div().flex().flex_none().items_center().gap(px(2.));
-    // A hidden view has no tab (the one shown keeps its own).
+    // A hidden view has no tab (the one shown keeps its own); a past month's neither (69a).
+    let today = super::agenda::today();
     let shown_views: Vec<&View> = n
         .views
         .iter()
-        .filter(|x| !x.off || v.is_some_and(|v| v.id == x.id))
+        .filter(|x| !x.hidden_on(today) || v.is_some_and(|v| v.id == x.id))
         .collect();
     for (vi, view) in shown_views.iter().copied().enumerate() {
         let on = v.is_some_and(|x| x.id == view.id);
@@ -727,6 +730,7 @@ fn toolbar(
                                 .views
                                 .iter()
                                 .filter(|x| x.off)
+                                .filter(|x| !x.past(today))
                                 .map(|x| (x.id.clone(), x.name.clone()))
                                 .collect();
                             let mut m = menu_box(t)
@@ -1115,7 +1119,8 @@ fn filter_menu(
     // 09/12/2026 (user's request): the views' tabs, ticked to show, in a second menu.
     if n.views.len() > 1 {
         let open = s.library.table.views_sub == Some(id);
-        let shown = n.views.iter().filter(|x| !x.off).count();
+        let today = super::agenda::today();
+        let shown = n.views.iter().filter(|x| !x.hidden_on(today)).count();
         m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
             menu_item("lib-filter-views", t, Some("eye"), tr("Views"), false)
                 .when(open, |d| d.bg(t.surface_hover))
@@ -1142,27 +1147,64 @@ fn filter_menu(
         );
         if open {
             let mut sub = menu_box(t).w(px(220.)).id("lib-views-sub");
-            for x in &n.views {
-                let (xid, on) = (x.id.clone(), !x.off);
-                sub = sub.child(
+            let tick_line = |x: &View, past: bool, cx: &mut Context<CleisApp>| {
+                let (xid, on) = (x.id.clone(), !x.hidden_on(today));
+                menu_item(
+                    SharedString::from(format!("lib-views-tick-{}", x.id)),
+                    t,
+                    None,
+                    x.name.clone(),
+                    false,
+                )
+                .relative()
+                .pl(px(if past { 48. } else { 32. }))
+                .when(past && !on, |d| d.text_color(t.text_muted))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(if past { 24. } else { 8. }))
+                        .child(crate::ui::tick_box(t, on)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.show_view(id, &xid, !on, cx)))
+                .test_support()
+            };
+            for x in n.views.iter().filter(|x| !x.past(today)) {
+                sub = sub.child(tick_line(x, false, cx));
+            }
+            // Mockup 69a: the months gone by apart, folded, newest first.
+            let mut past: Vec<&View> = n.views.iter().filter(|x| x.past(today)).collect();
+            past.sort_by_key(|x| std::cmp::Reverse(cleis_core::library::month_of_view(x)));
+            if !past.is_empty() {
+                let unfolded = s.library.table.views_past;
+                sub = sub.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
                     menu_item(
-                        SharedString::from(format!("lib-views-tick-{}", x.id)),
+                        "lib-views-past",
                         t,
-                        None,
-                        x.name.clone(),
+                        Some(if unfolded { "chevron" } else { "chevronR" }),
+                        tr("Past"),
                         false,
                     )
-                    .relative()
-                    .pl(px(32.))
+                    .text_color(t.text_muted)
+                    .child(div().flex_1())
                     .child(
                         div()
-                            .absolute()
-                            .left(px(8.))
-                            .child(crate::ui::tick_box(t, on)),
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .child(past.len().to_string()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_view(id, &xid, !on, cx)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.library.table.views_past = !s.library.table.views_past;
+                        }
+                        cx.notify();
+                    }))
                     .test_support(),
                 );
+                if unfolded {
+                    for x in past {
+                        sub = sub.child(tick_line(x, true, cx));
+                    }
+                }
             }
             // Beside the filter's menu, on its left (the menu sits at the window's right).
             m = m.child(
@@ -2257,7 +2299,11 @@ pub fn cell_view(
         // asked for (the button at its right, on hover), its icon once it has one.
         FieldKind::Title => {
             let has_page = rn.meta.icon.is_some() || rn.blocks.iter().any(|b| !b.text.is_empty());
+            // Mockup 69b: the title to the cell's end; Page over it, at the cell's top right
+            // corner, on hover.
             div()
+                .relative()
+                .when(!big && !wrap, |d| d.h_full())
                 .flex()
                 .items_center()
                 .gap(px(6.))
@@ -2279,8 +2325,10 @@ pub fn cell_view(
                     d.child(
                         div()
                             .id(SharedString::from(format!("lib-open-row-{r}")))
-                            .flex_none()
-                            .h(px(22.))
+                            .absolute()
+                            .top(px(if wrap { -6. } else { 4. }))
+                            .right(px(-2.))
+                            .h(px(20.))
                             .px(px(6.))
                             .flex()
                             .items_center()
@@ -5513,10 +5561,11 @@ impl CleisApp {
         let Some(n) = s.library.nodes.get(&table) else {
             return;
         };
+        let today = super::agenda::today();
         let others: Vec<String> = n
             .views
             .iter()
-            .filter(|x| !x.off && x.id != view)
+            .filter(|x| !x.hidden_on(today) && x.id != view)
             .map(|x| x.id.clone())
             .collect();
         if !on && others.is_empty() {
@@ -5524,7 +5573,13 @@ impl CleisApp {
             return;
         }
         let current = current_view(s, table, n).map(|x| x.id.clone());
-        v.off = !on;
+        // A past month's view is kept (shown) or let go back among the past ones (69a).
+        if v.past(today) {
+            v.kept = on;
+            v.off = false;
+        } else {
+            v.off = !on;
+        }
         self.lib_change(table, |d| d.put_view(&v), cx);
         if !on && current.as_deref() == Some(view) {
             self.pick_view(table, &others[0], cx);
