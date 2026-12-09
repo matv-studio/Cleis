@@ -74,8 +74,10 @@ pub fn more_chip(o: &OrgSession, t: &Tokens, cx: &mut Context<CleisApp>) -> Opti
     let mut sub = None;
     for (i, a) in all.iter().enumerate() {
         let in_use = i == 0;
+        // 09/12/2026: the address in use but not reached is orange too, as the server's chip.
+        let down = in_use && (o.error.is_some() || o.ui.reach.get(a) == Some(&false));
         let (dot, state) = if in_use {
-            (t.success_text, None)
+            (if down { t.warning_text } else { t.success_text }, None)
         } else {
             match o.ui.reach.get(a) {
                 Some(true) => (t.success_text, Some(tr("Answers"))),
@@ -107,7 +109,14 @@ pub fn more_chip(o: &OrgSession, t: &Tokens, cx: &mut Context<CleisApp>) -> Opti
                             .child(tr("This computer")),
                     )
                 })
-                .when(in_use, |d| d.child(chip(t, Tone::Ok, tr("In use"), false)))
+                .when(in_use, |d| {
+                    d.child(chip(
+                        t,
+                        if down { Tone::Warn } else { Tone::Ok },
+                        tr("In use"),
+                        false,
+                    ))
+                })
                 .when_some(state, |d, s| {
                     d.child(div().text_size(TEXT_XS).text_color(t.text_faint).child(s))
                         .child(
