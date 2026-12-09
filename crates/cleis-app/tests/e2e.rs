@@ -812,9 +812,37 @@ fn import_notion_csv(cx: &mut TestAppContext) {
         }
     });
 
+    // Skip heads the menu; the menu scrolls under the wheel, not the page (09/12/2026).
+    act(cx, h, |w, cx| w.click("map-0", cx));
+    assert!(window_has(cx, h, "map-0-0"));
+    let page = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            (
+                s.scrolls.handle("import-map-menu").offset().y,
+                s.scrolls.handle("settings-body").offset().y,
+            )
+        })
+    };
+    let (menu0, page0) = page(cx);
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "map-0-3",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-200.))),
+            cx,
+        )
+    });
+    let (menu1, page1) = page(cx);
+    assert!(menu1 < menu0, "the menu scrolled: {menu0:?} -> {menu1:?}");
+    assert_eq!(page1, page0, "the page stayed");
+    act(cx, h, |w, cx| w.press("escape", cx));
+    if window_has(cx, h, "map-0-0") {
+        act(cx, h, |w, cx| w.click("map-0", cx));
+    }
+
     // "En +" → Name: "Site/app" (Name) becomes Skip; then back.
     act(cx, h, |w, cx| w.click("map-8", cx));
-    act(cx, h, |w, cx| w.click("map-8-0", cx));
+    act(cx, h, |w, cx| w.click("map-8-1", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let m = &s.import.file.as_ref().unwrap().mappings;
@@ -822,9 +850,9 @@ fn import_notion_csv(cx: &mut TestAppContext) {
         assert_eq!(m[0].target, Target::Skip);
     });
     act(cx, h, |w, cx| w.click("map-0", cx));
-    act(cx, h, |w, cx| w.click("map-0-0", cx));
+    act(cx, h, |w, cx| w.click("map-0-1", cx));
     act(cx, h, |w, cx| w.click("map-8", cx));
-    act(cx, h, |w, cx| w.click("map-8-4", cx)); // Notes
+    act(cx, h, |w, cx| w.click("map-8-5", cx)); // Notes
     act(cx, h, |w, cx| w.click("import-continue", cx));
     act(cx, h, |w, cx| w.click("import-run", cx));
     app.read_with(cx, |a, _| {
@@ -14009,4 +14037,34 @@ fn new_column_and_new_page_undone(cx: &mut TestAppContext) {
     app.update(cx, |a, cx| a.lib_undo(true, cx));
     assert!(!trashed(cx), "and brought again");
     assert!(window_has(cx, h, &format!("lib-node-{page}")));
+}
+
+/// Contacts › right-click › Import… opens the contacts import, not the Vault's (09/12/2026).
+#[gpui_kit::test]
+fn contacts_menu_opens_the_contacts_import(cx: &mut TestAppContext) {
+    use cleis_app::screens::ctx::CtxTarget;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let a2 = app.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        a2.update(cx, |a, cx| {
+            a.open_ctx(
+                CtxTarget::ContactsVoid,
+                gpui_kit::point(px(400.), px(300.)),
+                window,
+                cx,
+            )
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("cx-contact-import", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, Tab::Contacts);
+        assert_eq!(
+            s.contacts_ui.filter,
+            cleis_app::screens::contacts::ContactFilter::Import
+        );
+    });
 }

@@ -463,6 +463,10 @@ fn step_columns(
                                     let st = &mut s.contacts_ui.import;
                                     st.menu = (st.menu != Some(i)).then_some(i);
                                     st.folder_menu = false;
+                                    // Each menu opens at its top.
+                                    s.scrolls
+                                        .handle("contact-map-menu")
+                                        .set_offset(gpui_kit::point(px(0.), px(0.)));
                                 }
                                 cx.notify();
                             }))
@@ -481,12 +485,16 @@ fn step_columns(
                                 .filter(|x| !list.contains(x))
                                 .collect::<Vec<_>>(),
                         );
+                        let scroll = s.scrolls.handle("contact-map-menu");
                         let mut menu = menu_box(t)
                             .relative()
                             .w(px(280.))
                             .max_h(px(340.))
                             .id(SharedString::from(format!("cmap-menu-{i}")))
-                            .overflow_y_scroll();
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll);
+                        // The list takes the wheel before the page under it (D-205).
+                        menu = crate::ui::scroll_first(menu, scroll.clone());
                         for (k, target) in list.into_iter().enumerate() {
                             let on = target == m.target;
                             let name = target_name(s, &target);

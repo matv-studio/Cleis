@@ -8,6 +8,13 @@
 - 0.4.1 : maquettes 68a à 68g (remplissage verrouillé sans Cleis devant, menus des tableaux,
   couleurs d'étiquettes, retour à la ligne, Next 30 days, vues masquées, vues par mois), correctif
   du verrouillage par onglets d'une organisation (Vault).
+- 0.4.1 relancée (build arrêté, étiquette refaite) avec trois correctifs : Contacts › clic droit ›
+  Import… ouvrait l'import du Vault ; menu des colonnes de l'import CSV sans défilement (Skip
+  caché en bas : Skip en tête, la molette fait défiler le menu) ; export Outlook en français
+  (deux « Titre », « Adresse de courrier », adresses Exchange). Contacts de l'équipe :
+  `Contacts Alunites - Cleis.csv` (3 135 lignes → 3 120 contacts, 15 doublons fusionnés).
+- En suspens : l'import du Vault pourrait reconnaître un fichier de contacts et l'envoyer vers
+  l'import des Contacts (à maquetter si voulu).
 
 ## 08/12/2026, après-midi (0.4.0 refaite, D-230, D-231)
 - L'utilisateur a retiré l'étiquette v0.4.0 : la 0.4.0 est refaite avec D-230 (clavier et menus

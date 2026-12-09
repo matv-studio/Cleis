@@ -178,11 +178,15 @@ fn chosen_space(s: &Session) -> SpaceId {
 
 /// Targets offered for a file column: built-in ones, then the vault's custom columns.
 fn targets(s: &Session) -> Vec<(Target, String)> {
-    let mut v: Vec<(Target, String)> = TARGETS
-        .iter()
-        .filter(|t| **t != Target::Skip)
-        .map(|t| (t.clone(), target_label(t).to_owned()))
-        .collect();
+    // Skip first, as in the contacts import: at the end of a long list it was below the
+    // menu's fold (09/12/2026).
+    let mut v: Vec<(Target, String)> = vec![(Target::Skip, tr("Skip").into())];
+    v.extend(
+        TARGETS
+            .iter()
+            .filter(|t| **t != Target::Skip)
+            .map(|t| (t.clone(), target_label(t).to_owned())),
+    );
     let mut custom: Vec<_> = s
         .columns
         .iter()
@@ -196,7 +200,6 @@ fn targets(s: &Session) -> Vec<(Target, String)> {
             .into_iter()
             .map(|c| (Target::Custom(c.id.clone()), c.name.clone())),
     );
-    v.push((Target::Skip, tr("Skip").into()));
     v
 }
 
@@ -457,6 +460,7 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
             .child(cell().child(tr("Sample"))),
     );
     let all_targets = targets(s);
+    let menu_scroll = s.scrolls.handle("import-map-menu");
     for (i, m) in l.mappings.iter().enumerate() {
         let skip = m.target == Target::Skip;
         let mut list = menu_box(t)
@@ -464,12 +468,20 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
             .left_0()
             .w_full()
             .max_h(px(320.))
-            .overflow_hidden();
+            .id(SharedString::from(format!("map-menu-{i}")))
+            .overflow_y_scroll()
+            .track_scroll(&menu_scroll);
+        // The list takes the wheel before the page under it (D-205).
+        list = crate::ui::scroll_first(list, menu_scroll.clone());
         for (k, (target, name)) in all_targets.iter().enumerate() {
             let target2 = target.clone();
             let on = *target == m.target;
+            if k == 1 {
+                list = list.child(div().flex_none().h(px(1.)).my(px(4.)).bg(t.line));
+            }
             list = list.child(
                 menu_item(format!("map-{i}-{k}"), t, None, name.clone(), false)
+                    .flex_none()
                     .when(on, |d| {
                         d.bg(t.surface_hover).child(div().flex_1()).child(icon(
                             "check",
@@ -521,6 +533,10 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
                                         } else {
                                             Some(i)
                                         };
+                                        // Each menu opens at its top.
+                                        s.scrolls
+                                            .handle("import-map-menu")
+                                            .set_offset(gpui_kit::point(px(0.), px(0.)));
                                         s.import.space_menu = false;
                                     }
                                     cx.notify();
