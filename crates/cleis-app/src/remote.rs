@@ -349,7 +349,33 @@ pub fn names(place: &RemotePlace, secret: &Secret) -> Result<Vec<String>, Remote
                     .collect(),
             )
         }
-        _ => Err(RemoteError::Other("Not listed at this place".into())),
+        RemotePlace::WebDav {
+            url,
+            user,
+            path,
+            cert,
+        } => crate::webdav::names(url, user, &secret.token, cert, path),
+        RemotePlace::GitHub {
+            repo,
+            path,
+            branch,
+            api,
+        } => {
+            let gh = GitHub::new(api, repo, path, branch, &secret.token)?;
+            let (status, body) = gh.get("application/vnd.github+json")?;
+            match status {
+                200 => {}
+                404 => return Ok(vec![]),
+                s => return Err(github_error(s, &body)),
+            }
+            let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+            Ok(v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x["name"].as_str().map(str::to_owned))
+                .collect())
+        }
+        RemotePlace::Sftp { .. } => Err(RemoteError::Other("Not listed at this place".into())),
     }
 }
 

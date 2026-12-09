@@ -28,6 +28,9 @@ pub struct PlaceDialog {
     pub api: Option<String>,
     /// GitHub App sign-in (D-101): the refresh token and when the token ends.
     pub renew: Option<(String, i64)>,
+    /// Mockup 69c: the place of a shared sync (`true`: a new one, `false`: to join one); the
+    /// path is then the folder of the shared syncs.
+    pub shared: Option<bool>,
 }
 
 fn tip(
@@ -97,8 +100,104 @@ impl CleisApp {
                 busy: false,
                 api: None,
                 renew: None,
+                shared: None,
             });
         }
+        cx.notify();
+    }
+
+    /// Mockup 69c: NAS or GitHub as the place of a shared sync; its folder is `Cleis-share`.
+    pub fn open_shared_place(
+        &mut self,
+        kind: Provider,
+        new: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_place(kind, window, cx);
+        if let Some(d) = self.place_mut() {
+            d.shared = Some(new);
+            let n = match kind {
+                Provider::GitHub => 1,
+                _ => 3,
+            };
+            let input = d.inputs[n].clone();
+            input.update(cx, |i, cx| {
+                i.set_value(crate::screens::shared_sync::SHARE_DIR, window, cx)
+            });
+        }
+    }
+
+    /// Connect, from the dialog: a shared sync's place is checked, then its dialog follows.
+    pub fn place_connect_with(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((place, secret)) = self.place_values(cx) else {
+            return;
+        };
+        let first = matches!(&place, RemotePlace::WebDav { cert, .. } if cert.is_empty());
+        if let Some(new) = self.place_ref().and_then(|d| d.shared)
+            && !first
+        {
+            self.place_shared(place, secret, new, window, cx);
+            return;
+        }
+        self.connect_remote(place, secret, cx);
+    }
+
+    fn place_shared(
+        &mut self,
+        place: RemotePlace,
+        secret: Secret,
+        new: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(d) = self.place_mut() {
+            d.busy = true;
+            d.error = None;
+        }
+        let (p, sec) = (place.clone(), secret.clone());
+        let task = cx.background_spawn(async move {
+            crate::remote::check(&p, &sec)?;
+            if new {
+                Ok(vec![])
+            } else {
+                crate::screens::shared_sync::shares_in(&p, &sec)
+                    .map_err(crate::remote::RemoteError::Other)
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let r = task.await;
+            this.update_in(cx, |app, window, cx| match r {
+                Ok(list) => {
+                    if let Some(s) = app.session() {
+                        s.place = None;
+                    }
+                    let label = crate::screens::shared_sync::place_label(&place);
+                    if new {
+                        app.open_shared_form(
+                            crate::screens::shared_sync::SharePlace::Place {
+                                base: Box::new(place),
+                                secret,
+                                label,
+                            },
+                            window,
+                            cx,
+                        );
+                    } else {
+                        app.shared_found(place, secret, list, cx);
+                    }
+                }
+                Err(e) => {
+                    if let Some(d) = app.place_mut() {
+                        d.busy = false;
+                        d.error = Some(crate::i18n::tr_dynamic(&e.to_string()).into());
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -494,7 +593,7 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .gap(px(12.))
                         .child(div().flex_1().child(field(
                             t,
-                            if d.org_backups {
+                            if d.org_backups || d.shared.is_some() {
                                 tr("Folder")
                             } else {
                                 tr("File")
@@ -549,7 +648,7 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .child(div().flex_1().child(field(t, tr("User"), inp(1, "dav-user"))))
                         .child(div().flex_1().child(field(
                             t,
-                            if d.org_backups { tr("Folder") } else { tr("File") },
+                            if d.org_backups || d.shared.is_some() { tr("Folder") } else { tr("File") },
                             inp(3, "dav-file"),
                         ))),
                 )
@@ -601,7 +700,7 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .child(div().flex_1().child(field(t, tr("User"), inp(2, "sftp-user"))))
                         .child(div().flex_1().child(field(
                             t,
-                            if d.org_backups { tr("Folder") } else { tr("File") },
+                            if d.org_backups || d.shared.is_some() { tr("Folder") } else { tr("File") },
                             inp(3, "sftp-path"),
                         ))),
                 )
@@ -685,11 +784,11 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         } else {
                             tr("Connect")
                         })
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             if this.demo {
                                 this.toast(tr("Not in the demo"), cx);
                             } else {
-                                this.place_connect(cx);
+                                this.place_connect_with(window, cx);
                             }
                         }))
                         .test_support(),

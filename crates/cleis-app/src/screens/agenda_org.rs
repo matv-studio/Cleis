@@ -2644,6 +2644,11 @@ impl CleisApp {
         let mut out = vec![];
         for sp in &s.agenda.spaces {
             let Some(me) = me_in(s, sp.id) else { continue };
+            // A shared sync shows My calendar when its "Calendar" is ticked (mockup 69c2).
+            let share = s
+                .org_of(sp.id)
+                .and_then(|o| super::shared_sync::calendar_share(s, &o.m.key()))
+                .unwrap_or(share);
             let mut m = work::mirror(me, share, &personal_e, &personal_t, now - 42, now + 84);
             m.space = Some(sp.id);
             let same = s

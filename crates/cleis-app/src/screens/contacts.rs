@@ -2487,7 +2487,7 @@ fn inspector(
         );
     let body = match ui.tab {
         1 => linked(s, c, t, cx),
-        2 => history(c, t),
+        2 => history(c, t, cx),
         _ => details(s, c, ed, t, cx),
     };
     div()
@@ -3173,7 +3173,7 @@ fn uses(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec
     out
 }
 
-fn history(c: &Contact, t: &Tokens) -> Div {
+fn history(c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let row = |k: &str, v: String| {
         div()
             .flex()
@@ -3186,13 +3186,99 @@ fn history(c: &Contact, t: &Tokens) -> Div {
             )
             .child(div().flex_1().child(v))
     };
-    div()
+    let mut out = div()
         .p(px(12.))
         .flex()
         .flex_col()
         .gap(px(8.))
         .child(row("Created", crate::format::date(c.created)))
-        .child(row("Edited", crate::format::date(c.updated)))
+        .child(row("Edited", crate::format::date(c.updated)));
+    // Mockup 69d: the versions set aside when it changed on two sides at once.
+    let id = c.id;
+    for (i, v) in c.versions.iter().enumerate() {
+        let f = &v.fields;
+        let mut lines = vec![f.display_name()];
+        for x in [&f.company, &f.job_title] {
+            if !x.is_empty() {
+                lines.push(x.clone());
+            }
+        }
+        lines.extend(f.emails.iter().map(|e| e.value.clone()));
+        lines.extend(f.phones.iter().map(|p| p.value.clone()));
+        out = out.child(
+            div()
+                .id(SharedString::from(format!("contact-version-{i}")))
+                .mt(px(4.))
+                .p(px(10.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .bg(t.bg)
+                .border_1()
+                .border_color(t.line)
+                .rounded(RADIUS_MD)
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_muted)
+                        .truncate()
+                        .child(crate::trf!(
+                            "Set aside {} · {}",
+                            crate::format::date(v.at),
+                            v.from
+                        )),
+                )
+                .children(
+                    lines
+                        .into_iter()
+                        .map(|l| div().text_size(TEXT_SM).truncate().child(l)),
+                )
+                .child(
+                    div().pt(px(4.)).flex().justify_end().child(
+                        button(
+                            SharedString::from(format!("contact-version-use-{i}")),
+                            t,
+                            BtnKind::Default,
+                            true,
+                        )
+                        .child(tr("Use this version"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.use_contact_version(id, i, cx)),
+                        )
+                        .test_support(),
+                    ),
+                ),
+        );
+    }
+    out
+}
+
+impl CleisApp {
+    /// History › Use this version: its fields taken back (the version shown until now set
+    /// aside in its place; Ctrl+Z undoes it).
+    pub fn use_contact_version(&mut self, id: ContactId, i: usize, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
+            return;
+        };
+        let Some(v) = c.versions.get(i).cloned() else {
+            return;
+        };
+        s.remember_contacts(&[id]);
+        let now = c.clone();
+        c.versions.remove(i);
+        c.set_aside(&now, "Cleis");
+        cleis_core::mailbox::take_fields(&mut c, &v.fields);
+        c.updated = cleis_core::now();
+        if s.vault.put_contact(&c).is_ok()
+            && let Some(x) = s.contacts.iter_mut().find(|x| x.id == id)
+        {
+            *x = c;
+        }
+        s.toast = Some(tr("Version used").into());
+        s.refilter();
+        cx.notify();
+    }
 }
 
 // ---------- 21. Merge & fix ----------

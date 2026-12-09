@@ -906,7 +906,7 @@ fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .unwrap_or_default();
         let icon_name = if place.starts_with("sftp://") {
             "server"
-        } else if place.starts_with("onedrive://") || place.starts_with("gdrive://") {
+        } else if super::shared_sync::at_a_place(&place) {
             "cloud"
         } else {
             "folder"

@@ -242,6 +242,40 @@ pub struct Contact {
     pub created: Timestamp,
     pub updated: Timestamp,
     pub updated_by: Option<MemberId>,
+    /// Mockup 69d: versions set aside when the contact changed on two sides at once (the
+    /// newest first, a few kept); shown in its History.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<SetAside>,
+}
+
+/// A version of a contact set aside: where it came from, when, and its fields then.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SetAside {
+    pub at: Timestamp,
+    /// `Cleis`, `Outlook` or `Google`.
+    pub from: String,
+    pub fields: Box<Contact>,
+}
+
+/// Versions kept per contact.
+pub const VERSIONS_KEPT: usize = 5;
+
+impl Contact {
+    /// Keeps `other`'s fields as a version set aside.
+    pub fn set_aside(&mut self, other: &Contact, from: &str) {
+        let mut fields = other.clone();
+        fields.versions.clear();
+        fields.photo = None;
+        self.versions.insert(
+            0,
+            SetAside {
+                at: now(),
+                from: from.to_owned(),
+                fields: Box::new(fields),
+            },
+        );
+        self.versions.truncate(VERSIONS_KEPT);
+    }
 }
 
 /// Largest photo kept (encoded image, before base64): a scaled-down portrait is far smaller.
@@ -295,6 +329,7 @@ impl Contact {
             created: t,
             updated: t,
             updated_by: None,
+            versions: vec![],
         }
     }
 

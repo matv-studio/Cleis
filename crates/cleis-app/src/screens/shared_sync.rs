@@ -10,7 +10,8 @@ use crate::remote::{RemotePlace, Secret};
 use crate::sync::Provider;
 use crate::theme::*;
 use crate::ui::*;
-use cleis_core::{Contact, ContactId, Entry, EntryId, SpaceId};
+use cleis_core::library::PageDoc;
+use cleis_core::{Contact, ContactId, Entry, EntryId, PageId, SpaceId};
 
 type Timestamp = i64;
 use gpui_kit::TestSupportExt;
@@ -33,6 +34,58 @@ pub struct Shared {
     /// The items carried over (their id in the vault), with the date they had then: one
     /// missing on a side since was deleted there.
     pub seen: BTreeMap<uuid::Uuid, Timestamp>,
+    /// Pages of the Library (top of their tree) shared with all the pages under them; their
+    /// copies live in the shared sync's calendar space, as its Library does.
+    pub pages: Vec<PageId>,
+    /// Each page and its copy as last brought into line (`PageDoc::stamp`).
+    pub page_seen: BTreeMap<uuid::Uuid, (u64, u64)>,
+    /// A file page's content as last carried (its SHA-256).
+    pub files: BTreeMap<uuid::Uuid, String>,
+    /// My calendar shown to the shared sync's members, titles included ("Calendar" ticked).
+    pub calendar: bool,
+}
+
+/// The share of My calendar with the organization `key` when it is a shared sync: its own
+/// "Calendar" box, whatever the share chosen for other organizations.
+pub fn calendar_share(s: &Session, key: &str) -> Option<cleis_core::work::Share> {
+    let o = s.all_orgs().find(|o| o.m.key() == key)?;
+    if !o.m.in_folder() {
+        return None;
+    }
+    let c = shared_of(s, key)?;
+    Some(if c.calendar {
+        cleis_core::work::Share::Members
+    } else {
+        cleis_core::work::Share::Nobody
+    })
+}
+
+/// The pages at the top of the private Library (its "folders"): id and title.
+pub fn library_roots(s: &Session) -> Vec<(PageId, String)> {
+    let home = s.vault.home_space();
+    let mut out: Vec<(PageId, String, f64)> = s
+        .vault
+        .pages()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, sp, _)| *sp == home)
+        .filter_map(|(id, _, b)| {
+            PageDoc::from_bytes(id, &b)
+                .ok()
+                .map(|d| (id, d.meta_info()))
+        })
+        .filter(|(_, m)| m.parent.is_none() && m.trashed.is_none() && !m.template)
+        .map(|(id, m)| {
+            let title = if m.title.trim().is_empty() {
+                tr("Untitled").to_owned()
+            } else {
+                m.title
+            };
+            (id, title, m.order)
+        })
+        .collect();
+    out.sort_by(|a, b| a.2.total_cmp(&b.2));
+    out.into_iter().map(|(id, t, _)| (id, t)).collect()
 }
 
 pub fn setting(key: &str) -> String {
@@ -88,47 +141,76 @@ pub fn share_place(c: Cloud, api: &str, account: &str, dir: &str) -> RemotePlace
     }
 }
 
-/// How `Local::folder` names it (shown in the card).
-pub fn share_url(c: Cloud, account: &str, dir: &str) -> PathBuf {
-    let scheme = match c {
-        Cloud::Microsoft => "onedrive",
-        Cloud::Google => "gdrive",
-    };
-    PathBuf::from(format!("{scheme}://{account}/{dir}"))
+pub enum SharePlace {
+    Folder(PathBuf),
+    Sftp,
+    /// A place reached by its API (OneDrive and Google Drive through one account everybody
+    /// signs in to, a NAS by WebDAV, GitHub): `base` is the folder of the shared syncs.
+    Place {
+        base: Box<RemotePlace>,
+        secret: Secret,
+        label: String,
+    },
 }
 
-/// The shared syncs kept in the account (their folder's name under `SHARE_DIR`).
-pub fn shares_at(
-    c: Cloud,
-    api: &str,
-    account: &str,
-    secret: &Secret,
-) -> Result<Vec<String>, String> {
-    let names = crate::remote::names(&share_place(c, api, account, SHARE_DIR), secret)
-        .map_err(|e| e.to_string())?;
-    Ok(match c {
-        // Folders, one per shared sync.
-        Cloud::Microsoft => names,
-        // No folders in the app data folder: `<name>-org.json`.
-        Cloud::Google => {
+/// "OneDrive · share@example-studio.com", under the dialog's Place.
+pub fn place_label(base: &RemotePlace) -> String {
+    match base {
+        RemotePlace::OneDrive { account, .. } => format!("OneDrive · {account}"),
+        RemotePlace::GoogleDrive { account, .. } => format!("Google Drive · {account}"),
+        RemotePlace::WebDav { url, .. } => format!("NAS · {url}"),
+        RemotePlace::GitHub { repo, .. } => format!("GitHub · {repo}"),
+        RemotePlace::Sftp { host, .. } => format!("SFTP · {host}"),
+    }
+}
+
+/// How `Local::folder` names a shared sync kept at a place (shown in its card).
+pub fn url_of(base: &RemotePlace, name: &str) -> PathBuf {
+    let dir = match base {
+        RemotePlace::GoogleDrive { name: n, .. } => n.clone(),
+        RemotePlace::OneDrive { path, .. }
+        | RemotePlace::WebDav { path, .. }
+        | RemotePlace::GitHub { path, .. }
+        | RemotePlace::Sftp { path, .. } => path.clone(),
+    };
+    let dir = dir.trim_matches('/');
+    let at = match base {
+        RemotePlace::OneDrive { account, .. } => format!("onedrive://{account}"),
+        RemotePlace::GoogleDrive { account, .. } => format!("gdrive://{account}"),
+        RemotePlace::WebDav { url, .. } => format!(
+            "webdav://{}",
+            url.trim_start_matches("https://").trim_end_matches('/')
+        ),
+        RemotePlace::GitHub { repo, .. } => format!("github://{repo}"),
+        RemotePlace::Sftp { host, .. } => format!("sftp://{host}"),
+    };
+    PathBuf::from(format!("{at}/{dir}/{name}"))
+}
+
+/// Whether a card's place is kept by an API (its icon).
+pub fn at_a_place(folder: &str) -> bool {
+    ["onedrive://", "gdrive://", "webdav://", "github://"]
+        .iter()
+        .any(|p| folder.starts_with(p))
+}
+
+/// The shared syncs kept in the folder `base` (their names).
+pub fn shares_in(base: &RemotePlace, secret: &Secret) -> Result<Vec<String>, String> {
+    let names = crate::remote::names(base, secret).map_err(|e| e.to_string())?;
+    let mut out: Vec<String> = match base {
+        // No folders in Google's app data folder: `<name>-cleis-org.json`.
+        RemotePlace::GoogleDrive { .. } => {
             let end = format!("-{}", crate::folder_org::ORG_FILE);
             names
                 .iter()
                 .filter_map(|n| n.strip_suffix(&end).map(str::to_owned))
                 .collect()
         }
-    })
-}
-
-pub enum SharePlace {
-    Folder(PathBuf),
-    Sftp,
-    Account {
-        cloud: Cloud,
-        api: String,
-        account: String,
-        secret: Secret,
-    },
+        _ => names.into_iter().filter(|n| !n.contains('.')).collect(),
+    };
+    out.sort();
+    out.dedup();
+    Ok(out)
 }
 
 /// Mockup 69c2: the dialog of a new shared sync, or of what one shares.
@@ -138,6 +220,11 @@ pub struct SharedForm {
     /// SFTP: server, port, user, folder, password.
     pub sftp: Vec<Entity<InputState>>,
     pub ticks: BTreeSet<SpaceId>,
+    /// The Library's pages ticked, and the pages it can share (read once, when it opens).
+    pub pages: BTreeSet<PageId>,
+    pub roots: Vec<(PageId, String)>,
+    /// My calendar ticked.
+    pub calendar: bool,
     /// "What is shared" of this shared sync, rather than a new one.
     pub edit: Option<String>,
     pub error: Option<SharedString>,
@@ -147,7 +234,9 @@ pub struct SharedForm {
 pub struct SharedUi {
     pub form: Option<SharedForm>,
     /// What the shared sync being made will share.
-    pub pending: Option<Vec<SpaceId>>,
+    pub pending: Option<(Vec<SpaceId>, Vec<PageId>, bool)>,
+    /// Join: several shared syncs at the place signed in to, to choose from.
+    pub choose: Option<(RemotePlace, Secret, Vec<String>)>,
 }
 
 /// The folders of the vault a shared sync can share: (Vault, Contacts).
@@ -175,11 +264,24 @@ pub fn summary(s: &Session, key: &str) -> String {
             .join(", ")
     };
     let mut parts = vec![];
-    for (tab, list) in [("Vault", vault), ("Contacts", contacts)] {
-        let n = names(&list);
-        if !n.is_empty() {
-            parts.push(format!("{}: {n}", tr(tab)));
-        }
+    let n = names(&vault);
+    if !n.is_empty() {
+        parts.push(format!("{}: {n}", tr("Vault")));
+    }
+    let pages: Vec<String> = library_roots(s)
+        .into_iter()
+        .filter(|(id, _)| c.pages.contains(id))
+        .map(|(_, t)| t)
+        .collect();
+    if !pages.is_empty() {
+        parts.push(format!("{}: {}", tr("Library"), pages.join(", ")));
+    }
+    if c.calendar {
+        parts.push(format!("{}: {}", tr("Calendar"), tr("My calendar")));
+    }
+    let n = names(&contacts);
+    if !n.is_empty() {
+        parts.push(format!("{}: {n}", tr("Contacts")));
     }
     parts.join(" · ")
 }
@@ -188,9 +290,9 @@ fn place_text(f: &SharedForm, cx: &gpui_kit::App) -> String {
     match &f.place {
         SharePlace::Folder(p) => p.display().to_string(),
         SharePlace::Sftp => "SFTP".into(),
-        SharePlace::Account { cloud, account, .. } => {
+        SharePlace::Place { label, .. } => {
             let name = slug(f.name.read(cx).value().as_ref());
-            format!("{} › {SHARE_DIR}/{name} · {account}", cloud.storage())
+            format!("{label} › {SHARE_DIR}/{name}")
         }
     }
 }
@@ -269,38 +371,21 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         .border_1()
         .border_color(t.line_strong)
         .rounded(RADIUS_MD);
-    for (tab, icon_name, list) in [("Vault", "key", vault), ("Contacts", "users", contacts)] {
-        if list.is_empty() {
-            continue;
-        }
-        let ids: Vec<SpaceId> = list.iter().map(|sp| sp.id).collect();
-        let on = ids.iter().filter(|id| f.ticks.contains(id)).count();
+    tree = space_group(tree, f, "Vault", "key", &vault, t, cx);
+    // The Library: its pages at the top, each with every page under it.
+    if !f.roots.is_empty() {
+        let ids: Vec<PageId> = f.roots.iter().map(|r| r.0).collect();
+        let on = ids.iter().filter(|id| f.pages.contains(id)).count();
         let all = on == ids.len();
-        let these = ids.clone();
         tree = tree.child(
-            div()
-                .id(SharedString::from(format!("shared-tab-{tab}")))
-                .h(px(30.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .cursor_pointer()
-                .child(tick_box_some(t, all, on > 0 && !all))
-                .child(icon(icon_name, 14., t.text_muted))
-                .child(div().flex_1().font_weight(W_MEDIUM).child(tr(tab)))
-                .child(
-                    div()
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_faint)
-                        .child(format!("{on}/{}", ids.len())),
-                )
+            group_head("Library", "book", on, ids.len(), t)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(f) = this.session().and_then(|s| s.shared.form.as_mut()) {
-                        for id in &these {
+                        for id in &ids {
                             if all {
-                                f.ticks.remove(id);
+                                f.pages.remove(id);
                             } else {
-                                f.ticks.insert(*id);
+                                f.pages.insert(*id);
                             }
                         }
                     }
@@ -308,42 +393,61 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                 }))
                 .test_support(),
         );
-        for sp in list {
-            let id = sp.id;
-            let ticked = f.ticks.contains(&id);
+        for (id, title) in &f.roots {
+            let id = *id;
             tree = tree.child(
-                div()
-                    .id(SharedString::from(format!("shared-folder-{id}")))
-                    .h(px(28.))
-                    .pl(px(22.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .cursor_pointer()
-                    .child(tick_box_some(t, ticked, false))
-                    .child(icon(
-                        sp.icon.as_deref().unwrap_or("folder"),
-                        14.,
-                        t.text_muted,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .child(crate::i18n::tr_dynamic(&sp.name).to_string()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(f) = this.session().and_then(|s| s.shared.form.as_mut())
-                            && !f.ticks.remove(&id)
-                        {
-                            f.ticks.insert(id);
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
+                leaf(
+                    format!("shared-page-{id}"),
+                    f.pages.contains(&id),
+                    "file",
+                    title.clone(),
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(f) = this.session().and_then(|s| s.shared.form.as_mut())
+                        && !f.pages.remove(&id)
+                    {
+                        f.pages.insert(id);
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
             );
         }
     }
+    // The Calendar: My calendar, shown to the members with its titles.
+    let cal = f.calendar;
+    tree = tree
+        .child(
+            group_head("Calendar", "calendar", usize::from(cal), 1, t)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(f) = this.session().and_then(|s| s.shared.form.as_mut()) {
+                        f.calendar = !cal;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .child(
+            leaf(
+                "shared-cal-mine".into(),
+                cal,
+                "calendar",
+                tr("My calendar").into(),
+                t,
+            )
+            .tooltip(tip(tr(
+                "Its events and tasks, titles included, in the shared sync's calendar",
+            )))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(f) = this.session().and_then(|s| s.shared.form.as_mut()) {
+                    f.calendar = !cal;
+                }
+                cx.notify();
+            }))
+            .test_support(),
+        );
+    tree = space_group(tree, f, "Contacts", "users", &contacts, t, cx);
     body = body
         .child(field(t, "Shared", tree))
         .when_some(f.error.clone(), |d, e| {
@@ -381,6 +485,110 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
     Some(scrim(t).child(body.test_support()))
 }
 
+/// A tab's line in the dialog: its box (ticked, half or not), icon, name and count.
+fn group_head(
+    tab: &'static str,
+    icon_name: &str,
+    on: usize,
+    of: usize,
+    t: &Tokens,
+) -> gpui_kit::Stateful<Div> {
+    let all = on == of && of > 0;
+    div()
+        .id(SharedString::from(format!("shared-tab-{tab}")))
+        .h(px(30.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .child(tick_box_some(t, all, on > 0 && !all))
+        .child(icon(icon_name, 14., t.text_muted))
+        .child(div().flex_1().font_weight(W_MEDIUM).child(tr(tab)))
+        .child(
+            div()
+                .text_size(TEXT_XS)
+                .text_color(t.text_faint)
+                .child(format!("{on}/{of}")),
+        )
+}
+
+/// A folder's line under its tab.
+fn leaf(
+    id: String,
+    ticked: bool,
+    icon_name: &str,
+    name: String,
+    t: &Tokens,
+) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(SharedString::from(id))
+        .h(px(28.))
+        .pl(px(22.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .child(tick_box_some(t, ticked, false))
+        .child(icon(icon_name, 14., t.text_muted))
+        .child(div().flex_1().truncate().child(name))
+}
+
+/// The Vault's or the Contacts' folders.
+fn space_group(
+    mut tree: Div,
+    f: &SharedForm,
+    tab: &'static str,
+    icon_name: &str,
+    list: &[&cleis_store::SpaceInfo],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    if list.is_empty() {
+        return tree;
+    }
+    let ids: Vec<SpaceId> = list.iter().map(|sp| sp.id).collect();
+    let on = ids.iter().filter(|id| f.ticks.contains(id)).count();
+    let all = on == ids.len();
+    tree = tree.child(
+        group_head(tab, icon_name, on, ids.len(), t)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(f) = this.session().and_then(|s| s.shared.form.as_mut()) {
+                    for id in &ids {
+                        if all {
+                            f.ticks.remove(id);
+                        } else {
+                            f.ticks.insert(*id);
+                        }
+                    }
+                }
+                cx.notify();
+            }))
+            .test_support(),
+    );
+    for sp in list {
+        let id = sp.id;
+        tree = tree.child(
+            leaf(
+                format!("shared-folder-{id}"),
+                f.ticks.contains(&id),
+                sp.icon.as_deref().unwrap_or("folder"),
+                crate::i18n::tr_dynamic(&sp.name).to_string(),
+                t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(f) = this.session().and_then(|s| s.shared.form.as_mut())
+                    && !f.ticks.remove(&id)
+                {
+                    f.ticks.insert(id);
+                }
+                cx.notify();
+            }))
+            .test_support(),
+        );
+    }
+    tree
+}
+
 impl CleisApp {
     /// The dialog of a new shared sync at `place` (mockup 69c2).
     pub fn open_shared_form(
@@ -410,11 +618,15 @@ impl CleisApp {
         };
         if let Some(s) = self.session() {
             s.place_menu = None;
+            let roots = library_roots(s);
             s.shared.form = Some(SharedForm {
                 place,
                 name,
                 sftp,
                 ticks: BTreeSet::new(),
+                pages: BTreeSet::new(),
+                roots,
+                calendar: false,
                 edit: None,
                 error: None,
             });
@@ -426,15 +638,17 @@ impl CleisApp {
     pub fn open_shared_edit(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         let name = cx.new(|cx| InputState::new(window, cx));
         if let Some(s) = self.session() {
-            let ticks = shared_of(s, &key)
-                .map(|c| c.spaces.iter().map(|(p, _)| *p).collect())
-                .unwrap_or_default();
+            let c = shared_of(s, &key).unwrap_or_default();
+            let roots = library_roots(s);
             s.place_menu = None;
             s.shared.form = Some(SharedForm {
                 place: SharePlace::Sftp,
                 name,
                 sftp: vec![],
-                ticks,
+                ticks: c.spaces.iter().map(|(p, _)| *p).collect(),
+                pages: c.pages.iter().copied().collect(),
+                roots,
+                calendar: c.calendar,
                 edit: Some(key),
                 error: None,
             });
@@ -486,48 +700,77 @@ impl CleisApp {
             refresh: g.refresh,
             expires: g.expires,
         };
+        let base = share_place(c, api, &g.account, SHARE_DIR);
         if new {
+            let label = place_label(&base);
             self.open_shared_form(
-                SharePlace::Account {
-                    cloud: c,
-                    api: api.to_owned(),
-                    account: g.account,
+                SharePlace::Place {
+                    base: Box::new(base),
                     secret,
+                    label,
                 },
                 window,
                 cx,
             );
             return;
         }
-        let (api, account) = (api.to_owned(), g.account);
         let task = cx.background_spawn({
-            let (api, account, secret) = (api.clone(), account.clone(), secret.clone());
-            async move { shares_at(c, &api, &account, &secret) }
+            let (base, secret) = (base.clone(), secret.clone());
+            async move { shares_in(&base, &secret) }
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             this.update(cx, |app, cx| match r {
-                Ok(list) if !list.is_empty() => {
-                    // One shared sync per account most of the time: the first one.
-                    let dir = format!("{SHARE_DIR}/{}", list[0]);
-                    let url = share_url(c, &account, &dir).display().to_string();
-                    if let Some(j) = app.join_form_mut() {
-                        j.remote = Some(crate::org::SftpSecret {
-                            secret,
-                            host_key: String::new(),
-                            place: Some(share_place(c, &api, &account, &dir)),
-                        });
-                        j.address_fill = Some(url);
-                    }
-                    app.new_shared_sync(false, cx);
-                }
-                Ok(_) => app.toast(tr("No shared sync in this account"), cx),
+                Ok(list) => app.shared_found(base, secret, list, cx),
                 Err(e) => app.toast(crate::i18n::tr_dynamic(&e).to_string(), cx),
             })
             .ok();
         })
         .detach();
         cx.notify();
+    }
+
+    /// Join: the shared syncs found at a place; one is taken at once, several are listed.
+    pub fn shared_found(
+        &mut self,
+        base: RemotePlace,
+        secret: Secret,
+        list: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match list.len() {
+            0 => self.toast(tr("No shared sync at this place"), cx),
+            1 => self.shared_join_at(base, secret, &list[0], cx),
+            _ => {
+                if let Some(s) = self.session() {
+                    s.shared.choose = Some((base, secret, list));
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// The shared sync `name` at the place, in the Join form (its code next).
+    pub fn shared_join_at(
+        &mut self,
+        base: RemotePlace,
+        secret: Secret,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(s) = self.session() {
+            s.shared.choose = None;
+        }
+        let url = url_of(&base, name).display().to_string();
+        if let Some(j) = self.join_form_mut() {
+            j.remote = Some(crate::org::SftpSecret {
+                secret,
+                host_key: String::new(),
+                place: Some(base.file(name)),
+            });
+            j.address_fill = Some(url);
+        }
+        self.new_shared_sync(false, cx);
     }
 
     /// Create (or Save, for what a shared sync shares).
@@ -538,6 +781,8 @@ impl CleisApp {
             return;
         };
         let ticks: Vec<SpaceId> = f.ticks.iter().copied().collect();
+        let (pages, calendar): (Vec<PageId>, bool) =
+            (f.pages.iter().copied().collect(), f.calendar);
         if let Some(key) = f.edit.clone() {
             let mut c = shared_of(s, &key).unwrap_or_default();
             c.spaces.retain(|(p, _)| ticks.contains(p));
@@ -546,7 +791,10 @@ impl CleisApp {
                     c.spaces.push((p, None));
                 }
             }
+            c.pages = pages;
+            c.calendar = calendar;
             let _ = s.vault.set_org_setting(&setting(&key), &c);
+            s.agenda.mirror_dirty = true;
             s.shared.form = None;
             self.in_org(&key, |app| app.shared_follow(cx));
             cx.notify();
@@ -606,37 +854,35 @@ impl CleisApp {
                 };
                 (PathBuf::from(place.url()), Some(secret))
             }
-            SharePlace::Account {
-                cloud,
-                api,
-                account,
-                secret,
-            } => {
-                let dir = format!("{SHARE_DIR}/{}", slug(&name));
+            SharePlace::Place { base, secret, .. } => {
+                let dir = slug(&name);
                 (
-                    share_url(*cloud, account, &dir),
+                    url_of(base, &dir),
                     Some(crate::org::SftpSecret {
                         secret: secret.clone(),
                         host_key: String::new(),
-                        place: Some(share_place(*cloud, api, account, &dir)),
+                        place: Some(base.file(&dir)),
                     }),
                 )
             }
         };
         s.shared.form = None;
-        s.shared.pending = Some(ticks);
+        s.shared.pending = Some((ticks, pages, calendar));
         self.org_create_in_folder(name, me, folder, sign_in, cx);
     }
 
     /// The shared sync just made: what it shares, kept under its key.
     pub fn shared_made(&mut self, key: &str) {
         let Some(s) = self.session() else { return };
-        if let Some(ticks) = s.shared.pending.take() {
+        if let Some((ticks, pages, calendar)) = s.shared.pending.take() {
             let c = Shared {
                 spaces: ticks.into_iter().map(|p| (p, None)).collect(),
-                seen: BTreeMap::new(),
+                pages,
+                calendar,
+                ..Default::default()
             };
             let _ = s.vault.set_org_setting(&setting(key), &c);
+            s.agenda.mirror_dirty = true;
         }
     }
 
@@ -649,7 +895,9 @@ impl CleisApp {
             return;
         }
         let (key, org) = (o.m.key(), o.m.org);
-        let Some(mut c) = shared_of(s, &key).filter(|c| !c.spaces.is_empty()) else {
+        let Some(mut c) = shared_of(s, &key)
+            .filter(|c| !c.spaces.is_empty() || !c.pages.is_empty() || c.calendar)
+        else {
             return;
         };
         let before = c.clone();
@@ -683,16 +931,215 @@ impl CleisApp {
                 follow_entries(s, &mut c, p, o_space, org)
             };
         }
+        // The Library's pages and My calendar go to the shared sync's calendar space (its
+        // Library is there too).
+        let cal = if c.pages.is_empty() && !c.calendar {
+            None
+        } else {
+            self.ensure_calendar(&key, cx)
+        };
         let Some(s) = self.session() else { return };
+        if let Some(cal) = cal.filter(|cal| s.vault.space_key(*cal).is_some()) {
+            if !c.pages.is_empty() {
+                changed |= follow_pages(s, &mut c, cal, org);
+            }
+            if c.calendar && !s.agenda.mirrors.iter().any(|m| m.space == Some(cal)) {
+                s.agenda.mirror_dirty = true;
+            }
+        }
         if c != before {
             let _ = s.vault.set_org_setting(&setting(&key), &c);
         }
         if changed {
+            crate::screens::library::reload(s);
             let _ = crate::sync::reload(s);
             s.refilter();
             cx.notify();
         }
     }
+}
+
+/// The pages under `root` (itself included) among `docs`, in `space`.
+fn tree_of(
+    docs: &BTreeMap<PageId, (SpaceId, PageDoc, cleis_core::library::Meta)>,
+    root: PageId,
+    space: SpaceId,
+) -> BTreeSet<PageId> {
+    docs.iter()
+        .filter(|(_, (sp, _, _))| *sp == space)
+        .filter(|(id, _)| {
+            let mut at = Some(**id);
+            for _ in 0..64 {
+                match at {
+                    Some(x) if x == root => return true,
+                    Some(x) => at = docs.get(&x).and_then(|d| d.2.parent),
+                    None => return false,
+                }
+            }
+            false
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// A file's pieces, opened, when they make the file its description says.
+fn file_bytes(s: &Session, id: PageId, info: &cleis_core::library::FileInfo) -> Option<Vec<u8>> {
+    let mut all = vec![];
+    for n in 0..info.chunks {
+        let (space, sealed) = s.vault.sealed_blob(id, n).ok()??;
+        let key = s.vault.blob_key(space).ok()?;
+        all.extend(key.open(id, n, &sealed).ok()?);
+    }
+    let hex = data_encoding::HEXLOWER.encode(&cleis_crypto::sha256(&all));
+    (hex == info.hash).then_some(all)
+}
+
+/// Writes a file's pieces for the page `id` of `space`.
+fn put_file(s: &Session, id: PageId, space: SpaceId, bytes: &[u8]) -> bool {
+    let Ok(key) = s.vault.blob_key(space) else {
+        return false;
+    };
+    let _ = s.vault.purge_blobs(id, 0);
+    for (n, piece) in bytes.chunks(cleis_core::library::CHUNK).enumerate() {
+        let Ok(sealed) = key.seal(id, n as u32, piece) else {
+            return false;
+        };
+        if s.vault
+            .put_sealed_blob(space, id, n as u32, &sealed)
+            .is_err()
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// The Library's pages shared (each with the pages under it) carried both ways between this
+/// vault's Library and the shared sync's: the copies are the same documents (their history
+/// merges), under the paired ids; only the parent is turned from one side to the other.
+fn follow_pages(s: &mut Session, c: &mut Shared, cal: SpaceId, org: uuid::Uuid) -> bool {
+    let home = s.vault.home_space();
+    let mut docs: BTreeMap<PageId, (SpaceId, PageDoc, cleis_core::library::Meta)> = s
+        .vault
+        .pages()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(id, sp, b)| {
+            let d = PageDoc::from_bytes(id, &b).ok()?;
+            let m = d.meta_info();
+            Some((id, (sp, d, m)))
+        })
+        .collect();
+    let there = |id: PageId| PageId(pair(id.0, org));
+    let mut changed = false;
+    for root in c.pages.clone() {
+        let mine = tree_of(&docs, root, home);
+        let theirs = tree_of(&docs, there(root), cal);
+        let mut keys: BTreeSet<PageId> = mine.clone();
+        keys.extend(theirs.iter().map(|x| there(*x)));
+        // A parent on the other side (the top stays at the top).
+        let turn = |p: Option<PageId>, id: PageId, to_copy: bool| -> Option<PageId> {
+            if id == root || id == there(root) {
+                return None;
+            }
+            p.map(|p| {
+                let on_copy_side = theirs.contains(&p) || p == there(root);
+                match (to_copy, on_copy_side) {
+                    (true, false) | (false, true) => there(p),
+                    _ => p,
+                }
+            })
+        };
+        for o in keys {
+            let cid = there(o);
+            let seen = c.page_seen.get(&o.0).copied();
+            match (docs.contains_key(&o), docs.contains_key(&cid)) {
+                (true, true) => {
+                    let now = (docs[&o].1.stamp(), docs[&cid].1.stamp());
+                    if seen == Some(now) {
+                        continue;
+                    }
+                    let cb = docs[&cid].1.to_bytes();
+                    let od = &mut docs.get_mut(&o).expect("there").1;
+                    let _ = od.merge(&cb);
+                    let p = od.meta_info().parent;
+                    let _ = od.set_parent(turn(p, o, false));
+                    let ob = od.to_bytes();
+                    let cd = &mut docs.get_mut(&cid).expect("there").1;
+                    let _ = cd.merge(&ob);
+                    let p = cd.meta_info().parent;
+                    let _ = cd.set_parent(turn(p, cid, true));
+                    let (om, cm) = (docs[&o].1.meta_info(), docs[&cid].1.meta_info());
+                    let _ = s
+                        .vault
+                        .put_page(o, docs[&o].0, om.updated, &docs[&o].1.to_bytes());
+                    let _ = s
+                        .vault
+                        .put_page(cid, cal, cm.updated, &docs[&cid].1.to_bytes());
+                    c.page_seen
+                        .insert(o.0, (docs[&o].1.stamp(), docs[&cid].1.stamp()));
+                    changed = true;
+                }
+                (true, false) if seen.is_some() => {
+                    // Deleted for good in the shared sync.
+                    let _ = s.vault.purge_page(o);
+                    let _ = s.vault.purge_blobs(o, 0);
+                    c.page_seen.remove(&o.0);
+                    c.files.remove(&o.0);
+                    changed = true;
+                }
+                (true, false) => {
+                    let Ok(cd) = PageDoc::from_bytes(cid, &docs[&o].1.to_bytes()) else {
+                        continue;
+                    };
+                    let _ = cd.set_parent(turn(docs[&o].2.parent, o, true));
+                    let m = cd.meta_info();
+                    let _ = s.vault.put_page(cid, cal, m.updated, &cd.to_bytes());
+                    c.page_seen.insert(o.0, (docs[&o].1.stamp(), cd.stamp()));
+                    docs.insert(cid, (cal, cd, m));
+                    changed = true;
+                }
+                (false, true) if seen.is_some() => {
+                    // Deleted for good here.
+                    let _ = s.vault.purge_page(cid);
+                    let _ = s.vault.purge_blobs(cid, 0);
+                    c.page_seen.remove(&o.0);
+                    c.files.remove(&o.0);
+                    changed = true;
+                }
+                (false, true) => {
+                    let Ok(od) = PageDoc::from_bytes(o, &docs[&cid].1.to_bytes()) else {
+                        continue;
+                    };
+                    let _ = od.set_parent(turn(docs[&cid].2.parent, cid, false));
+                    let m = od.meta_info();
+                    let _ = s.vault.put_page(o, home, m.updated, &od.to_bytes());
+                    c.page_seen.insert(o.0, (od.stamp(), docs[&cid].1.stamp()));
+                    docs.insert(o, (home, od, m));
+                    changed = true;
+                }
+                (false, false) => {}
+            }
+            // A file: its content follows its description (the side whose pieces make it).
+            if let (Some(a), Some(b)) = (docs.get(&o), docs.get(&cid))
+                && let Some(info) = a.1.meta_info().file
+                && c.files.get(&o.0) != Some(&info.hash)
+            {
+                let (oa, ob) = (a.0, b.0);
+                let done = match (file_bytes(s, o, &info), file_bytes(s, cid, &info)) {
+                    (Some(_), Some(_)) => true,
+                    (Some(bytes), None) => put_file(s, cid, ob, &bytes),
+                    (None, Some(bytes)) => put_file(s, o, oa, &bytes),
+                    // Not all there yet (still coming from a sync).
+                    (None, None) => false,
+                };
+                if done {
+                    c.files.insert(o.0, info.hash);
+                }
+            }
+        }
+    }
+    changed
 }
 
 /// One kind of item carried both ways between a folder `p` and its copy `o`.
@@ -812,6 +1259,9 @@ pub fn place_menu(new: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             this.cloud_shared = Some(new);
                         }
                     }
+                    Provider::WebDav | Provider::GitHub => {
+                        this.open_shared_place(p, new, window, cx)
+                    }
                     Provider::Sftp if new => this.open_shared_form(SharePlace::Sftp, window, cx),
                     Provider::Folder if new => this.pick_shared_folder(window, cx),
                     Provider::Folder => {
@@ -847,6 +1297,14 @@ pub fn place_menu(new: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             cx,
         ))
         .child(item(
+            id("nas"),
+            "server",
+            "NAS",
+            "Synology, QNAP, Nextcloud over WebDAV: the NAS keeps the files",
+            Provider::WebDav,
+            cx,
+        ))
+        .child(item(
             id("sftp"),
             "window",
             "SFTP",
@@ -862,4 +1320,72 @@ pub fn place_menu(new: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             Provider::Folder,
             cx,
         ))
+        .child(item(
+            id("github"),
+            "repo",
+            "GitHub",
+            "A private repository everybody's token reaches",
+            Provider::GitHub,
+            cx,
+        ))
+}
+
+/// Join, several shared syncs at the place: which one.
+pub fn choose_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let (_, _, list) = s.shared.choose.as_ref()?;
+    let mut body = dialog_box(t).id("shared-choose").child(
+        div()
+            .text_size(TEXT_LG)
+            .line_height(px(20.))
+            .font_weight(W_MEDIUM)
+            .child(tr("Which shared sync?")),
+    );
+    let mut rows = div()
+        .flex()
+        .flex_col()
+        .px(px(8.))
+        .py(px(4.))
+        .bg(t.bg)
+        .border_1()
+        .border_color(t.line_strong)
+        .rounded(RADIUS_MD);
+    for (i, name) in list.iter().enumerate() {
+        rows = rows.child(
+            div()
+                .id(SharedString::from(format!("shared-choose-{i}")))
+                .h(px(32.))
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon("folder", 14., t.text_muted))
+                .child(div().flex_1().truncate().child(name.replace('_', " ")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let Some((base, secret, list)) =
+                        this.session().and_then(|s| s.shared.choose.take())
+                    else {
+                        return;
+                    };
+                    this.shared_join_at(base, secret, &list[i], cx);
+                }))
+                .test_support(),
+        );
+    }
+    body = body.child(rows).child(
+        div().pt(px(8.)).flex().justify_end().child(
+            button("shared-choose-cancel", t, BtnKind::Default, false)
+                .child(tr("Cancel"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.shared.choose = None;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        ),
+    );
+    Some(scrim(t).child(body.test_support()))
 }

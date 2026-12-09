@@ -479,6 +479,9 @@ pub fn render(
         .when_some(super::shared_sync::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-shared", dlg))
         })
+        .when_some(super::shared_sync::choose_dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-shared-choose", dlg))
+        })
         .when_some(update_dialog, |d, dlg| d.child(dlg))
         .when_some(other_vault, |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-other-vault", dlg))

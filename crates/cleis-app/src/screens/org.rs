@@ -2393,13 +2393,8 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         row(t, false)
                             .child(div().flex_1().min_w_0().child(tr("Signed in as")))
                             .child(avatar(t, &initials(&m.name), 22.))
-                            .child(format!(
-                                "{} · {}",
-                                m.name,
-                                o.role()
-                                    .map(|r| crate::i18n::tr_owned(r.label()))
-                                    .unwrap_or_default()
-                            )),
+                            // 09/12/2026: no role beside a person.
+                            .child(m.name.clone()),
                     )
                 })
                 .child(
@@ -5639,7 +5634,7 @@ impl CleisApp {
         let folder = std::path::PathBuf::from(address.trim());
         // Mockup 69c: a shared sync kept in an account everybody signs in to.
         if let Some(sign_in) = s.join.remote.clone()
-            && (address.starts_with("onedrive://") || address.starts_with("gdrive://"))
+            && super::shared_sync::at_a_place(address.trim())
         {
             self.org_join_folder(folder, Some(sign_in), code, name, email, cx);
             cx.notify();
@@ -6643,6 +6638,27 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         // Audit 01/12/2026: a contact's Linked tab, its events and the pages that name it.
+        // Mockup 69d: a contact changed on two sides, the other version in its History.
+        "contact-version" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+                if let Some(mut c) = s.contacts.first().cloned() {
+                    let mut other = c.clone();
+                    other.job_title = "Head of production".into();
+                    other.phones.push(cleis_core::contact::Labeled::new(
+                        "Work",
+                        "+33 1 99 00 00 57".into(),
+                    ));
+                    c.set_aside(&other, "Outlook");
+                    let _ = s.vault.put_contact(&c);
+                    s.selected_contact = Some(c.id);
+                    if let Some(x) = s.contacts.iter_mut().find(|x| x.id == c.id) {
+                        *x = c;
+                    }
+                }
+                s.contacts_ui.tab = 2;
+            }
+        }
         "contact-linked" => {
             if let Some(s) = app.session() {
                 s.tab = crate::app::Tab::Contacts;
@@ -6899,11 +6915,15 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         "shared-form" => {
             app.open_shared_form(
-                super::shared_sync::SharePlace::Account {
-                    cloud: crate::cloud::Cloud::Microsoft,
-                    api: "https://graph.microsoft.com/v1.0".into(),
-                    account: "share@example-studio.com".into(),
+                super::shared_sync::SharePlace::Place {
+                    base: Box::new(super::shared_sync::share_place(
+                        crate::cloud::Cloud::Microsoft,
+                        "https://graph.microsoft.com/v1.0",
+                        "share@example-studio.com",
+                        super::shared_sync::SHARE_DIR,
+                    )),
                     secret: Default::default(),
+                    label: "OneDrive · share@example-studio.com".into(),
                 },
                 window,
                 cx,
@@ -7474,7 +7494,8 @@ pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     let Some(me) = o.me() else {
         return vec![];
     };
-    let role = o.role().map(|r| r.label().to_owned()).unwrap_or_default();
+    // 09/12/2026: no role beside a person; the e-mail the others see.
+    let role = me.email.clone();
     let fp = cleis_crypto::fingerprint(&me.verify_key);
     let fp_copy = fp.clone();
     let mut identity = section(t)

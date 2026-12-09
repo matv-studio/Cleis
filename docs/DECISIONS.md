@@ -3149,6 +3149,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   deux admins qui synchronisent au même instant (le dernier enregistrement de la boîte gagne) ;
   plus de trois e-mails côté Outlook (les suivants restent dans Cleis).
 
+- **D-238 (09/12/2026, 18:25 « Fini les écarts avant l'audit ») — écarts de 69c / 69c2 / 69d
+  comblés.** Shared sync : la Library et le Calendar se partagent aussi (maquette 69c2). Une
+  page du haut de la Library privée est partagée avec toutes les pages sous elle ; ses copies
+  vivent dans l'espace calendrier du shared sync (où est sa Library), ids appariés (`pair`),
+  même document Loro des deux côtés (`merge`), seul le parent est tourné d'un côté à l'autre ;
+  un changement se voit par `PageDoc::stamp` (version du document, pas la date à la seconde) ;
+  le contenu d'un fichier suit sa description (`files`, morceaux rescellés du côté qui les a).
+  Calendar › My calendar : le partage de mon calendrier avec ce shared sync passe à « titres
+  compris » (`calendar_share`, dans `publish_mirrors`), décoché : rien — le mécanisme existant
+  des calendriers publiés, pas de copie des événements (sinon chaque carte apparaîtrait deux
+  fois chez moi). Menu des places : NAS (WebDAV, dossiers créés par MKCOL quand le serveur
+  répond 409) et GitHub en plus, par la boîte des places (`PlaceDialog::shared`, dossier
+  `Cleis-share`) ; Join liste les shared syncs d'une place quand il y en a plusieurs
+  (`choose_dialog`). 69d : modifié des deux côtés, le dernier changement gagne et l'autre version
+  est gardée dans l'historique du contact (`Contact::versions`, `SetAside`, 5 au plus), onglet
+  History : « Use this version » (Ctrl+Z). Rôles : plus à côté du nom dans Server (« Signed in
+  as ») ni dans le profil de l'organisation (l'e-mail à la place) ; la colonne Role de Members
+  reste (c'est là qu'on les change). **Restent** : GitHub comme place d'un shared sync n'a pas
+  d'essai de bout en bout (le faux GitHub ne sert que le fichier du coffre) ; les liens d'une
+  page partagée vers d'autres pages pointent vers les originaux.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -178,12 +178,24 @@ pub fn write(
         Some(_) => ("X-Cleis", "no-etag"),
         None => ("If-None-Match", "*"),
     };
-    let r = d.call(
-        "PUT",
-        &d.path(file),
-        &[("Content-Type", "application/octet-stream"), cond],
-        Some(bytes),
-    )?;
+    let put = || {
+        d.call(
+            "PUT",
+            &d.path(file),
+            &[("Content-Type", "application/octet-stream"), cond],
+            Some(bytes),
+        )
+    };
+    let mut r = put()?;
+    // Mockup 69c: a file in a folder not made yet (a shared sync's): its folders, then again.
+    if r.status == 409 && file.trim_matches('/').contains('/') {
+        let parts: Vec<&str> = file.trim_matches('/').split('/').collect();
+        for n in 1..parts.len() {
+            let dir = parts[..n].join("/");
+            let _ = d.call("MKCOL", &format!("{}/", d.path(&dir)), &[], None)?;
+        }
+        r = put()?;
+    }
     match r.status {
         200 | 201 | 204 => Ok(()),
         412 => Err(RemoteError::Conflict),
@@ -207,6 +219,81 @@ pub fn delete(
         200 | 204 | 404 => Ok(()),
         s => Err(RemoteError::Other(format!("The server answers {s}"))),
     }
+}
+
+/// Mockup 69c: the names in the folder `dir` of the place (none when it is not there).
+pub fn names(
+    url: &str,
+    user: &str,
+    password: &str,
+    cert: &str,
+    dir: &str,
+) -> Result<Vec<String>, RemoteError> {
+    let d = Dav::new(url, user, password, cert)?;
+    let path = format!("{}/", d.path(dir).trim_end_matches('/'));
+    let r = d.call(
+        "PROPFIND",
+        &path,
+        &[("Depth", "1"), ("Content-Type", "application/xml")],
+        Some(b"<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><resourcetype/></prop></propfind>"),
+    )?;
+    match r.status {
+        207 | 200 => {}
+        404 => return Ok(vec![]),
+        s => return Err(RemoteError::Other(format!("The server answers {s}"))),
+    }
+    Ok(hrefs(&String::from_utf8_lossy(&r.body))
+        .into_iter()
+        .filter_map(|h| {
+            let h = h.trim_end_matches('/');
+            // The folder itself is listed first.
+            if h.trim_end_matches('/') == path.trim_end_matches('/') {
+                return None;
+            }
+            let last = h.rsplit('/').next()?;
+            let name = unpct(last);
+            (!name.is_empty()).then_some(name)
+        })
+        .collect())
+}
+
+/// The `href`s of a PROPFIND answer, whatever the prefix of its namespace.
+fn hrefs(xml: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut rest = xml;
+    while let Some(i) = rest.find("href>") {
+        let after = &rest[i + 5..];
+        // An opening tag: `<d:href>`, `<D:href>` or `<href>`.
+        let before = &rest[..i];
+        let opening = before
+            .rfind('<')
+            .is_some_and(|lt| !before[lt..].starts_with("</"));
+        let end = after.find('<').unwrap_or(after.len());
+        if opening {
+            out.push(after[..end].trim().to_owned());
+        }
+        rest = &after[end..];
+    }
+    out
+}
+
+fn unpct(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The folder is there and the user may use it.
@@ -233,6 +320,14 @@ pub fn check(url: &str, user: &str, password: &str, cert: &str) -> Result<(), Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listed_names() {
+        let xml = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/home/Cleis/share/</d:href></d:response><d:response><d:href>/home/Cleis/share/ops~a~1.json</d:href></d:response><d:response><d:href>/home/Cleis/share/cleis%20org.json</d:href></d:response></d:multistatus>"#;
+        let h = hrefs(xml);
+        assert_eq!(h.len(), 3);
+        assert_eq!(unpct("cleis%20org.json"), "cleis org.json");
+    }
 
     #[test]
     fn addresses() {

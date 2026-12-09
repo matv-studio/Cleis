@@ -2586,6 +2586,50 @@ fn organization_contacts_in_a_mailbox(cx: &mut TestAppContext) {
         );
         assert!(!all.iter().any(|(_, v)| v["givenName"] == "Zoe"), "{all:?}");
     }
+    // Changed on both sides between two syncs: the last change wins (Cleis here), the other
+    // kept in the contact's History, from where it can be used again.
+    {
+        let mut all = st.ocontacts.lock().unwrap();
+        let v = &mut all
+            .iter_mut()
+            .find(|(_, v)| v["givenName"] == "Lea")
+            .unwrap()
+            .1;
+        v["jobTitle"] = serde_json::json!("Director (Outlook)");
+        v["changeKey"] = serde_json::json!("k9");
+    }
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut c = s.contacts.iter().find(|c| c.id == lea).unwrap().clone();
+        c.job_title = "Director (Cleis)".into();
+        c.updated = cleis_core::now() + 10;
+        s.vault.put_contact(&c).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+    });
+    sync(cx);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.contacts.iter().find(|c| c.id == lea).unwrap();
+        assert_eq!(c.job_title, "Director (Cleis)");
+        assert_eq!(c.versions[0].from, "Outlook");
+        assert_eq!(c.versions[0].fields.job_title, "Director (Outlook)");
+    });
+    assert!(
+        st.ocontacts
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, v)| v["jobTitle"] == "Director (Cleis)")
+    );
+    app.update(cx, |a, cx| a.use_contact_version(lea, 0, cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.contacts.iter().find(|c| c.id == lea).unwrap();
+        assert_eq!(c.job_title, "Director (Outlook)");
+        assert_eq!(c.versions[0].from, "Cleis");
+    });
     // Deleted in Outlook: to the trash here.
     st.ocontacts.lock().unwrap().clear();
     sync(cx);
@@ -2673,10 +2717,41 @@ fn fake_webdav() -> (String, DavFiles) {
                 }
                 let mut files = files.lock().unwrap();
                 match method.as_str() {
+                    // Mockup 69c: a folder's names (depth 1), folders made by MKCOL.
+                    "PROPFIND" if headers.get("depth").map(String::as_str) == Some("1") => {
+                        let dir = format!("{}/", path.trim_end_matches('/'));
+                        let mut names: Vec<String> = files
+                            .keys()
+                            .filter_map(|k| k.strip_prefix(&dir))
+                            .filter_map(|rest| rest.split('/').next())
+                            .filter(|n| !n.is_empty())
+                            .map(str::to_owned)
+                            .collect();
+                        names.sort();
+                        names.dedup();
+                        if names.is_empty() && dir != "/home/Cleis/" {
+                            return send(&mut tls, 404, None, b"");
+                        }
+                        let mut xml = format!(
+                            "<d:multistatus xmlns:d=\"DAV:\"><d:response><d:href>{dir}</d:href></d:response>"
+                        );
+                        for n in names {
+                            xml.push_str(&format!(
+                                "<d:response><d:href>{dir}{}</d:href></d:response>",
+                                n.replace(' ', "%20")
+                            ));
+                        }
+                        xml.push_str("</d:multistatus>");
+                        send(&mut tls, 207, None, xml.as_bytes())
+                    }
                     "PROPFIND" if path.trim_end_matches('/') == "/home/Cleis" => {
                         send(&mut tls, 207, None, b"<multistatus/>")
                     }
                     "PROPFIND" => send(&mut tls, 404, None, b""),
+                    "MKCOL" => {
+                        files.insert(format!("{}/", path.trim_end_matches('/')), (0, vec![]));
+                        send(&mut tls, 201, None, b"")
+                    }
                     "GET" | "HEAD" => match files.get(&path) {
                         Some((v, b)) => {
                             let b = b.clone();
@@ -2696,6 +2771,11 @@ fn fake_webdav() -> (String, DavFiles) {
                         if !fine {
                             return send(&mut tls, 412, None, b"");
                         }
+                        // A file in a folder not made: 409, as a real WebDAV server.
+                        let parent = path.rsplit_once('/').map(|x| x.0).unwrap_or_default();
+                        if parent != "/home/Cleis" && !files.contains_key(&format!("{parent}/")) {
+                            return send(&mut tls, 409, None, b"");
+                        }
                         let v = files.get(&path).map_or(1, |(v, _)| v + 1);
                         files.insert(path, (v, body));
                         send(&mut tls, 201, Some(format!("\"v{v}\"")), b"")
@@ -2713,6 +2793,107 @@ fn fake_webdav() -> (String, DavFiles) {
         format!("https://127.0.0.1:{}/home/Cleis", addr.port()),
         files,
     )
+}
+
+/// Mockups 69c, 69c2 (D-236): shared syncs kept on a NAS (WebDAV): two made from one vault
+/// (folders made on the NAS), then Join on another vault lists them to choose one.
+#[gpui_kit::test]
+fn shared_sync_on_a_nas(cx: &mut TestAppContext) {
+    let (url, files) = fake_webdav();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    unlock(cx, h);
+    let connect = |cx: &mut TestAppContext, h: WindowHandle<Root>, app: &Entity<CleisApp>| {
+        let u = url.clone();
+        act(cx, h, move |w, cx| {
+            w.click("dav-url", cx);
+            w.press("ctrl-a", cx);
+            w.input(&u, cx);
+            w.click("dav-user", cx);
+            w.input("lea", cx);
+            w.click("dav-pass", cx);
+            w.input("nas-pass", cx);
+        });
+        act(cx, h, |w, cx| w.click("place-connect", cx));
+        until(cx, "the certificate shown", |cx| {
+            window_has(cx, h, "dav-cert-label")
+        });
+        act(cx, h, |w, cx| w.click("place-connect", cx));
+        until(cx, "the place checked", |cx| {
+            app.read_with(
+                cx,
+                |a, _| matches!(&a.phase, Phase::Main(s) if s.place.is_none()),
+            )
+        });
+    };
+    for name in ["Studio share", "Clients share"] {
+        settings_sync(cx, h);
+        act(cx, h, |w, cx| w.click("shared-sync-new", cx));
+        act(cx, h, |w, cx| w.click("shared-new-nas", cx));
+        assert!(window_has(cx, h, "dav-file"));
+        connect(cx, h, &app);
+        assert!(window_has(cx, h, "shared-form"));
+        act(cx, h, |w, cx| {
+            w.click("shared-name", cx);
+            w.input(name, cx);
+            w.click("shared-go", cx);
+        });
+        let org_file = format!(
+            "/home/Cleis/Cleis-share/{}/cleis-org.json",
+            name.replace(' ', "_")
+        );
+        until(cx, "the shared sync on the NAS", |_| {
+            files.lock().unwrap().contains_key(&org_file)
+        });
+        until(cx, "joined", |cx| {
+            app.read_with(cx, |a, _| match &a.phase {
+                Phase::Main(s) => s.all_orgs().any(|o| o.m.name == name),
+                _ => false,
+            })
+        });
+    }
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let o = s.all_orgs().find(|o| o.m.name == "Studio share").unwrap();
+        let place = o.local.folder.as_ref().unwrap().display().to_string();
+        assert!(place.starts_with("webdav://127.0.0.1:"), "{place}");
+    });
+    // Another vault: Join › NAS, the same place: both are listed.
+    let path2 = dir.path().join("hugo.cleis");
+    cleis_app::demo::create(&path2).unwrap();
+    let (h2, hugo) = open(cx, &path2);
+    cx.run_until_parked();
+    unlock(cx, h2);
+    settings_sync(cx, h2);
+    act(cx, h2, |w, cx| w.click("shared-sync-join", cx));
+    act(cx, h2, |w, cx| w.click("shared-join-nas", cx));
+    connect(cx, h2, &hugo);
+    until(cx, "the shared syncs listed", |cx| {
+        window_has(cx, h2, "shared-choose")
+    });
+    hugo.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (_, _, list) = s.shared.choose.as_ref().unwrap();
+        assert_eq!(
+            list,
+            &vec!["Clients_share".to_owned(), "Studio_share".to_owned()]
+        );
+    });
+    act(cx, h2, |w, cx| w.click("shared-choose-1", cx));
+    hugo.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.shared.choose.is_none());
+        let r = s.join.remote.as_ref().expect("the place to join");
+        match r.place.as_ref().unwrap() {
+            cleis_app::remote::RemotePlace::WebDav { path, .. } => {
+                assert_eq!(path, "Cleis-share/Studio_share")
+            }
+            p => panic!("{p:?}"),
+        }
+    });
 }
 
 /// Scenario (D-174): Settings › Sync & backups › Add a place › NAS (WebDAV): the NAS's address,

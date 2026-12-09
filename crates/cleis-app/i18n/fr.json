@@ -3111,5 +3111,14 @@
   "Unlink: the contacts stay on both sides": "Délier : les contacts restent des deux côtés",
   "Link a folder": "Lier un dossier",
   "A folder not listed stays in Cleis only": "Un dossier non listé reste dans Cleis seulement",
-  "Organization contacts": "Contacts de l'organisation"
+  "Organization contacts": "Contacts de l'organisation",
+  "Its events and tasks, titles included, in the shared sync's calendar": "Ses événements et tâches, titres compris, dans le calendrier de la synchronisation partagée",
+  "No shared sync at this place": "Aucune synchronisation partagée à cet emplacement",
+  "Which shared sync?": "Quelle synchronisation partagée ?",
+  "Synology, QNAP, Nextcloud over WebDAV: the NAS keeps the files": "Synology, QNAP, Nextcloud en WebDAV : le NAS garde les fichiers",
+  "A private repository everybody's token reaches": "Un dépôt privé que le jeton de chacun atteint",
+  "Set aside {} · {}": "Mise de côté {} · {}",
+  "Use this version": "Utiliser cette version",
+  "Version used": "Version utilisée",
+  "GitHub": "GitHub"
 }

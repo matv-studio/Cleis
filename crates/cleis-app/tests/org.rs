@@ -1656,6 +1656,21 @@ fn shared_sync_mirrors_a_folder(cx: &mut TestAppContext) {
         cleis_app::sync::reload(s).unwrap();
         (sp, e.id)
     });
+    // A page of her Library with a page under it (mockup 69c2: the Library shared too).
+    let (brand, logo) = lea.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        use cleis_core::library::{NodeKind, PageDoc};
+        let home = s.vault.home_space();
+        let brand = cleis_core::PageId::new();
+        let logo = cleis_core::PageId::new();
+        let d = PageDoc::new(brand, NodeKind::Page, "Brand assets", None);
+        s.vault.put_page(brand, home, 1, &d.to_bytes()).unwrap();
+        let d = PageDoc::new(logo, NodeKind::Page, "Logo rules", Some(brand));
+        s.vault.put_page(logo, home, 1, &d.to_bytes()).unwrap();
+        (brand, logo)
+    });
     // Mockup 69c: Shared sync under Sync; New shared sync opens the menu of places.
     lea.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase {
@@ -1693,10 +1708,13 @@ fn shared_sync_mirrors_a_folder(cx: &mut TestAppContext) {
         assert!(s.shared.form.as_ref().unwrap().error.is_some());
     });
     let tick = format!("shared-folder-{}", mine.0);
+    let page_tick = format!("shared-page-{brand}");
     act(cx, lh, |w, cx| {
         w.click("shared-name", cx);
         w.input("Studio share", cx);
         w.click(tick, cx);
+        w.click(page_tick, cx);
+        w.click("shared-cal-mine", cx);
     });
     act(cx, lh, |w, cx| w.click("shared-go", cx));
     for _ in 0..50 {
@@ -1736,6 +1754,62 @@ fn shared_sync_mirrors_a_folder(cx: &mut TestAppContext) {
         );
         (there, e.clone())
     });
+    // The pages have their copies in the shared sync's calendar space, the page under the
+    // other one still under its copy; My calendar is shown there with its titles.
+    let cal = lea.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let key = s.org.as_ref().unwrap().m.key();
+        let org = s.org.as_ref().unwrap().m.org;
+        let cal = cleis_app::screens::agenda_org::calendar_of(s, &key).expect("calendar made");
+        let pages = s.vault.pages().unwrap();
+        let there = |id: cleis_core::PageId| {
+            cleis_core::PageId(cleis_app::screens::shared_sync::pair(id.0, org))
+        };
+        let (_, sp, b) = pages
+            .iter()
+            .find(|(id, _, _)| *id == there(logo))
+            .expect("copied");
+        assert_eq!(*sp, cal);
+        let m = cleis_core::library::PageDoc::from_bytes(there(logo), b)
+            .unwrap()
+            .meta_info();
+        assert_eq!(
+            (m.title.as_str(), m.parent),
+            ("Logo rules", Some(there(brand)))
+        );
+        assert!(pages.iter().any(|(id, _, _)| *id == brand), "hers stays");
+        // Changed in the shared sync (by another member): the title comes back here.
+        let (_, _, b) = pages.iter().find(|(id, _, _)| *id == there(brand)).unwrap();
+        let d = cleis_core::library::PageDoc::from_bytes(there(brand), b).unwrap();
+        d.set_title("Brand book").unwrap();
+        d.touch(None);
+        s.vault
+            .put_page(there(brand), cal, 2, &d.to_bytes())
+            .unwrap();
+        (cal, there(brand))
+    });
+    sync(cx, &lea);
+    // The timer publishes My calendar (not run in the tests).
+    lea.update(cx, |a, cx| a.publish_mirrors(cx));
+    session(cx, &lea, |s| {
+        let pages = s.vault.pages().unwrap();
+        let (_, _, b) = pages.iter().find(|(id, _, _)| *id == brand).unwrap();
+        let m = cleis_core::library::PageDoc::from_bytes(brand, b)
+            .unwrap()
+            .meta_info();
+        assert_eq!((m.title.as_str(), m.parent), ("Brand book", None));
+        assert!(
+            s.agenda
+                .mirrors
+                .iter()
+                .any(|m| m.space == Some(cal.0) && m.share == cleis_core::work::Share::Members),
+            "{:?}",
+            s.agenda.mirrors
+        );
+    });
+    let _ = cal.1;
     // Its line says the place and what it shares.
     lea.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase {

@@ -1594,6 +1594,16 @@ impl PageDoc {
         Ok(Self { id, doc })
     }
 
+    /// What the document holds so far, as a number: it changes with every change made or
+    /// merged (a shared sync's copies, D-236).
+    pub fn stamp(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        self.doc.commit();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.doc.oplog_vv().encode().hash(&mut h);
+        h.finish()
+    }
+
     /// The whole document (history included, so that copies merge).
     pub fn to_bytes(&self) -> Vec<u8> {
         self.doc.commit();

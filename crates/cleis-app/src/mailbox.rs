@@ -298,8 +298,11 @@ fn delete(m: &Mailbox, remote: &str) -> Result<(), String> {
 struct LinkOut {
     links: BTreeMap<ContactId, Linked>,
     add: Vec<(String, String, Contact)>,
-    take: Vec<(ContactId, String, String, Contact)>,
+    /// (contact, its remote id, stamp, the mailbox's fields, set the Cleis version aside).
+    take: Vec<(ContactId, String, String, Contact, bool)>,
     trash: Vec<ContactId>,
+    /// The mailbox's version set aside on a Cleis contact sent over it.
+    kept: Vec<(ContactId, Contact)>,
 }
 
 /// The sync's network part (off the interface thread).
@@ -326,9 +329,14 @@ fn run(
                         out.links.remove(&id);
                     }
                 },
-                Step::Take { id, remote, stamp } => {
+                Step::Take {
+                    id,
+                    remote,
+                    stamp,
+                    both,
+                } => {
                     if let Some(r) = theirs.iter().find(|r| r.id == remote) {
-                        out.take.push((id, remote, stamp, r.contact.clone()));
+                        out.take.push((id, remote, stamp, r.contact.clone(), both));
                     }
                 }
                 Step::Add {
@@ -356,7 +364,15 @@ fn run(
                         );
                     }
                 }
-                Step::Send { id, remote, stamp } => {
+                Step::Send {
+                    id,
+                    remote,
+                    stamp,
+                    both,
+                } => {
+                    if both && let Some(r) = theirs.iter().find(|r| r.id == remote) {
+                        out.kept.push((id, r.contact.clone()));
+                    }
                     if let Some(c) = mine.iter().find(|c| c.id == id) {
                         let (_, stamp) = write(&m, &link.remote, c, Some((&remote, &stamp)))?;
                         out.links.insert(
@@ -687,10 +703,31 @@ impl CleisApp {
                     changed = true;
                 }
             }
-            for (id, remote, stamp, from) in out.take {
+            let source = match m.service {
+                Service::Outlook => "Outlook",
+                Service::Google => "Google",
+            };
+            for (id, from) in out.kept {
                 let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
                     continue;
                 };
+                c.set_aside(&from, source);
+                let mut l = links.get(&id).cloned().unwrap_or_default();
+                if s.vault.put_contact(&c).is_ok() {
+                    // The version set aside is not a change to send.
+                    l.local = c.updated;
+                    links.insert(id, l);
+                    changed = true;
+                }
+            }
+            for (id, remote, stamp, from, both) in out.take {
+                let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
+                    continue;
+                };
+                if both {
+                    let mine = c.clone();
+                    c.set_aside(&mine, "Cleis");
+                }
                 take_fields(&mut c, &from);
                 c.updated = at;
                 if s.vault.put_contact(&c).is_ok() {

@@ -92,21 +92,24 @@ pub enum Step {
         stamp: String,
         contact: Box<Contact>,
     },
-    /// A Cleis contact takes the mailbox's fields.
+    /// A Cleis contact takes the mailbox's fields (`both`: changed on both sides, the Cleis
+    /// version set aside in its history).
     Take {
         id: ContactId,
         remote: String,
         stamp: String,
+        both: bool,
     },
     /// Deleted in the mailbox: to the trash in Cleis.
     Trash { id: ContactId },
     /// A Cleis contact new to the mailbox.
     Create { id: ContactId },
-    /// A Cleis contact changed: its fields sent.
+    /// A Cleis contact changed: its fields sent (`both`: the mailbox's version set aside).
     Send {
         id: ContactId,
         remote: String,
         stamp: String,
+        both: bool,
     },
     /// Deleted in Cleis: deleted in the mailbox.
     Delete { remote: String },
@@ -148,12 +151,14 @@ pub fn plan(link: &FolderLink, locals: &[Contact], remotes: &[Remote], write: bo
                             id: c.id,
                             remote: r.id.clone(),
                             stamp: r.stamp.clone(),
+                            both: here,
                         });
                     } else if write {
                         out.push(Step::Send {
                             id: c.id,
                             remote: r.id.clone(),
                             stamp: r.stamp.clone(),
+                            both: there,
                         });
                     } else {
                         // Read only: the mailbox's version stands.
@@ -161,6 +166,7 @@ pub fn plan(link: &FolderLink, locals: &[Contact], remotes: &[Remote], write: bo
                             id: c.id,
                             remote: r.id.clone(),
                             stamp: r.stamp.clone(),
+                            both: here,
                         });
                     }
                 }
@@ -691,7 +697,8 @@ mod tests {
         assert!(steps.contains(&Step::Take {
             id: a.id,
             remote: "r-a".into(),
-            stamp: "2".into()
+            stamp: "2".into(),
+            both: false,
         }));
         // Changed in Cleis: sent (read and write).
         let mut a3 = a.clone();
@@ -706,7 +713,8 @@ mod tests {
         assert!(steps.contains(&Step::Send {
             id: a.id,
             remote: "r-a".into(),
-            stamp: "1".into()
+            stamp: "1".into(),
+            both: false,
         }));
         // On both sides: the last one wins.
         let steps = plan(

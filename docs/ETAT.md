@@ -25,6 +25,9 @@
 - 18 h (D-237) : 69d codé : contacts d'une organisation tenus dans une boîte mail Outlook ou
   Google (Settings › organisation › Contacts), Read only / Read and write, dossiers liés,
   connexion dans l'espace des admins. Reste : l'audit complet (16:16).
+- 19 h (D-238) : écarts de 69c / 69d comblés (Library et Calendar dans le Shared sync, NAS et
+  GitHub, choix au Join, version gardée dans l'historique d'un contact, rôles retirés à côté des
+  noms). Prochaine étape : l'audit complet (16:16).
 - En suspens : l'import du Vault pourrait reconnaître un fichier de contacts et l'envoyer vers
   l'import des Contacts (à maquetter si voulu).
 

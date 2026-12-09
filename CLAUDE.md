@@ -653,3 +653,11 @@ exactement ceci (seul le numéro de version change) :
   listé : `OrgSession::hidden`). Essai : `organization_contacts_in_a_mailbox` (organisation en
   dossier partagé, faux Graph : `ofolders` / `ocontacts`, `/me/contacts` réservé à 66f tant qu'aucun
   dossier n'existe). Démo `--page org-contacts --menu mailbox|mailbox-connect`.
+- Shared sync, Library et Calendar (D-238) : pages par `follow_pages` (copies dans l'espace
+  calendrier du shared sync, `PageDoc::stamp` pour voir un changement, parent tourné) ; My
+  calendar par `shared_sync::calendar_share` dans `publish_mirrors` (essais : appeler
+  `publish_mirrors`, le minuteur ne tourne pas). Place par l'API : `SharePlace::Place` (base =
+  dossier `Cleis-share`), `shares_in`, `url_of`, `at_a_place` ; NAS : `PlaceDialog::shared`,
+  essai `shared_sync_on_a_nas` (le faux WebDAV répond 409 sans MKCOL, liste en Depth 1).
+  Versions d'un contact : `Contact::set_aside`, `use_contact_version` ; démo `--menu
+  contact-version`.
