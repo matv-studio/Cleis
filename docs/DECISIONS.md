@@ -3090,6 +3090,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ligne de la barre latérale du calendrier masquée quand la vue Team (personnes, groupes) est
   choisie.
 
+- **D-235 (09/12/2026, demandes de 16:02 à 16:35) — calendrier et membres.** Les boutons de
+  pouce de la souris (et Alt+← / →) parcourent aussi l'état du calendrier (`nav::Cal` : vue,
+  étendue, jour, carte ou tâche ouverte, calendrier seul, panneau, menus New / Share / cloche,
+  formulaire : fermé par Retour, il attend dans `AgendaUi::nav_form`). Un calendrier, une
+  personne ou Team Planning cliqué s'affiche seul même décoché (`outside::shows`,
+  `shown_people`, `shows_event`). Maquette 69e codée : par compte « Read only » / « Read and
+  write » (`OutsideCal::mine`, copie `Event::copy`, jamais relue), interrupteur Tasks à la
+  place des cases par calendrier. Plus de rôle à côté d'une personne dans le sélecteur du
+  calendrier. Un administrateur renomme un membre (`MemberChange::name`, clic droit › Rename… ;
+  même hiérarchie que la photo) ; le membre garde la main par Edit profile (`/v1/me`).
+  Restent à coder : 69c / 69c2 (Shared sync, dossier gardé chez soi et copie partagée, places
+  par l'API), 69d (contacts d'organisation dans une boîte mail, Read only / Read and write),
+  puis l'audit complet demandé à 16:16.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

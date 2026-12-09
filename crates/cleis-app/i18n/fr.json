@@ -3085,5 +3085,8 @@
   "Windows Hello is not set up on this computer: your Windows password is asked": "Windows Hello n'est pas configuré sur cet ordinateur : votre mot de passe Windows est demandé",
   "Past": "Passés",
   "Read and write": "Lecture et écriture",
-  "Read and write: the events of My calendar written in the calendar chosen, kept up to date there": "Lecture et écriture : les événements de Mon calendrier écrits dans le calendrier choisi et tenus à jour"
+  "Read and write: the events of My calendar written in the calendar chosen, kept up to date there": "Lecture et écriture : les événements de Mon calendrier écrits dans le calendrier choisi et tenus à jour",
+  "Rename…": "Renommer…",
+  "Enter a name.": "Saisissez un nom.",
+  "Only an Admin renames an administrator.": "Seul un Admin renomme un administrateur."
 }

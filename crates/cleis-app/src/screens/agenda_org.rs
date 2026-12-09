@@ -293,15 +293,6 @@ pub fn reply_of(s: &Session, e: EventId, m: MemberId) -> Option<&Reply> {
         .max_by_key(|r| r.at)
 }
 
-/// The name of a member's role, as the organization calls it.
-fn role_name(s: &Session, m: &MemberView) -> String {
-    s.all_orgs()
-        .filter_map(|o| o.state.as_ref())
-        .find_map(|st| st.roles.iter().find(|r| r.id == m.role))
-        .map(|r| crate::i18n::tr_owned(&r.name))
-        .unwrap_or_default()
-}
-
 // ---------- the sidebar ----------
 
 fn row_base(id: impl Into<SharedString>, t: &Tokens) -> gpui_kit::Stateful<Div> {
@@ -761,13 +752,8 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
             .hover(|d| d.bg(t.surface_hover))
             .child(check(t, on, t.text_muted))
             .child(face_sized(s, t, &Person::Member(id), 18.))
+            // 09/12/2026 (user's request): no role beside a person.
             .child(div().flex_1().min_w_0().child(m.name.clone()))
-            .child(
-                div()
-                    .text_size(TEXT_XS)
-                    .text_color(t.text_faint)
-                    .child(role_name(s, m)),
-            )
             .on_click(cx.listener(move |this, _, _, cx| this.pick_person(id, cx)))
             .test_support()
     };

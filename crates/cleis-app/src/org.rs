@@ -4466,4 +4466,7 @@ pub fn apply_change(m: &mut MemberView, c: &MemberChange) {
     if let Some(l) = &c.limits {
         m.limits = l.clone();
     }
+    if let Some(n) = &c.name {
+        m.name = n.clone();
+    }
 }

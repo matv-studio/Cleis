@@ -208,6 +208,8 @@ pub struct OrgUi {
     pub profile: Option<(Entity<InputState>, Entity<InputState>)>,
     /// Settings › Spaces: renaming one (its name box), deleting one (confirmation).
     pub rename: Option<(SpaceId, Entity<InputState>)>,
+    /// Members: a member being renamed by an administrator (09/12/2026).
+    pub rename_member: Option<(MemberId, Entity<InputState>)>,
     /// Server page: the address being changed (audit L-6), and its subscription.
     pub address: Option<(Entity<InputState>, Subscription)>,
     /// Space to reserve once its re-encryption to end-to-end is done.
@@ -3949,6 +3951,7 @@ fn actions(
                         o.ui.rekey = None;
                         o.ui.restore = None;
                         o.ui.rename = None;
+                        o.ui.rename_member = None;
                         o.ui.delete_space = None;
                     }
                     cx.notify();
@@ -4768,6 +4771,22 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                 "rename-go",
                 "Rename",
                 Rc::new(|app, _, cx| app.rename_from_dialog(cx)),
+                cx,
+            ));
+        return Some(overlay(t, body));
+    }
+    if let Some((id, input)) = &o.ui.rename_member {
+        let was = st
+            .and_then(|st| st.members.iter().find(|m| m.id == *id))
+            .map(|m| m.name.clone())
+            .unwrap_or_default();
+        let body = card(t, &crate::trf!("Rename “{}”", was))
+            .child(field(t, tr("Name"), Input::new(input).id("rename-member")))
+            .child(actions(
+                t,
+                "rename-member-go",
+                "Rename",
+                Rc::new(|app, _, cx| app.rename_member_from_dialog(cx)),
                 cx,
             ));
         return Some(overlay(t, body));
@@ -8126,6 +8145,52 @@ impl CleisApp {
         if let Some(o) = org_mut(self) {
             o.ui.rename = Some((id, input));
         }
+        cx.notify();
+    }
+
+    /// An administrator corrects a member's name (09/12/2026).
+    pub fn open_rename_member(
+        &mut self,
+        id: MemberId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(o) = org_mut(self) else { return };
+        let name = o
+            .state
+            .as_ref()
+            .and_then(|st| st.members.iter().find(|m| m.id == id))
+            .map(|m| m.name.clone())
+            .unwrap_or_default();
+        let input = cx.new(|cx| InputState::new(window, cx));
+        input.update(cx, |i, cx| {
+            i.set_value(name, window, cx);
+            i.focus(window, cx);
+        });
+        if let Some(o) = org_mut(self) {
+            o.ui.rename_member = Some((id, input));
+        }
+        cx.notify();
+    }
+
+    fn rename_member_from_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(o) = org_mut(self) else { return };
+        let Some((id, input)) = o.ui.rename_member.take() else {
+            return;
+        };
+        let name = input.read(cx).value().trim().to_string();
+        if name.is_empty() {
+            o.ui.rename_member = Some((id, input));
+            return;
+        }
+        self.org_member(
+            MemberChange {
+                member: id,
+                name: Some(name),
+                ..Default::default()
+            },
+            cx,
+        );
         cx.notify();
     }
 

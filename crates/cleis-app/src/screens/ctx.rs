@@ -2942,6 +2942,12 @@ fn member_menu(
             cx,
             move |this, _, cx| this.pick_member_photo(id, cx),
         ));
+        // 09/12/2026: a name mistyped at the invitation, corrected by an administrator.
+        head.row(act(
+            item("cx-member-rename", t, "pen", tr("Rename…"), None, false),
+            cx,
+            move |this, window, cx| this.open_rename_member(id, window, cx),
+        ));
         if m.photo.is_some() {
             head.row(act(
                 item(
