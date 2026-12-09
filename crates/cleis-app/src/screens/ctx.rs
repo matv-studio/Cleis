@@ -49,6 +49,8 @@ pub enum CtxTarget {
     CalSidebar,
     /// My calendar's row (mockup 66d).
     CalMine,
+    /// A Library table (mockups 68c to 68e): what was aimed at is `library.table.ctx`.
+    Table(cleis_core::PageId, super::lib_table::TableAt),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +74,10 @@ pub enum Sub {
     Connect,
     /// A card of the calendar: Calendar ▸, the calendars it can move to (mockup 66c).
     MoveCal,
+    /// A table's value: Sort by ▸ (mockup 68d).
+    TableSort,
+    /// A table's value: Insert a row ▸ above, below.
+    TableInsert,
 }
 
 pub struct CtxMenu {
@@ -130,16 +136,16 @@ pub fn on_right(
 }
 
 /// Builds the rows of one menu and keeps their height, to align a submenu with its row.
-struct Rows<'a> {
+pub(crate) struct Rows<'a> {
     t: &'a Tokens,
-    menu: Div,
-    y: f32,
+    pub(crate) menu: Div,
+    pub(crate) y: f32,
     /// Top of the row that opens the submenu.
-    sub_y: f32,
+    pub(crate) sub_y: f32,
 }
 
 impl<'a> Rows<'a> {
-    fn new(t: &'a Tokens) -> Self {
+    pub(crate) fn new(t: &'a Tokens) -> Self {
         Self {
             t,
             menu: menu_box(t).relative().w(px(WIDTH)),
@@ -148,13 +154,13 @@ impl<'a> Rows<'a> {
         }
     }
 
-    fn row(&mut self, el: impl IntoElement) {
+    pub(crate) fn row(&mut self, el: impl IntoElement) {
         let m = std::mem::replace(&mut self.menu, div());
         self.menu = m.child(el);
         self.y += ROW;
     }
 
-    fn sep(&mut self) {
+    pub(crate) fn sep(&mut self) {
         let t = self.t;
         let m = std::mem::replace(&mut self.menu, div());
         self.menu = m.child(div().h(px(1.)).my(px(4.)).bg(t.line));
@@ -168,7 +174,7 @@ fn keys_of(s: &Session, name: &str) -> String {
 }
 
 /// A row with an optional shortcut on the right.
-fn item(
+pub(crate) fn item(
     id: impl Into<SharedString>,
     t: &Tokens,
     icon_name: &str,
@@ -219,7 +225,7 @@ fn parent(
 }
 
 /// Closes the submenu when the pointer reaches another row.
-fn plain(el: Stateful<Div>, cx: &mut Context<CleisApp>) -> Stateful<Div> {
+pub(crate) fn plain(el: Stateful<Div>, cx: &mut Context<CleisApp>) -> Stateful<Div> {
     el.on_hover(cx.listener(|this, on: &bool, _, cx| {
         if *on {
             this.ctx_sub_later(cx);
@@ -228,7 +234,7 @@ fn plain(el: Stateful<Div>, cx: &mut Context<CleisApp>) -> Stateful<Div> {
 }
 
 /// A row that runs `f` then closes the menu.
-fn act(
+pub(crate) fn act(
     el: Stateful<Div>,
     cx: &mut Context<CleisApp>,
     f: impl Fn(&mut CleisApp, &mut Window, &mut Context<CleisApp>) + 'static,
@@ -244,7 +250,7 @@ fn act(
 
 /// A row of a submenu: runs `f` then closes the menu; hovering it keeps the submenu open
 /// (29/11/2026: `act` would close it, the pointer could not reach the templates).
-fn sub_act(
+pub(crate) fn sub_act(
     el: Stateful<Div>,
     cx: &mut Context<CleisApp>,
     f: impl Fn(&mut CleisApp, &mut Window, &mut Context<CleisApp>) + 'static,
@@ -945,7 +951,7 @@ fn lib_menu(
 
 /// A row that opens a submenu on hover and does `f` when clicked ("New page" makes a blank page).
 #[allow(clippy::too_many_arguments)]
-fn parent_row(
+pub(crate) fn parent_row(
     id: &str,
     t: &Tokens,
     icon_name: &str,
@@ -1503,6 +1509,7 @@ pub fn render(
         CtxTarget::Block(page) => block_menu(s, page, m.sub, t, cx)?,
         CtxTarget::CalSidebar => cal_sidebar_menu(s, m.sub, t, cx),
         CtxTarget::CalMine => (cal_mine_menu(s, t, cx), None),
+        CtxTarget::Table(table, at) => super::table_ctx::menu(s, table, at, m.sub, t, cx)?,
         CtxTarget::Day(day) => {
             use super::agenda::FormKind;
             let mut r = Rows::new(t);
@@ -1739,7 +1746,7 @@ pub fn render(
     )
 }
 
-type Built = (Div, Option<(f32, Div)>);
+pub(crate) type Built = (Div, Option<(f32, Div)>);
 
 /// A row with a tick when `on` (Sort by, Shortcuts); the label stays aligned without it.
 pub(crate) fn check_item(
@@ -1770,7 +1777,7 @@ pub(crate) fn check_item(
 
 /// A row with a box to tick in the place of its icon (an on / off setting: Full width,
 /// Header row), unlike [`check_item`], whose tick marks the one chosen among several.
-fn toggle_item(id: &'static str, t: &Tokens, label: &str, on: bool) -> Stateful<Div> {
+pub(crate) fn toggle_item(id: &'static str, t: &Tokens, label: &str, on: bool) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(ROW))

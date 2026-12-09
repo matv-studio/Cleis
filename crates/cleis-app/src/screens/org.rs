@@ -4024,8 +4024,11 @@ pub fn pin_shown(s: &Session) -> Option<&OrgSession> {
         let key = s.org_card.as_ref()?;
         return s.all_orgs().find(|o| o.pin.is_some() && o.m.key() == *key);
     }
+    // 09/12/2026: an organization that locks some tabs only keeps its Vault open when the Vault
+    // is not one of them (its card took the whole Vault).
     s.all_orgs().find(|o| {
         o.pin.is_some()
+            && o.locks("vault")
             && match (&s.scope, &s.filter) {
                 (Scope::Org(k), _) => *k == o.m.key(),
                 (_, Filter::Org(h)) => *h == crate::app::org_hash(&o.m.key()),

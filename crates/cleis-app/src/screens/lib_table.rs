@@ -16,11 +16,16 @@ use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, Entity, MouseButton, SharedString, Subscription, Window, div, px,
+    AnyElement, Context, Div, Entity, MouseButton, MouseDownEvent, SharedString, Subscription,
+    Window, div, px,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 const ROW: f32 = 39.;
+/// The days the "Next 30 days" filter covers after today (mockup 68f).
+const NEXT_DAYS: &str = "30";
+/// The most lines a wrapped value shows in a row (mockup 68g); the rest in the row's page.
+const WRAP_LINES: usize = 8;
 const HEAD: f32 = 34.;
 /// The margin left of the values, where a row's box is (30/11/2026).
 const GUTTER: f32 = 20.;
@@ -66,6 +71,38 @@ pub struct TableUi {
     /// Rows ticked by their box on the left (30/11/2026): their table, the rows, the last one
     /// clicked (Shift extends from it).
     pub ticked: Option<(PageId, BTreeSet<PageId>, Option<PageId>)>,
+    /// What a right-click in a table aimed at (mockups 68c to 68e): the menu is the ctx's.
+    pub ctx: Option<TableCtx>,
+    /// The sideways scroll of each table's tabs (the wheel moves them too).
+    pub views_scroll: std::cell::RefCell<BTreeMap<PageId, gpui_kit::ScrollHandle>>,
+    /// The filter's "Views ▸" open (its tabs, ticked to show).
+    pub views_sub: Option<PageId>,
+}
+
+/// What a right-click in a table aimed at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableAt {
+    /// A value of a row (68d).
+    Cell,
+    /// A label in a value (68c).
+    Label,
+    /// The space under the rows (68d).
+    Void,
+    /// A board's group, its label (68e).
+    Group,
+    /// A day of a calendar view (68e).
+    Day,
+}
+
+/// A right-click in a table: its table and view, and the value, label, row or day aimed at.
+#[derive(Clone, Debug, Default)]
+pub struct TableCtx {
+    pub table: Option<PageId>,
+    pub view: Option<String>,
+    pub field: Option<String>,
+    pub option: Option<String>,
+    pub row: Option<PageId>,
+    pub day: Option<i64>,
 }
 
 /// The rows of `table` ticked.
@@ -279,6 +316,7 @@ pub fn view_rows(s: &Session, table: PageId, n: &Node, v: Option<&View>) -> Vec<
     if let Some(v) = v {
         // Filters on the same field: any of them; on different fields: all.
         let mut by_field: BTreeMap<&str, Vec<&Filter>> = BTreeMap::new();
+        let today = super::agenda::today();
         for f in &v.filters {
             by_field.entry(f.field.as_str()).or_default().push(f);
         }
@@ -290,7 +328,8 @@ pub fn view_rows(s: &Session, table: PageId, n: &Node, v: Option<&View>) -> Vec<
                 let Some(f) = n.fields.iter().find(|x| x.id == *fid) else {
                     return true;
                 };
-                fs.iter().any(|x| x.matches(rn.cells.get(*fid), &f.kind))
+                fs.iter()
+                    .any(|x| x.matches_on(rn.cells.get(*fid), &f.kind, today))
             })
         });
         if let Some((fid, asc)) = &v.sort
@@ -397,7 +436,23 @@ pub fn table_page(
                         .min_w_0()
                         .overflow_scroll()
                         .track_scroll(&h)
-                        .child(view_body(s, id, n, v, false, t, cx)),
+                        .child(view_body(s, id, n, v, false, t, cx))
+                        // Mockup 68d: the empty space under the rows.
+                        .when(!n.meta.locked, |d| {
+                            let view = v.map(|v| v.id.clone());
+                            d.on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    let c = TableCtx {
+                                        table: Some(id),
+                                        view: view.clone(),
+                                        ..Default::default()
+                                    };
+                                    this.open_table_ctx(c, TableAt::Void, ev.position, window, cx)
+                                }),
+                            )
+                        })
+                        .test_support(),
                 )
                 .child(
                     div()
@@ -550,7 +605,13 @@ fn toolbar(
     let ui = &s.library.table;
     let locked = n.meta.locked;
     let mut tabs = div().flex().flex_none().items_center().gap(px(2.));
-    for (vi, view) in n.views.iter().enumerate() {
+    // A hidden view has no tab (the one shown keeps its own).
+    let shown_views: Vec<&View> = n
+        .views
+        .iter()
+        .filter(|x| !x.off || v.is_some_and(|v| v.id == x.id))
+        .collect();
+    for (vi, view) in shown_views.iter().copied().enumerate() {
         let on = v.is_some_and(|x| x.id == view.id);
         let vid = view.id.clone();
         let renaming = ui
@@ -659,10 +720,17 @@ fn toolbar(
                             )
                         })
                         .when(ui.view_ctx.as_ref() == Some(&(id, view.id.clone())), |d| {
-                            let (v1, v2) = (view.id.clone(), view.id.clone());
+                            let (v1, v2, v3) = (view.id.clone(), view.id.clone(), view.id.clone());
                             let last = n.views.len() <= 1;
-                            let m = menu_box(t)
-                                .w(px(180.))
+                            let last_tab = shown_views.len() <= 1;
+                            let hidden: Vec<(String, String)> = n
+                                .views
+                                .iter()
+                                .filter(|x| x.off)
+                                .map(|x| (x.id.clone(), x.name.clone()))
+                                .collect();
+                            let mut m = menu_box(t)
+                                .w(px(200.))
                                 .id("lib-view-ctx")
                                 .child(
                                     menu_item(
@@ -684,26 +752,60 @@ fn toolbar(
                                     }))
                                     .test_support(),
                                 )
-                                .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                                // 09/12/2026 (user's request): hidden, kept; shown again here.
                                 .child(
                                     menu_item(
-                                        "lib-view-delete",
+                                        "lib-view-hide",
                                         t,
-                                        Some("trash"),
-                                        tr("Delete view"),
-                                        true,
+                                        Some("eye"),
+                                        tr("Hide this view"),
+                                        false,
                                     )
-                                    .when(last, |d| {
-                                        d.opacity(0.45)
-                                            .tooltip(tip(tr("A table keeps one view at least")))
-                                    })
-                                    .when(!last, |d| {
+                                    .when(last_tab, |d| d.opacity(0.45))
+                                    .when(!last_tab, |d| {
                                         d.on_click(cx.listener(move |this, _, _, cx| {
-                                            this.delete_view(id, &v2, cx)
+                                            this.show_view(id, &v3, false, cx)
                                         }))
                                     })
                                     .test_support(),
                                 );
+                            if !hidden.is_empty() {
+                                m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line));
+                                for (hid, name) in hidden {
+                                    m = m.child(
+                                        menu_item(
+                                            SharedString::from(format!("lib-view-show-{hid}")),
+                                            t,
+                                            Some("eye"),
+                                            crate::trf!("Show {}", name),
+                                            false,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.show_view(id, &hid, true, cx)
+                                        }))
+                                        .test_support(),
+                                    );
+                                }
+                            }
+                            let m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+                                menu_item(
+                                    "lib-view-delete",
+                                    t,
+                                    Some("trash"),
+                                    tr("Delete view"),
+                                    true,
+                                )
+                                .when(last, |d| {
+                                    d.opacity(0.45)
+                                        .tooltip(tip(tr("A table keeps one view at least")))
+                                })
+                                .when(!last, |d| {
+                                    d.on_click(cx.listener(move |this, _, _, cx| {
+                                        this.delete_view(id, &v2, cx)
+                                    }))
+                                })
+                                .test_support(),
+                            );
                             d.child(popup_below_left(
                                 menu_in("lib-vctx-in", div().child(m)),
                                 px(28.),
@@ -786,17 +888,34 @@ fn toolbar(
         // The highlight slides from the view left to the one chosen (D-161).
         // D-183: tabs that no longer fit scroll sideways, under nothing (they ran under the
         // tools on the right).
-        .child(
+        .child({
+            // 09/12/2026 (user's request): many tabs (a planning's twelve months) scroll
+            // sideways with the wheel too.
+            let h = ui.views_scroll.borrow_mut().entry(id).or_default().clone();
+            let wheel = h.clone();
             div()
                 .id(SharedString::from(format!("lib-views-x-{id}")))
                 .flex_1()
                 .min_w_0()
                 .overflow_x_scroll()
                 .restrict_scroll_to_axis()
+                .track_scroll(&h)
+                .on_scroll(move |ev, window, cx| {
+                    let d = ev.delta.pixel_delta(window.line_height());
+                    if d.y.abs() <= d.x.abs() {
+                        return;
+                    }
+                    let max = wheel.max_offset().x;
+                    let mut o = wheel.offset();
+                    o.x = (o.x + d.y).clamp(-max, px(0.));
+                    wheel.set_offset(o);
+                    window.refresh();
+                    cx.stop_propagation();
+                })
                 .child(
                     s.library.flip.fitted(crate::ui::slide_layer(
                         &format!("lib-views-{id}"),
-                        n.views
+                        shown_views
                             .iter()
                             .position(|x| v.is_some_and(|v| v.id == x.id))
                             .unwrap_or(0),
@@ -805,8 +924,8 @@ fn toolbar(
                         t.surface_active,
                         RADIUS_SM,
                     )),
-                ),
-        )
+                )
+        })
         .child(
             div()
                 .id("lib-lock")
@@ -941,9 +1060,122 @@ fn filter_menu(
     };
     let vid = v.id.clone();
     let mut any = false;
+    // Mockup 68f: the next 30 days first, then the months that have rows, on the date column.
+    let df = v
+        .date
+        .as_ref()
+        .and_then(|d| n.fields.iter().find(|f| &f.id == d))
+        .or_else(|| n.fields.iter().find(|f| f.kind == FieldKind::Date));
+    if let Some(df) = df {
+        let is = |op: FilterOp, val: &str| {
+            v.filters
+                .iter()
+                .any(|x| x.field == df.id && x.op == op && x.value == val)
+        };
+        let line = |key: String, label: String, on: bool| {
+            menu_item(SharedString::from(key), t, None, label, false)
+                .relative()
+                .pl(px(32.))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(8.))
+                        .child(crate::ui::tick_box(t, on)),
+                )
+        };
+        {
+            let (fid, vid) = (df.id.clone(), vid.clone());
+            m = m.child(
+                line(
+                    "lib-filter-next-days".into(),
+                    tr("Next 30 days").into(),
+                    is(FilterOp::Next, NEXT_DAYS),
+                )
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(df.name.clone()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_filter_op(id, &vid, &fid, FilterOp::Next, NEXT_DAYS, cx)
+                }))
+                .test_support(),
+            );
+        }
+        any = true;
+    }
+    // 09/12/2026 (user's request): the views' tabs, ticked to show, in a second menu.
+    if n.views.len() > 1 {
+        let open = s.library.table.views_sub == Some(id);
+        let shown = n.views.iter().filter(|x| !x.off).count();
+        m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+            menu_item("lib-filter-views", t, Some("eye"), tr("Views"), false)
+                .when(open, |d| d.bg(t.surface_hover))
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(format!("{shown}/{}", n.views.len())),
+                )
+                .child(icon("chevronR", 12., t.text_muted))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        let ui = &mut s.library.table;
+                        ui.views_sub = if ui.views_sub == Some(id) {
+                            None
+                        } else {
+                            Some(id)
+                        };
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        );
+        if open {
+            let mut sub = menu_box(t).w(px(220.)).id("lib-views-sub");
+            for x in &n.views {
+                let (xid, on) = (x.id.clone(), !x.off);
+                sub = sub.child(
+                    menu_item(
+                        SharedString::from(format!("lib-views-tick-{}", x.id)),
+                        t,
+                        None,
+                        x.name.clone(),
+                        false,
+                    )
+                    .relative()
+                    .pl(px(32.))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(8.))
+                            .child(crate::ui::tick_box(t, on)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_view(id, &xid, !on, cx)))
+                    .test_support(),
+                );
+            }
+            // Beside the filter's menu, on its left (the menu sits at the window's right).
+            m = m.child(
+                div().relative().h(px(0.)).child(
+                    gpui_kit::deferred(
+                        gpui_kit::anchored()
+                            .anchor(gpui_kit::Anchor::TopRight)
+                            .offset(gpui_kit::point(px(-14.), px(-34.)))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(crate::ui::drop_in(div().occlude().child(sub))),
+                    )
+                    .with_priority(3),
+                ),
+            );
+        }
+    }
     for f in &n.fields {
         let values: Vec<(String, String, bool)> = match &f.kind {
-            FieldKind::Choice { options } => options
+            FieldKind::Choice { options } | FieldKind::Multi { options } => options
                 .iter()
                 .map(|o| {
                     let on = v
@@ -1019,12 +1251,9 @@ fn filter_menu(
         }
     }
     if !any {
-        m = m.child(
-            div()
-                .p(px(8.))
-                .text_color(t.text_faint)
-                .child(tr("Filters work on choice, people and checkbox columns")),
-        );
+        m = m.child(div().p(px(8.)).text_color(t.text_faint).child(tr(
+            "Filters work on date, choice, people and checkbox columns",
+        )));
     }
     if !v.filters.is_empty() {
         let vid = vid.clone();
@@ -1159,7 +1388,7 @@ fn gallery(
                     .h(px(22.))
                     .flex()
                     .items_center()
-                    .child(cell_view(s, table, n, f, r, rn, true, false, t, cx)),
+                    .child(cell_view(s, table, n, f, r, rn, true, false, false, t, cx)),
             );
         }
         wrap = wrap.child(
@@ -1244,7 +1473,7 @@ fn list_view(
                 div()
                     .flex_none()
                     .max_w(px(200.))
-                    .child(cell_view(s, table, n, f, r, rn, true, false, t, cx)),
+                    .child(cell_view(s, table, n, f, r, rn, true, false, false, t, cx)),
             );
         }
         list = list.child(
@@ -1642,7 +1871,7 @@ fn grid(
                     // The group's rows unfold under it (30/11/2026).
                     let mut g = div().flex().flex_col();
                     for r in members {
-                        g = g.child(row(s, id, n, &fields, rows, r, embedded, t, cx));
+                        g = g.child(row(s, id, n, &fields, v, rows, r, embedded, t, cx));
                     }
                     body = body.child(crate::ui::unfold(unfold_key, g));
                 }
@@ -1650,7 +1879,7 @@ fn grid(
         }
         None => {
             for r in rows {
-                body = body.child(row(s, id, n, &fields, rows, *r, embedded, t, cx));
+                body = body.child(row(s, id, n, &fields, v, rows, *r, embedded, t, cx));
             }
         }
     }
@@ -1847,6 +2076,7 @@ fn row(
     table: PageId,
     n: &Node,
     fields: &[&Field],
+    v: Option<&View>,
     shown: &[PageId],
     r: PageId,
     embedded: bool,
@@ -1861,13 +2091,17 @@ fn row(
     let selected = s.library.open == Some(r) || on;
     let group = SharedString::from(format!("lrow-{r}"));
     let order: Vec<PageId> = shown.to_vec();
+    // Mockup 68g: values wrapped on several lines make the row as tall as the longest.
+    let wrap: Vec<String> = v.map(|v| v.wrap.clone()).unwrap_or_default();
+    let wrapped = fields.iter().any(|f| wrap.contains(&f.id));
+    let view_id = v.map(|v| v.id.clone());
     let mut d = div()
         .id(SharedString::from(format!("lib-row-{r}")))
         .group(group.clone())
         .w_full()
-        .h(px(ROW))
+        .when(!wrapped, |d| d.h(px(ROW)).items_center())
+        .when(wrapped, |d| d.min_h(px(ROW)).items_stretch())
         .flex()
-        .items_center()
         .border_b_1()
         .border_color(t.line)
         .when(selected, |d| d.bg(t.accent_soft))
@@ -1905,6 +2139,15 @@ fn row(
     let k = stretch(&s.library.table, table, fields);
     for f in fields {
         let w = width_of(&s.library.table, table, f) * k;
+        let on_wrap = wrap.contains(&f.id);
+        let fid = f.id.clone();
+        let view = view_id.clone();
+        let aimed =
+            s.ctx.as_ref().is_some_and(|m| {
+                matches!(m.target, super::ctx::CtxTarget::Table(_, TableAt::Cell))
+            }) && s.library.table.ctx.as_ref().is_some_and(|c| {
+                c.row == Some(r) && c.field.as_deref() == Some(f.id.as_str()) && c.option.is_none()
+            });
         d = d.child(
             div()
                 // An id: GPUI follows the hover from one frame to the next only for an element
@@ -1913,15 +2156,38 @@ fn row(
                 .relative()
                 .w(px(w))
                 .flex_none()
-                .h_full()
+                .when(!wrapped, |d| d.h_full())
+                .when(wrapped, |d| d.min_h(px(ROW)))
                 .px(px(6.))
+                .when(on_wrap, |d| d.py(px(10.)))
                 .border_r_1()
                 .border_color(t.line)
                 .hover(|d| d.bg(t.surface_hover).border_color(t.line_strong))
                 .flex()
-                .items_center()
+                .when(!on_wrap, |d| d.items_center())
+                .when(on_wrap, |d| d.items_start())
                 .overflow_hidden()
-                .child(cell_view(s, table, n, f, r, rn, embedded, false, t, cx)),
+                .child(cell_view(
+                    s, table, n, f, r, rn, embedded, false, on_wrap, t, cx,
+                ))
+                .when(aimed, |d| d.child(super::ctx::aim_ring(t, px(0.))))
+                // Mockup 68d: the value's menu, then its row's.
+                .when(!n.meta.locked, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            let c = TableCtx {
+                                table: Some(table),
+                                view: view.clone(),
+                                field: Some(fid.clone()),
+                                row: Some(r),
+                                ..Default::default()
+                            };
+                            this.open_table_ctx(c, TableAt::Cell, ev.position, window, cx)
+                        }),
+                    )
+                })
+                .test_support(),
         );
     }
     d.test_support().into_any_element()
@@ -1938,6 +2204,7 @@ pub fn cell_view(
     rn: &Node,
     embedded: bool,
     big: bool,
+    wrap: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
@@ -1998,7 +2265,8 @@ pub fn cell_view(
                         .flex_1()
                         .min_w_0()
                         .font_weight(W_STRONG)
-                        .truncate()
+                        .when(!wrap, |d| d.truncate())
+                        .when(wrap, |d| d.line_height(px(18.)).line_clamp(WRAP_LINES))
                         .child(title_of(&s.library, r)),
                 )
                 .when(!big, |d| {
@@ -2038,7 +2306,7 @@ pub fn cell_view(
         }
         FieldKind::Choice { options } => match value {
             Some(Cell::Choice(c)) => match options.iter().find(|o| &o.id == c) {
-                Some(o) => choice_chip(t, o).into_any_element(),
+                Some(o) => label_chip(table, &f.id, Some(r), o, n.meta.locked, t, cx),
                 None => div().into_any_element(),
             },
             _ => div().into_any_element(),
@@ -2147,11 +2415,11 @@ pub fn cell_view(
                 .gap(px(4.))
                 .min_w_0()
                 .overflow_hidden()
-                .when(big, |d| d.flex_wrap())
+                .when(big || wrap, |d| d.flex_wrap().gap_y(px(4.)))
                 .children(
                     ids.iter()
                         .filter_map(|id| options.iter().find(|o| &o.id == id))
-                        .map(|o| choice_chip(t, o)),
+                        .map(|o| label_chip(table, &f.id, Some(r), o, n.meta.locked, t, cx)),
                 )
                 .into_any_element(),
             _ => div().into_any_element(),
@@ -2250,7 +2518,8 @@ pub fn cell_view(
             .text_size(TEXT_SM)
             .line_height(px(16.))
             .text_color(t.text_muted)
-            .when(!big, |d| d.line_clamp(2))
+            .when(!big && !wrap, |d| d.line_clamp(2))
+            .when(wrap, |d| d.line_height(px(18.)).line_clamp(WRAP_LINES))
             .child(value.map(|c| c.display(&f.kind)).unwrap_or_default())
             .into_any_element(),
         FieldKind::Url => div()
@@ -2261,7 +2530,8 @@ pub fn cell_view(
             .into_any_element(),
         _ => div()
             .text_size(TEXT_SM)
-            .truncate()
+            .when(!wrap, |d| d.truncate())
+            .when(wrap, |d| d.line_height(px(18.)).line_clamp(WRAP_LINES))
             .child(
                 value
                     .map(|c| crate::format::cell(c, &f.kind))
@@ -2274,9 +2544,9 @@ pub fn cell_view(
     div()
         .id(SharedString::from(key))
         .w_full()
-        .h_full()
+        .when(!wrap, |d| d.h_full().items_center())
+        .when(wrap, |d| d.items_start())
         .flex()
-        .items_center()
         .min_w_0()
         .cursor_pointer()
         .child(content)
@@ -2379,7 +2649,7 @@ pub fn choice_chip(t: &Tokens, o: &Choice) -> Div {
     };
     // A coloured dot and the label (mockup Lib-Projects: "● In progress").
     let dot = match tone {
-        Tone::Neutral => t.text_faint,
+        Tone::Neutral => label_color(t, o.tone.as_deref()),
         Tone::Ok => t.success_text,
         Tone::Warn => t.warning_text,
         Tone::Danger => t.danger_text,
@@ -2394,6 +2664,89 @@ pub fn choice_chip(t: &Tokens, o: &Choice) -> Div {
         .when(matches!(tone, Tone::Warn), |d| d.text_color(t.warning_text))
         .child(div().size(px(6.)).rounded_full().bg(dot))
         .child(o.label.clone())
+}
+
+/// The colours a label takes (mockup 68c): Notion's nine, after the plain one; a label can
+/// also have a colour of its own (`#rrggbb`, the wheel).
+pub const LABEL_COLORS: [(&str, &str); 10] = [
+    ("", "Default"),
+    ("gray", "Gray"),
+    ("brown", "Brown"),
+    ("orange", "Orange"),
+    ("yellow", "Yellow"),
+    ("green", "Green"),
+    ("blue", "Blue"),
+    ("purple", "Purple"),
+    ("pink", "Pink"),
+    ("red", "Red"),
+];
+
+/// A label's colour: the palette's, its own, or the older tones (ok, warn…).
+pub fn label_color(t: &Tokens, tone: Option<&str>) -> gpui_kit::Hsla {
+    let Some(tone) = tone.filter(|x| !x.is_empty()) else {
+        return t.text_faint;
+    };
+    if let Some(i) = LABEL_COLORS.iter().position(|(k, _)| *k == tone) {
+        return super::page_blocks::text_tone(t, i as u8);
+    }
+    if let Some(c) = crate::theme::parse_hex(tone) {
+        return crate::theme::fit_contrast(c, t.bg.into(), 3.).into();
+    }
+    super::page_blocks::tone_color(t, tone)
+}
+
+/// The palette's colour after the ones the labels of a column already have (a new label).
+pub fn next_label_color(options: &[Choice]) -> Option<String> {
+    let used = |k: &str| {
+        options
+            .iter()
+            .filter(|o| o.tone.as_deref() == Some(k))
+            .count()
+    };
+    LABEL_COLORS[1..]
+        .iter()
+        .map(|(k, _)| *k)
+        .min_by_key(|k| used(k))
+        .map(str::to_owned)
+}
+
+/// A label in a value (mockups 68c): its right-click opens the label's menu (colour, rename…).
+fn label_chip(
+    table: PageId,
+    field: &str,
+    row: Option<PageId>,
+    o: &Choice,
+    locked: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let (fid, oid) = (field.to_owned(), o.id.clone());
+    div()
+        .id(SharedString::from(format!(
+            "lib-label-{}-{}-{}",
+            row.map(|r| r.to_string()).unwrap_or_default(),
+            field,
+            o.id
+        )))
+        .flex_none()
+        .child(choice_chip(t, o))
+        .when(!locked, |d| {
+            d.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                    let c = TableCtx {
+                        table: Some(table),
+                        field: Some(fid.clone()),
+                        option: Some(oid.clone()),
+                        row,
+                        ..Default::default()
+                    };
+                    this.open_table_ctx(c, TableAt::Label, ev.position, window, cx)
+                }),
+            )
+        })
+        .test_support()
+        .into_any_element()
 }
 
 /// The picker under a choice, people, contact or date value.
@@ -2536,6 +2889,8 @@ fn picker(
         }
         FieldKind::Choice { options } | FieldKind::Multi { options } => {
             let multi = matches!(f.kind, FieldKind::Multi { .. });
+            let locked = s.library.nodes.get(&table).is_some_and(|x| x.meta.locked);
+            let fid2 = fid.clone();
             m = m.child(search_box(&p.query, "lib-pick-search", t, cx));
             let have: Vec<String> = match value {
                 Some(Cell::Choices(v)) => v.clone(),
@@ -2584,6 +2939,51 @@ fn picker(
                         .hover(|d| d.bg(t.surface_hover))
                         .when(multi, |d| d.child(check_box(t, on)))
                         .child(choice_chip(t, o))
+                        .group(SharedString::from(format!("lpick-{}", o.id)))
+                        // Mockup 68c2: the label's menu, by a right-click or its "…".
+                        .when(!locked, |d| {
+                            let menu = {
+                                let (fid, oid) = (fid2.clone(), o.id.clone());
+                                move |this: &mut CleisApp,
+                                      pos: gpui_kit::Point<gpui_kit::Pixels>,
+                                      window: &mut Window,
+                                      cx: &mut Context<CleisApp>| {
+                                    let c = TableCtx {
+                                        table: Some(table),
+                                        field: Some(fid.clone()),
+                                        option: Some(oid.clone()),
+                                        row: Some(r),
+                                        ..Default::default()
+                                    };
+                                    this.open_table_ctx(c, TableAt::Label, pos, window, cx)
+                                }
+                            };
+                            let m2 = menu.clone();
+                            d.child(div().flex_1())
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("lib-pick-more-{}", o.id)))
+                                        .invisible()
+                                        .group_hover(
+                                            SharedString::from(format!("lpick-{}", o.id)),
+                                            |d| d.visible(),
+                                        )
+                                        .child(icon("more", 14., t.text_muted))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, ev: &MouseDownEvent, w, cx| {
+                                                m2(this, ev.position, w, cx)
+                                            }),
+                                        )
+                                        .test_support(),
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(move |this, ev: &MouseDownEvent, w, cx| {
+                                        menu(this, ev.position, w, cx)
+                                    }),
+                                )
+                        })
                         .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
                         .test_support(),
                 );
@@ -2888,6 +3288,26 @@ fn field_menu(
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.start_lib_rename(Renaming::Field(table, fid.clone()), window, cx)
                 }))
+                .test_support(),
+        );
+    }
+    // Mockup 68g: the column's values on several lines, in this view.
+    if let Some(v) = v {
+        let on = v.wrap.contains(&f.id);
+        let (fid, vid) = (fid.clone(), v.id.clone());
+        m = m.child(
+            menu_item("lib-field-wrap", t, None, tr("Wrap text"), false)
+                .relative()
+                .pl(px(32.))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(8.))
+                        .child(crate::ui::tick_box(t, on)),
+                )
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.toggle_wrap(table, &vid, &fid, cx)),
+                )
                 .test_support(),
         );
     }
@@ -3899,11 +4319,16 @@ fn card(
                                 .child(f.name.clone()),
                         )
                     })
-                    .child(cell_view(s, table, n, f, r, rn, true, false, t, cx)),
+                    .child(cell_view(s, table, n, f, r, rn, true, false, false, t, cx)),
             );
         }
     }
+    // Its row's menu (mockup 68e), as on the table's rows.
     d.on_click(cx.listener(move |this, _, window, cx| this.open_page(r, window, cx)))
+        .on_mouse_down(
+            MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(r), Some(rn.space)), cx),
+        )
         .on_drag(
             RowDrag {
                 table,
@@ -3964,10 +4389,41 @@ fn board(
                     .items_center()
                     .gap(px(8.))
                     .child(match &gf.kind {
+                        // Its label's menu (mockup 68e): colour, New row in it, Rename…
                         FieldKind::Choice { options } => options
                             .iter()
                             .find(|o| o.id == key)
-                            .map(|o| choice_chip(t, o).into_any_element())
+                            .map(|o| {
+                                let (fid, oid, vid) = (gf.id.clone(), o.id.clone(), v.id.clone());
+                                div()
+                                    .id(SharedString::from(format!("lib-col-head-{key}")))
+                                    .child(choice_chip(t, o))
+                                    .when(!n.meta.locked, |d| {
+                                        d.on_mouse_down(
+                                            MouseButton::Right,
+                                            cx.listener(
+                                                move |this, ev: &MouseDownEvent, window, cx| {
+                                                    let c = TableCtx {
+                                                        table: Some(id),
+                                                        view: Some(vid.clone()),
+                                                        field: Some(fid.clone()),
+                                                        option: Some(oid.clone()),
+                                                        ..Default::default()
+                                                    };
+                                                    this.open_table_ctx(
+                                                        c,
+                                                        TableAt::Group,
+                                                        ev.position,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                },
+                                            ),
+                                        )
+                                    })
+                                    .test_support()
+                                    .into_any_element()
+                            })
                             .unwrap_or_else(|| {
                                 div()
                                     .text_color(t.text_muted)
@@ -4142,6 +4598,22 @@ fn month(
                         this.set_cell(dr.row, &fid, Some(Cell::Date(day)), cx);
                     }
                 }))
+                // Mockup 68e: New row on that day.
+                .when(!n.meta.locked, |x| {
+                    let vid = v.id.clone();
+                    x.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            let c = TableCtx {
+                                table: Some(id),
+                                view: Some(vid.clone()),
+                                day: Some(day),
+                                ..Default::default()
+                            };
+                            this.open_table_ctx(c, TableAt::Day, ev.position, window, cx)
+                        }),
+                    )
+                })
                 .child(
                     div()
                         .flex()
@@ -4184,6 +4656,13 @@ fn month(
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_page(r, window, cx)
                                 }))
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    super::ctx::on_right(
+                                        super::ctx::CtxTarget::Lib(Some(r), Some(n.space)),
+                                        cx,
+                                    ),
+                                )
                                 .on_drag(
                                     RowDrag {
                                         table: id,
@@ -4275,7 +4754,9 @@ pub fn properties(
                             .hover(|d| d.bg(t.surface_hover))
                             .flex()
                             .items_center()
-                            .child(cell_view(s, tid, table, f, row, rn, false, true, t, cx)),
+                            .child(cell_view(
+                                s, tid, table, f, row, rn, false, true, false, t, cx,
+                            )),
                     ),
             );
         }
@@ -4352,12 +4833,58 @@ impl CleisApp {
         let _ = doc.set_trashed(Some(0));
         s.library.nodes.insert(id, Node::new(space, doc));
         self.lib_edit(id, true, |d| d.set_trashed(None), cx);
+        if values.iter().any(|(f, _)| f == "date") {
+            self.follow_month_views(table, cx);
+        }
         cx.notify();
         Some(id)
     }
 
     pub fn set_cell(&mut self, row: PageId, field: &str, v: Option<Cell>, cx: &mut Context<Self>) {
+        let dated = field == "date" && matches!(v, Some(Cell::Date(_)));
         self.lib_change(row, |d| d.set_cell(field, v.as_ref()), cx);
+        if dated
+            && let Some(table) = self
+                .session()
+                .and_then(|s| s.library.nodes.get(&row))
+                .and_then(|n| n.meta.parent)
+        {
+            self.follow_month_views(table, cx);
+        }
+    }
+
+    /// A Social media planning has a view for each month of its posts (09/12/2026, user's
+    /// request): a month that gets its first post gets its view.
+    pub fn follow_month_views(&mut self, table: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&table) else {
+            return;
+        };
+        if n.meta.locked || !cleis_core::library::is_social(&n.fields) {
+            return;
+        }
+        let dates: Vec<i64> = rows_of(&s.library, table)
+            .into_iter()
+            .filter_map(|r| match s.library.nodes.get(&r)?.cells.get("date") {
+                Some(Cell::Date(d)) => Some(*d),
+                _ => None,
+            })
+            .collect();
+        let name = |y: i64, m: u32| format!("{} {y}", tr(cleis_core::work::MONTHS[m as usize - 1]));
+        let more = cleis_core::library::missing_month_views(&n.views, dates, &name);
+        if more.is_empty() {
+            return;
+        }
+        self.lib_change(
+            table,
+            |d| {
+                for v in &more {
+                    d.put_view(v)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
     }
 
     /// Types a value in its cell (the title too).
@@ -4651,7 +5178,13 @@ impl CleisApp {
     }
 
     /// A tag of a multiple choice ticked or unticked.
-    fn toggle_choice(&mut self, row: PageId, field: &str, id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_choice(
+        &mut self,
+        row: PageId,
+        field: &str,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
         let mut have: Vec<String> = self
             .session()
             .and_then(|s| s.library.nodes.get(&row))
@@ -4702,7 +5235,7 @@ impl CleisApp {
         }
     }
 
-    fn create_option(
+    pub(crate) fn create_option(
         &mut self,
         table: PageId,
         row: PageId,
@@ -4710,11 +5243,13 @@ impl CleisApp {
         label: &str,
         cx: &mut Context<Self>,
     ) {
-        let opt = Choice::new(label, None);
-        let oid = opt.id.clone();
         let Some(mut f) = self.field_of(table, field) else {
             return;
         };
+        // A colour of its own at once (mockup 68c2), by turns from the palette.
+        let tone = f.kind.options().and_then(|o| next_label_color(o));
+        let opt = Choice::new(label, tone.as_deref());
+        let oid = opt.id.clone();
         if let Some(options) = f.kind.options_mut() {
             options.push(opt);
         }
@@ -4728,7 +5263,7 @@ impl CleisApp {
         }
     }
 
-    fn field_of(&mut self, table: PageId, field: &str) -> Option<Field> {
+    pub(crate) fn field_of(&mut self, table: PageId, field: &str) -> Option<Field> {
         self.session()?
             .library
             .nodes
@@ -4739,7 +5274,7 @@ impl CleisApp {
             .cloned()
     }
 
-    fn view_of(&mut self, table: PageId, view: &str) -> Option<View> {
+    pub(crate) fn view_of(&mut self, table: PageId, view: &str) -> Option<View> {
         self.session()?
             .library
             .nodes
@@ -4750,7 +5285,7 @@ impl CleisApp {
             .cloned()
     }
 
-    fn tone_option(
+    pub(crate) fn tone_option(
         &mut self,
         table: PageId,
         field: &str,
@@ -4769,7 +5304,13 @@ impl CleisApp {
         self.lib_change(table, |d| d.put_field(&f), cx);
     }
 
-    fn remove_option(&mut self, table: PageId, field: &str, opt: &str, cx: &mut Context<Self>) {
+    pub(crate) fn remove_option(
+        &mut self,
+        table: PageId,
+        field: &str,
+        opt: &str,
+        cx: &mut Context<Self>,
+    ) {
         let Some(mut f) = self.field_of(table, field) else {
             return;
         };
@@ -4779,7 +5320,7 @@ impl CleisApp {
         self.lib_change(table, |d| d.put_field(&f), cx);
     }
 
-    fn add_option(
+    pub(crate) fn add_option(
         &mut self,
         table: PageId,
         field: &str,
@@ -4951,6 +5492,41 @@ impl CleisApp {
             },
             cx,
         );
+    }
+
+    /// A view's tab hidden or shown again (09/12/2026, user's request): the view is kept. The
+    /// view shown, hidden, gives its place to the first tab left; a table keeps one tab.
+    pub fn show_view(&mut self, table: PageId, view: &str, on: bool, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.library.table.view_ctx = None;
+        }
+        let Some(mut v) = self.view_of(table, view) else {
+            return;
+        };
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&table) else {
+            return;
+        };
+        let others: Vec<String> = n
+            .views
+            .iter()
+            .filter(|x| !x.off && x.id != view)
+            .map(|x| x.id.clone())
+            .collect();
+        if !on && others.is_empty() {
+            cx.notify();
+            return;
+        }
+        let current = current_view(s, table, n).map(|x| x.id.clone());
+        v.off = !on;
+        self.lib_change(table, |d| d.put_view(&v), cx);
+        if !on && current.as_deref() == Some(view) {
+            self.pick_view(table, &others[0], cx);
+        }
+        if on {
+            self.pick_view(table, view, cx);
+        }
+        cx.notify();
     }
 
     /// A view deleted from its tab's right-click menu (08/12/2026); the table keeps one.
@@ -5169,7 +5745,7 @@ impl CleisApp {
         self.lib_change(table, |d| d.move_field(field, to), cx);
     }
 
-    fn sort_view(
+    pub(crate) fn sort_view(
         &mut self,
         table: PageId,
         view: &str,
@@ -5192,7 +5768,7 @@ impl CleisApp {
         }
     }
 
-    fn hide_field(
+    pub(crate) fn hide_field(
         &mut self,
         table: PageId,
         view: &str,
@@ -5213,11 +5789,24 @@ impl CleisApp {
         }
     }
 
-    fn toggle_filter(
+    pub(crate) fn toggle_filter(
         &mut self,
         table: PageId,
         view: &str,
         field: &str,
+        value: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_filter_op(table, view, field, FilterOp::Is, value, cx)
+    }
+
+    /// A filter on or off: `op` and `value` on `field` (the next days, a month: mockup 68f).
+    pub(crate) fn toggle_filter_op(
+        &mut self,
+        table: PageId,
+        view: &str,
+        field: &str,
+        op: FilterOp,
         value: &str,
         cx: &mut Context<Self>,
     ) {
@@ -5227,14 +5816,14 @@ impl CleisApp {
         let at = v
             .filters
             .iter()
-            .position(|f| f.field == field && f.value == value);
+            .position(|f| f.field == field && f.op == op && f.value == value);
         match at {
             Some(i) => {
                 v.filters.remove(i);
             }
             None => v.filters.push(Filter {
                 field: field.to_owned(),
-                op: FilterOp::Is,
+                op,
                 value: value.to_owned(),
             }),
         }
@@ -5259,7 +5848,7 @@ impl CleisApp {
         cx.notify();
     }
 
-    fn toggle_table_settings(&mut self, table: PageId, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_table_settings(&mut self, table: PageId, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             let ui = &mut s.library.table;
             // The click on the gear that just closed it (a click elsewhere): it stays closed.

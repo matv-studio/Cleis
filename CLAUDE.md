@@ -40,6 +40,17 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
 6. Charte commune (`charte-design-apps.md`, canevas) : ne la mettre à jour que pour un gros changement
    de principe ou une nouvelle logique de boutons ou d'animations, pas à chaque lot (demande du 27/11).
 
+## Serveur du NAS : mise à jour à la main (demande du 09/12/2026)
+Quand l'utilisateur demande la commande d'installation d'une nouvelle version du serveur, donner
+exactement ceci (seul le numéro de version change) :
+- Paquet copié par l'utilisateur dans `\\192.168.5.38\home\Cleis-BACKUP` (= `/share/homes/Montage/Cleis-BACKUP`
+  sur le NAS QNAP TS-863U-RP, x86-64 ; compte SSH `Montage`, pas `admin` : `sudo` obligatoire).
+- Commande, en SSH sur le NAS :
+  `sudo sh /share/homes/Montage/Cleis-BACKUP/CleisServer_X.Y.Z_x86_64.qpkg; sudo /etc/init.d/CleisServer.sh start`
+- Le paquet est dans `C:\MATV_LOCAL\_Interne\_ci\cleis\vX.Y.Z\server\` après `release.ps1`. Sans `sudo` :
+  « Permission denied » puis « Installation Abort » (rien n'est changé). Données gardées
+  (`/share/CACHEDEV1_DATA/.cleis-server`).
+
 ## Règles propres à l'app
 - **Auteur des commits : `Claude <noreply@anthropic.com>`.** Aucun nom ni adresse de compte personnel
   dans l'historique (D-41). Messages en anglais, à l'impératif, préfixés par la zone :
@@ -612,4 +623,14 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
   `demo::org(s)` après `demo_open`, qui n'a pas d'organisation).
 - Journal de mise à jour du serveur (D-231) : lignes de l'appli en anglais (les étapes du volet
   les repèrent), `SendingUi::panel` / `log` ; démo `--menu update-log|update-done|update-failed`.
+- Remplir avec Cleis verrouillé (D-232) : `open_fill_popup(fg, Some(raccourci))` (tout verrouillé)
+  ou `ask_part` (onglets) ; la petite fenêtre a son propre champ (`ensure_whole_boxes`) ; jamais
+  `show_main` pour un remplissage. Essais : `locked_fill_asks_in_a_small_window`, `some_parts_lock`
+  (fenêtre par `fill_popup.handle`, `downcast::<Root>()`). Démo : `--fill-locked`.
+- Menus d'un tableau (D-232) : `open_table_ctx(TableCtx, TableAt, position)` ; une puce
+  d'étiquette a son propre clic droit (`label_chip`, id `lib-label-<ligne>-<champ>-<option>`) :
+  dans les essais, viser une valeur sans puce (une date) pour le menu de la valeur. Démo `--lib
+  social-label|social-cell|social-void|social-filter|social-wrap|social-month`.
+- Vues : `View::off` (masquée), `View::wrap` ; tout nouvel onglet se compte parmi les visibles
+  (`shown_views` dans `toolbar`). Vues par mois d'un planning : `follow_month_views`.
 

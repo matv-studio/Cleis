@@ -962,6 +962,13 @@ pub struct View {
     /// Fields not shown in this view.
     #[serde(default)]
     pub hidden: Vec<String>,
+    /// Fields whose values wrap on several lines (mockup 68g): their rows grow with them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrap: Vec<String>,
+    /// Its tab hidden (09/12/2026, user's request): kept, shown again from the filter's Views or
+    /// a tab's right-click.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
 }
 
 impl View {
@@ -976,8 +983,73 @@ impl View {
             sort: None,
             filters: vec![],
             hidden: vec![],
+            wrap: vec![],
+            off: false,
         }
     }
+
+    /// A table of one month's rows, sorted by `date` (mockup 68f2): `(year, month)`, or the
+    /// current month when `None`.
+    pub fn of_month(name: &str, date: &str, month: Option<(i64, u32)>) -> Self {
+        let mut v = View::new(name, ViewKind::Table);
+        v.sort = Some((date.to_owned(), true));
+        v.filters.push(Filter {
+            field: date.to_owned(),
+            op: FilterOp::Month,
+            value: month.map_or_else(|| MONTH_NOW.to_owned(), |(y, m)| format!("{y:04}-{m:02}")),
+        });
+        v
+    }
+}
+
+/// A month filter's value for the current month (it follows the calendar).
+pub const MONTH_NOW: &str = "now";
+
+/// The months (`year`, `month`) that dates fall in, oldest first.
+pub fn months_of(dates: impl IntoIterator<Item = i64>) -> Vec<(i64, u32)> {
+    let mut m: Vec<(i64, u32)> = dates
+        .into_iter()
+        .map(|d| {
+            let (y, m, _) = crate::work::ymd(d);
+            (y, m)
+        })
+        .collect();
+    m.sort();
+    m.dedup();
+    m
+}
+
+/// The month a view shows when it is a view of one month ([`View::of_month`]).
+pub fn month_of_view(v: &View) -> Option<(i64, u32)> {
+    let f = v.filters.iter().find(|f| f.op == FilterOp::Month)?;
+    let (a, b) = f.value.split_once('-')?;
+    Some((a.parse().ok()?, b.parse().ok()?))
+}
+
+/// A table made from the Social media planning template (its fields' ids).
+pub fn is_social(fields: &[Field]) -> bool {
+    ["date", "network", "state"]
+        .iter()
+        .all(|k| fields.iter().any(|f| f.id == *k))
+}
+
+/// The views of one month a Social media planning lacks for the months of `dates` (09/12/2026,
+/// user's request: a view per month, added by itself), named by `name(year, month)`.
+pub fn missing_month_views(
+    views: &[View],
+    dates: impl IntoIterator<Item = i64>,
+    name: &dyn Fn(i64, u32) -> String,
+) -> Vec<View> {
+    let have: Vec<(i64, u32)> = views.iter().filter_map(month_of_view).collect();
+    months_of(dates)
+        .into_iter()
+        .filter(|m| !have.contains(m))
+        .map(|(y, m)| {
+            let mut v = View::of_month(&name(y, m), "date", Some((y, m)));
+            v.wrap = vec!["text".into()];
+            v
+        })
+        .collect()
 }
 
 /// A filter of a view: rows whose field matches.
@@ -998,10 +1070,46 @@ pub enum FilterOp {
     Contains,
     Empty,
     NotEmpty,
+    /// A date in a month: `YYYY-MM`, or [`MONTH_NOW`] (mockup 68f2).
+    Month,
+    /// A date from today to the number of days in `value` after it (68f: the next 30 days).
+    Next,
 }
 
 impl Filter {
+    /// [`Filter::matches_on`] with today taken from the clock (UTC).
     pub fn matches(&self, cell: Option<&Cell>, kind: &FieldKind) -> bool {
+        self.matches_on(cell, kind, crate::entry::today_days())
+    }
+
+    /// Whether a value passes, `today` (days since 1970) for "this month".
+    pub fn matches_on(&self, cell: Option<&Cell>, kind: &FieldKind, today: i64) -> bool {
+        if self.op == FilterOp::Next {
+            let Some(Cell::Date(d)) = cell else {
+                return false;
+            };
+            let n: i64 = self.value.parse().unwrap_or(30);
+            return (today..=today + n).contains(d);
+        }
+        if self.op == FilterOp::Month {
+            let Some(Cell::Date(d)) = cell else {
+                return false;
+            };
+            let (y, m, _) = crate::work::ymd(*d);
+            let want = if self.value == MONTH_NOW {
+                let (ty, tm, _) = crate::work::ymd(today);
+                (ty, tm)
+            } else {
+                match self.value.split_once('-') {
+                    Some((a, b)) => match (a.parse::<i64>(), b.parse::<u32>()) {
+                        (Ok(a), Ok(b)) => (a, b),
+                        _ => return false,
+                    },
+                    None => return false,
+                }
+            };
+            return (y, m) == want;
+        }
         let empty = match cell {
             None => true,
             Some(Cell::Text(s)) => s.trim().is_empty(),
@@ -1010,6 +1118,7 @@ impl Filter {
         };
         let is = |c: &Cell| match c {
             Cell::Choice(id) => id == &self.value,
+            Cell::Choices(ids) => ids.iter().any(|id| id == &self.value),
             Cell::People(p) => p.iter().any(|m| m.to_string() == self.value),
             Cell::Contact(id) => id.to_string() == self.value,
             Cell::Bool(b) => (self.value == "true") == *b,
@@ -1023,6 +1132,7 @@ impl Filter {
             FilterOp::Contains => cell.is_some_and(|c| {
                 crate::text::fold(&c.display(kind)).contains(&crate::text::fold(&self.value))
             }),
+            FilterOp::Month | FilterOp::Next => false,
         }
     }
 }
@@ -2471,6 +2581,36 @@ mod rollup_tests {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn month_and_next_days_filters() {
+        use crate::work::days;
+        let today = days(2026, 12, 9);
+        let kind = FieldKind::Date;
+        let next = Filter {
+            field: "date".into(),
+            op: FilterOp::Next,
+            value: "30".into(),
+        };
+        assert!(next.matches_on(Some(&Cell::Date(today)), &kind, today));
+        assert!(next.matches_on(Some(&Cell::Date(days(2027, 1, 8))), &kind, today));
+        assert!(!next.matches_on(Some(&Cell::Date(days(2027, 1, 9))), &kind, today));
+        assert!(!next.matches_on(Some(&Cell::Date(days(2026, 12, 8))), &kind, today));
+        assert!(!next.matches_on(None, &kind, today));
+        let v = View::of_month("December 2026", "date", Some((2026, 12)));
+        let f = &v.filters[0];
+        assert!(f.matches_on(Some(&Cell::Date(days(2026, 12, 31))), &kind, today));
+        assert!(!f.matches_on(Some(&Cell::Date(days(2027, 1, 1))), &kind, today));
+        assert_eq!(month_of_view(&v), Some((2026, 12)));
+        let name = |y: i64, m: u32| format!("{m}/{y}");
+        let more = missing_month_views(
+            std::slice::from_ref(&v),
+            [days(2026, 12, 2), days(2027, 2, 3), days(2027, 2, 9)],
+            &name,
+        );
+        let names: Vec<&str> = more.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(names, ["2/2027"]);
+    }
     use super::*;
 
     #[test]

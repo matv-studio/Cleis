@@ -27,7 +27,10 @@ pub fn render(
     app.ensure_org_inputs(window, cx);
     app.ensure_sending(window, cx);
     app.ensure_addresses(cx);
-    app.ensure_part_unlock(window, cx);
+    // A fill's small window draws the card (68b): its boxes are made there.
+    if app.fill_popup.is_none() {
+        app.ensure_part_unlock(window, cx);
+    }
     app.ensure_viewer_code(window, cx);
     app.ensure_viewer_web(window, cx);
     app.ensure_deck(window, cx);

@@ -563,7 +563,7 @@ impl Render for QuickAccess {
 /// access keys and keeps the keyboard, so the search got nothing and letters opened that app's
 /// menus (seen with Notepad, 25/11/2026). Cleis's own activation is used there instead.
 #[cfg(windows)]
-fn bring_to_front(window: &mut Window, cx: &mut Context<QuickAccess>) {
+pub fn bring_to_front<T: 'static>(window: &mut Window, cx: &mut Context<T>) {
     let Some(hwnd) = crate::tray::hwnd_of(window) else {
         return window.activate_window();
     };
@@ -576,6 +576,6 @@ fn bring_to_front(window: &mut Window, cx: &mut Context<QuickAccess>) {
 }
 
 #[cfg(not(windows))]
-fn bring_to_front(window: &mut Window, _: &mut Context<QuickAccess>) {
+pub fn bring_to_front<T: 'static>(window: &mut Window, _: &mut Context<T>) {
     window.activate_window();
 }

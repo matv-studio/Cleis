@@ -896,7 +896,11 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         let manage = o.can(cleis_core::org::Perm::Manage);
         side = side.child(div().h(px(10.))).child(section(
             format!("cf-org-{k}"),
-            if o.pin.is_some() { "lock" } else { "users" },
+            if o.closes("contacts") {
+                "lock"
+            } else {
+                "users"
+            },
             o.m.name.clone().into(),
             n,
             ContactFilter::Org(k.clone()),

@@ -89,6 +89,8 @@ fn main() {
     let lib = value("--lib");
     let page = value("--page");
     let quick_access = flag("--quick-access") && unlocked;
+    // Mockup 68b for screenshots: the small window of a fill while Cleis is locked.
+    let fill_locked = flag("--fill-locked") && demo;
     let menu = value("--menu").filter(|_| unlocked);
     // Screenshots of the unlock screen as Windows Hello or "nothing" shows it (D-76).
     let unlock_with = value("--unlock-with").filter(|_| demo);
@@ -487,6 +489,22 @@ fn main() {
                             app.start_new_column(window, cx);
                             app.demo_new_column(window, cx);
                         }
+                    }
+                    if fill_locked {
+                        app.open_fill_popup(
+                            cleis_autofill::Foreground {
+                                window: cleis_autofill::WindowRef(0),
+                                monitor: None,
+                                context: cleis_core::autofill::Context {
+                                    program: "chrome.exe".into(),
+                                    app_name: "Google Chrome".into(),
+                                    title: "Sign in · Figma".into(),
+                                    url: None,
+                                },
+                            },
+                            Some(cleis_autofill::hotkeys::Shortcut::QuickAccess),
+                            cx,
+                        );
                     }
                     if quick_access {
                         // Screen 17 for screenshots: as if pressed over a desktop app.

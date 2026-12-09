@@ -448,21 +448,24 @@ pub fn hello_available() -> bool {
         .unwrap_or(false)
 }
 
-/// The Windows Hello prompt (behind the app's window on some versions of Windows): brought to
-/// the front as soon as it appears, for a few seconds.
+/// The Windows Hello prompt (behind the app's window, or behind the app being filled when Cleis
+/// asks from the background: a Windows fault, also handled by Chromium's
+/// `HelloDialogForegrounder`): brought to the front as soon as it appears, with the F22 key that
+/// lets a background process take the foreground (as `activate`), for a few seconds.
 fn raise_hello_prompt() {
     std::thread::spawn(|| {
-        use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
-        for _ in 0..50 {
+        use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+        for _ in 0..80 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             // SAFETY: plain window lookups by class name; the handle is only passed back.
-            unsafe {
-                if let Ok(w) = FindWindowW(windows::core::w!("Credential Dialog Xaml Host"), None)
-                    && !w.is_invalid()
-                {
-                    let _ = SetForegroundWindow(w);
-                    return;
-                }
+            let found = unsafe {
+                FindWindowW(windows::core::w!("Credential Dialog Xaml Host"), None)
+                    .ok()
+                    .filter(|w| !w.is_invalid())
+            };
+            if let Some(w) = found {
+                let _ = activate(WindowRef(w.0 as usize as u64));
+                return;
             }
         }
     });

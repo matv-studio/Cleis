@@ -8553,7 +8553,8 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let col = format!("hours-{day}");
     assert!(window_has(cx, h, &col), "the hours of the day");
-    // A double click at 10:30 (48 px an hour): an event for that hour, 10:00 to 11:00.
+    // A double click at 08:30 (48 px an hour; the hours open at 07:30, the untimed band above
+    // them as tall as the day's tasks): an event for that hour, 08:00 to 09:00.
     act(cx, h, |w, cx| {
         w.click_with_options(
             col.clone(),
@@ -8561,7 +8562,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
                 .with_count(2)
                 .with_offset(gpui_kit::point(
                     gpui_kit::px(40.),
-                    gpui_kit::px(10.5 * 48. + 4.),
+                    gpui_kit::px(8.5 * 48. + 4.),
                 )),
             cx,
         )
@@ -8577,7 +8578,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     };
     let (start, end, _, _, all_day) = form(cx).expect("the form of a new event");
     assert!(!all_day);
-    assert_eq!((start, end), (10 * 60, 11 * 60));
+    assert_eq!((start, end), (8 * 60, 9 * 60));
     act(cx, h, |w, cx| w.press("escape", cx));
     // Hours swept from 09:00 to 10:45: the menu, then a task over them.
     app.update(cx, |a, cx| {
@@ -12613,13 +12614,20 @@ fn some_parts_lock(cx: &mut TestAppContext) {
         )
     });
     act(cx, h, |_, _| {});
-    assert!(window_has(cx, h, "part-dialog"));
+    // Mockup 68b (09/12/2026): a small window over the app filled, not Cleis's window.
+    assert!(!window_has(cx, h, "part-dialog"));
+    let pop = app
+        .read_with(cx, |a, _| a.fill_popup.as_ref().and_then(|p| p.handle))
+        .expect("the small window")
+        .downcast::<Root>()
+        .unwrap();
+    assert!(window_has(cx, pop, "part-open"));
     assert_eq!(
         app.read_with(cx, |a, _| a.autofill.dry_run.clone()),
         Some(vec![])
     );
     let unlocked = |cx: &mut TestAppContext| app.read_with(cx, |a, _| a.part_wait.is_none());
-    act(cx, h, |w, cx| {
+    act(cx, pop, |w, cx| {
         w.click("part-password", cx);
         w.input(cleis_app::demo::PASSWORD, cx);
         w.click("part-open", cx);
@@ -12632,6 +12640,7 @@ fn some_parts_lock(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     app.read_with(cx, |a, _| {
+        assert!(a.fill_popup.is_none(), "the small window closes");
         assert_eq!(a.autofill.dry_run.as_deref(), Some(&[(mine.0, None)][..]));
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(s.parts_locked, "My vault stays locked");
@@ -13555,6 +13564,207 @@ fn views_deleted_by_right_click_and_bar_in_a_page(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, "cx-blk-delete"));
 }
 
+/// Mockup 68b (09/12/2026): all of Cleis locked with the master password, a fill shortcut asks it
+/// in a small window over the app filled (Cleis's own window stays where it is); a wrong one says
+/// so there, the right one opens Cleis and the shortcut's work goes on (Quick Access).
+#[gpui_kit::test]
+fn locked_fill_asks_in_a_small_window(cx: &mut TestAppContext) {
+    use cleis_autofill::{Foreground, WindowRef};
+    use cleis_core::autofill::Context;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |a, _| matches!(a.phase, Phase::Unlock(_))));
+    app.update(cx, |a, _| a.autofill.dry_run = Some(vec![]));
+    let fg = Foreground {
+        window: WindowRef(42),
+        monitor: None,
+        context: Context {
+            program: "notepad.exe".into(),
+            app_name: "Notepad".into(),
+            title: "Notepad".into(),
+            url: None,
+        },
+    };
+    app.update(cx, |a, cx| {
+        a.open_fill_popup(
+            fg.clone(),
+            Some(cleis_autofill::hotkeys::Shortcut::QuickAccess),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let pop = app
+        .read_with(cx, |a, _| a.fill_popup.as_ref().and_then(|p| p.handle))
+        .expect("the small window")
+        .downcast::<Root>()
+        .unwrap();
+    assert!(window_has(cx, pop, "fill-password"));
+    assert!(!window_has(cx, h, "fill-password"));
+    let wait = |cx: &mut TestAppContext, done: &dyn Fn(&CleisApp) -> bool| {
+        for _ in 0..200 {
+            cx.run_until_parked();
+            if app.read_with(cx, |a, _| done(a)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    act(cx, pop, |w, cx| {
+        w.click("fill-password", cx);
+        w.input("not the password", cx);
+        w.click("fill-open", cx);
+    });
+    wait(cx, &|a| {
+        a.fill_popup
+            .as_ref()
+            .and_then(|p| p.whole.as_ref())
+            .is_some_and(|w| w.error.is_some())
+    });
+    assert!(app.read_with(cx, |a, _| matches!(a.phase, Phase::Unlock(_))));
+    act(cx, pop, |w, cx| {
+        w.click("fill-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.click("fill-open", cx);
+    });
+    wait(cx, &|a| a.autofill.quick_access.is_some());
+    app.read_with(cx, |a, _| {
+        assert!(matches!(a.phase, Phase::Main(_)));
+        assert!(a.fill_popup.is_none(), "the small window closes");
+        assert!(a.autofill.relock, "locked again after the fill");
+        assert!(a.autofill.quick_access.is_some(), "Quick Access goes on");
+    });
+}
+
+/// Mockups 68c to 68g (09/12/2026): in the Social media planning, a label's right-click colours
+/// it; a value's right-click copies, wraps its column; the space under the rows makes a row; the
+/// filter's "Next 30 days"; a view per month of the posts, one more when a post goes to a month
+/// that has none.
+#[gpui_kit::test]
+fn table_menus_labels_wrap_and_months(cx: &mut TestAppContext) {
+    use cleis_core::library::{Cell, FieldKind, FilterOp};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = page_named(cx, &app, cleis_app::i18n::tr("Social media planning"));
+    open_lib_page(cx, h, &app, table);
+    let node = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let n = &s.library.nodes[&table];
+            (n.fields.clone(), n.views.clone())
+        })
+    };
+    let (fields, views) = node(cx);
+    let months = views
+        .iter()
+        .filter(|v| cleis_core::library::month_of_view(v).is_some())
+        .count();
+    assert!(months >= 1, "a view per month of the posts");
+    let (state, options) = fields
+        .iter()
+        .find(|f| f.id == "state")
+        .and_then(|f| match &f.kind {
+            FieldKind::Choice { options } => Some((f.id.clone(), options.clone())),
+            _ => None,
+        })
+        .unwrap();
+    // A row and its state's label.
+    let (row, label) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::library::rows_of(&s.library, table)
+            .into_iter()
+            .find_map(|r| match s.library.nodes[&r].cells.get(&state) {
+                Some(Cell::Choice(c)) => Some((r, c.clone())),
+                _ => None,
+            })
+            .unwrap()
+    });
+    assert!(options.iter().any(|o| o.id == label));
+    act(cx, h, |w, cx| {
+        w.right_click(format!("lib-label-{row}-{state}-{label}"), cx)
+    });
+    assert!(window_has(cx, h, "cx-tbl-label-rename"));
+    act(cx, h, |w, cx| w.click("cx-tbl-color-pink", cx));
+    let (fields, _) = node(cx);
+    let tone = fields
+        .iter()
+        .find(|f| f.id == state)
+        .and_then(|f| f.kind.options())
+        .and_then(|o| o.iter().find(|o| o.id == label))
+        .and_then(|o| o.tone.clone());
+    assert_eq!(tone.as_deref(), Some("pink"));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // A value: its menu, then Wrap text in this column.
+    act(cx, h, |w, cx| {
+        w.right_click(format!("lib-cellbox-{row}-date"), cx)
+    });
+    assert!(window_has(cx, h, "cx-tbl-copy"));
+    assert!(window_has(cx, h, "cx-tbl-open"));
+    act(cx, h, |w, cx| w.click("cx-tbl-wrap", cx));
+    let current = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&table];
+        cleis_app::screens::lib_table::current_view(s, table, n).cloned()
+    });
+    let current = current.unwrap();
+    assert!(current.wrap.contains(&"date".to_owned()));
+    // The empty space under the rows: New row.
+    let before = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::library::rows_of(&s.library, table).len()
+    });
+    act(cx, h, |w, cx| {
+        w.right_click(format!("lib-row-add-{table}"), cx)
+    });
+    act(cx, h, |w, cx| w.click("cx-tbl-new-row", cx));
+    let after = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::library::rows_of(&s.library, table).len()
+    });
+    assert_eq!(after, before + 1);
+    // The filter: Next 30 days first.
+    act(cx, h, |w, cx| w.click("lib-filter", cx));
+    act(cx, h, |w, cx| w.click("lib-filter-next-days", cx));
+    let (_, views) = node(cx);
+    let v = views.iter().find(|v| v.id == current.id).unwrap();
+    assert!(v.filters.iter().any(|f| f.op == FilterOp::Next));
+    // A view hidden by its tab's right-click, kept; shown again from the filter's Views.
+    let month_view = views
+        .iter()
+        .find(|v| cleis_core::library::month_of_view(v).is_some())
+        .map(|v| v.id.clone())
+        .unwrap();
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| {
+        w.right_click(format!("lib-view-{month_view}"), cx)
+    });
+    act(cx, h, |w, cx| w.click("lib-view-hide", cx));
+    let (_, views) = node(cx);
+    assert!(views.iter().any(|v| v.id == month_view && v.off));
+    assert!(!window_has(cx, h, &format!("lib-view-{month_view}")));
+    act(cx, h, |w, cx| w.click("lib-filter", cx));
+    act(cx, h, |w, cx| w.click("lib-filter-views", cx));
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-views-tick-{month_view}"), cx)
+    });
+    let (_, views) = node(cx);
+    assert!(views.iter().any(|v| v.id == month_view && !v.off));
+    // A post moved to a month without a view: its view comes.
+    let far = cleis_core::work::days(2031, 5, 4);
+    app.update(cx, |a, cx| {
+        a.set_cell(row, "date", Some(Cell::Date(far)), cx)
+    });
+    cx.run_until_parked();
+    let (_, views) = node(cx);
+    assert!(
+        views
+            .iter()
+            .any(|v| cleis_core::library::month_of_view(v) == Some((2031, 5)))
+    );
+}
+
 /// Mockup 67a (08/12/2026): an organization locked by "Tabs" closes the tabs its policy ticks
 /// only: its Library shows a locked head whose click shows its card in the page's place, its
 /// Vault items stay when the Vault is not ticked; the Security policy page sets it.
@@ -13596,6 +13806,19 @@ fn organization_locks_its_tabs(cx: &mut TestAppContext) {
         (cal, items)
     });
     assert!(items > 0, "the Vault not ticked: its items stay");
+    // Its section of the Vault shows its items, not its card (09/12/2026: all was locked).
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let key = s.org.as_ref().unwrap().m.key();
+        s.scope = cleis_app::app::Scope::Org(key);
+        cx.notify();
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(cleis_app::screens::org::pin_shown(s).is_none());
+    });
     act(cx, h, |w, cx| w.click("tab-Library", cx));
     assert!(window_has(cx, h, &format!("lib-locked-{cal}")));
     act(cx, h, |w, cx| w.click(format!("lib-locked-{cal}"), cx));

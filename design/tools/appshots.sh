@@ -256,6 +256,12 @@ for theme in ${THEMES:-dark}; do
   shot "settings-files-$theme" --demo --unlocked --tab settings --page files --theme $theme
   shot "settings-calendar-$theme" --demo --unlocked --tab settings --page calendar --theme $theme
   # 30/11/2026: a table's "+" and its Columns panel.
+  # 09/12/2026 (mockups 68c to 68g): table menus, filter's next days, wrap, month views.
+  for f in social-label social-cell social-void social-filter social-wrap social-month; do
+    shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
+  done
+  # Mockup 68b: the small window of a fill while Cleis is locked (its own window hidden).
+  shot "fill-locked-$theme" --demo --fill-locked --background --theme $theme
   for f in social-add social-columns; do
     shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
   done

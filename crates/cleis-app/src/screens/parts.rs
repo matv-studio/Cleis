@@ -195,6 +195,11 @@ impl CleisApp {
     /// nothing) off the interface's thread; then opens the parts, or only lets the fill waiting
     /// go (the parts stay locked).
     pub fn unlock_parts(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.unlock_parts_now(cx)
+    }
+
+    /// [`CleisApp::unlock_parts`], from anywhere (the small window of a fill, 68b).
+    pub fn unlock_parts_now(&mut self, cx: &mut Context<Self>) {
         let path = self.path.clone();
         let mode = crate::opening::mode(&path);
         let Some(s) = self.session() else { return };
@@ -255,6 +260,18 @@ impl CleisApp {
             let r = task.await;
             this.update(cx, |app, cx| match r {
                 Ok(()) => app.parts_opened(cx),
+                // Windows Hello / Touch ID asked alone for a fill (68a): refused or cancelled,
+                // nothing is filled and nothing stays waiting.
+                Err(_)
+                    if mode == crate::opening::Mode::Hello
+                        && app.fill_popup.is_none()
+                        && matches!(app.part_wait, Some(PartWait::Fill { .. })) =>
+                {
+                    if let Some(s) = app.session() {
+                        s.part_unlock = None;
+                    }
+                    app.cancel_part_wait(cx);
+                }
                 Err(e) => {
                     if let Some(s) = app.session()
                         && let Some(u) = s.part_unlock.as_mut()
@@ -276,6 +293,7 @@ impl CleisApp {
     /// The unlock method was right: a fill or copy waiting goes on (the parts stay locked, no
     /// question for a minute); otherwise the parts open.
     pub fn parts_opened(&mut self, cx: &mut Context<Self>) {
+        self.close_fill_popup(cx);
         let wait = self.part_wait.take();
         let Some(s) = self.session() else { return };
         s.part_unlock = None;
@@ -311,16 +329,46 @@ impl CleisApp {
     /// Quick Access or autofill chose an item of a locked part: the window comes forward with
     /// the unlock card, the action waits for it.
     pub fn ask_part(&mut self, wait: PartWait, cx: &mut Context<Self>) {
+        // A fill (09/12/2026, mockups 68a, 68b): Cleis stays where it is; Windows Hello /
+        // Touch ID asks alone, a PIN or the password in a small window over the app filled.
+        let fill_fg = match &wait {
+            PartWait::Fill { fg, .. } => Some(fg.clone()),
+            PartWait::Copy { .. } => None,
+        };
         self.part_wait = Some(wait);
         if let Some(s) = self.session() {
             s.part_unlock = None;
             s.part_asking = true;
         }
-        self.show_main(cx);
+        let mode = crate::opening::mode(&self.path);
+        match (fill_fg, mode) {
+            (Some(_), crate::opening::Mode::Nothing) => self.parts_opened(cx),
+            (Some(_), crate::opening::Mode::Hello) => {
+                if let Some(s) = self.session() {
+                    s.part_unlock = Some(PartUnlock {
+                        mode,
+                        pin: None,
+                        password: None,
+                        error: None,
+                        busy: false,
+                    });
+                }
+                self.unlock_parts_now(cx);
+            }
+            (Some(fg), _) => self.open_fill_popup(fg, None, cx),
+            (None, _) => self.show_main(cx),
+        }
         cx.notify();
     }
 
     pub fn cancel_part_wait(&mut self, cx: &mut Context<Self>) {
+        if self.fill_popup.as_ref().is_some_and(|p| p.whole.is_none()) {
+            if let Some(p) = self.fill_popup.as_mut() {
+                // Closed below without asking again.
+                p.whole = None;
+            }
+            self.close_fill_popup(cx);
+        }
         self.part_wait = None;
         if let Some(s) = self.session() {
             s.part_asking = false;

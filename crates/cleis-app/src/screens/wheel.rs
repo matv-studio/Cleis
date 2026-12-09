@@ -36,6 +36,8 @@ pub enum WheelFor {
     Subscribe,
     /// …or a calendar already added (Settings › Calendar), by key.
     Calendar(String),
+    /// A label of a table's column (mockup 68c): table, field, option.
+    TableLabel(cleis_core::PageId, String, String),
 }
 
 /// The wheel open in Preferences › Appearance, or for a sign-in label.
@@ -475,6 +477,10 @@ impl CleisApp {
             WheelFor::Calendar(key) => {
                 let colour = cleis_core::work::Colour::None;
                 self.set_outside_colour(&key, colour, Some(hex), cx)
+            }
+            WheelFor::TableLabel(table, field, option) => {
+                self.tone_option(table, &field, &option, Some(&hex), cx);
+                self.close_ctx(cx);
             }
         }
         cx.notify();

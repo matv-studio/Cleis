@@ -967,6 +967,8 @@ pub struct CleisApp {
     pub ax_allowed: fn() -> bool,
     /// Main window, brought back when a shortcut is pressed while the vault is locked.
     pub main_window: Option<gpui_kit::AnyWindowHandle>,
+    /// The small window that unlocks for a fill (mockup 68b), when one is open.
+    pub fill_popup: Option<crate::screens::fill_unlock::FillPopup>,
     /// Mockup 63: a fill or copy of a locked part waiting for the unlock method.
     pub part_wait: Option<crate::screens::parts::PartWait>,
     pub autofill: crate::autofill::AutofillState,
@@ -1115,6 +1117,7 @@ impl CleisApp {
             _ticker: ticker,
             _subs: vec![],
             _activation: None,
+            fill_popup: None,
         };
         app._activation = Some(cx.observe_window_activation(window, |this, window, cx| {
             this.window_activation(window.is_window_active(), window, cx)
@@ -2296,7 +2299,13 @@ impl Render for CleisApp {
                 let gh = crate::screens::github::dialog(self, &t, cx)
                     .or_else(|| crate::screens::cloud::dialog(self, &t, cx))
                     .or_else(|| crate::screens::data_place::dialog(self, &t, cx))
-                    .or_else(|| crate::screens::parts::dialog(self, &t, window, cx));
+                    .or_else(|| {
+                        if self.fill_popup.is_some() {
+                            None
+                        } else {
+                            crate::screens::parts::dialog(self, &t, window, cx)
+                        }
+                    });
                 let main = crate::screens::main::render(self, window, cx).into_any_element();
                 // Mockup 48j: the middle click's anchor; the pointer's moves set its speed; any
                 // press stops it (and does nothing else), releasing the held wheel too.

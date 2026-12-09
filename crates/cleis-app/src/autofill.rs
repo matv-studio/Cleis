@@ -162,13 +162,39 @@ impl CleisApp {
         }
         let Phase::Main(_) = &self.phase else {
             // Locked: Windows Hello / Touch ID opens the vault for this fill only (28/11/2026);
-            // otherwise the unlock screen comes (also when hidden to the tray).
-            if !self.fill_while_locked(which, fg, cx) {
+            // a PIN or the password in a small window over the app (mockup 68b, 09/12/2026:
+            // Cleis no longer comes in front); otherwise the unlock screen comes.
+            if self.fill_while_locked(which, fg.clone(), cx) {
+                return;
+            }
+            let typed = matches!(
+                &self.phase,
+                Phase::Unlock(u) if !u.recovery
+                    && matches!(u.mode, crate::opening::Mode::Pin | crate::opening::Mode::Password)
+                    && (u.mode == crate::opening::Mode::Pin || u.has_password)
+            );
+            if typed {
+                self.open_fill_popup(fg, Some(which), cx);
+            } else {
                 self.show_main(cx);
             }
             return;
         };
         self.dispatch_shortcut(which, fg, cx);
+    }
+
+    /// Opened from the small window (68b): the app filled comes back in front, then the
+    /// shortcut's work.
+    pub fn resume_shortcut(&mut self, which: Shortcut, fg: Foreground, cx: &mut Context<Self>) {
+        let w = fg.window;
+        cx.spawn(async move |this, cx| {
+            let _ = cx
+                .background_spawn(async move { cleis_autofill::activate(w) })
+                .await;
+            this.update(cx, |app, cx| app.dispatch_shortcut(which, fg, cx))
+                .ok();
+        })
+        .detach();
     }
 
     /// The shortcut's work once the vault is open: the browser's address read when allowed,

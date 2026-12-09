@@ -273,6 +273,8 @@ pub fn options(t: Template, currency: &str, tr: &dyn Fn(&str) -> String) -> Opti
             ];
             let mut year = View::new(&tr("This year"), ViewKind::Table);
             year.sort = Some(("date".into(), true));
+            // The posts' text on several lines (mockup 68g).
+            year.wrap = vec!["text".into()];
             let mut cal = View::new(&tr("Calendar"), ViewKind::Calendar);
             cal.date = Some("date".into());
             let mut board = View::new(&tr("By state"), ViewKind::Board);

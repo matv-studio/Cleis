@@ -600,6 +600,15 @@ fn social_from(
         row_blocks(&r, &name, &headers, rows_md);
         rows.push(r);
     }
+    // A view per month of the posts (09/12/2026, user's request), as Notion's months.
+    let dates = rows.iter().filter_map(|r| match r.cell("date") {
+        Some(Cell::Date(d)) => Some(d),
+        _ => None,
+    });
+    let name = |y: i64, m: u32| format!("{} {y}", tr(crate::work::MONTHS[m as usize - 1]));
+    for v in crate::library::missing_month_views(&t.views(), dates, &name) {
+        let _ = t.put_view(&v);
+    }
     Some((t, rows))
 }
 
@@ -1092,6 +1101,10 @@ mod tests {
         assert_eq!(t.meta_info().icon.as_deref(), Some("cleis:megaphone"));
         let views: Vec<ViewKind> = t.views().iter().map(|v| v.kind).collect();
         assert!(views.contains(&ViewKind::Calendar));
+        // A view per month of its posts.
+        let names: Vec<String> = t.views().iter().map(|v| v.name.clone()).collect();
+        assert!(names.contains(&"September 2025".to_owned()), "{names:?}");
+        assert!(names.contains(&"September 2026".to_owned()));
         let fields = t.fields();
         let field = |id: &str| fields.iter().find(|f| f.id == id).unwrap();
         assert_eq!(field(TITLE).name, "Sujet");

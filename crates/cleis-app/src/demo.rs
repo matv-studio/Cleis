@@ -2348,6 +2348,16 @@ pub fn library(s: &mut crate::app::Session) {
         let _ = r.set_cell("state", sc("state", state).as_ref());
         docs.push((design, r));
     }
+    // A view per month of its posts (09/12/2026), as a planning keeps by itself.
+    let month_name =
+        |y: i64, m: u32| format!("{} {y}", tr(cleis_core::work::MONTHS[m as usize - 1]));
+    for v in cleis_core::library::missing_month_views(
+        &social.views(),
+        posts.iter().map(|p| today + p.0),
+        &month_name,
+    ) {
+        let _ = social.put_view(&v);
+    }
     let social_id = social.id;
     // Its posts on the calendar (a layer From Cleis, ticked in the demo).
     s.prefs
@@ -3119,9 +3129,73 @@ pub fn library_shot(
                 "fields" | "relation-pick" => ("Brand film", None),
                 "workflow" => ("Workflows", None),
                 "grading" => ("Colour grading", None),
-                "social" | "social-add" | "social-columns" => ("Social media planning", None),
+                "social" | "social-add" | "social-columns" | "social-label" | "social-cell"
+                | "social-void" | "social-filter" | "social-wrap" | "social-month" => {
+                    ("Social media planning", None)
+                }
                 _ => ("Projects", None),
             };
+            // Mockups 68c, 68d, 68f2: a label's menu, a value's, the space under the rows; a
+            // month's view.
+            if matches!(
+                other,
+                "social-label" | "social-cell" | "social-void" | "social-month"
+            ) && let Some(p) = find(app, title)
+            {
+                app.open_page(p, window, cx);
+                let Some(s) = app.session() else { return };
+                let rows = super_rows(s, p);
+                let first = rows.first().copied();
+                let state = first.and_then(|r| match s.library.nodes.get(&r)?.cells.get("state") {
+                    Some(cleis_core::library::Cell::Choice(c)) => Some(c.clone()),
+                    _ => None,
+                });
+                let shown = s
+                    .library
+                    .nodes
+                    .get(&p)
+                    .and_then(|n| crate::screens::lib_table::current_view(s, p, n))
+                    .map(|v| v.id.clone());
+                use crate::screens::lib_table::{TableAt, TableCtx};
+                let base = TableCtx {
+                    table: Some(p),
+                    view: shown,
+                    ..Default::default()
+                };
+                let pt = |x: f32, y: f32| gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+                match other {
+                    "social-label" => {
+                        let c = TableCtx {
+                            field: Some("state".into()),
+                            option: state,
+                            row: first,
+                            ..base
+                        };
+                        app.open_table_ctx(c, TableAt::Label, pt(1040., 250.), window, cx);
+                    }
+                    "social-cell" => {
+                        let c = TableCtx {
+                            field: Some("format".into()),
+                            row: first,
+                            ..base
+                        };
+                        app.open_table_ctx(c, TableAt::Cell, pt(930., 250.), window, cx);
+                    }
+                    "social-void" => {
+                        app.open_table_ctx(base, TableAt::Void, pt(330., 520.), window, cx)
+                    }
+                    _ => {
+                        let today = crate::screens::agenda::today();
+                        let (y, m, _) = cleis_core::work::ymd(today);
+                        let name = format!(
+                            "{} {y}",
+                            crate::i18n::tr(cleis_core::work::MONTHS[m as usize - 1])
+                        );
+                        view(app, p, &name, cx);
+                    }
+                }
+                return;
+            }
             if other == "relation-pick"
                 && let Some(p) = find(app, title)
             {
@@ -3146,6 +3220,9 @@ pub fn library_shot(
                             ));
                         }
                         "social-columns" => s.library.table.settings = Some(p),
+                        // Mockups 68f, 68g: the filter's next days and months; the text's menu.
+                        "social-filter" => s.library.table.filter_menu = Some(p),
+                        "social-wrap" => s.library.table.field_menu = Some((p, "text".to_owned())),
                         // 08/12/2026: the filter drawn as the Vault's.
                         "table-filter" => s.library.table.filter_menu = Some(p),
                         "rollup-settings" => {
@@ -3175,6 +3252,11 @@ pub fn library_shot(
             }
         }
     }
+}
+
+/// The rows of a table, in their order.
+fn super_rows(s: &crate::app::Session, table: cleis_core::PageId) -> Vec<cleis_core::PageId> {
+    crate::screens::library::rows_of(&s.library, table)
 }
 
 /// A PDF of a few pages made here (title, text, coloured blocks; the standard Helvetica), its

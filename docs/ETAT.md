@@ -1,5 +1,14 @@
 # Cleis — état
 
+## 09/12/2026 (0.4.1, D-232)
+- Serveur du NAS mis en 0.4.0 à la main (commande notée dans `CLAUDE.md`).
+- Planning édito Notion : fichier `Planning Edito RS.csv` (12 mois fusionnés, 99 publications) ;
+  importé en 0.4.1, il donne un Social media planning complet (vues par mois, réseaux en
+  étiquettes, membres par nom).
+- 0.4.1 : maquettes 68a à 68g (remplissage verrouillé sans Cleis devant, menus des tableaux,
+  couleurs d'étiquettes, retour à la ligne, Next 30 days, vues masquées, vues par mois), correctif
+  du verrouillage par onglets d'une organisation (Vault).
+
 ## 08/12/2026, après-midi (0.4.0 refaite, D-230, D-231)
 - L'utilisateur a retiré l'étiquette v0.4.0 : la 0.4.0 est refaite avec D-230 (clavier et menus
   des blocs, Advanced table, ouverture en mode Tabs, calendrier) et D-231 (maquettes 67 :

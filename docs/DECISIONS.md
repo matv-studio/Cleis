@@ -3032,6 +3032,30 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     journal, Copy, Hide / Close), suivi chaque seconde, 10 min au plus. L'étiquette d'état
     (Updating, Update available, Update failed, Up to date) rouvre le volet. Le serveur du NAS
     doit être mis en 0.4.0 une fois à la main pour en profiter.
+- **D-232 (09/12/2026, maquettes 68a à 68g validées, demandes de l'utilisateur) — Remplir sans
+  montrer Cleis ; menus des tableaux ; étiquettes ; retour à la ligne ; vues par mois.**
+  - Remplissage avec Cleis verrouillé : Windows Hello / Touch ID seul (l'invite de Windows ramenée
+    devant par F22, comme `HelloDialogForegrounder` de Chromium) ; PIN ou mot de passe dans une
+    petite fenêtre (`screens/fill_unlock.rs`, `CleisApp::fill_popup`) : tout Cleis verrouillé
+    (`Whole`, puis `resume_shortcut`) ou des onglets (`ask_part` : la carte des parties y est
+    dessinée). La fenêtre dessine l'état de l'appli (`app.update` dans son rendu). Pourquoi :
+    l'utilisateur ne veut plus voir Cleis passer devant l'appli à remplir.
+  - Tableaux : clic droit sur une étiquette, une valeur, l'espace sous les lignes, la tête d'un
+    groupe (Board), une carte, un jour (Calendar) : `CtxTarget::Table(table, TableAt)`, détails
+    dans `library.table.ctx`, menus dans `screens/table_ctx.rs`. Couleurs d'étiquette : les neuf
+    de Notion (`LABEL_COLORS`) ou `#rrggbb` (roue, `WheelFor::TableLabel`) ; une étiquette créée
+    prend la couleur la moins utilisée.
+  - `View::wrap` (champs repliés à la ligne, 8 lignes au plus, lignes de hauteur variable),
+    `View::off` (onglet masqué, rendu par le clic droit ou Filter › Views ▸), défilement des
+    onglets à la molette. Filtre « Next 30 days » (`FilterOp::Next`) en tête ; les mois du filtre
+    retirés à la demande de l'utilisateur (remplacés par Views).
+  - Social media planning : Network en étiquettes multiples ; une vue par mois des publications
+    (`FilterOp::Month`, `missing_month_views`), ajoutée seule (`follow_month_views` après une date
+    posée ou une ligne datée). Import Notion (`import_notion::social_from`) : modèle reconnu par ses
+    colonnes, vues par mois, membres par nom (`import_with`).
+  - Verrouillage par onglets d'une organisation : `pin_shown` ne couvre plus le Vault quand la
+    politique ne le coche pas. Une politique enregistrée sur un serveur 0.3.9 a perdu ses onglets
+    (champs inconnus) : la réenregistrer.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
