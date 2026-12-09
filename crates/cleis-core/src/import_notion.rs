@@ -7,11 +7,12 @@
 //! The Markdown is Notion's: `#` titles, `- [ ]` boxes, `-` lists (a list item with text under it
 //! is a toggle), `1.` numbered, `>` quotes, fenced code, `---`, `<aside>` callouts.
 
-use crate::PageId;
 use crate::library::{
     Block, BlockKind, Cell, Choice, Field, FieldKind, NodeKind, PageDoc, Place, TITLE, View,
     ViewKind, new_id, order_between,
 };
+use crate::templates::{self, Template};
+use crate::{MemberId, PageId};
 use std::collections::BTreeMap;
 
 /// A file of the export: its path inside it (`/`-separated) and its bytes.
@@ -85,6 +86,15 @@ fn common_folder<'a>(paths: impl Iterator<Item = &'a str> + Clone) -> usize {
 
 /// Reads an export.
 pub fn import(files: &[File], tr: &dyn Fn(&str) -> String) -> Imported {
+    import_with(files, tr, &|_| None)
+}
+
+/// [`import`], with the members a name stands for (a People column: `Fab` → a member's id).
+pub fn import_with(
+    files: &[File],
+    tr: &dyn Fn(&str) -> String,
+    people: &dyn Fn(&str) -> Option<MemberId>,
+) -> Imported {
     // Notion's paths: the folder of a page has the page's file name without `.md`.
     let mut md: BTreeMap<String, &File> = BTreeMap::new();
     let mut csv: BTreeMap<String, &File> = BTreeMap::new();
@@ -192,7 +202,8 @@ pub fn import(files: &[File], tr: &dyn Fn(&str) -> String) -> Imported {
                 .filter(|(k, _)| dir_of(k) == key)
                 .map(|(k, f)| (clean_name(stem_of(k).0), *f))
                 .collect();
-            let (table, rows) = table_from(id, &title, parent, &text, &rows_md, tr);
+            let (table, rows) = social_from(id, &title, parent, &text, &rows_md, tr, people)
+                .unwrap_or_else(|| table_from(id, &title, parent, &text, &rows_md, tr));
             let _ = table.set_order(next_order(parent));
             out.tables += 1;
             out.rows += rows.len();
@@ -289,24 +300,307 @@ fn table_from(
                 let _ = r.set_cell(&f.id, Some(&c));
             }
         }
-        if let Some(f) = rows_md.get(&name) {
-            let text = crate::import_csv::decode(&f.bytes);
-            let (_, blocks) = parse_page(&text);
-            // The row's properties, written again at the top of its page by Notion, are left
-            // out: they are its values.
-            let props: Vec<String> = headers.iter().map(|h| format!("{h}:")).collect();
-            for b in blocks.iter().filter(|b| {
-                !(b.kind == BlockKind::Text
-                    && b.text
-                        .lines()
-                        .all(|line| props.iter().any(|p| line.starts_with(p.as_str()))))
-            }) {
-                let _ = r.insert(Place::End, b);
-            }
-        }
+        row_blocks(&r, &name, &headers, rows_md);
         rows.push(r);
     }
     (t, rows)
+}
+
+/// A row's own page, when the export has one: its blocks.
+fn row_blocks(r: &PageDoc, name: &str, headers: &[String], rows_md: &BTreeMap<String, &File>) {
+    let Some(f) = rows_md.get(name) else { return };
+    let text = crate::import_csv::decode(&f.bytes);
+    let (_, blocks) = parse_page(&text);
+    // The row's properties, written again at the top of its page by Notion, are left
+    // out: they are its values.
+    let props: Vec<String> = headers.iter().map(|h| format!("{h}:")).collect();
+    for b in blocks.iter().filter(|b| {
+        !(b.kind == BlockKind::Text
+            && b.text
+                .lines()
+                .all(|line| props.iter().any(|p| line.starts_with(p.as_str()))))
+    }) {
+        let _ = r.insert(Place::End, b);
+    }
+}
+
+/// `État` → `etat`: a column's name or a value, compared without case or accents.
+fn plain(s: &str) -> String {
+    s.trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' | 'á' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' => 'i',
+            'ô' | 'ö' | 'ó' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+/// The template's field a column of a social media planning stands for (English or French).
+fn social_role(header: &str) -> Option<&'static str> {
+    Some(match plain(header).as_str() {
+        "date" | "publication date" | "date de publication" => "date",
+        "network" | "networks" | "reseau" | "reseaux" | "platform" | "plateforme" => "network",
+        "state" | "status" | "etat" | "statut" => "state",
+        "format" | "contenu" | "content" | "type" => "format",
+        "text" | "texte" | "caption" | "legende" | "copy" => "text",
+        "person" | "people" | "personne" | "personnes" | "owner" | "responsable" => "person",
+        "subject" | "sujet" | "name" | "nom" | "title" | "titre" | "post" => TITLE,
+        _ => return None,
+    })
+}
+
+/// The template's own option a value is, in English or French (`Carrousel` → `Carousel`).
+fn social_option(field: &str, v: &str) -> Option<&'static str> {
+    let v = plain(v);
+    Some(match (field, v.as_str()) {
+        ("network", "instagram" | "insta") => "Instagram",
+        ("network", "linkedin") => "LinkedIn",
+        ("network", "facebook" | "fb") => "Facebook",
+        ("network", "tiktok") => "TikTok",
+        ("network", "youtube") => "YouTube",
+        ("format", "post" | "publication") => "Post",
+        ("format", "carousel" | "carrousel") => "Carousel",
+        ("format", "video") => "Video",
+        ("format", "reel" | "reels") => "Reel",
+        ("format", "story" | "stories") => "Story",
+        ("state", "draft" | "brouillon" | "idea" | "idee") => "Draft",
+        ("state", "scheduled" | "programme" | "planned" | "planifie") => "Scheduled",
+        ("state", "published" | "publie" | "posted" | "done") => "Published",
+        _ => return None,
+    })
+}
+
+/// A Notion export of a social media planning (09/12/2026, user's request): a table with a
+/// date, a network and a state or a format becomes the template's table — its fields, views
+/// (by date, calendar, by state) and icon. Networks and formats are its options, others are
+/// added; several networks are tags; people are members when a name is one, else kept as text
+/// in a column of their own. Columns the template has not (a theme, remarks) are kept, typed
+/// from their values.
+fn social_from(
+    id: PageId,
+    title: &str,
+    parent: Option<PageId>,
+    text: &str,
+    rows_md: &BTreeMap<String, &File>,
+    tr: &dyn Fn(&str) -> String,
+    people: &dyn Fn(&str) -> Option<MemberId>,
+) -> Option<(PageDoc, Vec<PageDoc>)> {
+    let mut rdr = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    let headers: Vec<String> = rdr
+        .headers()
+        .ok()?
+        .iter()
+        .map(|x| x.trim().to_owned())
+        .collect();
+    let lines: Vec<Vec<String>> = rdr
+        .records()
+        .filter_map(Result::ok)
+        .map(|r| r.iter().map(|c| c.trim().to_owned()).collect())
+        .collect();
+    // Each role taken by its first column.
+    let mut role: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for (i, h) in headers.iter().enumerate() {
+        if let Some(r) = social_role(h) {
+            role.entry(r).or_insert(i);
+        }
+    }
+    if !(role.contains_key("date")
+        && role.contains_key("network")
+        && (role.contains_key("state") || role.contains_key("format")))
+    {
+        return None;
+    }
+    let opts = templates::options(Template::SocialPlanning, "EUR", tr)?;
+    let t = templates::build(Template::SocialPlanning, id, title, parent, Some(&opts), tr);
+    let cell = |l: &Vec<String>, i: Option<&usize>| -> String {
+        i.and_then(|i| l.get(*i)).cloned().unwrap_or_default()
+    };
+    let parts = |v: &str| -> Vec<String> {
+        v.split(',')
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .collect()
+    };
+    // Options: the template's, then each other value met, in the order met.
+    let mut options: BTreeMap<&str, Vec<Choice>> = BTreeMap::new();
+    for f in t.fields() {
+        if let FieldKind::Choice { options: o } | FieldKind::Multi { options: o } = f.kind {
+            options.insert(
+                match f.id.as_str() {
+                    "network" => "network",
+                    "format" => "format",
+                    "state" => "state",
+                    _ => continue,
+                },
+                o,
+            );
+        }
+    }
+    let label_of = |field: &str, v: &str| -> String {
+        social_option(field, v).map_or_else(|| v.to_owned(), tr)
+    };
+    for l in &lines {
+        for field in ["network", "format", "state"] {
+            let raw = cell(l, role.get(field));
+            let values = if field == "network" {
+                parts(&raw)
+            } else {
+                vec![raw].into_iter().filter(|v| !v.is_empty()).collect()
+            };
+            let o = options.get_mut(field).expect("template option");
+            for v in values {
+                let label = label_of(field, &v);
+                if !o.iter().any(|c| plain(&c.label) == plain(&label)) {
+                    o.push(Choice::new(&label, None));
+                }
+            }
+        }
+    }
+    let pick = |field: &str, v: &str| -> Option<String> {
+        let label = label_of(field, v);
+        options[field]
+            .iter()
+            .find(|c| plain(&c.label) == plain(&label))
+            .map(|c| c.id.clone())
+    };
+    // People: names no member has go to a text column.
+    let mut unknown = false;
+    let person: Vec<(Vec<MemberId>, Vec<String>)> = lines
+        .iter()
+        .map(|l| {
+            let mut ids = vec![];
+            let mut names = vec![];
+            for n in parts(&cell(l, role.get("person"))) {
+                match people(&n) {
+                    Some(m) if !ids.contains(&m) => ids.push(m),
+                    Some(_) => {}
+                    None => names.push(n),
+                }
+            }
+            unknown |= !names.is_empty();
+            (ids, names)
+        })
+        .collect();
+    for mut f in t.fields() {
+        let key = match f.id.as_str() {
+            "network" | "format" | "state" => f.id.clone(),
+            _ => continue,
+        };
+        let o = options[key.as_str()].clone();
+        f.kind = match f.kind {
+            FieldKind::Multi { .. } => FieldKind::Multi { options: o },
+            _ => FieldKind::Choice { options: o },
+        };
+        let _ = t.put_field(&f);
+    }
+    if let Some(i) = role.get(TITLE) {
+        let mut f = t.fields().into_iter().find(|f| f.id == TITLE)?;
+        f.name = headers[*i].clone();
+        let _ = t.put_field(&f);
+    }
+    let person_text = unknown.then(|| {
+        let name = role
+            .get("person")
+            .map_or_else(|| tr("Person"), |i| headers[*i].clone());
+        let f = Field {
+            id: new_id(),
+            name: format!("{name} ({})", tr("names")),
+            kind: FieldKind::Text,
+            width: None,
+        };
+        let _ = t.put_field(&f);
+        f.id
+    });
+    // The other columns, typed from their values as in any table.
+    let taken: Vec<usize> = role.values().copied().collect();
+    let mut extra: Vec<(usize, Field)> = vec![];
+    for (i, h) in headers.iter().enumerate() {
+        if taken.contains(&i) || h.is_empty() {
+            continue;
+        }
+        let values: Vec<&str> = lines
+            .iter()
+            .map(|l| l.get(i).map(String::as_str).unwrap_or(""))
+            .filter(|v| !v.is_empty())
+            .collect();
+        // Remarks are free text, even when a few repeat.
+        let notes = matches!(
+            plain(h).as_str(),
+            "remarques" | "remarque" | "remarks" | "notes" | "note" | "comments" | "commentaires"
+        );
+        let f = Field {
+            id: new_id(),
+            name: h.clone(),
+            kind: if notes {
+                FieldKind::Text
+            } else {
+                guess_kind(h, &values)
+            },
+            width: None,
+        };
+        let _ = t.put_field(&f);
+        extra.push((i, f));
+    }
+    let fields = t.fields();
+    let kind_of = |id: &str| fields.iter().find(|f| f.id == id).map(|f| f.kind.clone());
+    let mut rows = vec![];
+    for (n, l) in lines.iter().enumerate() {
+        // A post without a subject is named by the start of its text.
+        let mut name = cell(l, role.get(TITLE));
+        if name.is_empty() {
+            let body = cell(l, role.get("text"));
+            let first = body.lines().find(|x| !x.trim().is_empty()).unwrap_or("");
+            name = first.chars().take(60).collect::<String>().trim().to_owned();
+            if first.chars().count() > 60 {
+                name.push('…');
+            }
+        }
+        let r = templates::new_row(&t, PageId::new(), &name);
+        let _ = r.set_order(n as f64);
+        if let Some(d) = date_of(&cell(l, role.get("date"))) {
+            let _ = r.set_cell("date", Some(&Cell::Date(d)));
+        }
+        let nets: Vec<String> = parts(&cell(l, role.get("network")))
+            .iter()
+            .filter_map(|v| pick("network", v))
+            .collect();
+        if !nets.is_empty() {
+            let _ = r.set_cell("network", Some(&Cell::Choices(nets)));
+        }
+        for field in ["format", "state"] {
+            if let Some(c) = pick(field, &cell(l, role.get(field))) {
+                let _ = r.set_cell(field, Some(&Cell::Choice(c)));
+            }
+        }
+        let body = cell(l, role.get("text"));
+        if !body.is_empty() {
+            let _ = r.set_cell("text", Some(&Cell::Text(body)));
+        }
+        let (ids, names) = &person[n];
+        if !ids.is_empty() {
+            let _ = r.set_cell("person", Some(&Cell::People(ids.clone())));
+        }
+        if let (Some(f), false) = (&person_text, names.is_empty()) {
+            let _ = r.set_cell(f, Some(&Cell::Text(names.join(", "))));
+        }
+        for (i, f) in &extra {
+            let v = l.get(*i).map(String::as_str).unwrap_or("");
+            if let Some(c) = kind_of(&f.id).and_then(|k| cell_for(&k, v)) {
+                let _ = r.set_cell(&f.id, Some(&c));
+            }
+        }
+        row_blocks(&r, &name, &headers, rows_md);
+        rows.push(r);
+    }
+    Some((t, rows))
 }
 
 fn guess_kind(name: &str, values: &[&str]) -> FieldKind {
@@ -777,6 +1071,81 @@ mod tests {
         // Its properties are its values, not text again.
         assert_eq!(row.blocks().len(), 1);
         assert_eq!(row.blocks()[0].text, "Six services, a contact block.");
+    }
+
+    #[test]
+    fn a_social_media_planning_becomes_the_template() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let csv = "\u{feff}Remarques,Contenu,Date,Personne,Réseau,Sujet,Texte,Thème,État\n\
+            LIEN,\"Reel, Vidéo\",25/09/2025,\"Fab, Camille\",\"Instagram, Linkedin, Tiktok\",Teaser,\"Nouveau projet !\n\nRendez-vous\",Pépite Film,Publié\n\
+            ,Carrousel,17/09/2026,,Linkedin,,\"Alunites lance Cadence, sa content factory dédiée à l'exécution créative !\",,Programmé\n\
+            ,Annonce,18/09/2026,Camille,Instagram,Annonce,,Pépite Film,Programmé\n";
+        let files = vec![f(&format!("Septembre {id}_all.csv"), csv)];
+        let tr = |s: &str| s.to_owned();
+        let camille = MemberId::new();
+        let out = import_with(&files, &tr, &|n| (n == "Camille").then_some(camille));
+        let t = out
+            .pages
+            .iter()
+            .find(|p| p.kind() == NodeKind::Table)
+            .unwrap();
+        assert_eq!(t.meta_info().icon.as_deref(), Some("cleis:megaphone"));
+        let views: Vec<ViewKind> = t.views().iter().map(|v| v.kind).collect();
+        assert!(views.contains(&ViewKind::Calendar));
+        let fields = t.fields();
+        let field = |id: &str| fields.iter().find(|f| f.id == id).unwrap();
+        assert_eq!(field(TITLE).name, "Sujet");
+        let FieldKind::Multi { options: nets } = &field("network").kind else {
+            panic!("network as tags")
+        };
+        let FieldKind::Choice { options: formats } = &field("format").kind else {
+            panic!()
+        };
+        // The template's own options, the others added.
+        assert_eq!(formats.iter().filter(|o| o.label == "Carousel").count(), 1);
+        assert!(formats.iter().any(|o| o.label == "Annonce"));
+        let rows: Vec<&PageDoc> = out
+            .pages
+            .iter()
+            .filter(|p| p.kind() == NodeKind::Page)
+            .collect();
+        assert_eq!(rows.len(), 3);
+        let Some(Cell::Choices(c)) = rows[0].cell("network") else {
+            panic!()
+        };
+        let labels: Vec<&str> = c
+            .iter()
+            .map(|id| nets.iter().find(|o| &o.id == id).unwrap().label.as_str())
+            .collect();
+        assert_eq!(labels, ["Instagram", "LinkedIn", "TikTok"]);
+        assert_eq!(
+            rows[0].cell("date"),
+            Some(Cell::Date(crate::work::days(2025, 9, 25)))
+        );
+        assert_eq!(rows[0].cell("person"), Some(Cell::People(vec![camille])));
+        let names = fields
+            .iter()
+            .find(|f| f.name == "Personne (names)")
+            .unwrap();
+        assert_eq!(rows[0].cell(&names.id), Some(Cell::Text("Fab".into())));
+        assert_eq!(rows[2].cell(&names.id), None);
+        // No subject: the start of its text.
+        assert_eq!(
+            rows[1].title(),
+            "Alunites lance Cadence, sa content factory dédiée à l'exécut…"
+        );
+        let theme = fields.iter().find(|f| f.name == "Thème").unwrap();
+        assert_eq!(theme.kind.key(), "choice");
+        let Some(Cell::Choice(state)) = rows[1].cell("state") else {
+            panic!()
+        };
+        let FieldKind::Choice { options: states } = &field("state").kind else {
+            panic!()
+        };
+        assert_eq!(
+            states.iter().find(|o| o.id == state).unwrap().label,
+            "Scheduled"
+        );
     }
 
     #[test]

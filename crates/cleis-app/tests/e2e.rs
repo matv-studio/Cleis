@@ -6328,6 +6328,37 @@ fn import_notion_export(cx: &mut TestAppContext) {
             })
         )
     ));
+    // A social media planning exported from Notion (09/12/2026): the template's table, networks
+    // as tags, the names no member has in a column of their own.
+    let planning = dir.path().join("Planning Edito RS.csv");
+    std::fs::write(
+        &planning,
+        "Sujet,Date,Personne,Réseau,Contenu,Texte,État\nTeaser,25/09/2025,Fab,\"Instagram, LinkedIn\",Reel,Soon,Publié\n",
+    )
+    .unwrap();
+    let files = cleis_app::screens::library::notion_files(&[planning]).unwrap();
+    app.update(cx, |a, cx| a.import_notion(space, None, &files, cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (_, t) = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Planning Edito RS")
+            .expect("the planning imported");
+        assert_eq!(t.meta.icon.as_deref(), Some("cleis:megaphone"));
+        let network = t.fields.iter().find(|f| f.id == "network").unwrap();
+        assert_eq!(network.kind.key(), "multi");
+        assert!(t.fields.iter().any(|f| f.name.ends_with("(names)")));
+        let row = s
+            .library
+            .nodes
+            .values()
+            .find(|n| n.meta.title == "Teaser")
+            .unwrap();
+        assert!(matches!(row.cells.get("network"), Some(cleis_core::library::Cell::Choices(c)) if c.len() == 2));
+    });
 }
 
 /// Scenario (D-153): text typed is shown as it will look — `**hi**` becomes bold as it closes,

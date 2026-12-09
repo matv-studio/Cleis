@@ -2270,6 +2270,10 @@ pub fn library(s: &mut crate::app::Session) {
                     .iter()
                     .find(|o| o.label == tr(label))
                     .map(|o| Cell::Choice(o.id.clone())),
+                cleis_core::library::FieldKind::Multi { options } => options
+                    .iter()
+                    .find(|o| o.label == tr(label))
+                    .map(|o| Cell::Choices(vec![o.id.clone()])),
                 _ => None,
             })
     };

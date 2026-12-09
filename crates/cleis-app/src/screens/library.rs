@@ -5462,7 +5462,23 @@ impl CleisApp {
                 Some(p)
             }
         });
-        let out = cleis_core::import_notion::import(files, &|x| crate::i18n::tr_dynamic(x));
+        // A name in a People column is a member when it is one's full name, or one's first name
+        // that no other member has (09/12/2026).
+        let members = super::lib_table::people_of(s, space);
+        let low = |x: &str| x.trim().to_lowercase();
+        let people = |n: &str| -> Option<cleis_core::MemberId> {
+            let n = low(n);
+            if let Some((m, _)) = members.iter().find(|(_, name)| low(name) == n) {
+                return Some(*m);
+            }
+            let first: Vec<_> = members
+                .iter()
+                .filter(|(_, name)| name.split_whitespace().next().map(low) == Some(n.clone()))
+                .collect();
+            (first.len() == 1).then(|| first[0].0)
+        };
+        let out =
+            cleis_core::import_notion::import_with(files, &|x| crate::i18n::tr_dynamic(x), &people);
         if out.pages.is_empty() {
             s.toast = Some(tr("No Notion page in this file").into());
             cx.notify();

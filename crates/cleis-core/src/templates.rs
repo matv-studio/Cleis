@@ -117,6 +117,13 @@ fn choice(tr: &dyn Fn(&str) -> String, items: &[(&str, Option<&str>)]) -> FieldK
     }
 }
 
+fn multi(tr: &dyn Fn(&str) -> String, items: &[(&str, Option<&str>)]) -> FieldKind {
+    match choice(tr, items) {
+        FieldKind::Choice { options } => FieldKind::Multi { options },
+        k => k,
+    }
+}
+
 /// The options of a table template (`None`: nothing to choose).
 pub fn options(t: Template, currency: &str, tr: &dyn Fn(&str) -> String) -> Option<TableOptions> {
     match t {
@@ -212,11 +219,12 @@ pub fn options(t: Template, currency: &str, tr: &dyn Fn(&str) -> String) -> Opti
             let fields = vec![
                 (field("date", tr("Date"), FieldKind::Date), true),
                 (field("person", tr("Person"), FieldKind::People), true),
+                // Tags (09/12/2026, user's request): a post often goes to several networks.
                 (
                     field(
                         "network",
                         tr("Network"),
-                        choice(
+                        multi(
                             tr,
                             &[
                                 ("Instagram", None),
