@@ -231,6 +231,10 @@ pub struct Event {
     /// Read from an Outlook calendar or a link (D-163): where it comes from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside: Option<crate::outside::OutsideRef>,
+    /// Mockup 69e: an event of My calendar, its copy in an account's calendar ("Read and
+    /// write"); the copy is not read back as an event of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<crate::outside::OutsideRef>,
     pub created: Timestamp,
     pub updated: Timestamp,
 }
@@ -258,6 +262,7 @@ impl Default for Event {
             private: false,
             page: None,
             outside: None,
+            copy: None,
             created: t,
             updated: t,
         }

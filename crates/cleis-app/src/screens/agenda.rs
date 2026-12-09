@@ -1455,6 +1455,9 @@ impl CleisApp {
             .collect();
         let mut failed = None;
         for id in &events {
+            if let Some(e) = s.agenda.events.iter().find(|e| e.id == *id).cloned() {
+                crate::outlook::event_copy_gone(s, &e);
+            }
             if let Err(e) = s.vault.purge_event(*id) {
                 failed = Some(e.to_string());
             }

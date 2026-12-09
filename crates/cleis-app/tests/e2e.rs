@@ -9500,7 +9500,25 @@ fn outside_calendars(cx: &mut TestAppContext) {
         })
     };
     let first = label(cx).2;
-    settings_bottom(cx, h, format!("set-name-{acc}").leak());
+    // Brought into sight (the page goes on below it: mockup 69e's rows).
+    let name = format!("set-name-{acc}");
+    for _ in 0..40 {
+        let mut at = None;
+        act(cx, h, |w, _| {
+            at = w
+                .try_find(name.clone())
+                .map(|e| (e.visible(), f32::from(e.bounds().origin.y)));
+        });
+        let Some((false, y)) = at else { break };
+        let d = if y < 100. { 100. } else { -100. };
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "settings-body",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(d))),
+                cx,
+            )
+        });
+    }
     act(cx, h, |w, cx| w.double_click(format!("set-name-{acc}"), cx));
     assert!(window_has(cx, h, "set-rename-input"));
     act(cx, h, |w, cx| {

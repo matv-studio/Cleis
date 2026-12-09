@@ -118,6 +118,7 @@ pub fn org_subs_follow(s: &mut Session) -> bool {
             rename: None,
             org: Some(org.m.key()),
             tasks: false,
+            mine: false,
         });
     }
     let p = &mut s.prefs.calendar.outside;
@@ -2953,6 +2954,10 @@ impl CleisApp {
                 e.outside.as_ref().is_some_and(|r| !r.id.is_empty())
                     && super::outside::cal_of(s, e).is_some_and(|c| c.writable())
             });
+            if let Some(e) = &e {
+                // Mockup 69e: its copy in an account goes too.
+                crate::outlook::event_copy_gone(s, e);
+            }
             if let (true, Some(e)) = (pending, e) {
                 s.agenda.trash_events.push(e);
             }

@@ -109,6 +109,10 @@ pub struct OutsideCal {
     /// Mockup 66e: my tasks written there too, as events (off by default).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tasks: bool,
+    /// Mockup 69e: the calendar of its account that My calendar is written to ("Read and
+    /// write"); one per account at most.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mine: bool,
 }
 
 fn yes() -> bool {
@@ -289,6 +293,7 @@ mod tests {
             rename: None,
             org: None,
             tasks: false,
+            mine: false,
         };
         assert_eq!(c.host().as_deref(), Some("calendar.example-school.com"));
         assert!(!c.writable());

@@ -1667,7 +1667,29 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             .any(|e| e["subject"] == title)
     };
     assert!(!in_outlook("Send the invoices"), "off by default");
-    act(cx, h, |w, cx| w.click(format!("set-out-tasks-{key_a}"), cx));
+    // Mockup 69e: the account read and written (My calendar into cal-a), then its Tasks switch.
+    act(cx, h, |w, cx| {
+        w.within("set-acc-seg-0").click("set-acc-rw", cx)
+    });
+    let ka = key_a.clone();
+    app.update(cx, |a, cx| {
+        a.calendar_prefs_with(
+            move |p| {
+                for c in p.outside.iter_mut().filter(|c| c.mine) {
+                    c.mine = false;
+                }
+                if let Some(c) = p.outside.iter_mut().find(|c| c.key == ka) {
+                    c.mine = true;
+                }
+            },
+            cx,
+        )
+    });
+    let tasks = (0..4)
+        .map(|i| format!("set-acc-tasks-{i}"))
+        .find(|id| window_has(cx, h, id))
+        .expect("the Tasks switch of the account written to");
+    act(cx, h, |w, cx| w.click(tasks.clone(), cx));
     app.update(cx, cleis_app::outlook::read_outlook);
     until(cx, "the task written as an event", |_| {
         in_outlook("Send the invoices")
@@ -1690,6 +1712,80 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     until(cx, "deleted with the task", |_| {
         !in_outlook("✓ Send the invoices")
     });
+    // Mockup 69e: an event of My calendar written there too, kept up to date, not read back
+    // as a second event, deleted with it; Read only takes the copies back.
+    let ev = cleis_core::work::Event {
+        space: home,
+        title: "Studio lunch".into(),
+        day: today + 2,
+        end_day: today + 2,
+        start: Some(12 * 60),
+        end: Some(13 * 60),
+        ..Default::default()
+    };
+    let eid = ev.id;
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.vault.put_event(&ev).unwrap();
+            s.agenda.events.push(ev.clone());
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "My calendar's event written", |_| {
+        in_outlook("Studio lunch")
+    });
+    app.update(cx, cleis_app::outlook::read_outlook);
+    cx.run_until_parked();
+    let count = |cx: &mut TestAppContext, title: &str| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda.events.iter().filter(|e| e.title == title).count()
+        })
+    };
+    assert_eq!(count(cx, "Studio lunch"), 1, "its copy is not read back");
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(e) = s.agenda.events.iter_mut().find(|e| e.id == eid)
+        {
+            e.title = "Studio lunch (moved)".into();
+            s.vault.put_event(e).unwrap();
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "the copy changed", |_| {
+        in_outlook("Studio lunch (moved)")
+    });
+    app.update(cx, |a, cx| {
+        a.delete_work(Some(eid), None, cx);
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "the copy deleted", |_| {
+        !in_outlook("Studio lunch (moved)")
+    });
+    let ev2 = cleis_core::work::Event {
+        space: home,
+        title: "Board meeting".into(),
+        day: today + 4,
+        end_day: today + 4,
+        start: Some(10 * 60),
+        end: Some(11 * 60),
+        ..Default::default()
+    };
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.vault.put_event(&ev2).unwrap();
+            s.agenda.events.push(ev2.clone());
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "a second one written", |_| in_outlook("Board meeting"));
+    let seg = tasks.replace("set-acc-tasks-", "set-acc-seg-");
+    act(cx, h, |w, cx| w.within(seg.clone()).click("set-acc-ro", cx));
+    app.update(cx, cleis_app::outlook::read_outlook);
+    until(cx, "Read only: the copies taken back", |_| {
+        !in_outlook("Board meeting")
+    });
+    assert_eq!(count(cx, "Board meeting"), 1, "kept in Cleis");
 }
 
 /// Scenario (D-165): Settings › Calendar › Accounts › Connect an account › Google; the browser
