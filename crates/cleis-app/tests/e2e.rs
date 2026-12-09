@@ -14199,3 +14199,65 @@ fn project_picker_leaves_plannings_out(cx: &mut TestAppContext) {
         assert!(found.iter().all(|(_, _, table)| table != social));
     });
 }
+
+/// The mouse's side buttons in the Calendar (09/12/2026): back to the span before, the menu
+/// closed again, the form closed and opened again as it was.
+#[gpui_kit::test]
+fn calendar_back_and_forward(cx: &mut TestAppContext) {
+    use gpui_kit::test::ClickOptions;
+    use gpui_kit::{MouseButton, NavigationDirection};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let state = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => (
+                s.prefs.calendar.span.clone(),
+                s.agenda.new_menu,
+                s.agenda.form.is_some(),
+            ),
+            _ => panic!(),
+        })
+    };
+    let first = state(cx).0;
+    let other = if first == "month" {
+        "span-week"
+    } else {
+        "span-month"
+    };
+    act(cx, h, |w, cx| w.click(other, cx));
+    let second = state(cx).0;
+    assert_ne!(second, first);
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
+    assert!(state(cx).1, "the New menu open");
+    let back = ClickOptions::new().with_button(MouseButton::Navigate(NavigationDirection::Back));
+    let fwd = ClickOptions::new().with_button(MouseButton::Navigate(NavigationDirection::Forward));
+    act(cx, h, |w, cx| {
+        w.click_with_options("tab-Calendar", back, cx)
+    });
+    assert_eq!(
+        state(cx),
+        (second.clone(), false, false),
+        "the menu closed again"
+    );
+    act(cx, h, |w, cx| {
+        w.click_with_options("tab-Calendar", back, cx)
+    });
+    assert_eq!(state(cx).0, first, "the span before");
+    act(cx, h, |w, cx| w.click_with_options("tab-Calendar", fwd, cx));
+    act(cx, h, |w, cx| w.click_with_options("tab-Calendar", fwd, cx));
+    assert_eq!(
+        state(cx),
+        (second.clone(), true, false),
+        "the menu open again"
+    );
+    // A form: Back closes it, Forward brings it back as it was.
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
+    act(cx, h, |w, cx| w.click("new-work", cx));
+    assert!(state(cx).2, "the form open");
+    act(cx, h, |w, cx| {
+        w.click_with_options("tab-Calendar", back, cx)
+    });
+    assert!(!state(cx).2, "the form closed");
+    act(cx, h, |w, cx| w.click_with_options("tab-Calendar", fwd, cx));
+    assert!(state(cx).2, "the form open again");
+}

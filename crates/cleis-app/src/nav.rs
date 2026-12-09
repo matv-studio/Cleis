@@ -1,6 +1,8 @@
 //! Back and forward through the views (27/11/2026): the mouse's side buttons, Alt+← / Alt+→
 //! (⌘[ / ⌘] on macOS), as in a browser or a file manager. A view is the tab, the settings page,
-//! what the vault or the contacts show, and the item or contact open in the panel.
+//! what the vault or the contacts show, and the item or contact open in the panel. In the
+//! Calendar (09/12/2026, user's request): its view and span, the days shown, the card or task
+//! open, the calendar shown alone, and its menus and form, opened again or closed.
 
 use crate::app::{CleisApp, Filter, Scope, Session, Tab};
 use cleis_core::{ContactId, EntryId};
@@ -23,6 +25,73 @@ pub struct View {
     /// The Library's page open, and what it shows (D-153).
     page: Option<cleis_core::PageId>,
     lib_mode: crate::screens::library::LibMode,
+    cal: Cal,
+}
+
+/// What the Calendar shows, for back and forward.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+struct Cal {
+    view: String,
+    span: String,
+    day: i64,
+    detail: Option<crate::screens::agenda::Detail>,
+    task: Option<cleis_core::TaskId>,
+    solo: Option<crate::screens::agenda::Solo>,
+    panel: bool,
+    new_menu: bool,
+    share_menu: bool,
+    bell: bool,
+    form: bool,
+}
+
+impl Cal {
+    fn of(s: &Session) -> Self {
+        let a = &s.agenda;
+        Self {
+            view: s.prefs.calendar.view.clone(),
+            span: s.prefs.calendar.span.clone(),
+            day: a.day,
+            detail: a.detail,
+            task: a.task,
+            solo: a.solo.clone(),
+            panel: s.prefs.calendar.panel,
+            new_menu: a.new_menu,
+            share_menu: a.share_menu,
+            bell: a.bell,
+            form: a.form.is_some(),
+        }
+    }
+
+    /// Back in this state: the views, days and panels as they were, the menus and the form
+    /// opened or closed again (a form closed this way waits in `nav_form`).
+    fn restore(&self, s: &mut Session) {
+        let a = &mut s.agenda;
+        a.day = self.day;
+        a.detail = self.detail.filter(|d| match d {
+            crate::screens::agenda::Detail::Event(id) => a.events.iter().any(|e| e.id == *id),
+            crate::screens::agenda::Detail::Task(id) => a.tasks.iter().any(|k| k.id == *id),
+        });
+        a.task = self.task.filter(|id| a.tasks.iter().any(|k| k.id == *id));
+        a.solo = self.solo.clone();
+        a.new_menu = self.new_menu;
+        a.share_menu = self.share_menu;
+        a.bell = self.bell;
+        match (self.form, a.form.is_some()) {
+            (false, true) => a.nav_form = a.form.take(),
+            (true, false) => a.form = a.nav_form.take(),
+            _ => {}
+        }
+        let p = &mut s.prefs.calendar;
+        let changed = p.view != self.view || p.span != self.span || p.panel != self.panel;
+        p.view = self.view.clone();
+        p.span = self.span.clone();
+        p.panel = self.panel;
+        if changed {
+            let mut prefs = s.prefs.clone();
+            let _ = s.vault.set_preferences(&mut prefs);
+            s.prefs = prefs;
+        }
+    }
 }
 
 impl View {
@@ -36,6 +105,7 @@ impl View {
             contact: s.selected_contact,
             page: s.library.open,
             lib_mode: s.library.mode,
+            cal: Cal::of(s),
         }
     }
 
@@ -45,6 +115,7 @@ impl View {
             && self.settings_page == o.settings_page
             && self.filter == o.filter
             && self.scope == o.scope
+            && self.cal == o.cal
     }
 }
 
@@ -142,6 +213,12 @@ impl CleisApp {
                 s.prefs.library.last = Some(p.to_string());
             }
         }
+        v.cal.restore(s);
+        // The form came back (or went) as it was.
+        let v = View {
+            cal: Cal::of(s),
+            ..v
+        };
         s.ctx = None;
         s.history.seen = Some(v);
         s.history.changed = None;

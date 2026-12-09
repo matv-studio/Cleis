@@ -49,6 +49,8 @@ pub struct AgendaUi {
     pub form: Option<WorkForm>,
     /// A new form closed by a click beside it (mockup 59e): back at the next + New.
     pub kept_form: Option<WorkForm>,
+    /// The form closed by the mouse's Back button, opened again by Forward.
+    pub nav_form: Option<WorkForm>,
     /// Settings › Calendar: the account's calendar renamed in place (mockup 59i).
     pub cal_rename: Option<(String, Entity<InputState>)>,
     /// My Tasks: the task whose subtasks and notes are shown on the right.
