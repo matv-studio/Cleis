@@ -14318,3 +14318,958 @@ fn unticked_calendar_shows_alone(cx: &mut TestAppContext) {
     app.update(cx, |a, cx| a.calendar_solo(Solo::Outside(key.clone()), cx));
     assert!(!shows(cx), "clicked again: as before");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Audit tool (09/12/2026). Not a test: it asserts nothing and writes a report.
+//   AUDIT_STATES=file  one state per line, as `design/tools/appshots.sh` lists them
+//   AUDIT_OUT=file     the report (appended)
+//   AUDIT_CLICKS=1     click every element once (first state where it is seen), Ctrl+Z after
+//                      a change of data; without it, only the places of the elements
+//   AUDIT_SIZE=1100x700, AUDIT_LANG=fr, AUDIT_FROM=n (state to start from)
+// cargo test -p cleis-app --test e2e audit_crawl -- --ignored --nocapture
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Default)]
+struct AuditState {
+    name: String,
+    tab: Option<String>,
+    page: Option<String>,
+    menu: Option<String>,
+    lib: Option<String>,
+    cal: Option<String>,
+    no_org: bool,
+}
+
+type AuditEl = (gpui_kit::ElementId, String, [f32; 4]);
+
+fn audit_norm(id: &str) -> String {
+    // Ids that carry a number or an identifier are one kind of element.
+    let hex = |p: &str, n: usize| p.len() == n && p.chars().all(|c| c.is_ascii_hexdigit());
+    let parts: Vec<&str> = id.split('-').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < parts.len() {
+        if i + 4 < parts.len()
+            && hex(parts[i], 8)
+            && hex(parts[i + 1], 4)
+            && hex(parts[i + 2], 4)
+            && hex(parts[i + 3], 4)
+            && hex(parts[i + 4], 12)
+        {
+            out.push("#".into());
+            i += 5;
+            continue;
+        }
+        let p = parts[i];
+        let digits = p.chars().filter(|c| c.is_ascii_digit()).count();
+        out.push(
+            if !p.is_empty()
+                && (digits == p.len() || (digits > 0 && p.len() >= 8 && hex(p, p.len())))
+            {
+                "#".into()
+            } else {
+                p.to_owned()
+            },
+        );
+        i += 1;
+    }
+    out.join("-")
+}
+
+fn audit_elements(cx: &mut TestAppContext, h: WindowHandle<Root>) -> Vec<AuditEl> {
+    use gpui_kit::test::TestQueryExt;
+    cx.update_window(h.into(), |_, w, _| {
+        w.elements()
+            .iter()
+            .filter(|e| e.visible())
+            .filter_map(|e| {
+                let id = e.path().last()?.clone();
+                let name = match &id {
+                    gpui_kit::ElementId::Name(n) => n.to_string(),
+                    other => format!("{other:?}"),
+                };
+                let b = e.bounds();
+                Some((
+                    id,
+                    name,
+                    [
+                        f32::from(b.origin.x),
+                        f32::from(b.origin.y),
+                        f32::from(b.size.width),
+                        f32::from(b.size.height),
+                    ],
+                ))
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// The data a Ctrl+Z should give back, part by part.
+fn audit_data(cx: &mut TestAppContext, app: &Entity<CleisApp>) -> Vec<(&'static str, u64)> {
+    use std::hash::{Hash, Hasher};
+    let h = |s: String| {
+        let mut d = std::collections::hash_map::DefaultHasher::new();
+        s.hash(&mut d);
+        d.finish()
+    };
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else {
+            return vec![];
+        };
+        let mut pages: Vec<String> = s
+            .library
+            .nodes
+            .iter()
+            .map(|(id, n)| {
+                format!(
+                    "{id}|{:?}|{:?}|{}|{:?}|{}|{}|{}",
+                    n.meta.parent,
+                    n.meta.trashed.is_some(),
+                    n.meta.title,
+                    n.meta.icon,
+                    n.blocks.len(),
+                    n.fields.len(),
+                    n.views.len(),
+                )
+            })
+            .collect();
+        pages.sort();
+        vec![
+            ("entries", h(format!("{:?}", s.entries))),
+            ("trash", h(format!("{}", s.trash.len()))),
+            ("contacts", h(format!("{:?}", s.contacts))),
+            ("contact-trash", h(format!("{}", s.contact_trash.len()))),
+            ("events", h(format!("{:?}", s.agenda.events))),
+            ("tasks", h(format!("{:?}", s.agenda.tasks))),
+            ("folders", h(format!("{:?}", s.spaces))),
+            ("columns", h(format!("{:?}", s.columns))),
+            ("contact-types", h(format!("{:?}", s.contact_types))),
+            ("groups", h(format!("{:?}", s.agenda.groups))),
+            ("pages", h(pages.join("\n"))),
+        ]
+    })
+}
+
+fn audit_sig(cx: &mut TestAppContext, h: WindowHandle<Root>, app: &Entity<CleisApp>) -> String {
+    let els = audit_elements(cx, h);
+    let state = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => format!(
+            "{:?}|{:?}|{}|{}|{:?}|{:?}|{:?}|{}|{}|{:?}",
+            s.tab,
+            s.toast,
+            s.ctx.is_some(),
+            s.confirm.is_some(),
+            s.selected,
+            s.selected_contact,
+            s.library.open,
+            s.settings_page,
+            s.agenda.form.is_some(),
+            s.prefs,
+        ),
+        _ => "locked".to_owned(),
+    });
+    let mut list: Vec<String> = els
+        .iter()
+        .map(|(_, n, b)| format!("{n}@{:.0},{:.0},{:.0},{:.0}", b[0], b[1], b[2], b[3]))
+        .collect();
+    list.sort();
+    format!("{state}\n{}", list.join(";"))
+}
+
+type AuditReset = std::rc::Rc<dyn Fn(&mut cleis_app::app::Session)>;
+
+fn audit_fresh(
+    cx: &mut TestAppContext,
+    st: &AuditState,
+    size: (f32, f32),
+) -> (
+    tempfile::TempDir,
+    WindowHandle<Root>,
+    Entity<CleisApp>,
+    AuditReset,
+) {
+    let t0 = std::time::Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let t1 = t0.elapsed();
+    let (h, app) = open_sized(cx, &path, size.0, size.1);
+    cx.run_until_parked();
+    let t2 = t0.elapsed();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    let t3 = t0.elapsed();
+    let no_org = st.no_org;
+    let reset = app.update(cx, |a, _| {
+        // As the demo: its organization has no server to reach.
+        a.demo = true;
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        if !no_org {
+            cleis_app::demo::org(s);
+            cleis_app::demo::agenda_shared(s);
+        }
+        cleis_app::demo::library(s);
+        // What a click may leave behind (a column hidden, the sidebar closed) is put back.
+        let (prefs, columns) = (s.prefs.clone(), s.columns.clone());
+        let reset: AuditReset = std::rc::Rc::new(move |s: &mut cleis_app::app::Session| {
+            s.prefs = prefs.clone();
+            s.columns = columns.clone();
+            s.selected = None;
+            s.selected_contact = None;
+            s.picked.clear();
+            s.picked_contacts.clear();
+            s.filter = cleis_app::app::Filter::All;
+            s.agenda.detail = None;
+            s.agenda.form = None;
+            s.agenda.new_menu = false;
+            s.agenda.share_menu = false;
+            s.agenda.bell = false;
+            s.agenda.solo = None;
+            s.account_menu = false;
+            s.filter_menu = false;
+            s.columns_menu = None;
+            s.sync_menu = false;
+            s.place_menu = None;
+            s.pref_menu = None;
+            s.profile_edit = None;
+            s.folder = None;
+            s.editor = None;
+            s.customize = false;
+            s.toast = None;
+        });
+        reset
+    });
+    cx.run_until_parked();
+    if std::env::var("AUDIT_DEBUG").is_ok() {
+        eprintln!(
+            "fresh: create {t1:?} open {t2:?} unlock {t3:?} all {:?}",
+            t0.elapsed()
+        );
+    }
+    (dir, h, app, reset)
+}
+
+fn audit_apply(
+    cx: &mut TestAppContext,
+    h: WindowHandle<Root>,
+    app: &Entity<CleisApp>,
+    st: &AuditState,
+    reset: &AuditReset,
+) {
+    for _ in 0..3 {
+        let _ = cx.update_window(h.into(), |_, w, cx| w.press("escape", cx));
+        cx.run_until_parked();
+    }
+    let (st, app, reset) = (st.clone(), app.clone(), reset.clone());
+    let _ = cx.update_window(h.into(), move |_, window, cx| {
+        app.update(cx, |a, cx| {
+            if let Some(s) = a.session() {
+                reset(s);
+            }
+            let tab = match st.tab.as_deref() {
+                Some("contacts") => Tab::Contacts,
+                Some("calendar") => Tab::Calendar,
+                Some("library") => Tab::Library,
+                Some("health") => Tab::Health,
+                Some("activity") => Tab::Activity,
+                Some("settings") => Tab::Settings,
+                _ => Tab::Vault,
+            };
+            a.open_tab(tab, None, cx);
+            if let Some(s) = a.session() {
+                s.ctx = None;
+                s.confirm = None;
+                s.contacts_ui.filter = cleis_app::screens::contacts::ContactFilter::All;
+                if let Some(c) = st.cal.as_deref() {
+                    let p = &mut s.prefs.calendar;
+                    p.view = "grid".into();
+                    p.span = "week".into();
+                    p.hours = false;
+                    match c {
+                        "day" => p.span = "day".into(),
+                        "month" | "month-weekends" => p.span = "month".into(),
+                        "team" | "team-tasks" => p.view = "team".into(),
+                        "week-hours" => p.hours = true,
+                        "day-hours" => {
+                            p.hours = true;
+                            p.span = "day".into();
+                        }
+                        "tasks" => p.panel = true,
+                        _ => {}
+                    }
+                }
+                if st.page.as_deref() == Some("merge") {
+                    s.contacts_ui.filter = cleis_app::screens::contacts::ContactFilter::Merge;
+                } else if let Some(p) = st.page.as_deref() {
+                    s.settings_page = match p {
+                        "autofill" => "Autofill",
+                        "account" | "security" => "Account",
+                        "sync" => "Sync & backups",
+                        "org-backups" => cleis_app::screens::org::SYNC_PAGE,
+                        "profile" => cleis_app::screens::settings::ORG_PROFILE,
+                        "navigation" => "Navigation",
+                        "import" => "Import & export",
+                        "org-import" => cleis_app::screens::import::ORG_PAGE,
+                        "members" => "Members",
+                        "policy" => "Security policy",
+                        "encryption" => "Encryption",
+                        "server" | "server-here" => "Server",
+                        "join" => "Organization",
+                        "devices" => "Devices",
+                        "spaces" => "Spaces",
+                        "org-calendar" => cleis_app::screens::outside::ORG_CALENDAR,
+                        "org-contacts" => cleis_app::screens::org_contacts::ORG_CONTACTS,
+                        "shortcuts" => "Shortcuts",
+                        "calendar" => "Calendar",
+                        "files" => "Library files",
+                        _ => "Preferences",
+                    };
+                }
+            }
+            if let Some(m) = st.menu.as_deref() {
+                cleis_app::screens::org::demo_dialog(a, m, window, cx);
+            }
+            if st.lib.is_some() || tab == Tab::Library {
+                let what = st.lib.clone().unwrap_or_else(|| "projects".into());
+                cleis_app::demo::library_shot(a, &what, window, cx);
+            }
+            cx.notify();
+        });
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(700));
+    cx.run_until_parked();
+    let _ = cx.update_window(h.into(), |_, w, cx| w.render_frame(cx));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+#[ignore = "audit tool: writes a report, asserts nothing"]
+fn audit_crawl(cx: &mut TestAppContext) {
+    use std::collections::{BTreeSet, VecDeque};
+    use std::io::Write;
+    let Ok(file) = std::env::var("AUDIT_STATES") else {
+        return;
+    };
+    let out_path = std::env::var("AUDIT_OUT").unwrap_or_else(|_| "/tmp/audit.txt".into());
+    let clicks = std::env::var("AUDIT_CLICKS").is_ok();
+    let from: usize = std::env::var("AUDIT_FROM")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let size = std::env::var("AUDIT_SIZE")
+        .ok()
+        .and_then(|v| {
+            let (a, b) = v.split_once('x')?;
+            Some((a.parse().ok()?, b.parse().ok()?))
+        })
+        .unwrap_or((1440., 900.));
+    if let Ok(l) = std::env::var("AUDIT_LANG") {
+        cleis_app::i18n::set_language(&l);
+    }
+    let mut states: Vec<AuditState> = std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .filter(|l| l.contains("--unlocked"))
+        .filter(|l| {
+            ![
+                "--import",
+                "--restore",
+                "--two-orgs",
+                "--update",
+                "--quick-access",
+                "--org-welcome",
+            ]
+            .iter()
+            .any(|f| l.contains(f))
+        })
+        .map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let val = |f: &str| {
+                w.iter()
+                    .position(|x| *x == f)
+                    .and_then(|i| w.get(i + 1))
+                    .map(|v| (*v).to_owned())
+            };
+            AuditState {
+                name: w[0].trim_end_matches("-dark").to_owned(),
+                tab: val("--tab"),
+                page: val("--page"),
+                menu: val("--menu"),
+                lib: val("--lib"),
+                cal: val("--cal"),
+                no_org: w.contains(&"--no-org"),
+            }
+        })
+        .collect();
+    // The plain views first: their elements are clicked with nothing open over them.
+    states.sort_by_key(|s| (s.menu.is_some(), s.lib.is_some(), s.cal.is_some()));
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&out_path)
+        .unwrap();
+    let progress = format!("{out_path}.progress");
+    let deny = [
+        "github",
+        "gh-",
+        "onedrive",
+        "gdrive",
+        "cloud",
+        "google",
+        "microsoft",
+        "outlook",
+        "oidc",
+        "webdav",
+        "nas",
+        "sftp",
+        "host",
+        "install",
+        "update",
+        "browse",
+        "kit",
+        "sign-in-with",
+        "connect",
+        "erase",
+        "title-",
+        "win-",
+    ];
+    // The kinds clicked by an earlier run that stopped (AUDIT_FROM carries on).
+    let seen_path = format!("{out_path}.seen");
+    let mut seen: BTreeSet<String> = std::fs::read_to_string(&seen_path)
+        .map(|t| t.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let mut told: BTreeSet<String> = BTreeSet::new();
+    let say = |out: &mut std::fs::File, told: &mut BTreeSet<String>, key: String, line: String| {
+        if told.insert(key) {
+            let _ = writeln!(out, "{line}");
+        }
+    };
+    // The first element shown of a kind (ids change from one demo vault to the next).
+    let find = |cx: &mut TestAppContext, h: WindowHandle<Root>, kind: &str| {
+        audit_elements(cx, h)
+            .into_iter()
+            .find(|e| audit_norm(&e.1) == kind)
+            .map(|e| gpui_kit::point(px(e.2[0] + e.2[2] / 2.), px(e.2[1] + e.2[3] / 2.)))
+    };
+    let click =
+        |cx: &mut TestAppContext, h: WindowHandle<Root>, at: gpui_kit::Point<gpui_kit::Pixels>| {
+            use gpui_kit::test::TestEventExt;
+            let ok = cx
+                .update_window(h.into(), |_, w, cx| {
+                    w.pointer_move(at, None, cx);
+                    w.pointer_down(at, gpui_kit::MouseButton::Left, cx);
+                    w.pointer_up(at, gpui_kit::MouseButton::Left, cx);
+                })
+                .is_ok();
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(500));
+            cx.run_until_parked();
+            // A frame drawn: the elements read next are those of the new state.
+            let _ = cx.update_window(h.into(), |_, w, cx| w.render_frame(cx));
+            cx.run_until_parked();
+            ok
+        };
+    let to: usize = std::env::var("AUDIT_TO")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(usize::MAX);
+    for (n, st) in states.iter().enumerate().skip(from) {
+        if n >= to {
+            break;
+        }
+        let _ = std::fs::write(&progress, format!("STATE {n} {}\n", st.name));
+        let (mut dir, mut h, mut app, mut reset) = audit_fresh(cx, st, size);
+        audit_apply(cx, h, &app, st, &reset);
+        let els = audit_elements(cx, h);
+        let _ = writeln!(out, "STATE {n} {} elements={}", st.name, els.len());
+        // Places: outside the window, no size, two leaves over each other.
+        let leaf: Vec<&AuditEl> = els
+            .iter()
+            .filter(|(_, _, a)| {
+                !els.iter().any(|(_, _, b)| {
+                    b != a
+                        && b[0] >= a[0] - 0.5
+                        && b[1] >= a[1] - 0.5
+                        && b[0] + b[2] <= a[0] + a[2] + 0.5
+                        && b[1] + b[3] <= a[1] + a[3] + 0.5
+                })
+            })
+            .collect();
+        for (_, name, b) in &els {
+            let k = audit_norm(name);
+            if b[2] < 1. || b[3] < 1. {
+                say(
+                    &mut out,
+                    &mut told,
+                    format!("ZERO {k}"),
+                    format!("ZERO {} {name} {b:?}", st.name),
+                );
+            } else if b[0] < -1.
+                || b[1] < -1.
+                || b[0] + b[2] > size.0 + 1.
+                || b[1] + b[3] > size.1 + 1.
+            {
+                say(
+                    &mut out,
+                    &mut told,
+                    format!("OUT {k}"),
+                    format!("OUT {} {name} {b:?}", st.name),
+                );
+            }
+        }
+        for (i, (_, na, a)) in leaf.iter().enumerate() {
+            for (_, nb, b) in leaf.iter().skip(i + 1) {
+                let w = (a[0] + a[2]).min(b[0] + b[2]) - a[0].max(b[0]);
+                let hh = (a[1] + a[3]).min(b[1] + b[3]) - a[1].max(b[1]);
+                if w > 3. && hh > 3. {
+                    let (ka, kb) = (audit_norm(na), audit_norm(nb));
+                    say(
+                        &mut out,
+                        &mut told,
+                        format!("OVER {ka} {kb}"),
+                        format!("OVER {} {na} {a:?} / {nb} {b:?}", st.name),
+                    );
+                }
+            }
+        }
+        if !clicks {
+            drop(dir);
+            continue;
+        }
+        // Clicks: each kind of element once, then what a click brought, two levels deep.
+        let mut queue: VecDeque<(Vec<String>, String)> = VecDeque::new();
+        for (_, name, _) in &els {
+            let k = audit_norm(name);
+            if seen.insert(k.clone()) {
+                queue.push_back((vec![], k));
+            }
+        }
+        let mut since_fresh = 0;
+        let mut dirty = false;
+        while let Some((path, kind)) = queue.pop_front() {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&seen_path)
+            {
+                let _ = writeln!(f, "{kind}");
+            }
+            if deny.iter().any(|d| kind.contains(d)) {
+                let _ = writeln!(out, "SKIP {} {kind}", st.name);
+                continue;
+            }
+            if dirty || since_fresh > 12 {
+                drop(dir);
+                (dir, h, app, reset) = audit_fresh(cx, st, size);
+                dirty = false;
+                since_fresh = 0;
+            }
+            audit_apply(cx, h, &app, st, &reset);
+            let mut ok = true;
+            for p in &path {
+                let Some(pid) = find(cx, h, p) else {
+                    ok = false;
+                    break;
+                };
+                click(cx, h, pid);
+            }
+            let Some(id) = find(cx, h, &kind).filter(|_| ok) else {
+                let _ = writeln!(out, "LOST {} {kind} after {path:?}", st.name);
+                continue;
+            };
+            since_fresh += 1;
+            let before = audit_sig(cx, h, &app);
+            let data = audit_data(cx, &app);
+            let before_ids: BTreeSet<String> =
+                audit_elements(cx, h).into_iter().map(|e| e.1).collect();
+            let _ = std::fs::write(
+                &progress,
+                format!("STATE {n} {} CLICK {kind} after {path:?}\n", st.name),
+            );
+            let alive = click(cx, h, id);
+            let main = alive && app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_)));
+            if !main {
+                let _ = writeln!(out, "LEFT {} {kind} after {path:?}", st.name);
+                dirty = true;
+                continue;
+            }
+            let after = audit_sig(cx, h, &app);
+            if kind == "new-item" && std::env::var("AUDIT_DEBUG").is_ok() {
+                let _ = std::fs::write("/tmp/sig_before.txt", &before);
+                let _ = std::fs::write("/tmp/sig_after.txt", &after);
+            }
+            let data2 = audit_data(cx, &app);
+            if after == before && data2 == data {
+                let _ = writeln!(
+                    out,
+                    "DEAD {} {kind} after {path:?} [{}]",
+                    st.name,
+                    before.chars().take(70).collect::<String>()
+                );
+            } else if std::env::var("AUDIT_DEBUG").is_ok() {
+                let at = before
+                    .bytes()
+                    .zip(after.bytes())
+                    .position(|(a, b)| a != b)
+                    .unwrap_or(0);
+                let cut = |s: &str| {
+                    s.chars()
+                        .skip(at.saturating_sub(30))
+                        .take(90)
+                        .collect::<String>()
+                };
+                let _ = writeln!(out, "DIFF {kind}: {} / {}", cut(&before), cut(&after));
+            }
+            if path.len() < 2 {
+                for (_, nname, _) in audit_elements(cx, h) {
+                    let k = audit_norm(&nname);
+                    if !before_ids.contains(&nname) && seen.insert(k.clone()) {
+                        let mut p = path.clone();
+                        p.push(kind.clone());
+                        queue.push_back((p, k));
+                    }
+                }
+            }
+            if data2 != data {
+                let changed: Vec<&str> = data
+                    .iter()
+                    .zip(&data2)
+                    .filter(|(a, b)| a.1 != b.1)
+                    .map(|(a, _)| a.0)
+                    .collect();
+                let _ = cx.update_window(h.into(), |_, _, cx| {
+                    app.update(cx, |a, cx| a.undo_here(cx));
+                });
+                cx.run_until_parked();
+                let data3 = audit_data(cx, &app);
+                let left: Vec<&str> = data
+                    .iter()
+                    .zip(&data3)
+                    .filter(|(a, b)| a.1 != b.1)
+                    .map(|(a, _)| a.0)
+                    .collect();
+                if left.is_empty() {
+                    let _ = writeln!(out, "UNDONE {} {kind} {changed:?}", st.name);
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "NOUNDO {} {kind} after {path:?} changed={changed:?} left={left:?}",
+                        st.name
+                    );
+                    dirty = true;
+                }
+            }
+        }
+        drop(dir);
+    }
+    let _ = writeln!(out, "END");
+}
+
+/// Audit probes (09/12/2026): what Back, and Ctrl+Z, do after actions the audit suspected.
+/// Writes one line per probe to AUDIT_OUT; asserts nothing.
+#[gpui_kit::test]
+#[ignore = "audit tool: writes a report, asserts nothing"]
+fn audit_probes(cx: &mut TestAppContext) {
+    use cleis_app::screens::contacts::ContactFilter;
+    use gpui_kit::NavigationDirection;
+    use std::io::Write;
+    let out_path = std::env::var("AUDIT_OUT").unwrap_or_else(|_| "/tmp/probes.txt".into());
+    let mut out = std::fs::File::create(&out_path).unwrap();
+    let st = AuditState::default();
+    let (_dir, h, app, _reset) = audit_fresh(cx, &st, (1440., 900.));
+    let frame = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        let _ = cx.update_window(h.into(), |_, w, cx| w.render_frame(cx));
+        cx.run_until_parked();
+    };
+    let back = |cx: &mut TestAppContext| {
+        let _ = cx.update_window(h.into(), |_, _, cx| {
+            app.update(cx, |a, cx| {
+                a.navigate(NavigationDirection::Back, cx);
+            });
+        });
+        cx.run_until_parked();
+        let _ = cx.update_window(h.into(), |_, w, cx| w.render_frame(cx));
+        cx.run_until_parked();
+    };
+    let tab = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.tab,
+            _ => panic!(),
+        })
+    };
+    frame(cx);
+
+    // 1. Contacts: a sidebar filter, then Back.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    frame(cx);
+    act(cx, h, |w, cx| w.click("cf-fav", cx));
+    frame(cx);
+    let before = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.contacts_ui.filter.clone(),
+        _ => panic!(),
+    });
+    back(cx);
+    let after = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.contacts_ui.filter.clone(),
+        _ => panic!(),
+    });
+    let _ = writeln!(
+        out,
+        "NAV contacts-filter: Favorites chosen ({}), Back -> tab {:?}, filter back to All: {}",
+        before == ContactFilter::Favorites,
+        tab(cx),
+        after == ContactFilter::All,
+    );
+
+    // 2. Health: a kind of issue, then Back.
+    act(cx, h, |w, cx| w.click("tab-Health", cx));
+    frame(cx);
+    act(cx, h, |w, cx| w.click("st-weak", cx));
+    frame(cx);
+    back(cx);
+    let only_any = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => format!("{:?}", s.health.only),
+        _ => panic!(),
+    });
+    let _ = writeln!(
+        out,
+        "NAV health-filter: Back -> tab {:?}, issue shown {only_any}",
+        tab(cx)
+    );
+
+    // 3. Library: a file's viewer, then Back.
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    frame(cx);
+    let (page, file) = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => (
+            s.library.open,
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.meta.kind == cleis_core::library::NodeKind::File && n.meta.trashed.is_none()
+                })
+                .map(|(id, _)| *id),
+        ),
+        _ => panic!(),
+    });
+    if let Some(f) = file {
+        let _ = cx.update_window(h.into(), |_, _, cx| {
+            app.update(cx, |a, cx| a.open_file(f, cx))
+        });
+        frame(cx);
+        let open = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.library.files.viewer.is_some(),
+            _ => panic!(),
+        });
+        back(cx);
+        let (still, now_tab, now_page) = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => (s.library.files.viewer.is_some(), s.tab, s.library.open),
+            _ => panic!(),
+        });
+        let _ = writeln!(
+            out,
+            "NAV library-viewer: opened {open}, Back -> viewer still open {still}, tab {now_tab:?}, same page {}",
+            now_page == page
+        );
+    }
+
+    // 4. Vault: a custom column deleted, then Ctrl+Z.
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    frame(cx);
+    let cols = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.columns.len(),
+            _ => panic!(),
+        })
+    };
+    let n0 = cols(cx);
+    let _ = cx.update_window(h.into(), |_, _, cx| {
+        app.update(cx, |a, cx| {
+            if let Some(s) = a.session() {
+                let _ = cleis_core::column::add_custom(
+                    &mut s.columns,
+                    cleis_core::column::Table::Vault,
+                    "Audit",
+                    cleis_core::column::ColumnKind::Text,
+                    cleis_core::column::ColumnScope::AllSpaces,
+                );
+            }
+            a.save_columns(cx);
+        })
+    });
+    frame(cx);
+    let n1 = cols(cx);
+    let id = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s
+            .columns
+            .iter()
+            .find(|c| c.name == "Audit")
+            .map(|c| c.id.clone()),
+        _ => panic!(),
+    });
+    if let Some(id) = id {
+        let _ = cx.update_window(h.into(), |_, _, cx| {
+            app.update(cx, |a, cx| {
+                a.delete_column(cleis_core::column::Table::Vault, &id, cx)
+            })
+        });
+        frame(cx);
+        let n2 = cols(cx);
+        let _ = cx.update_window(h.into(), |_, _, cx| app.update(cx, |a, cx| a.undo_here(cx)));
+        frame(cx);
+        let _ = writeln!(
+            out,
+            "UNDO column-delete: columns {n0} -> {n1} (added) -> {n2} (deleted) -> {} after Ctrl+Z",
+            cols(cx)
+        );
+    }
+
+    // 5. Contacts: a change made there, then Ctrl+Z pressed in the Vault.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    frame(cx);
+    let contacts = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.contacts.len(),
+            _ => panic!(),
+        })
+    };
+    let c0 = contacts(cx);
+    act(cx, h, |w, cx| w.click("new-contact", cx));
+    frame(cx);
+    let c1 = contacts(cx);
+    for _ in 0..2 {
+        act(cx, h, |w, cx| w.press("escape", cx));
+    }
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    frame(cx);
+    let _ = cx.update_window(h.into(), |_, _, cx| app.update(cx, |a, cx| a.undo_here(cx)));
+    frame(cx);
+    let toast = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.toast.clone(),
+        _ => panic!(),
+    });
+    let _ = writeln!(
+        out,
+        "UNDO across-tabs: contacts {c0} -> {c1} (new contact) ; Ctrl+Z in the Vault -> contacts {}, toast {toast:?}, tab {:?}",
+        contacts(cx),
+        tab(cx)
+    );
+
+    // 6. The member menu's roles.
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    frame(cx);
+    act(cx, h, |w, cx| w.click("set-Members", cx));
+    frame(cx);
+    let member = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s
+            .org
+            .as_ref()
+            .and_then(|o| o.state.as_ref())
+            .and_then(|st| {
+                st.members
+                    .iter()
+                    .find(|m| m.name.starts_with("Hugo"))
+                    .map(|m| m.id)
+            }),
+        _ => panic!(),
+    });
+    if let Some(m) = member {
+        let a2 = app.clone();
+        let _ = cx.update_window(h.into(), move |_, window, cx| {
+            a2.update(cx, |a, cx| {
+                a.open_ctx(
+                    cleis_app::screens::ctx::CtxTarget::Member(m),
+                    gpui_kit::point(px(400.), px(300.)),
+                    window,
+                    cx,
+                )
+            });
+        });
+        frame(cx);
+        if window_has(cx, h, "cx-role") {
+            act(cx, h, |w, cx| w.click("cx-role", cx));
+            frame(cx);
+        }
+        let roles: Vec<String> = audit_elements(cx, h)
+            .into_iter()
+            .map(|e| e.1)
+            .filter(|n| n.starts_with("cx-role-"))
+            .collect();
+        let _ = writeln!(out, "ROLES member menu offers: {roles:?}");
+    }
+    // 7. Health: every password shown, the tab left by Back, then Health again.
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    frame(cx);
+    act(cx, h, |w, cx| w.click("tab-Health", cx));
+    frame(cx);
+    act(cx, h, |w, cx| w.click("health-eye-all", cx));
+    frame(cx);
+    let shown = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.health.reveal_all,
+        _ => panic!(),
+    });
+    back(cx);
+    let (t2, still) = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => (s.tab, s.health.reveal_all),
+        _ => panic!(),
+    });
+    let _ = writeln!(
+        out,
+        "HEALTH reveal: shown {shown}; after Back (tab {t2:?}) still shown {still}"
+    );
+    // 8. Library: pages made, then Ctrl+Z (a page undone may stay as a trashed node).
+    let _ = cx.update_window(h.into(), |_, window, cx| {
+        app.update(cx, |a, cx| {
+            a.open_tab(Tab::Library, None, cx);
+            cleis_app::demo::library_shot(a, "projects", window, cx);
+        })
+    });
+    frame(cx);
+    let live = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => (
+                s.library
+                    .nodes
+                    .values()
+                    .filter(|n| n.meta.trashed.is_none())
+                    .count(),
+                s.library.nodes.len(),
+            ),
+            _ => panic!(),
+        })
+    };
+    for id in ["lib-row-new", "lib-new"] {
+        let l0 = live(cx);
+        if !window_has(cx, h, id) {
+            let _ = writeln!(out, "UNDO library {id}: not shown");
+            continue;
+        }
+        act(cx, h, move |w, cx| w.click(id, cx));
+        frame(cx);
+        if id == "lib-new" && window_has(cx, h, "lib-new-go") {
+            act(cx, h, |w, cx| w.click("lib-new-go", cx));
+            frame(cx);
+        }
+        let l1 = live(cx);
+        for _ in 0..2 {
+            act(cx, h, |w, cx| w.press("escape", cx));
+        }
+        let _ = cx.update_window(h.into(), |_, _, cx| app.update(cx, |a, cx| a.undo_here(cx)));
+        frame(cx);
+        let l2 = live(cx);
+        let _ = writeln!(
+            out,
+            "UNDO library {id}: live pages / nodes {l0:?} -> {l1:?} -> after Ctrl+Z {l2:?}"
+        );
+    }
+    let _ = writeln!(out, "END");
+}

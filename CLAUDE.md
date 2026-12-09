@@ -661,3 +661,7 @@ exactement ceci (seul le numéro de version change) :
   essai `shared_sync_on_a_nas` (le faux WebDAV répond 409 sans MKCOL, liste en Depth 1).
   Versions d'un contact : `Contact::set_aside`, `use_contact_version` ; démo `--menu
   contact-version`.
+- Audit (09/12/2026, `docs/AUDIT-2026-12-09.md`) : `cargo test -p cleis-app --test e2e
+  audit_crawl -- --ignored` clique chaque élément de chaque état de démo (`AUDIT_STATES`,
+  `AUDIT_OUT`, `AUDIT_FROM` / `AUDIT_TO`, `AUDIT_SIZE`) et note DEAD / LOST / NOUNDO ;
+  `audit_probes` : Précédent / Suivant et Ctrl+Z ciblés. 3 s par clic : par tranches d'états.

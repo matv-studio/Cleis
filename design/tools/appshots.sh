@@ -97,7 +97,7 @@ for theme in ${THEMES:-dark}; do
   # 27/11/2026 (D-104): Microsoft and Google sync.
   shot "account-pick-microsoft-$theme" --demo --unlocked --tab settings --page account --menu pick-microsoft --theme $theme
   shot "cloud-microsoft-$theme" --demo --unlocked --tab settings --page account --menu cloud-microsoft --theme $theme
-  shot "cloud-google-$theme" --demo --welcome-signin --menu cloud-google --theme $theme
+  shot "welcome-cloud-google-$theme" --demo --welcome-signin --menu cloud-google --theme $theme
   shot "cloud-google-$theme" --demo --unlocked --tab settings --page account --menu cloud-google --theme $theme
   shot "account-onedrive-$theme" --demo --unlocked --tab settings --page account --menu onedrive --theme $theme
   shot "account-gdrive-$theme" --demo --unlocked --tab settings --page account --menu gdrive --theme $theme
@@ -140,7 +140,7 @@ for theme in ${THEMES:-dark}; do
   shot "merge-$theme" --demo --unlocked --tab contacts --page merge --theme $theme
   shot "health-$theme" --demo --unlocked --tab health --theme $theme
   shot "account-$theme" --demo --unlocked --tab settings --page account --theme $theme
-  shot "preferences-$theme" --demo --unlocked --tab settings --theme $theme
+  shot "settings-default-$theme" --demo --unlocked --tab settings --theme $theme
   shot "wheel-$theme" --demo --unlocked --tab settings --menu wheel --theme $theme
   shot "security-$theme" --demo --unlocked --tab settings --page security --theme $theme
   shot "parts-$theme" --demo --unlocked --tab settings --page security --menu parts --theme $theme
@@ -308,6 +308,17 @@ for theme in ${THEMES:-dark}; do
   shot "vault-tabs-settings-$theme" --demo --unlocked --two-orgs --tab settings --theme $theme
   shot "health-vault-$theme" --demo --unlocked --two-orgs --tab health --menu health-vault --theme $theme
   shot "confirm-remove-$theme" --demo --unlocked --tab settings --page members --menu confirm-remove --theme $theme
+  # Audit of 09/12/2026: states the demo knew and no capture took.
+  shot "member-device-$theme" --demo --unlocked --tab settings --page members --menu device --theme $theme
+  shot "member-device-code-$theme" --demo --unlocked --tab settings --page members --menu device-code --theme $theme
+  shot "cal-group-$theme" --demo --unlocked --tab calendar --menu group --theme $theme
+  shot "policy-tabs-$theme" --demo --unlocked --tab settings --page policy --menu policy-tabs --theme $theme
+  for m in update-log update-done update-failed; do
+    shot "server-$m-$theme" --demo --unlocked --tab settings --page server --menu $m --theme $theme
+  done
+  for f in block-menu-table block-menu-text plus plus-page table-in-page table-wide view-ctx; do
+    shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
+  done
 done
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then

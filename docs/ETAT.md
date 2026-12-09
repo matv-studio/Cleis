@@ -1,6 +1,10 @@
 # Cleis — état
 
 ## 09/12/2026 (0.4.1, D-232)
+- Audit complet (demande du 09/12 au soir) : rapport `docs/AUDIT-2026-12-09.md` (bugs, mise en
+  page, charte, animations, parité, Ctrl+Z, Précédent / Suivant ; lots A à E proposés, rien de
+  corrigé). Outils gardés : essais `audit_crawl` et `audit_probes` (`#[ignore]`) de
+  `tests/e2e.rs`, états ajoutés à `appshots.sh`. Parcours incomplet : calendrier et formulaires.
 - Serveur du NAS mis en 0.4.0 à la main (commande notée dans `CLAUDE.md`).
 - Planning édito Notion : fichier `Planning Edito RS.csv` (12 mois fusionnés, 99 publications) ;
   importé en 0.4.1, il donne un Social media planning complet (vues par mois, réseaux en
