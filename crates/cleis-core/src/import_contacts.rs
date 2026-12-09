@@ -342,6 +342,10 @@ const NOISE: &[&str] = &[
     "type de messagerie",
     "type de messagerie 2",
     "type de messagerie 3",
+    // The new Outlook in French (09/12/2026): "courrier" for e-mail.
+    "type de courrier",
+    "type de courrier 2",
+    "type de courrier 3",
     "e-mail display name",
     "e-mail 2 display name",
     "e-mail 3 display name",
@@ -485,7 +489,13 @@ fn known(header: &str) -> Option<Target> {
 fn heuristic(h: &str) -> Option<Target> {
     let has = |w: &str| h.contains(w);
     let k = kind_in(h);
-    if has("e-mail") || has("email") || has("courriel") || has("messagerie") || h == "mail" {
+    if has("e-mail")
+        || has("email")
+        || has("courriel")
+        || has("messagerie")
+        || has("adresse de courrier")
+        || h == "mail"
+    {
         // "E-mail 2 Address", "Adresse de messagerie 3", "Secondary Email".
         let label = if k != Kind::None {
             email_label(k)
@@ -548,6 +558,24 @@ fn heuristic(h: &str) -> Option<Target> {
     part.map(|part| Target::Address {
         slot: slot_label(k).into(),
         part,
+    })
+}
+
+/// The e-mail address in a value: itself, or between brackets after a name.
+fn email_in(v: &str) -> Option<String> {
+    let v = v.trim();
+    if !v.contains('@') {
+        return None;
+    }
+    if let (Some(a), Some(b)) = (v.rfind('('), v.rfind(')'))
+        && a < b
+        && v[a + 1..b].contains('@')
+    {
+        return Some(v[a + 1..b].trim().to_owned());
+    }
+    v.split_whitespace().find(|w| w.contains('@')).map(|w| {
+        w.trim_matches(|c| matches!(c, '<' | '>' | ',' | ';'))
+            .to_owned()
     })
 }
 
@@ -646,10 +674,22 @@ pub fn preview(data: &str) -> Result<Preview, csv::Error> {
         .map(|(i, h)| {
             let vals = column(i);
             let mut target = known(h).unwrap_or_else(|| Target::Field(h.trim().to_owned()));
-            // Outlook's "Title" (Mr, Ms) beside its "Job Title".
+            // Outlook's "Title" (Mr, Ms) beside its "Job Title"; the new Outlook in French names
+            // both "Titre", the first being the Mr, Ms one (09/12/2026).
+            let titles = folded
+                .iter()
+                .filter(|x| matches!(x.as_str(), "title" | "titre"))
+                .count();
+            let first_title = folded
+                .iter()
+                .position(|x| matches!(x.as_str(), "title" | "titre"))
+                == Some(i);
             if target == Target::JobTitle
                 && matches!(fold(h).as_str(), "title" | "titre")
-                && (has("job title") || has("fonction") || honorifics(&vals))
+                && (has("job title")
+                    || has("fonction")
+                    || honorifics(&vals)
+                    || (titles > 1 && first_title))
             {
                 target = Target::Prefix;
             }
@@ -940,7 +980,9 @@ pub fn build(p: &Preview, space: SpaceId, cols: &mut Vec<ColumnDef>) -> ContactI
                 Target::JobTitle => c.job_title = v.to_owned(),
                 Target::Email { label, group } => {
                     let l = label_for(group, false).unwrap_or_else(|| label.clone());
-                    for e in many() {
+                    // An address, or a name with it ("Ann Lee (ann@x.com)"); an Exchange path
+                    // (Outlook's "EX" addresses) is no address.
+                    for e in many().iter().filter_map(|e| email_in(e)) {
                         if !c.emails.iter().any(|x| x.value.eq_ignore_ascii_case(&e)) {
                             c.emails.push(Labeled::new(&l, e));
                         }
@@ -1112,6 +1154,29 @@ mod tests {
             .find(|m| m.header == header)
             .map(|m| m.target.clone())
             .unwrap()
+    }
+
+    #[test]
+    fn new_outlook_in_french() {
+        // Two "Titre" columns (Mr, Ms first, then the job), e-mail as "Adresse de courrier",
+        // Exchange paths with the address only in the full name (09/12/2026).
+        let csv = "Titre,Prénom,Nom,Société,Titre,Adresse de courrier,Type de courrier,Nom complet de l'adresse de courrier,Tél. mobile\n\
+,Camille,Dubois,Example Print,Account manager,camille@example-print.com,SMTP,Camille Dubois (camille@example-print.com),+33 6 99 00 12 35\n\
+,Ann,Lee,Example Studio,Producer,/o=Org/ou=Exchange/cn=Recipients/cn=abc,EX,Ann Lee (ann@example-studio.com),\n";
+        let p = preview(csv).unwrap();
+        assert_eq!(p.mappings[0].target, Target::Prefix);
+        assert_eq!(p.mappings[4].target, Target::JobTitle);
+        assert_eq!(target_of(&p, "Type de courrier"), Target::Skip);
+        let mut cols = vec![];
+        let r = build(&p, SpaceId::new(), &mut cols);
+        assert!(r.new_fields.is_empty());
+        let c = &r.contacts[0];
+        assert_eq!(c.job_title, "Account manager");
+        assert_eq!(c.emails.len(), 1);
+        assert_eq!(c.emails[0].value, "camille@example-print.com");
+        let a = &r.contacts[1];
+        assert_eq!(a.emails.len(), 1);
+        assert_eq!(a.emails[0].value, "ann@example-studio.com");
     }
 
     #[test]
