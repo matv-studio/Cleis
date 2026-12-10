@@ -1,5 +1,5 @@
 ﻿# Cleis: tests of a commit on the user's machines (D-188), run on the PC: Windows (cargo test
-# --workspace on the PC), then Mac Intel on the iMac (host `imac` in ~/.ssh/config): every crate
+# --workspace on the PC) and, at the same time, Mac Intel on the iMac (host `imac` in ~/.ssh/config): every crate
 # but the app's window tests (tests/e2e.rs, tests/org.rs, tests/cloud.rs), which have never had
 # a macOS baseline and fail over SSH (keychain locked, typed password refused: D-188, open item).
 # Usage: check.ps1 -Sha <commit> [-Mac imac-wifi]     Logs: C:\MATV_LOCAL\_Interne\_ci\cleis\tests\<short sha>\
@@ -14,7 +14,16 @@ $ok = $true
 # cargo's count ("Building [...] N/M") in the logs, for the windows that follow them (07/12/2026).
 $env:CARGO_TERM_PROGRESS_WHEN = 'always'; $env:CARGO_TERM_PROGRESS_WIDTH = '100'
 $live = 'Documents/MATV_LOCAL/Cleis/mac-live.sh'; $liveLog = '~/Documents/MATV_LOCAL/Cleis/build-live.log'
-Write-Output "== $(Get-Date -Format HH:mm:ss) Windows tests"
+# 10/12/2026 (asked by the user): the Mac tests run beside the Windows ones, not after them.
+Write-Output "== $(Get-Date -Format HH:mm:ss) Windows and Mac tests (side by side)"
+$macJob = Start-Job -ArgumentList $Mac, $Sha, $here, $logs, $live, $liveLog -ScriptBlock {
+  param($Mac, $Sha, $here, $logs, $live, $liveLog)
+  $ErrorActionPreference = 'Continue'
+  scp -q "$here\mac-live.sh" "${Mac}:$live"
+  ssh $Mac "bash ~/$live open $liveLog 'Cleis tests $($Sha.Substring(0, 7))' 1"
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --force --tags origin && git checkout --quiet --force $Sha && bash ~/$live run $liveLog 'Mac tests' bash -c 'caffeinate -i cargo test --workspace --exclude cleis-app --locked --no-fail-fast && caffeinate -i cargo test -p cleis-app --lib --locked' && bash ~/$live finish $liveLog 0" *>&1 | Out-File -Encoding utf8 "$logs\mac.log"
+  if ($LASTEXITCODE -eq 0) { 'MAC-OK' }
+}
 try {
   # Tee: the lines also in this run's own log, followed by watch.ps1.
   & "$here\win-build.ps1" -Sha $Sha -Mode tests *>&1 | Tee-Object -FilePath "$logs\windows.log"
@@ -23,10 +32,8 @@ try {
   "$_" | Out-File -Append -Encoding utf8 "$logs\windows.log"
   $ok = $false; Write-Output 'Windows: FAILED'
 }
-Write-Output "== $(Get-Date -Format HH:mm:ss) Mac tests"
-scp -q "$here\mac-live.sh" "${Mac}:$live"
-ssh $Mac "bash ~/$live open $liveLog 'Cleis tests $($Sha.Substring(0, 7))' 1"
-ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --force --tags origin && git checkout --quiet --force $Sha && bash ~/$live run $liveLog 'Mac tests' bash -c 'caffeinate -i cargo test --workspace --exclude cleis-app --locked --no-fail-fast && caffeinate -i cargo test -p cleis-app --lib --locked' && bash ~/$live finish $liveLog 0" *>&1 | Tee-Object -FilePath "$logs\mac.log"
-if ($LASTEXITCODE -ne 0) { $ok = $false; Write-Output 'Mac: FAILED' } else { Write-Output 'Mac: ok' }
+Write-Output "== $(Get-Date -Format HH:mm:ss) waiting for the Mac tests"
+$macDone = @(Receive-Job $macJob -Wait -AutoRemoveJob 2>&1)
+if ($macDone -notcontains 'MAC-OK') { $ok = $false; Write-Output 'Mac: FAILED'; $macDone } else { Write-Output 'Mac: ok' }
 Get-ChildItem $logs | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 4 }
 if (-not $ok) { exit 1 }

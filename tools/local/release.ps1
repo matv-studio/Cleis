@@ -1,7 +1,7 @@
 ﻿# Cleis: a version built on the user's machines (D-188), run on the PC:
-#   Linux servers + QNAP (WSL), Windows installer (PC), server archive with the Windows server (WSL),
-#   both Mac disk images (iMac,
-#   over SSH: host `imac` in ~/.ssh/config), SHA256SUMS, then the DRAFT release (gh, published by a
+#   Linux servers + QNAP (WSL), then the Windows installer (PC) and both Mac disk images (iMac, at
+#   the same time since 10/12/2026; iMac over SSH: host `imac` in ~/.ssh/config), server archive
+#   with the Windows and macOS servers (WSL), SHA256SUMS, then the DRAFT release (gh, published by a
 #   person). The tag must exist already (tag.yml, author Claude).
 # Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft] [-Mac imac-wifi]
 #   -Tests: run the Windows and Mac tests first (check.ps1); -NoDraft: build only;
@@ -54,24 +54,37 @@ $wslHere = '/mnt/' + $ci.Substring(0, 1).ToLower() + ($ci.Substring(2) -replace 
 wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' $sha '$wslOut'"
 Check 'Linux build'
 
-Step 'Windows'
-& "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist" -WinServer "$out\win-server"; Check 'Windows build'
-
-# The iMac's output folder of this version starts empty: a disk image of an earlier build of the
-# same version (tag removed and set again) would come back with the new ones.
-ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "rm -rf ~/Documents/MATV_LOCAL/Cleis/$Version"; Check 'iMac reachable'
-# 07/12/2026: the Mac builds also in a Terminal window on the iMac (mac-live.sh, this script's copy).
-$live = 'Documents/MATV_LOCAL/Cleis/mac-live.sh'; $liveLog = '~/Documents/MATV_LOCAL/Cleis/build-live.log'
-scp -q "$here\mac-live.sh" "${Mac}:$live"; Check 'mac-live.sh to the iMac'
-ssh $Mac "bash ~/$live open $liveLog 'Cleis $Version' 2"
-foreach ($label in 'apple-silicon', 'intel') {
-  Step "Mac $label (iMac)"
-  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
-  scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
-  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && bash ~/$live run $liveLog 'Mac $label' tools/local/mac-package.sh $label ../$Version/server ../$Version/dist"
-  Check "Mac $label"
+# 10/12/2026 (asked by the user): the Macs build on the iMac while Windows builds on the PC (both
+# wait for the Linux servers only). The two Macs stay one after the other: one checkout, one target.
+$macJob = Start-Job -ArgumentList $Mac, $Version, $out, $here, $imacRepo, $sha -ScriptBlock {
+  param($Mac, $Version, $out, $here, $imacRepo, $sha)
+  $ErrorActionPreference = 'Continue'
+  function Check([string] $what) { if ($LASTEXITCODE -ne 0) { throw "failed: $what (exit $LASTEXITCODE)" } }
+  # The iMac's output folder of this version starts empty: a disk image of an earlier build of the
+  # same version (tag removed and set again) would come back with the new ones.
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "rm -rf ~/Documents/MATV_LOCAL/Cleis/$Version"; Check 'iMac reachable'
+  # 07/12/2026: the Mac builds also in a Terminal window on the iMac (mac-live.sh, this script's copy).
+  $live = 'Documents/MATV_LOCAL/Cleis/mac-live.sh'; $liveLog = '~/Documents/MATV_LOCAL/Cleis/build-live.log'
+  scp -q "$here\mac-live.sh" "${Mac}:$live"; Check 'mac-live.sh to the iMac'
+  ssh $Mac "bash ~/$live open $liveLog 'Cleis $Version' 2"
+  foreach ($label in 'apple-silicon', 'intel') {
+    "== $(Get-Date -Format HH:mm:ss) Mac $label (iMac)"
+    ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
+    scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
+    ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && bash ~/$live run $liveLog 'Mac $label' tools/local/mac-package.sh $label ../$Version/server ../$Version/dist" *>&1 | Out-File -Append -Encoding utf8 "$out\mac.log"
+    Check "Mac $label"
+  }
+  ssh $Mac "bash ~/$live finish $liveLog 0"
+  'MAC-OK'
 }
-ssh $Mac "bash ~/$live finish $liveLog 0"
+Step 'Windows (the Macs build at the same time on the iMac)'
+& "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist" -WinServer "$out\win-server"
+if ($LASTEXITCODE -ne 0) { Stop-Job $macJob; throw "failed: Windows build (exit $LASTEXITCODE)" }
+
+Step 'Waiting for the Macs'
+$macDone = @(Receive-Job $macJob -Wait -AutoRemoveJob 2>&1)
+$macDone
+if ($macDone -notcontains 'MAC-OK') { throw 'failed: Mac builds (see mac.log)' }
 scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*-$short-*.dmg" "$out\dist\"; Check 'disk images from the iMac'
 # 04/12/2026 (mockup 60b): the macOS servers, for the server archive (made after the Macs).
 New-Item -ItemType Directory -Force "$out\mac-server\macos-x64", "$out\mac-server\macos-arm64" | Out-Null
