@@ -313,6 +313,17 @@ pub fn import_linked(
                 .map(|(k, f)| (clean_name(stem_of(k).0), *f))
                 .collect();
             let (table, rows) = social_from(id, &title, parent, &text, &rows_md, tr, people)
+                .or_else(|| {
+                    projects_from(
+                        id,
+                        &title,
+                        parent,
+                        &text,
+                        &rows_md,
+                        tr,
+                        Links { people, contacts },
+                    )
+                })
                 .unwrap_or_else(|| {
                     table_from(
                         id,
@@ -827,6 +838,259 @@ fn social_from(
     let name = |y: i64, m: u32| format!("{} {y}", tr(crate::work::MONTHS[m as usize - 1]));
     for v in crate::library::missing_month_views(&t.views(), dates, &name) {
         let _ = t.put_view(&v);
+    }
+    Some((t, rows))
+}
+
+/// The field of a project table a column stands for (English or French, 10/12/2026).
+fn project_role(header: &str) -> Option<&'static str> {
+    Some(match plain(header).as_str() {
+        "projet" | "project" | "nom" | "name" | "titre" | "title" => TITLE,
+        "dossier" | "no" | "no." | "n°" | "numero" | "number" | "job" => "no",
+        "client" | "clients" | "customer" => "client",
+        "statut" | "status" | "etat" | "avancement" | "stage" => "status",
+        "facturation" | "billing" | "invoicing" => "billing",
+        "personne assignee" | "personnes" | "assigned to" | "people" | "equipe" | "team" => {
+            "people"
+        }
+        "typologie" | "type" => "type",
+        "echeance" | "due" | "date limite" | "deadline" => "due",
+        "budget" => "budget",
+        _ => return None,
+    })
+}
+
+/// The template's own option a value is (`En cours` → In progress, `Facturé` → Billed).
+fn project_option(field: &str, v: &str) -> Option<&'static str> {
+    let v = plain(v);
+    Some(match (field, v.as_str()) {
+        ("status", "a faire" | "a venir" | "a faire - a venir" | "to do" | "todo") => "To do",
+        ("status", "pas commence" | "not started" | "nouveau" | "new") => "To do",
+        ("status", "en cours" | "in progress" | "doing") => "In progress",
+        ("status", "stand-by" | "standby" | "en pause" | "en attente" | "on hold") => "Stand-by",
+        ("status", "termine" | "fini" | "done" | "livre" | "complete") => "Done",
+        ("billing", "ne pas facturer" | "non facturable" | "not billable") => "Not billable",
+        ("billing", "a facturer" | "to bill") => "To bill",
+        ("billing", "facture" | "billed" | "paye" | "paid") => "Billed",
+        ("type", "projet" | "project") => "Project",
+        ("type", "appel d'offre" | "appel d'offres" | "appel doffre" | "ao" | "tender") => "Tender",
+        _ => return None,
+    })
+}
+
+/// A Notion export of projects (10/12/2026, user's request): a table with a status and a client
+/// or a job number becomes Cleis' project table — its fields (No., Client, Status, Billing,
+/// People, Due, Tasks), views and row pages. Clients that are contacts are linked, people that
+/// are members too; the others stay as typed.
+fn projects_from(
+    id: PageId,
+    title: &str,
+    parent: Option<PageId>,
+    text: &str,
+    rows_md: &BTreeMap<String, &File>,
+    tr: &dyn Fn(&str) -> String,
+    links: Links,
+) -> Option<(PageDoc, Vec<PageDoc>)> {
+    let Links { people, contacts } = links;
+    let mut rdr = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    let headers: Vec<String> = rdr
+        .headers()
+        .ok()?
+        .iter()
+        .map(|x| x.trim().to_owned())
+        .collect();
+    let lines: Vec<Vec<String>> = rdr
+        .records()
+        .filter_map(Result::ok)
+        .map(|r| r.iter().map(|c| c.trim().to_owned()).collect())
+        .filter(|l: &Vec<String>| l.iter().any(|c| !c.is_empty()))
+        .collect();
+    let mut role: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for (i, h) in headers.iter().enumerate() {
+        if let Some(r) = project_role(h) {
+            role.entry(r).or_insert(i);
+        }
+    }
+    role.entry(TITLE).or_insert(0);
+    if !(role.contains_key("status") && (role.contains_key("no") || role.contains_key("client"))) {
+        return None;
+    }
+    let mut opts = templates::options(Template::ProjectTable, "EUR", tr)?;
+    // Type and Budget shown when the export has them.
+    for (f, on) in opts.fields.iter_mut() {
+        if role.contains_key(f.id.as_str()) {
+            *on = true;
+        }
+    }
+    let t = templates::build(Template::ProjectTable, id, title, parent, Some(&opts), tr);
+    let cell = |l: &Vec<String>, r: &str| -> String {
+        role.get(r)
+            .and_then(|i| l.get(*i))
+            .cloned()
+            .unwrap_or_default()
+    };
+    // Choices: the template's, then each other value met.
+    let mut options: BTreeMap<&str, Vec<Choice>> = BTreeMap::new();
+    for f in t.fields() {
+        if let FieldKind::Choice { options: o } = f.kind
+            && let Some(k) = ["status", "billing", "type"]
+                .into_iter()
+                .find(|k| *k == f.id)
+        {
+            options.insert(k, o);
+        }
+    }
+    let label_of = |field: &str, v: &str| -> String {
+        project_option(field, v).map_or_else(|| v.to_owned(), tr)
+    };
+    for l in &lines {
+        for (field, o) in options.iter_mut() {
+            let v = cell(l, field);
+            if v.is_empty() {
+                continue;
+            }
+            let label = label_of(field, &v);
+            if !o.iter().any(|c| plain(&c.label) == plain(&label)) {
+                o.push(Choice::new(&label, None));
+            }
+        }
+    }
+    for mut f in t.fields() {
+        if let Some(o) = options.get(f.id.as_str()) {
+            f.kind = FieldKind::Choice { options: o.clone() };
+            let _ = t.put_field(&f);
+        }
+    }
+    let pick = |field: &str, v: &str| -> Option<String> {
+        let label = label_of(field, v);
+        options
+            .get(field)?
+            .iter()
+            .find(|c| plain(&c.label) == plain(&label))
+            .map(|c| c.id.clone())
+    };
+    if let Some(i) = role.get(TITLE) {
+        let mut f = t.fields().into_iter().find(|f| f.id == TITLE)?;
+        f.name = headers[*i].clone();
+        let _ = t.put_field(&f);
+    }
+    let parts = |v: &str| -> Vec<String> {
+        v.split(',')
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .collect()
+    };
+    // People no member is: a text column of names.
+    let person: Vec<(Vec<MemberId>, Vec<String>)> = lines
+        .iter()
+        .map(|l| {
+            let mut ids = vec![];
+            let mut names = vec![];
+            for n in parts(&cell(l, "people")) {
+                match people(&n) {
+                    Some(m) if !ids.contains(&m) => ids.push(m),
+                    Some(_) => {}
+                    None => names.push(n),
+                }
+            }
+            (ids, names)
+        })
+        .collect();
+    let person_text = person.iter().any(|(_, n)| !n.is_empty()).then(|| {
+        let name = role
+            .get("people")
+            .map_or_else(|| tr("People"), |i| headers[*i].clone());
+        let f = Field {
+            id: new_id(),
+            name: format!("{name} ({})", tr("names")),
+            kind: FieldKind::Text,
+            width: None,
+        };
+        let _ = t.put_field(&f);
+        f.id
+    });
+    // The other columns, typed from their values; remarks as free text.
+    let taken: Vec<usize> = role.values().copied().collect();
+    let mut extra: Vec<(usize, Field)> = vec![];
+    for (i, h) in headers.iter().enumerate() {
+        if taken.contains(&i) || h.is_empty() {
+            continue;
+        }
+        let values: Vec<&str> = lines
+            .iter()
+            .map(|l| l.get(i).map(String::as_str).unwrap_or(""))
+            .filter(|v| !v.is_empty())
+            .collect();
+        // An empty column, or Notion's own "État" left at its first value: not kept.
+        if values.is_empty() {
+            continue;
+        }
+        let notes = matches!(
+            plain(h).as_str(),
+            "remarques" | "remarque" | "remarks" | "notes" | "note" | "comments" | "commentaires"
+        );
+        let f = Field {
+            id: new_id(),
+            name: h.clone(),
+            kind: if notes {
+                FieldKind::Text
+            } else {
+                guess_kind(h, &values)
+            },
+            width: None,
+        };
+        let _ = t.put_field(&f);
+        extra.push((i, f));
+    }
+    let fields = t.fields();
+    let kind_of = |id: &str| fields.iter().find(|f| f.id == id).map(|f| f.kind.clone());
+    let mut rows = vec![];
+    for (n, l) in lines.iter().enumerate() {
+        let name = cell(l, TITLE)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let r = templates::new_row(&t, PageId::new(), &name);
+        let _ = r.set_order(n as f64);
+        let no = cell(l, "no");
+        if !no.is_empty() {
+            let c = no
+                .replace([' ', '\u{a0}'], "")
+                .parse::<f64>()
+                .map_or_else(|_| Cell::Text(no.clone()), Cell::Number);
+            let _ = r.set_cell("no", Some(&c));
+        }
+        let client = cell(l, "client");
+        if !client.is_empty() {
+            // Not a contact (a brand…): the name as typed (D-154).
+            let c = contacts(&client).map_or_else(|| Cell::Text(client.clone()), Cell::Contact);
+            let _ = r.set_cell("client", Some(&c));
+        }
+        for field in ["status", "billing", "type"] {
+            if let Some(c) = pick(field, &cell(l, field)) {
+                let _ = r.set_cell(field, Some(&Cell::Choice(c)));
+            }
+        }
+        if let Some(d) = date_of(&cell(l, "due")) {
+            let _ = r.set_cell("due", Some(&Cell::Date(d)));
+        }
+        let (ids, names) = &person[n];
+        if !ids.is_empty() {
+            let _ = r.set_cell("people", Some(&Cell::People(ids.clone())));
+        }
+        if let (Some(f), false) = (&person_text, names.is_empty()) {
+            let _ = r.set_cell(f, Some(&Cell::Text(names.join(", "))));
+        }
+        for (i, f) in &extra {
+            let v = l.get(*i).map(String::as_str).unwrap_or("");
+            if let Some(c) = kind_of(&f.id).and_then(|k| cell_for(&k, v)) {
+                let _ = r.set_cell(&f.id, Some(&c));
+            }
+        }
+        row_blocks(&r, &name, &headers, rows_md);
+        rows.push(r);
     }
     Some((t, rows))
 }
@@ -1434,6 +1698,61 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].children.len(), 2);
         assert_eq!(blocks[0].children[1].text, "Non");
+    }
+
+    #[test]
+    fn a_project_table() {
+        let lea = MemberId::new();
+        let client = ContactId::new();
+        let id = "caff503e1d0642229580a0740c1a5c88";
+        let csv = "Projet,Dossier,Client,Statut,Facturation,Personne assignée,Typologie,Échéance,Commentaires\nCampagne sécurité,5738,Example Trucks,En cours,Ne pas facturer,\"Lea Martin, Paul Inconnu\",Projet,,yoan + rox\nTerritoire de marque,,Example Watches,A faire - A venir,Facturé,Lea Martin,Appel d'offre,30 mars 2026,\nEmob,5534,Example Trucks,Stand-by,Ne pas facturer,,Projet,,\n";
+        let files = vec![f(&format!("Projets Stratégie {id}_all.csv"), csv)];
+        let out = import_linked(
+            &files,
+            &|x| x.to_owned(),
+            &|n| (n == "Lea Martin").then_some(lea),
+            &|n| (n == "Example Trucks").then_some(client),
+        );
+        let t = &out.pages[0];
+        let fields = t.fields();
+        assert!(crate::library::is_projects(&fields), "Cleis' project table");
+        let field = |id: &str| fields.iter().find(|x| x.id == id).unwrap().clone();
+        let label = |fid: &str, c: Option<Cell>| -> String {
+            let Some(Cell::Choice(o)) = c else {
+                return String::new();
+            };
+            match field(fid).kind {
+                FieldKind::Choice { options } => {
+                    options.into_iter().find(|x| x.id == o).unwrap().label
+                }
+                _ => String::new(),
+            }
+        };
+        let rows = &out.pages[1..];
+        assert_eq!(rows[0].cell("no"), Some(Cell::Number(5738.)));
+        assert_eq!(rows[0].cell("client"), Some(Cell::Contact(client)));
+        assert_eq!(
+            rows[1].cell("client"),
+            Some(Cell::Text("Example Watches".into()))
+        );
+        assert_eq!(label("status", rows[0].cell("status")), "In progress");
+        assert_eq!(label("status", rows[1].cell("status")), "To do");
+        assert_eq!(label("status", rows[2].cell("status")), "Stand-by");
+        assert_eq!(label("billing", rows[0].cell("billing")), "Not billable");
+        assert_eq!(label("billing", rows[1].cell("billing")), "Billed");
+        assert_eq!(label("type", rows[1].cell("type")), "Tender");
+        assert_eq!(rows[0].cell("people"), Some(Cell::People(vec![lea])));
+        assert!(rows[1].cell("due").is_some());
+        let names = fields.iter().find(|x| x.name.ends_with("(names)")).unwrap();
+        assert_eq!(
+            rows[0].cell(&names.id),
+            Some(Cell::Text("Paul Inconnu".into()))
+        );
+        let notes = fields.iter().find(|x| x.name == "Commentaires").unwrap();
+        assert_eq!(
+            rows[0].cell(&notes.id),
+            Some(Cell::Text("yoan + rox".into()))
+        );
     }
 
     #[test]

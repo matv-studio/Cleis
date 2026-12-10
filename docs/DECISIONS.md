@@ -3297,6 +3297,13 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   devient People. Une liste courte séparée par des virgules dont les éléments reviennent
   devient des étiquettes (Multi). Une sous-liste reste sous son élément (elle était aplatie).
   Aucun contact n'est créé par l'import.
+  Tableau de projets (demande de 18:01, export « Projets Stratégie ») : une table Notion avec un
+  statut et un client ou un numéro de dossier devient le tableau de projets de Cleis
+  (`projects_from`, `project_role`, `project_option`) : Dossier → No., Client → Client (contact
+  lié ou nom tel quel), Statut → Status (À faire, En cours, Stand-by, Terminé), Facturation →
+  Billing, Personne assignée → People (membres ; les autres dans une colonne « (names) »),
+  Typologie → Type (Projet, Appel d'offre → Tender), Échéance → Due ; Commentaires en texte ; une
+  colonne vide n'est pas reprise.
 - **D-244 (10/12/2026, maquettes 73d-73f validées) — compte professionnel, boîte partagée.**
   Settings › Server : carte « Sign-in methods » (Microsoft, Google : Set up / Edit ; SMS :
   interrupteur, la passerelle reste dans `cleis-server.toml`). La fenêtre d'un fournisseur
