@@ -2376,7 +2376,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     // Mockup 66b: the filter in place of Weekends; the two side buttons kept (07/12/2026).
     let fixed =
         24. + 36. + 36. + (txt("Today") + 32.) + 72. + seg(&["Day", "Week", "Month"]) + 8. * 8.;
-    let views_full = seg(&["Grid", "Team"]);
+    let views_full = seg(&["Planning", "Team"]);
     let views_icons = 70.;
     let weekends_full = 36.;
     let search_full = if has_search { 208. } else { 0. };
@@ -2420,9 +2420,10 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             crate::ui::seg_option("view-grid", t, view != "team")
                 .when(icons_only, |d| {
                     d.child(icon("grid", 14., t.text_muted))
-                        .tooltip(tip(tr("Grid")))
+                        .tooltip(tip(tr("Planning")))
                 })
-                .when(!icons_only, |d| d.child(tr("Grid")))
+                // 10/12/2026 (user's request): "Planning", not "Grid".
+                .when(!icons_only, |d| d.child(tr("Planning")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.calendar_prefs_with(|p| p.view = "grid".into(), cx)
                 }))

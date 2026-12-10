@@ -1315,7 +1315,7 @@ fn person_line(
         * 60) as f32;
     let fill = (minutes as f32 / room).min(1.);
     let on = me || shown.contains(&m);
-    let mut row = div()
+    let row = div()
         .flex()
         .flex_none()
         .min_h(px(64.))
@@ -1399,8 +1399,56 @@ fn person_line(
                         ),
                 ),
         );
+    // 10/12/2026 (user's request): a task over several days is one block over them, as in the
+    // Planning; the others in each day's cell, under the blocks' lines.
+    let tasks = !s.prefs.calendar.no_tasks;
+    let spread =
+        |k: &&cleis_core::Task| k.span() > 0 && k.repeat == cleis_core::work::Repeat::Never;
+    let mut mine: Vec<&cleis_core::Task> = s
+        .agenda
+        .tasks
+        .iter()
+        .filter(|k| {
+            tasks
+                && spread(k)
+                && !s.hides("calendar", k.space)
+                && (k.done_by(m) || (me && !is_calendar(&s.agenda, k.space)))
+        })
+        .collect();
+    mine.sort_by_key(|k| (k.day, std::cmp::Reverse(k.span()), k.created));
+    // Each block on the first line free over its days.
+    let mut lanes: Vec<Vec<(usize, usize)>> = vec![];
+    let mut blocks: Vec<(&cleis_core::Task, usize, usize, usize)> = vec![];
+    for k in mine {
+        let (Some(a), Some(b)) = (k.day, k.last_day()) else {
+            continue;
+        };
+        let at: Vec<usize> = days
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| **d >= a && **d <= b)
+            .map(|(i, _)| i)
+            .collect();
+        let (Some(&i0), Some(&i1)) = (at.first(), at.last()) else {
+            continue;
+        };
+        let lane = lanes
+            .iter()
+            .position(|l| l.iter().all(|(x, y)| i1 < *x || i0 > *y))
+            .unwrap_or_else(|| {
+                lanes.push(vec![]);
+                lanes.len() - 1
+            });
+        lanes[lane].push((i0, i1));
+        blocks.push((k, i0, i1, lane));
+    }
+    let spans: std::collections::BTreeSet<cleis_core::TaskId> =
+        blocks.iter().map(|(k, ..)| k.id).collect();
+    const LANE_H: f32 = 27.;
+    let top = lanes.len() as f32 * LANE_H;
+    let mut cells = div().flex_1().min_w_0().flex().relative();
     for (i, &day) in days.iter().enumerate() {
-        let mut cell = day_cell(t, i + 1 < days.len());
+        let mut cell = day_cell(t, i + 1 < days.len()).pt(px(4. + top));
         // 08/12/2026 (user's request): the Team view shows tasks only.
         for e in s
             .agenda
@@ -1422,13 +1470,13 @@ fn person_line(
             ));
         }
         // The filter's Tasks unticked (07/12/2026): events only.
-        let tasks = !s.prefs.calendar.no_tasks;
-        for k in s
-            .agenda
-            .tasks
-            .iter()
-            .filter(|k| tasks && k.on(day) && k.done_by(m) && !s.hides("calendar", k.space))
-        {
+        for k in s.agenda.tasks.iter().filter(|k| {
+            tasks
+                && k.on(day)
+                && k.done_by(m)
+                && !s.hides("calendar", k.space)
+                && !spans.contains(&k.id)
+        }) {
             cell = cell.child(team_card(
                 &lane,
                 s,
@@ -1468,6 +1516,7 @@ fn person_line(
                     && k.on(day)
                     && !is_calendar(&s.agenda, k.space)
                     && !s.hides("calendar", k.space)
+                    && !spans.contains(&k.id)
             }) {
                 cell = cell.child(team_card(
                     &lane,
@@ -1501,9 +1550,37 @@ fn person_line(
                 ));
             }
         }
-        row = row.child(cell);
+        cells = cells.child(cell);
     }
-    row
+    let n = days.len().max(1) as f32;
+    for (k, i0, i1, ln) in blocks {
+        cells = cells.child(
+            div()
+                .absolute()
+                .top(px(4. + ln as f32 * LANE_H))
+                .left(gpui_kit::relative(i0 as f32 / n))
+                .w(gpui_kit::relative((i1 - i0 + 1) as f32 / n))
+                .px(px(4.))
+                .child(team_card(
+                    &lane_key(&lane, i0),
+                    s,
+                    t,
+                    &k.title,
+                    k.duration.map(work::duration),
+                    k.colour,
+                    None,
+                    Some(k.id),
+                    days[i0],
+                    cx,
+                )),
+        );
+    }
+    row.child(cells)
+}
+
+/// The glide key's lane of a block over several days (its line and first day).
+fn lane_key(lane: &str, i0: usize) -> String {
+    format!("{lane}-span{i0}")
 }
 
 // ---------- the bell ----------
