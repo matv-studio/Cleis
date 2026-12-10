@@ -113,6 +113,9 @@ pub struct OutsideCal {
     /// write"); one per account at most.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mine: bool,
+    /// Mockup 73a: what the organizations' members see of it; `None`: as My calendar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<crate::work::Share>,
 }
 
 fn yes() -> bool {
@@ -294,6 +297,7 @@ mod tests {
             org: None,
             tasks: false,
             mine: false,
+            share: None,
         };
         assert_eq!(c.host().as_deref(), Some("calendar.example-school.com"));
         assert!(!c.writable());

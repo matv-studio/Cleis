@@ -276,6 +276,8 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             let tip_text = read_text(c);
             let me = super::agenda::Solo::Outside(c.key.clone());
             let tk = c.key.clone();
+            // An account's calendar, with an organization to share it with (mockup 73a).
+            let shares = accounts && c.org.is_none() && s.org.is_some();
             rows = rows.child(
                 super::agenda::solo_look(div(), s, &me, t)
                     .id(SharedString::from(format!("out-{}", c.key)))
@@ -308,12 +310,45 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                     .when(accounts && !c.writable(), |d| {
                         d.child(icon("lock", 12., t.text_faint))
                     })
+                    // Mockup 73a: what members see of it; a click on the word sets it.
+                    .when(shares, |d| {
+                        let sk = c.key.clone();
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("out-share-{}", c.key)))
+                                .flex_none()
+                                .px(px(4.))
+                                .rounded(RADIUS_SM)
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .hover(|d| d.bg(t.surface_active).text_color(t.text_muted))
+                                .child(super::agenda_org::share_label(
+                                    super::agenda_org::cal_share(s, &c.key),
+                                ))
+                                .tooltip(tip(tr("What members see of it")))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.open_cal_share(sk.clone(), cx)
+                                }))
+                                .test_support(),
+                        )
+                    })
                     .tooltip(tip(tip_text))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.calendar_solo(super::agenda::Solo::Outside(k.clone()), cx)
                     }))
                     .test_support(),
             );
+            if shares
+                && s.agenda.share_menu
+                && s.agenda.share_for.as_deref() == Some(c.key.as_str())
+            {
+                rows = rows.child(
+                    div()
+                        .relative()
+                        .child(super::agenda_org::share_menu(s, t, cx)),
+                );
+            }
         }
         let head = crate::ui::fold_head(key, key, title, folded, t, cx)
             .child(
@@ -1161,11 +1196,50 @@ fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) 
                     d.child(chip(t, Tone::Set, tr("Default"), false))
                 }),
         )
+        // Mockup 73a: what members see of it, beside its switch.
+        .when(s.org.is_some(), |d| {
+            let sk = c.key.clone();
+            let open = s.agenda.share_menu && s.agenda.share_for.as_deref() == Some(c.key.as_str());
+            d.child(
+                div()
+                    .relative()
+                    .w(px(150.))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .child(
+                        button(
+                            SharedString::from(format!("set-share-{}", c.key)),
+                            t,
+                            BtnKind::Default,
+                            true,
+                        )
+                        .child(share_word(super::agenda_org::cal_share(s, &c.key)))
+                        .child(icon("chevron", 12., t.text_muted))
+                        .tooltip(tip(tr("What members see of it")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.open_cal_share(sk.clone(), cx)
+                        }))
+                        .test_support(),
+                    )
+                    .when(open, |d| d.child(super::agenda_org::share_menu(s, t, cx))),
+            )
+        })
         .child(
             switch(SharedString::from(format!("set-out-{}", c.key)), t, c.used)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside_used(&k, cx)))
                 .test_support(),
         )
+}
+
+/// The choice of mockup 73a, in a button.
+fn share_word(v: cleis_core::work::Share) -> &'static str {
+    match v {
+        cleis_core::work::Share::Members => tr("Members"),
+        cleis_core::work::Share::Busy => tr("Busy times only"),
+        cleis_core::work::Share::Nobody => tr("Nobody"),
+    }
 }
 
 /// A calendar's name in Settings (mockup 59i): a double click renames it in Cleis only; the
@@ -1770,6 +1844,7 @@ impl CleisApp {
             org: None,
             tasks: false,
             mine: false,
+            share: None,
         };
         let key = cal.key.clone();
         s.agenda.subscribe = None;

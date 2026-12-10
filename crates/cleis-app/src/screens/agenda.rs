@@ -74,6 +74,8 @@ pub struct AgendaUi {
     /// The People picker, "My calendar on other screens", the bell, an other time proposed.
     pub picker: Option<super::agenda_org::Picker>,
     pub share_menu: bool,
+    /// Mockup 73a: the account calendar whose sharing the menu sets (`None`: My calendar).
+    pub share_for: Option<String>,
     /// Mockup 65b: one calendar shown alone (a click on its name), the ticks kept.
     pub solo: Option<Solo>,
     pub bell: bool,

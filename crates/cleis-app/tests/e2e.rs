@@ -14342,6 +14342,7 @@ fn unticked_calendar_shows_alone(cx: &mut TestAppContext) {
                     org: None,
                     tasks: false,
                     mine: false,
+                    share: None,
                 });
             },
             cx,
@@ -16341,4 +16342,69 @@ fn table_columns_sized_and_moved_one_by_one(cx: &mut TestAppContext) {
         order.iter().position(|x| *x == b).unwrap(),
     );
     assert!(ib < ia, "{order:?}");
+}
+
+/// Mockup 73a (10/12/2026): an account calendar shared on its own from its word in the
+/// sidebar; its events reach the members as Busy, without their titles.
+#[gpui_kit::test]
+fn account_calendar_shared_on_its_own(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        s.prefs.calendar.share = cleis_core::work::Share::Members;
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let (key, titles) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.name == "Calendar" && c.org.is_none())
+            .expect("an account calendar");
+        let titles: Vec<String> = s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == c.key))
+            .map(|e| e.title.clone())
+            .collect();
+        (c.key.clone(), titles)
+    });
+    assert!(!titles.is_empty(), "the demo has events in it");
+    act(cx, h, |w, cx| w.click(format!("out-share-{key}"), cx));
+    assert!(window_has(cx, h, "share-busy"));
+    act(cx, h, |w, cx| w.click("share-busy", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key)
+            .unwrap();
+        assert_eq!(c.share, Some(cleis_core::work::Share::Busy));
+        assert_eq!(
+            s.prefs.calendar.share,
+            cleis_core::work::Share::Members,
+            "My calendar's choice unchanged"
+        );
+        let mine: Vec<&cleis_core::work::MirrorItem> = s
+            .agenda
+            .mirrors
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .collect();
+        assert!(!mine.is_empty(), "published");
+        assert!(
+            mine.iter().all(|i| !titles.contains(&i.title)),
+            "its events go without their titles"
+        );
+    });
 }

@@ -281,6 +281,7 @@ for theme in ${THEMES:-dark}; do
   shot "cal-event-form-$theme" --demo --unlocked --tab calendar --menu event-form --theme $theme
   shot "cal-task-form-$theme" --demo --unlocked --tab calendar --menu task-form --theme $theme
   shot "cal-task-project-$theme" --demo --unlocked --tab calendar --menu task-project --theme $theme
+  shot "cal-share-calendar-$theme" --demo --unlocked --tab calendar --menu cal-share --theme $theme
   shot "cal-task-subtasks-$theme" --demo --unlocked --tab calendar --menu task-subtasks --theme $theme
   shot "cal-task-range-$theme" --demo --unlocked --tab calendar --menu task-range --theme $theme
   shot "cal-mine-alone-$theme" --demo --unlocked --tab calendar --menu mine-alone --theme $theme

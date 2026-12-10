@@ -121,6 +121,7 @@ pub fn org_subs_follow(s: &mut Session) -> bool {
             org: Some(org.m.key()),
             tasks: false,
             mine: false,
+            share: None,
         });
     }
     let p = &mut s.prefs.calendar.outside;
@@ -391,7 +392,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .test_support(),
         )
     });
-    if s.agenda.share_menu {
+    if s.agenda.share_menu && s.agenda.share_for.is_none() {
         d = d.child(div().relative().child(share_menu(s, t, cx)));
     }
     // 09/12/2026 (user's request): the Team view shows people and groups, not Team Planning.
@@ -615,7 +616,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     out
 }
 
-fn share_label(s: Share) -> &'static str {
+pub(super) fn share_label(s: Share) -> &'static str {
     match s {
         Share::Members => tr("shared"),
         Share::Busy => tr("busy only"),
@@ -623,10 +624,40 @@ fn share_label(s: Share) -> &'static str {
     }
 }
 
-/// Mockup Cal-People: what the organization's members see of my calendar.
-fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+/// What members see of an account calendar (mockup 73a): its own choice, or My calendar's.
+pub fn cal_share(s: &Session, key: &str) -> Share {
+    s.prefs
+        .calendar
+        .outside
+        .iter()
+        .find(|c| c.key == key)
+        .and_then(|c| c.share)
+        .unwrap_or(s.prefs.calendar.share)
+}
+
+/// Mockup Cal-People: what the organization's members see of my calendar; mockup 73a: of an
+/// account calendar (`AgendaUi::share_for`).
+pub(super) fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let org = s.org.as_ref().map(|o| o.m.name.clone()).unwrap_or_default();
-    let now = s.prefs.calendar.share;
+    let for_cal = s.agenda.share_for.clone();
+    let now = match &for_cal {
+        Some(k) => cal_share(s, k),
+        None => s.prefs.calendar.share,
+    };
+    let head = match &for_cal {
+        Some(k) => {
+            let name = s
+                .prefs
+                .calendar
+                .outside
+                .iter()
+                .find(|c| &c.key == k)
+                .map(|c| c.label().to_owned())
+                .unwrap_or_default();
+            crate::trf!("{} on other screens", name)
+        }
+        None => tr("My calendar on other screens").to_owned(),
+    };
     let option = |id: &'static str, v: Share, title: String, sub: &'static str| {
         let on = now == v;
         div()
@@ -677,7 +708,7 @@ fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     .items_center()
                     .gap(px(6.))
                     .font_weight(W_STRONG)
-                    .child(tr("My calendar on other screens"))
+                    .child(head)
                     .child(icon("lock", 11., t.text_muted))
                     .tooltip(tip(tr("Private events stay hidden whatever you choose."))),
             )
@@ -697,7 +728,11 @@ fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 "share-nobody",
                 Share::Nobody,
                 tr("Nobody").into(),
-                "Your calendar stays on your screen.",
+                if for_cal.is_some() {
+                    "This calendar stays on your screen."
+                } else {
+                    "Your calendar stays on your screen."
+                },
             )),
     ))
     .with_priority(2)
@@ -2633,6 +2668,7 @@ impl CleisApp {
                 _sub: sub,
             });
             s.agenda.share_menu = false;
+            s.agenda.share_for = None;
         }
         cx.notify();
     }
@@ -2670,11 +2706,37 @@ impl CleisApp {
     }
 
     fn set_share(&mut self, v: Share, cx: &mut Context<Self>) {
-        self.calendar_prefs_with(move |p| p.share = v, cx);
+        let target = self.session().and_then(|s| s.agenda.share_for.clone());
+        self.calendar_prefs_with(
+            move |p| match &target {
+                // Mockup 73a: an account calendar's own choice.
+                Some(k) => {
+                    if let Some(c) = p.outside.iter_mut().find(|c| &c.key == k) {
+                        c.share = Some(v);
+                    }
+                }
+                None => p.share = v,
+            },
+            cx,
+        );
         if let Some(s) = self.session() {
             s.agenda.share_menu = false;
+            s.agenda.share_for = None;
         }
         self.publish_mirrors(cx);
+    }
+
+    /// Mockup 73a: the menu "[its name] on other screens" of an account calendar.
+    pub fn open_cal_share(&mut self, key: String, cx: &mut Context<Self>) {
+        if self.just_closed(&format!("share:{key}")) {
+            return;
+        }
+        if let Some(s) = self.session() {
+            let same = s.agenda.share_menu && s.agenda.share_for.as_deref() == Some(key.as_str());
+            s.agenda.share_menu = !same;
+            s.agenda.share_for = (!same).then_some(key);
+        }
+        cx.notify();
     }
 
     /// My personal calendar published to each organization's members, as Settings › Calendar
@@ -2703,7 +2765,54 @@ impl CleisApp {
                 .org_of(sp.id)
                 .and_then(|o| super::shared_sync::calendar_share(s, &o.m.key()))
                 .unwrap_or(share);
-            let mut m = work::mirror(me, share, &personal_e, &personal_t, now - 42, now + 84);
+            // Mockup 73a: an account calendar's events as it is shared, the others as My
+            // calendar.
+            let of = |e: &Event| {
+                e.outside
+                    .as_ref()
+                    .and_then(|r| {
+                        s.prefs
+                            .calendar
+                            .outside
+                            .iter()
+                            .find(|c| c.key == r.calendar)
+                    })
+                    .and_then(|c| c.share)
+                    .unwrap_or(share)
+            };
+            let pick = |level: Share| -> Vec<&Event> {
+                personal_e
+                    .iter()
+                    .copied()
+                    .filter(|e| of(e) == level)
+                    .collect()
+            };
+            let tasks_at =
+                |level: Share| -> &[&Task] { if share == level { &personal_t } else { &[] } };
+            let mut m = work::mirror(
+                me,
+                Share::Members,
+                &pick(Share::Members),
+                tasks_at(Share::Members),
+                now - 42,
+                now + 84,
+            );
+            let busy = work::mirror(
+                me,
+                Share::Busy,
+                &pick(Share::Busy),
+                tasks_at(Share::Busy),
+                now - 42,
+                now + 84,
+            );
+            m.share = if !m.items.is_empty() || share == Share::Members {
+                Share::Members
+            } else if !busy.items.is_empty() || share == Share::Busy {
+                Share::Busy
+            } else {
+                Share::Nobody
+            };
+            m.items.extend(busy.items);
             m.space = Some(sp.id);
             let same = s
                 .agenda

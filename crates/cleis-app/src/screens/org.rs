@@ -5919,9 +5919,24 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 ));
             }
         }
+        // Mockup 73a: an account calendar's sharing.
+        "cal-share" => {
+            if let Some(s) = app.session() {
+                let key = s
+                    .prefs
+                    .calendar
+                    .outside
+                    .iter()
+                    .find(|c| c.name == "Shoots")
+                    .map(|c| c.key.clone());
+                s.agenda.share_menu = key.is_some();
+                s.agenda.share_for = key;
+            }
+        }
         "share" => {
             if let Some(s) = app.session() {
                 s.agenda.share_menu = true;
+                s.agenda.share_for = None;
             }
         }
         "event-form" | "task-form" | "task-range" | "mine-alone" | "task-project"

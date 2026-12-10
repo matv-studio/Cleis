@@ -1474,6 +1474,11 @@ pub fn menu_open(s: &Session) -> bool {
 pub fn open_menu_key(s: &mut Session) -> String {
     if s.columns_menu.is_some() {
         "columns".into()
+    } else if s.agenda.share_menu {
+        match &s.agenda.share_for {
+            Some(k) => format!("share:{k}"),
+            None => "share".into(),
+        }
     } else if let Some((p, m)) = &s.library.tasks.menu {
         format!("tasks:{p}:{m:?}")
     } else if let Some(m) = &s.agenda.out_menu {
@@ -2126,6 +2131,7 @@ fn cal_mine_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             |this, _, cx| {
                 if let Some(s) = this.session() {
                     s.agenda.share_menu = true;
+                    s.agenda.share_for = None;
                 }
                 cx.notify();
             },
@@ -3327,6 +3333,7 @@ impl CleisApp {
         s.agenda.bell = false;
         s.agenda.picker = None;
         s.agenda.share_menu = false;
+        s.agenda.share_for = None;
         s.agenda.connect_menu = false;
         s.agenda.out_menu = None;
         s.agenda.proposal = None;
@@ -3706,6 +3713,7 @@ impl CleisApp {
             s.agenda.bell = false;
             s.agenda.picker = None;
             s.agenda.share_menu = false;
+            s.agenda.share_for = None;
             s.agenda.connect_menu = false;
             true
         } else if s.agenda.form.as_ref().is_some_and(|f| f.menu.is_some()) {

@@ -743,6 +743,7 @@ pub fn adopt(
                         org: None,
                         tasks: false,
                         mine: false,
+                        share: None,
                     });
                 }
                 app.calendar_prefs_with(move |p| p.outside.extend(list), cx);

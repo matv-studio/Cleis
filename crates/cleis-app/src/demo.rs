@@ -494,6 +494,12 @@ fn outside_calendars(
         tasks: false,
         // Mockup 69e: the account read and written, into its default calendar.
         mine: default,
+        // Mockup 73a: each calendar shared on its own.
+        share: match name {
+            "Shoots" => Some(cleis_core::work::Share::Busy),
+            "Company holidays" => Some(cleis_core::work::Share::Nobody),
+            _ => None,
+        },
     };
     let gacc = "camille@example-mail.com";
     let google = |id: &str, name: &str, colour, own: Option<&str>, can_edit, default| OutsideCal {
@@ -516,6 +522,7 @@ fn outside_calendars(
         org: None,
         tasks: false,
         mine: false,
+        share: None,
     };
     let link =
         |id: &str, name: &str, url: &str, colour, every, read, error: Option<&str>| OutsideCal {
@@ -533,6 +540,7 @@ fn outside_calendars(
             org: None,
             tasks: false,
             mine: false,
+            share: None,
         };
     let cals = vec![
         outlook("AAMkCal1", "Calendar", Colour::Blue, true, true, true),
