@@ -2832,9 +2832,14 @@ pub fn library_shot(
             }
         }
         // Media folders (D-159): shown in a page, or opened.
-        "media" | "media-folder" | "media-sub" | "media-thumbs" | "media-cards" => {
+        "media" | "media-folder" | "media-sub" | "media-thumbs" | "media-cards" | "media-wide" => {
             if let Some(p) = find(app, "Shoot day") {
                 app.open_page(p, window, cx);
+                // 10/12/2026: in full width, the tiles keep their shape.
+                if what == "media-wide" {
+                    app.lib_change(p, |d| d.set_wide(true), cx);
+                    return;
+                }
             }
             // Mockup 64j: the folder's small tiles, or its cards.
             if matches!(what, "media-thumbs" | "media-cards")

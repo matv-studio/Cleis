@@ -3922,11 +3922,12 @@ pub fn media_tile(
         .map(|i| i.ext.to_ascii_uppercase())
         .unwrap_or_default();
     let group = SharedString::from(format!("tile-{id}"));
+    // 10/12/2026: a tile keeps its shape (16:9) whatever the page's width (full width
+    // stretched them).
     let face = div()
         .relative()
-        .h(px(face_h))
-        .when(!card, |d| d.w_full())
-        .when(card, |d| d.w(px(face_h)).flex_none())
+        .when(!card, |d| d.w_full().aspect_ratio(16. / 9.))
+        .when(card, |d| d.h(px(face_h)).w(px(face_h)).flex_none())
         .rounded(RADIUS_MD)
         .overflow_hidden()
         .border_1()
@@ -4130,7 +4131,10 @@ pub fn media_grid(
         g.child(
             div()
                 .id(SharedString::from(drop_id))
-                .h(px(drop_h))
+                .when(look == FolderView::Cards, |d| d.h(px(drop_h)))
+                .when(look != FolderView::Cards, |d| {
+                    d.w_full().aspect_ratio(16. / 9.)
+                })
                 .rounded(RADIUS_MD)
                 .border_1()
                 .border_dashed()
