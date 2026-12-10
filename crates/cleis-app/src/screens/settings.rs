@@ -710,6 +710,36 @@ fn preferences(
                         .child(div().flex_1().min_w_0().child(tr("Accent scope")))
                         .child(scope_buttons(p, t, cx)),
                 )
+                // Mockup 73b: the background's hue, a picture under the window and its
+                // opacity on the same line.
+                .child(
+                    row(t, false)
+                        .child(
+                            div()
+                                .id("background-label")
+                                .flex_1()
+                                .min_w_0()
+                                .child(tr("Background"))
+                                .tooltip(crate::ui::tip(tr(
+                                    "Its hue; each panel keeps its step lighter or darker",
+                                ))),
+                        )
+                        .child(background_swatches(s, p, t, cx)),
+                )
+                .child(
+                    row(t, false)
+                        .child(
+                            div()
+                                .id("background-image-label")
+                                .flex_1()
+                                .min_w_0()
+                                .child(tr("Background image"))
+                                .tooltip(crate::ui::tip(tr(
+                                    "A picture under the window, at the opacity set over the background color",
+                                ))),
+                        )
+                        .child(background_image_row(s, p, t, cx)),
+                )
                 // Mockup 48l: the folder lines of the lists can be turned off.
                 .child(
                     row(t, false)
@@ -1140,6 +1170,301 @@ fn swatches(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>
         d = d.child(wheel::render(w, t, cx));
     }
     d
+}
+
+/// The picture under the window, in the vault (mockup 73b): a JPEG at most 2560 px wide.
+pub const BACKGROUND_IMAGE: &str = "background_image";
+
+/// Mockup 73b: Grey, four hues, the wheel.
+fn background_swatches(
+    s: &Session,
+    p: &Preferences,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    use crate::screens::wheel;
+    const HUES: [(Option<&str>, &str); 5] = [
+        (None, "Grey"),
+        (Some("#5b6f96"), "Slate"),
+        (Some("#4f8a6b"), "Green"),
+        (Some("#8a6a4f"), "Brown"),
+        (Some("#7a5b8f"), "Plum"),
+    ];
+    let current = p.background.as_deref().map(str::to_ascii_lowercase);
+    let open = s
+        .wheel
+        .as_ref()
+        .filter(|w| w.target == wheel::WheelFor::Background);
+    let mut d = div().relative().flex().gap(px(6.));
+    for (hex, name) in HUES {
+        let on = current.as_deref() == hex && open.is_none();
+        // As the panels will look: a mid grey in that hue.
+        let fill: gpui_kit::Hsla = match hex.and_then(parse_hex) {
+            Some(c) => crate::theme::tinted(gpui_kit::rgb(0x5a5a5a).into(), c.into()),
+            None => gpui_kit::rgb(0x5a5a5a).into(),
+        };
+        d = d.child(
+            div()
+                .size(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .when(on, |d| d.border(px(1.5)).border_color(t.text_muted))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("background-{name}")))
+                        .size(px(22.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(t.line_strong)
+                        .cursor_pointer()
+                        .bg(fill)
+                        .tooltip(tip(tr(name)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.wheel = None;
+                            }
+                            this.update_prefs(move |p| p.background = hex.map(str::to_owned), cx);
+                        }))
+                        .test_support(),
+                ),
+        );
+    }
+    let own = current
+        .as_deref()
+        .filter(|h| !HUES.iter().any(|x| x.0 == Some(*h)))
+        .and_then(parse_hex);
+    d = d.child(
+        div()
+            .size(px(30.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .when(own.is_some() || open.is_some(), |d| {
+                d.border(px(1.5)).border_color(t.text_muted)
+            })
+            .child(
+                div()
+                    .id("background-own")
+                    .cursor_pointer()
+                    .child(wheel::own_swatch(own, t))
+                    .tooltip(tip(tr("Your own color")))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_background_wheel(cx)))
+                    .test_support(),
+            ),
+    );
+    if let Some(w) = open {
+        d = d.child(wheel::render(w, t, cx));
+    }
+    d
+}
+
+/// Mockup 73b (adjusted 10/12/2026): the picture, Choose, ✕ and its opacity on one line.
+fn background_image_row(
+    s: &Session,
+    p: &Preferences,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let img = s.background.as_ref().and_then(|(_, i)| i.clone());
+    let has = p.background_image.is_some();
+    let o = f32::from(p.background_opacity.min(100)) / 100.;
+    let slider = div()
+        .id("background-opacity")
+        .w(px(140.))
+        .h(px(16.))
+        .relative()
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .when(!has, |d| d.opacity(0.45))
+        .child(super::media_view::remember("bg-opacity"))
+        .child(
+            div()
+                .w_full()
+                .h(px(4.))
+                .rounded_full()
+                .bg(t.surface_active)
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .bg(t.accent_text)
+                        .w(gpui_kit::relative(o)),
+                ),
+        )
+        .tooltip(tip(tr("Image opacity")))
+        .on_mouse_down(
+            gpui_kit::MouseButton::Left,
+            cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                if let Some(f) = super::media_view::fraction("bg-opacity", ev.position) {
+                    this.set_background_opacity(f, cx);
+                }
+            }),
+        )
+        .on_drag(super::media_view::BarDrag("bg-opacity"), |_, _, _, cx| {
+            cx.new(|_| super::dnd::NoGhost)
+        })
+        .on_drag_move::<super::media_view::BarDrag>(cx.listener(
+            |this, ev: &gpui_kit::DragMoveEvent<super::media_view::BarDrag>, _, cx| {
+                if ev.drag(cx).0 == "bg-opacity"
+                    && let Some(f) = super::media_view::fraction("bg-opacity", ev.event.position)
+                {
+                    this.set_background_opacity(f, cx);
+                }
+            },
+        ))
+        .test_support();
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .when_some(img, |d, img| {
+            d.child(
+                div()
+                    .w(px(48.))
+                    .h(px(30.))
+                    .rounded(RADIUS_SM)
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(t.line_strong)
+                    .child(
+                        gpui_kit::img(img)
+                            .size_full()
+                            .object_fit(gpui_kit::ObjectFit::Cover),
+                    ),
+            )
+        })
+        .child(
+            button("background-choose", t, BtnKind::Default, true)
+                .child(icon("upload", 13., t.text_muted))
+                .child(tr("Choose an image…"))
+                .on_click(cx.listener(|this, _, _, cx| this.pick_background_image(cx)))
+                .test_support(),
+        )
+        .when(has, |d| {
+            d.child(
+                icon_button("background-clear", t, "x", true)
+                    .tooltip(tip(tr("Remove the image")))
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_background_image(cx)))
+                    .test_support(),
+            )
+        })
+        .child(slider)
+        .child(
+            div()
+                .w(px(34.))
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .flex()
+                .justify_end()
+                .child(format!("{} %", p.background_opacity)),
+        )
+}
+
+impl CleisApp {
+    /// Mockup 73b: a picture file made into a JPEG at most 2560 px wide, kept in the vault
+    /// (every computer of the vault gets it).
+    pub fn pick_background_image(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Choose an image…").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(p) = paths.into_iter().next()
+            {
+                let made = cx
+                    .background_spawn(async move { background_jpeg(&p) })
+                    .await;
+                this.update(cx, |this, cx| this.set_background_image(made, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn set_background_image(&mut self, made: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        match made.and_then(|b| {
+            s.vault
+                .set_org_setting(BACKGROUND_IMAGE, &b)
+                .map_err(|e| e.to_string())
+        }) {
+            Ok(()) => {
+                let at = cleis_core::now();
+                self.update_prefs(move |p| p.background_image = Some(at), cx);
+            }
+            Err(e) => self.toast(crate::trf!("Image not read: {}", e), cx),
+        }
+    }
+
+    pub fn clear_background_image(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            let _ = s
+                .vault
+                .set_org_setting::<Option<Vec<u8>>>(BACKGROUND_IMAGE, &None);
+        }
+        self.update_prefs(|p| p.background_image = None, cx);
+    }
+
+    pub fn set_background_opacity(&mut self, f: f32, cx: &mut Context<Self>) {
+        let v = (f * 100.).round().clamp(0., 100.) as u8;
+        if self
+            .session()
+            .is_some_and(|s| s.prefs.background_opacity == v)
+        {
+            return;
+        }
+        self.update_prefs(move |p| p.background_opacity = v, cx);
+    }
+}
+
+/// The demo's picture: dusk hills, drawn here (no file, no network).
+pub fn demo_background() -> Vec<u8> {
+    let (w, h) = (1600u32, 1000u32);
+    let img = image::RgbImage::from_fn(w, h, |x, y| {
+        let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
+        let hill1 = 0.62 + 0.08 * (fx * 5.1).sin() + 0.04 * (fx * 13.0).cos();
+        let hill2 = 0.76 + 0.06 * (fx * 3.3 + 1.0).sin();
+        let sky = |t: f32| -> [f32; 3] { [40. + 190. * t, 60. + 90. * t, 120. - 30. * t] };
+        let c = if fy > hill2 {
+            [22., 30., 40.]
+        } else if fy > hill1 {
+            [44., 58., 76.]
+        } else {
+            let sun = ((fx - 0.7).powi(2) + (fy - 0.5).powi(2)).sqrt();
+            let mut c = sky(fy / hill1);
+            if sun < 0.06 {
+                c = [250., 214., 160.];
+            }
+            c
+        };
+        image::Rgb(c.map(|v| v.clamp(0., 255.) as u8))
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    let _ = img.write_to(&mut out, image::ImageFormat::Jpeg);
+    out.into_inner()
+}
+
+/// A picture file made into the background's JPEG.
+pub fn background_jpeg(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let img = image::open(path).map_err(|e| e.to_string())?;
+    let img = if img.width() > 2560 {
+        img.resize(2560, 2560 * 4, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.to_rgb8()
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
 }
 
 /// Minimal / Standard / Extended, with the charter's tooltips.

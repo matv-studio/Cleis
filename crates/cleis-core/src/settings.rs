@@ -401,6 +401,16 @@ pub struct Preferences {
     pub search_all: bool,
     /// Its icon in the top bar, beside the bell (D-239; on by default).
     pub search_icon: bool,
+    /// Mockup 73b: the hue of the greys (`#rrggbb`); `None`: grey. Each surface keeps its
+    /// lightness.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// Mockup 73b: a picture under the window, kept in the vault (setting `background_image`);
+    /// when it was chosen (it changes the picture read on every computer).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_image: Option<i64>,
+    /// Its opacity over the background colour, in percent.
+    pub background_opacity: u8,
     /// The groups left open (`<space>/<folded name>`), kept between sessions.
     pub open_groups: std::collections::BTreeSet<String>,
     /// Sections of the sidebars folded (My vault, an organization, a Library section; D-154).
@@ -704,6 +714,9 @@ impl Default for Preferences {
             group_names: true,
             search_all: true,
             search_icon: true,
+            background: None,
+            background_image: None,
+            background_opacity: 18,
             open_groups: Default::default(),
             folded_sections: Default::default(),
             panel_widths: Default::default(),

@@ -5,7 +5,14 @@
   copiable, titres dépliables, dossiers médias, tableaux (largeurs et ordre des colonnes),
   barre de sélection, glisser des blocs, Planning / Team, contacts à tous, adhésion qui suit un
   serveur déplacé, correctif de mise à jour lente du serveur. Notes dans `docs/notes/v0.4.3.md`.
-- À valider : maquettes 73a à 73c (canevas, page « 73 ») ; maquettes 70 (Billing).
+- Fait (D-241) : 73a partage par calendrier de compte ; réglages fusionnés un par un dans les
+  groupes (calendrier…), comptes repris sur un autre ordinateur ; 73b / 73c couleur et image de
+  fond (Settings › General › Appearance).
+- À faire : maquette 73d (compte de travail par Microsoft / Google, boîte partagée : calendriers
+  cochés vers Team Planning, Read only / Read and write, privés en Busy hachuré ; contacts du
+  serveur avec étiquettes gardées), à valider avant code. Places de synchronisation : propres à
+  chaque ordinateur, proposition possible.
+- À valider : maquettes 70 (Billing). Nom de la Library : choix de l'utilisateur attendu.
 - 0.4.2 : brouillon à publier par l'utilisateur.
 
 ## 10/12/2026 (0.4.2 en préparation, D-239)

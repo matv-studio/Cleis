@@ -351,6 +351,8 @@ pub struct Session {
     pub win_w: f32,
     /// The window's height at the last render (the month's rows, D-183).
     pub win_h: f32,
+    /// Mockup 73b: the picture under the window, read from the vault (when it was chosen).
+    pub background: Option<(i64, Option<std::sync::Arc<gpui_kit::Image>>)>,
     /// The open picker's lines that Up, Down and Enter reach (D-184).
     pub nav: crate::ui::KeyNav,
     /// A rectangle drawn to pick several things (D-184), and when the last one ended.
@@ -1966,6 +1968,7 @@ impl CleisApp {
             ax_state: (false, false),
             win_w: 1440.,
             win_h: 900.,
+            background: None,
             nav: Default::default(),
             marquee: None,
             marquee_done: None,
@@ -2513,6 +2516,7 @@ fn save_appearance(p: &Preferences) {
         "language": p.language,
         "update_prereleases": p.update_prereleases,
         "dark_logo": p.dark_logo,
+        "background": p.background,
     });
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);

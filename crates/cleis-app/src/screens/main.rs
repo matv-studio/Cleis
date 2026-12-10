@@ -106,6 +106,25 @@ pub fn render(
         s.win_w = f32::from(window.viewport_size().width);
         s.win_h = f32::from(window.viewport_size().height);
         crate::ui::WINDOW.with(|c| c.set((s.win_w, s.win_h)));
+        // Mockup 73b: the picture under the window, read again when another was chosen.
+        match s.prefs.background_image {
+            Some(at) if s.background.as_ref().is_none_or(|(a, _)| *a != at) => {
+                let img = s
+                    .vault
+                    .org_setting::<Vec<u8>>(crate::screens::settings::BACKGROUND_IMAGE)
+                    .ok()
+                    .flatten()
+                    .map(|b| {
+                        std::sync::Arc::new(gpui_kit::Image::from_bytes(
+                            gpui_kit::ImageFormat::Jpeg,
+                            b,
+                        ))
+                    });
+                s.background = Some((at, img));
+            }
+            None => s.background = None,
+            _ => {}
+        }
     }
     let Phase::Main(s) = &app.phase else {
         unreachable!()
@@ -147,6 +166,20 @@ pub fn render(
         .text_size(TEXT_MD)
         .text_color(t.text)
         .track_focus(&s.main_focus)
+        // Mockup 73b: under everything, at its opacity (the page lets it through).
+        .when_some(
+            s.background.as_ref().and_then(|(_, i)| i.clone()),
+            |d, img| {
+                let o = crate::theme::image_layer(f32::from(s.prefs.background_opacity) / 100.);
+                d.child(
+                    div().absolute().inset_0().opacity(o).child(
+                        gpui_kit::img(img)
+                            .size_full()
+                            .object_fit(gpui_kit::ObjectFit::Cover),
+                    ),
+                )
+            },
+        )
         .child(nav_buttons(cx))
         .on_key_down(
             cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {

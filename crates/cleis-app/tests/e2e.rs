@@ -16408,3 +16408,52 @@ fn account_calendar_shared_on_its_own(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// Mockup 73b: the background's hue, a picture under the window, its opacity, then back to grey.
+#[gpui_kit::test]
+fn background_hue_and_picture(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    let grey_bg = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
+    act(cx, h, |w, cx| w.click("background-Green", cx));
+    let prefs = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => (
+                s.prefs.background.clone(),
+                s.prefs.background_image,
+                s.prefs.background_opacity,
+                s.background.as_ref().map(|(_, i)| i.is_some()),
+            ),
+            _ => panic!(),
+        })
+    };
+    assert_eq!(prefs(cx).0.as_deref(), Some("#4f8a6b"));
+    let green_bg = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
+    assert_ne!(grey_bg, green_bg, "the page took the hue");
+    assert!(
+        (green_bg.l - grey_bg.l).abs() < 0.001,
+        "at the same lightness"
+    );
+    // A picture: kept in the vault, drawn under the window; the page lets it through.
+    act(cx, h, |_, _| {});
+    app.update(cx, |a, cx| {
+        a.set_background_image(Ok(cleis_app::screens::settings::demo_background()), cx)
+    });
+    act(cx, h, |_, _| {});
+    let (_, at, o, shown) = prefs(cx);
+    assert!(at.is_some());
+    assert_eq!(o, 18);
+    assert_eq!(shown, Some(true), "the picture read from the vault");
+    assert!(window_has(cx, h, "background-clear"));
+    let bg = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
+    assert!(bg.a < 1., "the page lets the picture through");
+    app.update(cx, |a, cx| a.set_background_opacity(0.5, cx));
+    assert_eq!(prefs(cx).2, 50);
+    // Removed, then grey again.
+    act(cx, h, |w, cx| w.click("background-clear", cx));
+    let (_, at, _, shown) = prefs(cx);
+    assert!(at.is_none() && shown.is_none());
+    act(cx, h, |w, cx| w.click("background-Grey", cx));
+    assert!(prefs(cx).0.is_none());
+    assert_eq!(cx.update(|cx| cleis_app::theme::tokens(cx).bg), grey_bg);
+}

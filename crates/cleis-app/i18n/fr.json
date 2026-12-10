@@ -3183,5 +3183,14 @@
   "Toggle heading 3": "Titre dépliable 3",
   "{} on other screens": "{} sur les autres écrans",
   "What members see of it": "Ce que les membres en voient",
-  "This calendar stays on your screen.": "Ce calendrier reste sur votre écran."
+  "This calendar stays on your screen.": "Ce calendrier reste sur votre écran.",
+  "Its hue; each panel keeps its step lighter or darker": "Sa teinte ; chaque panneau garde son écart plus clair ou plus sombre",
+  "Background image": "Image de fond",
+  "A picture under the window, at the opacity set over the background color": "Une image sous la fenêtre, à l'opacité réglée sur la couleur de fond",
+  "Slate": "Ardoise",
+  "Plum": "Prune",
+  "Image opacity": "Opacité de l'image",
+  "Choose an image…": "Choisir une image…",
+  "Remove the image": "Retirer l'image",
+  "Image not read: {}": "Image non lue : {}"
 }

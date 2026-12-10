@@ -693,3 +693,8 @@ exactement ceci (seul le numéro de version change) :
   fenêtre par `deferred` (`ui::WINDOW`). Un tableau dont toutes les colonnes affichées ont leur
   largeur ne s'étire plus (`stretch`). Essais : survoler l'en-tête (`lib-head-…`) avant de
   glisser son bord (`lib-edge-…`).
+- Fond (D-241) : teinte par `Tokens::with_background` (avant `with_accent`) ; image lue par
+  `main.rs` dans `Session::background` quand `prefs.background_image` change, dessinée à
+  `theme::image_layer(o)` ; démo `--menu background|background-image`, essai
+  `background_hue_and_picture`. Réglages en groupe (`calendar.*`…) : un champ nouveau d'un
+  groupe se fusionne seul (`settings::GROUPS`) ; calendrier de compte : `OutsideCal::share`.

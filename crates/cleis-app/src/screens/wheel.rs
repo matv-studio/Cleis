@@ -38,6 +38,8 @@ pub enum WheelFor {
     Calendar(String),
     /// A label of a table's column (mockup 68c): table, field, option.
     TableLabel(cleis_core::PageId, String, String),
+    /// Mockup 73b: the hue of the background, shown live.
+    Background,
 }
 
 /// The wheel open in Preferences › Appearance, or for a sign-in label.
@@ -391,6 +393,19 @@ fn panel(w: &Wheel, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement 
 
 impl CleisApp {
     /// The last swatch clicked: the wheel opens on the current accent (or closes).
+    /// Mockup 73b: the wheel for the background's hue.
+    pub fn toggle_background_wheel(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.wheel.take().is_none() {
+            let start = s.prefs.background.as_deref().and_then(parse_hex);
+            s.wheel = Some(Wheel::for_target(start, WheelFor::Background));
+        } else {
+            let prefs = s.prefs.clone();
+            self.apply_appearance(&prefs, cx);
+        }
+        cx.notify();
+    }
+
     pub fn toggle_wheel(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         if s.wheel.take().is_none() {
@@ -419,6 +434,21 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         let Some(w) = s.wheel.as_ref() else { return };
         let hex = w.hex_text();
+        if w.target == WheelFor::Background {
+            let mut prefs = s.prefs.clone();
+            prefs.background = Some(hex.clone());
+            let field = w.hex.as_ref().map(|(i, _)| i.clone());
+            let mut a = Appearance::from_prefs(&prefs);
+            if let Some(m) = self.forced_mode {
+                a.mode = m;
+            }
+            crate::theme::apply(&a, cx);
+            if to_field && let Some(i) = field {
+                self.wheel_field = Some((i, hex.to_uppercase()));
+            }
+            cx.notify();
+            return;
+        }
         if w.target != WheelFor::Accent {
             // A label's colour: its swatch shows it; nothing else changes before "Use".
             if to_field && let Some((i, _)) = w.hex.as_ref() {
@@ -463,6 +493,7 @@ impl CleisApp {
         let hex = w.hex_text();
         match w.target {
             WheelFor::Accent => self.update_prefs(move |p| p.accent = Some(hex), cx),
+            WheelFor::Background => self.update_prefs(move |p| p.background = Some(hex), cx),
             WheelFor::NewLabel => {
                 if let Some(ed) = self.session().and_then(|s| s.editor.as_mut()) {
                     ed.sign.color = hex;

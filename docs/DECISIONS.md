@@ -3224,6 +3224,26 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   (`give_everyones`). Adhésion après déplacement d'une organisation : `lookup` et `join`
   suivent la réponse « moved ».
   En suspens : maquettes 73 (partage par calendrier de compte, couleur et image de fond).
+- **D-241 (10/12/2026, demandes de 13:05 à 13:59, maquettes 73a à 73c validées à 13:56) —
+  partage par calendrier de compte, réglages suivis d'un ordinateur à l'autre, fond.**
+  73a : chaque calendrier d'un compte Outlook / Google a son partage (`OutsideCal::share`,
+  `None` = celui de My calendar) ; menu « {nom} on other screens » sur la ligne de la barre
+  latérale et dans Settings › Calendar ; `publish_mirrors` range les événements par partage.
+  Réglages : les groupes `calendar`, `library`, `autofill`, `tabs`, `profile` de
+  `Preferences` se fusionnent réglage par réglage (`settings::GROUPS`, date du groupe à défaut)
+  — le groupe entier écrasait les choix d'un autre ordinateur. Comptes : jetons, organisations
+  et shared syncs voyagent déjà par le coffre ; un compte dont le jeton est arrivé sans ses
+  calendriers est repris au démarrage (`outlook::restore_accounts`). Les places de
+  synchronisation (`SyncConfig`) restent propres à chaque ordinateur (secrets de l'appareil).
+  73b / 73c : `Preferences::background` (teinte ; gris si `None`), `background_image` (date du
+  choix ; image JPEG ≤ 2560 px dans le réglage de coffre `background_image`, donc sur tous les
+  ordinateurs), `background_opacity` (18 par défaut). La teinte garde la clarté de chaque jeton
+  (`theme::tinted`, saturation ≤ 0,28) : les écarts entre fenêtre, panneaux, cartes et menus
+  restent. L'image est dessinée à √o sous la fenêtre et `bg` / `surface` la laissent passer à
+  √o : un panneau la montre à o, comme le dit le curseur (deux couches à o donneraient o²).
+  Curseur d'opacité sur la ligne de l'image (demande de 13:59) ; explications en info-bulles.
+  En suspens : maquette 73d (compte de travail par Microsoft / Google, boîte partagée vers Team
+  Planning et contacts du serveur).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

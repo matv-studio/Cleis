@@ -5919,6 +5919,13 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 ));
             }
         }
+        // Mockup 73b: a slate background, then a picture under the window at 18 %.
+        "background" => app.update_prefs(|p| p.background = Some("#5b6f96".into()), cx),
+        "background-image" => {
+            app.update_prefs(|p| p.background = Some("#5b6f96".into()), cx);
+            let made = Ok(crate::screens::settings::demo_background());
+            app.set_background_image(made, cx);
+        }
         // Mockup 73a: an account calendar's sharing.
         "cal-share" => {
             if let Some(s) = app.session() {

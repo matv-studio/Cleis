@@ -119,7 +119,7 @@ thread_local! {
     static BARS: RefCell<HashMap<&'static str, Bounds<Pixels>>> = RefCell::new(HashMap::new());
 }
 
-fn remember(key: &'static str) -> impl IntoElement {
+pub(crate) fn remember(key: &'static str) -> impl IntoElement {
     canvas(
         move |b, _, _| BARS.with(|m| m.borrow_mut().insert(key, b)),
         |_, _, _, _| {},
@@ -128,7 +128,7 @@ fn remember(key: &'static str) -> impl IntoElement {
     .inset_0()
 }
 
-fn fraction(key: &'static str, p: Point<Pixels>) -> Option<f32> {
+pub(crate) fn fraction(key: &'static str, p: Point<Pixels>) -> Option<f32> {
     BARS.with(|m| {
         let b = *m.borrow().get(key)?;
         let w = f32::from(b.size.width);
