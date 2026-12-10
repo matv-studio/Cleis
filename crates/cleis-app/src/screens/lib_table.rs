@@ -4619,16 +4619,26 @@ fn month(
     cx: &mut Context<CleisApp>,
 ) -> Div {
     let hover = t.surface_hover;
-    let Some(df) = v
+    let df = v
         .date
         .as_ref()
-        .and_then(|g| n.fields.iter().find(|f| &f.id == g))
-    else {
+        .and_then(|g| n.fields.iter().find(|f| &f.id == g));
+    // 10/12/2026: the tasks of this table's projects (rows shown by the view), on their days;
+    // never another table's.
+    let row_set: std::collections::BTreeSet<PageId> = rows.iter().copied().collect();
+    let tasks: Vec<&cleis_core::work::Task> = s
+        .agenda
+        .tasks
+        .iter()
+        .filter(|k| k.page.is_some_and(|p| row_set.contains(&p)) && k.day.is_some())
+        .filter(|k| !s.hides("calendar", k.space))
+        .collect();
+    if df.is_none() && tasks.is_empty() {
         return div()
             .p(px(20.))
             .text_color(t.text_faint)
             .child(tr("A calendar needs a date column"));
-    };
+    }
     let today = super::agenda::today();
     let (y, m) = s
         .library
@@ -4644,9 +4654,19 @@ fn month(
     let start = cleis_core::work::week_start(first);
     let weeks = (first - start + cleis_core::work::month_len(y, m) as i64 + 6) / 7;
     let mut by_day: BTreeMap<i64, Vec<PageId>> = BTreeMap::new();
-    for r in rows {
-        if let Some(Cell::Date(d)) = s.library.nodes.get(r).and_then(|x| x.cells.get(&df.id)) {
-            by_day.entry(*d).or_default().push(*r);
+    if let Some(df) = df {
+        for r in rows {
+            if let Some(Cell::Date(d)) = s.library.nodes.get(r).and_then(|x| x.cells.get(&df.id)) {
+                by_day.entry(*d).or_default().push(*r);
+            }
+        }
+    }
+    let mut tasks_by_day: BTreeMap<i64, Vec<&cleis_core::work::Task>> = BTreeMap::new();
+    for k in &tasks {
+        let Some(d0) = k.day else { continue };
+        let d1 = k.end_day.unwrap_or(d0).max(d0);
+        for d in d0..=d1.min(d0 + 62) {
+            tasks_by_day.entry(d).or_default().push(k);
         }
     }
     let vid = v.id.clone();
@@ -4712,7 +4732,7 @@ fn month(
         for d in 0..7 {
             let day = start + w * 7 + d;
             let (_, dm, dd) = cleis_core::work::ymd(day);
-            let fid = df.id.clone();
+            let fid = df.map(|f| f.id.clone());
             let mut cell = div()
                 .id(SharedString::from(format!("lib-day-{day}")))
                 .flex_1()
@@ -4725,8 +4745,10 @@ fn month(
                 .when(d > 0, |x| x.border_l_1().border_color(t.line))
                 .drag_over::<RowDrag>(move |x, _, _, _| x.bg(hover))
                 .on_drop(cx.listener(move |this, dr: &RowDrag, _, cx| {
-                    if dr.table == id {
-                        this.set_cell(dr.row, &fid, Some(Cell::Date(day)), cx);
+                    if dr.table == id
+                        && let Some(fid) = &fid
+                    {
+                        this.set_cell(dr.row, fid, Some(Cell::Date(day)), cx);
                     }
                 }))
                 // Mockup 68e: New row on that day.
@@ -4808,11 +4830,48 @@ fn month(
                         ),
                     );
             }
-            let more = by_day
-                .get(&day)
-                .map(|x| x.len())
-                .unwrap_or(0)
-                .saturating_sub(4);
+            let shown_rows = by_day.get(&day).map(|x| x.len().min(4)).unwrap_or(0);
+            let day_tasks = tasks_by_day.get(&day).cloned().unwrap_or_default();
+            let room = 4 - shown_rows;
+            for k in day_tasks.iter().take(room) {
+                let kid = k.id;
+                let done = k.done.is_some();
+                let project = k.page.map(|p| title_of(&s.library, p)).unwrap_or_default();
+                cell = cell.child(
+                    div()
+                        .id(SharedString::from(format!("lib-mtask-{}-{day}", k.id)))
+                        .h(px(20.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .rounded(RADIUS_SM)
+                        .border_1()
+                        .border_color(t.line)
+                        .text_size(TEXT_XS)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(hover))
+                        .child(icon(
+                            if done { "checkboxOn" } else { "checkbox" },
+                            11.,
+                            t.text_muted,
+                        ))
+                        .child(
+                            div()
+                                .truncate()
+                                .when(done, |d| d.line_through().text_color(t.text_faint))
+                                .child(k.title.clone()),
+                        )
+                        .tooltip(tip(format!("{} · {}", k.title, project)))
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.edit_task(kid, window, cx)),
+                        )
+                        .test_support(),
+                );
+            }
+            let more = by_day.get(&day).map(|x| x.len()).unwrap_or(0) + day_tasks.len()
+                - shown_rows
+                - day_tasks.len().min(room);
             if more > 0 {
                 cell = cell.child(
                     div()

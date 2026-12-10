@@ -200,6 +200,7 @@ for theme in ${THEMES:-dark}; do
   shot "lib-project-tasks-$theme" --demo --unlocked --tab library --lib project-tasks --theme $theme
   shot "lib-toggle-headings-$theme" --demo --unlocked --tab library --lib toggle-headings --theme $theme
   shot "lib-tasks-root-$theme" --demo --unlocked --tab library --lib tasks-root --theme $theme
+  shot "lib-calendar-tasks-$theme" --demo --unlocked --tab library --lib calendar --theme $theme
   # 0.3.1 bug: a short Library tree drew a short sidebar.
   shot "lib-page-extras-$theme" --demo --unlocked --tab library --lib page-extras --theme $theme
   shot "lib-comments-$theme" --demo --unlocked --tab library --lib comments --theme $theme

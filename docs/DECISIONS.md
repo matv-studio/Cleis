@@ -3273,6 +3273,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   existant le remplit.
   Outlook (réponse de 15:33) : option B retenue — étiquettes Cleis ↔ catégories Outlook ; les
   champs restent copiés tels quels (Société = PRESTATAIRE si Outlook le dit).
+  Fait : `categories` lues et envoyées par Graph (`Remote::labels`, comparées par `plan`) ;
+  Google garde les étiquettes dans Cleis. Pas fait (non demandé) : rapprochement au premier lien,
+  « ne jamais supprimer dans Outlook ».
+  Vue Calendar d'un tableau (demande de 15:50) : les tâches dont le projet est une ligne montrée
+  par la vue, sur leurs jours (`lib-mtask-<tâche>-<jour>`), jamais celles d'un autre tableau ;
+  sans colonne date, la vue montre quand même les tâches.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

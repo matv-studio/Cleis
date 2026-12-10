@@ -12,7 +12,11 @@
   cochés vers Team Planning, Read only / Read and write, privés en Busy hachuré ; contacts du
   serveur avec étiquettes gardées), à valider avant code. Places de synchronisation : propres à
   chaque ordinateur, proposition possible.
-- À valider : maquettes 70 (Billing). Nom de la Library : choix de l'utilisateur attendu.
+- Fait (D-241, D-242) : fond par parties (73g-73j), types hors de la barre latérale, couleurs
+  d'étiquettes partagées, champs supprimables, import sans champ créé, catégories Outlook,
+  tâches des projets dans la vue Calendar d'un tableau. Serveur à mettre à jour (sorte `clabel`).
+- À valider : maquettes 70 (Billing), 73d-73f (compte de travail, boîte partagée). Nom de la
+  Library : choix de l'utilisateur attendu.
 - 0.4.2 : brouillon à publier par l'utilisateur.
 
 ## 10/12/2026 (0.4.2 en préparation, D-239)

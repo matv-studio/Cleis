@@ -139,8 +139,8 @@ pub fn plan(link: &FolderLink, locals: &[Contact], remotes: &[Remote], write: bo
                 Some(r) => {
                     let here = c.updated > l.local;
                     let there = r.stamp != l.stamp;
-                    let same = same_fields(c, &r.contact)
-                        && (!r.labels || c.labels == r.contact.labels);
+                    let same =
+                        same_fields(c, &r.contact) && (!r.labels || c.labels == r.contact.labels);
                     if same || (!here && !there) {
                         out.push(Step::Keep {
                             id: c.id,

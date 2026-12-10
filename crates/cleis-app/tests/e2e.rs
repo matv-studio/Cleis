@@ -16606,3 +16606,48 @@ fn contact_field_deleted_and_label_colour_shared(cx: &mut TestAppContext) {
         "kept in the organization's record: {stored:?}"
     );
 }
+
+/// 10/12/2026: a project table's calendar view shows the tasks of its projects, on their days,
+/// and never a task of another table's rows.
+#[gpui_kit::test]
+fn project_calendar_shows_its_projects_tasks(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let projects = page_named(cx, &app, "Projects");
+    let social = page_named(cx, &app, "Social media planning");
+    let today = cleis_app::screens::agenda::today();
+    // A task of a Projects row on today, one of a Social media row on today.
+    let (mine, other, view) = app.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        let rows = cleis_app::screens::library::rows_of(&s.library, projects);
+        let theirs = cleis_app::screens::library::rows_of(&s.library, social);
+        let view = s.library.nodes[&projects]
+            .views
+            .iter()
+            .find(|v| v.kind == cleis_core::library::ViewKind::Calendar)
+            .unwrap()
+            .id
+            .clone();
+        let mut k = s.agenda.tasks[0].clone();
+        k.page = Some(rows[0]);
+        k.day = Some(today);
+        k.end_day = None;
+        k.title = "Mine".into();
+        let mut o = s.agenda.tasks[1].clone();
+        o.page = Some(theirs[0]);
+        o.day = Some(today);
+        o.end_day = None;
+        o.title = "Other".into();
+        let ids = (k.id, o.id);
+        s.agenda.tasks[0] = k;
+        s.agenda.tasks[1] = o;
+        (ids.0, ids.1, view)
+    });
+    open_lib_page(cx, h, &app, projects);
+    act(cx, h, |w, cx| w.click(format!("lib-view-{view}"), cx));
+    assert!(window_has(cx, h, &format!("lib-mtask-{mine}-{today}")));
+    assert!(
+        !window_has(cx, h, &format!("lib-mtask-{other}-{today}")),
+        "another table's task stays out"
+    );
+}
