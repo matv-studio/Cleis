@@ -105,59 +105,22 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         Service::Outlook => "Outlook",
         Service::Google => "Google",
     };
-    let state = if ui.busy {
-        tr("Syncing…").to_owned()
-    } else if m.last_at == 0 {
-        crate::trf!("{} · not synced yet", service)
-    } else if m.last_by.is_empty() {
-        crate::trf!("{} · synced {}", service, super::sync::ago(m.last_at))
-    } else {
-        crate::trf!(
-            "{} · synced {} by {}",
-            service,
-            super::sync::ago(m.last_at),
-            m.last_by
-        )
-    };
+    card = card.child(mailbox_row(ui, &m, t, cx));
+    // Mockup 73e: the switch of the contacts (the calendars have theirs in Calendar).
+    let on = m.contacts_on;
     card = card.child(
-        row(t, true)
-            .h(px(52.))
-            .child(icon("mail", 16., t.text_muted))
+        row(t, false)
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id("mbox-account")
-                            .truncate()
-                            .font_weight(W_MEDIUM)
-                            .child(m.account.clone())
-                            .test_support(),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
-                            .child(state),
-                    ),
-            )
-            .when_some(m.last_error.clone(), |d, _| {
-                d.child(chip(t, Tone::Warn, tr("Not reached"), false))
-            })
-            .child(
-                button("mbox-sync", t, BtnKind::Ghost, true)
-                    .child(tr("Sync now"))
-                    .on_click(cx.listener(|this, _, _, cx| this.mailbox_sync(cx)))
-                    .test_support(),
+                    .font_weight(W_MEDIUM)
+                    .child(tr("Contacts → Organization contacts")),
             )
             .child(
-                button("mbox-disconnect", t, BtnKind::Default, true)
-                    .child(tr("Disconnect"))
-                    .on_click(cx.listener(|this, _, _, cx| this.mailbox_disconnect(cx)))
+                switch("mbox-con-on", t, on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mailbox_with(|m| m.contacts_on = !on, cx)
+                    }))
                     .test_support(),
             ),
     );
@@ -290,6 +253,191 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .gap(px(16.))
         .child(head(t, tr("Contacts")))
         .child(card.when_some(err, |d, e| d.child(error_line(t, &e))))
+}
+
+/// The mailbox's line (mockups 69d, 73e): its address, who synced it last, Sync now and
+/// Disconnect.
+fn mailbox_row(
+    ui: &MailboxUi,
+    m: &cleis_core::mailbox::Mailbox,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let service = match m.service {
+        Service::Outlook => "Outlook",
+        Service::Google => "Google",
+    };
+    let state = if ui.busy {
+        tr("Syncing…").to_owned()
+    } else if m.last_at == 0 {
+        crate::trf!("{} · not synced yet", service)
+    } else if m.last_by.is_empty() {
+        crate::trf!("{} · synced {}", service, super::sync::ago(m.last_at))
+    } else {
+        crate::trf!(
+            "{} · synced {} by {}",
+            service,
+            super::sync::ago(m.last_at),
+            m.last_by
+        )
+    };
+    row(t, true)
+        .h(px(52.))
+        .child(icon("mail", 16., t.text_muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("mbox-account")
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(m.shared_or_account().to_owned())
+                        .test_support(),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(state),
+                ),
+        )
+        .when_some(m.last_error.clone(), |d, _| {
+            d.child(chip(t, Tone::Warn, tr("Not reached"), false))
+        })
+        .child(
+            button("mbox-sync", t, BtnKind::Ghost, true)
+                .child(tr("Sync now"))
+                .on_click(cx.listener(|this, _, _, cx| this.mailbox_sync(cx)))
+                .test_support(),
+        )
+        .child(
+            button("mbox-disconnect", t, BtnKind::Default, true)
+                .child(tr("Disconnect"))
+                .on_click(cx.listener(|this, _, _, cx| this.mailbox_disconnect(cx)))
+                .test_support(),
+        )
+}
+
+/// Settings › <organization> › Calendar (mockup 73e): the mailbox's calendars in Team
+/// Planning — the switch (off: their events taken away, the mailbox untouched), Read only or
+/// Read and write, each calendar ticked with its count.
+pub fn calendars_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let m = of_shown(s).filter(|m| m.service == Service::Outlook)?;
+    let ui: &MailboxUi = &s.mailbox;
+    let mut card = section(t)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(section_title(t, tr("Mailbox")))
+                .child(hint(
+                    "mbox-cal-info",
+                    t,
+                    "The shared mailbox set with the work account: its calendars in Team Planning",
+                )),
+        )
+        .child(mailbox_row(ui, &m, t, cx));
+    let on = m.calendars_on;
+    card = card.child(
+        row(t, false)
+            .child(
+                div()
+                    .flex_1()
+                    .font_weight(W_MEDIUM)
+                    .child(tr("Calendars → Team Planning")),
+            )
+            .child(
+                switch("mbox-cal-on", t, on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mailbox_with(|m| m.calendars_on = !on, cx);
+                        this.mailbox_sync(cx);
+                    }))
+                    .test_support(),
+            ),
+    );
+    if !on {
+        return Some(card);
+    }
+    let write = m.calendars_write;
+    let mut seg = super::agenda::SegBox::new("mbox-cal-write");
+    seg = seg.opt(
+        super::agenda::seg_button("mbox-cal-ro", t, "Read only", !write)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mailbox_with(|m| m.calendars_write = false, cx);
+                this.mailbox_sync(cx);
+            }))
+            .test_support(),
+        !write,
+    );
+    seg = seg.opt(
+        super::agenda::seg_button("mbox-cal-rw", t, "Read and write", write)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mailbox_with(|m| m.calendars_write = true, cx);
+                this.mailbox_sync(cx);
+            }))
+            .test_support(),
+        write,
+    );
+    card = card.child(
+        row(t, false)
+            .child(
+                div()
+                    .id("mbox-cal-access")
+                    .flex_1()
+                    .child(tr("Access"))
+                    .tooltip(tip(tr(
+                        "Read only: the cards don't move. Read and write: an event changed in Cleis goes back to the mailbox",
+                    ))),
+            )
+            .child(div().flex().child(seg.build(t))),
+    );
+    for (i, c) in m.calendars.iter().enumerate() {
+        let colour = crate::theme::parse_hex(&c.colour)
+            .map(Into::into)
+            .unwrap_or(t.accent_text);
+        let id = c.id.clone();
+        let ticked = c.on;
+        card = card.child(
+            row(t, false)
+                .id(SharedString::from(format!("mbox-cal-{i}")))
+                .cursor_pointer()
+                .child(tick_box_coloured(t, ticked, colour))
+                .child(div().flex_1().truncate().child(c.name.clone()))
+                .child(
+                    div()
+                        .text_color(t.text_muted)
+                        .child(if ticked && m.last_at > 0 {
+                            c.count.to_string()
+                        } else {
+                            "—".to_owned()
+                        }),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let id = id.clone();
+                    this.mailbox_with(
+                        |m| {
+                            if let Some(c) = m.calendars.iter_mut().find(|c| c.id == id) {
+                                c.on = !c.on;
+                            }
+                        },
+                        cx,
+                    );
+                    this.mailbox_sync(cx);
+                }))
+                .test_support(),
+        );
+    }
+    Some(
+        card.when_some(ui.error.clone().or(m.last_error.clone()), |d, e| {
+            d.child(error_line(t, &e))
+        }),
+    )
 }
 
 fn error_line(t: &Tokens, e: &str) -> Div {

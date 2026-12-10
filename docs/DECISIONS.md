@@ -3297,6 +3297,33 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   devient People. Une liste courte séparée par des virgules dont les éléments reviennent
   devient des étiquettes (Multi). Une sous-liste reste sous son élément (elle était aplatie).
   Aucun contact n'est créé par l'import.
+- **D-244 (10/12/2026, maquettes 73d-73f validées) — compte professionnel, boîte partagée.**
+  Settings › Server : carte « Sign-in methods » (Microsoft, Google : Set up / Edit ; SMS :
+  interrupteur, la passerelle reste dans `cleis-server.toml`). La fenêtre d'un fournisseur
+  commence par « Sign in with a work account » : connexion par l'inscription de Cleis
+  (`MICROSOFT_CLIENT_ID`, Google intégré), le tenant (`tid`) ou le domaine (`hd`) lus dans le
+  jeton d'identité (`Grant::tenant`) remplissent Advanced (tenant, client id, domaine) ; une
+  inscription maison reste sous Advanced. Microsoft connecté : boîte partagée (`equipe@…`, vide =
+  celle du compte), ses calendriers lus (Entrée ou sortie de la case), « Calendars → Team
+  Planning » (cochés un à un) et « Contacts → Organization contacts », chacun Read only / Read
+  and write. Save écrit le fournisseur sur le serveur et garde la boîte (`Mailbox` : `shared`,
+  `tenant`, `calendars`, `calendars_on`, `calendars_write`, `contacts_on`) dans l'espace des
+  admins ; contacts allumés sans dossier lié : chaque dossier de contacts de l'organisation est
+  lié (`mailbox_link_all`). Accès demandé : `Contacts.ReadWrite(.Shared)`,
+  `Calendars.ReadWrite(.Shared)` (`MS_WORK_SCOPES`), chemins Graph `/users/<boîte>` (`base()`).
+  Calendriers (73f) : lus par le Cleis d'un admin sur une semaine en arrière et quatre mois,
+  rangés comme événements du calendrier de l'organisation (`OutsideRef::lane`, `lane_colour`,
+  `lane_write`, clé `mbox:<boîte>:<calendrier>`), donc vus de tous les membres, seulement dans
+  la vue Team (une ligne par calendrier, au-dessus des personnes, sur plusieurs jours en bloc) ;
+  un événement privé est « Busy » hachuré, titre et notes jamais gardés. Read and write : un
+  événement changé dans Cleis repart (PATCH) à la synchro suivante ; Read only : les cartes ne
+  s'ouvrent pas. Décoché ou interrupteur éteint : ses événements sont retirés (la boîte n'est pas
+  touchée). Settings › <organisation> › Calendar (73e) : carte Mailbox (Sync now, Disconnect,
+  interrupteur, accès, calendriers et leur nombre) ; Settings › Contacts : interrupteur
+  « Contacts → Organization contacts ».
+  Pas fait : boîte partagée Google (Google n'en a pas ; sa fenêtre s'arrête à la connexion),
+  création ou suppression d'un événement de la boîte depuis Cleis, glisser une carte de la boîte
+  dans la vue Team (le clic ouvre le formulaire).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

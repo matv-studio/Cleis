@@ -8,7 +8,9 @@
   (onglets → sous-pages) et « Outils » (tables rangées dans leurs dossiers, colonne Contact
   ajoutée aux Prestataires) réadaptés ; d'autres pages Notion vont suivre.
 - 0.4.3 : brouillon prêt (16:37), à publier par l'utilisateur.
-- En attente de validation : maquettes 73d-73f (compte de travail, boîte partagée), lot 70
+- Fait (D-244) : 73d-73f codées (compte professionnel, boîte partagée, Team, Settings ›
+  Calendar). Version 0.4.4 lancée.
+- En attente de validation : lot 70
   (facturation), nom de la Library.
 
 ## 10/12/2026 après-midi (0.4.3 en cours, D-240)

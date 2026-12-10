@@ -64,6 +64,66 @@ pub struct Mailbox {
     pub last_at: i64,
     pub last_error: Option<String>,
     pub updated: i64,
+    /// Mockup 73d: a shared mailbox the signed-in account opens (`equipe@…`); empty: the
+    /// account's own.
+    pub shared: String,
+    /// The account's organization (Microsoft's tenant id, Google's domain), read at sign-in.
+    pub tenant: String,
+    /// Contacts → Organization contacts (69d's folders); on for a mailbox set before 73d.
+    #[serde(default = "yes")]
+    pub contacts_on: bool,
+    /// Calendars → Team Planning (73d-73f), "Read and write" or "Read only", and the mailbox's
+    /// calendars, each ticked or not.
+    pub calendars_on: bool,
+    pub calendars_write: bool,
+    pub calendars: Vec<MailCal>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A calendar of the mailbox (mockup 73d).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MailCal {
+    pub id: String,
+    pub name: String,
+    /// Outlook's colour (`#rrggbb`), empty when it has none.
+    pub colour: String,
+    pub on: bool,
+    /// Events read at the last sync.
+    pub count: usize,
+}
+
+impl Mailbox {
+    /// The mailbox's path in Graph: `/me`, or `/users/<shared>`.
+    pub fn base(&self) -> String {
+        if self.shared.trim().is_empty() {
+            "/me".into()
+        } else {
+            format!("/users/{}", self.shared.trim())
+        }
+    }
+
+    /// The key a calendar's events point to (`OutsideRef::calendar`).
+    pub fn calendar_key(&self, cal: &str) -> String {
+        format!("mbox:{}:{cal}", self.shared_or_account())
+    }
+
+    /// The address shown: the shared mailbox, else the account.
+    pub fn shared_or_account(&self) -> &str {
+        if self.shared.trim().is_empty() {
+            &self.account
+        } else {
+            self.shared.trim()
+        }
+    }
+}
+
+/// Whether an event's calendar key is a mailbox's (`mbox:…`).
+pub fn is_mailbox_calendar(key: &str) -> bool {
+    key.starts_with("mbox:")
 }
 
 pub const MAILBOX_ID: &str = "mailbox";

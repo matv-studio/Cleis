@@ -2267,6 +2267,7 @@ pub fn org_calendar_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
         .flex_col()
         .gap(px(16.))
         .child(super::org::head(t, tr("Calendar")))
+        .children(super::org_contacts::calendars_card(s, t, cx))
         .child(card)
 }
 

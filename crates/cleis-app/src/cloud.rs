@@ -336,6 +336,9 @@ pub struct Grant {
     /// The access granted, as the provider lists it (`scope`, spaces between); empty when the
     /// answer does not say.
     pub scopes: String,
+    /// The account's organization (mockup 73d): Microsoft's tenant id (`tid`), Google's
+    /// domain (`hd`); empty for a personal account or when the ID token does not say.
+    pub tenant: String,
 }
 
 fn grant_of(v: &serde_json::Value, old_refresh: &str) -> Result<Grant, String> {
@@ -357,18 +360,22 @@ fn grant_of(v: &serde_json::Value, old_refresh: &str) -> Result<Grant, String> {
         .unwrap_or(old_refresh)
         .to_owned();
     let expires = cleis_core::now() + v["expires_in"].as_i64().unwrap_or(3600);
-    let account = v["id_token"]
+    let claims = v["id_token"]
         .as_str()
         .and_then(|t| t.split('.').nth(1))
         .and_then(|b| B64.decode(b.trim_end_matches('=').as_bytes()).ok())
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|c| {
-            c["email"]
-                .as_str()
-                .or(c["preferred_username"].as_str())
-                .map(str::to_owned)
-        })
         .unwrap_or_default();
+    let account = claims["email"]
+        .as_str()
+        .or(claims["preferred_username"].as_str())
+        .map(str::to_owned)
+        .unwrap_or_default();
+    let tenant = claims["tid"]
+        .as_str()
+        .or(claims["hd"].as_str())
+        .unwrap_or_default()
+        .to_owned();
     Ok(Grant {
         token,
         refresh,
@@ -376,6 +383,7 @@ fn grant_of(v: &serde_json::Value, old_refresh: &str) -> Result<Grant, String> {
         account,
         picked: vec![],
         scopes: v["scope"].as_str().unwrap_or_default().to_owned(),
+        tenant,
     })
 }
 

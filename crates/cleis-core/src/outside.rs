@@ -242,6 +242,14 @@ pub struct OutsideRef {
     /// A meeting (Teams, Meet) asked when it was made in Cleis.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub teams: bool,
+    /// Mockup 73f: an event of a shared mailbox's calendar, its line in the Team view
+    /// (`equipe@… · Calendar`), the calendar's colour (`#rrggbb`) and whether Cleis writes back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane_colour: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lane_write: bool,
 }
 
 /// How much of my calendar a published link shows.

@@ -710,3 +710,10 @@ exactement ceci (seul le numéro de version change) :
   l'appli range chaque fichier (`store_file`, `PageDoc::new_file`) puis `set_target` du bloc.
   Essai `notion_pictures_and_files_imported` (titre unique : la démo a déjà « Workflows »).
   Tables : `import_linked` (membres, contacts : `contact_in`, `Links`) ; aucun contact créé.
+- Compte professionnel, boîte partagée (D-244) : `SendingUi::work` (connexion `work_sign_in`,
+  calendriers `work_calendars`, `save_signin`) ; `Mailbox::base()` (`/me` ou `/users/<boîte>`),
+  `scopes_of`, `calendar_key` ; événements de la boîte : `OutsideRef::lane` (`is_mailbox_calendar`),
+  hors des vues sauf Team (`mailbox_lanes`), appliqués par `mailbox::apply_calendars`. Essai
+  `work_account_and_shared_mailbox` (tests/org.rs, `fake_graph` : jamais de `run_until_parked`
+  entre `signin-work` et la réponse du navigateur). Démo `--menu signin-work|signin-work-signed`
+  (Server), `mailbox-shared` (`--page org-calendar`, `--cal team`).

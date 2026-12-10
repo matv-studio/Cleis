@@ -61,6 +61,9 @@ for theme in ${THEMES:-dark}; do
   shot "sync-add-place-$theme" --demo --unlocked --tab settings --page sync --menu add-place --theme $theme
   shot "org-contacts-$theme" --demo --unlocked --tab settings --page org-contacts --menu mailbox --theme $theme
   shot "org-contacts-none-$theme" --demo --unlocked --tab settings --page org-contacts --menu mailbox-connect --theme $theme
+  # Mockups 73e, 73f: the shared mailbox's calendars (Settings › Calendar, Team view).
+  shot "org-calendar-mailbox-$theme" --demo --unlocked --tab settings --page org-calendar --menu mailbox-shared --theme $theme
+  shot "team-mailbox-$theme" --demo --unlocked --tab calendar --cal team --menu mailbox-shared --theme $theme
   shot "shared-new-$theme" --demo --unlocked --tab settings --page sync --menu shared-new --theme $theme
   shot "shared-form-$theme" --demo --unlocked --tab settings --page sync --menu shared-form --theme $theme
   shot "sync-place-kept-$theme" --demo --unlocked --tab settings --page sync --menu place-kept --theme $theme
@@ -234,7 +237,7 @@ for theme in ${THEMES:-dark}; do
   for m in place-github place-sftp; do
     shot "sync-$m-$theme" --demo --unlocked --tab settings --page sync --menu $m --theme $theme
   done
-  for m in server-sms server-identity signin-add signin-dialog server-update; do
+  for m in server-sms server-identity signin-work signin-work-signed signin-dialog server-update; do
     shot "$m-$theme" --demo --unlocked --tab settings --page server --menu $m --theme $theme
   done
   shot "org-import-$theme" --demo --unlocked --tab settings --page org-import --theme $theme
