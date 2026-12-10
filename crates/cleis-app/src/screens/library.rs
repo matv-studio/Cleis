@@ -280,6 +280,9 @@ pub struct LibraryUi {
     pub task_input: Option<(PageId, Entity<InputState>, Subscription)>,
     /// A task of the calendar searched to be tied to a page (Tasks block, D-154).
     pub task_pick: Option<(PageId, Entity<InputState>, Subscription)>,
+    /// Mockup 72b: the Tasks block's filters, its open menu, the tasks whose subtasks are
+    /// unfolded, the Done group unfolded and the box adding a subtask.
+    pub tasks: super::lib_tasks::TasksUi,
     /// The text of the block being typed changed elsewhere: the box takes it at the next frame.
     pub resync: bool,
     /// The "+ New" menu of the top bar.

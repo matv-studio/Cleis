@@ -197,6 +197,8 @@ for theme in ${THEMES:-dark}; do
   # 30/11/2026 (0.3.0, D-152): Library sections, right-click with its submenu, My Tasks, detail.
   shot "lib-projects-$theme" --demo --unlocked --tab library --lib projects --theme $theme
   shot "lib-project-$theme" --demo --unlocked --tab library --lib project --theme $theme
+  shot "lib-project-tasks-$theme" --demo --unlocked --tab library --lib project-tasks --theme $theme
+  shot "lib-tasks-root-$theme" --demo --unlocked --tab library --lib tasks-root --theme $theme
   # 0.3.1 bug: a short Library tree drew a short sidebar.
   shot "lib-page-extras-$theme" --demo --unlocked --tab library --lib page-extras --theme $theme
   shot "lib-comments-$theme" --demo --unlocked --tab library --lib comments --theme $theme
@@ -278,6 +280,7 @@ for theme in ${THEMES:-dark}; do
   shot "cal-event-form-$theme" --demo --unlocked --tab calendar --menu event-form --theme $theme
   shot "cal-task-form-$theme" --demo --unlocked --tab calendar --menu task-form --theme $theme
   shot "cal-task-project-$theme" --demo --unlocked --tab calendar --menu task-project --theme $theme
+  shot "cal-task-subtasks-$theme" --demo --unlocked --tab calendar --menu task-subtasks --theme $theme
   shot "cal-task-range-$theme" --demo --unlocked --tab calendar --menu task-range --theme $theme
   shot "cal-mine-alone-$theme" --demo --unlocked --tab calendar --menu mine-alone --theme $theme
   shot "cal-filter-$theme" --demo --unlocked --tab calendar --menu cal-filter --theme $theme

@@ -406,6 +406,9 @@ pub struct WorkForm {
     /// event others see only as a hatched "Busy".
     pub cal: Option<String>,
     pub private: bool,
+    /// Mockup 72a: a task's subtasks, written with it; the box of the next one (Enter adds it).
+    pub subtasks: Vec<Subtask>,
+    pub sub_box: Entity<InputState>,
     _subs: Vec<Subscription>,
 }
 
@@ -458,7 +461,7 @@ pub(super) fn long_date(day: i64) -> String {
 }
 
 /// A day as "December 2" (French "2 décembre"): the date under Today, Tomorrow or a weekday.
-fn month_day(day: i64) -> String {
+pub(super) fn month_day(day: i64) -> String {
     let (_, m, d) = work::ymd(day);
     let month = if crate::i18n::is_french() {
         tr(month_long(m)).to_lowercase()
@@ -4083,7 +4086,7 @@ fn pick_cards(this: &mut CleisApp, keys: Vec<String>, _cx: &mut Context<CleisApp
 
 // ---------- My Tasks ----------
 
-fn task_check(
+pub(super) fn task_check(
     id: SharedString,
     t: &Tokens,
     done: bool,
@@ -5916,6 +5919,11 @@ pub fn form_dialog(
     // The project (D-156): the rows of the Library's project tables, searched by their names.
     let project = {
         let chosen = f.page.map(|p| super::library::title_of(&s.library, p));
+        let chosen_no = f
+            .page
+            .and_then(|p| s.library.nodes.get(&p))
+            .map(super::page_blocks::number_of)
+            .unwrap_or_default();
         div()
             .relative()
             .child(
@@ -5924,6 +5932,14 @@ pub fn form_dialog(
                     .child(match chosen {
                         Some(name) => name,
                         None => tr("None").to_owned(),
+                    })
+                    .when(!chosen_no.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_muted)
+                                .child(chosen_no),
+                        )
                     })
                     .on_click(cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
@@ -6032,6 +6048,7 @@ pub fn form_dialog(
                 };
                 for (i, (pid, name, table, no)) in found.into_iter().take(40).enumerate() {
                     let on = f.page == Some(pid);
+                    let bare = no.is_empty();
                     let sel = s.nav.line(
                         Some(k),
                         std::rc::Rc::new(move |this, _, cx| {
@@ -6053,10 +6070,13 @@ pub fn form_dialog(
                         )
                         .when(sel, |d| d.bg(t.surface_hover))
                         .when(!on, |d| d.pl(px(30.)))
+                        // 10/12/2026: the number at the right edge of the list.
                         .when(!no.is_empty(), |d| {
                             d.child(
                                 div()
+                                    .ml_auto()
                                     .pl(px(8.))
+                                    .flex_none()
                                     .text_size(TEXT_SM)
                                     .text_color(t.text_muted)
                                     .child(no),
@@ -6065,7 +6085,7 @@ pub fn form_dialog(
                         .when(several, |d| {
                             d.child(
                                 div()
-                                    .ml_auto()
+                                    .when(bare, |d| d.ml_auto())
                                     .pl(px(8.))
                                     .text_size(TEXT_XS)
                                     .text_color(t.text_faint)
@@ -6467,6 +6487,114 @@ pub fn form_dialog(
         .tooltip(tip(tr(
             "On: the people answer yes, maybe or no. Off: it is simply in their calendars",
         )));
+    // Mockup 72a: a task's subtasks under Reminder, the box of the next one below them.
+    let subtasks = (!event).then(|| {
+        let n = f.subtasks.len();
+        let n_done = f.subtasks.iter().filter(|x| x.done).count();
+        let mut list = div()
+            .id("form-subtasks")
+            .max_h(px(5. * 34.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col();
+        for (i, st) in f.subtasks.iter().enumerate() {
+            let on = st.done;
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("form-sub-{i}")))
+                    .h(px(34.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(8.))
+                    .rounded(RADIUS_SM)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(crate::ui::tick_box(t, on))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(on, |d| d.line_through().text_color(t.text_muted))
+                            .child(st.title.clone()),
+                    )
+                    .child(
+                        icon_button(
+                            SharedString::from(format!("form-sub-del-{i}")),
+                            t,
+                            "x",
+                            true,
+                        )
+                        .tooltip(tip(tr("Remove")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut())
+                                && i < f.subtasks.len()
+                            {
+                                f.subtasks.remove(i);
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(x) = this
+                            .session()
+                            .and_then(|s| s.agenda.form.as_mut())
+                            .and_then(|f| f.subtasks.get_mut(i))
+                        {
+                            x.done = !x.done;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
+        }
+        div()
+            .pt(px(4.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                div()
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(div().font_weight(W_MEDIUM).child(tr("Subtasks")))
+                    .when(n > 0, |d| {
+                        d.child(
+                            div()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_muted)
+                                .child(format!("{n_done} / {n}")),
+                        )
+                    }),
+            )
+            .child(list)
+            .child(
+                div()
+                    .h(px(34.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(8.))
+                    .rounded(RADIUS_SM)
+                    .border_1()
+                    .border_color(t.line)
+                    .child(crate::ui::tick_box(t, false))
+                    .child(
+                        div().flex_1().ml(px(-10.)).child(
+                            Input::new(&f.sub_box)
+                                .id("form-sub-input")
+                                .appearance(false)
+                                .text_size(TEXT_MD),
+                        ),
+                    ),
+            )
+    });
     let width = FORM_W;
     let card = div()
         .id("work-form")
@@ -6552,6 +6680,7 @@ pub fn form_dialog(
                 .child(form_row(t, "Colour", swatches))
                 .child(form_row(t, "Reminder", reminder))
                 .when(event, |d| d.child(form_row(t, "Create invite", invite)))
+                .when_some(subtasks, |d, el| d.child(el))
                 // 07/12/2026: no larger form; its notes are always there.
                 .child(
                     div()
@@ -6945,7 +7074,17 @@ impl CleisApp {
             notes.update(cx, |i, cx| i.set_value(nn.clone(), window, cx));
         }
         title.update(cx, |i, cx| i.focus(window, cx));
-        let subs = self.form_subs(&title, &search, window, cx);
+        let mut subs = self.form_subs(&title, &search, window, cx);
+        let sub_box = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Add a subtask")));
+        subs.push(cx.subscribe_in(
+            &sub_box,
+            window,
+            |this: &mut CleisApp, st, ev, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.form_add_subtask(st.clone(), window, cx);
+                }
+            },
+        ));
         let spins = super::spin::Spins::new(cx);
         // A new event starts at the next full hour of today (9:00 another day), for an hour.
         let first = match day {
@@ -7015,6 +7154,8 @@ impl CleisApp {
                 teams: e.outside.as_ref().is_some_and(|r| r.teams),
                 cal: s.org_of(e.space).map(|o| o.m.key()),
                 private: e.private,
+                subtasks: vec![],
+                sub_box,
                 _subs: subs,
             },
             (_, Some(k)) => WorkForm {
@@ -7050,6 +7191,8 @@ impl CleisApp {
                 teams: false,
                 cal: s.org_of(k.space).map(|o| o.m.key()),
                 private: false,
+                subtasks: k.subtasks.clone(),
+                sub_box,
                 _subs: subs,
             },
             _ => WorkForm {
@@ -7085,6 +7228,8 @@ impl CleisApp {
                 teams: false,
                 cal: new_org.clone(),
                 private: false,
+                subtasks: vec![],
+                sub_box,
                 _subs: subs,
             },
         };
@@ -7403,6 +7548,7 @@ impl CleisApp {
         }
         let (page, link_block) = (f.page, f.link_block.clone());
         let notes = f.notes.read(cx).value().to_string();
+        let pending_sub = f.sub_box.read(cx).value().trim().to_string();
         let home = s.vault.home_space();
         let now = cleis_core::now();
         // Shared with members but no calendar yet, and not mine to make: kept here.
@@ -7525,6 +7671,14 @@ impl CleisApp {
                 k.colour = f.colour;
                 k.reminder = f.reminder;
                 k.page = page;
+                // Mockup 72a: its subtasks, with the one still in the box.
+                k.subtasks = f.subtasks.clone();
+                if !pending_sub.is_empty() {
+                    k.subtasks.push(Subtask {
+                        title: pending_sub.clone(),
+                        done: false,
+                    });
+                }
                 k.updated = now;
                 s.vault.put_task(&k).map_err(|x| x.to_string())?;
                 saved_task = Some(k.id);
@@ -7644,7 +7798,12 @@ impl CleisApp {
         self.delete_work(f.event.map(|e| e.id), f.task.map(|k| k.id), cx);
     }
 
-    fn save_task(&mut self, id: TaskId, f: impl FnOnce(&mut Task), cx: &mut Context<Self>) {
+    pub(crate) fn save_task(
+        &mut self,
+        id: TaskId,
+        f: impl FnOnce(&mut Task),
+        cx: &mut Context<Self>,
+    ) {
         self.remember(vec![], vec![id]);
         let Some(s) = self.session() else { return };
         let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == id) else {
@@ -7671,7 +7830,7 @@ impl CleisApp {
         )
     }
 
-    fn toggle_subtask(&mut self, id: TaskId, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_subtask(&mut self, id: TaskId, i: usize, cx: &mut Context<Self>) {
         self.save_task(
             id,
             |k| {
@@ -7849,6 +8008,27 @@ impl CleisApp {
         if let Some(s) = self.session() {
             s.agenda.subtask = Some((input, sub));
         }
+        cx.notify();
+    }
+
+    /// Mockup 72a: Enter in the form's subtask box adds it under the others; the box stays.
+    fn form_add_subtask(
+        &mut self,
+        st: Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = st.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            f.subtasks.push(Subtask {
+                title: text,
+                done: false,
+            });
+        }
+        st.update(cx, |i, cx| i.set_value("", window, cx));
         cx.notify();
     }
 

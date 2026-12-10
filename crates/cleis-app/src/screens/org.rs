@@ -5903,7 +5903,8 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.agenda.share_menu = true;
             }
         }
-        "event-form" | "task-form" | "task-range" | "mine-alone" | "task-project" => {
+        "event-form" | "task-form" | "task-range" | "mine-alone" | "task-project"
+        | "task-subtasks" => {
             use crate::screens::agenda::FormKind;
             if m == "mine-alone" {
                 // Mockup 65b: My calendar shown alone.
@@ -5960,6 +5961,26 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 && let Some(f) = app.session().and_then(|s| s.agenda.form.as_mut())
             {
                 f.menu = Some(crate::screens::agenda::FormMenu::Project);
+            }
+            // Mockup 72a: subtasks typed in the form, the next one in its box.
+            if m == "task-subtasks"
+                && let Some(f) = app.session().and_then(|s| s.agenda.form.as_mut())
+            {
+                for (t, done) in [
+                    ("Sitemap", false),
+                    ("Hero section", false),
+                    ("Services grid", false),
+                ] {
+                    f.subtasks.push(cleis_core::work::Subtask {
+                        title: t.into(),
+                        done,
+                    });
+                }
+                let b = f.sub_box.clone();
+                b.update(cx, |i, cx| {
+                    i.set_value("Case studies", window, cx);
+                    i.focus(window, cx);
+                });
             }
         }
         "place-github" | "place-sftp" | "place-nas" => {

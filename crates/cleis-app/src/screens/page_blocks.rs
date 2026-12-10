@@ -663,11 +663,7 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String, String
             }
             let name = title_of(&s.library, *id);
             // Its number, shown beside the name and searched too (10/12/2026).
-            let no = match n.cells.get("no") {
-                Some(Cell::Number(x)) => format!("{x:.0}"),
-                Some(Cell::Text(x)) => x.trim().to_owned(),
-                _ => String::new(),
-            };
+            let no = number_of(n);
             (q.is_empty()
                 || cleis_core::text::fold(&name).contains(&q)
                 || (!no.is_empty() && no.contains(&q)))
@@ -676,6 +672,15 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String, String
         .collect();
     v.sort_by_key(|(_, n, _, _)| cleis_core::text::fold(n));
     v
+}
+
+/// A project's number (its "no" cell), empty when it has none.
+pub fn number_of(n: &Node) -> String {
+    match n.cells.get("no") {
+        Some(Cell::Number(x)) => format!("{x:.0}"),
+        Some(Cell::Text(x)) => x.trim().to_owned(),
+        _ => String::new(),
+    }
 }
 
 /// The tables one can show in a page.
@@ -1102,7 +1107,7 @@ fn block_row(
             })
             .child(super::lib_files::folder_block(s, b, t, cx))
             .into_any_element(),
-        BlockKind::Tasks => tasks_block(s, page, t, cx).into_any_element(),
+        BlockKind::Tasks => super::lib_tasks::block(s, page, t, cx).into_any_element(),
         BlockKind::Pages => pages_block(s, page, space, t, cx).into_any_element(),
         BlockKind::Grid => grid_block(s, page, b, t, cx).into_any_element(),
         BlockKind::Callout => {
@@ -1176,27 +1181,62 @@ fn block_row(
                 cx,
             ))
             .into_any_element(),
-        BlockKind::Code => div()
-            .w_full()
-            .p(px(10.))
-            .rounded(RADIUS_MD)
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.line)
-            .font_family(FONT_MONO)
-            .text_size(TEXT_SM)
-            .child(text_view(
-                s,
-                page,
-                b,
-                editing,
-                13.,
-                FontWeight(400.),
-                None,
-                t,
-                cx,
-            ))
-            .into_any_element(),
+        BlockKind::Code => {
+            // 10/12/2026: a copy button at the top right, always there (shown only under the
+            // pointer, the page's hover left it hidden in the tests).
+            // Code is written as it is (no marks in it).
+            let code = b.text.clone();
+            div()
+                .id(SharedString::from(format!("code-{}", b.id)))
+                .w_full()
+                .relative()
+                .p(px(10.))
+                .pr(px(40.))
+                .rounded(RADIUS_MD)
+                .bg(t.surface)
+                .border_1()
+                .border_color(t.line)
+                .hover(|d| d.border_color(t.line_strong))
+                .font_family(FONT_MONO)
+                .text_size(TEXT_SM)
+                .child(text_view(
+                    s,
+                    page,
+                    b,
+                    editing,
+                    13.,
+                    FontWeight(400.),
+                    None,
+                    t,
+                    cx,
+                ))
+                .child(
+                    div().absolute().top(px(5.)).right(px(5.)).child(
+                        icon_button(
+                            SharedString::from(format!("code-copy-{}", b.id)),
+                            t,
+                            "copy",
+                            true,
+                        )
+                        .occlude()
+                        // The page's own mouse down (selection) does not take this click.
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tooltip(tip(tr("Copy")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                code.clone(),
+                            ));
+                            if let Some(s) = this.session() {
+                                s.toast = Some(tr("Copied").into());
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                    ),
+                )
+                .into_any_element()
+        }
         _ => {
             let strike = b.kind == BlockKind::Task && b.checked;
             div()
@@ -2164,7 +2204,7 @@ fn link_block(
 
 /// Tasks of the calendar not yet tied to this page, found by their words: one picked is tied
 /// to it (D-154).
-fn task_pick(
+pub(super) fn task_pick(
     s: &Session,
     page: PageId,
     t: &Tokens,
@@ -2236,198 +2276,6 @@ fn task_pick(
             })))
             .into_any_element(),
     )
-}
-
-/// The page's tasks, from the calendar (mockup Lib-Project).
-fn tasks_block(s: &Session, page: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    let mut tasks: Vec<&cleis_core::Task> = s
-        .agenda
-        .tasks
-        .iter()
-        .filter(|k| k.page == Some(page))
-        .collect();
-    tasks.sort_by_key(|k| (k.done.is_some(), k.day.unwrap_or(i64::MAX), k.created));
-    let done = tasks.iter().filter(|k| k.done.is_some()).count();
-    let mut rows = div().flex().flex_col();
-    for (i, k) in tasks.iter().enumerate() {
-        let kid = k.id;
-        let who = k
-            .assignees
-            .first()
-            .cloned()
-            .or_else(|| k.author.map(cleis_core::work::Person::Member));
-        rows = rows.child(
-            div()
-                .id(SharedString::from(format!("lib-task-{kid}")))
-                .h(px(37.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .when(i > 0, |d| d.border_t_1().border_color(t.line))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("lib-task-check-{kid}")))
-                        .cursor_pointer()
-                        .child(crate::ui::tick_box(t, k.done.is_some()))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.toggle_task(kid, cx)
-                        }))
-                        .test_support(),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .truncate()
-                        .when(k.done.is_some(), |d| {
-                            d.line_through().text_color(t.text_faint)
-                        })
-                        .child(k.title.clone()),
-                )
-                .when_some(who, |d, p| {
-                    d.child(
-                        div()
-                            .w(px(150.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
-                            .child(super::agenda::tiny_face(s, t, &p))
-                            .child(div().truncate().child(super::agenda::person_name(s, &p))),
-                    )
-                })
-                .child(
-                    div()
-                        .w(px(110.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_muted)
-                        .when_some(k.day, |d, day| {
-                            d.child(icon("calendar", 12., t.text_faint))
-                                .child(super::agenda::short_date(day))
-                        }),
-                )
-                .child(
-                    div()
-                        .w(px(36.))
-                        .flex()
-                        .justify_end()
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_muted)
-                        .when_some(k.duration, |d, m| d.child(cleis_core::work::duration(m))),
-                )
-                .cursor_pointer()
-                .hover(|d| d.bg(t.surface_hover))
-                .on_click(cx.listener(move |this, _, window, cx| this.edit_task(kid, window, cx)))
-                .test_support(),
-        );
-    }
-    let adding = s
-        .library
-        .task_input
-        .as_ref()
-        .filter(|(p, _, _)| *p == page)
-        .map(|(_, i, _)| i.clone());
-    if let Some(input) = adding {
-        rows = rows.child(
-            div()
-                .h(px(37.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .border_t_1()
-                .border_color(t.line)
-                .child(crate::ui::tick_box(t, false))
-                .child(
-                    div().flex_1().child(
-                        gpui_kit::component::input::Input::new(&input)
-                            .id("lib-task-new")
-                            .appearance(false),
-                    ),
-                ),
-        );
-    }
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .pt(px(16.))
-        .child(
-            div()
-                .h(px(32.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .text_size(px(17.))
-                        .font_weight(W_STRONG)
-                        .child(tr("Tasks")),
-                )
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_muted)
-                        .child(crate::trf!(
-                            "{} of {} done · shown in the calendar",
-                            done,
-                            tasks.len()
-                        )),
-                )
-                .child(
-                    icon_button(
-                        SharedString::from(format!("lib-task-link-{page}")),
-                        t,
-                        "chain",
-                        true,
-                    )
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("Add a task of the calendar"))
-                            .build(window, cx)
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.start_task_pick(page, window, cx)
-                    }))
-                    .test_support(),
-                )
-                .child(
-                    icon_button(
-                        SharedString::from(format!("lib-task-add-{page}")),
-                        t,
-                        "plus",
-                        true,
-                    )
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("New task")).build(window, cx)
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.start_page_task(page, window, cx)
-                    }))
-                    .test_support(),
-                ),
-        )
-        .when_some(task_pick(s, page, t, cx), |d, p| d.child(p))
-        .child(
-            div()
-                .border_t_1()
-                .border_b_1()
-                .border_color(t.line)
-                .child(rows)
-                .when(tasks.is_empty() && s.library.task_input.is_none(), |d| {
-                    d.child(
-                        div()
-                            .h(px(37.))
-                            .flex()
-                            .items_center()
-                            .text_color(t.text_faint)
-                            .child(tr("No task yet")),
-                    )
-                }),
-        )
 }
 
 /// The pages under this one (a project's notes).

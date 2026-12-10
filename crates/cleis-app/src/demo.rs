@@ -3056,6 +3056,39 @@ pub fn library_shot(
                 }
             }
         }
+        // Mockup 72b: a project's tasks, one's subtasks unfolded; a page that shows the project
+        // table lists the tasks of all its projects (10/12/2026).
+        "project-tasks" | "tasks-root" => {
+            if what == "project-tasks" {
+                if let Some(p) = find(app, "Site redesign") {
+                    app.open_page(p, window, cx);
+                    if let Some(s) = app.session()
+                        && let Some(k) = s
+                            .agenda
+                            .tasks
+                            .iter()
+                            .find(|k| k.title.starts_with("Homepage wire"))
+                    {
+                        let id = k.id;
+                        s.library.tasks.open.insert(id);
+                    }
+                }
+            } else if let (Some(p), Some(table)) = (find(app, "Notes"), find(app, "Projects")) {
+                let mut b =
+                    cleis_core::library::Block::new(cleis_core::library::BlockKind::TableView, "");
+                b.target = Some(cleis_core::library::Target::Page(table).key());
+                let k = cleis_core::library::Block::new(cleis_core::library::BlockKind::Tasks, "");
+                app.lib_change(
+                    p,
+                    |d| {
+                        d.insert(cleis_core::library::Place::End, &b)?;
+                        d.insert(cleis_core::library::Place::End, &k).map(|_| ())
+                    },
+                    cx,
+                );
+                app.open_page(p, window, cx);
+            }
+        }
         "rich" | "textbar" | "grid-menu" => {
             if let Some(p) = find(app, "Camera kit") {
                 app.open_page(p, window, cx);

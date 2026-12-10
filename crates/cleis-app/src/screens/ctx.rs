@@ -1415,7 +1415,8 @@ fn block_menu(
 
 pub fn menu_open(s: &Session) -> bool {
     let lt = &s.library.table;
-    lt.pick.is_some()
+    s.library.tasks.menu.is_some()
+        || lt.pick.is_some()
         || lt.field_menu.is_some()
         || lt.filter_menu.is_some()
         || lt.view_menu.is_some()
@@ -1458,6 +1459,8 @@ pub fn menu_open(s: &Session) -> bool {
 pub fn open_menu_key(s: &mut Session) -> String {
     if s.columns_menu.is_some() {
         "columns".into()
+    } else if let Some((p, m)) = &s.library.tasks.menu {
+        format!("tasks:{p}:{m:?}")
     } else if let Some(m) = &s.agenda.out_menu {
         format!("out:{m:?}")
     } else if let Some(super::org::OrgMenu::Policy(k)) = s.org.as_ref().and_then(|o| o.ui.menu) {
@@ -3301,6 +3304,7 @@ impl CleisApp {
             lt.view_ctx = None;
             lt.add_field = None;
         }
+        s.library.tasks.menu = None;
         s.filter_menu = false;
         s.picked_move = false;
         s.calendar = None;
@@ -3618,7 +3622,8 @@ impl CleisApp {
             return false;
         };
         let lt = &mut s.library.table;
-        let lib_popup = lt.pick.is_some()
+        let lib_popup = s.library.tasks.menu.is_some()
+            || lt.pick.is_some()
             || lt.field_menu.is_some()
             || lt.filter_menu.is_some()
             || lt.view_menu.is_some()
@@ -3658,6 +3663,7 @@ impl CleisApp {
             s.library.files.viewer = None;
             true
         } else if lib_popup {
+            s.library.tasks.menu = None;
             let lt = &mut s.library.table;
             lt.pick = None;
             lt.field_menu = None;

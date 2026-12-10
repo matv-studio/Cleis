@@ -3171,5 +3171,10 @@
   "Show {}": "Afficher {}",
   "GitHub: HTTP {}": "GitHub : HTTP {}",
   "GitHub: {}": "GitHub : {}",
-  "Cleis Server does not run on this machine ({})": "Cleis Server ne tourne pas sur cette machine ({})"
+  "Cleis Server does not run on this machine ({})": "Cleis Server ne tourne pas sur cette machine ({})",
+  "This week": "Cette semaine",
+  "Any date": "Toutes les dates",
+  "Hide the subtasks": "Masquer les sous-tâches",
+  "Show the subtasks": "Afficher les sous-tâches",
+  "No task found": "Aucune tâche trouvée"
 }

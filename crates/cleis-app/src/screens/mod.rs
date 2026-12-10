@@ -28,6 +28,7 @@ pub mod lib_blocks;
 pub mod lib_files;
 pub mod lib_history;
 pub mod lib_table;
+pub mod lib_tasks;
 pub mod library;
 pub mod main;
 pub mod media_view;

@@ -15922,3 +15922,192 @@ fn task_end_date_picked_after_its_start(cx: &mut TestAppContext) {
     });
     assert_eq!(span(cx), (Some(day - 2), Some(day + 1)));
 }
+
+/// The open Library page scrolled by `dy` (negative: down; the test window is small).
+fn page_scroll(cx: &mut TestAppContext, h: WindowHandle<Root>, dy: f32) {
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "lib-page-scroll",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(dy))),
+            cx,
+        )
+    });
+}
+
+/// Mockup 72a (10/12/2026): subtasks typed in the task form, Enter adding the next one; the one
+/// left in the box is kept too; ticked and removed before saving.
+#[gpui_kit::test]
+fn task_form_subtasks(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let day = cleis_app::screens::agenda::today();
+    cx.update_window(h.into(), |_, w, cx| {
+        app.update(cx, |a, cx| {
+            a.open_new_on(cleis_app::screens::agenda::FormKind::Task, Some(day), w, cx)
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.input("Homepage review", cx));
+    act(cx, h, |w, cx| w.click("form-sub-input", cx));
+    for t in ["Sitemap", "Hero", "Footer"] {
+        act(cx, h, |w, cx| {
+            w.input(t, cx);
+            w.press("enter", cx);
+        });
+    }
+    act(cx, h, |w, cx| w.click("form-sub-1", cx));
+    act(cx, h, |w, cx| w.click("form-sub-del-2", cx));
+    act(cx, h, |w, cx| w.click("form-sub-input", cx));
+    act(cx, h, |w, cx| w.input("Grid", cx));
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.form.is_none(), "saved");
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.title == "Homepage review")
+            .expect("made");
+        let subs: Vec<(&str, bool)> = k
+            .subtasks
+            .iter()
+            .map(|x| (x.title.as_str(), x.done))
+            .collect();
+        assert_eq!(subs, [("Sitemap", false), ("Hero", true), ("Grid", false)]);
+    });
+}
+
+/// Mockup 72b (10/12/2026): a project's tasks laid out like My Tasks, subtasks unfolded and
+/// added in place, the filters; a page that shows the project table lists the tasks of all its
+/// projects.
+#[gpui_kit::test]
+fn project_tasks_like_my_tasks(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_tasks;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let (site, table, notes, task, undated) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let find = |t: &str| {
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == t && n.meta.trashed.is_none())
+                .map(|(id, _)| *id)
+                .unwrap()
+        };
+        let site = find("Site redesign");
+        let task = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.title.starts_with("Homepage wire"))
+            .unwrap();
+        assert_eq!(task.page, Some(site));
+        let undated = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.page == Some(site) && k.id != task.id && k.done.is_none())
+            .unwrap()
+            .id;
+        (site, find("Projects"), find("Notes"), task.id, undated)
+    });
+    open_lib_page(cx, h, &app, site);
+    assert!(window_has(cx, h, &format!("lib-task-{task}")));
+    // Its subtasks unfolded, one ticked, one added.
+    act(cx, h, |w, cx| w.click(format!("lib-task-subs-{task}"), cx));
+    act(cx, h, |w, cx| w.click(format!("lib-sub-{task}-2"), cx));
+    page_scroll(cx, h, -600.);
+    act(cx, h, |w, cx| w.click(format!("lib-sub-add-{task}"), cx));
+    act(cx, h, |w, cx| {
+        w.input("Testimonials", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let k = s.agenda.tasks.iter().find(|k| k.id == task).unwrap();
+        assert!(k.subtasks[2].done, "ticked in place");
+        assert_eq!(k.subtasks.last().unwrap().title, "Testimonials");
+    });
+    // Filters: Done hides it, No date leaves out a task with a day.
+    page_scroll(cx, h, 2000.);
+    act(cx, h, |w, cx| w.click("lib-tasks-done", cx));
+    assert!(!window_has(cx, h, &format!("lib-task-{task}")));
+    act(cx, h, |w, cx| w.click("lib-tasks-todo", cx));
+    act(cx, h, |w, cx| w.click("lib-tasks-when", cx));
+    act(cx, h, |w, cx| w.click("lib-tasks-when-none", cx));
+    assert!(!window_has(cx, h, &format!("lib-task-{task}")));
+    act(cx, h, |w, cx| w.click("lib-tasks-when", cx));
+    act(cx, h, |w, cx| w.click("lib-tasks-when-any", cx));
+    assert!(window_has(cx, h, &format!("lib-task-{task}")));
+    assert!(window_has(cx, h, &format!("lib-task-{undated}")));
+    // A page showing the project table: the tasks of its projects.
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            let mut b =
+                cleis_core::library::Block::new(cleis_core::library::BlockKind::TableView, "");
+            b.target = Some(cleis_core::library::Target::Page(table).key());
+            let k = cleis_core::library::Block::new(cleis_core::library::BlockKind::Tasks, "");
+            a.lib_change(
+                notes,
+                |d| {
+                    d.insert(cleis_core::library::Place::End, &b)?;
+                    d.insert(cleis_core::library::Place::End, &k).map(|_| ())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let pages = lib_tasks::task_pages(s, notes);
+        assert!(pages.contains(&site), "its projects");
+        assert!(!lib_tasks::task_pages(s, site).contains(&notes));
+    });
+    open_lib_page(cx, h, &app, notes);
+    assert!(
+        window_has(cx, h, &format!("lib-task-{task}")),
+        "on the page of the table"
+    );
+}
+
+/// 10/12/2026: a code block's copy button puts its text on the clipboard.
+#[gpui_kit::test]
+fn code_block_copied(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let notes = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let code = cleis_core::library::Block::new(
+        cleis_core::library::BlockKind::Code,
+        "cargo run -p cleis-app -- --demo",
+    );
+    let bid = code.id.clone();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                notes,
+                |d| d.insert(cleis_core::library::Place::End, &code).map(|_| ()),
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, notes);
+    page_scroll(cx, h, -4000.);
+    act(cx, h, |w, cx| w.click(format!("code-copy-{bid}"), cx));
+    let clip = cx.update(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(clip.as_deref(), Some("cargo run -p cleis-app -- --demo"));
+}
