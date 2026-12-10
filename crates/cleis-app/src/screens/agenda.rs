@@ -5989,7 +5989,7 @@ pub fn form_dialog(
                 // 01/12/2026: a name of one's own: a new project, a row of the project table.
                 let typed = q.trim().to_owned();
                 if !typed.is_empty()
-                    && !found.iter().any(|(_, n, _)| {
+                    && !found.iter().any(|(_, n, _, _)| {
                         cleis_core::text::fold(n) == cleis_core::text::fold(&typed)
                     })
                     && project_table(s).is_some()
@@ -6023,7 +6023,14 @@ pub fn form_dialog(
                         .test_support(),
                     );
                 }
-                for (i, (pid, name, table)) in found.into_iter().take(40).enumerate() {
+                // The table's name only when there are several project tables.
+                let several = {
+                    let mut t: Vec<&String> = found.iter().map(|x| &x.2).collect();
+                    t.sort();
+                    t.dedup();
+                    t.len() > 1
+                };
+                for (i, (pid, name, table, no)) in found.into_iter().take(40).enumerate() {
                     let on = f.page == Some(pid);
                     let sel = s.nav.line(
                         Some(k),
@@ -6046,14 +6053,25 @@ pub fn form_dialog(
                         )
                         .when(sel, |d| d.bg(t.surface_hover))
                         .when(!on, |d| d.pl(px(30.)))
-                        .child(
-                            div()
-                                .ml_auto()
-                                .pl(px(8.))
-                                .text_size(TEXT_XS)
-                                .text_color(t.text_faint)
-                                .child(table),
-                        )
+                        .when(!no.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .pl(px(8.))
+                                    .text_size(TEXT_SM)
+                                    .text_color(t.text_muted)
+                                    .child(no),
+                            )
+                        })
+                        .when(several, |d| {
+                            d.child(
+                                div()
+                                    .ml_auto()
+                                    .pl(px(8.))
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_faint)
+                                    .child(table),
+                            )
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
                                 f.page = Some(pid);
@@ -6355,8 +6373,15 @@ pub fn form_dialog(
                 )
                 .tooltip(tip(tr(colour_name(c))))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                        f.colour = c;
+                    if let Some(s) = this.session() {
+                        if let Some(f) = s.agenda.form.as_mut() {
+                            f.colour = c;
+                        }
+                        // Kept for the next new event or task (10/12/2026).
+                        if s.prefs.calendar.last_colour != c {
+                            s.prefs.calendar.last_colour = c;
+                            let _ = s.vault.set_preferences(&mut s.prefs);
+                        }
                     }
                     cx.notify();
                 }))
@@ -7047,7 +7072,7 @@ impl CleisApp {
                 people: vec![],
                 named: vec![],
                 team: false,
-                colour: Colour::None,
+                colour: s.prefs.calendar.last_colour,
                 reminder: None,
                 invite: false,
                 menu: None,
@@ -7253,9 +7278,13 @@ impl CleisApp {
         if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
             match (f.kind, day) {
                 (FormKind::Task, Some(d)) if f.until.is_some() => {
-                    if f.picking_end && f.day.is_some_and(|start| d >= start) {
+                    if f.picking_end && f.day.is_some_and(|start| d > start) {
                         f.until = Some(d);
                         f.picking_end = false;
+                    } else if f.picking_end && f.day == Some(d) {
+                        // The start picked again: a task of one day, the menu stays for its end.
+                        f.until = Some(d);
+                        keep = true;
                     } else {
                         f.day = Some(d);
                         f.until = Some(d);
@@ -7277,19 +7306,20 @@ impl CleisApp {
         keep
     }
 
-    /// End date in a task's date menu (07/12/2026): on, the next two days picked are its start
-    /// and its end.
+    /// End date in a task's date menu (07/12/2026): on, the day chosen is its start and the next
+    /// later day picked its end (10/12/2026).
     pub fn form_end_toggle(&mut self, cx: &mut Context<Self>) {
         if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
             if f.until.is_some() {
                 f.until = None;
                 f.picking_end = false;
             } else {
-                // The next day picked is the start, the one after it the end.
+                // 10/12/2026 (user's request): the day already chosen (or today) is the start,
+                // so a later day picked is the end; an earlier one becomes the start.
                 let day = f.day.unwrap_or_else(today);
                 f.day = Some(day);
                 f.until = Some(day);
-                f.picking_end = false;
+                f.picking_end = true;
             }
         }
         cx.notify();
@@ -8293,7 +8323,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
 pub fn project_table(s: &Session) -> Option<cleis_core::PageId> {
     let mut tables: Vec<cleis_core::PageId> = super::page_blocks::projects(s, "")
         .into_iter()
-        .filter_map(|(row, _, _)| s.library.nodes.get(&row)?.meta.parent)
+        .filter_map(|(row, _, _, _)| s.library.nodes.get(&row)?.meta.parent)
         .collect();
     tables.dedup();
     tables

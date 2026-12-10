@@ -14237,7 +14237,16 @@ fn project_picker_leaves_plannings_out(cx: &mut TestAppContext) {
         let found = cleis_app::screens::page_blocks::projects(s, "");
         assert!(!found.is_empty());
         let social = cleis_app::i18n::tr("Social media planning");
-        assert!(found.iter().all(|(_, _, table)| table != social));
+        assert!(found.iter().all(|(_, _, table, _)| table != social));
+        // 10/12/2026: only project tables; the number shown and searched.
+        assert!(
+            found.iter().all(|(_, _, table, _)| table == "Projects"),
+            "{found:?}"
+        );
+        let by_no = cleis_app::screens::page_blocks::projects(s, "5725");
+        assert_eq!(by_no.len(), 1);
+        assert_eq!(by_no[0].1, "Site redesign");
+        assert_eq!(by_no[0].3, "5725");
     });
 }
 
@@ -15872,4 +15881,44 @@ fn team_task_deleted_undone(cx: &mut TestAppContext) {
     app.update(cx, |a, cx| a.delete_work(None, Some(id), cx));
     act(cx, h, |w, cx| w.press("ctrl-z", cx));
     assert!(here(cx), "Ctrl+Z");
+}
+
+/// 10/12/2026 (user's request): with End date on and a day already chosen, a later day picked is
+/// the task's end, not its new start; an earlier one becomes the start.
+#[gpui_kit::test]
+fn task_end_date_picked_after_its_start(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let day = cleis_app::screens::agenda::today();
+    cx.update_window(h.into(), |_, w, cx| {
+        app.update(cx, |a, cx| {
+            a.open_new_on(cleis_app::screens::agenda::FormKind::Task, Some(day), w, cx)
+        })
+    })
+    .unwrap();
+    let span = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let f = s.agenda.form.as_ref().unwrap();
+            (f.day, f.until)
+        })
+    };
+    app.update(cx, |a, cx| a.form_end_toggle(cx));
+    assert_eq!(span(cx), (Some(day), Some(day)));
+    app.update(cx, |a, cx| {
+        a.form_date(Some(day + 3), cx);
+    });
+    assert_eq!(
+        span(cx),
+        (Some(day), Some(day + 3)),
+        "the later day is the end"
+    );
+    // End date again: an earlier day is the new start, the next later one its end.
+    app.update(cx, |a, cx| {
+        a.form_end_toggle(cx);
+        a.form_end_toggle(cx);
+        a.form_date(Some(day - 2), cx);
+        a.form_date(Some(day + 1), cx);
+    });
+    assert_eq!(span(cx), (Some(day - 2), Some(day + 1)));
 }

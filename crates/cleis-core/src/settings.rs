@@ -521,6 +521,8 @@ pub struct CalendarPrefs {
     /// Where a new event or task was written last (mockup 59c): `None` my calendar,
     /// `Some(key)` an organization's calendar.
     pub new_org: Option<String>,
+    /// The colour last chosen in the Event / Task form, given to the next new one (10/12/2026).
+    pub last_colour: crate::work::Colour,
 }
 
 impl Default for CalendarPrefs {
@@ -555,6 +557,7 @@ impl Default for CalendarPrefs {
             publish: Default::default(),
             last_new: "event".into(),
             new_org: None,
+            last_colour: Default::default(),
         }
     }
 }

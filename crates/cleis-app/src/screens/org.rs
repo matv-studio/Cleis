@@ -5903,7 +5903,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.agenda.share_menu = true;
             }
         }
-        "event-form" | "task-form" | "task-range" | "mine-alone" => {
+        "event-form" | "task-form" | "task-range" | "mine-alone" | "task-project" => {
             use crate::screens::agenda::FormKind;
             if m == "mine-alone" {
                 // Mockup 65b: My calendar shown alone.
@@ -5954,6 +5954,12 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
             if m == "task-range" {
                 app.toggle_calendar(crate::screens::calendar::CalTarget::Work, cx);
+            }
+            // 10/12/2026: the Project list (project tables only, their numbers).
+            if m == "task-project"
+                && let Some(f) = app.session().and_then(|s| s.agenda.form.as_mut())
+            {
+                f.menu = Some(crate::screens::agenda::FormMenu::Project);
             }
         }
         "place-github" | "place-sftp" | "place-nas" => {

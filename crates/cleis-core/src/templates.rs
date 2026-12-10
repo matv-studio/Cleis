@@ -212,7 +212,8 @@ pub fn options(t: Template, currency: &str, tr: &dyn Fn(&str) -> String) -> Opti
                     (by_status, false),
                     (cal, true),
                 ],
-                row_blocks: vec![(BlockKind::Tasks, true), (BlockKind::Pages, true)],
+                // Notes (the row's pages) offered, off by default (10/12/2026, user's request).
+                row_blocks: vec![(BlockKind::Tasks, true), (BlockKind::Pages, false)],
             })
         }
         Template::SocialPlanning => {

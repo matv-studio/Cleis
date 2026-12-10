@@ -1042,6 +1042,16 @@ pub fn month_of_view(v: &View) -> Option<(i64, u32)> {
 }
 
 /// A table made from the Social media planning template (its fields' ids).
+/// A table of projects (10/12/2026, user's request: the task form's Project list shows only these,
+/// not every advanced table): made from the Projects template, it has its status and one of its
+/// number, client, people or tasks fields.
+pub fn is_projects(fields: &[Field]) -> bool {
+    fields.iter().any(|f| f.id == "status")
+        && fields
+            .iter()
+            .any(|f| ["no", "client", "people", "tasks"].contains(&f.id.as_str()))
+}
+
 pub fn is_social(fields: &[Field]) -> bool {
     ["date", "network", "state"]
         .iter()

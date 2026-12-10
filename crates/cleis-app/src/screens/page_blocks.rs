@@ -9,7 +9,7 @@ use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
-use cleis_core::library::{Block, BlockKind, NodeKind, Place, Target};
+use cleis_core::library::{Block, BlockKind, Cell, NodeKind, Place, Target};
 use cleis_core::{PageId, TaskId};
 use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{
@@ -308,9 +308,9 @@ pub fn mention_list(s: &Session, sl: &Slash, text: &str) -> Vec<Mention> {
     if text.get(sl.from..sl.from + 1) == Some("#") {
         return projects(s, &q)
             .into_iter()
-            .filter(|(id, _, _)| *id != sl.page)
+            .filter(|(id, _, _, _)| *id != sl.page)
             .take(20)
-            .map(|(id, name, table)| Mention {
+            .map(|(id, name, table, _)| Mention {
                 target: Target::Page(id),
                 label: name,
                 icon: "file",
@@ -643,9 +643,9 @@ fn leak_label(name: &str) -> &'static str {
 
 /// The projects for `query`: the rows of the Library's tables (pages under a table), with their
 /// table's name; by name (D-156: "#", the Project of an event or a task).
-pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String)> {
+pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String, String)> {
     let q = cleis_core::text::fold(query.trim());
-    let mut v: Vec<(PageId, String, String)> = s
+    let mut v: Vec<(PageId, String, String, String)> = s
         .library
         .nodes
         .iter()
@@ -656,16 +656,25 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String)> {
             if table.meta.kind != NodeKind::Table || table.meta.trashed.is_some() {
                 return None;
             }
-            // A Social media planning's posts are no projects (09/12/2026).
-            if cleis_core::library::is_social(&table.fields) {
+            // Only the rows of project tables (10/12/2026, user's request), not of other tables
+            // (a Social media planning's posts were left out on 09/12/2026).
+            if !cleis_core::library::is_projects(&table.fields) {
                 return None;
             }
             let name = title_of(&s.library, *id);
-            (q.is_empty() || cleis_core::text::fold(&name).contains(&q))
-                .then(|| (*id, name, title_of(&s.library, parent)))
+            // Its number, shown beside the name and searched too (10/12/2026).
+            let no = match n.cells.get("no") {
+                Some(Cell::Number(x)) => format!("{x:.0}"),
+                Some(Cell::Text(x)) => x.trim().to_owned(),
+                _ => String::new(),
+            };
+            (q.is_empty()
+                || cleis_core::text::fold(&name).contains(&q)
+                || (!no.is_empty() && no.contains(&q)))
+            .then(|| (*id, name, title_of(&s.library, parent), no))
         })
         .collect();
-    v.sort_by_key(|(_, n, _)| cleis_core::text::fold(n));
+    v.sort_by_key(|(_, n, _, _)| cleis_core::text::fold(n));
     v
 }
 
