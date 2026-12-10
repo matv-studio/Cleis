@@ -64,11 +64,15 @@ exactement ceci (seul le numéro de version change) :
   `win-build.ps1`, `linux-build.sh` dans WSL, `mac-package.sh` sur l'iMac, `detach.ps1` : hors de la
   session SSH), lancés par Claude depuis sa machine virtuelle sur le PC : `ssh -i ~/.ssh/claude_ed25519
   matv@192.168.5.32` (clé : `C:\MATV_LOCAL\_Interne\_ci\ssh\`, à copier dans `~/.ssh`, `chmod 600`).
+  Session dans le cloud : par `device_bash` (machine virtuelle du PC, clé déjà dans `~/.ssh`), qui
+  joint aussi l'iMac en direct (`montagealunitesimac20219@192.168.5.41`).
   Ordre : notes **en anglais seulement** (D-86) dans `docs/notes/vX.Y.Z.md`, commit « Version », CI
   verte ; `check.ps1 -Sha <sha>` (essais Windows + Mac) ; **quand l'utilisateur valide** :
   `gh api -X POST repos/matv-studio/Cleis/actions/workflows/tag.yml/dispatches -f ref=main -f
   'inputs[version]=vX.Y.Z' -f 'inputs[commit]=<sha>'` (étiquette, auteur Claude) ; puis
-  `release.ps1 -Version vX.Y.Z` via `detach.ps1 -Watch <titre>` (journal ; `-Watch` ouvre sur le
+  `release.ps1 -Version vX.Y.Z` via `detach.ps1 -Watch <titre>` (Windows et les deux Mac en même
+  temps depuis le 10/12/2026 ; `check.ps1` aussi, lancé pendant la CI : demande de l'utilisateur,
+  tout ce qui peut tourner en parallèle y tourne) (journal ; `-Watch` ouvre sur le
   bureau du PC une fenêtre qui suit le journal, `watch.ps1` ; le Mac ouvre la sienne dans Terminal,
   `mac-live.sh` ; pourcentage et compte de cargo) : Linux + QNAP (WSL), Windows, deux Mac,
   `SHA256SUMS`, brouillon par le `gh` du PC (compte matv-studio, accepté). L'utilisateur publie.

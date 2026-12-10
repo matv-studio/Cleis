@@ -9,12 +9,12 @@
   recherche Ctrl+K avec ses deux réglages), texte 35 (chaînes françaises) et les cas de Ctrl+Z
   à confirmer (essai `undo_cases_confirmed`). Deux défauts de l'utilisateur corrigés (ligne sous
   l'onglet choisi, poignée des panneaux sous les dossiers).
-- Vérification faite (essais complets, parcours du calendrier refait, CI verte). « Version
-  0.4.2 » = `7253617` ; avis RUSTSEC-2026-0662 (p521, venu de russh) corrigé par `80856ce`, CI
-  verte : c'est le commit à étiqueter. `check.ps1 -Sha 80856ce` : Windows OK ; Mac non joint
-  (iMac injoignable par câble et Wi-Fi le 10/12 à 06:35).
-- Prochaines étapes : iMac réveillé → relancer `check.ps1` (lanceur `c.ps1` déjà sur 80856ce) ;
-  puis, sur validation, étiquette v0.4.2 sur `80856ce…` (sha complet) et `release.ps1`.
+- 0.4.2 étiquetée sur `80856ce` (Version + correctif RUSTSEC-2026-0662), essais Windows et Mac
+  passés ; brouillon créé le 10/12 à 10:04 (6 fichiers) : https://github.com/matv-studio/Cleis/releases
+  (brouillon v0.4.2), à publier par l'utilisateur. Builds Windows et Mac en même temps (demande du
+  10/12) : 25 min de l'étiquette au brouillon, numéro de version changé (tout recompilé).
+- Prochaines étapes : publication par l'utilisateur ; import d'une colonne « Type de contact »
+  proposé pour la 0.4.3 (fichier des prestataires fait le 10/12).
   Maquettes 70 (Billing) en attente de validation.
 
 ## 09/12/2026 (0.4.1, D-232)
