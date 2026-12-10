@@ -14476,17 +14476,23 @@ fn audit_data(cx: &mut TestAppContext, app: &Entity<CleisApp>) -> Vec<(&'static 
             })
             .collect();
         pages.sort();
+        // Order left out (10/12/2026): an undo puts a record back at the end of its list.
+        fn set<T: std::fmt::Debug>(v: &[T]) -> String {
+            let mut l: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();
+            l.sort();
+            l.join("\n")
+        }
         vec![
-            ("entries", h(format!("{:?}", s.entries))),
+            ("entries", h(set(&s.entries))),
             ("trash", h(format!("{}", s.trash.len()))),
-            ("contacts", h(format!("{:?}", s.contacts))),
+            ("contacts", h(set(&s.contacts))),
             ("contact-trash", h(format!("{}", s.contact_trash.len()))),
-            ("events", h(format!("{:?}", s.agenda.events))),
-            ("tasks", h(format!("{:?}", s.agenda.tasks))),
-            ("folders", h(format!("{:?}", s.spaces))),
+            ("events", h(set(&s.agenda.events))),
+            ("tasks", h(set(&s.agenda.tasks))),
+            ("folders", h(set(&s.spaces))),
             ("columns", h(format!("{:?}", s.columns))),
             ("contact-types", h(format!("{:?}", s.contact_types))),
-            ("groups", h(format!("{:?}", s.agenda.groups))),
+            ("groups", h(set(&s.agenda.groups))),
             ("pages", h(pages.join("\n"))),
         ]
     })
@@ -15795,4 +15801,75 @@ fn undo_cases_confirmed(cx: &mut TestAppContext) {
             .count();
         assert_eq!(n, n_events);
     });
+}
+
+/// Audit crawl of 10/12: a task ticked done in its card is taken back by Ctrl+Z.
+#[gpui_kit::test]
+fn task_done_in_its_card_undone(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let id = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let k = s.agenda.tasks.iter().find(|k| k.done.is_none()).unwrap().id;
+        // The task open in the panel of My Tasks (as the crawl reached it).
+        s.agenda.task = Some(k);
+        cx.notify();
+        k
+    });
+    cx.run_until_parked();
+    let done = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda
+                .tasks
+                .iter()
+                .find(|k| k.id == id)
+                .unwrap()
+                .done
+                .is_some()
+        })
+    };
+    act(cx, h, |w, cx| w.click("detail-done", cx));
+    assert!(done(cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert!(!done(cx), "Ctrl+Z after the click in the card");
+}
+
+/// Audit crawl of 10/12: a task of the organization's calendar deleted from its form comes
+/// back with Ctrl+Z (and with the toast's Undo).
+#[gpui_kit::test]
+fn team_task_deleted_undone(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let ids = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        let org: Vec<_> = s
+            .agenda
+            .tasks
+            .iter()
+            .filter(|k| s.org_of(k.space).is_some())
+            .map(|k| k.id)
+            .collect();
+        let all: Vec<_> = s.agenda.tasks.iter().map(|k| k.id).collect();
+        if org.is_empty() { all } else { org }
+    });
+    let id = ids[0];
+    let here = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda.tasks.iter().any(|k| k.id == id)
+        })
+    };
+    app.update(cx, |a, cx| a.delete_work(None, Some(id), cx));
+    assert!(!here(cx));
+    act(cx, h, |w, cx| w.click("toast-undo", cx));
+    assert!(here(cx), "the toast's Undo");
+    app.update(cx, |a, cx| a.delete_work(None, Some(id), cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert!(here(cx), "Ctrl+Z");
 }

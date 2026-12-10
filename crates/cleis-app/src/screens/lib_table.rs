@@ -4277,7 +4277,7 @@ impl CleisApp {
             if let Ok(doc) = n.doc.copy_as(PageId::new(), &title, n.meta.parent) {
                 let _ = doc.set_order(order + 0.5);
                 // Made in the trash, taken out as a step: one Ctrl+Z removes the copies.
-                let _ = doc.set_trashed(Some(cleis_core::now()));
+                let _ = doc.set_trashed(Some(0));
                 made.push((space, doc));
             }
         }

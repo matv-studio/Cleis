@@ -4943,7 +4943,7 @@ impl CleisApp {
         }
         // Made in the trash, then taken out as a step: Ctrl+Z puts the copy back there
         // (audit of 09/12).
-        let _ = made[0].1.set_trashed(Some(cleis_core::now()));
+        let _ = made[0].1.set_trashed(Some(0));
         for (pid, d) in made {
             s.library.nodes.insert(pid, Node::new(space, d));
             save(s, pid);
