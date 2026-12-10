@@ -1447,11 +1447,14 @@ fn block_row(
         .on_drop({
             let bid = bid.clone();
             cx.listener(move |this, d: &BlockDrag, _, cx| {
-                let above = this
+                // 10/12/2026: where the line shows, whatever is under the pointer at the release
+                // (a quick flick let go over the block itself, or between two, snapped back).
+                let (to, above) = this
                     .session()
                     .and_then(|s| s.library.block_drop.take())
-                    .is_some_and(|x| x.0 == bid && x.2);
-                this.drop_blocks(page, d, &bid, above, cx);
+                    .map(|x| (x.0, x.2))
+                    .unwrap_or((bid.clone(), false));
+                this.drop_blocks(page, d, &to, above, cx);
             })
         })
         // Files from the computer over this block (30/11/2026): they land above or below it, as
@@ -4102,6 +4105,19 @@ impl CleisApp {
     }
 
     /// Blocks dropped beside `to`: moved there in their order (D-155).
+    /// A block let go anywhere on the page (not over a block): where the line showed, if any.
+    pub fn drop_blocks_at_line(&mut self, page: PageId, d: &BlockDrag, cx: &mut Context<Self>) {
+        let Some((to, above)) = self
+            .session()
+            .and_then(|s| s.library.block_drop.take())
+            .map(|x| (x.0, x.2))
+        else {
+            cx.notify();
+            return;
+        };
+        self.drop_blocks(page, d, &to, above, cx);
+    }
+
     pub fn drop_blocks(
         &mut self,
         page: PageId,

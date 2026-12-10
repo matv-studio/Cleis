@@ -16153,3 +16153,121 @@ fn moved_out_of_its_page_unlinked(cx: &mut TestAppContext) {
         assert_eq!(s.library.nodes[&rushes].meta.parent, Some(day));
     });
 }
+
+/// 10/12/2026 (user's request): a block flicked fast lands where the line showed, even let go
+/// over itself or beside the blocks before a new frame (it snapped back).
+#[gpui_kit::test]
+fn block_flicked_lands_at_the_line(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    use gpui_kit::{
+        InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    };
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let made: Vec<Block> = ["One", "Two", "Three"]
+        .iter()
+        .map(|t| Block::new(BlockKind::Text, t))
+        .collect();
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    // Alone on the page.
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    let order = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .map(|b| b.text.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(order(cx), ["One", "Two", "Three"]);
+    act(cx, h, |w, cx| w.hover(format!("blk-text-{}", ids[2]), cx));
+    act(cx, h, |w, cx| {
+        let from = w.find(format!("blk-grip-{}", ids[2])).bounds().center();
+        let one = w.find(format!("blk-text-{}", ids[0])).bounds();
+        let to = gpui_kit::point(one.center().x, one.top() + gpui_kit::px(3.));
+        let m = Modifiers::default();
+        let mv = |w: &mut gpui_kit::Window, at, cx: &mut gpui_kit::App| {
+            w.dispatch_event(
+                MouseMoveEvent {
+                    position: at,
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: m,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        };
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: from,
+                pressed_button: None,
+                modifiers: m,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: m,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+        // Up to "One" (its line shows above it), then straight back and let go over itself.
+        for k in 1..=4 {
+            let f = k as f32 / 4.;
+            mv(w, from + (to - from) * f, cx);
+            w.render_frame(cx);
+        }
+        // Where it stands now (the line above "One" pushed it down).
+        let own = w.find(format!("blk-text-{}", ids[2])).bounds().center();
+        mv(w, own, cx);
+        w.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: own,
+                modifiers: m,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+    });
+    assert_eq!(order(cx), ["Three", "One", "Two"], "where the line showed");
+}

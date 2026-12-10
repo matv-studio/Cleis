@@ -2067,6 +2067,12 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
         crate::marquee::begin("lib");
         let scroll = div()
             .id("lib-page-scroll")
+            // 10/12/2026: a block let go beside the blocks still lands where the line showed.
+            .on_drop(
+                cx.listener(move |this, d: &super::page_blocks::BlockDrag, _, cx| {
+                    this.drop_blocks_at_line(id, d, cx)
+                }),
+            )
             // A click in the page: Del belongs to its blocks again.
             .on_mouse_down(
                 MouseButton::Left,
