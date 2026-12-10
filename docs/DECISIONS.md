@@ -3198,6 +3198,33 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Reste en suspens : le réglage Ctrl+K pourrait rechercher aussi les titres des sections des
   réglages (seules les pages sont trouvées).
 
+- **D-240 (10/12/2026, demandes de 11:15 à 13:11, maquettes 72a / 72b validées à 11:38) —
+  tâches des projets, dossiers médias, tableaux, partage des contacts.**
+  Liste Project du formulaire : lignes des tableaux de projets seulement
+  (`library::is_projects`), numéro au bord droit, cherché ; dernière couleur
+  (`CalendarPrefs::last_colour`) ; End date : le jour suivant choisi est la fin ; Notes absent
+  d'une nouvelle page projet. 72a : sous-tâches dans le formulaire (`WorkForm::subtasks`,
+  `sub_box`). 72b : bloc Tasks comme My Tasks (`screens/lib_tasks.rs`, `TasksUi`), filtres
+  état / personne / date, sous-tâches dépliées ; une page qui contient ou montre un tableau de
+  projets liste les tâches de tous ses projets (`task_pages`). Bloc code : bouton copier,
+  toujours visible (au survol, il ne recevait pas le clic dans les essais). Titres dépliables
+  H1 à H3 : un bloc Toggle dont `view` vaut `h1`…`h3` (`Block::heading`,
+  `set_toggle_heading`) — pas de sorte de bloc nouvelle, tout le comportement des toggles
+  reste. Dossiers médias : sous-dossiers dans l'arbre (`library::in_media`), flèche seulement
+  s'il y a des dossiers, tuile de dossier à onglet, nom centré, un clic pour entrer ; tuiles en
+  16:9. Tableaux : une largeur réglée à la main fige toutes les colonnes affichées
+  (`start_resize` reçoit les largeurs montrées) et un tableau dont toutes les colonnes ont leur
+  largeur ne s'étire plus ; une colonne glissée par son en-tête prend la place de l'autre.
+  Sortir un élément de sa page le délie (`unshow_page`, un Ctrl+Z avec le déplacement). Bloc
+  lâché vite : posé où la ligne était (`drop_blocks_at_line`, page entière). Barre de
+  sélection au bas de la fenêtre (`ui::WINDOW`, `deferred`). Grid → Planning ; vue Team : une
+  tâche sur plusieurs jours en un bloc. Contacts d'une organisation (demande de 12:18) : tous
+  les dossiers de contacts sont à tous comme le calendrier (`screens::org::everyones`), hors
+  des listes d'espaces, clés données à la création et rattrapées par l'appli d'un admin
+  (`give_everyones`). Adhésion après déplacement d'une organisation : `lookup` et `join`
+  suivent la réponse « moved ».
+  En suspens : maquettes 73 (partage par calendrier de compte, couleur et image de fond).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

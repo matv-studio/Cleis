@@ -686,3 +686,10 @@ exactement ceci (seul le numéro de version change) :
   touche `everywhere` d'`APP_KEYS` ; réglages `search_all`, `search_icon` (ids
   `pref-search-all`, `pref-search-icon` ; l'icône de la barre est `search-all`). Démo `--menu
   search-all` ; essai `search_everywhere_opens_in_place`.
+- Bloc Tasks (D-240) : `screens/lib_tasks.rs` ; `task_pages(s, page)` donne les pages dont il
+  liste les tâches ; `page_blocks::projects` rend (page, nom, tableau, numéro) et
+  `number_of(node)`. Titre dépliable : `Block::heading()` (H1-H3 ou Toggle à `view` `h1`…),
+  jamais `kind == H1` seul pour un titre. Barre de sélection : `ui::pick_pill` posée sur la
+  fenêtre par `deferred` (`ui::WINDOW`). Un tableau dont toutes les colonnes affichées ont leur
+  largeur ne s'étire plus (`stretch`). Essais : survoler l'en-tête (`lib-head-…`) avant de
+  glisser son bord (`lib-edge-…`).

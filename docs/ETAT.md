@@ -1,5 +1,13 @@
 # Cleis — état
 
+## 10/12/2026 après-midi (0.4.3 en cours, D-240)
+- Fait et poussé : tâches des projets (72a, 72b), liste des projets, sous-tâches, bloc code
+  copiable, titres dépliables, dossiers médias, tableaux (largeurs et ordre des colonnes),
+  barre de sélection, glisser des blocs, Planning / Team, contacts à tous, adhésion qui suit un
+  serveur déplacé, correctif de mise à jour lente du serveur. Notes dans `docs/notes/v0.4.3.md`.
+- À valider : maquettes 73a à 73c (canevas, page « 73 ») ; maquettes 70 (Billing).
+- 0.4.2 : brouillon à publier par l'utilisateur.
+
 ## 10/12/2026 (0.4.2 en préparation, D-239)
 - Maquettes 71a à 71f validées (02:32) ; tout l'audit du 09/12 corrigé : lots A (bugs : rôles,
   Précédent / Suivant, Ctrl+F par onglet, heure des sauvegardes, Transfer retiré, Ctrl+Z
