@@ -459,15 +459,35 @@ pub(crate) fn select(
 
 /// The spaces an invitation can give (mockup 58a): the organization's calendar and its
 /// "Uncategorized" contacts go to everyone and are not listed. `(id, name, reserved)`.
-pub fn invite_spaces(s: &Session, o: &OrgSession, st: &State) -> Vec<(SpaceId, String, bool)> {
+/// The spaces every member holds, never listed in a member's spaces: the calendar and the
+/// contacts' folders (10/12/2026, user's request: everyone has the contacts, as the calendar;
+/// the spaces given are the Vault's). A reserved folder stays given by hand.
+pub fn everyones(s: &Session, o: &OrgSession, st: &State) -> Vec<SpaceId> {
     let key = o.m.key();
-    let auto = [
+    let mut v: Vec<SpaceId> = [
         super::contacts::unfiled_of(s, &key),
         super::agenda_org::calendar_of(s, &key),
-    ];
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for sv in st.spaces.iter().filter(|x| !x.reserved) {
+        if s.spaces
+            .iter()
+            .any(|x| x.id == sv.id && (x.for_contacts || x.calendar))
+            && !v.contains(&sv.id)
+        {
+            v.push(sv.id);
+        }
+    }
+    v
+}
+
+pub fn invite_spaces(s: &Session, o: &OrgSession, st: &State) -> Vec<(SpaceId, String, bool)> {
+    let auto = everyones(s, o, st);
     st.spaces
         .iter()
-        .filter(|v| !auto.contains(&Some(v.id)))
+        .filter(|v| !auto.contains(&v.id))
         .map(|v| (v.id, o.space_name(v.id), v.reserved))
         .collect()
 }
@@ -681,10 +701,11 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         );
         // The organization's calendar is everyone's, not a space to give (D-183: it was
         // listed here, nowhere else).
+        let auto = everyones(s, o, st);
         let given: Vec<String> = m
             .spaces
             .iter()
-            .filter(|x| st.spaces.iter().any(|v| v.id == **x))
+            .filter(|x| st.spaces.iter().any(|v| v.id == **x) && !auto.contains(x))
             .map(|x| o.space_name(*x))
             .collect();
         // 03/12/2026 (user's request): one select box, as the role, instead of a block of
@@ -700,7 +721,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         };
         // Spaces menu: each space with a check.
         let mut sm = menu_box(t).top(px(30.)).left_0().w(px(220.));
-        for sv in &st.spaces {
+        for sv in st.spaces.iter().filter(|x| !auto.contains(&x.id)) {
             let on = m.spaces.contains(&sv.id);
             let sid = sv.id;
             let current = m.spaces.clone();

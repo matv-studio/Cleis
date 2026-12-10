@@ -1990,6 +1990,7 @@ impl CleisApp {
     /// key for new admins, the organization key itself for its first admin.
     fn org_followups(&mut self, cx: &mut Context<Self>) {
         self.promote_old_admins(cx);
+        self.give_everyones(cx);
         let Some(s) = self.session() else { return };
         let Some(o) = s.org.as_ref() else { return };
         let Some(st) = o.state.as_ref() else { return };
@@ -2534,16 +2535,12 @@ impl CleisApp {
         let to = req.email.clone();
         // The organization's "Uncategorized" contacts are everyone's (27/11/2026), its
         // calendar too (D-149).
+        // 10/12/2026: every contacts folder too.
         if let Some(s) = self.session()
-            && let Some(k) = s.org.as_ref().map(|o| o.m.key())
+            && let Some(o) = s.org.as_ref()
+            && let Some(st) = o.state.as_ref()
         {
-            for sp in [
-                crate::screens::contacts::unfiled_of(s, &k),
-                crate::screens::agenda_org::calendar_of(s, &k),
-            ]
-            .into_iter()
-            .flatten()
-            {
+            for sp in crate::screens::org::everyones(s, o, st) {
                 if !req.spaces.contains(&sp) {
                     req.spaces.push(sp);
                 }
@@ -2591,6 +2588,51 @@ impl CleisApp {
     /// opens the organization makes every member still in the old Admin role Super Admin, as
     /// "Make Admin" does (the server hands them the Super Admin key the usual way). Once per
     /// member and session.
+    /// 10/12/2026 (user's request): the contacts folders (and the calendar) are every member's;
+    /// an admin's app gives those a member lacks, once per member and space in a session.
+    fn give_everyones(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(o) = s.org.as_ref() else { return };
+        let Some(st) = o.state.as_ref() else { return };
+        if !is_admin_role(&st.me.role) {
+            return;
+        }
+        let all = crate::screens::org::everyones(s, o, st);
+        let mut changes = vec![];
+        for m in st
+            .members
+            .iter()
+            .filter(|m| !m.revoked && !is_admin_role(&m.role))
+        {
+            let missing: Vec<SpaceId> = all
+                .iter()
+                .copied()
+                .filter(|sp| !m.spaces.contains(sp) && !s.given_everyone.contains(&(m.id, *sp)))
+                .collect();
+            if missing.is_empty() {
+                continue;
+            }
+            let mut next = m.spaces.clone();
+            next.extend(missing.iter().copied());
+            changes.push((m.id, missing, next));
+        }
+        for (id, missing, next) in changes {
+            if let Some(s) = self.session() {
+                for sp in missing {
+                    s.given_everyone.insert((id, sp));
+                }
+            }
+            self.org_member(
+                MemberChange {
+                    member: id,
+                    spaces: Some(next),
+                    ..Default::default()
+                },
+                cx,
+            );
+        }
+    }
+
     fn promote_old_admins(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let Some(st) = s.org.as_ref().and_then(|o| o.state.as_ref()) else {
@@ -3159,15 +3201,17 @@ impl CleisApp {
         };
         // "Uncategorized" and the calendar are everyone's: the key wrapped for each member
         // right away.
-        let everyone: Vec<(MemberId, [u8; 32])> = if unfiled || calendar || all {
-            st.members
-                .iter()
-                .filter(|m| !m.revoked && m.id != st.me.id)
-                .map(|m| (m.id, m.account_public))
-                .collect()
-        } else {
-            vec![]
-        };
+        // 10/12/2026: every contacts folder too (not a reserved one).
+        let everyone: Vec<(MemberId, [u8; 32])> =
+            if unfiled || calendar || all || (for_contacts && !reserved) {
+                st.members
+                    .iter()
+                    .filter(|m| !m.revoked && m.id != st.me.id)
+                    .map(|m| (m.id, m.account_public))
+                    .collect()
+            } else {
+                vec![]
+            };
         let org_public = st.org.org_public.clone();
         let recovery = st.org.recovery_public.clone();
         let key = o.m.key();

@@ -310,6 +310,8 @@ pub struct Session {
     /// Members of the old Admin role already asked to become Super Admin this session
     /// (`org::promote_old_admins`).
     pub promoted: std::collections::HashSet<cleis_core::MemberId>,
+    /// The everyone's spaces (contacts folders, calendar) given to a member this session.
+    pub given_everyone: std::collections::HashSet<(cleis_core::MemberId, cleis_core::SpaceId)>,
     /// Indices into `entries`, filtered and sorted by name.
     pub visible: Vec<usize>,
     pub selected_contact: Option<cleis_core::ContactId>,
@@ -1943,6 +1945,7 @@ impl CleisApp {
             reveal: false,
             toast: None,
             promoted: Default::default(),
+            given_everyone: Default::default(),
             visible: vec![],
             selected_contact: None,
             settings_page: "Preferences",
