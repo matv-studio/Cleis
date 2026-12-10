@@ -9,9 +9,13 @@
   recherche Ctrl+K avec ses deux réglages), texte 35 (chaînes françaises) et les cas de Ctrl+Z
   à confirmer (essai `undo_cases_confirmed`). Deux défauts de l'utilisateur corrigés (ligne sous
   l'onglet choisi, poignée des panneaux sous les dossiers).
-- Prochaines étapes : vérification complète (format, analyse, essais, parcours, captures), CI
-  verte, puis 0.4.2 (notes, `check.ps1`, étiquette, `release.ps1`, brouillon ; l'utilisateur
-  publie). Maquettes 70 (Billing) en attente de validation.
+- Vérification faite (essais complets, parcours du calendrier refait, CI verte). « Version
+  0.4.2 » = `7253617` ; avis RUSTSEC-2026-0662 (p521, venu de russh) corrigé par `80856ce`, CI
+  verte : c'est le commit à étiqueter. `check.ps1 -Sha 80856ce` : Windows OK ; Mac non joint
+  (iMac injoignable par câble et Wi-Fi le 10/12 à 06:35).
+- Prochaines étapes : iMac réveillé → relancer `check.ps1` (lanceur `c.ps1` déjà sur 80856ce) ;
+  puis, sur validation, étiquette v0.4.2 sur `80856ce…` (sha complet) et `release.ps1`.
+  Maquettes 70 (Billing) en attente de validation.
 
 ## 09/12/2026 (0.4.1, D-232)
 - Audit complet (demande du 09/12 au soir) : rapport `docs/AUDIT-2026-12-09.md` (bugs, mise en
