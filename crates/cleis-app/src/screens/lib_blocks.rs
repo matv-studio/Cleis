@@ -260,11 +260,16 @@ pub fn toc_block(
         .map(|n| {
             flatten(&n.blocks)
                 .into_iter()
-                .filter(|x| matches!(x.kind, BlockKind::H1 | BlockKind::H2 | BlockKind::H3))
+                // Toggle headings too (10/12/2026).
+                .filter(|x| x.heading().is_some())
                 .map(|x| {
                     (
                         x.id.clone(),
-                        x.kind,
+                        match x.heading() {
+                            Some(1) => BlockKind::H1,
+                            Some(2) => BlockKind::H2,
+                            _ => BlockKind::H3,
+                        },
                         cleis_core::inline::parse(&x.text).text,
                     )
                 })

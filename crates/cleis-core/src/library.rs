@@ -395,6 +395,12 @@ pub fn blocks_markdown_with(blocks: &[Block], more: &dyn Fn(&Block) -> Vec<Strin
                 BlockKind::H1 => format!("# {text}"),
                 BlockKind::H2 => format!("## {text}"),
                 BlockKind::H3 => format!("### {text}"),
+                BlockKind::Toggle if b.heading().is_some() => {
+                    format!(
+                        "{} {text}",
+                        "#".repeat(usize::from(b.heading().unwrap_or(1)))
+                    )
+                }
                 BlockKind::Bullet | BlockKind::Toggle => format!("{pad}- {text}"),
                 BlockKind::Number => format!("{pad}{n}. {text}"),
                 BlockKind::Task => {
@@ -519,6 +525,22 @@ impl Block {
     pub fn with_children(mut self, children: Vec<Block>) -> Self {
         self.children = children;
         self
+    }
+    /// A heading's level: H1 to H3, or a toggle heading (10/12/2026, as in Notion: a toggle
+    /// whose `view` is `h1`, `h2` or `h3`).
+    pub fn heading(&self) -> Option<u8> {
+        match self.kind {
+            BlockKind::H1 => Some(1),
+            BlockKind::H2 => Some(2),
+            BlockKind::H3 => Some(3),
+            BlockKind::Toggle => match self.view.as_deref() {
+                Some("h1") => Some(1),
+                Some("h2") => Some(2),
+                Some("h3") => Some(3),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 }
 
@@ -1953,6 +1975,8 @@ impl PageDoc {
         }
         if kind == BlockKind::Toggle {
             list_in(&m, "children")?;
+            // A plain toggle: no heading's level left from before (`set_toggle_heading`).
+            m.insert("view", "")?;
         }
         if kind == BlockKind::Tabs {
             let tabs = list_in(&m, "tabs")?;
@@ -2012,6 +2036,14 @@ impl PageDoc {
     }
     pub fn set_target(&self, id: &str, target: Option<&str>) -> R<()> {
         self.set_block_str(id, "target", target)
+    }
+    /// A toggle heading (10/12/2026): the block a toggle, its text drawn as a heading.
+    pub fn set_toggle_heading(&self, id: &str, level: u8) -> R<()> {
+        self.set_kind(id, BlockKind::Toggle)?;
+        self.set_view(
+            id,
+            Some(["h1", "h2", "h3"][usize::from(level.clamp(1, 3) - 1)]),
+        )
     }
     pub fn set_view(&self, id: &str, view: Option<&str>) -> R<()> {
         self.set_block_str(id, "view", view)
@@ -2873,6 +2905,27 @@ mod tests {
         assert!(p.indent(&n, true).unwrap());
         assert_eq!(p.blocks()[1].text, "Close");
         assert_eq!(p.blocks()[2].id, b);
+    }
+
+    /// 10/12/2026: a toggle heading keeps its children, reads as a heading, exports as one;
+    /// turned into a plain toggle it loses its level.
+    #[test]
+    fn toggle_headings() {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, "Notes", None);
+        let t = p
+            .insert(Place::End, &Block::new(BlockKind::Text, "Setup"))
+            .unwrap();
+        let x = p
+            .insert(Place::End, &Block::new(BlockKind::Text, "Inside"))
+            .unwrap();
+        p.set_toggle_heading(&t, 2).unwrap();
+        assert!(p.indent(&x, false).unwrap());
+        let b = &p.blocks()[0];
+        assert_eq!((b.kind, b.heading()), (BlockKind::Toggle, Some(2)));
+        assert_eq!(b.children[0].text, "Inside");
+        assert!(blocks_markdown(&p.blocks()).starts_with("## Setup"));
+        p.set_kind(&t, BlockKind::Toggle).unwrap();
+        assert_eq!(p.blocks()[0].heading(), None);
     }
 
     #[test]

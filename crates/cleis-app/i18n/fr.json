@@ -3177,5 +3177,8 @@
   "Hide the subtasks": "Masquer les sous-tâches",
   "Show the subtasks": "Afficher les sous-tâches",
   "No task found": "Aucune tâche trouvée",
-  "Planning": "Planning"
+  "Planning": "Planning",
+  "Toggle heading 1": "Titre dépliable 1",
+  "Toggle heading 2": "Titre dépliable 2",
+  "Toggle heading 3": "Titre dépliable 3"
 }

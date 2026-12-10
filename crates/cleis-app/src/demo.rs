@@ -3094,6 +3094,42 @@ pub fn library_shot(
                 app.open_page(p, window, cx);
             }
         }
+        // 10/12/2026: toggle headings, one folded.
+        "toggle-headings" => {
+            if let Some(p) = find(app, "Notes") {
+                use cleis_core::library::{Block, BlockKind, Place};
+                let make = |t: &str, kids: &[&str]| {
+                    Block::new(BlockKind::Toggle, t).with_children(
+                        kids.iter()
+                            .map(|k| Block::new(BlockKind::Bullet, k))
+                            .collect(),
+                    )
+                };
+                let blocks = [
+                    (
+                        1u8,
+                        make("Shoot day", &["Lobby from 8 am", "Rooftop at noon"]),
+                    ),
+                    (2, make("Crew", &["Hugo, camera", "Ines, sound"])),
+                    (3, make("Gear", &["Camera kit", "Two lights"])),
+                ];
+                app.lib_change(
+                    p,
+                    |d| {
+                        for (level, b) in &blocks {
+                            let id = d.insert(Place::End, b)?;
+                            d.set_toggle_heading(&id, *level)?;
+                            if *level == 3 {
+                                d.set_collapsed(&id, true)?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    cx,
+                );
+                app.open_page(p, window, cx);
+            }
+        }
         "rich" | "textbar" | "grid-menu" => {
             if let Some(p) = find(app, "Camera kit") {
                 app.open_page(p, window, cx);

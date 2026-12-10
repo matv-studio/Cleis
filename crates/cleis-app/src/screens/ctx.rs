@@ -1380,10 +1380,25 @@ fn block_menu(
                 (BlockKind::Callout, "Callout"),
                 (BlockKind::Code, "Code"),
             ] {
+                // A toggle heading is not ticked as a plain toggle.
+                let on = b.kind == k && (k != BlockKind::Toggle || b.heading().is_none());
                 m.row(sub_act(
-                    check_item(format!("cx-blk-kind-{}", k.key()), t, name, b.kind == k),
+                    check_item(format!("cx-blk-kind-{}", k.key()), t, name, on),
                     cx,
                     move |this, _, cx| this.block_turn_into(page, k, cx),
+                ));
+            }
+            // 10/12/2026: toggle headings, as in Notion.
+            for (level, name) in [
+                (1u8, "Toggle heading 1"),
+                (2, "Toggle heading 2"),
+                (3, "Toggle heading 3"),
+            ] {
+                let on = b.kind == BlockKind::Toggle && b.heading() == Some(level);
+                m.row(sub_act(
+                    check_item(format!("cx-blk-kind-toggle_h{level}"), t, name, on),
+                    cx,
+                    move |this, _, cx| this.block_turn_heading(page, level, cx),
                 ));
             }
             Some((turn_y, m.menu))

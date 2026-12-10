@@ -84,6 +84,25 @@ const KINDS: &[(Pick, &str, &str, &str)] = &[
         "toggle",
         "toggle replier déplier",
     ),
+    // 10/12/2026: toggle headings, as in Notion.
+    (
+        Pick::ToggleHeading(1),
+        "Toggle heading 1",
+        "toggle",
+        "toggle heading titre h1 replier déplier",
+    ),
+    (
+        Pick::ToggleHeading(2),
+        "Toggle heading 2",
+        "toggle",
+        "toggle heading titre h2 replier déplier",
+    ),
+    (
+        Pick::ToggleHeading(3),
+        "Toggle heading 3",
+        "toggle",
+        "toggle heading titre h3 replier déplier",
+    ),
     (
         Pick::Kind(BlockKind::Callout),
         "Callout",
@@ -228,6 +247,8 @@ pub enum Pick {
     SubFolder,
     /// A folder under this page, its files shown here as tiles (D-159).
     MediaFolder,
+    /// A toggle whose line is a heading of this level (10/12/2026).
+    ToggleHeading(u8),
 }
 
 impl Pick {
@@ -240,6 +261,9 @@ impl Pick {
             Pick::SubPage => "sub_page",
             Pick::SubFolder => "sub_folder",
             Pick::MediaFolder => "media_folder",
+            Pick::ToggleHeading(1) => "toggle_h1",
+            Pick::ToggleHeading(2) => "toggle_h2",
+            Pick::ToggleHeading(_) => "toggle_h3",
         }
     }
 }
@@ -880,11 +904,11 @@ impl gpui_kit::Render for BlockGhost {
 
 /// A block drawn without its controls (a drag, the place it would land).
 pub fn block_look(b: &Block, t: &Tokens) -> Div {
-    let (size, weight) = match b.kind {
-        BlockKind::H1 => (22., W_STRONG),
-        BlockKind::H2 => (18., W_STRONG),
-        BlockKind::H3 => (16., W_STRONG),
-        _ => (14., FontWeight(400.)),
+    let (size, weight) = match b.heading() {
+        Some(1) => (22., W_STRONG),
+        Some(2) => (18., W_STRONG),
+        Some(_) => (16., W_STRONG),
+        None => (14., FontWeight(400.)),
     };
     let text = cleis_core::inline::parse(&b.text).text;
     let prefix: Option<String> = match b.kind {
@@ -947,11 +971,12 @@ fn block_row(
         .editing
         .as_ref()
         .is_some_and(|e| e.page == page && e.block == id);
-    let (size, weight, top) = match b.kind {
-        BlockKind::H1 => (26., W_STRONG, 18.),
-        BlockKind::H2 => (20., W_STRONG, 14.),
-        BlockKind::H3 => (16., W_STRONG, 8.),
-        _ => (15., FontWeight(400.), 0.),
+    // A toggle heading has its heading's size (10/12/2026).
+    let (size, weight, top) = match b.heading() {
+        Some(1) => (26., W_STRONG, 18.),
+        Some(2) => (20., W_STRONG, 14.),
+        Some(_) => (16., W_STRONG, 8.),
+        None => (15., FontWeight(400.), 0.),
     };
     let line = (size * 1.5_f32).round().max(LINE);
     let tone = b.color.as_deref().map(|c| tone_color(t, c));
@@ -1310,10 +1335,9 @@ fn block_row(
         })
         .child(crate::marquee::mark("lib", id.clone()))
         // The table of contents scrolls to a heading by where it was drawn (D-171).
-        .when(
-            matches!(b.kind, BlockKind::H1 | BlockKind::H2 | BlockKind::H3),
-            |d| d.child(super::lib_blocks::heading_mark(&id)),
-        )
+        .when(b.heading().is_some(), |d| {
+            d.child(super::lib_blocks::heading_mark(&id))
+        })
         .ml(px(-GUTTER))
         .pl(px(GUTTER))
         .pt(px(top))
@@ -3854,6 +3878,23 @@ impl CleisApp {
                 self.new_embedded_media(page, block, window, cx)
             }
             Pick::Kind(k) => self.choose_kind(page, block, k, window, cx),
+            Pick::ToggleHeading(level) => {
+                if let Some(s) = self.session() {
+                    s.library.slash = None;
+                }
+                self.lib_change(
+                    page,
+                    |d| {
+                        d.set_text(block, "")?;
+                        d.set_toggle_heading(block, level)
+                    },
+                    cx,
+                );
+                if let Some(s) = self.session() {
+                    s.library.editing = None;
+                }
+                self.edit_block(page, block, Some(0), window, cx);
+            }
         }
     }
 
@@ -4428,6 +4469,27 @@ impl CleisApp {
             |d| {
                 for b in &ids {
                     d.set_kind(b, k)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
+        if let Some(s) = self.session() {
+            s.ctx = None;
+        }
+    }
+
+    /// "Turn into" › Toggle heading 1 to 3 (10/12/2026).
+    pub fn block_turn_heading(&mut self, page: PageId, level: u8, cx: &mut Context<Self>) {
+        let ids = self.menu_blocks(page);
+        if ids.is_empty() {
+            return;
+        }
+        self.lib_change(
+            page,
+            |d| {
+                for b in &ids {
+                    d.set_toggle_heading(b, level)?;
                 }
                 Ok(())
             },
