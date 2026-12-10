@@ -2403,7 +2403,7 @@ fn overview(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         );
     }
     let by_client = card(t)
-        .w(px(420.))
+        .w(px(460.))
         .flex_none()
         .child(
             div()
@@ -2552,12 +2552,18 @@ fn overview(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         collect = collect.child(
             row_of(format!("ov-due-{id}"), t, false)
                 .child(cell(
-                    col(110.),
+                    col(104.),
                     div().text_color(t.text_muted).child(i.number.clone()),
                 ))
-                .child(cell(FILL, i.client.shown_name().to_owned()))
-                .child(cell(num(90.), b::whole(i.to_collect(), &cur)))
-                .child(cell(num(110.), when))
+                .child(cell(
+                    FILL,
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(i.client.shown_name().to_owned()),
+                ))
+                .child(cell(num(84.), b::whole(i.to_collect(), &cur)))
+                .child(cell(num(104.), when))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(s) = this.session() {
                         s.billing.ui.invoice = Some(id);
@@ -2568,7 +2574,7 @@ fn overview(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         );
     }
     let to_collect_card = card(t)
-        .w(px(420.))
+        .w(px(460.))
         .flex_none()
         .child(card_head("ov-collect", t, "receipt", "To collect", None))
         .child(if due.is_empty() {
