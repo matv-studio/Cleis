@@ -50,7 +50,8 @@ pub const RECORD_KINDS: &[&str] = &[
     "ctype", // A calendar link for everyone of an organization (mockup 59h).
     "osub",
     // An organization's mailbox of contacts (mockup 69d), in its admins' space.
-    "mbox",
+    "mbox", // The colours of an organization's contact labels (10/12/2026).
+    "clabel",
 ];
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};

@@ -571,3 +571,82 @@ mod tests {
         assert_eq!(b.days_until(3, 13), 364);
     }
 }
+
+/// The colours of the labels of an organization's contacts (10/12/2026), one record (`clabel`)
+/// per organization: every member sees a label in the same colour. A colour cleared stays as
+/// an empty name, dated, so a merge does not bring the old one back.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SharedLabels {
+    /// The organization's space the record is kept in.
+    pub space: SpaceId,
+    pub colors: BTreeMap<String, String>,
+    /// When each label's colour was set (Unix seconds).
+    pub stamps: BTreeMap<String, Timestamp>,
+    pub updated: Timestamp,
+}
+
+impl SharedLabels {
+    pub fn record_id(space: SpaceId) -> String {
+        format!("labels-{space}")
+    }
+
+    /// The colour of `label` (`None`: none chosen here).
+    pub fn color(&self, label: &str) -> Option<&str> {
+        self.colors
+            .get(label)
+            .map(String::as_str)
+            .filter(|c| !c.is_empty())
+    }
+
+    pub fn set(&mut self, label: &str, colour: &str, at: Timestamp) {
+        self.colors.insert(label.to_owned(), colour.to_owned());
+        self.stamps.insert(label.to_owned(), at);
+        self.updated = self.updated.max(at);
+    }
+
+    /// `old` renamed `new`: its colour follows, `old` left cleared.
+    pub fn rename(&mut self, old: &str, new: &str, at: Timestamp) {
+        if let Some(c) = self.color(old).map(str::to_owned) {
+            self.set(new, &c, at);
+            self.set(old, "", at);
+        }
+    }
+
+    /// Both versions label by label, the later choice of each kept.
+    pub fn merged(&self, other: &SharedLabels) -> SharedLabels {
+        let mut out = self.clone();
+        for (l, c) in &other.colors {
+            let theirs = other.stamps.get(l).copied().unwrap_or(0);
+            let mine = out.stamps.get(l).copied().unwrap_or(-1);
+            if theirs > mine {
+                out.colors.insert(l.clone(), c.clone());
+                out.stamps.insert(l.clone(), theirs);
+            }
+        }
+        out.updated = self.updated.max(other.updated);
+        out
+    }
+}
+
+#[cfg(test)]
+mod shared_labels_tests {
+    use super::*;
+
+    #[test]
+    fn later_choice_of_each_label_kept() {
+        let mut a = SharedLabels::default();
+        let mut b = SharedLabels::default();
+        a.set("Client", "blue", 10);
+        b.set("Client", "green", 20);
+        b.set("VIP", "orange", 5);
+        a.set("VIP", "", 8);
+        let m = a.merged(&b);
+        assert_eq!(m.color("Client"), Some("green"));
+        assert_eq!(m.color("VIP"), None, "cleared later than set elsewhere");
+        let mut r = m.clone();
+        r.rename("Client", "Customer", 30);
+        assert_eq!(r.color("Customer"), Some("green"));
+        assert_eq!(r.color("Client"), None);
+    }
+}

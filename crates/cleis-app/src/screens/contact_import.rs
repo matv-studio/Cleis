@@ -166,6 +166,8 @@ pub fn target_name(s: &Session, t: &Target) -> String {
             };
             format!("{} · {slot}", part(p))
         }
+        Target::NoteLine(name) => crate::trf!("Notes · {}", name),
+        Target::NoteByLabel(_) => tr("Notes, named by the label beside").to_owned(),
         Target::Field(name) => {
             let f = cleis_core::text::fold(name);
             let exists = s
@@ -474,8 +476,11 @@ fn step_columns(
                     )
                     .when(open, |d| {
                         // The column's own targets first: kept as a field of its name, or not.
-                        let mut list =
-                            vec![Target::Field(m.header.trim().to_owned()), Target::Skip];
+                        let mut list = vec![
+                            Target::NoteLine(m.header.trim().to_owned()),
+                            Target::Field(m.header.trim().to_owned()),
+                            Target::Skip,
+                        ];
                         let all = import_contacts::targets();
                         if !list.contains(&m.target) && !all.contains(&m.target) {
                             list.insert(0, m.target.clone());

@@ -701,3 +701,8 @@ exactement ceci (seul le numéro de version change) :
   background|background-image|background-everywhere`, essai
   `background_hue_and_picture`. Réglages en groupe (`calendar.*`…) : un champ nouveau d'un
   groupe se fusionne seul (`settings::GROUPS`) ; calendrier de compte : `OutsideCal::share`.
+- Types et étiquettes (D-242) : pas de type dans la barre latérale des Contacts (menu Type du
+  panneau, filtre `ContactPicks::types`) ; couleur d'étiquette d'une organisation par
+  `share_label` (`SharedLabels`, sorte `clabel`), relue par `load_shared`. Import : jamais de
+  champ créé d'office (`Target::NoteLine`). Champ supprimé : `ask_delete_contact_field`
+  (`cfield-delete-<id>`, survol `cfield-<id>`) ; essai `contact_field_deleted_and_label_colour_shared`.

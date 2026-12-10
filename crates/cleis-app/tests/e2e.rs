@@ -1715,7 +1715,8 @@ Camille,Dubois,,camille@example-print.com,,Example Print,\n",
     assert!(window_has(cx, h, "cimport-choose"));
     app.update(cx, |a, cx| a.load_contacts_file(&csv, cx));
     cx.run_until_parked();
-    // Step 2: the columns, the unknown one kept as a new field.
+    // Step 2: the columns, the unknown one going to the notes (10/12/2026: no field made
+    // unless chosen), then chosen as a field of its name.
     assert!(window_has(cx, h, "cmap-6"));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -1726,14 +1727,21 @@ Camille,Dubois,,camille@example-print.com,,Example Print,\n",
         };
         assert_eq!(
             preview.mappings[6].target,
-            cleis_core::import_contacts::Target::Field("Shoe size".into())
+            cleis_core::import_contacts::Target::NoteLine("Shoe size".into())
         );
     });
-    // The phone column left out by hand (its menu: its Google target, a field of its name,
-    // Not imported…), then given back.
+    app.update(cx, |a, cx| {
+        a.set_contact_mapping(
+            6,
+            cleis_core::import_contacts::Target::Field("Shoe size".into()),
+            cx,
+        )
+    });
+    // The phone column left out by hand (its menu: its Google target, a line of the notes, a
+    // field of its name, Not imported…), then given back.
     act(cx, h, |w, cx| w.click("cmap-4", cx));
-    assert!(window_has(cx, h, "cmap-4-2"));
-    act(cx, h, |w, cx| w.click("cmap-4-2", cx));
+    assert!(window_has(cx, h, "cmap-4-3"));
+    act(cx, h, |w, cx| w.click("cmap-4-3", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let Some(cleis_app::screens::contact_import::Loaded::Csv { preview, .. }) =
@@ -7792,7 +7800,6 @@ fn contact_folders_drag_rename_delete(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
     act(cx, h, |w, cx| w.click("new-folder", cx));
-    act(cx, h, |w, cx| w.click("cf-add-folder", cx));
     act(cx, h, |w, cx| w.input("Actors", cx));
     act(cx, h, |w, cx| w.press("enter", cx));
     let (folder, mine, camille) = app.read_with(cx, |a, _| {
@@ -8365,7 +8372,6 @@ fn media_folder_in_a_page_browsed_and_opened(cx: &mut TestAppContext) {
 /// made from the sidebar.
 #[gpui_kit::test]
 fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
-    use cleis_app::screens::contacts::ContactFilter;
     let (_dir, h, app) = demo_open(cx);
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
     let camille = app.read_with(cx, |a, _| {
@@ -8447,14 +8453,18 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
         // Kept in the vault.
         assert_eq!(s.vault.contact_types().unwrap().len(), 1);
     });
-    // The sidebar shows the type; its contacts listed.
-    act(cx, h, |w, cx| w.click(format!("ct-type-{ty}"), cx));
+    // The type is picked in Filter (10/12/2026: no more in the sidebar); its contacts listed.
+    assert!(!window_has(cx, h, &format!("ct-type-{ty}")));
+    act(cx, h, |w, cx| w.click("contact-filter", cx));
+    act(cx, h, |w, cx| w.click(format!("cfp-type-{ty}"), cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert_eq!(s.contacts_ui.filter, ContactFilter::Type(ty.clone()));
+        assert!(s.contacts_ui.picks.types.contains(&ty));
         let l = cleis_app::screens::contacts::listed(s);
         assert_eq!(l.len(), 1);
     });
+    act(cx, h, |w, cx| w.click("cfp-clear", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
     // Default again (Camille still shown).
     act(cx, h, |w, cx| w.click("ct-type", cx));
     act(cx, h, |w, cx| w.click("ct-pick-default", cx));
@@ -8469,9 +8479,10 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
                 .is_none()
         );
     });
-    // A type made from My contacts' "+", its own fields typed in the dialog.
-    act(cx, h, |w, cx| w.click("new-folder", cx));
-    act(cx, h, |w, cx| w.click("cf-add-type", cx));
+    // A type made from the contact's panel (10/12/2026: the sidebar's "+" makes a folder only),
+    // its own fields typed in the dialog.
+    act(cx, h, |w, cx| w.click("ct-type", cx));
+    act(cx, h, |w, cx| w.click("ct-new-type", cx));
     act(cx, h, |w, cx| w.input("Dancer", cx));
     act(cx, h, |w, cx| w.click("nt-field-0", cx));
     act(cx, h, |w, cx| {
@@ -8496,7 +8507,12 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
             cols[1].kind,
             cleis_core::column::ColumnKind::Number { .. }
         ));
-        assert_eq!(s.contacts_ui.filter, ContactFilter::Type(t.id.clone()));
+        let camille = s.contacts.iter().find(|c| c.id == camille).unwrap();
+        assert_eq!(
+            camille.ctype.as_deref(),
+            Some(t.id.as_str()),
+            "the contact takes it"
+        );
     });
     let dancer = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -8507,7 +8523,25 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
             .id
             .clone()
     });
-    assert!(window_has(cx, h, &format!("ct-type-{dancer}")));
+    assert!(
+        !window_has(cx, h, &format!("ct-type-{dancer}")),
+        "not in the sidebar"
+    );
+    // Deleted from the panel: the contact back to Default.
+    act(cx, h, |w, cx| w.click("ct-type", cx));
+    act(cx, h, |w, cx| w.click("ct-delete", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.contact_types.iter().any(|t| t.id == dancer));
+        assert!(
+            s.contacts
+                .iter()
+                .find(|c| c.id == camille)
+                .unwrap()
+                .ctype
+                .is_none()
+        );
+    });
 }
 
 /// Rows ticked by their boxes (30/11/2026): one by one, with Shift, all; duplicated, deleted.
@@ -16486,4 +16520,89 @@ fn background_hue_and_picture(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("background-Grey", cx));
     assert!(prefs(cx).0.is_none());
     assert_eq!(cx.update(|cx| cleis_app::theme::tokens(cx).bg), grey_bg);
+}
+
+/// 10/12/2026: a contacts field deleted from a contact's card (its bin on hover), with its
+/// values; a label's colour kept for the organization; a type picked in Filter.
+#[gpui_kit::test]
+fn contact_field_deleted_and_label_colour_shared(cx: &mut TestAppContext) {
+    use cleis_core::column::{ColumnKind, ColumnScope, Table, Value};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    // A field of every contact, filled on one (as an old import made them).
+    let (field, camille) = app.update(cx, |a, cx| {
+        let s = a.session().unwrap();
+        let id = cleis_core::column::add_custom(
+            &mut s.columns,
+            Table::Contacts,
+            "Passe-temps",
+            ColumnKind::Text,
+            ColumnScope::AllSpaces,
+        )
+        .unwrap();
+        let camille = s.contacts.iter().find(|c| c.given == "Camille").unwrap().id;
+        a.save_columns(cx);
+        let id2 = id.clone();
+        a.update_contact(
+            camille,
+            move |c| {
+                c.fields.insert(id2, Value::Text("Escalade".into()));
+                None
+            },
+            cx,
+        );
+        (id, camille)
+    });
+    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "contact-body",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-2000.))),
+            cx,
+        )
+    });
+    let row = format!("cfield-{}", field.0);
+    act(cx, h, |w, cx| w.hover(row.clone(), cx));
+    act(cx, h, |w, cx| {
+        w.click(format!("cfield-delete-{}", field.0), cx)
+    });
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            !s.columns.iter().any(|c| c.id == field),
+            "the field is gone"
+        );
+        let c = s.contacts.iter().find(|c| c.id == camille).unwrap();
+        assert!(!c.fields.contains_key(&field), "its value too");
+    });
+    // A label on an organization's contact: its colour kept for the organization.
+    let shared = app.update(cx, |a, cx| {
+        cleis_app::demo::org(a.session().unwrap());
+        let s = a.session().unwrap();
+        let org_contact = s
+            .contacts
+            .iter()
+            .find(|c| s.org_of(c.space).is_some())
+            .map(|c| (c.id, c.labels.iter().next().cloned()));
+        let (id, label) = org_contact?;
+        let label = label.unwrap_or_else(|| "Supplier".into());
+        let l2 = label.clone();
+        a.update_contact(
+            id,
+            move |c| {
+                c.labels.insert(l2);
+                None
+            },
+            cx,
+        );
+        a.set_contact_label_color(&label, "green", cx);
+        let s = a.session().unwrap();
+        Some((label, s.vault.shared_labels().unwrap()))
+    });
+    let (label, stored) = shared.expect("an organization's contact");
+    assert!(
+        stored.iter().any(|x| x.color(&label) == Some("green")),
+        "kept in the organization's record: {stored:?}"
+    );
 }

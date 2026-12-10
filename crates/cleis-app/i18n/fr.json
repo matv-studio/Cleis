@@ -3202,5 +3202,12 @@
   "Title bar, tabs and the window’s edges": "Barre de titre, onglets et bords de la fenêtre",
   "The sidebars and the panels that open on the right (an item, a contact)": "Les barres latérales et les panneaux qui s'ouvrent à droite (un élément, un contact)",
   "Lists, pages, the calendar": "Listes, pages, calendrier",
-  "Click a part to show the picture there or not": "Cliquez sur une partie pour y montrer l'image ou non"
+  "Click a part to show the picture there or not": "Cliquez sur une partie pour y montrer l'image ou non",
+  "Delete the type {}": "Supprimer le type {}",
+  "Delete this field": "Supprimer ce champ",
+  "Delete the field {}?": "Supprimer le champ {} ?",
+  "Its value is erased from {} contact.": "Sa valeur est effacée de {} contact.",
+  "Its values are erased from {} contacts.": "Ses valeurs sont effacées de {} contacts.",
+  "Notes · {}": "Notes · {}",
+  "Notes, named by the label beside": "Notes, nommées par l'étiquette à côté"
 }

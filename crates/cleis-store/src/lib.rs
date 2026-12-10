@@ -1050,6 +1050,14 @@ impl Vault {
     pub fn purge_shared_type(&self, id: &str) -> Result<bool> {
         self.purge("ctype", id)
     }
+    /// The colours of an organization's contact labels (one record per organization).
+    pub fn put_shared_labels(&self, l: &cleis_core::contact::SharedLabels) -> Result<()> {
+        let id = cleis_core::contact::SharedLabels::record_id(l.space);
+        self.put("clabel", &id, l.space, l.updated, l)
+    }
+    pub fn shared_labels(&self) -> Result<Vec<cleis_core::contact::SharedLabels>> {
+        self.load_all("clabel", false)
+    }
     pub fn set_contact_types(&self, t: &[cleis_core::contact_type::ContactType]) -> Result<()> {
         self.set_setting("contact_types", &t)
     }

@@ -81,6 +81,8 @@ pub enum ConfirmAction {
     DeleteContact(cleis_core::ContactId),
     /// The contacts' trash emptied (30/11/2026).
     EmptyContactTrash,
+    /// A contacts field and its values (`ContactsUi::field_aim`, 10/12/2026).
+    DeleteContactField,
     // Audit U-1: the organization's actions that cannot be undone from this window.
     RemoveMember(cleis_core::MemberId),
     MakeSuper(cleis_core::MemberId),
@@ -285,6 +287,8 @@ pub struct Session {
     pub columns: Vec<ColumnDef>,
     /// The contacts' types (D-159).
     pub contact_types: Vec<cleis_core::contact_type::ContactType>,
+    /// The colours of the organizations' contact labels (10/12/2026), one per organization.
+    pub shared_labels: Vec<cleis_core::contact::SharedLabels>,
     /// Contacts in the trash (30/11/2026).
     pub contact_trash: Vec<Contact>,
     /// Ctrl+Z / Ctrl+Shift+Z in the Vault and the Contacts (D-161): the items and contacts as
@@ -1931,6 +1935,7 @@ impl CleisApp {
             spaces,
             columns,
             contact_types,
+            shared_labels: Vec::new(),
             contact_trash,
             undo_records: vec![],
             redo_records: vec![],

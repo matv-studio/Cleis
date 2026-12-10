@@ -23,8 +23,29 @@ fn named_tone(l: &str) -> Tone {
     }
 }
 
-/// The colour chosen for `l`, if any (a name of the labels' palette).
+/// The colour chosen for `l`, if any (a name of the labels' palette): an organization's, the
+/// same for all its members (10/12/2026), else this person's.
 fn chosen<'a>(s: &'a Session, l: &str) -> Option<&'a str> {
+    let shared = s
+        .shared_labels
+        .iter()
+        .filter(|x| x.stamps.contains_key(l))
+        .max_by_key(|x| x.stamps.get(l).copied().unwrap_or(0));
+    if let Some(x) = shared {
+        // The organization's choice, even "none" (cleared), stands.
+        return x.color(l).or_else(|| {
+            let mine = s
+                .prefs
+                .stamps
+                .get("contact_label_colors")
+                .copied()
+                .unwrap_or(0);
+            (mine > x.stamps.get(l).copied().unwrap_or(0))
+                .then(|| s.prefs.contact_label_colors.get(l).map(String::as_str))
+                .flatten()
+                .filter(|c| !c.is_empty())
+        });
+    }
     s.prefs
         .contact_label_colors
         .get(l)
@@ -290,6 +311,8 @@ impl CleisApp {
             },
             cx,
         );
+        let (old3, new3) = (old.to_owned(), new.to_owned());
+        self.share_label(&[old, new], move |x, at| x.rename(&old3, &new3, at), cx);
         if let Some(s) = self.session() {
             s.merge_steps_since(from);
             if s.contacts_ui.filter == super::contacts::ContactFilter::Label(old.to_owned()) {
@@ -301,6 +324,8 @@ impl CleisApp {
     }
 
     pub fn set_contact_label_color(&mut self, l: &str, colour: &str, cx: &mut Context<Self>) {
+        let (l2, c2) = (l.to_owned(), colour.to_owned());
+        self.share_label(&[l], move |x, at| x.set(&l2, &c2, at), cx);
         let (l, colour) = (l.to_owned(), colour.to_owned());
         self.update_prefs(
             move |p| {
@@ -312,6 +337,59 @@ impl CleisApp {
             },
             cx,
         );
+        cx.notify();
+    }
+
+    /// 10/12/2026: a label's colour changed for every organization whose contacts carry it (or
+    /// that has a colour for it): kept in its record, sent to its members.
+    fn share_label(
+        &mut self,
+        labels: &[&str],
+        change: impl Fn(&mut cleis_core::contact::SharedLabels, i64),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let now = cleis_core::now();
+        let mut spaces = std::collections::BTreeSet::new();
+        for o in s.all_orgs() {
+            let k = o.m.key();
+            let uses = s.contacts.iter().any(|c| {
+                labels.iter().any(|l| c.labels.contains(*l))
+                    && s.org_of(c.space).is_some_and(|x| x.m.key() == k)
+            });
+            let space = super::contact_types::types_space(s, &k);
+            let had = space.is_some_and(|sp| {
+                s.shared_labels
+                    .iter()
+                    .any(|x| x.space == sp && labels.iter().any(|l| x.stamps.contains_key(*l)))
+            });
+            if let Some(sp) = space.filter(|_| uses || had) {
+                spaces.insert(sp);
+            }
+        }
+        let mut failed = None;
+        for sp in spaces {
+            let mut x = s
+                .shared_labels
+                .iter()
+                .find(|x| x.space == sp)
+                .cloned()
+                .unwrap_or_else(|| cleis_core::contact::SharedLabels {
+                    space: sp,
+                    ..Default::default()
+                });
+            change(&mut x, now);
+            match s.vault.put_shared_labels(&x) {
+                Ok(()) => match s.shared_labels.iter_mut().find(|y| y.space == sp) {
+                    Some(y) => *y = x,
+                    None => s.shared_labels.push(x),
+                },
+                Err(e) => failed = Some(e.to_string()),
+            }
+        }
+        if let Some(e) = failed {
+            s.toast = Some(crate::trf!("Not saved: {}", e).into());
+        }
         cx.notify();
     }
 

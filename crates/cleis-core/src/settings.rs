@@ -628,7 +628,15 @@ impl Preferences {
 /// Groups of settings merged one setting at a time (10/12/2026: the Calendar's view changed on
 /// one computer took back the accounts or the sharing chosen on another, the whole group being
 /// dated at once): `calendar.share`, `calendar.outside`…
-const GROUPS: &[&str] = &["calendar", "library", "autofill", "tabs", "profile"];
+const GROUPS: &[&str] = &[
+    "calendar",
+    "library",
+    "autofill",
+    "tabs",
+    "profile",
+    // 10/12/2026: a label's colour chosen on one computer no longer takes back another's.
+    "contact_label_colors",
+];
 
 /// The settings by name, as saved (stamps left out); those of a group as `group.name`.
 fn fields(p: &Preferences) -> serde_json::Map<String, serde_json::Value> {

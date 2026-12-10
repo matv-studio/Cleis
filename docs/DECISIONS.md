@@ -3254,6 +3254,26 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   En suspens : maquette 73d (compte de travail par Microsoft / Google, boîte partagée vers Team
   Planning et contacts du serveur).
 
+- **D-242 (10/12/2026, demandes de 15:15 et 15:33) — types, étiquettes partagées, champs des
+  contacts, import sans champ créé.**
+  Types de contact : ni créés ni listés dans la barre latérale gauche ; le « + » d'une section y
+  crée directement un dossier. Un type se crée, se choisit et se supprime dans le panneau du
+  contact (menu Type : New type…, Delete the type X) ; filtre par type dans Filter
+  (`ContactPicks::types`). Étiquettes : la couleur d'une étiquette posée sur des contacts d'une
+  organisation va dans un enregistrement de l'organisation (`clabel`, `SharedLabels`, un par
+  organisation, dans `contact_types::types_space`) : tous les membres la voient pareil ; une
+  couleur effacée reste datée (vide) pour qu'une fusion ne la ramène pas. Les couleurs propres
+  à une personne se fusionnent étiquette par étiquette entre ses ordinateurs
+  (`contact_label_colors` dans `settings::GROUPS`). Le serveur doit connaître la sorte
+  `clabel` (`RECORD_KINDS`) : serveur à mettre à jour avec l'appli. Champs : corbeille au survol
+  d'un champ personnalisé dans la fiche (valeurs effacées sur tous les contacts, retiré des
+  types ; confirmation s'il y a des valeurs). Import CSV : une colonne sans champ Cleis devient
+  une ligne « Nom : valeur » des notes (`Target::NoteLine`, Google : `NoteByLabel`) ; un champ
+  n'est créé que s'il est choisi dans l'étape des colonnes ; une colonne du nom d'un champ
+  existant le remplit.
+  Outlook (réponse de 15:33) : option B retenue — étiquettes Cleis ↔ catégories Outlook ; les
+  champs restent copiés tels quels (Société = PRESTATAIRE si Outlook le dit).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

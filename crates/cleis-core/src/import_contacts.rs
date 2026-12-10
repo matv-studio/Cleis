@@ -103,8 +103,15 @@ pub enum Target {
     Labels,
     /// The label of the values of a Google slot ("E-mail 1 - Label" for "E-mail 1 - Value").
     LabelOf(String),
-    /// A custom field of this name: made, or the contacts column of the same name.
+    /// A custom field of this name: made, or the contacts column of the same name. Only when
+    /// chosen in the review (10/12/2026: never made on its own any more).
     Field(String),
+    /// A line "name: value" in the contact's notes: what a column Cleis has no field for
+    /// becomes by default (10/12/2026).
+    NoteLine(String),
+    /// Google "Custom Field 1 - Value": a line in the notes named, row by row, by the label
+    /// column of the same slot.
+    NoteByLabel(String),
     /// Google "Custom Field 1 - Value" or "Event 1 - Value": the field is named, row by row,
     /// by the label column of the same slot.
     FieldByLabel(String),
@@ -149,6 +156,8 @@ impl Target {
             Target::Labels => "Labels".into(),
             Target::LabelOf(_) => "Label of the values beside".into(),
             Target::Field(name) => format!("Custom field · {name}"),
+            Target::NoteLine(name) => format!("Notes · {name}"),
+            Target::NoteByLabel(_) => "Notes, named by the label beside".into(),
             Target::FieldByLabel(_) => "Custom fields named by the label beside".into(),
         }
     }
@@ -414,9 +423,9 @@ fn known(header: &str) -> Option<Target> {
                 });
             }
             "custom field" | "event" if what == "value" => {
-                return Some(Target::FieldByLabel(slot));
+                return Some(Target::NoteByLabel(slot));
             }
-            "relation" if what == "value" => return Some(Target::FieldByLabel(slot)),
+            "relation" if what == "value" => return Some(Target::NoteByLabel(slot)),
             "address" => {
                 let part = match what.as_str() {
                     "street" => Part::Street(1),
@@ -440,7 +449,7 @@ fn known(header: &str) -> Option<Target> {
                     _ => Target::Skip,
                 });
             }
-            "im" if what == "value" => return Some(Target::Field("IM".into())),
+            "im" if what == "value" => return Some(Target::NoteLine("IM".into())),
             _ => return None,
         }
     }
@@ -673,7 +682,7 @@ pub fn preview(data: &str) -> Result<Preview, csv::Error> {
         .enumerate()
         .map(|(i, h)| {
             let vals = column(i);
-            let mut target = known(h).unwrap_or_else(|| Target::Field(h.trim().to_owned()));
+            let mut target = known(h).unwrap_or_else(|| Target::NoteLine(h.trim().to_owned()));
             // Outlook's "Title" (Mr, Ms) beside its "Job Title"; the new Outlook in French names
             // both "Titre", the first being the Mr, Ms one (09/12/2026).
             let titles = folded
@@ -735,7 +744,7 @@ pub fn preview(data: &str) -> Result<Preview, csv::Error> {
                 | Target::Address { .. }
         );
         if single && seen.contains(&m.target) && m.filled > 0 {
-            m.target = Target::Field(m.header.trim().to_owned());
+            m.target = Target::NoteLine(m.header.trim().to_owned());
         } else if single {
             seen.push(m.target.clone());
         }
@@ -915,6 +924,18 @@ pub fn build(p: &Preview, space: SpaceId, cols: &mut Vec<ColumnDef>) -> ContactI
     let mut field_ids: Vec<Option<(crate::ids::ColumnId, ColumnKind)>> =
         vec![None; p.mappings.len()];
     for (i, m) in p.mappings.iter().enumerate() {
+        // A column named as an existing field fills it (nothing made); otherwise it goes to
+        // the notes (10/12/2026).
+        if let Target::NoteLine(name) = &m.target {
+            let f = fold(name.trim());
+            if let Some(c) = cols
+                .iter()
+                .find(|c| c.table == Table::Contacts && !f.is_empty() && fold(&c.name) == f)
+            {
+                field_ids[i] = Some((c.id.clone(), c.kind.clone()));
+            }
+            continue;
+        }
         if let Target::Field(name) = &m.target {
             if m.filled == 0 {
                 continue;
@@ -1071,6 +1092,32 @@ pub fn build(p: &Preview, space: SpaceId, cols: &mut Vec<ColumnDef>) -> ContactI
                         c.fields.insert(id.clone(), value_of(kind, v, p.day_first));
                     }
                 }
+                Target::NoteLine(name) => {
+                    if let Some((id, kind)) = &field_ids[i] {
+                        c.fields.insert(id.clone(), value_of(kind, v, p.day_first));
+                        continue;
+                    }
+                    if !c.notes.is_empty() {
+                        c.notes.push('\n');
+                    }
+                    c.notes.push_str(&format!("{}: {v}", name.trim()));
+                }
+                Target::NoteByLabel(slot) => {
+                    let name = label_col(slot)
+                        .map(|li| cell(li).trim_start_matches('*').trim().to_owned())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| m.header.clone());
+                    if matches!(fold(&name).as_str(), "anniversary" | "anniversaire")
+                        && let Some(d) = read_date(v, p.day_first)
+                    {
+                        c.anniversary = Some(d);
+                        continue;
+                    }
+                    if !c.notes.is_empty() {
+                        c.notes.push('\n');
+                    }
+                    c.notes.push_str(&format!("{name}: {v}"));
+                }
                 Target::FieldByLabel(slot) => {
                     let name = label_col(slot)
                         .map(|li| cell(li).trim_start_matches('*').trim().to_owned())
@@ -1204,9 +1251,10 @@ Camille,,Dubois,1990-03-12,Quotes within 48 h,* myContacts ::: Supplier ::: * st
         assert_eq!(c.anniversary.unwrap().year, Some(2015));
         assert!(c.labels.contains("Supplier") && c.labels.len() == 1);
         assert!(c.favorite);
-        // The custom field is named by its label.
-        assert_eq!(r.new_fields, vec!["Agent".to_owned()]);
-        assert_eq!(c.fields.len(), 1);
+        // 10/12/2026: no field made; the custom value goes to the notes, named by its label.
+        assert!(r.new_fields.is_empty());
+        assert!(c.fields.is_empty());
+        assert!(c.notes.contains("Agent: "), "{}", c.notes);
     }
 
     #[test]
@@ -1220,7 +1268,7 @@ Camille,,Dubois,1990-03-12,Quotes within 48 h,* myContacts ::: Supplier ::: * st
         assert_eq!(target_of(&p, "Title"), Target::Prefix);
         assert_eq!(target_of(&p, "Gender"), Target::Skip);
         assert_eq!(target_of(&p, "E-mail Display Name"), Target::Skip);
-        assert_eq!(target_of(&p, "Spouse"), Target::Field("Spouse".into()));
+        assert_eq!(target_of(&p, "Spouse"), Target::NoteLine("Spouse".into()));
         let mut cols = crate::column::default_contact_columns();
         let r = build(&p, SpaceId::new(), &mut cols);
         let c = &r.contacts[0];
@@ -1240,8 +1288,14 @@ Camille,,Dubois,1990-03-12,Quotes within 48 h,* myContacts ::: Supplier ::: * st
         assert_eq!(c.emails[1].label, "Other");
         assert_eq!(c.urls[0].value, "www.example-retail.com");
         assert!(c.labels.contains("VIP"));
-        // Only the filled unknown column becomes a field; empty "User 1" makes none.
-        assert_eq!(r.new_fields, vec!["Spouse".to_owned()]);
+        // No field made (10/12/2026): the filled unknown column is a line of the notes, empty
+        // "User 1" adds nothing.
+        assert!(r.new_fields.is_empty());
+        assert!(
+            c.notes.contains("Spouse: ") && !c.notes.contains("User 1"),
+            "{}",
+            c.notes
+        );
     }
 
     #[test]
@@ -1265,7 +1319,8 @@ M.;Paul;Lefèvre;Example Bakery;Gérant;paul@example-bakery.com;+33 6 99 00 21 8
         let b = c.birthday.unwrap();
         assert_eq!((b.day, b.month), (12, 5));
         assert!(c.labels.contains("Client"));
-        assert_eq!(r.new_fields, vec!["Enfants".to_owned()]);
+        assert!(r.new_fields.is_empty());
+        assert!(c.notes.contains("Enfants: Léa, Hugo"), "{}", c.notes);
     }
 
     #[test]
@@ -1294,7 +1349,8 @@ Julien,Moreau,Julien Moreau,Jules,j.moreau@example-legal.com,jules@example.com,,
         assert_eq!(c.city().as_deref(), Some("Paris"));
         let b = c.birthday.unwrap();
         assert_eq!((b.day, b.month, b.year), (4, 11, Some(1979)));
-        assert_eq!(r.new_fields, vec!["Custom 1".to_owned()]);
+        assert!(r.new_fields.is_empty());
+        assert!(c.notes.contains("Custom 1: Bar no. 1234"), "{}", c.notes);
     }
 
     #[test]
@@ -1309,13 +1365,9 @@ Julien,Moreau,Julien Moreau,Jules,j.moreau@example-legal.com,jules@example.com,,
         assert_eq!(c.display_name(), "Sofia Rossi");
         assert_eq!(c.job_title, "Producer");
         assert_eq!(c.urls[0].label, "LinkedIn");
-        assert_eq!(r.new_fields, vec!["Connected On".to_owned()]);
-        let col = cols.iter().find(|c| c.name == "Connected On").unwrap();
-        assert_eq!(col.kind, ColumnKind::Date);
-        assert_eq!(
-            c.fields.get(&col.id),
-            Some(&Value::Date("2024-03-12".into()))
-        );
+        assert!(r.new_fields.is_empty());
+        assert!(cols.is_empty(), "no field made");
+        assert!(c.notes.contains("Connected On: 12 Mar 2024"), "{}", c.notes);
     }
 
     #[test]

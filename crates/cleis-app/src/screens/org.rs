@@ -6730,11 +6730,14 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 }
             }
         }
+        // 10/12/2026: a type is managed in the contact's panel (its menu, with Delete).
         "contact-type-menu" => {
-            super::contact_types::demo(app.session().expect("open"));
+            let picked = super::contact_types::demo(app.session().expect("open"));
             if let Some(s) = app.session() {
                 s.tab = crate::app::Tab::Contacts;
-                s.contacts_ui.type_menu = s.contact_types.first().map(|t| t.id.clone());
+                s.contacts_ui.picks.types.clear();
+                s.selected_contact = picked;
+                s.contacts_ui.menu = Some(super::contacts::ContactMenu::Type);
             }
         }
         // Audit 01/12/2026: a contact's Linked tab, its events and the pages that name it.

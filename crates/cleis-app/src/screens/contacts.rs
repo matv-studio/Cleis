@@ -68,6 +68,8 @@ pub struct ContactsUi {
     pub filter: ContactFilter,
     /// The label whose menu is open (mockup 71c).
     pub label_aim: Option<String>,
+    /// The field asked about before it is deleted (10/12/2026).
+    pub field_aim: Option<cleis_core::ColumnId>,
     /// A label renamed in place: its name before, its box.
     pub label_rename: Option<(String, Entity<InputState>, Subscription)>,
     /// The cards' area width at the last frame (how many cards a row holds).
@@ -113,6 +115,8 @@ pub struct ContactPicks {
     pub email: bool,
     pub phone: bool,
     pub labels: std::collections::BTreeSet<String>,
+    /// Contacts of these types (10/12/2026: the types left the sidebar for this menu).
+    pub types: std::collections::BTreeSet<String>,
 }
 
 impl ContactPicks {
@@ -122,6 +126,7 @@ impl ContactPicks {
             + usize::from(self.email)
             + usize::from(self.phone)
             + self.labels.len()
+            + self.types.len()
     }
 
     pub fn keeps(&self, c: &Contact) -> bool {
@@ -130,6 +135,7 @@ impl ContactPicks {
             && (!self.email || !c.emails.is_empty())
             && (!self.phone || !c.phones.is_empty())
             && (self.labels.is_empty() || self.labels.iter().any(|l| c.labels.contains(l)))
+            && (self.types.is_empty() || c.ctype.as_ref().is_some_and(|t| self.types.contains(t)))
     }
 }
 
@@ -141,6 +147,7 @@ enum Pick {
     Email,
     Phone,
     Label(String),
+    Type(String),
 }
 
 fn tip(
@@ -257,6 +264,11 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                                 p.labels.insert(l.clone());
                             }
                         }
+                        Pick::Type(id) => {
+                            if !p.types.remove(id) {
+                                p.types.insert(id.clone());
+                            }
+                        }
                     }
                 }
                 cx.notify();
@@ -367,6 +379,25 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                         n,
                         Pick::Label(l.clone()),
                         Some(super::contact_labels::dot(s, t, &l)),
+                    ));
+                }
+            }
+            // 10/12/2026: the types, out of the sidebar, are picked here.
+            if !s.contact_types.is_empty() {
+                m = m
+                    .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                    .child(head("Types"));
+                for ty in &s.contact_types {
+                    let on = p.types.contains(&ty.id);
+                    let id = ty.id.clone();
+                    let n = count(&|c| c.ctype.as_deref() == Some(id.as_str()));
+                    m = m.child(row(
+                        format!("cfp-type-{}", ty.id),
+                        crate::i18n::tr_owned(&ty.name),
+                        on,
+                        n,
+                        Pick::Type(ty.id.clone()),
+                        None,
                     ));
                 }
             }
@@ -719,33 +750,17 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .child(fold)
             .font_weight(W_MEDIUM)
             .when(!active, |d| d.text_color(t.text))
-            // "+": a folder or a type of this section (30/11/2026).
+            // "+": a folder of this section (10/12/2026: types are made in the contact's panel
+            // or in Settings, not here).
             .when_some(add, |d, (add_id, org)| {
-                let open = ui.add_menu.as_ref() == Some(&org);
-                let o2 = org.clone();
                 d.child(
-                    div()
-                        .relative()
-                        .child(
-                            icon_button(SharedString::from(add_id), t, "plus", true)
-                                .tooltip(tip(tr("New folder or type")))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    if let Some(s) = this.session() {
-                                        s.contacts_ui.add_menu = (s.contacts_ui.add_menu.as_ref()
-                                            != Some(&o2))
-                                        .then(|| o2.clone());
-                                    }
-                                    cx.notify();
-                                }))
-                                .test_support(),
-                        )
-                        .when(open, |d| {
-                            d.child(popup_below_left(
-                                crate::ui::drop_in(super::contact_types::add_menu(org, t, cx)),
-                                CONTROL_SM,
-                            ))
-                        }),
+                    icon_button(SharedString::from(add_id), t, "plus", true)
+                        .tooltip(tip(tr("New folder")))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.start_new_folder_in(org.clone(), window, cx);
+                        }))
+                        .test_support(),
                 )
             })
             .on_click(cx.listener(set(filter)))
@@ -892,7 +907,6 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             cx,
         ));
     }
-    sec = sec.children(super::contact_types::section_types(s, None, t, cx));
     side = side.children(crate::ui::fold_section(
         s,
         "cf-mine",
@@ -946,7 +960,6 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 cx,
             ));
         }
-        sec = sec.children(super::contact_types::section_types(s, Some(&k), t, cx));
         let key = format!("cf-org-{k}");
         side = side.children(crate::ui::fold_section(s, &key, folded(&key), sec));
         side = new_folder_row(side, Some(k.as_str()));
@@ -2914,7 +2927,7 @@ fn details(
         .children(
             ed.custom[..ed.typed_from.min(ed.custom.len())]
                 .iter()
-                .map(|(col, st)| custom_field(s, ed, col, st, t, cx)),
+                .map(|(col, st)| custom_field(s, ed, col, st, t, cx).into_any_element()),
         )
         .child({
             // D-159: the fields of its type, under its name, then "Add a field".
@@ -2939,9 +2952,32 @@ fn custom_field(
     st: &Entity<InputState>,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
-) -> Div {
+) -> impl IntoElement {
     let err = ed.custom_errors.get(&col.id).cloned();
-    field(
+    // 10/12/2026: a field can be deleted from here, its bin at the top right on hover.
+    let group = SharedString::from(format!("cfield-{}", col.id.0));
+    let cid = col.id.clone();
+    let bin = div()
+        .absolute()
+        .top(px(-2.))
+        .right_0()
+        .invisible()
+        .group_hover(group.clone(), |d| d.visible())
+        .child(
+            icon_button(
+                SharedString::from(format!("cfield-delete-{}", col.id.0)),
+                t,
+                "trash",
+                true,
+            )
+            .tooltip(crate::ui::tip(tr("Delete this field")))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.ask_delete_contact_field(cid.clone(), cx)
+            }))
+            .test_support(),
+        );
+    let body = field(
         t,
         &col.name,
         div()
@@ -2981,7 +3017,97 @@ fn custom_field(
             .when_some(err, |d, e| {
                 d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
             }),
-    )
+    );
+    div()
+        .id(group.clone())
+        .relative()
+        .group(group)
+        .child(body)
+        .child(bin)
+        .test_support()
+}
+
+impl CleisApp {
+    /// 10/12/2026: a contacts field deleted, with its values on every contact; asked first
+    /// when some contact has a value.
+    pub fn ask_delete_contact_field(&mut self, id: cleis_core::ColumnId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let n = s
+            .contacts
+            .iter()
+            .filter(|c| c.fields.contains_key(&id))
+            .count();
+        let name = s
+            .columns
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.name.clone())
+            .unwrap_or_default();
+        s.contacts_ui.field_aim = Some(id);
+        if n == 0 {
+            self.delete_contact_field(cx);
+            return;
+        }
+        if let Some(s) = self.session() {
+            s.confirm = Some(Confirm {
+                title: crate::trf!("Delete the field {}?", name).into(),
+                body: crate::i18n::plural(
+                    n,
+                    "Its value is erased from {} contact.",
+                    "Its values are erased from {} contacts.",
+                )
+                .into(),
+                button: tr("Delete").into(),
+                action: ConfirmAction::DeleteContactField,
+                alt: None,
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn delete_contact_field(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.session().and_then(|s| s.contacts_ui.field_aim.take()) else {
+            return;
+        };
+        let ids: Vec<cleis_core::ContactId> = self
+            .session()
+            .map(|s| {
+                s.contacts
+                    .iter()
+                    .filter(|c| c.fields.contains_key(&id))
+                    .map(|c| c.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for cid in ids {
+            let id = id.clone();
+            self.update_contact(
+                cid,
+                move |c| {
+                    c.fields.remove(&id);
+                    None
+                },
+                cx,
+            );
+        }
+        // Out of the types that held it too.
+        if let Some(s) = self.session() {
+            let mut typed = false;
+            for ty in &mut s.contact_types {
+                let before = ty.fields.len();
+                ty.fields.retain(|f| *f != id);
+                typed |= ty.fields.len() != before;
+            }
+            if typed {
+                self.save_contact_types(cx);
+            }
+        }
+        self.delete_column(cleis_core::column::Table::Contacts, &id, cx);
+        if let Some(s) = self.session() {
+            s.contacts_ui.editor = None;
+        }
+        cx.notify();
+    }
 }
 
 fn linked_list(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
