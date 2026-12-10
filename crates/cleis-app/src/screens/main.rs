@@ -2650,9 +2650,11 @@ fn tab_shape(t: &Tokens) -> impl IntoElement {
                 pb.curve_to(p(x0 + w, base), p(rt, base));
                 pb
             };
+            // 10/12/2026: the fill runs 2 px past the stage's top line, so no row of it shows
+            // under the tab at 125 or 150 % (the line's pixels round below the box).
             let mut area = outline(PathBuilder::fill());
-            area.line_to(p(x0 + w, y0 + h));
-            area.line_to(p(x0, y0 + h));
+            area.line_to(p(x0 + w, y0 + h + 2.));
+            area.line_to(p(x0, y0 + h + 2.));
             area.close();
             if let Ok(path) = area.build() {
                 window.paint_path(path, fill);

@@ -3170,6 +3170,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   d'essai de bout en bout (le faux GitHub ne sert que le fichier du coffre) ; les liens d'une
   page partagée vers d'autres pages pointent vers les originaux.
 
+- **D-239 (10/12/2026, 02:32, maquettes 71a à 71f validées) — suites de l'audit du 09/12.**
+  Tout le rapport `docs/AUDIT-2026-12-09.md` (lots A à E, texte 35) passe dans la 0.4.2, qui
+  n'est construite qu'une fois tout fait et vérifié. 71a : une case (`ui::tick_box`, 16 px) ;
+  entrées allumé / éteint des menus de la barre latérale en cases, menu laissé ouvert. 71b : la
+  barre de sélection du calendrier (en bas au centre) dans tous les onglets. 71c : étiquettes
+  des Contacts renommées, colorées, supprimées. 71d : onglet Linked du Vault, montré **seulement
+  quand l'élément est lié** ailleurs (de même pour les Contacts, qui le montraient toujours) ; on
+  lie depuis le menu « … » / clic droit. 71e : import d'un .ics. 71f : recherche Ctrl+K dans
+  tout Cleis, avec deux réglages (la fonction ; l'icône de la barre du haut). Deux défauts vus
+  par l'utilisateur : une ligne passe sous l'onglet choisi (absente de la charte) ; la poignée
+  qui redimensionne un panneau passe sous les lignes grises des dossiers.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

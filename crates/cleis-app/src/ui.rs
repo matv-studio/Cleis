@@ -1705,8 +1705,10 @@ pub fn resizable(
             this.reset_panel(drag.key, cx);
         }))
         .test_support();
+    // 10/12/2026: painted last, or the next panel's grey rows (folders, groups) cover the
+    // half of the edge that lies over them.
     el.relative()
-        .child(handle)
+        .child(gpui_kit::deferred(handle))
         .on_drag_move::<PanelDrag>(cx.listener(
             move |this, e: &gpui_kit::DragMoveEvent<PanelDrag>, _, cx| {
                 let d = e.drag(cx);
