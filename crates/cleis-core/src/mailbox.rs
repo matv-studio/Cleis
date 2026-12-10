@@ -81,6 +81,9 @@ pub struct Remote {
     pub contact: Contact,
     /// Google: the groups it is in.
     pub groups: Vec<String>,
+    /// Outlook (10/12/2026, D-242): its categories are the contact's labels, compared and
+    /// carried both ways; Google keeps the labels in Cleis.
+    pub labels: bool,
 }
 
 /// What one sync does.
@@ -136,7 +139,8 @@ pub fn plan(link: &FolderLink, locals: &[Contact], remotes: &[Remote], write: bo
                 Some(r) => {
                     let here = c.updated > l.local;
                     let there = r.stamp != l.stamp;
-                    let same = same_fields(c, &r.contact);
+                    let same = same_fields(c, &r.contact)
+                        && (!r.labels || c.labels == r.contact.labels);
                     if same || (!here && !there) {
                         out.push(Step::Keep {
                             id: c.id,
@@ -259,7 +263,7 @@ fn time_of(v: &Value) -> i64 {
 // ---------- Outlook (Microsoft Graph) ----------
 
 /// The fields asked of Graph.
-pub const GRAPH_SELECT: &str = "givenName,surname,middleName,title,generation,nickName,companyName,department,jobTitle,emailAddresses,mobilePhone,businessPhones,homePhones,businessAddress,homeAddress,otherAddress,birthday,personalNotes,changeKey,lastModifiedDateTime,displayName";
+pub const GRAPH_SELECT: &str = "categories,givenName,surname,middleName,title,generation,nickName,companyName,department,jobTitle,emailAddresses,mobilePhone,businessPhones,homePhones,businessAddress,homeAddress,otherAddress,birthday,personalNotes,changeKey,lastModifiedDateTime,displayName";
 
 fn graph_address(a: &Address) -> Value {
     let street = if a.extended.is_empty() {
@@ -312,6 +316,8 @@ pub fn to_graph(c: &Contact) -> Value {
         "department": c.department,
         "jobTitle": c.job_title,
         "personalNotes": c.notes,
+        // D-242: the labels as Outlook's categories.
+        "categories": c.labels.iter().collect::<Vec<_>>(),
         "emailAddresses": c.emails.iter().take(3).map(|e| json!({"address": e.value, "name": display})).collect::<Vec<_>>(),
         "mobilePhone": Value::Null,
         "businessPhones": [],
@@ -370,6 +376,13 @@ pub fn from_graph(v: &Value) -> Remote {
     if c.given.is_empty() && c.family.is_empty() && c.company.is_empty() {
         c.given = s(&v["displayName"]);
     }
+    c.labels = v["categories"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(s)
+        .filter(|x| !x.is_empty())
+        .collect();
     for e in v["emailAddresses"].as_array().into_iter().flatten() {
         let m = s(&e["address"]);
         if !m.is_empty() {
@@ -413,6 +426,7 @@ pub fn from_graph(v: &Value) -> Remote {
         modified: time_of(&v["lastModifiedDateTime"]),
         contact: c,
         groups: vec![],
+        labels: true,
     }
 }
 
@@ -566,6 +580,7 @@ pub fn from_people(v: &Value) -> Remote {
         modified,
         contact: c,
         groups,
+        labels: false,
     }
 }
 
@@ -604,6 +619,37 @@ mod tests {
     }
 
     #[test]
+    fn labels_are_outlook_categories() {
+        let sp = SpaceId::new();
+        let mut c = lea(sp);
+        c.labels = ["Prestataire".to_owned(), "VIP".to_owned()].into();
+        let mut g = to_graph(&c);
+        assert_eq!(g["categories"], json!(["Prestataire", "VIP"]));
+        g["id"] = json!("x");
+        let back = from_graph(&g);
+        assert!(back.labels);
+        assert_eq!(back.contact.labels, c.labels);
+        // A category changed in Outlook is a change to take.
+        let mut link = FolderLink {
+            space: sp,
+            ..Default::default()
+        };
+        link.links.insert(
+            c.id,
+            Linked {
+                remote: "x".into(),
+                stamp: "1".into(),
+                local: c.updated,
+            },
+        );
+        let mut r = back.clone();
+        r.stamp = "2".into();
+        r.contact.labels = ["Prestataire".to_owned()].into();
+        let steps = plan(&link, std::slice::from_ref(&c), &[r], true);
+        assert!(matches!(steps[0], Step::Take { .. }), "{steps:?}");
+    }
+
+    #[test]
     fn both_ways_the_same_fields() {
         let sp = SpaceId::new();
         let c = lea(sp);
@@ -637,6 +683,7 @@ mod tests {
             modified: at,
             contact: c.clone(),
             groups: vec![],
+            labels: false,
         };
         let mut link = FolderLink {
             space: sp,

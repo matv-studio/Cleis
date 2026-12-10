@@ -3091,7 +3091,6 @@
   "A Microsoft account everybody signs in to; Cleis sees only its own folder": "Un compte Microsoft auquel tout le monde se connecte ; Cleis ne voit que son propre dossier",
   "A folder on this computer, a network share, or one kept in step by a drive's app": "Un dossier de cet ordinateur, un partage réseau, ou un dossier tenu à jour par l'appli d'un drive",
   "Mailbox": "Boîte mail",
-  "The organization's contacts kept in this mailbox: a contact made or changed on one side shows on the other at the next sync (every few minutes); deleted on one side, it goes to the other side's trash. Its sign-in is kept sealed in the organization: any admin's Cleis syncs it.": "Les contacts de l'organisation tenus dans cette boîte mail : un contact créé ou modifié d'un côté apparaît de l'autre à la synchronisation suivante (toutes les quelques minutes) ; supprimé d'un côté, il part dans la corbeille de l'autre. Sa connexion est gardée scellée dans l'organisation : le Cleis de n'importe quel admin la synchronise.",
   "Microsoft (Outlook)": "Microsoft (Outlook)",
   "Signing in…": "Connexion…",
   "Connect a mailbox": "Connecter une boîte mail",
@@ -3209,5 +3208,6 @@
   "Its value is erased from {} contact.": "Sa valeur est effacée de {} contact.",
   "Its values are erased from {} contacts.": "Ses valeurs sont effacées de {} contacts.",
   "Notes · {}": "Notes · {}",
-  "Notes, named by the label beside": "Notes, nommées par l'étiquette à côté"
+  "Notes, named by the label beside": "Notes, nommées par l'étiquette à côté",
+  "The organization's contacts kept in this mailbox: a contact made or changed on one side shows on the other at the next sync (every few minutes); deleted on one side, it goes to the other side's trash. Its fields are copied as they are; Outlook's categories are the labels. Its sign-in is kept sealed in the organization: any admin's Cleis syncs it.": "Les contacts de l'organisation tenus dans cette boîte mail : un contact créé ou modifié d'un côté apparaît de l'autre à la synchronisation suivante (toutes les quelques minutes) ; supprimé d'un côté, il part dans la corbeille de l'autre. Ses champs sont copiés tels quels ; les catégories d'Outlook sont les étiquettes. Sa connexion est gardée scellée dans l'organisation : le Cleis de n'importe quel admin la synchronise."
 }

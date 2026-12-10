@@ -729,6 +729,10 @@ impl CleisApp {
                     c.set_aside(&mine, "Cleis");
                 }
                 take_fields(&mut c, &from);
+                // D-242: Outlook's categories are the labels.
+                if m.service == Service::Outlook {
+                    c.labels.clone_from(&from.labels);
+                }
                 c.updated = at;
                 if s.vault.put_contact(&c).is_ok() {
                     links.insert(
