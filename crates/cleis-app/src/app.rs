@@ -2479,7 +2479,8 @@ impl Render for CleisApp {
             .size_full()
             .flex()
             .flex_col()
-            .bg(t.chrome)
+            // Opaque even when the theme lets a picture through (mockup 73g): none is drawn here.
+            .bg(gpui_kit::Hsla { a: 1., ..t.chrome })
             .child(crate::ui::title_bar(&t, window, gpui_kit::div()))
             .child(gpui_kit::div().flex_1().min_h_0().child(screen))
             .when_some(gh, |d, dlg| d.relative().child(dlg))

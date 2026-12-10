@@ -3192,5 +3192,15 @@
   "Image opacity": "Opacité de l'image",
   "Choose an image…": "Choisir une image…",
   "Remove the image": "Retirer l'image",
-  "Image not read: {}": "Image non lue : {}"
+  "Image not read: {}": "Image non lue : {}",
+  "Where the picture shows through; click a part of the window or its name": "Là où l'image apparaît ; cliquez sur une partie de la fenêtre ou sur son nom",
+  "Content backing": "Fond du contenu",
+  "Each part where the picture shows keeps its own colour over it at this opacity, from top to bottom": "Chaque partie où l'image apparaît garde sa propre couleur par-dessus, à cette opacité, sur toute sa hauteur",
+  "Frame": "Cadre",
+  "Side panels": "Panneaux latéraux",
+  "Center": "Centre",
+  "Title bar, tabs and the window’s edges": "Barre de titre, onglets et bords de la fenêtre",
+  "The sidebars and the panels that open on the right (an item, a contact)": "Les barres latérales et les panneaux qui s'ouvrent à droite (un élément, un contact)",
+  "Lists, pages, the calendar": "Listes, pages, calendrier",
+  "Click a part to show the picture there or not": "Cliquez sur une partie pour y montrer l'image ou non"
 }

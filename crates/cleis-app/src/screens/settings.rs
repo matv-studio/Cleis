@@ -148,7 +148,7 @@ pub fn page(
         .w(px(220.))
         .flex_none()
         .h_full()
-        .bg(t.surface)
+        .map(|d| crate::ui::side_bg(d, "settings", s, t))
         .border_r_1()
         .border_color(t.line)
         .px(px(8.))
@@ -740,6 +740,46 @@ fn preferences(
                         )
                         .child(background_image_row(s, p, t, cx)),
                 )
+                // Mockup 73g: where the picture shows, and each part's colour over it.
+                .when(p.background_image.is_some(), |d| {
+                    d.child(
+                        row(t, false)
+                            .child(
+                                div()
+                                    .id("background-parts-label")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .pl(px(16.))
+                                    .child(tr("Shown in"))
+                                    .tooltip(crate::ui::tip(tr(
+                                        "Where the picture shows through; click a part of the window or its name",
+                                    ))),
+                            )
+                            .child(background_parts(p, t, cx)),
+                    )
+                    .child(
+                        row(t, false)
+                            .child(
+                                div()
+                                    .id("background-backing-label")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .pl(px(16.))
+                                    .child(tr("Content backing"))
+                                    .tooltip(crate::ui::tip(tr(
+                                        "Each part where the picture shows keeps its own colour over it at this opacity, from top to bottom",
+                                    ))),
+                            )
+                            .child(percent_slider(
+                                "background-backing",
+                                p.background_backing,
+                                "Content backing",
+                                t,
+                                cx,
+                                |this, v, cx| this.update_prefs(move |p| p.background_backing = v, cx),
+                            )),
+                    )
+                })
                 // Mockup 48l: the folder lines of the lists can be turned off.
                 .child(
                     row(t, false)
@@ -1261,7 +1301,8 @@ fn background_swatches(
     d
 }
 
-/// Mockup 73b (adjusted 10/12/2026): the picture, Choose, ✕ and its opacity on one line.
+/// Mockup 73b (adjusted 10/12/2026): the picture is the button (as the profile photo), then ✕
+/// and its opacity on one line.
 fn background_image_row(
     s: &Session,
     p: &Preferences,
@@ -1270,17 +1311,98 @@ fn background_image_row(
 ) -> Div {
     let img = s.background.as_ref().and_then(|(_, i)| i.clone());
     let has = p.background_image.is_some();
-    let o = f32::from(p.background_opacity.min(100)) / 100.;
-    let slider = div()
-        .id("background-opacity")
+    let veil = t.overlay;
+    let thumb = div()
+        .id("background-choose")
+        .relative()
+        .group("background-choose")
+        .w(px(56.))
+        .h(px(34.))
+        .rounded(RADIUS_SM)
+        .overflow_hidden()
+        .border_1()
+        .border_color(t.line_strong)
+        .bg(t.surface_active)
+        .cursor_pointer()
+        .map(|d| match img {
+            Some(img) => d.child(
+                gpui_kit::img(img)
+                    .size_full()
+                    .object_fit(gpui_kit::ObjectFit::Cover),
+            ),
+            None => {
+                d.flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon("image", 15., t.text_muted))
+            }
+        })
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .invisible()
+                .group_hover("background-choose", move |s| s.visible().bg(veil))
+                .child(icon("upload", 15., gpui_kit::white())),
+        )
+        .tooltip(tip(tr("Choose an image…")))
+        .on_click(cx.listener(|this, _, _, cx| this.pick_background_image(cx)))
+        .test_support();
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(thumb)
+        .when(has, |d| {
+            d.child(
+                icon_button("background-clear", t, "x", true)
+                    .tooltip(tip(tr("Remove the image")))
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_background_image(cx)))
+                    .test_support(),
+            )
+            .child(percent_slider(
+                "background-opacity",
+                p.background_opacity,
+                "Image opacity",
+                t,
+                cx,
+                |this, v, cx| this.update_prefs(move |p| p.background_opacity = v, cx),
+            ))
+        })
+}
+
+/// A 0–100 % slider with its value, clicked or dragged.
+fn percent_slider(
+    id: &'static str,
+    value: u8,
+    tooltip: &'static str,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+    set: fn(&mut CleisApp, u8, &mut Context<CleisApp>),
+) -> Div {
+    let o = f32::from(value.min(100)) / 100.;
+    let put = move |this: &mut CleisApp, f: f32, cx: &mut Context<CleisApp>| {
+        let v = (f * 100.).round().clamp(0., 100.) as u8;
+        if this.session().is_some_and(|s| {
+            (id == "background-opacity" && s.prefs.background_opacity == v)
+                || (id == "background-backing" && s.prefs.background_backing == v)
+        }) {
+            return;
+        }
+        set(this, v, cx);
+    };
+    let bar = div()
+        .id(id)
         .w(px(140.))
         .h(px(16.))
         .relative()
         .flex()
         .items_center()
         .cursor_pointer()
-        .when(!has, |d| d.opacity(0.45))
-        .child(super::media_view::remember("bg-opacity"))
+        .child(super::media_view::remember(id))
         .child(
             div()
                 .w_full()
@@ -1295,74 +1417,161 @@ fn background_image_row(
                         .w(gpui_kit::relative(o)),
                 ),
         )
-        .tooltip(tip(tr("Image opacity")))
+        .tooltip(tip(tr(tooltip)))
         .on_mouse_down(
             gpui_kit::MouseButton::Left,
-            cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+            cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                if let Some(f) = super::media_view::fraction("bg-opacity", ev.position) {
-                    this.set_background_opacity(f, cx);
+                if let Some(f) = super::media_view::fraction(id, ev.position) {
+                    put(this, f, cx);
                 }
             }),
         )
-        .on_drag(super::media_view::BarDrag("bg-opacity"), |_, _, _, cx| {
+        .on_drag(super::media_view::BarDrag(id), |_, _, _, cx| {
             cx.new(|_| super::dnd::NoGhost)
         })
         .on_drag_move::<super::media_view::BarDrag>(cx.listener(
-            |this, ev: &gpui_kit::DragMoveEvent<super::media_view::BarDrag>, _, cx| {
-                if ev.drag(cx).0 == "bg-opacity"
-                    && let Some(f) = super::media_view::fraction("bg-opacity", ev.event.position)
+            move |this, ev: &gpui_kit::DragMoveEvent<super::media_view::BarDrag>, _, cx| {
+                if ev.drag(cx).0 == id
+                    && let Some(f) = super::media_view::fraction(id, ev.event.position)
                 {
-                    this.set_background_opacity(f, cx);
+                    put(this, f, cx);
                 }
             },
         ))
         .test_support();
+    div().flex().items_center().gap(px(8.)).child(bar).child(
+        div()
+            .w(px(34.))
+            .text_size(TEXT_SM)
+            .text_color(t.text_muted)
+            .flex()
+            .justify_end()
+            .child(format!("{value} %")),
+    )
+}
+
+/// Mockup 73g (adjusted 14:59): the three parts stacked on the left, the window drawn small on
+/// the right; a click on a part of the drawing or on its name turns it on or off.
+fn background_parts(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    #[derive(Clone, Copy)]
+    enum Part {
+        Frame,
+        Side,
+        Center,
+    }
+    let on = |part: Part| match part {
+        Part::Frame => p.background_frame,
+        Part::Side => p.background_side,
+        Part::Center => p.background_center,
+    };
+    let flip = |part: Part| {
+        cx.listener(
+            move |this: &mut CleisApp, _: &gpui_kit::ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.update_prefs(
+                    move |p| match part {
+                        Part::Frame => p.background_frame = !p.background_frame,
+                        Part::Side => p.background_side = !p.background_side,
+                        Part::Center => p.background_center = !p.background_center,
+                    },
+                    cx,
+                )
+            },
+        )
+    };
+    let names = [
+        (
+            Part::Frame,
+            "frame",
+            "Frame",
+            "Title bar, tabs and the window’s edges",
+        ),
+        (
+            Part::Side,
+            "side",
+            "Side panels",
+            "The sidebars and the panels that open on the right (an item, a contact)",
+        ),
+        (
+            Part::Center,
+            "center",
+            "Center",
+            "Lists, pages, the calendar",
+        ),
+    ];
+    let mut list = div().flex().flex_col().gap(px(4.));
+    for (part, id, name, tooltip) in names {
+        list = list.child(
+            div()
+                .id(SharedString::from(format!("background-part-{id}")))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .child(crate::ui::tick_box(t, on(part)))
+                .child(tr(name))
+                .tooltip(tip(tr(tooltip)))
+                .on_click(flip(part))
+                .test_support(),
+        );
+    }
+    let lit = t.accent_text.opacity(0.55);
+    let zone = |id: &'static str, part: Part, off: gpui_kit::Hsla| {
+        div()
+            .id(SharedString::from(format!("background-zone-{id}")))
+            .absolute()
+            .rounded(px(2.))
+            .border_1()
+            .border_color(t.bg)
+            .cursor_pointer()
+            .bg(if on(part) { lit } else { off })
+            .on_click(flip(part))
+    };
+    let drawing = div()
+        .id("background-zone-frame")
+        .relative()
+        .w(px(96.))
+        .h(px(60.))
+        .my(px(8.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(t.line_strong)
+        .cursor_pointer()
+        .bg(if on(Part::Frame) { lit } else { t.chrome })
+        .on_click(flip(Part::Frame))
+        .tooltip(tip(tr("Click a part to show the picture there or not")))
+        .child(
+            zone("side-left", Part::Side, t.surface)
+                .left(px(5.))
+                .top(px(12.))
+                .bottom(px(5.))
+                .w(px(20.))
+                .test_support(),
+        )
+        .child(
+            zone("center", Part::Center, t.bg)
+                .left(px(28.))
+                .right(px(22.))
+                .top(px(12.))
+                .bottom(px(5.))
+                .test_support(),
+        )
+        .child(
+            zone("side-right", Part::Side, t.surface)
+                .right(px(5.))
+                .top(px(12.))
+                .bottom(px(5.))
+                .w(px(15.))
+                .test_support(),
+        )
+        .test_support();
     div()
         .flex()
         .items_center()
-        .gap(px(8.))
-        .when_some(img, |d, img| {
-            d.child(
-                div()
-                    .w(px(48.))
-                    .h(px(30.))
-                    .rounded(RADIUS_SM)
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(t.line_strong)
-                    .child(
-                        gpui_kit::img(img)
-                            .size_full()
-                            .object_fit(gpui_kit::ObjectFit::Cover),
-                    ),
-            )
-        })
-        .child(
-            button("background-choose", t, BtnKind::Default, true)
-                .child(icon("upload", 13., t.text_muted))
-                .child(tr("Choose an image…"))
-                .on_click(cx.listener(|this, _, _, cx| this.pick_background_image(cx)))
-                .test_support(),
-        )
-        .when(has, |d| {
-            d.child(
-                icon_button("background-clear", t, "x", true)
-                    .tooltip(tip(tr("Remove the image")))
-                    .on_click(cx.listener(|this, _, _, cx| this.clear_background_image(cx)))
-                    .test_support(),
-            )
-        })
-        .child(slider)
-        .child(
-            div()
-                .w(px(34.))
-                .text_size(TEXT_SM)
-                .text_color(t.text_muted)
-                .flex()
-                .justify_end()
-                .child(format!("{} %", p.background_opacity)),
-        )
+        .gap(px(20.))
+        .child(list)
+        .child(drawing)
 }
 
 impl CleisApp {
@@ -1411,17 +1620,6 @@ impl CleisApp {
                 .set_org_setting::<Option<Vec<u8>>>(BACKGROUND_IMAGE, &None);
         }
         self.update_prefs(|p| p.background_image = None, cx);
-    }
-
-    pub fn set_background_opacity(&mut self, f: f32, cx: &mut Context<Self>) {
-        let v = (f * 100.).round().clamp(0., 100.) as u8;
-        if self
-            .session()
-            .is_some_and(|s| s.prefs.background_opacity == v)
-        {
-            return;
-        }
-        self.update_prefs(move |p| p.background_opacity = v, cx);
     }
 }
 

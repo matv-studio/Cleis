@@ -128,7 +128,7 @@ pub fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div>
                 .flex_col()
                 .border_l_1()
                 .border_color(t.line)
-                .bg(t.surface)
+                .map(|d| crate::ui::side_bg(d, "lib-history", s, t))
                 .child(
                     div()
                         .h(px(48.))

@@ -166,20 +166,9 @@ pub fn render(
         .text_size(TEXT_MD)
         .text_color(t.text)
         .track_focus(&s.main_focus)
-        // Mockup 73b: under everything, at its opacity (the page lets it through).
-        .when_some(
-            s.background.as_ref().and_then(|(_, i)| i.clone()),
-            |d, img| {
-                let o = crate::theme::image_layer(f32::from(s.prefs.background_opacity) / 100.);
-                d.child(
-                    div().absolute().inset_0().opacity(o).child(
-                        gpui_kit::img(img)
-                            .size_full()
-                            .object_fit(gpui_kit::ObjectFit::Cover),
-                    ),
-                )
-            },
-        )
+        // Mockups 73b, 73g: the picture under the frame (title bar, tabs, edges), under the
+        // frame's own colour at the backing's opacity.
+        .children(crate::ui::backdrop("root", s, &t, t.chrome))
         .child(nav_buttons(cx))
         .on_key_down(
             cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
@@ -418,11 +407,15 @@ pub fn render(
                 .border_1()
                 .border_color(t.stage_line)
                 .rounded(px(10.))
-                .bg(t.bg)
                 .overflow_hidden()
                 .relative()
                 .flex()
                 .flex_col()
+                // Mockup 73g: the center over the picture when it shows there.
+                .map(|d| match crate::ui::backdrop("stage", s, &t, t.bg) {
+                    Some(b) => d.child(b),
+                    None => d.bg(t.bg),
+                })
                 .child(crate::ui::tab_in(
                     format!("page-{tab:?}-{:?}", s.scope),
                     s.tab_dir,
@@ -729,7 +722,9 @@ fn topbar(
                 .mb(px(-1.))
                 .relative()
                 .text_color(t.accent_text)
-                .when(outline_at.is_none(), |d| d.child(tab_shape(t)))
+                .when(outline_at.is_none(), |d| {
+                    d.children(tab_under(s, t)).child(tab_shape(t))
+                })
                 .child(label.clone())
         } else {
             shape().text_color(clear).child(label.clone())
@@ -754,6 +749,7 @@ fn topbar(
                         .absolute()
                         .bottom(px(-1.))
                         .h(px(33.))
+                        .children(tab_under(s, t))
                         .child(tab_shape(t)),
                     way,
                     |d, x, w| d.left(px(x)).w(px(w)),
@@ -2667,6 +2663,39 @@ fn tab_slot(x: f32, tabs: &[(f32, f32)]) -> usize {
     tabs.iter()
         .position(|(x0, w)| x <= x0 + w / 2.)
         .unwrap_or(tabs.len())
+}
+
+/// Mockup 73g: the picture under the active tab when it shows in the center, so the tab and
+/// the page it opens look the same (its rounded top left out: GPUI clips in rectangles).
+fn tab_under(s: &Session, t: &Tokens) -> Vec<Div> {
+    let clear = gpui_kit::transparent_black();
+    if t.bg.a >= 1. {
+        return vec![];
+    }
+    let mut out = vec![];
+    if let Some(b) = crate::ui::backdrop("tab-body", s, t, clear) {
+        out.push(
+            div()
+                .absolute()
+                .top(px(8.))
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .child(b),
+        );
+    }
+    if let Some(b) = crate::ui::backdrop("tab-top", s, t, clear) {
+        out.push(
+            div()
+                .absolute()
+                .top_0()
+                .h(px(8.))
+                .left(px(8.))
+                .right(px(8.))
+                .child(b),
+        );
+    }
+    out
 }
 
 /// The active tab (charter §5, like an index divider): its fill flares into the stage with two

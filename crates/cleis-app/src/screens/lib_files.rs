@@ -2211,7 +2211,7 @@ pub fn file_panel(
                 .flex_col()
                 .border_l_1()
                 .border_color(t.line)
-                .bg(t.surface)
+                .map(|d| crate::ui::side_bg(d, "lib-file", s, t))
                 .child(
                     div()
                         .id("lib-file-preview")

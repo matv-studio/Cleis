@@ -411,6 +411,14 @@ pub struct Preferences {
     pub background_image: Option<i64>,
     /// Its opacity over the background colour, in percent.
     pub background_opacity: u8,
+    /// Mockup 73g: the parts of the window where the picture shows — the frame (title bar,
+    /// tabs, edges), the side panels (sidebars, inspectors), the center.
+    pub background_frame: bool,
+    pub background_side: bool,
+    pub background_center: bool,
+    /// Mockup 73g: each part where the picture shows keeps its own colour over it at this
+    /// opacity, in percent.
+    pub background_backing: u8,
     /// The groups left open (`<space>/<folded name>`), kept between sessions.
     pub open_groups: std::collections::BTreeSet<String>,
     /// Sections of the sidebars folded (My vault, an organization, a Library section; D-154).
@@ -716,7 +724,11 @@ impl Default for Preferences {
             search_icon: true,
             background: None,
             background_image: None,
-            background_opacity: 18,
+            background_opacity: 100,
+            background_frame: true,
+            background_side: true,
+            background_center: false,
+            background_backing: 85,
             open_groups: Default::default(),
             folded_sections: Default::default(),
             panel_widths: Default::default(),

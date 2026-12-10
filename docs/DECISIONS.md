@@ -3242,6 +3242,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   restent. L'image est dessinée à √o sous la fenêtre et `bg` / `surface` la laissent passer à
   √o : un panneau la montre à o, comme le dit le curseur (deux couches à o donneraient o²).
   Curseur d'opacité sur la ligne de l'image (demande de 13:59) ; explications en info-bulles.
+  73g à 73j (validées à 14:59) : l'image se montre par parties — Frame (barre de titre, onglets,
+  bords : `chrome`), Side panels (barres latérales, inspecteurs : `surface`), Center (`bg`) —,
+  cochées à gauche du dessin de la fenêtre (cliquable). Content backing (85 %) : chaque partie
+  garde sa couleur sur l'image à cette opacité, sur toute sa hauteur. Pour qu'aucune couche ne
+  s'empile, l'image est redessinée sous chaque partie (`ui::backdrop`, alignée sur la fenêtre par
+  la place relevée à l'image précédente) : racine (cadre), scène (centre), onglet actif, et
+  chaque panneau latéral par `ui::side_bg` à la place de `.bg(t.surface)`. Les champs suivent
+  (`col.background` à l'opacité du fond). Opacité de l'image par défaut : 100 %. La vignette est
+  le bouton (comme la photo de profil).
   En suspens : maquette 73d (compte de travail par Microsoft / Google, boîte partagée vers Team
   Planning et contacts du serveur).
 

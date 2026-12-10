@@ -285,6 +285,9 @@ for theme in ${THEMES:-dark}; do
   shot "settings-background-$theme" --demo --unlocked --tab settings --menu background --theme $theme
   shot "settings-background-image-$theme" --demo --unlocked --tab settings --menu background-image --theme $theme
   shot "vault-background-image-$theme" --demo --unlocked --menu background-image --theme $theme
+  shot "vault-background-all-$theme" --demo --unlocked --menu background-everywhere --theme $theme
+  shot "contacts-background-all-$theme" --demo --unlocked --tab contacts --menu background-everywhere --theme $theme
+  shot "calendar-background-all-$theme" --demo --unlocked --tab calendar --menu background-everywhere --theme $theme
   shot "cal-task-subtasks-$theme" --demo --unlocked --tab calendar --menu task-subtasks --theme $theme
   shot "cal-task-range-$theme" --demo --unlocked --tab calendar --menu task-range --theme $theme
   shot "cal-mine-alone-$theme" --demo --unlocked --tab calendar --menu mine-alone --theme $theme

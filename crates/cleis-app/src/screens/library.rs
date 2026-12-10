@@ -1255,7 +1255,7 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
         .flex_col()
         .border_r_1()
         .border_color(t.line)
-        .bg(t.surface)
+        .map(|d| crate::ui::side_bg(d, "library", s, t))
         .on_mouse_down(
             MouseButton::Right,
             super::ctx::on_right(super::ctx::CtxTarget::Lib(None, None), cx),

@@ -121,7 +121,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         .w(crate::ui::panel_width(s, "vault-side", SIDEBAR_W))
         .flex_none()
         .h_full()
-        .bg(t.surface)
+        .map(|d| crate::ui::side_bg(d, "vault", s, t))
         .border_r_1()
         .border_color(t.line)
         .p(px(8.))

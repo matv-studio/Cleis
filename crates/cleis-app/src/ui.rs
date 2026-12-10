@@ -1291,7 +1291,9 @@ pub fn title_bar(t: &Tokens, window: &Window, content: impl IntoElement) -> Stat
         .w_full()
         .flex()
         .items_center()
-        .bg(t.chrome)
+        // Mockup 73g: with the picture in the frame, the window's root draws it with the frame's
+        // colour over it; a second coat here would hide it.
+        .when(t.chrome.a >= 1., |d| d.bg(t.chrome))
         // macOS: room for the traffic lights.
         .when(macos, |d| d.pl(px(78.)))
         .when(!macos, |d| d.pl(px(12.)).pr(px(8.)))
@@ -2741,4 +2743,85 @@ fn pick_bar(
             .child(clear)
             .test_support(),
     ))
+}
+
+thread_local! {
+    /// Mockup 73g: where each copy of the background picture sat at the last frame (its box's
+    /// top-left corner in the window), so the copy shows the part of the picture under it.
+    static BACKDROPS: std::cell::RefCell<std::collections::HashMap<String, gpui_kit::Point<gpui_kit::Pixels>>> =
+        Default::default();
+}
+
+/// Mockup 73g: the background picture under a part of the window, cut to the part's box and
+/// lined up with the window, then the part's own colour over it (`tint`, at the backing's
+/// opacity). `None` without a picture or where the part keeps its colour opaque. Put it as the
+/// first child of a `relative` element (it fills it); the element itself gets no background.
+pub fn backdrop(
+    key: impl Into<String>,
+    s: &crate::app::Session,
+    t: &Tokens,
+    tint: gpui_kit::Hsla,
+) -> Option<Div> {
+    let img = s.background.as_ref()?.1.clone()?;
+    if tint.a >= 1. {
+        return None;
+    }
+    let key: String = key.into();
+    let at = BACKDROPS
+        .with(|m| m.borrow().get(&key).copied())
+        .unwrap_or_default();
+    let o = f32::from(s.prefs.background_opacity.min(100)) / 100.;
+    let (w, h) = WINDOW.with(|c| c.get());
+    let base = gpui_kit::Hsla { a: 1., ..t.bg };
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .bg(base)
+            .child(
+                gpui_kit::canvas(
+                    move |b, window, _| {
+                        let moved = BACKDROPS.with(|m| {
+                            m.borrow_mut().insert(key.clone(), b.origin) != Some(b.origin)
+                        });
+                        if moved {
+                            window.refresh();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(-at.x)
+                    .top(-at.y)
+                    .w(px(w))
+                    .h(px(h))
+                    .opacity(o)
+                    .child(
+                        gpui_kit::img(img)
+                            .size_full()
+                            .object_fit(gpui_kit::ObjectFit::Cover),
+                    ),
+            )
+            .child(div().absolute().inset_0().bg(tint)),
+    )
+}
+
+/// Mockup 73g: a side panel's colour (sidebar, inspector) — over the picture when the picture
+/// shows in the side panels. In place of `.bg(t.surface)`, before any child.
+pub fn side_bg<E: ParentElement + Styled>(
+    el: E,
+    key: &str,
+    s: &crate::app::Session,
+    t: &Tokens,
+) -> E {
+    match backdrop(format!("side-{key}"), s, t, t.surface) {
+        Some(b) => el.relative().child(b),
+        None => el.bg(t.surface),
+    }
 }

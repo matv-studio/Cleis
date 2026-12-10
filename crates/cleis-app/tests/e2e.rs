@@ -16442,12 +16442,42 @@ fn background_hue_and_picture(cx: &mut TestAppContext) {
     act(cx, h, |_, _| {});
     let (_, at, o, shown) = prefs(cx);
     assert!(at.is_some());
-    assert_eq!(o, 18);
+    assert_eq!(o, 100);
     assert_eq!(shown, Some(true), "the picture read from the vault");
     assert!(window_has(cx, h, "background-clear"));
-    let bg = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
-    assert!(bg.a < 1., "the page lets the picture through");
-    app.update(cx, |a, cx| a.set_background_opacity(0.5, cx));
+    // Mockup 73g: by default the frame and the side panels let it through, the center not.
+    let tk = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let t = cleis_app::theme::tokens(cx);
+            (t.chrome.a, t.surface.a, t.bg.a)
+        })
+    };
+    let (frame, side, center) = tk(cx);
+    assert!(
+        frame < 1. && side < 1.,
+        "frame and side panels over the picture"
+    );
+    assert_eq!(center, 1., "the center keeps its colour");
+    // The center by its name, the side panels by the drawing, then the backing.
+    act(cx, h, |w, cx| w.click("background-part-center", cx));
+    assert!(tk(cx).2 < 1., "the center lets it through");
+    act(cx, h, |w, cx| w.click("background-zone-side-left", cx));
+    let (frame, side, _) = tk(cx);
+    assert_eq!(side, 1., "side panels off");
+    assert!(
+        frame < 1.,
+        "a click on a side panel leaves the frame as it was"
+    );
+    app.update(cx, |a, cx| {
+        a.update_prefs(|p| p.background_backing = 60, cx)
+    });
+    assert!(
+        (tk(cx).2 - 0.6).abs() < 0.01,
+        "the center's colour at the backing's opacity"
+    );
+    app.update(cx, |a, cx| {
+        a.update_prefs(|p| p.background_opacity = 50, cx)
+    });
     assert_eq!(prefs(cx).2, 50);
     // Removed, then grey again.
     act(cx, h, |w, cx| w.click("background-clear", cx));

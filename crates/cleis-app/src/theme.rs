@@ -262,8 +262,18 @@ pub struct Appearance {
     pub scope: AccentScope,
     /// Mockup 73b: the hue of the greys.
     pub tint: Option<Rgba>,
-    /// Mockup 73b: a picture under the window, at this opacity (0 to 1).
-    pub image: Option<f32>,
+    /// Mockups 73b, 73g: a picture under the window and where it shows.
+    pub image: Option<Backdrop>,
+}
+
+/// Mockup 73g: the parts of the window where the picture shows, and the opacity at which each
+/// keeps its own colour over it (0 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Backdrop {
+    pub frame: bool,
+    pub side: bool,
+    pub center: bool,
+    pub backing: f32,
 }
 
 impl Default for Appearance {
@@ -284,16 +294,14 @@ impl Appearance {
             scope: p.accent_scope,
             dark_logo: p.dark_logo,
             tint: p.background.as_deref().and_then(parse_hex),
-            image: p
-                .background_image
-                .map(|_| f32::from(p.background_opacity.min(100)) / 100.),
+            image: p.background_image.map(|_| Backdrop {
+                frame: p.background_frame,
+                side: p.background_side,
+                center: p.background_center,
+                backing: f32::from(p.background_backing.min(100)) / 100.,
+            }),
         }
     }
-}
-
-/// Mockup 73b: the opacity of the picture's own layer for the opacity set by the slider.
-pub fn image_layer(o: f32) -> f32 {
-    o.clamp(0., 1.).sqrt()
 }
 
 /// A grey given the hue and some of the saturation of `tint`, at its own lightness (mockup
@@ -309,9 +317,10 @@ pub fn tinted(grey: Hsla, tint: Hsla) -> Hsla {
 }
 
 impl Tokens {
-    /// Mockup 73b: the greys in the hue chosen; with a picture under the window, the page and
-    /// the sidebars let it through (`image`: its opacity), menus and cards stay as they are.
-    pub fn with_background(mut self, tint: Option<Rgba>, image: Option<f32>) -> Self {
+    /// Mockup 73b: the greys in the hue chosen. Mockup 73g: with a picture, the frame (`chrome`),
+    /// the side panels (`surface`) and the center (`bg`) where it shows keep their colour over
+    /// it at the backing's opacity; menus and cards stay as they are.
+    pub fn with_background(mut self, tint: Option<Rgba>, image: Option<Backdrop>) -> Self {
         if let Some(c) = tint {
             let h: Hsla = c.into();
             for g in [
@@ -330,13 +339,17 @@ impl Tokens {
                 *g = tinted(*g, h);
             }
         }
-        if let Some(o) = image {
-            // The picture is drawn at √o over the window's frame and each panel lets √o of it
-            // through: a panel shows it at `o`, as the slider says (one translucent layer
-            // over another would show o²).
-            let keep = (1. - image_layer(o)).clamp(0., 1.);
-            self.bg = self.bg.opacity(keep);
-            self.surface = self.surface.opacity(keep);
+        if let Some(b) = image {
+            let a = b.backing.clamp(0., 1.);
+            if b.frame {
+                self.chrome = self.chrome.opacity(a);
+            }
+            if b.side {
+                self.surface = self.surface.opacity(a);
+            }
+            if b.center {
+                self.bg = self.bg.opacity(a);
+            }
         }
         self
     }
@@ -390,7 +403,11 @@ pub fn apply(appearance: &Appearance, cx: &mut App) {
     // it (01/12/2026).
     th.focus_ring = false;
     let col = &mut th.colors;
-    col.background = t.bg;
+    // Mockup 73g: fields let the picture through wherever it shows in a panel.
+    col.background = match appearance.image {
+        Some(b) if b.side || b.center => t.bg.opacity(b.backing.clamp(0., 1.)),
+        _ => t.bg,
+    };
     col.foreground = t.text;
     col.border = t.line_strong;
     col.input = t.line_strong;

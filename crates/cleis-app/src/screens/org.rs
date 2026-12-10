@@ -5926,6 +5926,18 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             let made = Ok(crate::screens::settings::demo_background());
             app.set_background_image(made, cx);
         }
+        // Mockups 73i, 73j: the picture in every part, the backing at 70 %.
+        "background-everywhere" => {
+            let made = Ok(crate::screens::settings::demo_background());
+            app.set_background_image(made, cx);
+            app.update_prefs(
+                |p| {
+                    p.background_center = true;
+                    p.background_backing = 70;
+                },
+                cx,
+            );
+        }
         // Mockup 73a: an account calendar's sharing.
         "cal-share" => {
             if let Some(s) = app.session() {

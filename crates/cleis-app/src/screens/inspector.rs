@@ -80,7 +80,7 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
             .w(crate::ui::panel_width(s, "vault-inspector", INSPECTOR_W))
             .flex_none()
             .h_full()
-            .bg(t.surface);
+            .map(|d| crate::ui::side_bg(d, "vault-insp", s, t));
     };
     let id = e.id;
     let now = cleis_core::now();
@@ -300,7 +300,7 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
         .w(crate::ui::panel_width(s, "vault-inspector", INSPECTOR_W))
         .flex_none()
         .h_full()
-        .bg(t.surface)
+        .map(|d| crate::ui::side_bg(d, "vault-insp", s, t))
         .border_l_1()
         .border_color(t.line)
         .flex()

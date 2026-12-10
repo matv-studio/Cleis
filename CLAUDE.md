@@ -694,7 +694,10 @@ exactement ceci (seul le numéro de version change) :
   largeur ne s'étire plus (`stretch`). Essais : survoler l'en-tête (`lib-head-…`) avant de
   glisser son bord (`lib-edge-…`).
 - Fond (D-241) : teinte par `Tokens::with_background` (avant `with_accent`) ; image lue par
-  `main.rs` dans `Session::background` quand `prefs.background_image` change, dessinée à
-  `theme::image_layer(o)` ; démo `--menu background|background-image`, essai
+  `main.rs` dans `Session::background` quand `prefs.background_image` change. Un panneau
+  latéral nouveau prend `.map(|d| ui::side_bg(d, "<clé>", s, t))` au lieu de `.bg(t.surface)`
+  (avant tout enfant) ; un fond qui recouvrirait une partie déjà peinte se pose seulement
+  quand le jeton est opaque (`t.chrome.a >= 1.`, barre de titre) ; démo `--menu
+  background|background-image|background-everywhere`, essai
   `background_hue_and_picture`. Réglages en groupe (`calendar.*`…) : un champ nouveau d'un
   groupe se fusionne seul (`settings::GROUPS`) ; calendrier de compte : `OutsideCal::share`.
