@@ -616,16 +616,21 @@ pub fn answers_at(address: &str, trust: &Trust) -> bool {
 
 /// What an invitation code is for (first launch, Settings › Organization).
 pub fn lookup(address: &str, code: &str) -> Result<InviteInfo, String> {
-    let addr = server_address(address).ok_or("Enter the server address")?;
+    let mut addr = server_address(address).ok_or("Enter the server address")?;
     let inv = Invitation::parse(code).ok_or("Invitation code incomplete")?;
-    Client::new(&addr, Trust::Prefix(inv.pin))
-        .call(
-            "/v1/invite-info",
-            &InviteLookup {
-                token: inv.token.to_vec(),
-            },
-        )
-        .map_err(|e| e.to_string())
+    let req = InviteLookup {
+        token: inv.token.to_vec(),
+    };
+    // 10/12/2026: a moved organization's new place answers (as `join` does).
+    for _ in 0..3 {
+        match Client::new(&addr, Trust::Prefix(inv.pin)).call("/v1/invite-info", &req) {
+            Err(NetError::Api(_, a)) if a.error == "moved" => {
+                addr = server_address(&a.message).ok_or_else(|| a.message.clone())?;
+            }
+            r => return r.map_err(|e| e.to_string()),
+        }
+    }
+    Err("moved".into())
 }
 
 /// Joins with the vault's account keys; returns the membership to keep.
@@ -650,9 +655,19 @@ pub fn join(
         proof: vec![],
     };
     req.signature = signing.sign(JOIN_DOMAIN, &req.signed_bytes());
-    let (reply, cert): (JoinReply, [u8; 32]) = Client::new(&addr, Trust::Prefix(inv.pin))
-        .call_cert("/v1/join", &req)
-        .map_err(|e| e.to_string())?;
+    let mut addr = addr;
+    // 10/12/2026: an organization moved (D-185) answers with its new place; the invitation
+    // holds the same certificate's pin, so the join goes on there (a hop or two at most).
+    let mut hops = 0;
+    let (reply, cert): (JoinReply, [u8; 32]) = loop {
+        match Client::new(&addr, Trust::Prefix(inv.pin)).call_cert("/v1/join", &req) {
+            Err(NetError::Api(_, a)) if a.error == "moved" && hops < 3 => {
+                addr = server_address(&a.message).ok_or_else(|| a.message.clone())?;
+                hops += 1;
+            }
+            r => break r.map_err(|e| e.to_string())?,
+        }
+    };
     Ok(Membership {
         org: reply.org.id,
         name: reply.org.name,

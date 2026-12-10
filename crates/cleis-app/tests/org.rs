@@ -2250,6 +2250,21 @@ fn organization_moves_here(cx: &mut TestAppContext) {
     cx.run_until_parked();
     first_launch(cx, h, &addr, &code, Some("Lea Martin"));
     sync(cx, &app);
+    // An invitation given before the move (10/12/2026).
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Members", cx));
+    act(cx, h, |w, cx| w.click("invite", cx));
+    act(cx, h, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &app, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, h, |w, cx| w.click("invite-done", cx));
     app.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase {
             s.join.place = cleis_app::screens::org::OrgPlace::Here;
@@ -2296,6 +2311,16 @@ fn organization_moves_here(cx: &mut TestAppContext) {
     let r = old.send("GET", "/v1/moved", None).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
     assert_eq!(v["to"], address.as_str());
+    // 10/12/2026: Hugo joins with the old address; his app follows to the new one.
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        let o = s.org.as_ref().expect("joined");
+        assert_eq!(o.m.address, address);
+        assert_eq!(o.me().map(|m| m.name.as_str()), Some("Hugo Bernard"));
+    });
     cleis_app::host::stop();
 }
 
