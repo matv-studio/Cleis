@@ -127,9 +127,14 @@ pub fn pick(
         })
 }
 
+/// 10/12/2026: a slow connection goes on (a 60 MB disk image at a few hundred KB/s took more than
+/// the 300 s once allowed for everything); a connection that stops answering fails.
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(300)))
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .timeout_global(Some(Duration::from_secs(3600)))
         .user_agent(concat!("Cleis/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent()
