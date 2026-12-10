@@ -3376,6 +3376,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Pas fait : plateforme agréée (PA, réception, statuts automatiques), envoi par un compte
   Google, validation PDF/A par un outil officiel (veraPDF) à faire sur une facture réelle.
 
+- **D-246 (10/12/2026, demande de l'utilisateur) — interrupteurs d'un tableau.** Le panneau
+  Columns d'un tableau avancé se termine par une section « Table » : « Rows are projects »
+  (`Meta::projects`, clé `projects` de la page) et « Dates in the Calendar » (`Meta::calendar`,
+  id de la colonne de date montrée ; plusieurs colonnes de date : choix de l'une). Éteints par
+  défaut pour tous les tableaux, anciens compris ; allumés à la création par les modèles Projects
+  (`projects`) et Social media planning (`calendar = date`), donc aussi par l'import Notion d'une
+  base de projets. Remplacent la détection par les champs (`is_projects`, gardé pour l'import) :
+  liste Project du formulaire, bloc Tasks, Billing ne lisent que `projects` ; `dated_tables` ne
+  liste que les tableaux allumés (calques Depuis Cleis), l'allumage coche le calque chez celui qui
+  le fait. Les deux passent par `lib_change` (Ctrl+Z, synchronisés avec la page).
+  Pourquoi : les tableaux importés de Notion n'étaient pas reconnus ; l'utilisateur choisit.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

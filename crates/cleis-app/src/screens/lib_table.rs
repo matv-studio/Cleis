@@ -4160,7 +4160,139 @@ fn settings_panel(
                 }),
         );
     }
-    m.test_support().into_any_element()
+    m.child(table_switches(n, id, t, cx))
+        .test_support()
+        .into_any_element()
+}
+
+/// The table's switches (10/12/2026, user's request), off unless turned on: its rows are
+/// projects (the Project of a task or an event, the Tasks block, Billing); its dates are in the
+/// Calendar (a layer From Cleis), by the date column chosen when it has several.
+fn table_switches(n: &Node, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    use cleis_core::library::FieldKind;
+    let locked = n.meta.locked;
+    let dates: Vec<(String, String)> = n
+        .fields
+        .iter()
+        .filter(|f| f.kind == FieldKind::Date)
+        .map(|f| (f.id.clone(), f.name.clone()))
+        .collect();
+    let line = |row_id: &'static str, ico: &'static str, label: &str| {
+        div()
+            .id(row_id)
+            .h(px(32.))
+            .flex_none()
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_SM)
+            .child(icon(ico, 14., t.text_muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(crate::i18n::tr_owned(label)),
+            )
+    };
+    let projects = n.meta.projects;
+    let shown = n
+        .meta
+        .calendar
+        .as_ref()
+        .filter(|c| dates.iter().any(|(d, _)| d == *c))
+        .cloned();
+    let mut box_ = div()
+        .flex()
+        .flex_col()
+        .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+        .child(
+            div()
+                .px(px(8.))
+                .pt(px(6.))
+                .pb(px(2.))
+                .text_size(TEXT_XS)
+                .font_weight(W_MEDIUM)
+                .text_color(t.text_muted)
+                .child(tr("Table")),
+        )
+        .child(
+            line("lib-set-projects-row", "briefcase", "Rows are projects")
+                .tooltip(tip(tr(
+                    "Offered as the Project of a task or an event, and in Billing",
+                )))
+                .child(
+                    switch("lib-set-projects", t, projects)
+                        .when(locked, |d| d.opacity(0.5))
+                        .when(!locked, |d| {
+                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_table_projects(id, !projects, cx)
+                            }))
+                        })
+                        .test_support(),
+                )
+                .test_support(),
+        );
+    let first = dates.first().map(|(d, _)| d.clone());
+    let on = shown.is_some();
+    box_ = box_.child(
+        line("lib-set-calendar-row", "calendar", "Dates in the Calendar")
+            .tooltip(tip(if dates.is_empty() {
+                tr("Add a date column first")
+            } else {
+                tr("Its rows on their day in the Calendar, a layer From Cleis")
+            }))
+            .child(
+                switch("lib-set-calendar", t, on)
+                    .when(locked || dates.is_empty(), |d| d.opacity(0.5))
+                    .when(!locked && !dates.is_empty(), |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            let to = if on { None } else { first.clone() };
+                            this.set_table_calendar(id, to, cx)
+                        }))
+                    })
+                    .test_support(),
+            )
+            .test_support(),
+    );
+    // Several date columns: the one shown.
+    if on && dates.len() > 1 {
+        for (fid, name) in dates {
+            let picked = shown.as_deref() == Some(fid.as_str());
+            let f2 = fid.clone();
+            box_ = box_.child(
+                div()
+                    .id(SharedString::from(format!("lib-set-cal-{fid}")))
+                    .h(px(28.))
+                    .flex_none()
+                    .pl(px(30.))
+                    .pr(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SM)
+                    .when(!locked, |d| {
+                        d.cursor_pointer()
+                            .hover(|d| d.bg(t.surface_hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_table_calendar(id, Some(f2.clone()), cx)
+                            }))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(!picked, |d| d.text_color(t.text_muted))
+                            .child(name),
+                    )
+                    .when(picked, |d| d.child(icon("check", 14., t.text)))
+                    .test_support(),
+            );
+        }
+    }
+    box_
 }
 
 /// The menu of a table's "+": the kinds of column, under it, its right edge on the "+"'s.
@@ -6063,6 +6195,35 @@ impl CleisApp {
             } else {
                 Some(table)
             };
+        }
+        cx.notify();
+    }
+
+    /// A table's rows are projects, or not (its settings' switch, 10/12/2026); Ctrl+Z.
+    pub(crate) fn set_table_projects(&mut self, table: PageId, on: bool, cx: &mut Context<Self>) {
+        self.lib_change(table, |d| d.set_projects(on), cx);
+        cx.notify();
+    }
+
+    /// The date column a table shows in the Calendar, or none (its settings' switch,
+    /// 10/12/2026); turned on, its layer is ticked here; Ctrl+Z.
+    pub(crate) fn set_table_calendar(
+        &mut self,
+        table: PageId,
+        field: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let on = field.is_some();
+        self.lib_change(table, |d| d.set_calendar(field.as_deref()), cx);
+        if on {
+            let key = format!("table:{table}");
+            self.calendar_prefs_with(
+                move |p| {
+                    p.off.remove(&key);
+                    p.tables.insert(key);
+                },
+                cx,
+            );
         }
         cx.notify();
     }

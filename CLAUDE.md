@@ -729,3 +729,8 @@ exactement ceci (seul le numéro de version change) :
   `billing_quote_to_payment_and_purchase`, `billing_space_for_its_members`.
 - Espace créé (D-245) : `OrgSession::making` jusqu'à un état du serveur qui le liste ; ses lignes
   attendent (`org_run` ne pousse que vers des espaces connus de l'état).
+- Interrupteurs d'un tableau (D-246) : un tableau de projets se lit par `n.meta.projects`, ses
+  dates au calendrier par `n.meta.calendar` (`dated_tables`), jamais par ses champs
+  (`is_projects` ne sert qu'à l'import). Un modèle qui en a besoin les allume dans
+  `templates::build`. Essai `table_switches_projects_and_calendar` ; la section est en bas du
+  panneau Columns (`table_switches`).

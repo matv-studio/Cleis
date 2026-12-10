@@ -9,7 +9,10 @@
 - Essais : `billing_quote_to_payment_and_purchase` (e2e), `billing_space_for_its_members` (org,
   vrai serveur), `an_invoice_carries_its_factur_x`, tests du cœur.
 - Serveur à mettre à jour (sortes `b…`). Version suivante 0.4.5 (notes prêtes).
-- En attente : nom de la Library (propositions envoyées), validation du lot 70 en vrai.
+- D-246 : interrupteurs « Rows are projects » et « Dates in the Calendar » des tableaux (éteints
+  par défaut, allumés par les modèles Projects / Social media planning).
+- Nom : Library gardé. En attente : validation du lot 70 en vrai ; langue des documents et
+  cadre de facturation BT-23 (proposés, non faits).
 
 ## 10/12/2026 fin d'après-midi (0.4.3 en brouillon, D-241 à D-243)
 - 0.4.3 étiquetée sur `89c6556` (CI verte, essais Windows et Mac OK) ; `release.ps1` 16:16 →

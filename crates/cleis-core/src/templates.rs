@@ -330,6 +330,13 @@ pub fn build(
                     let _ = p.put_field(f);
                 }
             }
+            // Its rows are projects; the planning's posts are on the Calendar (10/12/2026: the
+            // table's switches, on for these two templates only).
+            if t == Template::ProjectTable {
+                let _ = p.set_projects(true);
+            } else if t == Template::SocialPlanning && p.fields().iter().any(|f| f.id == "date") {
+                let _ = p.set_calendar(Some("date"));
+            }
             // No. › Project › Client (01/12/2026): the title right after the number.
             if t == Template::ProjectTable {
                 let at = p

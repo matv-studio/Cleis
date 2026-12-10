@@ -121,9 +121,7 @@ pub fn task_pages(s: &Session, page: PageId) -> BTreeSet<PageId> {
     }
     tables.retain(|t| {
         lib.nodes.get(t).is_some_and(|n| {
-            n.meta.kind == NodeKind::Table
-                && n.meta.trashed.is_none()
-                && cleis_core::library::is_projects(&n.fields)
+            n.meta.kind == NodeKind::Table && n.meta.trashed.is_none() && n.meta.projects
         })
     });
     let mut out = BTreeSet::from([page]);

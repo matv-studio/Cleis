@@ -1525,6 +1525,13 @@ pub struct Meta {
     pub as_list: bool,
     /// How a media folder shows its files (mockup 64j): big tiles, small ones, cards, a list.
     pub folder_view: FolderView,
+    /// A table whose rows are projects (10/12/2026, user's request: a switch in the table's
+    /// settings, off unless turned on; on for the Projects template): the task form's Project
+    /// list, the Tasks block, Billing.
+    pub projects: bool,
+    /// The date column a table shows in the Calendar (10/12/2026, user's request: a switch in
+    /// the table's settings, off unless turned on; on for the Social media planning).
+    pub calendar: Option<String>,
 }
 
 /// How a media folder shows its files (mockup 64j, 07/12/2026).
@@ -1750,6 +1757,8 @@ impl PageDoc {
             wide: get_bool(&m, "wide"),
             as_list: get_str(&m, "view").is_some_and(|v| v == "list"),
             folder_view: FolderView::of(get_str(&m, "view").as_deref().unwrap_or_default()),
+            projects: get_bool(&m, "projects"),
+            calendar: get_str(&m, "calendar"),
         }
     }
 
@@ -1803,6 +1812,14 @@ impl PageDoc {
     }
     pub fn set_locked(&self, on: bool) -> R<()> {
         self.set_meta("locked", on)
+    }
+    /// Its rows are projects (see [`Meta::projects`]).
+    pub fn set_projects(&self, on: bool) -> R<()> {
+        self.set_meta("projects", on)
+    }
+    /// The date column shown in the Calendar, or none (see [`Meta::calendar`]).
+    pub fn set_calendar(&self, field: Option<&str>) -> R<()> {
+        self.set_meta("calendar", field.unwrap_or(""))
     }
     /// A media folder, or a collection (D-159).
     pub fn set_media(&self, on: bool) -> R<()> {

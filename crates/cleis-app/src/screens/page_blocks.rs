@@ -680,9 +680,9 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String, String
             if table.meta.kind != NodeKind::Table || table.meta.trashed.is_some() {
                 return None;
             }
-            // Only the rows of project tables (10/12/2026, user's request), not of other tables
-            // (a Social media planning's posts were left out on 09/12/2026).
-            if !cleis_core::library::is_projects(&table.fields) {
+            // Only the rows of tables switched to projects (10/12/2026, user's request: the
+            // table's settings), not of other tables.
+            if !table.meta.projects {
                 return None;
             }
             let name = title_of(&s.library, *id);

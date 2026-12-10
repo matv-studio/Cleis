@@ -944,27 +944,28 @@ pub fn marks(s: &Session, from: i64, to: i64) -> Vec<Mark> {
     m
 }
 
-/// The Library's tables with a date column and at least one dated row: (table, name, date
-/// column), by name. Each may be a layer From Cleis (a project table, a Social media planning).
+/// The Library's tables switched to the Calendar (10/12/2026, user's request: the switch "Dates
+/// in the Calendar" of a table's settings, off unless turned on): (table, name, date column), by
+/// name. Each may be a layer From Cleis.
 pub fn dated_tables(s: &Session) -> Vec<(cleis_core::PageId, String, String)> {
-    use cleis_core::library::{Cell, FieldKind, NodeKind};
+    use cleis_core::library::{FieldKind, NodeKind};
     let lib = &s.library;
     let mut v = vec![];
     for (id, n) in &lib.nodes {
         if n.meta.kind != NodeKind::Table || n.meta.trashed.is_some() || n.meta.template {
             continue;
         }
-        let Some(f) = n.fields.iter().find(|f| f.kind == FieldKind::Date) else {
+        let Some(want) = &n.meta.calendar else {
             continue;
         };
-        let dated = lib.nodes.values().any(|r| {
-            r.meta.parent == Some(*id)
-                && r.meta.trashed.is_none()
-                && matches!(r.cells.get(&f.id), Some(Cell::Date(_)))
-        });
-        if dated {
-            v.push((*id, super::library::title_of(lib, *id), f.id.clone()));
-        }
+        let Some(f) = n
+            .fields
+            .iter()
+            .find(|f| &f.id == want && f.kind == FieldKind::Date)
+        else {
+            continue;
+        };
+        v.push((*id, super::library::title_of(lib, *id), f.id.clone()));
     }
     v.sort_by_key(|a| a.1.to_lowercase());
     v

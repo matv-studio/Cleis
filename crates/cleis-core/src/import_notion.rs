@@ -1716,6 +1716,7 @@ mod tests {
         let t = &out.pages[0];
         let fields = t.fields();
         assert!(crate::library::is_projects(&fields), "Cleis' project table");
+        assert!(t.meta_info().projects, "its rows are projects");
         let field = |id: &str| fields.iter().find(|x| x.id == id).unwrap().clone();
         let label = |fid: &str, c: Option<Cell>| -> String {
             let Some(Cell::Choice(o)) = c else {

@@ -17018,3 +17018,73 @@ fn billing_quote_to_payment_and_purchase(cx: &mut TestAppContext) {
         assert!(cleis_app::billing::figures_of(s, film).spent < spent);
     });
 }
+
+/// A table's switches (10/12/2026, user's request), off unless turned on: its rows become
+/// projects (the task form's Project list), its dates go to the Calendar by the column chosen.
+#[gpui_kit::test]
+fn table_switches_projects_and_calendar(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Shoots")
+            .unwrap()
+            .0
+    });
+    let state = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let projects = cleis_app::screens::page_blocks::projects(s, "")
+                .iter()
+                .any(|(row, _, _, _)| s.library.nodes[row].meta.parent == Some(table));
+            let dated = cleis_app::screens::agenda::dated_tables(s)
+                .into_iter()
+                .find(|x| x.0 == table)
+                .map(|x| x.2);
+            (projects, dated)
+        })
+    };
+    // Off by default: neither projects nor in the Calendar.
+    assert_eq!(state(cx), (false, None));
+    act(cx, h, |w, cx| w.click(format!("lib-node-{table}"), cx));
+    act(cx, h, |w, cx| w.click("lib-table-settings", cx));
+    assert!(window_has(cx, h, "lib-set-projects"));
+    act(cx, h, |w, cx| w.click("lib-set-projects", cx));
+    assert_eq!(state(cx), (true, None));
+    act(cx, h, |w, cx| w.click("lib-set-calendar", cx));
+    assert_eq!(state(cx), (true, Some("date".into())));
+    // Its layer is ticked here.
+    let ticked = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.prefs.calendar.tables.contains(&format!("table:{table}"))
+    });
+    assert!(ticked);
+    // Ctrl+Z takes the Calendar back off; the projects stay.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(state(cx), (true, None));
+    // Off again by its switch (the panel stayed open).
+    if !window_has(cx, h, "lib-table-settings-panel") {
+        act(cx, h, |w, cx| w.click("lib-table-settings", cx));
+    }
+    act(cx, h, |w, cx| w.click("lib-set-projects", cx));
+    assert_eq!(state(cx), (false, None));
+}
