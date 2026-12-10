@@ -64,6 +64,10 @@ for theme in ${THEMES:-dark}; do
   # Mockups 73e, 73f: the shared mailbox's calendars (Settings › Calendar, Team view).
   shot "org-calendar-mailbox-$theme" --demo --unlocked --tab settings --page org-calendar --menu mailbox-shared --theme $theme
   shot "team-mailbox-$theme" --demo --unlocked --tab calendar --cal team --menu mailbox-shared --theme $theme
+  # Lot 70 (D-245): Billing, its settings, a contact's Billing tab, the Calendar's project time.
+  for b in overview projects project project-quote project-time new-invoice quotes quote quote-signed quote-add quote-preview send invoices invoice-rejected payment purchases rates clients freelancers settings contact cal-detail cal-time; do
+    shot "bill-$b-$theme" --demo --unlocked --tab billing --bill $b --theme $theme
+  done
   shot "shared-new-$theme" --demo --unlocked --tab settings --page sync --menu shared-new --theme $theme
   shot "shared-form-$theme" --demo --unlocked --tab settings --page sync --menu shared-form --theme $theme
   shot "sync-place-kept-$theme" --demo --unlocked --tab settings --page sync --menu place-kept --theme $theme

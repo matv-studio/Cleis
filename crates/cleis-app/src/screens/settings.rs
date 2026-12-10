@@ -62,6 +62,10 @@ pub(crate) fn groups(s: &Session) -> Vec<Group> {
             ]);
         }
         org.push(("server", "Server"));
+        // Lot 70 (D-245, mockup 70h): the company's billing, for its admins.
+        if o.can(cleis_core::org::Perm::Manage) {
+            org.push(("receipt", "Billing"));
+        }
         // D-115 (mockup 50f): its backups on a page of its own, with the Backups right (D-67).
         if o.can(cleis_core::org::Perm::Backups) {
             org.push(("sync", super::org::SYNC_PAGE));
@@ -135,6 +139,7 @@ pub fn page(
         "Security policy" => super::org::policy(s, t, cx),
         "Encryption" => super::org::encryption(s, t, cx),
         "Server" | "Organization" => super::org::server(s, t, cx),
+        "Billing" => super::bill_rates::settings_page(s, t, cx),
         "Add an organization" => super::org::join_page(s, t, cx),
         _ => preferences(s, &s.prefs, s.pref_menu, t, cx).children(updates),
     };
@@ -399,6 +404,17 @@ fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context
             |p| p.tabs.contacts = !p.tabs.contacts,
             cx,
         ))
+        // Lot 70 (D-245): for the Billing space's members, or an admin who can make it.
+        .when(crate::billing::offered(s), |d| {
+            d.child(tab_row(
+                "tab-billing",
+                "receipt",
+                "Billing tab",
+                p.tabs.billing,
+                |p| p.tabs.billing = !p.tabs.billing,
+                cx,
+            ))
+        })
         .child(tab_row(
             "tab-health",
             "shield",
@@ -1030,6 +1046,7 @@ fn start_options(s: &Session, p: &Preferences) -> Vec<(String, String, bool)> {
             "calendar" => p.tabs.calendar,
             "contacts" => p.tabs.contacts,
             "health" => p.tabs.health,
+            "billing" => p.tabs.billing && crate::billing::space(s).is_some(),
             "activity" => p.tabs.activity && s.all_orgs().next().is_some(),
             _ => true,
         };
@@ -1047,10 +1064,11 @@ fn start_options(s: &Session, p: &Preferences) -> Vec<(String, String, bool)> {
 }
 
 // 07/12/2026 (user's request): All items and Favorites are no longer places to start in.
-const START_IN: [(&str, &str); 5] = [
+const START_IN: [(&str, &str); 6] = [
     ("library", "Library"),
     ("calendar", "Calendar"),
     ("contacts", "Contacts"),
+    ("billing", "Billing"),
     ("health", "Health"),
     ("activity", "Activity"),
 ];

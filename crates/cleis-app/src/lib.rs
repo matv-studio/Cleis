@@ -5,6 +5,8 @@
 pub mod app;
 pub mod assets;
 pub mod autofill;
+pub mod bill_pdf;
+pub mod billing;
 pub mod cloud;
 pub mod contact_editor;
 pub mod demo;

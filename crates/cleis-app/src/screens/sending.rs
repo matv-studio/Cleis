@@ -259,7 +259,8 @@ impl CleisApp {
         let scopes = if which == "google" {
             "openid email profile"
         } else {
-            crate::mailbox::MS_WORK_SCOPES
+            // Billing sends its documents from this account (D-245).
+            crate::mailbox::MS_SIGN_IN_SCOPES
         };
         let pending = match cloud::prepare_scoped(c, &e, "", false, scopes) {
             Ok(p) => p,

@@ -1,5 +1,16 @@
 # Cleis — état
 
+## 10/12/2026 soir (lot 70 Billing codé, D-245)
+- Onglet Billing complet (70a-70j, 70f sans étiquettes d'activité) : modèle `cleis_core::billing`,
+  données `crate::billing`, écrans `screens/billing.rs`, `bill_projects.rs`, `bill_docs.rs`,
+  `bill_rates.rs`, PDF `bill_pdf.rs` (Factur-X PDF/A-3 par `page_pdf::Sheet`). Démo : `--tab
+  billing --bill overview|projects|project|quote|quote-add|send|invoices|invoice-rejected|payment|
+  purchases|rates|clients|freelancers|settings|contact|cal-detail|cal-time` (captures `bill-*`).
+- Essais : `billing_quote_to_payment_and_purchase` (e2e), `billing_space_for_its_members` (org,
+  vrai serveur), `an_invoice_carries_its_factur_x`, tests du cœur.
+- Serveur à mettre à jour (sortes `b…`). Version suivante 0.4.5 (notes prêtes).
+- En attente : nom de la Library (propositions envoyées), validation du lot 70 en vrai.
+
 ## 10/12/2026 fin d'après-midi (0.4.3 en brouillon, D-241 à D-243)
 - 0.4.3 étiquetée sur `89c6556` (CI verte, essais Windows et Mac OK) ; `release.ps1` 16:16 →
   16:37, brouillon fait. Serveur du NAS à mettre à jour (sorte `clabel`).

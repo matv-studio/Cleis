@@ -91,7 +91,8 @@ exactement ceci (seul le numéro de version change) :
 ## Carte du code
 - `crates/cleis-crypto` — Argon2id, AES-256-GCM, X25519 (enveloppe de clés), Ed25519, empreintes,
   RS256 (jetons Google / Microsoft, `ring`).
-- `crates/cleis-core` — modèle sans E/S : `entry`, `contact`, `column`, `formula`, `money`, `totp`,
+- `crates/cleis-core` — modèle sans E/S : `billing` (facturation, D-245 : catalogue, coûts,
+  devis, factures, achats, marges, numérotation, Factur-X CII), `entry`, `contact`, `column`, `formula`, `money`, `totp`,
   `contact_type` (types de contact, D-159 ; `SharedType` d'une organisation, D-161),
   `ics` (lecture et écriture iCalendar, événements Graph, D-163), `outside` (agendas Outlook et Google, liens .ics, D-163, D-165), `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
   personnalisés, D-161), `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
@@ -717,3 +718,14 @@ exactement ceci (seul le numéro de version change) :
   `work_account_and_shared_mailbox` (tests/org.rs, `fake_graph` : jamais de `run_until_parked`
   entre `signin-work` et la réponse du navigateur). Démo `--menu signin-work|signin-work-signed`
   (Server), `mailbox-shared` (`--page org-calendar`, `--cal team`).
+- Billing (D-245) : un enregistrement passe par `crate::billing::save` / `save_all` + `also`
+  (Ctrl+Z de l'onglet, `Billing::undo`), jamais `put_bill` seul ; un changement appelle ensuite
+  `billing_saved` (publie `bshared`, `again` : jamais `org_sync` direct, deux synchros à la fois
+  renvoient les mêmes lignes). Une case est demandée au dessin (`field_box`, `bare_box`, clé
+  `set.*`, `q.<id>.*`, `i.<id>.l.<n>.*`…) et faite par `ensure_billing` ; sa valeur écrite par
+  `bill_commit` (Entrée, sortie). Projets : la Library doit être lue (`load_library`, fait par
+  `bill_go` et l'ouverture de l'onglet). Accès : `billing::space(s)` (membre), `offered`,
+  `is_admin`, `sees_margin`, `sees_costs`, `sees_time_of`. Démo `--bill …` ; essais :
+  `billing_quote_to_payment_and_purchase`, `billing_space_for_its_members`.
+- Espace créé (D-245) : `OrgSession::making` jusqu'à un état du serveur qui le liste ; ses lignes
+  attendent (`org_run` ne pousse que vers des espaces connus de l'état).

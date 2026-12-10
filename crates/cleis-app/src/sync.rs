@@ -399,6 +399,7 @@ pub fn reload(s: &mut Session) -> cleis_store::Result<()> {
     crate::screens::agenda_org::take_calendars(s);
     crate::screens::agenda_org::reload(s);
     crate::screens::library::reload(s);
+    crate::billing::reload(s);
     if entry_at.is_none_or(|(id, at)| !s.entries.iter().any(|e| e.id == id && e.updated == at)) {
         s.editor = None;
     }

@@ -3332,6 +3332,50 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   création ou suppression d'un événement de la boîte depuis Cleis, glisser une carte de la boîte
   dans la vue Team (le clic ouvre le formulaire).
 
+- **D-245 (10/12/2026, maquettes 70a-70j validées, 70f : sans étiquettes d'activité sous les
+  cartes) — onglet Billing.** Onglet entre Contacts et Health, éteint par défaut
+  (`Tabs::billing`, Settings › Navigation), montré aux seuls membres de l'espace Billing de
+  l'organisation affichée (`SpaceInfo::billing`, de bout en bout, jamais dans le Vault ni proposé
+  d'office à une invitation : ses membres s'ajoutent dans Settings › Spaces). Un admin sans espace
+  le crée (« Create the Billing space ») ; un repère `bspace` dans le calendrier de
+  l'organisation dit aux autres qu'il existe (pas de doublon). Modèle `cleis_core::billing`
+  (sans E/S) : catalogue d'activités (jour, heure, forfait, section), coût de chacun (salarié,
+  freelance) gardé dans l'espace des admins, Who sees what (coûts jour, temps par personne,
+  marges ; temps prévu ou fait), réglages de la société, devis, factures et avoirs (historique
+  d'états, paiements, client figé à l'émission), achats, `ProjectBill` (qui porte le dépassement,
+  responsable), `Shared` (coût interne de chaque projet calculé par le Cleis d'un admin pour les
+  autres, coûts publiés seulement si « Everyone »). Sortes `bset`, `brates`, `bcosts`, `bquote`,
+  `binvoice`, `bpurchase`, `bproj`, `bshared`, `bspace` (serveur à mettre à jour).
+  Un projet est une ligne d'une table de projets de la Library ; son temps vient des tâches et
+  événements du Calendrier qui portent son projet (`Task/Event::activity`, `uncounted`) : jours
+  vendus (lignes d'activité du devis signé, sinon du dernier non refusé), passés, dépassements
+  valorisés au tarif de vente, marge brute (devis − achats), nette (− temps interne au coût de
+  chacun ; un freelance passe par ses achats). Écrans : Overview (70j), Projects et vues
+  In production / To invoice / Overdue (70a, filtre, colonnes, groupement, période), cockpit
+  (70b : par activité, dépassement, Carried by, Quote the overrun, facturation), devis (70c :
+  lignes du catalogue, section créée au besoin, prévisionnel jamais imprimé, mentions, Preview,
+  PDF, Send, Mark signed, Convert to invoice → acompte et solde en brouillon), factures (70d :
+  brouillon éditable, Issue numérote dans l'ordre et fige, contrôles des mentions, historique,
+  paiements, avoir, Factur-X), achats (70e : dépôt ou choix de fichiers, Factur-X lu, projet /
+  activité / catégorie, refacturation, Approve / Dispute / Paid), clients et freelances, Rates &
+  costs (70i), Settings › Billing (70h, admins), onglet Billing d'un contact (70g), Calendrier
+  (70f : activité et « Counts toward the project » dans le détail, barre vendu / passé et bouton
+  vers Billing pour les membres seulement, section Projects, vue Time).
+  Choix de l'utilisateur : tout fait maison pour l'instant, pas de plateforme agréée ; l'envoi
+  part par e-mail (Graph `sendMail`, jeton renouvelé pour `Mail.Send`/`.Shared`) depuis le compte
+  connecté dans Settings › Server, PDF joint. Factur-X : XML CII EN 16931 (`cii_xml`), PDF/A-3b
+  (Geist embarquée, intention de sortie sRGB CC0, XMP Factur-X, pièce `factur-x.xml` en
+  `/AFRelationship /Data`, convention française vérifiée). Numérotation sans trou : un de plus que
+  le plus haut de l'année (`next_number`). Une facture émise ne se supprime ni ne se modifie ;
+  une facture rejetée ne compte plus dans le facturé. Ctrl+Z propre à l'onglet (`Billing::undo`),
+  détails d'un contact compris.
+  Corrigé en passant (synchro) : un espace créé ici et pas encore connu d'une réponse du serveur
+  n'est plus retiré avec ses enregistrements (`OrgSession::making`, gardé jusqu'à un état qui le
+  liste) ; ses enregistrements attendent la synchro suivante au lieu d'être refusés ; plus deux
+  synchros à la fois depuis Billing ; l'espace des admins n'est plus proposé à une invitation.
+  Pas fait : plateforme agréée (PA, réception, statuts automatiques), envoi par un compte
+  Google, validation PDF/A par un outil officiel (veraPDF) à faire sur une facture réelle.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
@@ -3359,6 +3403,8 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     `KeyNav` dans les deux menus du formulaire).
 20. Déplacer une organisation vers ou depuis un dossier partagé (D-185) ; arrêter l'ancienne
     place depuis l'appli.
+22. Facturation (D-245) : plateforme agréée (réception obligatoire depuis le 01/09/2026, émission
+    au 01/09/2027 pour une petite entreprise) ; passer un PDF Factur-X émis par veraPDF.
 21. Essais de fenêtre de l'appli sur macOS (D-188) : jamais passés (job `test-macos` de la CI
     toujours sauté). Lancés par SSH sur l'iMac : trousseau verrouillé (cloud), et une trentaine
     d'e2e refusent le mot de passe retapé après verrouillage (`first_launch_creates_vault` :

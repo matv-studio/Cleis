@@ -488,6 +488,9 @@ pub fn invite_spaces(s: &Session, o: &OrgSession, st: &State) -> Vec<(SpaceId, S
     st.spaces
         .iter()
         .filter(|v| !auto.contains(&v.id))
+        // The admins' space (mailbox, people's costs) is the admins' only, through the
+        // organization key: never offered to someone invited.
+        .filter(|v| !o.hidden.contains(&v.id))
         .map(|v| (v.id, o.space_name(v.id), v.reserved))
         .collect()
 }
@@ -5724,9 +5727,11 @@ impl CleisApp {
             && let Some(o) = s.org.as_ref()
             && let Some(st) = o.state.as_ref()
         {
+            // Lot 70: never the Billing space (its members are added one by one).
+            let bill = crate::billing::known_space(s);
             let all: BTreeSet<SpaceId> = invite_spaces(s, o, st)
                 .into_iter()
-                .filter(|(_, _, reserved)| !reserved)
+                .filter(|(id, _, reserved)| !reserved && Some(*id) != bill)
                 .map(|(id, _, _)| id)
                 .collect();
             if let Some(f) = s.org.as_mut().and_then(|o| o.ui.invite.as_mut()) {

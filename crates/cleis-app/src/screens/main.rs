@@ -26,6 +26,7 @@ pub fn render(
     app.ensure_contact_editor(window, cx);
     app.ensure_org_inputs(window, cx);
     app.ensure_sending(window, cx);
+    app.ensure_billing(window, cx);
     app.ensure_addresses(cx);
     // A fill's small window draws the card (68b): its boxes are made there.
     if app.fill_popup.is_none() {
@@ -140,6 +141,7 @@ pub fn render(
         Tab::Library => super::library::page(s, &t, window, cx).into_any_element(),
         Tab::Contacts => super::contacts::page(s, &t, window, cx).into_any_element(),
         Tab::Health => super::health::page(s, &t, cx).into_any_element(),
+        Tab::Billing => super::billing::page(s, &t, window, cx).into_any_element(),
         Tab::Activity => super::org::activity(s, &t, cx).into_any_element(),
         Tab::Settings => super::settings::page(
             s,
@@ -152,6 +154,10 @@ pub fn render(
         )
         .into_any_element(),
     };
+    // Lot 70: boxes asked for by this render are made at the next one.
+    if !s.billing.ui.boxes.want.borrow().is_empty() {
+        cx.notify();
+    }
     let toast = s.toast.clone();
     let toast_life = app.toast_life;
     div()
@@ -240,6 +246,18 @@ pub fn render(
                                 && s.confirm.is_none()
                         })
                         && this.records_undo(m.shift || redo_y, cx)
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    // Lot 70 (D-245): Ctrl+Z in the Billing tab, while no box has the keyboard.
+                    if (k.key == "z" && cmd && !m.alt || redo_y)
+                        && this.session().is_some_and(|s| {
+                            s.tab == crate::app::Tab::Billing
+                                && s.main_focus.is_focused(window)
+                                && s.billing.ui.dialog.is_none()
+                        })
+                        && this.billing_undo(m.shift || redo_y, cx)
                     {
                         cx.stop_propagation();
                         return;
@@ -532,6 +550,8 @@ pub fn render(
         .when_some(super::ics_import::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-ics", dlg))
         })
+        // Lot 70: Billing's dialogs (payment, sending, bank details…), from any tab.
+        .when_some(super::billing::dialog(s, &t, cx), |d, dlg| d.child(dlg))
         .when_some(super::ctx::outside(s, cx), |d, m| d.child(m))
         .when_some(super::ctx::render(s, &t, window, cx), |d, m| d.child(m))
         // A column's edge let go anywhere (vault, contacts): its width is kept.
@@ -593,6 +613,15 @@ fn topbar(
             None,
             "tab-Contacts".into(),
             tr("Contacts").into(),
+        ));
+    }
+    // Lot 70 (D-245): between Contacts and Health, for the Billing space's members.
+    if s.prefs.tabs.billing && crate::billing::space(s).is_some() {
+        tabs.push((
+            Tab::Billing,
+            None,
+            "tab-Billing".into(),
+            tr("Billing").into(),
         ));
     }
     if s.prefs.tabs.health {
@@ -815,6 +844,15 @@ fn topbar(
         Tab::Vault => Some(("new-item", "New password")),
         Tab::Contacts => Some(("new-contact", "New contact")),
         Tab::Library => Some(("lib-new", "New page")),
+        Tab::Billing if crate::billing::space(s).is_some() => match s.billing.ui.view {
+            super::billing::View::Quotes | super::billing::View::Quote(_) => {
+                Some(("bill-new-quote", "New quote"))
+            }
+            super::billing::View::Invoices => Some(("bill-new-invoice-top", "New invoice")),
+            super::billing::View::Purchases => Some(("bill-new-purchase", "New purchase")),
+            super::billing::View::Rates => None,
+            _ => Some(("bill-new-project", "New project")),
+        },
         _ => None,
     };
     // The padlock beside the app's icon, at the left (30/11/2026). Opening with nothing (D-76):
@@ -914,6 +952,8 @@ fn topbar(
                                     this.new_entry(window, cx);
                                 } else if id == "lib-new" {
                                     this.library_new(window, cx);
+                                } else if id.starts_with("bill-") {
+                                    this.bill_primary(id, window, cx);
                                 } else {
                                     this.new_contact(window, cx);
                                 }
@@ -2853,7 +2893,11 @@ impl CleisApp {
             self.load_library();
             self.agenda_opened(cx);
         }
-        if tab == Tab::Library || tab == Tab::Settings || tab == Tab::Contacts {
+        if tab == Tab::Library
+            || tab == Tab::Settings
+            || tab == Tab::Contacts
+            || tab == Tab::Billing
+        {
             // The Contacts show the pages that name a contact (Linked).
             self.load_library();
         }

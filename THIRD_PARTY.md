@@ -24,6 +24,7 @@ archive carries `THIRD_PARTY_LICENSES.txt` (the licence files of each crate buil
 | `cpal` (RustAudio) | sound sent to the computer's output (Windows, macOS) | Apache-2.0 |
 | psl (crate, Mozilla's Public Suffix List) | the site of an address for Fill best match (0.2.4) | MIT / Apache-2.0 (list: MPL-2.0) |
 | Geist, Geist Mono (Vercel, `geist` npm 1.9.2) | interface typeface, embedded TTF (`crates/cleis-app/assets/fonts`, licence in `OFL.txt`) | SIL Open Font License 1.1 |
+| sRGB-v2-magic.icc (Compact-ICC-Profiles, Clinton Ingram, through `krilla`) | output intent of the Factur-X PDF/A-3 invoices (`crates/cleis-app/assets/icc`) | CC0 1.0 |
 | Unicode CLDR annotations (English, French) | words to find an emoji, generated into `crates/cleis-app/src/emoji_words.rs` by `design/tools/emoji_words.py` | Unicode License v3 |
 | GPUI (`gpui-pre`, Zed Industries), gpui-kit / gpui-component / gpui-base (Longbridge) | desktop interface | Apache-2.0 |
 | AccessKit (through GPUI) | accessibility (UI Automation, NSAccessibility) | MIT OR Apache-2.0 |

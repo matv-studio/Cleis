@@ -1523,6 +1523,9 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
             .into_any_element()
     } else if !s.agenda.query.trim().is_empty() {
         cal_results(s, t, cx).into_any_element()
+    } else if p.view == "time" && crate::billing::space(s).is_some() {
+        // Lot 70 (mockup 70f): each person's time per project.
+        super::bill_projects::time_view(s, &shown_days(s), t, cx).into_any_element()
     } else if team_view {
         // The month is too wide for a line per person: its weeks one by one.
         let days: Vec<i64> = if p.span == "day" {
@@ -1932,7 +1935,8 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 .child(mini_month(s, t, cx))
                                 .child(div().h(px(6.)))
                                 .child(super::agenda_org::sidebar_sections(s, t, cx))
-                                .children(super::outside::sidebar_sections(s, t, cx)),
+                                .children(super::outside::sidebar_sections(s, t, cx))
+                                .children(super::bill_projects::cal_projects(s, t, cx)),
                         ),
                 )
                 .child(
@@ -2420,12 +2424,17 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     };
     // Grid or Team, in its own box right of the span (30/11/2026: always shown; without an
     // organization, Team shows me and the people shown).
+    let time_on = crate::billing::space(s).is_some();
     let views = Some(crate::ui::slide_seg(
         "cal-view",
         t,
-        usize::from(view == "team"),
+        if view == "time" && time_on {
+            2
+        } else {
+            usize::from(view == "team")
+        },
         vec![
-            crate::ui::seg_option("view-grid", t, view != "team")
+            crate::ui::seg_option("view-grid", t, view != "team" && view != "time")
                 .when(icons_only, |d| {
                     d.child(icon("grid", 14., t.text_muted))
                         .tooltip(tip(tr("Planning")))
@@ -2446,7 +2455,21 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 }))
                 .test_support()
                 .into_any_element(),
-        ],
+        ]
+        .into_iter()
+        .chain(time_on.then(|| {
+            // Lot 70 (mockup 70f): the hours per person and per project.
+            crate::ui::seg_option("view-time", t, view == "time")
+                .when(icons_only, |d| d.child(icon("clock", 14., t.text_muted)))
+                .when(!icons_only, |d| d.child(tr("Time")))
+                .tooltip(tip(tr("The time per person and per project")))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.calendar_prefs_with(|p| p.view = "time".into(), cx)
+                }))
+                .test_support()
+                .into_any_element()
+        }))
+        .collect(),
     ));
     // No date in the bar (29/11/2026): the columns and the small calendar give it.
     div()
@@ -4832,6 +4855,24 @@ fn task_props(s: &Session, task: &Task, t: &Tokens, cx: &mut Context<CleisApp>) 
                 .test_support(),
         ));
     }
+    // Lot 70 (mockup 70f): its activity and what it counts on the project (Billing's members).
+    let minutes = task
+        .duration
+        .map(i64::from)
+        .unwrap_or_else(|| (task.span() + 1) * crate::billing::settings(s).minutes_a_day());
+    if let Some(rows) = super::bill_projects::work_rows(
+        s,
+        task.page,
+        task.activity.as_deref(),
+        task.uncounted,
+        Some(task.id),
+        None,
+        minutes,
+        t,
+        cx,
+    ) {
+        d = d.child(rows);
+    }
     if let Some(a) = task.author {
         d = d.child(prop_row(
             t,
@@ -5007,6 +5048,21 @@ fn event_detail(
                         )),
                 )
             },
+        )
+        // Lot 70 (mockup 70f): its activity and what it counts on the project.
+        .children(
+            super::bill_projects::work_rows(
+                s,
+                e.page,
+                e.activity.as_deref(),
+                e.uncounted,
+                None,
+                Some(e.id),
+                i64::from(e.minutes().unwrap_or(0)),
+                t,
+                cx,
+            )
+            .map(|d| d.py(px(8.)).border_b_1().border_color(t.line)),
         )
         .when(!all.is_empty(), |d| {
             d.child(

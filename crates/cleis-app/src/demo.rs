@@ -1556,6 +1556,7 @@ pub fn org(s: &mut crate::app::Session) {
         org_key: Some(org_kp),
         super_key: Some(super_kp),
         full: vec![],
+        making: Default::default(),
         full_after: None,
         code: None,
         names,
@@ -1699,6 +1700,7 @@ pub fn second_org(s: &mut crate::app::Session) {
         org_key: None,
         super_key: None,
         full: vec![],
+        making: Default::default(),
         full_after: None,
         code: None,
         names,
@@ -3899,3 +3901,1167 @@ SUMMARY:Christmas Day\r
 END:VEVENT\r
 END:VCALENDAR\r
 ";
+
+/// Lot 70 (D-245): Billing of the mockups 70a-70j, on the demo's projects: a Billing space
+/// (Lea and Ines in it), the admins' space with the costs, the catalog, companies with their
+/// SIREN, freelancers with their rate, quotes, invoices (deposit cashed, one late, one
+/// rejected), purchases, and the projects' time in the Calendar.
+pub fn billing(s: &mut crate::app::Session) {
+    use cleis_core::billing::*;
+    use cleis_core::contact::{Contact, ContactKind, Labeled};
+    use cleis_core::library::Cell;
+    use cleis_core::work::{Person, Task};
+    use cleis_store::{EncryptionMode, SpaceKind};
+    if s.org.is_none() {
+        return;
+    }
+    // The demo's Library, read for now (its projects are Billing's), let go at the end: it is
+    // read again when a tab needs it.
+    for (id, space, bytes) in s.vault.pages().unwrap_or_default() {
+        if let Ok(doc) = cleis_core::library::PageDoc::from_bytes(id, &bytes) {
+            s.library
+                .nodes
+                .insert(id, crate::screens::library::Node::new(space, doc));
+        }
+    }
+    let Ok(bill) = s.vault.create_space(
+        "Billing",
+        SpaceKind::Organization,
+        EncryptionMode::EndToEnd,
+        false,
+    ) else {
+        return;
+    };
+    let _ = s.vault.mark_billing(bill);
+    let Ok(admins) = s.vault.create_space(
+        "Admins",
+        SpaceKind::Organization,
+        EncryptionMode::Standard,
+        false,
+    ) else {
+        return;
+    };
+    let _ = s.vault.mark_admin(admins);
+    if let Some(o) = s.org.as_mut() {
+        o.names.insert(bill, "Billing".into());
+        o.names.insert(admins, "Admins".into());
+        o.hidden.insert(admins);
+        if let Some(st) = o.state.as_mut() {
+            for m in st.members.iter_mut() {
+                if m.name.starts_with("Lea") || m.name.starts_with("Ines") {
+                    m.spaces.push(bill);
+                }
+            }
+            st.me.spaces.push(bill);
+        }
+    }
+    if let Ok(spaces) = s.vault.spaces() {
+        s.billing.spaces = spaces.into_iter().filter(|x| x.billing).collect();
+    }
+    let member = |s: &crate::app::Session, n: &str| {
+        s.org
+            .as_ref()
+            .and_then(|o| o.state.as_ref())
+            .and_then(|st| st.members.iter().find(|m| m.name.starts_with(n)))
+            .map(|m| m.id)
+    };
+    let (lea, hugo, ines) = (member(s, "Lea"), member(s, "Hugo"), member(s, "Ines"));
+    let today = demo_today();
+    let contacts_space = s
+        .contacts
+        .first()
+        .map(|c| c.space)
+        .unwrap_or_else(|| s.vault.home_space());
+    // Companies and freelancers.
+    let company = |name: &str, legal: &str, siren: &str, vat: &str, head: &str, city: &str| {
+        let mut c = Contact::person(contacts_space, "", "");
+        c.kind = ContactKind::Organization;
+        c.company = name.into();
+        c.emails.push(Labeled::new(
+            "Work",
+            format!("accounts@{}.com", name.to_lowercase().replace(' ', "-")),
+        ));
+        c.addresses.push(Labeled::new(
+            "Work",
+            cleis_core::contact::Address {
+                city: city.into(),
+                ..Default::default()
+            },
+        ));
+        c.billing = Some(ContactBilling {
+            legal_name: legal.into(),
+            siren: siren.into(),
+            siret: if siren.is_empty() {
+                String::new()
+            } else {
+                format!("{siren} 00017")
+            },
+            vat_number: vat.into(),
+            head_office: head.into(),
+            billing_address: head.into(),
+            payment_terms: "30 days end of month · transfer".into(),
+            ..Default::default()
+        });
+        c
+    };
+    let mut made = vec![
+        company(
+            "Example Bank",
+            "Example Bank SA",
+            "900 990 001",
+            "FR 12 900990001",
+            "4 rue de l'Exemple, 75002 Paris",
+            "Paris",
+        ),
+        company(
+            "Example Legal",
+            "Example Legal SARL",
+            "900 990 002",
+            "FR 23 900990002",
+            "9 quai de l'Exemple, 69002 Lyon",
+            "Lyon",
+        ),
+        company(
+            "Example Retail",
+            "Example Retail SAS",
+            "900 990 003",
+            "FR 34 900990003",
+            "21 cours de l'Exemple, 33000 Bordeaux",
+            "Bordeaux",
+        ),
+        company(
+            "Example Films",
+            "Example Films SAS",
+            "",
+            "",
+            "3 rue de l'Exemple, 69001 Lyon",
+            "Lyon",
+        ),
+        company(
+            "Example Hosting",
+            "Example Hosting SA",
+            "900 990 005",
+            "FR 56 900990005",
+            "5 place de l'Exemple, 59000 Lille",
+            "Lille",
+        ),
+        company(
+            "Example Rental",
+            "Example Rental SAS",
+            "900 990 006",
+            "FR 67 900990006",
+            "12 rue de l'Exemple, 93100 Montreuil",
+            "Montreuil",
+        ),
+    ];
+    let mut freelance = |g: &str, f: &str, city: &str, day: Option<i64>, hour: Option<i64>| {
+        let mut c = Contact::person(contacts_space, g, f);
+        c.emails.push(Labeled::new(
+            "Work",
+            format!("{}@example-freelance.com", g.to_lowercase()),
+        ));
+        c.addresses.push(Labeled::new(
+            "Work",
+            cleis_core::contact::Address {
+                city: city.into(),
+                ..Default::default()
+            },
+        ));
+        c.billing = Some(ContactBilling {
+            rate_day: day,
+            rate_hour: hour,
+            ..Default::default()
+        });
+        made.push(c);
+    };
+    freelance("Nadia", "Petit", "Marseille", Some(40_000), None);
+    freelance("Theo", "Roux", "Nantes", None, Some(9_000));
+    for c in &made {
+        let _ = s.vault.put_contact(c);
+    }
+    let ids: Vec<cleis_core::ContactId> = made.iter().map(|c| c.id).collect();
+    s.contacts.extend(made);
+    let (bank, legal, retail, films, hosting, rental, nadia, theo) = (
+        ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7],
+    );
+    // The company, the catalog, the costs.
+    let settings = Settings {
+        space: bill,
+        legal_name: "Example Studio SAS".into(),
+        siren: "900 990 042".into(),
+        siret: "900 990 042 00021".into(),
+        vat_number: "FR 34 900990042".into(),
+        address: "8 rue de l'Exemple, 69002 Lyon".into(),
+        iban: "FR76 9900 0000 0000 0000 0000 042".into(),
+        bic: "EXMPFRPP".into(),
+        ..Default::default()
+    };
+    let act = |id: &str,
+               name: &str,
+               icon: &str,
+               unit: Unit,
+               day: Option<i64>,
+               hour: Option<i64>,
+               section: &str| Activity {
+        id: id.into(),
+        name: name.into(),
+        icon: Some(icon.into()),
+        unit,
+        day,
+        hour,
+        flat: if unit == Unit::Flat { day } else { None },
+        section: section.into(),
+    };
+    let rates = Rates {
+        space: bill,
+        activities: vec![
+            act(
+                "cam",
+                "Camera operator",
+                "camera",
+                Unit::Day,
+                Some(65_000),
+                None,
+                "Shooting",
+            ),
+            act(
+                "edit",
+                "Editing",
+                "film",
+                Unit::Day,
+                Some(55_000),
+                Some(7_000),
+                "Post-production",
+            ),
+            act(
+                "grade",
+                "Colour grading",
+                "palette",
+                Unit::Day,
+                Some(60_000),
+                Some(8_000),
+                "Post-production",
+            ),
+            act(
+                "sound",
+                "Sound mix",
+                "headphones",
+                Unit::Hour,
+                None,
+                Some(9_000),
+                "Post-production",
+            ),
+            act(
+                "motion",
+                "Motion design",
+                "sparkle",
+                Unit::Day,
+                Some(62_000),
+                None,
+                "Post-production",
+            ),
+            act(
+                "pm",
+                "Project management",
+                "briefcase",
+                Unit::Day,
+                Some(60_000),
+                None,
+                "Management",
+            ),
+            act(
+                "cuts",
+                "Social cut-downs (×3)",
+                "tag",
+                Unit::Flat,
+                Some(45_000),
+                None,
+                "Delivery",
+            ),
+        ],
+        visibility: Visibility::default(),
+        updated: 0,
+    };
+    let pc = |member: Option<cleis_core::MemberId>,
+              contact: Option<cleis_core::ContactId>,
+              name: &str,
+              kind: CostKind,
+              day: Option<i64>,
+              hour: Option<i64>,
+              acts: &[&str]| PersonCost {
+        id: uid(),
+        member,
+        contact,
+        name: name.into(),
+        kind,
+        per_day: day,
+        per_hour: hour,
+        activities: acts.iter().map(|x| x.to_string()).collect(),
+    };
+    let costs = Costs {
+        space: admins,
+        people: vec![
+            pc(
+                lea,
+                None,
+                "Lea Martin",
+                CostKind::Staff,
+                Some(38_000),
+                None,
+                &["pm"],
+            ),
+            pc(
+                hugo,
+                None,
+                "Hugo Bernard",
+                CostKind::Staff,
+                Some(32_000),
+                None,
+                &["edit", "grade"],
+            ),
+            pc(
+                ines,
+                None,
+                "Ines Petit",
+                CostKind::Staff,
+                Some(35_000),
+                None,
+                &["motion"],
+            ),
+            pc(
+                None,
+                Some(nadia),
+                "Nadia Petit",
+                CostKind::Freelancer,
+                Some(40_000),
+                None,
+                &["cam"],
+            ),
+            pc(
+                None,
+                Some(theo),
+                "Theo Roux",
+                CostKind::Freelancer,
+                None,
+                Some(9_000),
+                &["sound"],
+            ),
+        ],
+        updated: 0,
+    };
+    let _ = crate::billing::write(s, settings.clone());
+    let _ = crate::billing::write(s, rates);
+    let _ = crate::billing::write(s, costs);
+    // The projects of the demo Library, given their clients.
+    let tr = |x: &str| crate::i18n::tr_dynamic(x);
+    let project = |s: &crate::app::Session, title: &str| {
+        crate::billing::projects(s)
+            .into_iter()
+            .find(|p| p.name == tr(title))
+            .map(|p| p.page)
+    };
+    let set_client = |s: &mut crate::app::Session,
+                      page: Option<cleis_core::PageId>,
+                      c: cleis_core::ContactId| {
+        if let Some(n) = page.and_then(|p| s.library.nodes.get_mut(&p)) {
+            let _ = n.doc.set_cell("client", Some(&Cell::Contact(c)));
+            n.refresh();
+            let (id, sp, bytes) = (n.doc.id, n.space, n.doc.to_bytes());
+            let _ = s.vault.put_page(id, sp, cleis_core::now(), &bytes);
+        }
+    };
+    let film = project(s, "Brand film");
+    let social = project(s, "Social campaign — winter");
+    let site = project(s, "Site redesign");
+    let report = project(s, "Annual report 2026");
+    let recruit = project(s, "Recruitment videos");
+    let employer = project(s, "Employer brand");
+    for (p, c) in [
+        (film, bank),
+        (social, retail),
+        (site, legal),
+        (report, hosting),
+        (recruit, films),
+        (employer, hosting),
+    ] {
+        set_client(s, p, c);
+    }
+    let vat = settings.vat_rate;
+    let line = |a: &str, desc: &str, unit: Unit, days: f64, price: i64| Line {
+        id: uid(),
+        kind: LineKind::Activity(a.into()),
+        description: desc.into(),
+        unit,
+        qty: (days * 1000.) as i64,
+        price,
+        discount: 0,
+        vat,
+    };
+    let section = |name: &str| Line {
+        id: uid(),
+        kind: LineKind::Section,
+        description: name.into(),
+        ..Default::default()
+    };
+    let mut quotes = vec![];
+    let mut quote = |s: &crate::app::Session,
+                     n: u32,
+                     page: Option<cleis_core::PageId>,
+                     client: cleis_core::ContactId,
+                     status: QuoteStatus,
+                     age: i64,
+                     lines: Vec<Line>| {
+        let mut party = crate::billing::party_of(s, Some(client));
+        if client == bank {
+            party.person = "Sofia Rossi · Brand manager".into();
+            party.person_email = "sofia@example-bank.com".into();
+        }
+        let q = Quote {
+            id: doc_id(),
+            space: bill,
+            number: number("D-{YYYY}-{###}", crate::billing::year_of(today - age), n),
+            title: crate::billing::project_name(s, page),
+            project: page,
+            client: party,
+            date: today - age,
+            valid_days: 30,
+            lines,
+            status,
+            signed: (status == QuoteStatus::Signed).then_some(today - age + 3),
+            sent: (status != QuoteStatus::Draft).then_some(cleis_core::now() - age * 86_400),
+            deposit: 30,
+            operation: Operation::Services,
+            payment: "30 days, transfer".into(),
+            created: cleis_core::now() - age * 86_400,
+            ..Default::default()
+        };
+        quotes.push(q.clone());
+        q
+    };
+    let q_film = quote(
+        s,
+        41,
+        film,
+        bank,
+        QuoteStatus::Signed,
+        20,
+        vec![
+            section("Shooting"),
+            line("cam", "Camera operator", Unit::Day, 3., 65_000),
+            section("Post-production"),
+            line("edit", "Editing", Unit::Day, 3., 55_000),
+            section("Management"),
+            line("pm", "Project management", Unit::Day, 2., 60_000),
+        ],
+    );
+    let q_social = quote(
+        s,
+        38,
+        social,
+        retail,
+        QuoteStatus::Signed,
+        45,
+        vec![
+            section("Shooting"),
+            line("cam", "Camera operator", Unit::Day, 6., 65_000),
+            section("Post-production"),
+            line("edit", "Editing", Unit::Day, 8., 55_000),
+            line("motion", "Motion design", Unit::Day, 4., 62_000),
+            section("Delivery"),
+            Line {
+                kind: LineKind::Activity("cuts".into()),
+                description: "Social cut-downs (×3)".into(),
+                unit: Unit::Flat,
+                qty: 1000,
+                price: 45_000,
+                vat,
+                id: uid(),
+                discount: 0,
+            },
+        ],
+    );
+    let _q_site = quote(
+        s,
+        36,
+        site,
+        legal,
+        QuoteStatus::Signed,
+        60,
+        vec![
+            line("motion", "Motion design", Unit::Day, 2., 62_000),
+            line("edit", "Editing", Unit::Day, 2., 55_000),
+            line("pm", "Project management", Unit::Day, 1., 60_000),
+            Line {
+                kind: LineKind::Text,
+                description: "Hosting set-up".into(),
+                unit: Unit::Flat,
+                qty: 1000,
+                price: 1_000,
+                vat,
+                id: uid(),
+                discount: 0,
+            },
+        ],
+    );
+    let q_report = quote(
+        s,
+        33,
+        report,
+        hosting,
+        QuoteStatus::Signed,
+        80,
+        vec![
+            line("edit", "Editing", Unit::Day, 2., 55_000),
+            line("grade", "Colour grading", Unit::Day, 1., 60_000),
+            line("pm", "Project management", Unit::Day, 0.5, 60_000),
+            Line {
+                kind: LineKind::Activity("sound".into()),
+                description: "Sound mix".into(),
+                unit: Unit::Hour,
+                qty: 2000,
+                price: 9_000,
+                vat,
+                id: uid(),
+                discount: 0,
+            },
+        ],
+    );
+    let q_recruit = quote(
+        s,
+        42,
+        recruit,
+        films,
+        QuoteStatus::Sent,
+        6,
+        vec![
+            section("Shooting"),
+            line("cam", "Camera operator", Unit::Day, 6., 65_000),
+            section("Post-production"),
+            line("edit", "Editing", Unit::Day, 6., 55_000),
+            section("Management"),
+            line("pm", "Project management", Unit::Day, 2.5, 60_000),
+        ],
+    );
+    let q_employer = quote(
+        s,
+        35,
+        employer,
+        hosting,
+        QuoteStatus::Signed,
+        70,
+        vec![
+            line("cam", "Camera operator", Unit::Day, 1., 65_000),
+            line("edit", "Editing", Unit::Day, 1., 55_000),
+            line("pm", "Project management", Unit::Day, 1., 60_000),
+            Line {
+                kind: LineKind::Text,
+                description: "Drone".into(),
+                unit: Unit::Flat,
+                qty: 1000,
+                price: 10_000,
+                vat,
+                id: uid(),
+                discount: 0,
+            },
+        ],
+    );
+    let _ = quote(
+        s,
+        43,
+        film,
+        bank,
+        QuoteStatus::Draft,
+        1,
+        vec![
+            section("Post-production"),
+            line("edit", "Editing (overrun)", Unit::Day, 1.5, 55_000),
+        ],
+    );
+    for q in &quotes {
+        let _ = crate::billing::write(s, q.clone());
+    }
+    // Invoices.
+    let at = |days_ago: i64, h: i64| cleis_core::now() - days_ago * 86_400 + h * 60;
+    let mut inv_n = 6;
+    let mut invoice = |s: &mut crate::app::Session,
+                       q: &Quote,
+                       kind: InvoiceKind,
+                       lines: Vec<Line>,
+                       age: i64,
+                       steps: Vec<(InvoiceState, i64, &str)>,
+                       paid: bool| {
+        inv_n += 1;
+        let mut i = Invoice {
+            id: doc_id(),
+            space: bill,
+            number: number(
+                "F-{YYYY}-{####}",
+                crate::billing::year_of(today - age),
+                inv_n,
+            ),
+            kind,
+            title: q.title.clone(),
+            quote: Some(q.id),
+            project: q.project,
+            client: q.client.clone(),
+            date: today - age,
+            due: today - age + 30,
+            lines,
+            operation: Operation::Services,
+            created: at(age, 0),
+            ..Default::default()
+        };
+        i.steps.push(Step {
+            state: InvoiceState::Issued,
+            at: at(age, 2),
+            note: String::new(),
+        });
+        for (st, a, note) in steps {
+            i.steps.push(Step {
+                state: st,
+                at: at(a, 7),
+                note: note.into(),
+            });
+        }
+        if paid {
+            let incl = i.totals().incl;
+            i.payments.push(Payment {
+                day: (today - age + 7).min(today),
+                cents: incl,
+                note: "Transfer".into(),
+            });
+            i.steps.push(Step {
+                state: InvoiceState::Cashed,
+                at: at((age - 7).max(0), 9),
+                note: "payment recorded".into(),
+            });
+        }
+        let _ = crate::billing::write(s, i.clone());
+        i
+    };
+    // Numbered in the order they were issued (no gap, in sequence).
+    invoice(
+        s,
+        &q_report,
+        InvoiceKind::Full,
+        q_report.lines.clone(),
+        41,
+        vec![
+            (InvoiceState::Sent, 41, "accounts@example-hosting.com"),
+            (InvoiceState::Approved, 38, ""),
+        ],
+        true,
+    );
+    invoice(
+        s,
+        &q_social,
+        InvoiceKind::Deposit(30),
+        deposit_lines(&q_social, 30, "Deposit 30 % — quote D-038"),
+        40,
+        vec![
+            (InvoiceState::Sent, 40, ""),
+            (InvoiceState::Approved, 39, ""),
+        ],
+        true,
+    );
+    // Employer brand: late by three days.
+    let mut late = invoice(
+        s,
+        &q_employer,
+        InvoiceKind::Full,
+        q_employer.lines.clone(),
+        33,
+        vec![(InvoiceState::Sent, 33, "accounts@example-hosting.com")],
+        false,
+    );
+    late.due = today - 3;
+    let _ = crate::billing::write(s, late);
+    invoice(
+        s,
+        &q_social,
+        InvoiceKind::Step(50),
+        deposit_lines(&q_social, 50, "Step 50 % — quote D-038"),
+        12,
+        vec![(InvoiceState::Sent, 12, "accounts@example-retail.com")],
+        false,
+    );
+    // Recruitment videos: a deposit rejected (the client has no SIREN).
+    let mut q_r = q_recruit.clone();
+    q_r.status = QuoteStatus::Signed;
+    invoice(
+        s,
+        &q_r,
+        InvoiceKind::Deposit(30),
+        deposit_lines(&q_r, 30, "Deposit 30 % — quote D-042"),
+        5,
+        vec![
+            (InvoiceState::Sent, 5, "accounts@example-films.com"),
+            (
+                InvoiceState::Rejected,
+                4,
+                "The client's SIREN is missing: add it to Example Films in Contacts, then send again",
+            ),
+        ],
+        false,
+    );
+    let mut dep = invoice(
+        s,
+        &q_film,
+        InvoiceKind::Deposit(30),
+        deposit_lines(&q_film, 30, "Deposit 30 % — quote D-041"),
+        2,
+        vec![
+            (InvoiceState::Sent, 2, "sofia@example-bank.com"),
+            (InvoiceState::Approved, 1, "Sofia Rossi"),
+        ],
+        true,
+    );
+    dep.payments[0].day = today;
+    let _ = crate::billing::write(s, dep);
+    // Purchases.
+    let buy = |supplier: Option<cleis_core::ContactId>,
+               name: &str,
+               no: &str,
+               age: i64,
+               excl: i64,
+               vat: i64,
+               desc: &str,
+               project: Option<cleis_core::PageId>,
+               activity: Option<&str>,
+               cat: &str,
+               status: PurchaseStatus,
+               mention: &str| Purchase {
+        id: doc_id(),
+        space: bill,
+        supplier,
+        supplier_name: name.into(),
+        number: no.into(),
+        date: today - age,
+        excl,
+        vat,
+        description: desc.into(),
+        mention: mention.into(),
+        project,
+        activity: activity.map(Into::into),
+        category: cat.into(),
+        status,
+        file: Some((cleis_core::PageId::new().to_string(), format!("{no}.pdf"))),
+        created: cleis_core::now() - age * 86_400,
+        ..Default::default()
+    };
+    for p in [
+        buy(
+            Some(nadia),
+            "Nadia Petit",
+            "NP-2027-003",
+            1,
+            120_000,
+            0,
+            "3 days camera operator × 400 €",
+            film,
+            Some("cam"),
+            "Freelance",
+            PurchaseStatus::Received,
+            "VAT not applicable, art. 293 B of the CGI",
+        ),
+        buy(
+            Some(rental),
+            "Example Rental",
+            "LOC-88412",
+            1,
+            45_000,
+            9_000,
+            "Camera kit, 3 days",
+            film,
+            None,
+            "Equipment",
+            PurchaseStatus::Approved,
+            "",
+        ),
+        buy(
+            None,
+            "Example Rail",
+            "TR-55190",
+            2,
+            12_000,
+            2_400,
+            "Train, 2 people",
+            film,
+            None,
+            "Travel",
+            PurchaseStatus::Paid,
+            "",
+        ),
+        buy(
+            Some(theo),
+            "Theo Roux",
+            "TR-2027-01",
+            30,
+            18_000,
+            0,
+            "Sound mix, 2 h",
+            report,
+            Some("sound"),
+            "Freelance",
+            PurchaseStatus::Paid,
+            "VAT not applicable, art. 293 B of the CGI",
+        ),
+        buy(
+            Some(nadia),
+            "Nadia Petit",
+            "NP-2027-001",
+            35,
+            240_000,
+            0,
+            "6 days camera operator × 400 €",
+            social,
+            Some("cam"),
+            "Freelance",
+            PurchaseStatus::Paid,
+            "VAT not applicable, art. 293 B of the CGI",
+        ),
+        buy(
+            None,
+            "Example Software",
+            "SUB-2027-01",
+            9,
+            5_900,
+            1_180,
+            "Editing software, monthly",
+            None,
+            None,
+            "Software",
+            PurchaseStatus::Paid,
+            "",
+        ),
+        buy(
+            None,
+            "Example Sound",
+            "ES-1204",
+            50,
+            62_000,
+            12_400,
+            "Studio, 1 day",
+            site,
+            None,
+            "Subcontracting",
+            PurchaseStatus::Paid,
+            "",
+        ),
+    ] {
+        let _ = crate::billing::write(s, p);
+    }
+    // Who carries the film's overrun, its lead.
+    if let Some(p) = film {
+        let _ = crate::billing::write(
+            s,
+            ProjectBill {
+                page: p,
+                space: bill,
+                carried: Carried::Project,
+                lead: lea,
+                updated: 0,
+            },
+        );
+    }
+    // The time in the Calendar: this week and the one before.
+    let cal = s
+        .agenda
+        .spaces
+        .first()
+        .map(|x| x.id)
+        .unwrap_or_else(|| s.vault.home_space());
+    let week = cleis_core::work::week_start(today);
+    let filmname = crate::billing::project_name(s, film);
+    let socialname = crate::billing::project_name(s, social);
+    let reportname = crate::billing::project_name(s, report);
+    let mut task = |title: &str,
+                    page: Option<cleis_core::PageId>,
+                    activity: &str,
+                    who: Option<Person>,
+                    named: Option<&str>,
+                    day: i64,
+                    duration: Option<u32>,
+                    end: Option<i64>,
+                    done: bool| {
+        let t = Task {
+            space: cal,
+            title: title.into(),
+            day: Some(day),
+            end_day: end,
+            duration,
+            assignees: who.into_iter().collect(),
+            named: named.map(|n| vec![n.to_owned()]).unwrap_or_default(),
+            page,
+            activity: Some(activity.into()),
+            done: done.then(cleis_core::now),
+            author: lea,
+            ..Default::default()
+        };
+        let _ = s.vault.put_task(&t);
+        s.agenda.tasks.push(t);
+    };
+    for d in 0..3 {
+        task(
+            &format!("{} — {}", tr("Shooting"), filmname),
+            film,
+            "cam",
+            None,
+            Some("Nadia Petit"),
+            week + d,
+            Some(420),
+            None,
+            d < 2,
+        );
+    }
+    task(
+        &format!("{} — {}", tr("Editing"), filmname),
+        film,
+        "edit",
+        hugo.map(Person::Member),
+        None,
+        week - 4,
+        Some(420),
+        None,
+        true,
+    );
+    task(
+        &format!("{} — {}", tr("Editing"), filmname),
+        film,
+        "edit",
+        hugo.map(Person::Member),
+        None,
+        week + 1,
+        Some(420),
+        None,
+        false,
+    );
+    task(
+        &format!("{} — {}", tr("Editing"), filmname),
+        film,
+        "edit",
+        hugo.map(Person::Member),
+        None,
+        week + 2,
+        Some(420),
+        None,
+        false,
+    );
+    task(
+        &format!("{} — {}", tr("Editing"), filmname),
+        film,
+        "edit",
+        hugo.map(Person::Member),
+        None,
+        week + 3,
+        Some(735),
+        Some(week + 4),
+        false,
+    );
+    task(
+        &format!("{} — {}", tr("Kick-off"), filmname),
+        film,
+        "pm",
+        lea.map(Person::Member),
+        None,
+        week - 7,
+        Some(420),
+        None,
+        true,
+    );
+    task(
+        &format!("{} — {}", tr("Client review"), filmname),
+        film,
+        "pm",
+        lea.map(Person::Member),
+        None,
+        week + 3,
+        Some(840),
+        None,
+        false,
+    );
+    task(
+        &format!("{} — {}", tr("Editing"), socialname),
+        social,
+        "edit",
+        hugo.map(Person::Member),
+        None,
+        week - 3,
+        Some(2520),
+        Some(week + 1),
+        true,
+    );
+    task(
+        &format!("{} — {}", tr("Motion design"), socialname),
+        social,
+        "motion",
+        ines.map(Person::Member),
+        None,
+        week + 1,
+        Some(1260),
+        Some(week + 3),
+        false,
+    );
+    task(
+        &format!("{} — {}", tr("Colour grading"), reportname),
+        report,
+        "grade",
+        hugo.map(Person::Member),
+        None,
+        week - 20,
+        Some(630),
+        None,
+        true,
+    );
+    task(
+        &format!("{} — {}", tr("Editing"), reportname),
+        report,
+        "edit",
+        hugo.map(Person::Member),
+        None,
+        week - 22,
+        Some(840),
+        None,
+        true,
+    );
+    // Billing on for the demo, the figures shared for the members who are not admins.
+    s.prefs.tabs.billing = true;
+    crate::billing::publish(s);
+    s.library = Default::default();
+}
+
+/// Billing's screens for the captures (`--bill …`): the view, a menu or a dialog open.
+pub fn billing_shot(
+    app: &mut crate::app::CleisApp,
+    what: &str,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
+) {
+    use crate::app::Tab;
+    use crate::screens::billing::{Dialog, Field, Menu, ProjTab, View};
+    app.load_library();
+    let Some(s) = app.session() else { return };
+    let tr = |x: &str| crate::i18n::tr_dynamic(x);
+    let film = crate::billing::projects(s)
+        .into_iter()
+        .find(|p| p.name == tr("Brand film"))
+        .map(|p| p.page);
+    let quote = crate::billing::quotes(s)
+        .into_iter()
+        .find(|q| q.project == film && q.status == cleis_core::billing::QuoteStatus::Signed)
+        .map(|q| q.id);
+    let draft = crate::billing::quotes(s)
+        .into_iter()
+        .find(|q| q.status == cleis_core::billing::QuoteStatus::Draft)
+        .map(|q| q.id);
+    let rejected = crate::billing::invoices(s)
+        .into_iter()
+        .find(|i| i.state() == cleis_core::billing::InvoiceState::Rejected)
+        .map(|i| i.id);
+    let cashed = crate::billing::invoices(s)
+        .into_iter()
+        .filter(|i| i.state() == cleis_core::billing::InvoiceState::Cashed)
+        .max_by_key(|i| i.date)
+        .map(|i| i.id);
+    s.tab = Tab::Billing;
+    let ui = &mut s.billing.ui;
+    match what {
+        "projects" => ui.view = View::Projects(Default::default()),
+        "project" => ui.view = View::Project(film.unwrap_or_default()),
+        "project-quote" => {
+            ui.view = View::Project(film.unwrap_or_default());
+            ui.proj_tab = ProjTab::Quote;
+        }
+        "project-time" => {
+            ui.view = View::Project(film.unwrap_or_default());
+            ui.proj_tab = ProjTab::Time;
+        }
+        "new-invoice" => {
+            ui.view = View::Project(film.unwrap_or_default());
+            ui.menu = Some(Menu::Pick(Field::NewInvoice(film.unwrap_or_default())));
+        }
+        "quotes" => ui.view = View::Quotes,
+        "quote" => ui.view = View::Quote(draft.or(quote).unwrap_or_default()),
+        "quote-signed" => ui.view = View::Quote(quote.unwrap_or_default()),
+        "quote-add" => {
+            let id = draft.unwrap_or_default();
+            ui.view = View::Quote(id);
+            ui.menu = Some(Menu::AddLine(id));
+        }
+        "quote-preview" => {
+            ui.view = View::Quote(draft.unwrap_or_default());
+            ui.preview = true;
+        }
+        "send" => {
+            ui.view = View::Quote(draft.unwrap_or_default());
+            ui.dialog = Some(Dialog::Send(draft.unwrap_or_default()));
+        }
+        "invoices" => {
+            ui.view = View::Invoices;
+            ui.invoice = cashed;
+        }
+        "invoice-rejected" => {
+            ui.view = View::Invoices;
+            ui.invoice = rejected;
+        }
+        "payment" => {
+            ui.view = View::Invoices;
+            let late = crate::billing::invoices(s)
+                .into_iter()
+                .find(|i| {
+                    i.to_collect() > 0 && i.state() == cleis_core::billing::InvoiceState::Sent
+                })
+                .map(|i| i.id);
+            let ui = &mut s.billing.ui;
+            ui.invoice = late;
+            ui.dialog = late.map(Dialog::Payment);
+        }
+        "purchases" => ui.view = View::Purchases,
+        "rates" => ui.view = View::Rates,
+        "clients" => ui.view = View::Clients,
+        "freelancers" => ui.view = View::Freelancers,
+        "settings" => {
+            s.tab = Tab::Settings;
+            s.settings_page = "Billing";
+        }
+        "contact" => {
+            s.tab = Tab::Contacts;
+            let bank = s
+                .contacts
+                .iter()
+                .find(|c| {
+                    c.company == "Example Bank"
+                        && c.kind == cleis_core::contact::ContactKind::Organization
+                })
+                .map(|c| c.id);
+            s.selected_contact = bank;
+            s.contacts_ui.tab = 3;
+        }
+        "cal-detail" => {
+            s.tab = Tab::Calendar;
+            let k = s
+                .agenda
+                .tasks
+                .iter()
+                .find(|k| {
+                    k.activity.as_deref() == Some("edit") && k.page == film && k.end_day.is_some()
+                })
+                .map(|k| (k.id, k.day));
+            if let Some((id, day)) = k {
+                s.agenda.detail = Some(crate::screens::agenda::Detail::Task(id));
+                if let Some(d) = day {
+                    s.agenda.day = d;
+                }
+            }
+        }
+        "cal-time" => {
+            s.tab = Tab::Calendar;
+            s.prefs.calendar.view = "time".into();
+        }
+        _ => ui.view = View::Overview,
+    }
+    if what == "contact" {
+        app.ensure_contact_editor(window, cx);
+    }
+    cx.notify();
+}

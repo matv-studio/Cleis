@@ -791,6 +791,9 @@ pub struct OrgSession {
     pub super_key: Option<KeyPair>,
     /// Spaces to pull whole at the next sync.
     pub full: Vec<SpaceId>,
+    /// Spaces made here whose creation the server has not answered yet: a sync that does not
+    /// list them yet leaves them (and their records) alone (lot 70, 10/12/2026).
+    pub making: std::collections::BTreeSet<SpaceId>,
     /// Where the first of `full` resumes (a pull cut short, D-157).
     pub full_after: Option<(String, String)>,
     pub code: Option<CodePrompt>,
@@ -1020,6 +1023,7 @@ impl CleisApp {
                 org_key: None,
                 super_key: None,
                 full: vec![],
+                making: Default::default(),
                 full_after: None,
                 code: None,
                 pin,
@@ -1676,8 +1680,18 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         let Some(o) = s.org.as_mut() else { return };
         let key = o.m.key();
+        // A space just made, not yet on the server (its request still on its way): its records
+        // wait for the next sync, instead of being refused and put back (lot 70, 10/12/2026).
+        let known: Option<std::collections::BTreeSet<SpaceId>> = o
+            .state
+            .as_ref()
+            .map(|st| st.spaces.iter().map(|x| x.id).collect());
+        let mut rows = s.vault.org_dirty(&key).unwrap_or_default();
+        if let Some(k) = &known {
+            rows.retain(|r| k.contains(&r.space));
+        }
         let push = Changes {
-            rows: s.vault.org_dirty(&key).unwrap_or_default(),
+            rows,
             purged: s.vault.org_unsent_purges(&key).unwrap_or_default(),
             seq: 0,
             ..Default::default()
@@ -3088,7 +3102,21 @@ impl CleisApp {
             false,
             (for_contacts, false, false),
             false,
-            (true, false),
+            (true, false, false),
+            cx,
+        )
+    }
+
+    /// Lot 70 (D-245): the Billing space of the organization shown, end-to-end and reserved to
+    /// whoever its maker adds (Settings › Spaces); the maker alone at first.
+    pub fn org_new_billing_space(&mut self, cx: &mut Context<Self>) -> Option<SpaceId> {
+        self.org_create_space_for(
+            "Billing".into(),
+            SpaceMode::EndToEnd,
+            false,
+            (false, false, false),
+            false,
+            (false, false, true),
             cx,
         )
     }
@@ -3102,7 +3130,7 @@ impl CleisApp {
             false,
             (false, false, false),
             false,
-            (false, true),
+            (false, true, false),
             cx,
         )
     }
@@ -3180,7 +3208,7 @@ impl CleisApp {
         show: bool,
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
-        self.org_create_space_for(name, mode, reserved, kind, show, (false, false), cx)
+        self.org_create_space_for(name, mode, reserved, kind, show, (false, false, false), cx)
     }
 
     /// `all`: the key wrapped for every member right away; `admin`: the admins' space.
@@ -3192,7 +3220,7 @@ impl CleisApp {
         reserved: bool,
         (for_contacts, unfiled, calendar): (bool, bool, bool),
         show: bool,
-        (all, admin): (bool, bool),
+        (all, admin, billing): (bool, bool, bool),
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
         // A reserved space is end-to-end (D-61).
@@ -3213,6 +3241,7 @@ impl CleisApp {
             icon: None,
             calendar,
             admin,
+            billing,
         };
         // "Uncategorized" and the calendar are everyone's: the key wrapped for each member
         // right away.
@@ -3266,6 +3295,7 @@ impl CleisApp {
         };
         if let Some(o) = s.org.as_mut() {
             o.names.insert(info.id, info.name.clone());
+            o.making.insert(info.id);
         }
         let _ = crate::sync::reload(s);
         let id = info.id;
@@ -3280,6 +3310,13 @@ impl CleisApp {
             "/v1/spaces",
             req,
             move |app, r, cx| {
+                // Kept as being made until a sync's state lists it (an answer to an earlier sync
+                // may still come without it); refused, it is not being made any more.
+                if r.is_err()
+                    && let Some(o) = app.session().and_then(|s| s.org.as_mut())
+                {
+                    o.making.remove(&id);
+                }
                 if r.is_err()
                     && let Some(s) = app.session()
                 {
@@ -4137,6 +4174,7 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
         .collect();
     let mut keep = vec![];
     for sv in &st.spaces {
+        o.making.remove(&sv.id);
         let Some(w) = &sv.wrapped else { continue };
         if !sv.members.contains(&st.me.id) {
             continue;
@@ -4172,7 +4210,7 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
         }
     }
     for id in here.keys() {
-        if !keep.contains(id) {
+        if !keep.contains(id) && !o.making.contains(id) {
             let _ = s.vault.remove_org_space(*id);
             changed = true;
         }

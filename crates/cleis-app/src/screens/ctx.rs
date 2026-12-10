@@ -17,6 +17,8 @@ use gpui_kit::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CtxTarget {
+    /// Lot 70 (D-245): a row of the Billing tab.
+    Bill(super::billing::BillTarget),
     Entry(EntryId),
     Space(SpaceId),
     Contact(ContactId),
@@ -1466,6 +1468,7 @@ pub fn menu_open(s: &Session) -> bool {
         || s.health.change.is_some()
         || s.editor.as_ref().is_some_and(|e| e.menu.is_some())
         || s.org.as_ref().is_some_and(|o| o.ui.menu.is_some())
+        || s.billing.ui.menu.is_some()
 }
 
 /// Audit U-2: below the open menu (menus are painted last), a layer that closes it when the
@@ -1521,6 +1524,7 @@ pub fn render(
 ) -> Option<AnyElement> {
     let m = s.ctx.as_ref()?;
     let (main, sub) = match m.target {
+        CtxTarget::Bill(b) => (super::billing::ctx_menu(s, b, t, cx)?, None),
         CtxTarget::Entry(id) => entry_menu(s, id, m.sub, t, cx)?,
         CtxTarget::Space(id) => space_menu(s, id, m.sub, t, cx)?,
         CtxTarget::Contact(id) => contact_menu(s, id, m.sub, t, cx)?,
@@ -3326,6 +3330,7 @@ impl CleisApp {
             lt.add_field = None;
         }
         s.library.tasks.menu = None;
+        s.billing.ui.menu = None;
         s.filter_menu = false;
         s.picked_move = false;
         s.calendar = None;
@@ -3654,6 +3659,13 @@ impl CleisApp {
         let closed = if s.agenda.cal_rename.is_some() {
             // Mockup 59i: Esc leaves the name as it was.
             s.agenda.cal_rename = None;
+            true
+        } else if s.billing.ui.menu.is_some() {
+            s.billing.ui.menu = None;
+            true
+        } else if s.billing.ui.dialog.is_some() {
+            s.billing.ui.dialog = None;
+            s.billing.ui.boxes.map.retain(|k, _| !k.starts_with("dlg."));
             true
         } else if s.ctx.is_some() {
             s.ctx = None;

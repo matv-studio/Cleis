@@ -25,7 +25,7 @@ fn group_thousands(n: i64) -> String {
     if n < 0 { format!("-{out}") } else { out }
 }
 
-fn symbol(currency: &str) -> &str {
+pub fn symbol(currency: &str) -> &str {
     match currency {
         "EUR" => "€",
         "USD" => "$",

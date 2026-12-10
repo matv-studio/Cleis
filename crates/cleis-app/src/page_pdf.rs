@@ -598,7 +598,116 @@ impl Writer {
     }
 }
 
-fn write_pdf(mut l: Layout) -> Vec<u8> {
+/// A file carried by the PDF (PDF/A-3, Factur-X): its name, MIME type, bytes, and the XMP
+/// metadata that declares it.
+pub struct Attachment {
+    pub name: String,
+    pub mime: String,
+    pub data: Vec<u8>,
+    pub xmp: String,
+}
+
+/// sRGB (CC0, saucecontrol/Compact-ICC-Profiles, by way of krilla): the output intent PDF/A
+/// asks for.
+const SRGB: &[u8] = include_bytes!("../assets/icc/sRGB-v2-magic.icc");
+
+/// A document laid out by hand (D-245: quotes and invoices): text and lines at given places,
+/// Geist embedded, A4.
+pub struct Sheet {
+    l: Layout,
+}
+
+impl Default for Sheet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Sheet {
+    pub const W: f32 = PAGE_W;
+    pub const H: f32 = PAGE_H;
+    pub fn new() -> Self {
+        Self {
+            l: Layout {
+                fonts: [Font::new(REGULAR), Font::new(BOLD), Font::new(MONO)],
+                pages: vec![vec![]],
+                y: PAGE_H - MARGIN,
+            },
+        }
+    }
+    pub fn new_page(&mut self) {
+        self.l.pages.push(vec![]);
+    }
+    pub fn width(&self, bold: bool, size: f32, text: &str) -> f32 {
+        self.l
+            .font(if bold { Face::Bold } else { Face::Regular })
+            .width(text, size)
+    }
+    /// Text whose baseline is `top` points under the page's top.
+    pub fn text(&mut self, bold: bool, size: f32, grey: f32, x: f32, top: f32, text: &str) {
+        self.l.page().push(Op::Text {
+            face: if bold { Face::Bold } else { Face::Regular },
+            size,
+            grey,
+            x,
+            y: PAGE_H - top,
+            text: text.to_owned(),
+        });
+    }
+    /// Text ending at `right`.
+    pub fn text_right(
+        &mut self,
+        bold: bool,
+        size: f32,
+        grey: f32,
+        right: f32,
+        top: f32,
+        text: &str,
+    ) {
+        let w = self.width(bold, size, text);
+        self.text(bold, size, grey, right - w, top, text);
+    }
+    /// `text` cut into lines no wider than `width`.
+    pub fn wrap(&self, bold: bool, size: f32, text: &str, width: f32) -> Vec<String> {
+        self.l.wrap(
+            if bold { Face::Bold } else { Face::Regular },
+            size,
+            text,
+            width,
+        )
+    }
+    pub fn line(&mut self, x1: f32, top1: f32, x2: f32, top2: f32, grey: f32) {
+        self.l.page().push(Op::Line {
+            x1,
+            y1: PAGE_H - top1,
+            x2,
+            y2: PAGE_H - top2,
+            grey,
+        });
+    }
+    pub fn fill(&mut self, x: f32, top: f32, w: f32, h: f32, grey: f32) {
+        self.l.page().push(Op::Rect {
+            x,
+            y: PAGE_H - top - h,
+            w,
+            h,
+            grey,
+            fill: true,
+        });
+    }
+    pub fn pages(&self) -> usize {
+        self.l.pages.len()
+    }
+    pub fn finish(self, attach: Option<Attachment>) -> Vec<u8> {
+        write_pdf_with(self.l, attach)
+    }
+}
+
+fn write_pdf(l: Layout) -> Vec<u8> {
+    write_pdf_with(l, None)
+}
+
+fn write_pdf_with(mut l: Layout, attach: Option<Attachment>) -> Vec<u8> {
     if l.pages.is_empty() {
         l.pages.push(vec![]);
     }
@@ -677,14 +786,48 @@ fn write_pdf(mut l: Layout) -> Vec<u8> {
         }
         contents.push(deflate(c.as_bytes()));
     }
-    // Objects: 1 catalog, 2 pages, 3..=17 the three fonts (5 objects each), then pages.
+    // Objects: 1 catalog, 2 pages, 3..=17 the three fonts (5 objects each), then pages; with a
+    // file attached (PDF/A-3): its stream, its specification, the XMP, the output intent's ICC.
     let first_page = 3 + 5 * 3;
-    let count = first_page + 2 * total;
+    let extra = if attach.is_some() { 4 } else { 0 };
+    let count = first_page + 2 * total + extra;
     let mut w = Writer {
         out: b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec(),
         offsets: vec![0; count],
     };
-    w.obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    match &attach {
+        None => w.obj(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        Some(a) => {
+            let base = first_page + 2 * total;
+            let (file, spec, meta, icc) = (base, base + 1, base + 2, base + 3);
+            w.obj(
+                1,
+                &format!(
+                    "<< /Type /Catalog /Pages 2 0 R /Metadata {meta} 0 R /AF [{spec} 0 R] /Names << /EmbeddedFiles << /Names [{} {spec} 0 R] >> >> /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB) /Info (sRGB IEC61966-2.1) /DestOutputProfile {icc} 0 R >>] >>",
+                    pdf_string(&a.name)
+                ),
+            );
+            let packed = deflate(&a.data);
+            w.stream(
+                file,
+                &format!(
+                    "/Type /EmbeddedFile /Subtype /{} /Filter /FlateDecode /Params << /Size {} >>",
+                    a.mime.replace('/', "#2F"),
+                    a.data.len()
+                ),
+                &packed,
+            );
+            w.obj(
+                spec,
+                &format!(
+                    "<< /Type /Filespec /F {0} /UF {0} /Desc (Factur-X) /AFRelationship /Data /EF << /F {file} 0 R /UF {file} 0 R >> >>",
+                    pdf_string(&a.name)
+                ),
+            );
+            w.stream(meta, "/Type /Metadata /Subtype /XML", a.xmp.as_bytes());
+            w.stream(icc, "/N 3", SRGB);
+        }
+    }
     let kids: Vec<String> = (0..total)
         .map(|i| format!("{} 0 R", first_page + 2 * i))
         .collect();
@@ -770,11 +913,37 @@ fn write_pdf(mut l: Layout) -> Vec<u8> {
     for n in 1..count {
         let _ = writeln!(w.out, "{:010} 00000 n ", w.offsets[n]);
     }
+    // PDF/A asks for the file's identifier.
+    let id = {
+        use sha2::Digest;
+        let h = sha2::Sha256::digest(&w.out);
+        h[..16]
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<String>()
+    };
     let _ = write!(
         w.out,
-        "trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+        "trailer\n<< /Size {count} /Root 1 0 R /ID [<{id}> <{id}>] >>\nstartxref\n{xref}\n%%EOF\n"
     );
     w.out
+}
+
+/// A PDF literal string (ASCII; others escaped as `?`).
+fn pdf_string(s: &str) -> String {
+    let mut o = String::from("(");
+    for c in s.chars() {
+        match c {
+            '(' | ')' | '\\' => {
+                o.push('\\');
+                o.push(c);
+            }
+            c if c.is_ascii() && !c.is_ascii_control() => o.push(c),
+            _ => o.push('?'),
+        }
+    }
+    o.push(')');
+    o
 }
 
 #[cfg(test)]

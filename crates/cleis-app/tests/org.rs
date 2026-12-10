@@ -3088,3 +3088,106 @@ fn work_account_and_shared_mailbox(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// Lot 70 (D-245): the Billing space against a real server. Lea makes it (its marker in the
+/// organization's calendar); its quotes and the costs (admins' space) go up; Hugo, a member
+/// outside it, knows it exists but neither opens it nor is offered the tab; added to it, he
+/// reads its quotes, never the people's costs.
+#[gpui_kit::test]
+fn billing_space_for_its_members(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    let bill = lea.update(cx, |a, cx| a.billing_create_space(cx)).unwrap();
+    sync(cx, &lea);
+    sync(cx, &lea);
+
+    lea.update(cx, |a, cx| {
+        a.bill_new_quote(None, cx);
+        a.bill_add_cost(cx);
+    });
+    sync(cx, &lea);
+
+    sync(cx, &lea);
+    session(cx, &lea, |s| {
+        assert!(
+            s.org.as_ref().unwrap().error.is_none(),
+            "the server takes Billing's records"
+        );
+        assert_eq!(cleis_app::billing::space(s), Some(bill));
+        assert_eq!(cleis_app::billing::quotes(s).len(), 1);
+        assert_eq!(cleis_app::billing::costs(s).unwrap().people.len(), 1);
+        assert!(cleis_app::billing::offered(s));
+        assert!(!s.spaces.iter().any(|x| x.id == bill), "never in the Vault");
+    });
+    // Hugo invited, outside the Billing space (the person list left open by Lea closed first).
+    act(cx, lh, |w, cx| w.press("escape", cx));
+    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    act(cx, lh, |w, cx| w.click("invite", cx));
+    act(cx, lh, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &lea, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, lh, |w, cx| w.click("invite-done", cx));
+    sync(cx, &lea);
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert_eq!(cleis_app::billing::space(s), None);
+        assert_eq!(cleis_app::billing::known_space(s), Some(bill), "its marker");
+        assert!(!cleis_app::billing::offered(s), "no tab to offer");
+        assert!(cleis_app::billing::quotes(s).is_empty());
+    });
+    // Added to the Billing space by Lea.
+    let (hugo_id, spaces) = session(cx, &lea, |s| {
+        let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
+        let m = st
+            .members
+            .iter()
+            .find(|m| m.name == "Hugo Bernard")
+            .unwrap();
+        (m.id, m.spaces.clone())
+    });
+    lea.update(cx, |a, cx| {
+        a.org_member(
+            cleis_core::org::MemberChange {
+                member: hugo_id,
+                spaces: Some(spaces.into_iter().chain([bill]).collect()),
+                ..Default::default()
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    for _ in 0..2 {
+        sync(cx, &lea);
+        sync(cx, &hugo);
+    }
+    session(cx, &hugo, |s| {
+        assert_eq!(cleis_app::billing::space(s), Some(bill));
+        assert_eq!(
+            cleis_app::billing::quotes(s).len(),
+            1,
+            "its quotes reached him"
+        );
+        assert!(
+            cleis_app::billing::costs(s).is_none(),
+            "never the people's costs"
+        );
+        assert!(!cleis_app::billing::sees_costs(s));
+    });
+}

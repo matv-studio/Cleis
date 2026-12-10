@@ -47,6 +47,8 @@ pub fn take_calendars(s: &mut Session) {
         .partition(|sp| sp.calendar);
     s.spaces = rest;
     s.agenda.spaces = cal;
+    // Lot 70 (D-245): the Billing space is never in the Vault either.
+    crate::billing::take_spaces(s);
 }
 
 /// Reads every event, task, answer, group and published calendar this vault can open (the

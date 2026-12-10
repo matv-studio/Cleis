@@ -16815,3 +16815,206 @@ fn notion_table_linked_to_contacts(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// Lot 70 (D-245): Billing from end to end. The tab is offered to the Billing space's members
+/// only; a quote made from the catalog, signed, converted, its deposit issued in sequence, paid,
+/// corrected by a credit note and the note undone; a supplier's Factur-X read into a purchase and
+/// approved; a task's time counted, then left out, on its project.
+#[gpui_kit::test]
+fn billing_quote_to_payment_and_purchase(cx: &mut TestAppContext) {
+    use cleis_core::billing::*;
+    let (_dir, h, app) = demo_open(cx);
+    // Without an organization: no Billing tab, even switched on.
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.prefs.tabs.billing = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(
+        !window_has(cx, h, "tab-Billing"),
+        "for its space's members only"
+    );
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        cleis_app::demo::billing(s);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("tab-Billing", cx));
+    act(cx, h, |w, cx| w.click("bill-projects", cx));
+    let film = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let p = cleis_app::billing::projects(s)
+            .into_iter()
+            .find(|p| p.name == "Brand film")
+            .unwrap();
+        let f = cleis_app::billing::figures_of(s, p.page);
+        // The signed quote, less the purchases, less the internal time at each one's cost.
+        assert_eq!(f.quoted, 480_000);
+        assert_eq!(f.gross(), Some(480_000 - 177_000));
+        assert!(f.net().is_some() && f.over() > 0);
+        p.page
+    });
+    assert!(window_has(cx, h, &format!("bill-project-{film}")));
+    act(cx, h, |w, cx| w.click(format!("bill-project-{film}"), cx));
+    assert!(window_has(cx, h, "bill-project-title"));
+    // A new quote: a line of the catalog, its quantity typed.
+    act(cx, h, |w, cx| w.click("bill-quotes", cx));
+    act(cx, h, |w, cx| w.click("bill-new-quote", cx));
+    let quote = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        match s.billing.ui.view {
+            cleis_app::screens::billing::View::Quote(id) => id,
+            v => panic!("{v:?}"),
+        }
+    });
+    act(cx, h, |w, cx| w.click("bl-add-q", cx));
+    act(cx, h, |w, cx| w.click("bla-cam", cx));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click(format!("bx-q.{quote}.l.1.qty"), cx));
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("2", cx);
+        w.press("enter", cx);
+    });
+    let total = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let q = cleis_app::billing::quote(s, quote).unwrap();
+        assert_eq!(q.lines[0].kind, LineKind::Section, "under its section");
+        assert_eq!(q.lines[1].qty, 2000);
+        q.totals()
+    });
+    assert_eq!(total.excl, 130_000);
+    assert_eq!(total.incl, 156_000);
+    // Signed, converted: the deposit and the balance as drafts.
+    act(cx, h, |w, cx| w.click("bq-project", cx));
+    act(cx, h, |w, cx| w.click("bpick-1", cx));
+    act(cx, h, |w, cx| w.click("bq-sign", cx));
+    act(cx, h, |w, cx| w.click("bq-convert", cx));
+    let deposit = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let mine: Vec<&Invoice> = cleis_app::billing::invoices(s)
+            .into_iter()
+            .filter(|i| i.quote == Some(quote))
+            .collect();
+        assert_eq!(mine.len(), 2, "deposit and balance");
+        let d = mine
+            .iter()
+            .find(|i| matches!(i.kind, InvoiceKind::Deposit(30)))
+            .unwrap();
+        assert!(!d.issued());
+        assert_eq!(s.billing.ui.invoice, Some(d.id));
+        d.id
+    });
+    act(cx, h, |w, cx| w.click("binv-issue", cx));
+    let number = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let d = cleis_app::billing::invoice(s, deposit).unwrap();
+        assert!(d.issued());
+        assert!(cleis_app::billing::in_sequence(s, d));
+        assert_eq!(d.totals().incl, 46_800);
+        d.number.clone()
+    });
+    assert!(number.starts_with("F-"), "{number}");
+    // Paid in full: cashed.
+    act(cx, h, |w, cx| w.click("binv-pay", cx));
+    assert!(window_has(cx, h, "bill-dlg-ok"));
+    act(cx, h, |w, cx| w.click("bill-dlg-ok", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let d = cleis_app::billing::invoice(s, deposit).unwrap();
+        assert_eq!(d.state(), InvoiceState::Cashed);
+        assert_eq!(d.paid(), 46_800);
+        assert!(s.billing.ui.dialog.is_none());
+    });
+    // Its Factur-X: the XML of the invoice inside a PDF/A-3.
+    let (name, pdf) = app
+        .read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::bill_docs::pdf_of(s, deposit)
+        })
+        .unwrap();
+    assert_eq!(name, format!("{number}.pdf"));
+    let xml = cleis_app::bill_pdf::factur_x_of(&pdf).unwrap();
+    assert!(xml.contains(&number) && xml.contains("urn:cen.eu:en16931:2017"));
+    // A credit note, as a draft; Ctrl+Z takes it away.
+    act(cx, h, |w, cx| w.click("binv-credit", cx));
+    let credits = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::billing::invoices(s)
+                .into_iter()
+                .filter(|i| i.kind == InvoiceKind::Credit(deposit))
+                .count()
+        })
+    };
+    assert_eq!(credits(cx), 1);
+    act(cx, h, |w, cx| w.click(format!("bill-inv-{deposit}"), cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(credits(cx), 0, "Ctrl+Z in Billing");
+    // A supplier's Factur-X dropped: a purchase to check, then approved.
+    let bought = app.update(cx, |a, cx| {
+        a.bill_add_file("F-2027.pdf".into(), pdf.clone(), cx)
+    });
+    act(cx, h, |w, cx| w.click("bill-purchases", cx));
+    let p = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let p = cleis_app::billing::purchase(s, bought.unwrap()).unwrap();
+        assert_eq!(p.number, number);
+        assert_eq!((p.excl, p.vat), (39_000, 7_800));
+        assert_eq!(p.supplier_name, "Example Studio SAS");
+        assert_eq!(p.status, PurchaseStatus::Received);
+        p.id
+    });
+    act(cx, h, |w, cx| w.click("bbuy-approve", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            cleis_app::billing::purchase(s, p).unwrap().status,
+            PurchaseStatus::Approved
+        );
+    });
+    // A task of the film: its time counts, then is left out of the project.
+    let (task, spent) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.page == Some(film) && k.activity.as_deref() == Some("edit"))
+            .unwrap();
+        (k.id, cleis_app::billing::figures_of(s, film).spent)
+    });
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.tab = Tab::Calendar;
+        s.agenda.detail = Some(cleis_app::screens::agenda::Detail::Task(task));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(
+        window_has(cx, h, "work-sold-bar"),
+        "sold and spent, for Billing's members"
+    );
+    act(cx, h, |w, cx| w.click("work-counts", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.agenda
+                .tasks
+                .iter()
+                .find(|k| k.id == task)
+                .unwrap()
+                .uncounted
+        );
+        assert!(cleis_app::billing::figures_of(s, film).spent < spent);
+    });
+}

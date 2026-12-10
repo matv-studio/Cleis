@@ -77,7 +77,7 @@ pub struct ContactsUi {
     pub search: Option<Entity<InputState>>,
     pub query: String,
     pub editor: Option<ContactEditor>,
-    /// 0 Details, 1 Linked, 2 History.
+    /// 0 Details, 1 Linked, 2 History, 3 Billing (70g).
     pub tab: u8,
     pub menu: Option<ContactMenu>,
     pub cards: bool,
@@ -2527,7 +2527,9 @@ fn inspector(
     // Mockup 71d (D-239): Linked only when the contact is linked somewhere (or an item is
     // being chosen for it).
     let show_linked = linked_count(s, c) > 0 || ui.menu == Some(ContactMenu::Link);
-    let shown_tab = if ui.tab == 1 && !show_linked {
+    // Lot 70 (mockup 70g): what an invoice needs of the contact, with Billing on.
+    let show_billing = super::bill_rates::contact_tab_shown(s, c);
+    let shown_tab = if ui.tab == 1 && !show_linked || ui.tab == 3 && !show_billing {
         0
     } else {
         ui.tab
@@ -2539,38 +2541,44 @@ fn inspector(
         .border_b_1()
         .border_color(t.line)
         .children(
-            ["Details", "Linked", "History"]
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| *i != 1 || show_linked)
-                .map(|(i, name)| {
-                    let on = shown_tab as usize == i;
-                    div()
-                        .id(SharedString::from(format!("ctab-{name}")))
-                        .h(px(30.))
-                        .flex()
-                        .items_center()
-                        .cursor_pointer()
-                        .border_b_2()
-                        .border_color(if on {
-                            t.primary
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .text_color(if on { t.text } else { t.text_muted })
-                        .child(tr(name))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(s) = this.session() {
-                                s.contacts_ui.tab = i as u8;
-                            }
-                            cx.notify();
-                        }))
-                        .test_support()
-                }),
+            [
+                (0usize, "Details"),
+                (3, "Billing"),
+                (1, "Linked"),
+                (2, "History"),
+            ]
+            .iter()
+            .copied()
+            .filter(|(i, _)| (*i != 1 || show_linked) && (*i != 3 || show_billing))
+            .map(|(i, name)| {
+                let on = shown_tab as usize == i;
+                div()
+                    .id(SharedString::from(format!("ctab-{name}")))
+                    .h(px(30.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .border_b_2()
+                    .border_color(if on {
+                        t.primary
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .text_color(if on { t.text } else { t.text_muted })
+                    .child(tr(name))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.contacts_ui.tab = i as u8;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support()
+            }),
         );
     let body = match shown_tab {
         1 => linked(s, c, t, cx),
         2 => history(c, t, cx),
+        3 => super::bill_rates::contact_tab(s, c, t, cx),
         _ => details(s, c, ed, t, cx),
     };
     div()

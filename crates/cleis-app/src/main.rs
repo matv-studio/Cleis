@@ -88,6 +88,8 @@ fn main() {
     let cal = value("--cal");
     let lib = value("--lib");
     let page = value("--page");
+    // Lot 70: Billing's captures (`--bill overview|projects|project|quote|…`).
+    let bill = value("--bill");
     let quick_access = flag("--quick-access") && unlocked;
     // Mockup 68b for screenshots: the small window of a fill while Cleis is locked.
     let fill_locked = flag("--fill-locked") && demo;
@@ -251,6 +253,9 @@ fn main() {
                                 cleis_app::demo::agenda_shared(s);
                             }
                             cleis_app::demo::library(s);
+                            if !no_org {
+                                cleis_app::demo::billing(s);
+                            }
                             // Calendar captures: `--cal week|month|day|tasks`.
                             if let Some(c) = cal.clone() {
                                 match c.as_str() {
@@ -391,6 +396,7 @@ fn main() {
                                 Some("calendar") => cleis_app::app::Tab::Calendar,
                                 Some("library") => cleis_app::app::Tab::Library,
                                 Some("health") => cleis_app::app::Tab::Health,
+                                Some("billing") => cleis_app::app::Tab::Billing,
                                 Some("activity") => cleis_app::app::Tab::Activity,
                                 Some("settings") => cleis_app::app::Tab::Settings,
                                 _ => cleis_app::app::Tab::Vault,
@@ -423,6 +429,7 @@ fn main() {
                                     "shortcuts" => "Shortcuts",
                                     "calendar" => "Calendar",
                                     "files" => "Library files",
+                                    "billing" => "Billing",
                                     _ => "Preferences",
                                 };
                                 if p == "server-here"
@@ -459,6 +466,9 @@ fn main() {
                     }
                     if let Some(m) = menu.as_deref() {
                         cleis_app::screens::org::demo_dialog(&mut app, m, window, cx);
+                    }
+                    if unlocked && let Some(b) = bill.as_deref() {
+                        cleis_app::demo::billing_shot(&mut app, b, window, cx);
                     }
                     if unlocked && (lib.is_some() || tab.as_deref() == Some("library")) {
                         let what = lib.clone().unwrap_or_else(|| "projects".into());

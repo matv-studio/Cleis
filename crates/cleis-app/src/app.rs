@@ -29,6 +29,8 @@ pub enum Tab {
     /// Pages and tables (0.3.0, D-151).
     Library,
     Contacts,
+    /// Lot 70 (D-245): projects, quotes, invoices, purchases; the Billing space's members.
+    Billing,
     Health,
     /// Organization activity log (screen 11): members who may audit.
     Activity,
@@ -403,6 +405,8 @@ pub struct Session {
     pub shared: crate::screens::shared_sync::SharedUi,
     /// Mockup 69d: the mailbox page of the organization shown.
     pub mailbox: crate::mailbox::MailboxUi,
+    /// Lot 70 (D-245): the Billing records and the tab's state.
+    pub billing: crate::billing::Billing,
     /// The account's menu, under its picture at the top right (mockup 40d).
     pub account_menu: bool,
     /// Mockup 46c: the profile edited under its picture.
@@ -1998,6 +2002,7 @@ impl CleisApp {
             place_menu: None,
             shared: Default::default(),
             mailbox: Default::default(),
+            billing: Default::default(),
             account_menu: false,
             profile_edit: None,
             health: Default::default(),
@@ -2089,6 +2094,7 @@ impl CleisApp {
                 "library" if t.library => Some(Tab::Library),
                 "calendar" if t.calendar => Some(Tab::Calendar),
                 "health" if t.health => Some(Tab::Health),
+                "billing" if t.billing => Some(Tab::Billing),
                 "activity" if t.activity && s.all_orgs().next().is_some() => Some(Tab::Activity),
                 _ => None,
             }
