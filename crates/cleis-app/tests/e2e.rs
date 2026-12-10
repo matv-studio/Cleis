@@ -16271,3 +16271,74 @@ fn block_flicked_lands_at_the_line(cx: &mut TestAppContext) {
     });
     assert_eq!(order(cx), ["Three", "One", "Two"], "where the line showed");
 }
+
+/// 10/12/2026 (user's request): a table's column sized by hand changes alone, the others keep
+/// the width they showed (stretched to the page or not) and stop stretching; a column dragged by
+/// its heading onto another takes its place.
+#[gpui_kit::test]
+fn table_columns_sized_and_moved_one_by_one(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let table = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Shoots")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    open_lib_page(cx, h, &app, table);
+    let fields = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&table]
+                .fields
+                .iter()
+                .map(|f| (f.id.clone(), f.width))
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = fields(cx);
+    assert!(before.len() >= 3, "{before:?}");
+    let (a, b) = (before[1].0.clone(), before[2].0.clone());
+    // The second column's edge dragged 60 px to the right (the heading under the pointer first:
+    // its row shows its controls then).
+    act(cx, h, |w, cx| w.hover(format!("lib-head-{a}"), cx));
+    act(cx, h, |w, cx| {
+        let edge = w.find(format!("lib-edge-{a}")).bounds().center();
+        let to = gpui_kit::point(edge.x + gpui_kit::px(60.), edge.y);
+        w.drag(edge, to, cx)
+    });
+    let after = fields(cx);
+    assert!(
+        after.iter().all(|(_, w)| w.is_some()),
+        "every column keeps its width: {after:?}"
+    );
+    let shown = |id: &str, v: &[(String, Option<u16>)]| v.iter().find(|x| x.0 == id).unwrap().1;
+    let wa = shown(&a, &after).unwrap();
+    let wb = shown(&b, &after).unwrap();
+    // Dragged again: only that one changes.
+    act(cx, h, |w, cx| {
+        let edge = w.find(format!("lib-edge-{a}")).bounds().center();
+        let to = gpui_kit::point(edge.x - gpui_kit::px(30.), edge.y);
+        w.drag(edge, to, cx)
+    });
+    let again = fields(cx);
+    assert!(shown(&a, &again).unwrap() < wa, "{again:?}");
+    assert_eq!(
+        shown(&b, &again),
+        Some(wb),
+        "the next column kept its width"
+    );
+    // The third column dragged by its heading onto the second: before it.
+    act(cx, h, |w, cx| {
+        w.drag_to(format!("lib-head-{b}"), format!("lib-head-{a}"), cx)
+    });
+    let order: Vec<String> = fields(cx).into_iter().map(|x| x.0).collect();
+    let (ia, ib) = (
+        order.iter().position(|x| *x == a).unwrap(),
+        order.iter().position(|x| *x == b).unwrap(),
+    );
+    assert!(ib < ia, "{order:?}");
+}

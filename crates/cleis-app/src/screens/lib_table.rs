@@ -194,10 +194,13 @@ fn default_width(k: &FieldKind) -> f32 {
 
 /// How much the columns are stretched so that a table fills the width it is given (08/12/2026,
 /// user's request: in full width, the columns take the whole screen); 1 when they are wider.
+/// 10/12/2026 (user's request): once its columns are sized by hand (every one shown has its
+/// width), a table keeps them as they are.
 fn stretch(ui: &TableUi, table: PageId, fields: &[&Field]) -> f32 {
     let sum: f32 = fields.iter().map(|f| width_of(ui, table, f)).sum();
     let room = ui.fit.borrow().get(&table).copied().unwrap_or(0.) - 40. - GUTTER - 4.;
-    if ui.resize.is_some() || sum <= 0. || room <= sum {
+    let sized = !fields.is_empty() && fields.iter().all(|f| f.width.is_some());
+    if sized || ui.resize.is_some() || sum <= 0. || room <= sum {
         1.
     } else {
         room / sum
@@ -1803,9 +1806,19 @@ fn grid(
                 )
                 .test_support(),
         );
+    // A first column sized by hand: every column keeps the width it shows (10/12/2026).
+    let bake: Vec<(String, u16)> = if fields.iter().all(|f| f.width.is_some()) {
+        vec![]
+    } else {
+        fields
+            .iter()
+            .map(|f| (f.id.clone(), (width_of(ui, id, f) * k).round() as u16))
+            .collect()
+    };
     for f in &fields {
         let w = width_of(ui, id, f) * k;
         let fid = f.id.clone();
+        let at = n.fields.iter().position(|x| x.id == f.id).unwrap_or(0);
         let menu_open = ui.field_menu.as_ref() == Some(&(id, f.id.clone()));
         // Renamed in the panel of the fields when it is open: the box is shown there only.
         let renaming = ui
@@ -1854,6 +1867,23 @@ fn grid(
                         }),
                     )
                 })
+                // 10/12/2026: a column dragged by its heading onto another takes its place.
+                .when(!locked, |d| {
+                    d.on_drag(
+                        FieldDrag {
+                            table: id,
+                            field: f.id.clone(),
+                            name: f.name.clone().into(),
+                        },
+                        |d: &FieldDrag, _, _, cx| cx.new(|_| d.clone()),
+                    )
+                    .drag_over::<FieldDrag>(|d, _, _, cx| d.bg(crate::theme::tokens(cx).selection))
+                    .on_drop(cx.listener(move |this, d: &FieldDrag, _, cx| {
+                        if d.table == id {
+                            this.move_field(id, &d.field, at, cx);
+                        }
+                    }))
+                })
                 // The edge to drag for the width, in a page too (D-154).
                 .when(!locked, |d| {
                     d.child(
@@ -1861,17 +1891,28 @@ fn grid(
                             .id(SharedString::from(format!("lib-edge-{}", f.id)))
                             .absolute()
                             .top_0()
-                            .right(px(-3.))
-                            .w(px(6.))
+                            // Inside its column (10/12/2026): the next heading, which drags its
+                            // column, no longer covers half of it.
+                            .right(px(-1.))
+                            .w(px(7.))
                             .h_full()
                             .cursor_col_resize()
                             .on_mouse_down(MouseButton::Left, {
                                 let fid = fid.clone();
+                                let bake = bake.clone();
                                 cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
                                     cx.stop_propagation();
-                                    this.start_resize(id, &fid, f32::from(ev.position.x), w, cx)
+                                    this.start_resize(
+                                        id,
+                                        &fid,
+                                        f32::from(ev.position.x),
+                                        w,
+                                        &bake,
+                                        cx,
+                                    )
                                 })
-                            }),
+                            })
+                            .test_support(),
                     )
                 })
                 .when(menu_open, |d| {
@@ -1882,7 +1923,8 @@ fn grid(
                         ),
                         px(HEAD),
                     ))
-                }),
+                })
+                .test_support(),
         );
     }
     if !locked && !embedded {
@@ -5984,7 +6026,37 @@ impl CleisApp {
         cx.notify();
     }
 
-    fn start_resize(&mut self, table: PageId, field: &str, x: f32, w: f32, cx: &mut Context<Self>) {
+    fn start_resize(
+        &mut self,
+        table: PageId,
+        field: &str,
+        x: f32,
+        w: f32,
+        bake: &[(String, u16)],
+        cx: &mut Context<Self>,
+    ) {
+        // The widths shown (stretched to the page) kept as each column's own, so that only
+        // the one dragged changes.
+        if !bake.is_empty() {
+            let fields: Vec<cleis_core::library::Field> = bake
+                .iter()
+                .filter_map(|(f, w)| {
+                    let mut x = self.field_of(table, f)?;
+                    x.width = Some(*w);
+                    Some(x)
+                })
+                .collect();
+            self.lib_change(
+                table,
+                |d| {
+                    for f in &fields {
+                        d.put_field(f)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        }
         if let Some(s) = self.session() {
             s.library.table.resize = Some((table, field.to_owned(), x, w));
             s.library.table.field_menu = None;
