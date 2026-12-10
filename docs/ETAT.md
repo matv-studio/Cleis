@@ -1,5 +1,16 @@
 # Cleis — état
 
+## 10/12/2026 fin d'après-midi (0.4.3 en brouillon, D-241 à D-243)
+- 0.4.3 étiquetée sur `89c6556` (CI verte, essais Windows et Mac OK) ; `release.ps1` 16:16 →
+  16:37, brouillon fait. Serveur du NAS à mettre à jour (sorte `clabel`).
+- Après la 0.4.3 (notes `docs/notes/v0.4.4.md`) : import Notion des images et fichiers joints
+  (D-243), colonnes liées aux contacts, membres, étiquettes, sous-listes. Exports « Workflows »
+  (onglets → sous-pages) et « Outils » (tables rangées dans leurs dossiers, colonne Contact
+  ajoutée aux Prestataires) réadaptés ; d'autres pages Notion vont suivre.
+- 0.4.3 : brouillon prêt (16:37), à publier par l'utilisateur.
+- En attente de validation : maquettes 73d-73f (compte de travail, boîte partagée), lot 70
+  (facturation), nom de la Library.
+
 ## 10/12/2026 après-midi (0.4.3 en cours, D-240)
 - Fait et poussé : tâches des projets (72a, 72b), liste des projets, sous-tâches, bloc code
   copiable, titres dépliables, dossiers médias, tableaux (largeurs et ordre des colonnes),

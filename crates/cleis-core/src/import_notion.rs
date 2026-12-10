@@ -7,12 +7,13 @@
 //! The Markdown is Notion's: `#` titles, `- [ ]` boxes, `-` lists (a list item with text under it
 //! is a toggle), `1.` numbered, `>` quotes, fenced code, `---`, `<aside>` callouts.
 
+use crate::contact::ContactKind;
 use crate::library::{
     Block, BlockKind, Cell, Choice, Field, FieldKind, NodeKind, PageDoc, Place, TITLE, View,
     ViewKind, new_id, order_between,
 };
 use crate::templates::{self, Template};
-use crate::{MemberId, PageId};
+use crate::{Contact, ContactId, MemberId, PageId};
 use std::collections::BTreeMap;
 
 /// A file of the export: its path inside it (`/`-separated) and its bytes.
@@ -27,6 +28,93 @@ pub struct Imported {
     pub pages: Vec<PageDoc>,
     pub tables: usize,
     pub rows: usize,
+    /// Files of the export shown in a page (an image, a script; 10/12/2026): the page, its
+    /// block (target `notion:<path>` until the file is kept), the file's index in the export.
+    pub attachments: Vec<Attachment>,
+}
+
+/// A file of the export placed in a page by one of its blocks.
+pub struct Attachment {
+    pub page: PageId,
+    pub block: String,
+    pub file: usize,
+    pub name: String,
+}
+
+/// `image%201.png` → `image 1.png`.
+pub fn url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(hex) = std::str::from_utf8(&b[i + 1..i + 3])
+            && let Ok(v) = u8::from_str_radix(hex, 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `a/b/../c.png` → `a/c.png`.
+fn normal_path(p: &str) -> String {
+    let mut parts: Vec<&str> = vec![];
+    for seg in p.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            x => parts.push(x),
+        }
+    }
+    parts.join("/")
+}
+
+/// The file blocks of a page's blocks (in toggles too) that name a file of the export: their
+/// target set to the file's path from the export's top, each noted to be kept.
+fn attach(
+    page: PageId,
+    dir: &str,
+    blocks: &mut [Block],
+    by_path: &BTreeMap<String, usize>,
+    out: &mut Vec<Attachment>,
+) {
+    for b in blocks.iter_mut() {
+        if b.kind == BlockKind::File
+            && let Some(href) = b.target.as_deref().and_then(|t| t.strip_prefix("notion:"))
+        {
+            let path = normal_path(&if dir.is_empty() {
+                href.to_owned()
+            } else {
+                format!("{dir}/{href}")
+            });
+            match by_path.get(&path) {
+                Some(i) => {
+                    b.target = Some(format!("notion:{path}"));
+                    out.push(Attachment {
+                        page,
+                        block: b.id.clone(),
+                        file: *i,
+                        name: path.rsplit('/').next().unwrap_or(&path).to_owned(),
+                    });
+                }
+                // Not in the export: its name stays, as text.
+                None => {
+                    b.kind = BlockKind::Text;
+                    b.text = href.rsplit('/').next().unwrap_or(href).to_owned();
+                    b.target = None;
+                }
+            }
+        }
+        attach(page, dir, &mut b.children, by_path, out);
+    }
 }
 
 /// `Title 0123…abcd` → `Title`.
@@ -95,9 +183,27 @@ pub fn import_with(
     tr: &dyn Fn(&str) -> String,
     people: &dyn Fn(&str) -> Option<MemberId>,
 ) -> Imported {
+    import_linked(files, tr, people, &|_| None)
+}
+
+/// [`import_with`], with the contacts a value stands for (10/12/2026): a column whose values are
+/// mostly contacts of Cleis (`Charly Martin - charly@example-media.com`) becomes a Contact
+/// column; a value that is no contact stays as typed.
+pub fn import_linked(
+    files: &[File],
+    tr: &dyn Fn(&str) -> String,
+    people: &dyn Fn(&str) -> Option<MemberId>,
+    contacts: &dyn Fn(&str) -> Option<ContactId>,
+) -> Imported {
     // Notion's paths: the folder of a page has the page's file name without `.md`.
     let mut md: BTreeMap<String, &File> = BTreeMap::new();
     let mut csv: BTreeMap<String, &File> = BTreeMap::new();
+    let mut by_path: BTreeMap<String, usize> = BTreeMap::new();
+    let index: BTreeMap<*const File, usize> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f as *const File, i))
+        .collect();
     let kept: Vec<(String, &File)> = files
         .iter()
         .map(|f| {
@@ -120,6 +226,9 @@ pub fn import_with(
         } else {
             format!("{}/{}", dir_of(&p), stem)
         };
+        if let Some(i) = index.get(&(f as *const File)) {
+            by_path.insert(normal_path(&p), *i);
+        }
         match ext.to_ascii_lowercase().as_str() {
             "md" => {
                 md.insert(key, f);
@@ -139,6 +248,7 @@ pub fn import_with(
         pages: vec![],
         tables: 0,
         rows: 0,
+        attachments: vec![],
     };
     // Every node by its key (path without extension).
     let mut ids: BTreeMap<String, PageId> = BTreeMap::new();
@@ -203,7 +313,17 @@ pub fn import_with(
                 .map(|(k, f)| (clean_name(stem_of(k).0), *f))
                 .collect();
             let (table, rows) = social_from(id, &title, parent, &text, &rows_md, tr, people)
-                .unwrap_or_else(|| table_from(id, &title, parent, &text, &rows_md, tr));
+                .unwrap_or_else(|| {
+                    table_from(
+                        id,
+                        &title,
+                        parent,
+                        &text,
+                        &rows_md,
+                        tr,
+                        Links { people, contacts },
+                    )
+                });
             let _ = table.set_order(next_order(parent));
             out.tables += 1;
             out.rows += rows.len();
@@ -215,7 +335,8 @@ pub fn import_with(
         }
         let Some(f) = md.get(&key) else { continue };
         let text = crate::import_csv::decode(&f.bytes);
-        let (doc_title, blocks) = parse_page(&text);
+        let (doc_title, mut blocks) = parse_page(&text);
+        attach(id, &dir, &mut blocks, &by_path, &mut out.attachments);
         let d = PageDoc::new(
             id,
             NodeKind::Page,
@@ -235,6 +356,13 @@ pub fn import_with(
     out
 }
 
+/// Who a table's values stand for: members, contacts.
+#[derive(Clone, Copy)]
+struct Links<'a> {
+    people: &'a dyn Fn(&str) -> Option<MemberId>,
+    contacts: &'a dyn Fn(&str) -> Option<ContactId>,
+}
+
 /// A database: its columns typed from the values, a row page for each line.
 fn table_from(
     id: PageId,
@@ -243,7 +371,9 @@ fn table_from(
     text: &str,
     rows_md: &BTreeMap<String, &File>,
     tr: &dyn Fn(&str) -> String,
+    links: Links,
 ) -> (PageDoc, Vec<PageDoc>) {
+    let Links { people, contacts } = links;
     let t = PageDoc::new(id, NodeKind::Table, title, parent);
     let _ = t.set_icon(Some("cleis:table"));
     let mut rdr = csv::ReaderBuilder::new()
@@ -265,8 +395,16 @@ fn table_from(
             .map(|l| l.get(i).map(String::as_str).unwrap_or(""))
             .filter(|v| !v.is_empty())
             .collect();
+        let found = values.iter().filter(|v| contacts(v).is_some()).count();
+        let members =
+            |v: &str| -> Option<Vec<MemberId>> { v.split(',').map(|n| people(n.trim())).collect() };
         let kind = if i == 0 {
             FieldKind::Title
+        } else if !values.is_empty() && values.iter().all(|v| members(v).is_some()) {
+            // Members of the organization (`Assigned to`).
+            FieldKind::People
+        } else if found > 0 && found * 2 >= values.len() {
+            FieldKind::Contact
         } else {
             guess_kind(h, &values)
         };
@@ -296,6 +434,17 @@ fn table_from(
         let _ = r.set_order(n as f64);
         for (i, f) in fields.iter().enumerate().skip(1) {
             let v = l.get(i).map(String::as_str).unwrap_or("");
+            if f.kind == FieldKind::People && !v.is_empty() {
+                let m: Vec<MemberId> = v.split(',').filter_map(|n| people(n.trim())).collect();
+                let _ = r.set_cell(&f.id, Some(&Cell::People(m)));
+                continue;
+            }
+            if f.kind == FieldKind::Contact && !v.is_empty() {
+                // Not a contact (a brand…): the name as typed (D-154).
+                let c = contacts(v).map_or_else(|| Cell::Text(v.to_owned()), Cell::Contact);
+                let _ = r.set_cell(&f.id, Some(&c));
+                continue;
+            }
             if let Some(c) = cell_for(&f.kind, v) {
                 let _ = r.set_cell(&f.id, Some(&c));
             }
@@ -322,6 +471,76 @@ fn row_blocks(r: &PageDoc, name: &str, headers: &[String], rows_md: &BTreeMap<St
     }) {
         let _ = r.insert(Place::End, b);
     }
+}
+
+/// The contact a table's value stands for (10/12/2026): its e-mail address, or its name when
+/// only one contact has it — `Charly Martin - charly@example-media.com`,
+/// `Julia Dupont (imp DELTA)`, `mailto:a@example-print.com`. A sentence, a link or two contacts
+/// stand for none.
+pub fn contact_in(v: &str, list: &[Contact]) -> Option<ContactId> {
+    let v = v.trim();
+    if v.is_empty() || v.chars().count() > 120 || v.contains('\n') {
+        return None;
+    }
+    let pieces: Vec<&str> = v
+        .split(" - ")
+        .flat_map(|p| p.split(" / "))
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    if pieces.len() > 3 {
+        return None;
+    }
+    let mut found = None;
+    for p in pieces {
+        let p = p.trim_start_matches("mailto:");
+        let id = if p.contains('@') && !p.contains(' ') {
+            list.iter()
+                .find(|c| {
+                    c.emails
+                        .iter()
+                        .any(|e| e.value.trim().eq_ignore_ascii_case(p))
+                })
+                .map(|c| c.id)
+        } else if p.contains("://") || p.split_whitespace().count() > 5 {
+            return None;
+        } else {
+            let n = name_key(p);
+            let hits: Vec<&Contact> = list
+                .iter()
+                .filter(|c| !n.is_empty() && names_of(c).contains(&n))
+                .collect();
+            (hits.len() == 1).then(|| hits[0].id)
+        };
+        match (found, id) {
+            (None, Some(i)) => found = Some(i),
+            (Some(a), Some(b)) if a != b => return None,
+            _ => {}
+        }
+    }
+    found
+}
+
+/// A name compared: no case, no accents, no `(…)`, single spaces.
+fn name_key(n: &str) -> String {
+    let cut = match n.find('(') {
+        Some(i) if i > 0 => &n[..i],
+        _ => n,
+    };
+    plain(cut).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The names a contact goes by: as shown, given then family, family then given.
+fn names_of(c: &Contact) -> Vec<String> {
+    let mut v = vec![name_key(&c.display_name())];
+    if c.kind != ContactKind::Organization {
+        v.push(name_key(&format!("{} {}", c.given, c.family)));
+        v.push(name_key(&format!("{} {}", c.family, c.given)));
+    }
+    if !c.company.is_empty() && c.given.is_empty() && c.family.is_empty() {
+        v.push(name_key(&c.company));
+    }
+    v
 }
 
 /// `État` → `etat`: a column's name or a value, compared without case or accents.
@@ -644,6 +863,27 @@ fn guess_kind(name: &str, values: &[&str]) -> FieldKind {
     if avg > 80 {
         return FieldKind::LongText;
     }
+    // Short lists, their items met on several rows (`Graphiste, Monteur`): tags (10/12/2026).
+    let items: Vec<&str> = values
+        .iter()
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .collect();
+    let mut kinds: Vec<&str> = items.clone();
+    kinds.sort();
+    kinds.dedup();
+    if values.iter().any(|v| v.contains(','))
+        && items
+            .iter()
+            .all(|x| x.chars().count() <= 30 && x.split_whitespace().count() <= 3)
+        && kinds.len() * 2 <= items.len()
+        && kinds.len() <= 30
+    {
+        return FieldKind::Multi {
+            options: kinds.iter().map(|d| Choice::new(d, None)).collect(),
+        };
+    }
     // Few short values, some repeated, or a column named like Notion's selects: a choice.
     let mut distinct: Vec<&str> = values.to_vec();
     distinct.sort();
@@ -683,6 +923,12 @@ fn cell_for(kind: &FieldKind, v: &str) -> Option<Cell> {
             .iter()
             .find(|o| o.label == v)
             .map(|o| Cell::Choice(o.id.clone())),
+        FieldKind::Multi { options } => Some(Cell::Choices(
+            v.split(',')
+                .filter_map(|x| options.iter().find(|o| o.label == x.trim()))
+                .map(|o| o.id.clone())
+                .collect(),
+        )),
         FieldKind::Number { .. } => v
             .replace([' ', '\u{a0}'], "")
             .replace(',', ".")
@@ -710,7 +956,10 @@ fn inline_of(s: &str) -> String {
         let label = &after[1..close];
         let target = &after[close + 2..close + end];
         let head = &rest[..i];
-        if target.starts_with("http://") || target.starts_with("https://") {
+        if label.is_empty() {
+            // Notion writes `[](https://…)https://…`: the empty link adds nothing.
+            out.push_str(head.strip_suffix('!').unwrap_or(head));
+        } else if target.starts_with("http://") || target.starts_with("https://") {
             out.push_str(head);
             out.push_str(&after[..close + end + 1]);
         } else {
@@ -773,6 +1022,38 @@ fn indent_of(l: &str) -> usize {
     n
 }
 
+/// `![alt](file.png)` or `[name](file.bat)` alone on its line: a file of the export shown in
+/// the page (10/12/2026). Web links and pages (`.md`, `.csv`) are not files.
+fn file_line(t: &str) -> Option<(String, String)> {
+    let t = t.trim();
+    let body = t.strip_prefix('!').unwrap_or(t);
+    let body = body.strip_prefix('[')?;
+    let close = body.rfind("](")?;
+    let href = body[close + 2..].strip_suffix(')')?;
+    let alt = &body[..close];
+    let href = url_decode(href.trim());
+    let lower = href.to_ascii_lowercase();
+    if href.is_empty()
+        || href.contains("://")
+        || lower.starts_with("mailto:")
+        || lower.ends_with(".md")
+        || lower.ends_with(".csv")
+        || !href.contains('.')
+    {
+        return None;
+    }
+    Some((alt.to_owned(), href))
+}
+
+/// A callout's icon on its own first line (`0️⃣`, `🧭`): a few characters, no letter.
+fn icon_line(t: &str) -> bool {
+    let t = t.trim();
+    !t.is_empty()
+        && t.chars().count() <= 8
+        && !t.chars().any(|c| c.is_alphabetic())
+        && !t.is_ascii()
+}
+
 fn parse_blocks(lines: &[&str]) -> Vec<Block> {
     parse_blocks_with(lines, false)
 }
@@ -817,28 +1098,77 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
             out.push(Block::new(BlockKind::Code, &code.join("\n")));
             continue;
         }
-        // Callout: <aside> … </aside>
+        // Callout: <aside> … </aside>; its icon on its first line, its text, then what it
+        // holds that a callout cannot (a picture, a toggle) after it (10/12/2026).
         if t.starts_with("<aside>") {
             flush(&mut para, &mut out);
-            let mut body = vec![t.trim_start_matches("<aside>").to_owned()];
+            let mut body: Vec<String> = vec![t.trim_start_matches("<aside>").to_owned()];
             while !body.last().is_some_and(|b| b.contains("</aside>")) && i + 1 < lines.len() {
                 i += 1;
-                body.push(lines[i].trim().to_owned());
+                body.push(lines[i].to_owned());
             }
             i += 1;
-            let text = body.join("\n").replace("</aside>", "").trim().to_owned();
-            let mut chars = text.chars();
-            let first = chars.next();
-            let mut b = Block::new(BlockKind::Callout, "");
-            match first {
-                Some(c) if !c.is_alphanumeric() && !c.is_ascii() => {
-                    b.icon = Some(c.to_string());
-                    b.text = inline_of(chars.as_str().trim());
-                }
-                _ => b.text = inline_of(&text),
+            if let Some(last) = body.last_mut() {
+                *last = last.replace("</aside>", "");
             }
+            let mut icon = None;
+            if let Some(f) = body.iter().position(|l| !l.trim().is_empty())
+                && icon_line(&body[f])
+            {
+                icon = Some(body[f].trim().to_owned());
+                body.remove(f);
+            }
+            let refs: Vec<&str> = body.iter().map(String::as_str).collect();
+            let mut inner = parse_blocks_with(&refs, apart);
+            let mut b = Block::new(BlockKind::Callout, "");
+            let mut texts: Vec<String> = vec![];
+            while inner
+                .first()
+                .is_some_and(|x| matches!(x.kind, BlockKind::Text | BlockKind::Quote))
+            {
+                texts.push(inner.remove(0).text);
+            }
+            let mut text = texts.join("\n");
+            if icon.is_none() {
+                let mut chars = text.chars();
+                if let Some(c) = chars.next()
+                    && !c.is_alphanumeric()
+                    && !c.is_ascii()
+                {
+                    icon = Some(c.to_string());
+                    text = chars.as_str().trim().to_owned();
+                }
+            }
+            // An icon at the start of the first line (`💡 Ask first`) is taken above.
+            b.icon = icon;
+            b.text = text;
             out.push(b);
+            out.extend(inner);
             continue;
+        }
+        // A file of the export (a picture, a script), its alt text possibly over several lines.
+        if !apart && (t.starts_with("![") || (t.starts_with('[') && !t.starts_with("[ ]"))) {
+            let mut joined = t.to_owned();
+            let mut j = i;
+            while !(joined.contains("](") && joined.ends_with(')'))
+                && j + 1 < lines.len()
+                && !lines[j + 1].trim().is_empty()
+                && j - i < 12
+            {
+                j += 1;
+                joined.push('\n');
+                joined.push_str(lines[j].trim());
+            }
+            if let Some((alt, href)) = file_line(&joined) {
+                flush(&mut para, &mut out);
+                let mut b = Block::new(BlockKind::File, "");
+                b.target = Some(format!("notion:{href}"));
+                // The caption Notion writes again under the picture stays there, as text.
+                let _ = alt;
+                out.push(b);
+                i = j + 1;
+                continue;
+            }
         }
         if t == "---" || t == "***" {
             flush(&mut para, &mut out);
@@ -847,6 +1177,9 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
             continue;
         }
         let heading = [
+            ("###### ", BlockKind::H3),
+            ("##### ", BlockKind::H3),
+            ("#### ", BlockKind::H3),
             ("### ", BlockKind::H3),
             ("## ", BlockKind::H2),
             ("# ", BlockKind::H1),
@@ -859,10 +1192,27 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
             i += 1;
             continue;
         }
-        if let Some(r) = t.strip_prefix("> ") {
+        // A quote: its `>` lines and the lines that follow it, up to a blank line or a `>`
+        // alone (Notion's way of ending one).
+        if t == ">" {
             flush(&mut para, &mut out);
-            out.push(Block::new(BlockKind::Quote, &inline_of(r)));
             i += 1;
+            continue;
+        }
+        if let Some(r) = t.strip_prefix('>') {
+            flush(&mut para, &mut out);
+            let mut q = vec![r.trim().to_owned()];
+            let mut j = i + 1;
+            while j < lines.len() {
+                let n = lines[j].trim();
+                if n.is_empty() || n == ">" {
+                    break;
+                }
+                q.push(n.strip_prefix('>').unwrap_or(n).trim().to_owned());
+                j += 1;
+            }
+            out.push(Block::new(BlockKind::Quote, &inline_of(&q.join("\n"))));
+            i = j;
             continue;
         }
         // List items: their indented lines are theirs.
@@ -924,6 +1274,10 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
                 b.collapsed = true;
                 b.children = children;
                 out.push(b);
+            } else if lists_only && kind.is_list() {
+                // A sub-list stays under its item (10/12/2026).
+                b.children = children;
+                out.push(b);
             } else {
                 out.push(b);
                 out.extend(children);
@@ -983,6 +1337,157 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 10/12/2026 (the user's Workflows page): pictures and scripts of the export kept as
+    /// files of the page, a callout's icon on its own line, a caption written over several
+    /// lines, `####` titles, quotes over several lines, Notion's empty links.
+    #[test]
+    fn contacts_of_a_table() {
+        use crate::{Contact, Labeled, SpaceId};
+        let space = SpaceId::new();
+        let mut a = Contact::new(space);
+        a.set_full_name("Charly Martin");
+        a.emails.push(Labeled {
+            label: "work".into(),
+            value: "charly@example-media.com".into(),
+            preferred: false,
+        });
+        let mut b = Contact::new(space);
+        b.set_full_name("Julia Dupont");
+        let mut c = Contact::new(space);
+        c.kind = ContactKind::Organization;
+        c.company = "Agence Nord".into();
+        let list = vec![a.clone(), b.clone(), c.clone()];
+        let m = |v: &str| contact_in(v, &list);
+        assert_eq!(m("Charly Martin - charly@example-media.com"), Some(a.id));
+        assert_eq!(m("mailto:CHARLY@example-media.com"), Some(a.id));
+        assert_eq!(m("Julia Dupont (imp DELTA)"), Some(b.id));
+        assert_eq!(m("dupont  julia"), Some(b.id));
+        assert_eq!(m("agence nord"), Some(c.id));
+        assert_eq!(m("Charly Martin - Julia Dupont"), None);
+        assert_eq!(
+            m("https://www.example-social.com/charly / mailto:charly@example-media.com"),
+            None
+        );
+        assert_eq!(
+            m("Très bon DA, habitué de nos clients et de nos projets depuis"),
+            None
+        );
+        let id = "0123456789abcdef0123456789abcdef";
+        let csv = "Groupe,Contact,Description\nNord,Charly Martin - charly@example-media.com,Radio\nSud,Paul Inconnu - paul@example-sud.com,TV\nEst,Julia Dupont,\n";
+        let files = vec![f(&format!("Achats {id}_all.csv"), csv)];
+        let out = import_linked(&files, &|x| x.to_owned(), &|_| None, &m);
+        let table = &out.pages[0];
+        let field = table
+            .fields()
+            .into_iter()
+            .find(|x| x.name == "Contact")
+            .unwrap();
+        assert_eq!(field.kind, FieldKind::Contact);
+        let desc = table
+            .fields()
+            .into_iter()
+            .find(|x| x.name == "Description")
+            .unwrap();
+        assert_ne!(desc.kind, FieldKind::Contact);
+        let cells: Vec<Option<Cell>> = out.pages[1..].iter().map(|r| r.cell(&field.id)).collect();
+        assert_eq!(cells[0], Some(Cell::Contact(a.id)));
+        assert_eq!(
+            cells[1],
+            Some(Cell::Text("Paul Inconnu - paul@example-sud.com".into()))
+        );
+        assert_eq!(cells[2], Some(Cell::Contact(b.id)));
+    }
+
+    #[test]
+    fn tags_people_and_sub_lists() {
+        let fab = MemberId::new();
+        let id = "0123456789abcdef0123456789abcdef";
+        let csv = "Nom,Métiers,Référent,Description\nA,\"Graphiste, Monteur\",Fab,\"Bon, rapide, sérieux et très disponible\"\nB,Graphiste,Fab,Lent\nC,\"Monteur, Cadreur\",,\"Cher, peu dispo\"\nD,Cadreur,Fab,\n";
+        let files = vec![f(&format!("Gens {id}_all.csv"), csv)];
+        let out = import_linked(
+            &files,
+            &|x| x.to_owned(),
+            &|n| (n == "Fab").then_some(fab),
+            &|_| None,
+        );
+        let fields = out.pages[0].fields();
+        let field = |n: &str| fields.iter().find(|x| x.name == n).unwrap().clone();
+        let FieldKind::Multi { options } = field("Métiers").kind else {
+            panic!("{:?}", field("Métiers").kind)
+        };
+        assert_eq!(options.len(), 3);
+        assert_eq!(field("Référent").kind, FieldKind::People);
+        assert!(!matches!(
+            field("Description").kind,
+            FieldKind::Multi { .. }
+        ));
+        let Some(Cell::Choices(a)) = out.pages[1].cell(&field("Métiers").id) else {
+            panic!()
+        };
+        assert_eq!(a.len(), 2);
+        assert_eq!(
+            out.pages[1].cell(&field("Référent").id),
+            Some(Cell::People(vec![fab]))
+        );
+        let (_, blocks) = parse_page("# P\n\n1. Étape\n    1. Oui\n    2. Non\n2. Suite\n");
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].children.len(), 2);
+        assert_eq!(blocks[0].children[1].text, "Non");
+    }
+
+    #[test]
+    fn pictures_and_files_of_the_export() {
+        let page = "# Workflows\n\n<aside>\n🧭\n\n**Hub.**\n\n- Add a tab\n</aside>\n\n#### Le tracking\n\n![Une **légende**.](image.png)\n\nUne **légende**.\n\n<aside>\n0️⃣\n\nCréez l’arborescence:\n\n![**01 COLMAP\n02 VIDEOS**](image%201.png)\n\n**01 COLMAP\n02 VIDEOS**\n\n</aside>\n\n- Script Windows.bat\n    \n    [batch_reconstruct.bat](batch_reconstruct.bat)\n    \n\n> Dans blender **File > Import**\nDans le panneau de droite\n> \n\n[](https://ffmpeg.org/download.html)https://ffmpeg.org/download.html\n";
+        let files = vec![
+            File {
+                path: "Workflows 356b56157a7380b392e7da34bc19c746.md".into(),
+                bytes: page.as_bytes().to_vec(),
+            },
+            File {
+                path: "image.png".into(),
+                bytes: vec![1],
+            },
+            File {
+                path: "image 1.png".into(),
+                bytes: vec![2],
+            },
+            File {
+                path: "batch_reconstruct.bat".into(),
+                bytes: vec![3],
+            },
+        ];
+        let out = import_with(&files, &|x| x.to_owned(), &|_| None);
+        assert_eq!(out.pages.len(), 1);
+        let names: Vec<&str> = out.attachments.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["image.png", "image 1.png", "batch_reconstruct.bat"]);
+        assert_eq!(
+            out.attachments.iter().map(|a| a.file).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        let b = out.pages[0].blocks();
+        let kinds: Vec<BlockKind> = b.iter().map(|x| x.kind).collect();
+        assert_eq!(kinds[0], BlockKind::Callout);
+        assert_eq!(b[0].icon.as_deref(), Some("🧭"));
+        assert_eq!(kinds[1], BlockKind::Bullet, "the callout's list after it");
+        assert_eq!(kinds[2], BlockKind::H3);
+        assert_eq!(kinds[3], BlockKind::File);
+        assert_eq!(b[3].target.as_deref(), Some("notion:image.png"));
+        assert_eq!(kinds[4], BlockKind::Text, "the caption");
+        assert_eq!(kinds[5], BlockKind::Callout);
+        assert_eq!(b[5].icon.as_deref(), Some("0️⃣"));
+        assert_eq!(
+            kinds[6],
+            BlockKind::File,
+            "the picture of the callout after it"
+        );
+        let toggle = b.iter().find(|x| x.kind == BlockKind::Toggle).unwrap();
+        assert_eq!(toggle.children[0].kind, BlockKind::File);
+        let quote = b.iter().find(|x| x.kind == BlockKind::Quote).unwrap();
+        assert!(quote.text.contains("Dans le panneau"), "{}", quote.text);
+        let last = b.last().unwrap();
+        assert_eq!(last.text, "https://ffmpeg.org/download.html");
+    }
 
     #[test]
     fn pasted_lines_are_blocks() {

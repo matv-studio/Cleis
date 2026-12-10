@@ -706,3 +706,7 @@ exactement ceci (seul le numéro de version change) :
   `share_label` (`SharedLabels`, sorte `clabel`), relue par `load_shared`. Import : jamais de
   champ créé d'office (`Target::NoteLine`). Champ supprimé : `ask_delete_contact_field`
   (`cfield-delete-<id>`, survol `cfield-<id>`) ; essai `contact_field_deleted_and_label_colour_shared`.
+- Import Notion, fichiers (D-243) : `Imported::attachments` (page, bloc, chemin dans l'archive) ;
+  l'appli range chaque fichier (`store_file`, `PageDoc::new_file`) puis `set_target` du bloc.
+  Essai `notion_pictures_and_files_imported` (titre unique : la démo a déjà « Workflows »).
+  Tables : `import_linked` (membres, contacts : `contact_in`, `Links`) ; aucun contact créé.

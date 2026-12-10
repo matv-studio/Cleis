@@ -16651,3 +16651,167 @@ fn project_calendar_shows_its_projects_tasks(cx: &mut TestAppContext) {
         "another table's task stays out"
     );
 }
+
+/// 10/12/2026: a Notion page's pictures and attached files come with it, as files of the page
+/// shown where they were.
+#[gpui_kit::test]
+fn notion_pictures_and_files_imported(cx: &mut TestAppContext) {
+    let (dir, h, app) = demo_open(cx);
+    let id = "356b56157a7380b392e7da34bc19c746";
+    let mut png = vec![];
+    image::RgbImage::from_pixel(4, 3, image::Rgb([200, 120, 40]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let zip_of = |files: &[(String, Vec<u8>)]| {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (n, b) in files {
+            z.start_file(n.as_str(), o).unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    };
+    let zip = zip_of(&[
+        (
+            format!("Colmap tracking {id}.md"),
+            "# Colmap tracking\n\n<aside>\n0️⃣\n\nCréez l’arborescence:\n\n![**01 COLMAP\n02 VIDEOS**](image%201.png)\n\n**01 COLMAP\n02 VIDEOS**\n\n</aside>\n\n- Script Windows.bat\n    \n    [batch_reconstruct.bat](batch_reconstruct.bat)\n"
+                .as_bytes()
+                .to_vec(),
+        ),
+        ("image 1.png".to_owned(), png.clone()),
+        ("batch_reconstruct.bat".to_owned(), b"@echo off\r\n".to_vec()),
+    ]);
+    let file = dir.path().join("Workflows.zip");
+    std::fs::write(&file, zip).unwrap();
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    let files = cleis_app::screens::library::notion_files(&[file]).unwrap();
+    let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(files.len(), 3, "{paths:?}");
+    app.update(cx, |a, cx| a.import_notion(space, None, &files, cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (page, n) = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.title == "Colmap tracking"
+                    && n.meta.kind == cleis_core::library::NodeKind::Page
+                    && n.blocks
+                        .iter()
+                        .any(|b| b.kind == cleis_core::library::BlockKind::Toggle)
+            })
+            .map(|(id, n)| (*id, n))
+            .unwrap();
+        let kids: Vec<(cleis_core::PageId, String)> = s
+            .library
+            .nodes
+            .iter()
+            .filter(|(_, x)| {
+                x.meta.parent == Some(page) && x.meta.kind == cleis_core::library::NodeKind::File
+            })
+            .map(|(id, x)| (*id, x.meta.title.clone()))
+            .collect();
+        assert_eq!(kids.len(), 2, "{kids:?}");
+        let picture = kids.iter().find(|k| k.1 == "image 1.png").unwrap().0;
+        let blocks = n.doc.blocks();
+        let shown = |b: &cleis_core::library::Block| {
+            b.kind == cleis_core::library::BlockKind::File
+                && b.target.as_deref()
+                    == Some(cleis_core::library::Target::Page(picture).key().as_str())
+        };
+        assert!(blocks.iter().any(shown), "the picture where it was");
+        assert_eq!(
+            cleis_app::screens::lib_files::read_plain(s, picture).unwrap(),
+            png,
+            "kept whole"
+        );
+        let toggle = blocks
+            .iter()
+            .find(|b| b.kind == cleis_core::library::BlockKind::Toggle)
+            .unwrap();
+        assert_eq!(
+            toggle.children[0].kind,
+            cleis_core::library::BlockKind::File
+        );
+    });
+}
+
+/// 10/12/2026: a Notion table whose column holds contacts already in Cleis is linked to them;
+/// a name that is no contact stays as typed.
+#[gpui_kit::test]
+fn notion_table_linked_to_contacts(cx: &mut TestAppContext) {
+    let (dir, h, app) = demo_open(cx);
+    let (cid, name) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .contacts
+            .iter()
+            .find(|c| !c.given.is_empty() && !c.family.is_empty())
+            .unwrap();
+        (c.id, format!("{} {}", c.given, c.family))
+    });
+    let id = "be7f54d8991044ff96796c4b3d1f4e98";
+    let csv = format!(
+        "Nom,Contact,Métiers\nStudio Nord,{name} (imp NORD),Imprimeur\nStudio Sud,Paul Inconnu - paul@example-sud.com,Graphiste\n"
+    );
+    let file = dir.path().join("Outils.zip");
+    {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file(format!("Fournisseurs {id}_all.csv"), o)
+            .unwrap();
+        z.write_all(csv.as_bytes()).unwrap();
+        z.finish().unwrap();
+    }
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    let files = cleis_app::screens::library::notion_files(&[file]).unwrap();
+    app.update(cx, |a, cx| a.import_notion(space, None, &files, cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (table, t) = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Fournisseurs")
+            .map(|(id, n)| (*id, n))
+            .unwrap();
+        let field = t
+            .doc
+            .fields()
+            .into_iter()
+            .find(|f| f.name == "Contact")
+            .unwrap();
+        assert_eq!(field.kind, cleis_core::library::FieldKind::Contact);
+        let cell = |row: &str| {
+            s.library
+                .nodes
+                .values()
+                .find(|n| n.meta.parent == Some(table) && n.meta.title == row)
+                .and_then(|n| n.doc.cell(&field.id))
+        };
+        assert_eq!(
+            cell("Studio Nord"),
+            Some(cleis_core::library::Cell::Contact(cid))
+        );
+        assert_eq!(
+            cell("Studio Sud"),
+            Some(cleis_core::library::Cell::Text(
+                "Paul Inconnu - paul@example-sud.com".into()
+            ))
+        );
+    });
+}

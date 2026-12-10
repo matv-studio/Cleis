@@ -5347,9 +5347,11 @@ pub fn notion_files(
     paths: &[std::path::PathBuf],
 ) -> Result<Vec<cleis_core::import_notion::File>, String> {
     use cleis_core::import_notion::File;
+    // 10/12/2026: every file, the pictures and attachments a page shows included (kept only
+    // when a page shows them).
     fn wanted(name: &str) -> bool {
-        let l = name.to_ascii_lowercase();
-        l.ends_with(".md") || l.ends_with(".csv") || l.ends_with(".zip")
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        !base.is_empty() && !base.starts_with('.') && !name.ends_with('/')
     }
     fn add(
         out: &mut Vec<File>,
@@ -5568,8 +5570,15 @@ impl CleisApp {
                 .collect();
             (first.len() == 1).then(|| first[0].0)
         };
-        let out =
-            cleis_core::import_notion::import_with(files, &|x| crate::i18n::tr_dynamic(x), &people);
+        // A table's column of contacts already in Cleis is linked to them (10/12/2026).
+        let list = &s.contacts;
+        let contacts = |v: &str| cleis_core::import_notion::contact_in(v, list);
+        let out = cleis_core::import_notion::import_linked(
+            files,
+            &|x| crate::i18n::tr_dynamic(x),
+            &people,
+            &contacts,
+        );
         if out.pages.is_empty() {
             s.toast = Some(tr("No Notion page in this file").into());
             cx.notify();
@@ -5598,6 +5607,37 @@ impl CleisApp {
             }
             s.library.nodes.insert(id, Node::new(space, d));
             save(s, id);
+        }
+        // 10/12/2026: the pictures and files the pages show, kept as files of their page.
+        let show = super::lib_files::file_show_view(&s.prefs.library.file_show);
+        for (k, a) in out.attachments.iter().enumerate() {
+            let Some(f) = files.get(a.file) else { continue };
+            let id = PageId::new();
+            let Ok(info) = super::lib_files::store_file(s, space, id, &a.name, &f.bytes) else {
+                continue;
+            };
+            let d = PageDoc::new_file(id, &a.name, Some(a.page), &info);
+            let ty = cleis_core::library::FileType::of(&info.ext);
+            let _ = d.set_icon(Some(&format!("cleis:{}", ty.icon())));
+            let _ = d.set_order(k as f64);
+            if let Some(m) = by {
+                let _ = d.set_author(m);
+                d.touch(Some(m));
+            }
+            s.library.nodes.insert(id, Node::new(space, d));
+            save(s, id);
+            if let Some(page) = s.library.nodes.get(&a.page) {
+                let _ = page
+                    .doc
+                    .set_target(&a.block, Some(&cleis_core::library::Target::Page(id).key()));
+                if ty != cleis_core::library::FileType::Image {
+                    let _ = page.doc.set_view(&a.block, show.as_deref());
+                }
+            }
+            if let Some(n) = s.library.nodes.get_mut(&a.page) {
+                n.refresh();
+            }
+            save(s, a.page);
         }
         if let Some(p) = parent {
             s.prefs.library.open.insert(p.to_string());

@@ -3279,6 +3279,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Vue Calendar d'un tableau (demande de 15:50) : les tâches dont le projet est une ligne montrée
   par la vue, sur leurs jours (`lib-mtask-<tâche>-<jour>`), jamais celles d'un autre tableau ;
   sans colonne date, la vue montre quand même les tâches.
+- **D-243 (10/12/2026, demande de 16:17) — import Notion : images et fichiers joints.**
+  Une image ou un lien vers un fichier local seul sur sa ligne de l'export Markdown devient un
+  fichier de la page dans la Library (bloc File visant ce fichier, aperçu pour une image,
+  vue fichier sinon) ; son texte de remplacement, même sur plusieurs lignes, ne casse plus la
+  page. Un fichier absent de l'archive reste en texte. Les encadrés Notion (`<aside>`) : la
+  ligne d'emoji devient l'icône, le texte et les citations entrent dans l'encadré, le reste
+  suit en blocs. `####` et plus profond deviennent H3 ; une citation sur plusieurs lignes reste
+  un seul bloc ; un lien sans texte `[](url)` est retiré. Cœur : `Imported::attachments`
+  (`Attachment` : page, bloc, chemin, nom) ; l'appli les range par `store_file` +
+  `PageDoc::new_file` puis vise le bloc. Pas de fichier joint quand on colle du Markdown.
+  Export de l'utilisateur réadapté à la main (onglets Notion → sous-pages) : pas d'outil.
+  Tables (demande de 16:36, export « Outils ») : une colonne dont la moitié au moins des
+  valeurs sont des contacts de Cleis devient une colonne Contact (`contact_in` : adresse
+  e-mail, ou nom porté par un seul contact, sans accents ni « (…) ») ; une valeur qui n'est
+  pas un contact reste écrite (D-154). Une colonne dont toutes les valeurs sont des membres
+  devient People. Une liste courte séparée par des virgules dont les éléments reviennent
+  devient des étiquettes (Multi). Une sous-liste reste sous son élément (elle était aplatie).
+  Aucun contact n'est créé par l'import.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
