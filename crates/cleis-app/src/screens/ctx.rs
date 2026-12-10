@@ -1632,7 +1632,7 @@ pub fn render(
             {
                 // A tick does not close the menu: several can be changed in a row.
                 r.row(
-                    plain(check_item(format!("cx-csc-{ix}"), t, label, on[ix]), cx)
+                    plain(toggle_item(format!("cx-csc-{ix}"), t, label, on[ix]), cx)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.update_prefs(
                                 |p| p.contact_shortcuts[ix] = !p.contact_shortcuts[ix],
@@ -1777,9 +1777,14 @@ pub(crate) fn check_item(
 
 /// A row with a box to tick in the place of its icon (an on / off setting: Full width,
 /// Header row), unlike [`check_item`], whose tick marks the one chosen among several.
-pub(crate) fn toggle_item(id: &'static str, t: &Tokens, label: &str, on: bool) -> Stateful<Div> {
+pub(crate) fn toggle_item(
+    id: impl Into<SharedString>,
+    t: &Tokens,
+    label: &str,
+    on: bool,
+) -> Stateful<Div> {
     div()
-        .id(id)
+        .id(gpui_kit::ElementId::Name(id.into()))
         .h(px(ROW))
         .px(px(8.))
         .flex()
@@ -2214,7 +2219,7 @@ fn sidebar_void_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
         let key = key.clone();
         // A tick does not close the menu: several can be changed in a row.
         r.row(
-            plain(check_item(format!("cx-sc-{ix}"), t, label, shown[ix]), cx)
+            plain(toggle_item(format!("cx-sc-{ix}"), t, label, shown[ix]), cx)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let key = key.clone();
                     this.update_prefs(|p| p.shortcuts.toggle(&key, ix), cx);
@@ -3042,7 +3047,7 @@ fn member_menu(
                     false,
                 )
                 .child(div().flex_1())
-                .child(super::org::check_box(t, on));
+                .child(crate::ui::tick_box(t, on));
                 sm = sm.child(if locked {
                     el.opacity(0.45)
                         .cursor_default()

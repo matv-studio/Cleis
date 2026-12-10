@@ -801,23 +801,26 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                 let menu = (b.menu.as_deref() == Some(name.as_str())).then(|| {
                     let (rename, remove) = (name.clone(), name.clone());
                     popup_below_left(
-                        menu_box(t)
-                            .relative()
-                            .min_w(px(160.))
-                            .child(
-                                menu_item("data-rename", t, Some("pen"), "Rename", false)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.browse_name(Some(rename.clone()), window, cx)
-                                    }))
-                                    .test_support(),
-                            )
-                            .child(
-                                menu_item("data-delete", t, Some("trash"), "Delete", true)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.browse_remove(remove.clone(), cx)
-                                    }))
-                                    .test_support(),
-                            ),
+                        // Audit of 09/12 (point 26): it drops in as the other menus.
+                        crate::ui::drop_in(
+                            menu_box(t)
+                                .relative()
+                                .min_w(px(160.))
+                                .child(
+                                    menu_item("data-rename", t, Some("pen"), "Rename", false)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.browse_name(Some(rename.clone()), window, cx)
+                                        }))
+                                        .test_support(),
+                                )
+                                .child(
+                                    menu_item("data-delete", t, Some("trash"), "Delete", true)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.browse_remove(remove.clone(), cx)
+                                        }))
+                                        .test_support(),
+                                ),
+                        ),
                         px(34.),
                     )
                 });

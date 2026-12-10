@@ -126,6 +126,7 @@ pub fn more_chip(o: &OrgSession, t: &Tokens, cx: &mut Context<CleisApp>) -> Opti
                                 "more",
                                 false,
                             )
+                            .tooltip(tip(tr("More")))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(o) = org_mut(this) {

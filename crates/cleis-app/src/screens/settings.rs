@@ -423,7 +423,6 @@ fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context
 /// Mockups 45a, 45b (27/11/2026): the sidebar's shortcuts as a grid, one row per shortcut, one
 /// column per vault (or every vault), a check box in each cell; Contacts' below, the same way.
 fn shortcut_rows(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    use crate::screens::org::check_box;
     const COL: f32 = 128.;
     let tabs = s.vault_tabs();
     let per_vault = p.shortcuts.per_vault(tabs);
@@ -502,7 +501,7 @@ fn shortcut_rows(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<Clei
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .child(check_box(t, on))
+            .child(crate::ui::tick_box(t, on))
     };
     let mut grid = div().pl(px(16.)).flex().flex_col().child(head(
         "Vault",

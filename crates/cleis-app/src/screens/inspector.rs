@@ -1107,7 +1107,7 @@ fn recovery_section(
                     div()
                         .id(SharedString::from(format!("rc-used-{i}")))
                         .when(edit, |d| d.cursor_pointer())
-                        .child(crate::screens::org::check_box(t, used))
+                        .child(crate::ui::tick_box(t, used))
                         .tooltip(tip(if used { "Used" } else { "Mark as used" }))
                         .when(edit, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {

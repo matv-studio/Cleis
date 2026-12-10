@@ -400,7 +400,7 @@ pub fn menu(pdf: &PdfUi, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyEl
     m = m.child(
         item(
             "pdf-select-all",
-            "check",
+            "checkbox",
             tr("Select all").to_owned(),
             "Ctrl+A",
         )

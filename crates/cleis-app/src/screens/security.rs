@@ -246,18 +246,9 @@ pub fn sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div>
                     .cursor_pointer()
                     .child(tick_box(t, on))
                     .child(icon(ico, 14., t.text_muted))
-                    .child(div().w(px(130.)).child(tr(name)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_faint)
-                            .child(if what.is_empty() {
-                                String::new()
-                            } else {
-                                tr(what).to_owned()
-                            }),
-                    )
+                    .child(div().flex_1().child(tr(name)))
+                    // Audit of 09/12 (point 24): what a part holds in its tooltip.
+                    .when(!what.is_empty(), |d| d.tooltip(tip(tr(what))))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if parts_closed(this, cx) {
                             return;

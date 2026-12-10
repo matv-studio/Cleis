@@ -1522,14 +1522,19 @@ pub struct PageDrag {
 pub struct PageGhost(pub String);
 
 impl gpui_kit::Render for PageGhost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Audit of 09/12 (point 23): the charter's colours, as the other ghosts.
+        let t = crate::theme::tokens(cx).clone();
         div()
             .px(px(8.))
             .py(px(4.))
             .rounded(RADIUS_SM)
-            .bg(gpui_kit::hsla(0., 0., 0.2, 0.9))
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
             .text_size(TEXT_SM)
-            .text_color(gpui_kit::hsla(0., 0., 0.95, 1.))
+            .text_color(t.text)
             .child(self.0.clone())
     }
 }
@@ -2907,7 +2912,7 @@ fn template_preview(s: &Session, np: &NewPage, t: &Tokens) -> Div {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(check_box(t, false))
+                        .child(crate::ui::tick_box(t, false))
                         .child(bar(w)),
                 ),
                 K::Bullet | K::Number => body.child(
@@ -3359,7 +3364,7 @@ fn options_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                 .gap(px(10.))
                 .when(i > 0, |d| d.border_t_1().border_color(t.line))
                 .cursor_pointer()
-                .child(check_box(t, on))
+                .child(crate::ui::tick_box(t, on))
                 .child(
                     div()
                         .flex_1()
@@ -3519,20 +3524,6 @@ fn opt_label(t: &Tokens, s: &str) -> Div {
         .font_weight(W_STRONG)
         .text_color(t.text_muted)
         .child(s.to_owned())
-}
-
-pub fn check_box(t: &Tokens, on: bool) -> Div {
-    div()
-        .size(px(16.))
-        .flex_none()
-        .rounded(RADIUS_SM)
-        .border_1()
-        .border_color(if on { t.accent_text } else { t.line_strong })
-        .when(on, |d| d.bg(t.accent_soft))
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(on, |d| d.child(icon("check", 12., t.accent_text)))
 }
 
 // ---------- icons (mockup Lib-Wiki) ----------

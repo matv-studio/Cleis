@@ -124,7 +124,7 @@ pub fn dialog(
             .items_center()
             .gap(px(8.))
             .cursor_pointer()
-            .child(crate::screens::org::check_box(t, on))
+            .child(crate::ui::tick_box(t, on))
             .child(tr(label))
             .tooltip(tip(tr(hint)))
     };

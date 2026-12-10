@@ -612,7 +612,7 @@ fn void_menu(
             item(
                 "cx-tbl-select-all",
                 t,
-                "check",
+                "checkbox",
                 tr("Select all rows"),
                 Some("Ctrl+A"),
                 false,

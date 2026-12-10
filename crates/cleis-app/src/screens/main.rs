@@ -2309,24 +2309,7 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
         .relative()
         .flex()
         .flex_col()
-        // Several items picked: what can be done to all of them (D-161).
-        .when(!s.customize && s.picked.len() > 1, |d| {
-            d.child(crate::ui::unfold(
-                "picked-bar",
-                picked_bar(
-                    s,
-                    "vpick",
-                    s.picked.len(),
-                    s.picked
-                        .iter()
-                        .all(|id| s.entries.iter().any(|e| e.id == *id && e.favorite)),
-                    false,
-                    t,
-                    cx,
-                ),
-            ))
-        })
-        .when(s.customize || s.picked.len() <= 1, |d| {
+        .map(|d| {
             d.child(
                 div()
                     .h(px(44.))
@@ -2503,6 +2486,21 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
             d.child(crate::ui::unfold(
                 "customize-bar",
                 div().child(edit_bar(t, cx)),
+            ))
+        })
+        // Several items picked: what can be done to all of them (D-161), in the pill of every
+        // tab, over the list (mockup 71b).
+        .when(!s.customize && s.picked.len() > 1, |d| {
+            d.child(picked_bar(
+                s,
+                "vpick",
+                s.picked.len(),
+                s.picked
+                    .iter()
+                    .all(|id| s.entries.iter().any(|e| e.id == *id && e.favorite)),
+                false,
+                t,
+                cx,
             ))
         });
     div()
@@ -3448,8 +3446,9 @@ impl CleisApp {
     }
 }
 
-/// The bar of several items or contacts picked (D-161, as the Library's ticked rows): how many,
-/// Favorite, Move to (D-192), Export (contacts), Move to trash, and the cross that lets them go.
+/// The bar of several items or contacts picked (D-161; mockup 71b: the pill of every tab, at
+/// the bottom of the list): how many, Favorite, Move to (D-192), Duplicate (items), Export
+/// (contacts), Move to trash, and the cross that lets them go.
 pub fn picked_bar(
     s: &Session,
     id: &'static str,
@@ -3460,106 +3459,95 @@ pub fn picked_bar(
     cx: &mut Context<CleisApp>,
 ) -> Div {
     let ids = |x: &str| SharedString::from(format!("{id}-{x}"));
-    div()
-        .h(px(44.))
-        .flex_none()
-        .px(px(12.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .bg(t.accent_soft.opacity(0.5))
-        .border_b_1()
-        .border_color(t.line)
-        .child(
-            div()
-                .font_weight(W_MEDIUM)
-                .text_color(t.accent_text)
-                .child(crate::trf!("{} selected", n)),
-        )
-        .child(div().w(px(8.)))
-        .child(
-            button(ids("fav"), t, BtnKind::Ghost, true)
-                .child(icon("star", 13., t.text_muted))
-                .child(if all_fav {
-                    tr("Remove from favorites")
-                } else {
-                    tr("Add to favorites")
-                })
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.picked_favorite(contacts, !all_fav, cx)),
-                )
-                .test_support(),
-        )
-        .child(
-            div()
-                .relative()
-                .child(
-                    button(ids("move"), t, BtnKind::Ghost, true)
-                        .when(s.picked_move, |d| d.bg(t.surface_active))
-                        .child(icon("folder", 13., t.text_muted))
-                        .child(tr("Move to"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(s) = this.session() {
-                                s.picked_move = !s.picked_move;
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
-                )
-                .when(s.picked_move, |d| {
-                    d.child(gpui_kit::deferred(crate::ui::drop_in(picked_move_menu(
-                        s, id, contacts, t, cx,
-                    ))))
-                }),
-        )
-        // D-183: several items duplicated at once, as rows and cards are.
-        .when(!contacts, |d| {
-            d.child(
-                button(ids("dup"), t, BtnKind::Ghost, true)
-                    .child(icon("copy", 13., t.text_muted))
-                    .child(tr("Duplicate"))
+    let mut actions = vec![
+        button(ids("fav"), t, BtnKind::Ghost, true)
+            .child(icon("star", 13., t.text_muted))
+            .child(if all_fav {
+                tr("Remove from favorites")
+            } else {
+                tr("Add to favorites")
+            })
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.picked_favorite(contacts, !all_fav, cx)),
+            )
+            .test_support()
+            .into_any_element(),
+        div()
+            .relative()
+            .child(
+                button(ids("move"), t, BtnKind::Ghost, true)
+                    .when(s.picked_move, |d| d.bg(t.surface_active))
+                    .child(icon("folder", 13., t.text_muted))
+                    .child(tr("Move to"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let ids: Vec<EntryId> = this
-                            .session()
-                            .map(|s| s.picked.iter().copied().collect())
-                            .unwrap_or_default();
-                        for id in ids {
-                            this.duplicate_entry(id, cx);
+                        if let Some(s) = this.session() {
+                            s.picked_move = !s.picked_move;
                         }
+                        cx.notify();
                     }))
                     .test_support(),
             )
-        })
-        .when(contacts, |d| {
-            d.child(
-                button(ids("vcard"), t, BtnKind::Ghost, true)
-                    .child(icon("download", 13., t.text_muted))
-                    .child(tr("Export vCard"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let ids: Vec<_> = this
-                            .session()
-                            .map(|s| s.picked_contacts.iter().copied().collect())
-                            .unwrap_or_default();
-                        this.export_vcard(ids, cx)
-                    }))
-                    .test_support(),
-            )
-        })
-        .child(
-            button(ids("trash"), t, BtnKind::Ghost, true)
-                .text_color(t.danger_text)
-                .child(icon("trash", 13., t.danger_text))
-                .child(tr("Move to trash"))
-                .on_click(cx.listener(move |this, _, _, cx| this.picked_trash(contacts, cx)))
-                .test_support(),
-        )
-        .child(div().flex_1())
-        .child(
-            icon_button(ids("clear"), t, "x", true)
-                .tooltip(tip(tr("Clear the selection")))
-                .on_click(cx.listener(|this, _, _, cx| this.unpick(cx)))
-                .test_support(),
-        )
+            .when(s.picked_move, |d| {
+                d.child(gpui_kit::deferred(crate::ui::drop_in(picked_move_menu(
+                    s, id, contacts, t, cx,
+                ))))
+            })
+            .into_any_element(),
+    ];
+    // D-183: several items duplicated at once, as rows and cards are.
+    if !contacts {
+        actions.push(
+            button(ids("dup"), t, BtnKind::Ghost, true)
+                .child(icon("copy", 13., t.text_muted))
+                .child(tr("Duplicate"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let ids: Vec<EntryId> = this
+                        .session()
+                        .map(|s| s.picked.iter().copied().collect())
+                        .unwrap_or_default();
+                    for id in ids {
+                        this.duplicate_entry(id, cx);
+                    }
+                }))
+                .test_support()
+                .into_any_element(),
+        );
+    } else {
+        actions.push(
+            button(ids("vcard"), t, BtnKind::Ghost, true)
+                .child(icon("download", 13., t.text_muted))
+                .child(tr("Export vCard"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let ids: Vec<_> = this
+                        .session()
+                        .map(|s| s.picked_contacts.iter().copied().collect())
+                        .unwrap_or_default();
+                    this.export_vcard(ids, cx)
+                }))
+                .test_support()
+                .into_any_element(),
+        );
+    }
+    actions.push(
+        button(ids("trash"), t, BtnKind::Ghost, true)
+            .text_color(t.danger_text)
+            .child(icon("trash", 13., t.danger_text))
+            .child(tr("Move to trash"))
+            .on_click(cx.listener(move |this, _, _, cx| this.picked_trash(contacts, cx)))
+            .test_support()
+            .into_any_element(),
+    );
+    crate::ui::pick_pill(
+        id,
+        t,
+        n,
+        actions,
+        icon_button(ids("clear"), t, "x", true)
+            .tooltip(tip(tr("Clear the selection")))
+            .on_click(cx.listener(|this, _, _, cx| this.unpick(cx)))
+            .test_support()
+            .into_any_element(),
+    )
 }
 
 /// The places the items (or contacts) picked can go to (D-192): one that none of them can
@@ -3585,8 +3573,9 @@ fn picked_move_menu(
             .collect()
     };
     let org_key = |sp| s.org_of(sp).map(|o| o.m.key());
+    // Above the button: the bar is at the bottom of the list (mockup 71b).
     let mut m = menu_box(t)
-        .top(px(32.))
+        .bottom(px(36.))
         .left_0()
         .w(px(240.))
         .max_h(px(360.));

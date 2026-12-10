@@ -1312,20 +1312,21 @@ pub fn place_menu(new: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             Provider::Sftp,
             cx,
         ))
-        .child(item(
-            id("folder"),
-            "folder",
-            "Folder",
-            "A folder on this computer, a network share, or one kept in step by a drive's app",
-            Provider::Folder,
-            cx,
-        ))
+        // Audit of 09/12 (point 22): the order of Add a place (GitHub, then Folder).
         .child(item(
             id("github"),
             "repo",
             "GitHub",
             "A private repository everybody's token reaches",
             Provider::GitHub,
+            cx,
+        ))
+        .child(item(
+            id("folder"),
+            "folder",
+            "Folder",
+            "A folder on this computer, a network share, or one kept in step by a drive's app",
+            Provider::Folder,
             cx,
         ))
 }

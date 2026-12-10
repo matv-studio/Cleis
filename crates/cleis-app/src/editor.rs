@@ -122,6 +122,11 @@ pub enum Menu {
 /// The text of a box, its price period in the interface language (the parser reads both).
 fn shown_text(e: &cleis_core::Entry, f: Field) -> String {
     let v = edit::text(e, f);
+    // Audit of 09/12 (point 21): a date written as everywhere else (`Jan 23, 2027`), not
+    // `2027-01-23`; the box reads both.
+    if matches!(f, Field::Renewal | Field::PlanRenewal(_)) {
+        return crate::format::iso_date(&v);
+    }
     if !matches!(f, Field::Price | Field::PlanPrice(_)) {
         return v;
     }

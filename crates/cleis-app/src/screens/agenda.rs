@@ -1786,7 +1786,7 @@ fn layer_row(
         .rounded(RADIUS_MD)
         .cursor_pointer()
         .hover(|d| d.bg(t.surface_hover))
-        .child(check(t, on, colour))
+        .child(crate::ui::tick_box_coloured(t, on, colour))
         .child(icon(ico, 14., t.text_muted))
         .child(
             div()
@@ -1813,7 +1813,7 @@ pub(super) fn tick(
         .p(px(2.))
         .m(px(-2.))
         .rounded(RADIUS_SM)
-        .child(check(t, on, colour))
+        .child(crate::ui::tick_box_coloured(t, on, colour))
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             act(this, cx)
@@ -1841,22 +1841,6 @@ pub(super) fn solo_mark(s: &Session, me: &Solo, t: &Tokens) -> Option<impl IntoE
             .text_size(TEXT_XS)
             .child(tr("only"))
     })
-}
-
-/// A square check box in a colour (the layers', the calendars').
-pub(super) fn check(t: &Tokens, on: bool, colour: Hsla) -> Div {
-    div()
-        .size(px(16.))
-        .flex_none()
-        .rounded(RADIUS_SM)
-        .border_1()
-        .border_color(if on { colour } else { t.line_strong })
-        .when(on, |d| d.bg(colour))
-        .flex()
-        .items_center()
-        .justify_center()
-        // The tick grows in (D-161).
-        .when(on, |d| d.child(crate::ui::tick_in(t.bg, 12.)))
 }
 
 fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
@@ -2121,7 +2105,7 @@ fn table_layers(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui
                 .rounded(RADIUS_MD)
                 .cursor_pointer()
                 .hover(|d| d.bg(t.surface_hover))
-                .child(check(t, on, colour))
+                .child(crate::ui::tick_box_coloured(t, on, colour))
                 .child(super::library::page_icon(
                     t,
                     icon_name.as_deref(),
@@ -2846,60 +2830,33 @@ fn card_sized(
 fn picked_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let n = s.agenda.several.len();
     let keys = |name: &str| s.prefs.app_key(name);
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom(px(16.))
-        .flex()
-        .justify_center()
-        .child(crate::ui::drop_in(
-            div()
-                .id("cal-picked")
-                .occlude()
-                .h(px(40.))
-                .px(px(6.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .rounded(RADIUS_LG)
-                .bg(t.surface_raised)
-                .border_1()
-                .border_color(t.line_strong)
-                .shadow_lg()
-                .child(
-                    div()
-                        .px(px(10.))
-                        .text_size(TEXT_SM)
-                        .font_weight(W_MEDIUM)
-                        .child(crate::trf!("{} selected", n)),
-                )
-                .child(div().w(px(1.)).h(px(20.)).bg(t.line))
-                .child(
-                    button("cal-picked-dup", t, BtnKind::Ghost, true)
-                        .child(icon("copy", 13., t.text_muted))
-                        .child(tr("Duplicate"))
-                        .tooltip(tip(keys("duplicate")))
-                        .on_click(cx.listener(|this, _, _, cx| this.picked_do(false, cx)))
-                        .test_support(),
-                )
-                .child(
-                    button("cal-picked-delete", t, BtnKind::Ghost, true)
-                        .text_color(t.danger_text)
-                        .child(icon("trash", 13., t.danger_text))
-                        .child(tr("Delete"))
-                        .tooltip(tip(keys("trash")))
-                        .on_click(cx.listener(|this, _, _, cx| this.picked_do(true, cx)))
-                        .test_support(),
-                )
-                .child(
-                    icon_button("cal-picked-clear", t, "x", true)
-                        .tooltip(tip(tr("Clear the selection")))
-                        .on_click(cx.listener(|this, _, _, cx| this.clear_picks(cx)))
-                        .test_support(),
-                )
-                .test_support(),
-        ))
+    crate::ui::pick_pill(
+        "cal-picked",
+        t,
+        n,
+        vec![
+            button("cal-picked-dup", t, BtnKind::Ghost, true)
+                .child(icon("copy", 13., t.text_muted))
+                .child(tr("Duplicate"))
+                .tooltip(tip(keys("duplicate")))
+                .on_click(cx.listener(|this, _, _, cx| this.picked_do(false, cx)))
+                .test_support()
+                .into_any_element(),
+            button("cal-picked-delete", t, BtnKind::Ghost, true)
+                .text_color(t.danger_text)
+                .child(icon("trash", 13., t.danger_text))
+                .child(tr("Delete"))
+                .tooltip(tip(keys("trash")))
+                .on_click(cx.listener(|this, _, _, cx| this.picked_do(true, cx)))
+                .test_support()
+                .into_any_element(),
+        ],
+        icon_button("cal-picked-clear", t, "x", true)
+            .tooltip(tip(tr("Clear the selection")))
+            .on_click(cx.listener(|this, _, _, cx| this.clear_picks(cx)))
+            .test_support()
+            .into_any_element(),
+    )
 }
 
 /// "All day" in the reader's language inside a card's meta.
@@ -4124,21 +4081,16 @@ fn task_check(
     task: TaskId,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
-    let ok = t.success_text;
+    // Mockup 71a: the one checkbox of Cleis, in a target as big as `size`.
     div()
         .id(id)
         .size(px(size))
         .flex_none()
-        .rounded(px(5.))
-        .border_1()
-        .border_color(if done { ok } else { t.line_strong })
-        .when(done, |d| d.bg(ok.opacity(0.16)))
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(|d| d.border_color(t.text_muted))
-        .when(done, |d| d.child(icon("check", 12., ok)))
+        .child(crate::ui::tick_box(t, done))
         .tooltip(tip(if done {
             tr("Mark as not done")
         } else {

@@ -476,20 +476,6 @@ pub fn org_mut(app: &mut CleisApp) -> Option<&mut OrgSession> {
     app.session().and_then(|s| s.org.as_mut())
 }
 
-pub fn check_box(t: &Tokens, on: bool) -> Div {
-    div()
-        .size(px(16.))
-        .flex_none()
-        .rounded(RADIUS_SM)
-        .border_1()
-        .border_color(if on { t.accent_text } else { t.line_strong })
-        .when(on, |d| d.bg(t.accent_text))
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(on, |d| d.child(icon("check", 12., t.primary_ink)))
-}
-
 pub(crate) fn head(t: &Tokens, title: &str) -> Div {
     div()
         .flex()
@@ -728,7 +714,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     false,
                 )
                 .child(div().flex_1())
-                .child(check_box(t, on))
+                .child(crate::ui::tick_box(t, on))
                 .when(locked, |d| {
                     d.opacity(0.45)
                         .tooltip(tip(tr("Reserved: its owner changes its members")))
@@ -1091,7 +1077,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 "An Admin changes the roles"
                             }))
                         })
-                        .child(check_box(t, on))
+                        .child(crate::ui::tick_box(t, on))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if fixed {
                                 return;
@@ -1402,7 +1388,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     _ => "Add a microsoft [[oidc]] provider in the server's cleis-server.toml",
                 }))
             })
-            .child(check_box(t, on && ok))
+            .child(crate::ui::tick_box(t, on && ok))
             .child(icon(ico, 16., t.text_muted))
             .child(tr(m.label()))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1431,7 +1417,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .gap(px(10.))
             .h(px(32.))
             .cursor_pointer()
-            .child(check_box(t, on))
+            .child(crate::ui::tick_box(t, on))
             .child(crate::i18n::tr_owned(label))
             .on_click(cx.listener(move |this, _, _, cx| this.org_set_policy(flip, cx)))
             .test_support()
@@ -1635,16 +1621,11 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .id(SharedString::from(format!("pol-part-{key}")))
                         .pl(px(40.))
                         .cursor_pointer()
-                        .child(check_box(t, on))
+                        .child(crate::ui::tick_box(t, on))
                         .child(icon(ico, 14., t.text_muted))
-                        .child(div().w(px(150.)).child(tr(name)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(TEXT_SM)
-                                .text_color(t.text_faint)
-                                .child(tr(what)),
-                        )
+                        .child(div().flex_1().child(tr(name)))
+                        // Audit of 09/12 (point 24): what a part holds in its tooltip.
+                        .tooltip(tip(tr(what)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.org_set_policy(move |p| p.access.parts.flip(key), cx)
                         }))
@@ -4386,23 +4367,25 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         let url = super::org_people::mailto(&to, &subject, &text);
         let body = card(t, &title)
             .child(chips)
-            .child(
-                div()
-                    .text_color(t.text_muted)
-                    .text_size(TEXT_SM)
-                    .child(match &o.ui.invite_sent {
-                        // Audit L-17: the server sent it.
-                        Some(to) => crate::trf!("Sent to {} with the server address.", to),
-                        // D-78: the folder, shared with the member, takes the place of an address.
-                        None if o.m.in_folder() => tr(
-                            "Send this code, and share the organization's folder with this person.",
-                        )
-                        .into(),
-                        None => tr("Send this code with the server address.").into(),
-                    }),
-            )
+            // Audit of 09/12 (point 24): a fact that changes (sent) stays written; how to send
+            // it goes in the code's tooltip.
+            .when_some(o.ui.invite_sent.clone(), |d, to| {
+                d.child(
+                    div()
+                        .text_color(t.text_muted)
+                        .text_size(TEXT_SM)
+                        .child(crate::trf!("Sent to {} with the server address.", to)),
+                )
+            })
             .child(
                 value_box(t)
+                    .id("invite-code-box")
+                    .tooltip(tip(if o.m.in_folder() {
+                        // D-78: the folder, shared with the member, takes the place of an address.
+                        tr("Send this code, and share the organization's folder with this person.")
+                    } else {
+                        tr("Send this code with the server address.")
+                    }))
                     .child(div().flex_1().font_family(FONT_MONO).child(code.clone()))
                     .child(
                         icon_button("copy-invite", t, "copy", true)
@@ -4480,7 +4463,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     .cursor_pointer()
                     .when(n > 0, |d| d.border_t_1().border_color(t.line))
                     .hover(|d| d.bg(t.surface_hover))
-                    .child(check_box(t, on))
+                    .child(crate::ui::tick_box(t, on))
                     .child(icon(
                         if *reserved { "lock" } else { "folder" },
                         14.,
@@ -4642,7 +4625,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                         .tooltip(tip(
                             "End-to-end; its members are changed by its owner only, other admins do not see it",
                         ))
-                        .child(check_box(t, reserved))
+                        .child(crate::ui::tick_box(t, reserved))
                         .child(tr("Reserved"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(f) = org_mut(this).and_then(|o| o.ui.new_space.as_mut()) {
@@ -4740,7 +4723,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     .items_center()
                     .gap(px(8.))
                     .cursor_pointer()
-                    .child(check_box(t, backup_first))
+                    .child(crate::ui::tick_box(t, backup_first))
                     .child(tr("Back up first"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(r) = org_mut(this).and_then(|o| o.ui.rekey.as_mut()) {
@@ -4872,7 +4855,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     .gap(px(10.))
                     .h(px(32.))
                     .cursor_pointer()
-                    .child(check_box(t, export))
+                    .child(crate::ui::tick_box(t, export))
                     .child(
                         div()
                             .id("del-org-export-l")
@@ -7831,7 +7814,7 @@ fn space_members(
                 div()
                     .id(SharedString::from(format!("sm-{key}-{space}-{mid}")))
                     .when(!off, |d| d.cursor_pointer())
-                    .child(check_box(t, on).when(off, |d| d.opacity(0.4)))
+                    .child(crate::ui::tick_box(t, on).when(off, |d| d.opacity(0.4)))
                     .when_some(why, |d, w| d.tooltip(tip(w)))
                     .when_some(act, |d, f| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
@@ -8098,7 +8081,7 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     div()
                         .id(SharedString::from(format!("reserve-{id}")))
                         .cursor_pointer()
-                        .child(check_box(t, sv.reserved))
+                        .child(crate::ui::tick_box(t, sv.reserved))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.org_reserve(id, !reserved, cx)

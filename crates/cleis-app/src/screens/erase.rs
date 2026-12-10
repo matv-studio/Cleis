@@ -111,7 +111,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     .items_center()
                     .gap(px(8.))
                     .cursor_pointer()
-                    .child(super::org::check_box(t, on))
+                    .child(crate::ui::tick_box(t, on))
                     .child(crate::trf!("Also the copy on {}", name))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(e) = this.session().and_then(|s| s.erase.as_mut()) {

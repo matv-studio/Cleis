@@ -1,9 +1,7 @@
 //! Mockups 58 (D-193): the groups an invitation names, "Add a device" (another computer of a
 //! member), and the members' groups kept by admins in Settings › Members.
 
-use super::org::{
-    DeviceForm, GroupForm, InviteForm, OrgMenu, VALIDITY, check_box, org_mut, segment,
-};
+use super::org::{DeviceForm, GroupForm, InviteForm, OrgMenu, VALIDITY, org_mut, segment};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::org::OrgSession;
@@ -428,7 +426,7 @@ pub fn group_dialog(
                 .cursor_pointer()
                 .when(n > 0, |d| d.border_t_1().border_color(t.line))
                 .hover(|d| d.bg(t.surface_hover))
-                .child(check_box(t, on))
+                .child(crate::ui::tick_box(t, on))
                 .child(super::profile::member(t, m, 22.))
                 .child(div().flex_1().truncate().child(m.name.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| {

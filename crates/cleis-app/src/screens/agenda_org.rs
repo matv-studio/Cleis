@@ -3,7 +3,7 @@
 //! People of the sidebar and their picker, groups, the Team view, the bell and the answers to
 //! invitations, and my calendar as others see it.
 
-use super::agenda::{AgendaUi, check, face_sized, faces, hue, short_date, today};
+use super::agenda::{AgendaUi, face_sized, faces, hue, short_date, today};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
@@ -368,7 +368,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     d = d.when(local, |d| {
         d.child(
             solo_look(row_base("cal-mine", t), s, &Solo::Mine, t)
-                .child(check(t, true, t.accent_text))
+                .child(crate::ui::tick_box_coloured(t, true, t.accent_text))
                 .child(div().flex_1().min_w_0().child(tr("My calendar")))
                 .children(solo_mark(s, &Solo::Mine, t))
                 .when(s.org.is_some(), |d| {
@@ -555,7 +555,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         d = d.child(
             row_base(format!("group-{gid}"), t)
                 .group(SharedString::from(format!("cal-group-row-{gid}")))
-                .child(check(t, on, t.text_muted))
+                .child(crate::ui::tick_box_coloured(t, on, t.text_muted))
                 .child(icon("users", 14., t.text_muted))
                 .child(
                     div()
@@ -654,21 +654,9 @@ fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                         d.child(div().size(px(6.)).rounded_full().bg(t.accent_text))
                     }),
             )
-            .child(
-                // D-183: the line under the choice wraps inside the box.
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(div().font_weight(W_MEDIUM).child(title))
-                    .child(
-                        div()
-                            .text_size(TEXT_XS)
-                            .text_color(t.text_muted)
-                            .child(tr(sub)),
-                    ),
-            )
+            // Audit of 09/12 (point 24): what a choice means in its tooltip, not under it.
+            .child(div().flex_1().min_w_0().font_weight(W_MEDIUM).child(title))
+            .tooltip(tip(tr(sub)))
             .on_click(cx.listener(move |this, _, _, cx| this.set_share(v, cx)))
             .test_support()
     };
@@ -682,10 +670,16 @@ fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
             .gap(px(2.))
             .child(
                 div()
+                    .id("share-menu-head")
                     .px(px(4.))
                     .pb(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
                     .font_weight(W_STRONG)
-                    .child(tr("My calendar on other screens")),
+                    .child(tr("My calendar on other screens"))
+                    .child(icon("lock", 11., t.text_muted))
+                    .tooltip(tip(tr("Private events stay hidden whatever you choose."))),
             )
             .child(option(
                 "share-members",
@@ -704,24 +698,7 @@ fn share_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 Share::Nobody,
                 tr("Nobody").into(),
                 "Your calendar stays on your screen.",
-            ))
-            .child(
-                div()
-                    .px(px(4.))
-                    .pt(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(TEXT_XS)
-                    .text_color(t.text_muted)
-                    .child(icon("lock", 11., t.text_muted))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(tr("Private events stay hidden whatever you choose.")),
-                    ),
-            ),
+            )),
     ))
     .with_priority(2)
 }
@@ -752,7 +729,7 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
             .gap(px(10.))
             .cursor_pointer()
             .hover(|d| d.bg(t.surface_hover))
-            .child(check(t, on, t.text_muted))
+            .child(crate::ui::tick_box_coloured(t, on, t.text_muted))
             .child(face_sized(s, t, &Person::Member(id), 18.))
             // 09/12/2026 (user's request): no role beside a person.
             .child(div().flex_1().min_w_0().child(m.name.clone()))
@@ -839,7 +816,7 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
                         }))
                         .test_support(),
                 )
-                .child(check(t, on, t.text_muted))
+                .child(crate::ui::tick_box_coloured(t, on, t.text_muted))
                 .child(icon("users", 14., t.text_muted))
                 .child(div().flex_1().font_weight(W_MEDIUM).child(g.name.clone()))
                 .child(faces(s, t, &ppl))

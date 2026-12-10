@@ -759,9 +759,8 @@ pub fn blocks(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cl
             .id("lib-page-end")
             .h(px(80.))
             .cursor_text()
-            .drag_over::<super::library::PageDrag>(|d, _, _, _| {
-                d.border_t_2()
-                    .border_color(gpui_kit::hsla(0.11, 0.6, 0.5, 1.))
+            .drag_over::<super::library::PageDrag>(|d, _, _, cx| {
+                d.border_t_2().border_color(crate::theme::tokens(cx).focus)
             })
             .on_drop(
                 cx.listener(move |this, d: &super::library::PageDrag, _, cx| {
@@ -972,7 +971,7 @@ fn block_row(
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .child(super::library::check_box(t, b.checked))
+                    .child(crate::ui::tick_box(t, b.checked))
                     .when(has_task, |d| {
                         d.tooltip(|window, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(tr("Also in the calendar"))
@@ -1439,9 +1438,8 @@ fn block_row(
             },
         )
         // A page dragged from the sidebar: a link to it under this block (D-153).
-        .drag_over::<super::library::PageDrag>(|d, _, _, _| {
-            d.border_b_2()
-                .border_color(gpui_kit::hsla(0.11, 0.6, 0.5, 1.))
+        .drag_over::<super::library::PageDrag>(|d, _, _, cx| {
+            d.border_b_2().border_color(crate::theme::tokens(cx).focus)
         })
         .on_drop({
             let bid = bid.clone();
@@ -2256,7 +2254,7 @@ fn tasks_block(s: &Session, page: PageId, t: &Tokens, cx: &mut Context<CleisApp>
                     div()
                         .id(SharedString::from(format!("lib-task-check-{kid}")))
                         .cursor_pointer()
-                        .child(super::library::check_box(t, k.done.is_some()))
+                        .child(crate::ui::tick_box(t, k.done.is_some()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.toggle_task(kid, cx)
@@ -2328,7 +2326,7 @@ fn tasks_block(s: &Session, page: PageId, t: &Tokens, cx: &mut Context<CleisApp>
                 .gap(px(10.))
                 .border_t_1()
                 .border_color(t.line)
-                .child(super::library::check_box(t, false))
+                .child(crate::ui::tick_box(t, false))
                 .child(
                     div().flex_1().child(
                         gpui_kit::component::input::Input::new(&input)

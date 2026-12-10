@@ -1014,6 +1014,7 @@ fn shared_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 "more",
                                 true,
                             )
+                            .tooltip(tip(tr("More")))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_place_menu(&menu_key, cx)
                             }))

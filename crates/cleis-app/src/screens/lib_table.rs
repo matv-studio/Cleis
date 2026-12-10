@@ -2,7 +2,7 @@
 //! a table's views (rows, rows by person, cards by status, the month by date), its fields and
 //! values edited in place, a row's page with its values at the top, a table shown in a page.
 
-use super::library::{Node, check_box, page_icon, rows_of, title_of};
+use super::library::{Node, page_icon, rows_of, title_of};
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
@@ -479,6 +479,7 @@ pub fn table_page(
             div()
                 .flex_1()
                 .min_w_0()
+                .relative()
                 .flex()
                 .flex_col()
                 .child(area)
@@ -526,6 +527,7 @@ pub fn embedded(
     let _ = page;
     div()
         .w_full()
+        .relative()
         .flex()
         .flex_col()
         .py(px(6.))
@@ -2029,50 +2031,40 @@ fn grid(
         })
 }
 
-/// Under the rows ticked: how many, Duplicate, Delete, and the cross that unticks them.
+/// Over the rows ticked (mockup 71b): how many, Duplicate, Move to trash, the cross.
 fn tick_bar(table: PageId, n: usize, locked: bool, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    div()
-        .h(px(36.))
-        .pl(px(GUTTER))
-        .pr(px(12.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .bg(t.accent_soft.opacity(0.5))
-        .border_b_1()
-        .border_color(t.line)
-        .child(
-            div()
-                .font_weight(W_MEDIUM)
-                .text_color(t.accent_text)
-                .child(crate::trf!("{} selected", n)),
-        )
-        .child(div().w(px(8.)))
-        .when(!locked, |d| {
-            d.child(
-                button("lib-ticked-dup", t, BtnKind::Ghost, true)
-                    .child(icon("copy", 13., t.text_muted))
-                    .child(tr("Duplicate"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.duplicate_ticked(table, cx)))
-                    .test_support(),
-            )
-            .child(
-                button("lib-ticked-delete", t, BtnKind::Ghost, true)
-                    .text_color(t.danger_text)
-                    .child(icon("trash", 13., t.danger_text))
-                    // D-183: the rows go to the Library's trash, as items and contacts do.
-                    .child(tr("Move to trash"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.trash_ticked(table, cx)))
-                    .test_support(),
-            )
-        })
-        .child(div().flex_1())
-        .child(
-            icon_button("lib-ticked-clear", t, "x", true)
-                .tooltip(tip(tr("Clear the selection")))
-                .on_click(cx.listener(move |this, _, _, cx| this.untick_rows(cx)))
-                .test_support(),
-        )
+    let mut actions = vec![];
+    if !locked {
+        actions.push(
+            button("lib-ticked-dup", t, BtnKind::Ghost, true)
+                .child(icon("copy", 13., t.text_muted))
+                .child(tr("Duplicate"))
+                .on_click(cx.listener(move |this, _, _, cx| this.duplicate_ticked(table, cx)))
+                .test_support()
+                .into_any_element(),
+        );
+        actions.push(
+            button("lib-ticked-delete", t, BtnKind::Ghost, true)
+                .text_color(t.danger_text)
+                .child(icon("trash", 13., t.danger_text))
+                // D-183: the rows go to the Library's trash, as items and contacts do.
+                .child(tr("Move to trash"))
+                .on_click(cx.listener(move |this, _, _, cx| this.trash_ticked(table, cx)))
+                .test_support()
+                .into_any_element(),
+        );
+    }
+    crate::ui::pick_pill(
+        "lib-ticked",
+        t,
+        n,
+        actions,
+        icon_button("lib-ticked-clear", t, "x", true)
+            .tooltip(tip(tr("Clear the selection")))
+            .on_click(cx.listener(move |this, _, _, cx| this.untick_rows(cx)))
+            .test_support()
+            .into_any_element(),
+    )
 }
 
 /// Rows grouped by a field: people (a row in each of its people's groups) or a choice.
@@ -2432,7 +2424,7 @@ pub fn cell_view(
         },
         FieldKind::Checkbox => {
             let on = matches!(value, Some(Cell::Bool(true)));
-            check_box(t, on).into_any_element()
+            crate::ui::tick_box(t, on).into_any_element()
         }
         FieldKind::Date => match value {
             Some(Cell::Date(d)) => div()
@@ -3018,7 +3010,7 @@ fn picker(
                         .when(on && !multi, |d| d.bg(t.surface_active))
                         .when(sel, |d| d.bg(t.surface_hover))
                         .hover(|d| d.bg(t.surface_hover))
-                        .when(multi, |d| d.child(check_box(t, on)))
+                        .when(multi, |d| d.child(crate::ui::tick_box(t, on)))
                         .child(choice_chip(t, o))
                         .group(SharedString::from(format!("lpick-{}", o.id)))
                         // Mockup 68c2: the label's menu, by a right-click or its "…".
@@ -3146,7 +3138,7 @@ fn picker(
                                 .cursor_pointer()
                                 .when(sel, |d| d.bg(t.surface_hover))
                                 .hover(|d| d.bg(t.surface_hover))
-                                .child(check_box(t, checked))
+                                .child(crate::ui::tick_box(t, checked))
                                 .child(page_icon(t, ic.as_deref(), NodeKind::Page, 14.))
                                 .child(div().flex_1().truncate().child(title))
                                 .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
@@ -3208,7 +3200,7 @@ fn picker(
                         .cursor_pointer()
                         .when(sel, |d| d.bg(t.surface_hover))
                         .hover(|d| d.bg(t.surface_hover))
-                        .child(check_box(t, on))
+                        .child(crate::ui::tick_box(t, on))
                         .child(super::agenda::tiny_face(
                             s,
                             t,
@@ -3281,7 +3273,8 @@ fn picker(
         }
         _ => {}
     }
-    key_nav(m, cx).into_any_element()
+    // Audit of 09/12 (point 25): it drops in as the table's other menus.
+    crate::ui::drop_in(key_nav(m, cx)).into_any_element()
 }
 
 /// The lines of a cell's picker, scrolled by the keyboard (D-184).
@@ -3394,8 +3387,8 @@ fn field_menu(
     }
     if let Some(v) = v {
         for (asc, label, ico) in [
-            (true, tr("Sort ascending"), "arrowR"),
-            (false, tr("Sort descending"), "arrowR"),
+            (true, tr("Sort ascending"), "arrowU"),
+            (false, tr("Sort descending"), "arrowD"),
         ] {
             let fid = fid.clone();
             let vid = v.id.clone();

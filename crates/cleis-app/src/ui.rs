@@ -2277,32 +2277,42 @@ pub fn tick_box_some(t: &Tokens, on: bool, some: bool) -> Div {
     tick_box_with(t, on, some, t.line_strong)
 }
 
-fn tick_box_with(t: &Tokens, on: bool, some: bool, off_border: Hsla) -> Div {
+fn tick_box_with(t: &Tokens, on: bool, some: bool, _off_border: Hsla) -> Div {
+    tick_box_in(t, on, some, t.accent_text, t.bg)
+}
+
+/// The one checkbox of Cleis (mockup 71a, 10/12/2026): 16 px, 4 px corners; off, a faint
+/// border; on, filled, its tick growing in (D-161); some ticked, a dash.
+fn tick_box_in(t: &Tokens, on: bool, some: bool, fill: Hsla, ink: Hsla) -> Div {
     div()
-        .size(px(14.))
+        .size(px(16.))
         .flex_none()
-        .rounded(px(3.))
+        .rounded(RADIUS_SM)
         .border_1()
-        .border_color(if on || some {
-            t.accent_text
-        } else {
-            off_border
-        })
-        .when(on, |d| d.bg(t.accent_text))
+        .border_color(if on || some { fill } else { t.text_faint })
+        .when(on, |d| d.bg(fill))
         .flex()
         .items_center()
         .justify_center()
-        // The tick grows in (D-161).
-        .when(on, |d| d.child(tick_in(t.bg, 11.)))
+        .when(on, |d| d.child(tick_in(ink, 12.)))
         .when(some && !on, |d| {
-            d.child(div().w(px(7.)).h(px(2.)).rounded_full().bg(t.accent_text))
+            d.child(div().w(px(8.)).h(px(2.)).rounded_full().bg(fill))
         })
 }
 
-/// The box of an on / off entry of a menu: its border drawn in `text_faint`, to be seen on
-/// the menu's raised surface.
+/// The box of an on / off entry of a menu, or of any choice ticked.
 pub fn tick_box(t: &Tokens, on: bool) -> Div {
-    tick_box_with(t, on, false, t.text_faint)
+    tick_box_in(t, on, false, t.accent_text, t.bg)
+}
+
+/// The box in a calendar's or a person's colour (their row in the Calendar's sidebar).
+pub fn tick_box_coloured(t: &Tokens, on: bool, colour: Hsla) -> Div {
+    let ink = if colour.l > 0.62 {
+        t.bg
+    } else {
+        gpui_kit::white()
+    };
+    tick_box_in(t, on, false, colour, ink)
 }
 
 /// What Enter does on a line of a picker.
@@ -2644,4 +2654,51 @@ pub fn corner_caps(radius: f32, outside: Hsla, line: Hsla) -> impl IntoElement {
     .bottom(px(-1.))
     .left(px(-1.))
     .right(px(-1.))
+}
+
+/// The bar of things picked together (mockup 71b, 10/12/2026), the same in every tab: floating
+/// at the bottom centre of the list it acts on (its parent is `relative`), over the rows, the
+/// toolbar left in view. How many, a line, the actions, a line, the cross.
+pub fn pick_pill(
+    id: &'static str,
+    t: &Tokens,
+    n: usize,
+    actions: Vec<AnyElement>,
+    clear: AnyElement,
+) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(16.))
+        .flex()
+        .justify_center()
+        .child(drop_in(
+            div()
+                .id(id)
+                .occlude()
+                .h(px(40.))
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .rounded(RADIUS_LG)
+                .bg(t.surface_raised)
+                .border_1()
+                .border_color(t.line_strong)
+                .shadow_lg()
+                .child(
+                    div()
+                        .px(px(10.))
+                        .text_size(TEXT_SM)
+                        .font_weight(W_MEDIUM)
+                        .whitespace_nowrap()
+                        .child(crate::trf!("{} selected", n)),
+                )
+                .child(div().w(px(1.)).h(px(20.)).bg(t.line))
+                .children(actions)
+                .child(div().w(px(1.)).h(px(20.)).bg(t.line))
+                .child(clear)
+                .test_support(),
+        ))
 }

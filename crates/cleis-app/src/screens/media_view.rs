@@ -1083,8 +1083,9 @@ fn sound_el(
                         .rounded(RADIUS_LG)
                         .bg(gpui_kit::linear_gradient(
                             135.,
-                            gpui_kit::linear_color_stop(gpui_kit::rgb(0x4F63D9), 0.),
-                            gpui_kit::linear_color_stop(gpui_kit::rgb(0x8E4FCB), 1.),
+                            // Audit of 09/12 (point 23): the accent's, not colours of its own.
+                            gpui_kit::linear_color_stop(t.primary, 0.),
+                            gpui_kit::linear_color_stop(t.primary.opacity(0.55), 1.),
                         ))
                         .flex()
                         .items_center()

@@ -1923,32 +1923,31 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         div()
             .flex_1()
             .min_w_0()
+            .relative()
             .flex()
             .flex_col()
-            // Several contacts picked: what can be done to all of them (D-161).
-            .when(s.picked_contacts.len() > 1, |d| {
-                d.child(crate::ui::unfold(
-                    "cpicked-bar",
-                    super::main::picked_bar(
-                        s,
-                        "cpick",
-                        s.picked_contacts.len(),
-                        s.picked_contacts
-                            .iter()
-                            .all(|id| s.contacts.iter().any(|c| c.id == *id && c.favorite)),
-                        true,
-                        t,
-                        cx,
-                    ),
-                ))
-            })
-            .when(s.picked_contacts.len() <= 1, |d| d.child(toolbar))
+            .child(toolbar)
             .child(body)
             // D-184: Customize's bar at the bottom, as the Library's bar of rows picked.
             .when(s.customize, |d| {
                 d.child(crate::ui::unfold(
                     "ccustomize-bar",
                     div().child(customize_bar(t, cx)),
+                ))
+            })
+            // Several contacts picked: what can be done to all of them (D-161), in the pill
+            // of every tab, over the list (mockup 71b).
+            .when(!s.customize && s.picked_contacts.len() > 1, |d| {
+                d.child(super::main::picked_bar(
+                    s,
+                    "cpick",
+                    s.picked_contacts.len(),
+                    s.picked_contacts
+                        .iter()
+                        .all(|id| s.contacts.iter().any(|c| c.id == *id && c.favorite)),
+                    true,
+                    t,
+                    cx,
                 ))
             })
             .into_any_element()
@@ -3527,6 +3526,7 @@ fn mail_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 "more",
                                 true,
                             )
+                            .tooltip(tip(tr("More")))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(s) = this.session() {
