@@ -1040,7 +1040,54 @@ fn read_calendar(
 }
 
 /// Every account read now (Outlook and Google): Cleis' changes sent first, then each calendar.
+/// 10/12/2026: an account kept in the vault (signed in on this computer or another) whose
+/// calendars are missing from the settings (a sync took back the list written elsewhere): its
+/// calendars listed again, once per session.
+fn restore_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
+    let Some(s) = app.session() else { return };
+    let mut found = vec![];
+    for (p, prefix) in [
+        (Provider::Microsoft, "outlook:"),
+        (Provider::Google, "gcal:"),
+    ] {
+        for key in s.vault.setting_names(prefix).unwrap_or_default() {
+            let Some(acc) = s
+                .vault
+                .org_setting::<Option<Account>>(&key)
+                .ok()
+                .flatten()
+                .flatten()
+            else {
+                continue;
+            };
+            let listed = s
+                .prefs
+                .calendar
+                .outside
+                .iter()
+                .any(|c| c.provider() == Some(p) && c.account() == Some(acc.account.as_str()));
+            if !listed
+                && !acc.refresh.is_empty()
+                && s.agenda.outside_busy.insert(format!("restore:{key}"))
+            {
+                found.push((p, acc));
+            }
+        }
+    }
+    for (p, acc) in found {
+        let g = cloud::Grant {
+            refresh: acc.refresh.clone(),
+            account: acc.account.clone(),
+            ..Default::default()
+        };
+        adopt(app, p, g, acc.api.clone(), cx);
+    }
+}
+
 pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
+    if !crate::screens::org_move::shown() {
+        restore_accounts(app, cx);
+    }
     let Some(s) = app.session() else { return };
     let today = crate::screens::agenda::today();
     let (from, to) = (today - BACK, today + AHEAD);

@@ -576,6 +576,16 @@ impl Preferences {
         self.stamps = stamps;
     }
 
+    /// When a setting was last changed: its own stamp, or that of the group it belongs to
+    /// (stamps written before 10/12/2026 dated a whole group such as `calendar`).
+    fn stamp_of(&self, k: &str) -> i64 {
+        self.stamps
+            .get(k)
+            .or_else(|| k.split_once('.').and_then(|(g, _)| self.stamps.get(g)))
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// The settings of two computers put together after a sync: each one from the side that
     /// changed it last (`theirs` on a tie: the copy the sync kept).
     pub fn merged(mine: &Preferences, theirs: &Preferences) -> Preferences {
@@ -583,29 +593,64 @@ impl Preferences {
         let mut out = t.clone();
         let mut stamps = theirs.stamps.clone();
         for (k, v) in m {
-            let sm = mine.stamps.get(&k).copied().unwrap_or(0);
-            let st = theirs.stamps.get(&k).copied().unwrap_or(0);
+            let sm = mine.stamp_of(&k);
+            let st = theirs.stamp_of(&k);
             if sm > st {
                 out.insert(k.clone(), v);
                 stamps.insert(k, sm);
             }
         }
-        let mut p: Preferences = serde_json::from_value(serde_json::Value::Object(out))
+        let mut p: Preferences = serde_json::from_value(serde_json::Value::Object(nest(out)))
             .unwrap_or_else(|_| theirs.clone());
         p.stamps = stamps;
         p
     }
 }
 
-/// The settings by name, as saved (stamps left out).
+/// Groups of settings merged one setting at a time (10/12/2026: the Calendar's view changed on
+/// one computer took back the accounts or the sharing chosen on another, the whole group being
+/// dated at once): `calendar.share`, `calendar.outside`…
+const GROUPS: &[&str] = &["calendar", "library", "autofill", "tabs", "profile"];
+
+/// The settings by name, as saved (stamps left out); those of a group as `group.name`.
 fn fields(p: &Preferences) -> serde_json::Map<String, serde_json::Value> {
     match serde_json::to_value(p) {
         Ok(serde_json::Value::Object(mut m)) => {
             m.remove("stamps");
+            for g in GROUPS {
+                if let Some(serde_json::Value::Object(inner)) = m.remove(*g) {
+                    for (k, v) in inner {
+                        m.insert(format!("{g}.{k}"), v);
+                    }
+                }
+            }
             m
         }
         _ => Default::default(),
     }
+}
+
+/// `fields` put back together.
+fn nest(
+    flat: serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut out = serde_json::Map::new();
+    for (k, v) in flat {
+        match k.split_once('.').filter(|(g, _)| GROUPS.contains(g)) {
+            Some((g, name)) => {
+                let entry = out
+                    .entry(g.to_owned())
+                    .or_insert_with(|| serde_json::Value::Object(Default::default()));
+                if let serde_json::Value::Object(o) = entry {
+                    o.insert(name.to_owned(), v);
+                }
+            }
+            None => {
+                out.insert(k, v);
+            }
+        }
+    }
+    out
 }
 
 impl Default for Preferences {
@@ -832,6 +877,31 @@ mod tests {
         c.stamp_from(&m, 300);
         assert_eq!(Preferences::merged(&m, &c).start_in, "library");
         assert_eq!(Preferences::merged(&c, &m).start_in, "library");
+    }
+
+    /// 10/12/2026: inside the Calendar's settings too, each computer keeps what it changed
+    /// (the view switched on one, an account's sharing on the other); old whole-group stamps
+    /// still count.
+    #[test]
+    fn calendar_settings_of_two_computers_merge() {
+        let mut base = Preferences::default();
+        base.stamps.insert("calendar".into(), 50);
+        let mut a = base.clone();
+        a.calendar.share = crate::work::Share::Busy;
+        a.stamp_from(&base, 100);
+        let mut b = base.clone();
+        b.calendar.span = "month".into();
+        b.stamp_from(&base, 200);
+        let m = Preferences::merged(&a, &b);
+        assert_eq!(m.calendar.share, crate::work::Share::Busy);
+        assert_eq!(m.calendar.span, "month");
+        let m2 = Preferences::merged(&b, &a);
+        assert_eq!(m2.calendar.share, crate::work::Share::Busy);
+        assert_eq!(m2.calendar.span, "month");
+        // A computer with only the old stamp of the whole group gives way to a newer setting.
+        let mut old = base.clone();
+        old.calendar.span = "day".into();
+        assert_eq!(Preferences::merged(&old, &b).calendar.span, "month");
     }
 
     #[test]

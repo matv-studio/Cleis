@@ -400,6 +400,15 @@ impl Vault {
     pub fn set_org_setting<T: serde::Serialize>(&self, key: &str, v: &T) -> Result<()> {
         self.set_setting(key, v)
     }
+
+    /// The names of the settings starting with `prefix` (their values stay sealed).
+    pub fn setting_names(&self, prefix: &str) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT key FROM settings WHERE substr(key, 1, length(?1)) = ?1")?;
+        let rows = st.query_map([prefix], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
 }
 
 #[cfg(test)]
