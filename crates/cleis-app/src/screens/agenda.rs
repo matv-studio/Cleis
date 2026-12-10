@@ -330,6 +330,13 @@ pub struct UndoStep {
     /// Those of `events` / `tasks` that were in the trash in this state (redo of a deletion).
     pub trashed_events: Vec<EventId>,
     pub trashed_tasks: Vec<TaskId>,
+    /// Audit of 09/12 (bug 5): a group of people as it was (`None`: not there).
+    pub groups: Vec<(cleis_core::GroupId, Option<cleis_core::work::Group>)>,
+    /// My answer to an invitation as it was (the event, me, its space).
+    pub replies: Vec<(
+        (EventId, cleis_core::MemberId, cleis_core::SpaceId),
+        Option<cleis_core::work::Reply>,
+    )>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3566,18 +3573,40 @@ fn hour_column(
             );
         }
     }
+    // Audit of 09/12 (point 11): a card stretches over the lanes to its right that are free
+    // while it lasts (as in Google Calendar), and a narrow one tells its title and hours on
+    // hover.
+    let spans: Vec<(u16, u16, usize)> = placed.iter().map(|p| (p.1, p.2, p.3)).collect();
     for (it, a, b, c, n) in placed {
         let top = a as f32 / 60. * HOUR_H;
         let h = ((b - a) as f32 / 60. * HOUR_H - 2.).max(18.);
+        let next_busy = spans
+            .iter()
+            .filter(|(x, y, l)| *l > c && *x < b && *y > a)
+            .map(|(_, _, l)| *l)
+            .min()
+            .unwrap_or(n);
         let w = 1. / n as f32;
+        let lanes = (next_busy - c).max(1) as f32;
+        let narrow = n > 2 && lanes < 2.;
+        let tip_text = format!(
+            "{} · {:02}:{:02}–{:02}:{:02}",
+            it.title(),
+            a / 60,
+            a % 60,
+            b / 60,
+            b % 60
+        );
         col = col.child(
             div()
+                .id(SharedString::from(format!("hour-card-{day}-{a}-{c}")))
                 .absolute()
                 .top(px(top + 1.))
                 .h(px(h))
                 .left(gpui_kit::relative(c as f32 * w))
-                .w(gpui_kit::relative(w))
-                .px(px(2.))
+                .w(gpui_kit::relative(w * lanes))
+                .px(px(if narrow { 1. } else { 2. }))
+                .when(narrow, |d| d.tooltip(tip(tip_text)))
                 .child(card_sized(s, t, it, day, false, Some(h), cx)),
         );
     }
@@ -4412,13 +4441,17 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                             )
                         }
                     })
+                    // Audit of 09/12 (point 14): as wide as its text (a fixed 56 px left a
+                    // gap before the face while the title was cut).
                     .child(
                         div()
-                            .w(px(56.))
+                            .flex_none()
+                            .min_w(px(if team { 24. } else { 56. }))
                             .flex()
                             .justify_end()
                             .text_size(TEXT_SM)
                             .text_color(t.text_muted)
+                            .whitespace_nowrap()
                             .child(task.duration.map(work::duration).unwrap_or_default()),
                     )
                     .on_mouse_down(
@@ -7920,6 +7953,51 @@ impl CleisApp {
                     r
                 }
                 None => s.vault.purge_task(id).map(|_| ()),
+            };
+            failed = failed.or(r.err());
+        }
+        for (id, target) in step.groups {
+            let now = s.agenda.groups.iter().find(|g| g.id == id).cloned();
+            back.groups.push((id, now));
+            s.agenda.groups.retain(|g| g.id != id);
+            let r = match target {
+                Some(g) => {
+                    let r = match g.space {
+                        Some(sp) => s.vault.put_group(sp, &g),
+                        None => Ok(()),
+                    };
+                    if !s.prefs.calendar.groups.contains(&id) {
+                        s.prefs.calendar.groups.push(id);
+                    }
+                    s.agenda.groups.push(g);
+                    r
+                }
+                None => {
+                    s.prefs.calendar.groups.retain(|g| *g != id);
+                    s.vault.purge_group(id).map(|_| ())
+                }
+            };
+            let _ = s.vault.set_preferences(&mut s.prefs);
+            failed = failed.or(r.err());
+        }
+        for ((event, me, space), target) in step.replies {
+            let now = s
+                .agenda
+                .replies
+                .iter()
+                .find(|x| x.event == event && x.member == me)
+                .cloned();
+            back.replies.push(((event, me, space), now));
+            s.agenda
+                .replies
+                .retain(|x| !(x.event == event && x.member == me));
+            let r = match target {
+                Some(r) => {
+                    let w = s.vault.put_reply(space, &r);
+                    s.agenda.replies.push(r);
+                    w
+                }
+                None => s.vault.purge_reply(event, me).map(|_| ()),
             };
             failed = failed.or(r.err());
         }

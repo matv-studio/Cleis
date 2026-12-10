@@ -229,6 +229,12 @@ fn content(
     body.into_any_element()
 }
 
+/// The small window's height: its title, the password (or the PIN's boxes), the buttons, and
+/// the message when there is one.
+fn popup_height(pin: bool, message: bool) -> f32 {
+    (if pin { 196. } else { 172. }) + if message { 26. } else { 0. }
+}
+
 impl CleisApp {
     /// Opens the small window over the app being filled (68b); `whole`: all of Cleis locked,
     /// the shortcut pressed waits.
@@ -262,7 +268,14 @@ impl CleisApp {
                 .map(|d| d.id())
                 .find(|id| u64::from(*id) == m)
         });
-        let bounds = Bounds::centered(display, size(px(400.), px(214.)), cx);
+        // Audit of 09/12 (point 15): as tall as what it holds (the PIN's boxes are taller than
+        // the password's); a message makes it grow (`fill_popup_height`).
+        let pin = self
+            .fill_popup
+            .as_ref()
+            .and_then(|p| p.whole.as_ref())
+            .is_some_and(|w| w.pin.is_some());
+        let bounds = Bounds::centered(display, size(px(400.), px(popup_height(pin, false))), cx);
         let opts = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id: display,
@@ -451,6 +464,15 @@ impl CleisApp {
                             if let Some(p) = w.pin.as_mut() {
                                 p.clear();
                             }
+                        }
+                        let grow = app.fill_popup.as_ref().and_then(|p| {
+                            let pin = p.whole.as_ref()?.pin.is_some();
+                            Some((p.handle?, popup_height(pin, true)))
+                        });
+                        if let Some((h, height)) = grow {
+                            let _ = cx.update_window(h, |_, window, _| {
+                                window.resize(size(px(400.), px(height)))
+                            });
                         }
                         cx.notify();
                     }

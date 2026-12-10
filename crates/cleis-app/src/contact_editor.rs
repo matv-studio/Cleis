@@ -297,6 +297,7 @@ impl CleisApp {
                     crate::app::RecordStep {
                         entries: vec![],
                         contacts: vec![(id, crate::app::Was::Live(before))],
+                        ..Default::default()
                     },
                 );
                 let saved = s.vault.put_contact(c);
@@ -345,6 +346,7 @@ impl CleisApp {
                         crate::app::RecordStep {
                             entries: vec![],
                             contacts: vec![(contact, crate::app::Was::Live(before))],
+                            ..Default::default()
                         },
                     );
                     match v {
@@ -387,6 +389,7 @@ impl CleisApp {
             crate::app::RecordStep {
                 entries: vec![],
                 contacts: vec![(id, crate::app::Was::Live(before))],
+                ..Default::default()
             },
         );
         c.updated = cleis_core::now();

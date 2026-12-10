@@ -897,7 +897,26 @@ fn toolbar(
             // sideways with the wheel too.
             let h = ui.views_scroll.borrow_mut().entry(id).or_default().clone();
             let wheel = h.clone();
-            div()
+            // Audit of 09/12 (point 10): tabs cut at the strip's edge fade out there, so a
+            // cut word reads as "more to scroll", not as a broken label.
+            let (o, max) = (h.offset().x, h.max_offset().x);
+            let (fade_left, fade_right) = (o < px(-1.), max > px(1.) && o > -max + px(1.));
+            let fade = |left: bool| {
+                let bg = t.bg;
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(28.))
+                    .when(left, |d| d.left_0())
+                    .when(!left, |d| d.right_0())
+                    .bg(gpui_kit::linear_gradient(
+                        if left { 270. } else { 90. },
+                        gpui_kit::linear_color_stop(bg.opacity(0.), 0.),
+                        gpui_kit::linear_color_stop(bg, 1.),
+                    ))
+            };
+            let strip = div()
                 .id(SharedString::from(format!("lib-views-x-{id}")))
                 .flex_1()
                 .min_w_0()
@@ -934,7 +953,15 @@ fn toolbar(
                             RADIUS_SM,
                         ))
                         .flex_none(),
-                )
+                );
+            div()
+                .flex_1()
+                .min_w_0()
+                .relative()
+                .flex()
+                .child(strip)
+                .when(fade_left, |d| d.child(fade(true)))
+                .when(fade_right, |d| d.child(fade(false)))
         })
         .child(
             div()

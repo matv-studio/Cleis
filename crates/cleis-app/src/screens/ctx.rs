@@ -2989,29 +2989,40 @@ fn member_menu(
     let subm = match sub {
         Some(Sub::Role) if editable => {
             let mut sm = menu_box(t).w(px(220.));
-            for r in st.roles.iter().filter(|r| i_admins || !r.is_admin()) {
+            // D-223: the roles offered (not the old Admin), under their shown names.
+            for r in st
+                .roles
+                .iter()
+                .filter(|r| r.offered() && (i_admins || !r.is_admin()))
+            {
                 let rid = r.id.clone();
                 let on = r.id == m.role;
                 sm = sm.child(
-                    menu_item(format!("cx-role-{}", r.id), t, None, r.name.clone(), false)
-                        .child(div().flex_1())
-                        .when(on, |d| d.child(icon("check", 14., t.text)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_ctx(cx);
-                            if rid == SUPER_ADMIN {
-                                this.ask_action(crate::app::ConfirmAction::MakeSuper(id), cx);
-                                return;
-                            }
-                            this.org_member(
-                                MemberChange {
-                                    member: id,
-                                    role: Some(rid.clone()),
-                                    ..Default::default()
-                                },
-                                cx,
-                            );
-                        }))
-                        .test_support(),
+                    menu_item(
+                        format!("cx-role-{}", r.id),
+                        t,
+                        None,
+                        crate::i18n::tr_owned(r.label()),
+                        false,
+                    )
+                    .child(div().flex_1())
+                    .when(on, |d| d.child(icon("check", 14., t.text)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_ctx(cx);
+                        if rid == SUPER_ADMIN {
+                            this.ask_action(crate::app::ConfirmAction::MakeSuper(id), cx);
+                            return;
+                        }
+                        this.org_member(
+                            MemberChange {
+                                member: id,
+                                role: Some(rid.clone()),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    }))
+                    .test_support(),
                 );
             }
             Some((role_y, sm))

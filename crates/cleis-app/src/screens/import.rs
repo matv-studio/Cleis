@@ -579,19 +579,18 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
         .child(head(s, t, 2))
         .child(file_box)
         .child(table)
+        // Audit of 09/12 (small window): the counts and the buttons share one row, so Back and
+        // Continue stay in view at 700 px high.
         .child(
             div()
                 .flex()
+                .items_center()
                 .gap(px(8.))
                 .when(matched > 0, |d| {
                     d.child(chip(
                         t,
                         Tone::Auto,
-                        crate::trf!(
-                            "{} column{} matched",
-                            matched,
-                            if matched == 1 { "" } else { "s" }
-                        ),
+                        crate::i18n::plural(matched, "{} column matched", "{} columns matched"),
                         false,
                     ))
                 })
@@ -602,13 +601,8 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
                         crate::trf!("{} skipped", skipped),
                         false,
                     ))
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(8.))
+                })
+                .child(div().flex_1())
                 .child(
                     button("import-back", t, BtnKind::Ghost, false)
                         .child(tr("Back"))

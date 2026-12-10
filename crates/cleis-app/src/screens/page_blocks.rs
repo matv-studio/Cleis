@@ -5687,7 +5687,19 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
     // Over the selection, as in the other editors; on the first line it may cover the
     // title for as long as the text is selected (checked 02/12/2026, D-183: under it, it
     // covered the next line instead).
-    let pos = gpui_kit::point(at.origin.x - px(8.), at.origin.y - px(44.));
+    // Audit of 09/12 (point 13): on the page's first block, the title is just above: the bar
+    // goes under the selected line instead of over the title.
+    let first = s
+        .library
+        .nodes
+        .get(&e.page)
+        .and_then(|n| n.blocks.first())
+        .is_some_and(|f| f.id == e.block);
+    let pos = if first {
+        gpui_kit::point(at.origin.x - px(8.), at.origin.y + at.size.height + px(8.))
+    } else {
+        gpui_kit::point(at.origin.x - px(8.), at.origin.y - px(44.))
+    };
     Some(
         gpui_kit::deferred(
             gpui_kit::anchored()

@@ -26,6 +26,9 @@ pub const LINE_FIELDS: [Field; 7] = [
 
 pub struct EntryEditor {
     pub entry: EntryId,
+    /// The name box has the keyboard (audit of 09/12, point 13: otherwise the name is shown
+    /// as text, ending with « … » when it is too long).
+    pub name_typing: bool,
     pub inputs: HashMap<Field, Entity<InputState>>,
     pub totp: Entity<InputState>,
     pub notes: Entity<TextareaState>,
@@ -311,6 +314,7 @@ impl CleisApp {
         };
         if let Phase::Main(s) = &mut self.phase {
             s.editor = Some(EntryEditor {
+                name_typing: false,
                 entry: id,
                 inputs,
                 totp,
@@ -395,8 +399,23 @@ impl CleisApp {
                     ed.dirty.insert(f);
                 }
             }
-            InputEvent::PressEnter { .. } | InputEvent::Blur => self.commit_field(f, cx),
-            InputEvent::Focus => {}
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                if f == Field::Name
+                    && matches!(ev, InputEvent::Blur)
+                    && let Some(ed) = self.editor_mut()
+                {
+                    ed.name_typing = false;
+                }
+                self.commit_field(f, cx)
+            }
+            InputEvent::Focus => {
+                if f == Field::Name
+                    && let Some(ed) = self.editor_mut()
+                {
+                    ed.name_typing = true;
+                    cx.notify();
+                }
+            }
         }
     }
 
@@ -452,6 +471,7 @@ impl CleisApp {
                     crate::app::RecordStep {
                         entries: vec![(entry, crate::app::Was::Live(before))],
                         contacts: vec![],
+                        ..Default::default()
                     },
                 );
                 let r = s.vault.put_entry(e);
@@ -513,6 +533,7 @@ impl CleisApp {
                         crate::app::RecordStep {
                             entries: vec![(id, crate::app::Was::Live(before))],
                             contacts: vec![],
+                            ..Default::default()
                         },
                     );
                     let r = s.vault.put_entry(e);

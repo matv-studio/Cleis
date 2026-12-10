@@ -4607,6 +4607,14 @@ impl CleisApp {
         if fresh {
             let _ = doc.set_trashed(Some(0));
         }
+        // A blank page's first line is made with it (audit of 09/12: made after, it was the
+        // first thing Ctrl+Z took away, and the page stayed).
+        if !np.folder && doc.blocks().is_empty() && doc.meta_info().kind == NodeKind::Page {
+            let _ = doc.insert(
+                cleis_core::library::Place::End,
+                &cleis_core::library::Block::new(BlockKind::Text, ""),
+            );
+        }
         s.library.nodes.insert(id, Node::new(np.space, doc));
         if let Some(p) = np.parent {
             s.prefs.library.open.insert(p.to_string());

@@ -2733,8 +2733,20 @@ impl CleisApp {
             note,
             at: cleis_core::now(),
         };
+        // Ctrl+Z gives the answer before back (audit of 09/12).
+        let before = s
+            .agenda
+            .replies
+            .iter()
+            .find(|x| x.event == event && x.member == me)
+            .cloned();
         match s.vault.put_reply(space, &r) {
             Ok(()) => {
+                s.agenda.redo.clear();
+                s.agenda.undo.push(super::agenda::UndoStep {
+                    replies: vec![((event, me, space), before)],
+                    ..Default::default()
+                });
                 s.agenda
                     .replies
                     .retain(|x| !(x.event == event && x.member == me));

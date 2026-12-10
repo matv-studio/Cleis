@@ -557,7 +557,7 @@ fn media_menu(d: &MediaDoc, m: MediaMenu, t: &Tokens, cx: &mut Context<CleisApp>
                 .child(
                     row(
                         "media-set-speed".into(),
-                        None,
+                        Some("clock"),
                         "Speed",
                         speed_label(p.speed()),
                     )
@@ -591,14 +591,14 @@ fn media_menu(d: &MediaDoc, m: MediaMenu, t: &Tokens, cx: &mut Context<CleisApp>
                     .test_support(),
                 )
                 .child(
-                    super::ctx::check_item("media-set-loop", t, "Loop", p.looping())
+                    super::ctx::toggle_item("media-set-loop", t, "Loop", p.looping())
                         .on_click(cx.listener(|this, _, _, cx| this.media_loop(cx)))
                         .test_support(),
                 )
                 .child(
                     row(
                         "media-set-aspect".into(),
-                        None,
+                        Some("widen"),
                         "Aspect ratio",
                         tr(match d.aspect {
                             Aspect::Original => "Original",
@@ -666,7 +666,7 @@ fn media_menu(d: &MediaDoc, m: MediaMenu, t: &Tokens, cx: &mut Context<CleisApp>
                 .child(
                     row(
                         "media-cx-speed".into(),
-                        None,
+                        Some("clock"),
                         "Speed",
                         speed_label(p.speed()),
                     )
@@ -706,7 +706,7 @@ fn media_menu(d: &MediaDoc, m: MediaMenu, t: &Tokens, cx: &mut Context<CleisApp>
                 )
                 .child(div().h(px(1.)).my(px(4.)).bg(t.line))
                 .child(
-                    super::ctx::check_item("media-cx-loop", t, "Loop", p.looping())
+                    super::ctx::toggle_item("media-cx-loop", t, "Loop", p.looping())
                         .on_click(cx.listener(|this, _, _, cx| this.media_loop(cx)))
                         .test_support(),
                 )

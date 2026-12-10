@@ -98,6 +98,7 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
     let input = |f: Field| ed.inputs.get(&f).cloned();
 
     // Header: icon, editable name, space, favorite, menu.
+    let name_state = input(Field::Name);
     let name_box = input(Field::Name).map(|st| {
         Input::new(&st)
             .id("edit-name")
@@ -160,10 +161,34 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 // being typed in cannot end with « … »).
                 .when_some(name_box, |d, b| {
                     let full = e.name.clone();
+                    // Audit of 09/12 (point 13): out of the box, the name is text that ends
+                    // with « … »; a click puts the keyboard in the box.
+                    let shown = (!ed.name_typing).then(|| {
+                        let st = name_state.clone();
+                        div()
+                            .id("edit-name-text")
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .bg(t.surface)
+                            .text_size(TEXT_LG)
+                            .line_height(px(20.))
+                            .font_weight(W_MEDIUM)
+                            .cursor_text()
+                            .child(div().min_w_0().truncate().child(full.clone()))
+                            .on_click(cx.listener(move |_, _, window, cx| {
+                                if let Some(st) = &st {
+                                    st.update(cx, |i, cx| i.focus(window, cx));
+                                }
+                            }))
+                    });
                     d.child(
                         div()
                             .id("edit-name-tip")
+                            .relative()
                             .child(boxed(t, ed, Field::Name, b))
+                            .children(shown)
                             .when(full.chars().count() > 22, |d| {
                                 d.tooltip(crate::ui::tip(full))
                             }),

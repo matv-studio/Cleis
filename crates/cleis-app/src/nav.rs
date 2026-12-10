@@ -26,6 +26,93 @@ pub struct View {
     page: Option<cleis_core::PageId>,
     lib_mode: crate::screens::library::LibMode,
     cal: Cal,
+    /// Audit of 09/12 (bug 2): what else a click changes and Back must bring back.
+    more: More,
+}
+
+/// The other things shown (10/12/2026): the Contacts' list and filters, Health's report,
+/// Activity's filters, the Library's file viewer, a table's view, the folder a block browses.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+struct More {
+    contacts: crate::screens::contacts::ContactFilter,
+    picks: crate::screens::contacts::ContactPicks,
+    health: (
+        Option<crate::app::Scope>,
+        Option<cleis_core::SpaceId>,
+        crate::screens::health::IssueKind,
+    ),
+    log: (
+        Option<cleis_core::MemberId>,
+        Option<cleis_core::org::Action>,
+        Option<cleis_core::SpaceId>,
+        Option<u32>,
+    ),
+    viewer: Option<cleis_core::PageId>,
+    table_view: Option<String>,
+    browsing: Vec<(String, cleis_core::PageId)>,
+}
+
+impl More {
+    fn of(s: &Session) -> Self {
+        let h = &s.health;
+        let log = s
+            .org
+            .as_ref()
+            .map(|o| {
+                let u = &o.ui;
+                (u.log_member, u.log_action, u.log_space, u.log_days)
+            })
+            .unwrap_or_default();
+        let mut browsing: Vec<_> = s
+            .library
+            .files
+            .browsing
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+        browsing.sort();
+        Self {
+            contacts: s.contacts_ui.filter.clone(),
+            picks: s.contacts_ui.picks.clone(),
+            health: (h.vault.clone(), h.space, h.only),
+            log,
+            viewer: s.library.files.viewer.as_ref().map(|v| v.file),
+            table_view: s
+                .library
+                .open
+                .and_then(|p| s.prefs.library.views.get(&p.to_string()).cloned()),
+            browsing,
+        }
+    }
+
+    /// Back in this state; returns the file to open again, if the viewer was showing one.
+    fn restore(&self, s: &mut Session) -> Option<cleis_core::PageId> {
+        s.contacts_ui.filter = self.contacts.clone();
+        s.contacts_ui.picks = self.picks.clone();
+        let h = &mut s.health;
+        (h.vault, h.space, h.only) = (self.health.0.clone(), self.health.1, self.health.2);
+        if let Some(o) = s.org.as_mut() {
+            let u = &mut o.ui;
+            (u.log_member, u.log_action, u.log_space, u.log_days) = self.log;
+        }
+        if let (Some(p), Some(v)) = (s.library.open, self.table_view.as_ref())
+            && s.prefs.library.views.get(&p.to_string()) != Some(v)
+        {
+            s.prefs.library.views.insert(p.to_string(), v.clone());
+        }
+        s.library.files.browsing = self
+            .browsing
+            .iter()
+            .filter(|(_, f)| s.library.nodes.contains_key(f))
+            .cloned()
+            .collect();
+        let shown = s.library.files.viewer.as_ref().map(|v| v.file);
+        if self.viewer.is_none() && shown.is_some() {
+            s.library.files.viewer = None;
+        }
+        self.viewer
+            .filter(|f| shown != Some(*f) && s.library.nodes.contains_key(f))
+    }
 }
 
 /// What the Calendar shows, for back and forward.
@@ -106,6 +193,7 @@ impl View {
             page: s.library.open,
             lib_mode: s.library.mode,
             cal: Cal::of(s),
+            more: More::of(s),
         }
     }
 
@@ -116,6 +204,7 @@ impl View {
             && self.filter == o.filter
             && self.scope == o.scope
             && self.cal == o.cal
+            && self.more == o.more
     }
 }
 
@@ -139,6 +228,12 @@ impl History {
 
 /// Called at each render: a view that changed since the last one goes behind.
 pub fn track(s: &mut Session) {
+    // Audit of 09/12 (bug 3): Health left by any way (Back, Ctrl+F, Change, a link), its
+    // passwords shown in clear are masked again.
+    if s.tab != Tab::Health && (s.health.reveal_all || !s.health.revealed.is_empty()) {
+        s.health.revealed.clear();
+        s.health.reveal_all = false;
+    }
     let now = View::of(s);
     let h = &mut s.history;
     let Some(seen) = h.seen.replace(now.clone()) else {
@@ -214,15 +309,25 @@ impl CleisApp {
             }
         }
         v.cal.restore(s);
+        let reopen = v.more.restore(s);
+        // Health's passwords shown in clear are masked again once Health is left (bug 3).
+        if s.tab != Tab::Health {
+            s.health.revealed.clear();
+            s.health.reveal_all = false;
+        }
         // The form came back (or went) as it was.
         let v = View {
             cal: Cal::of(s),
+            more: More::of(s),
             ..v
         };
         s.ctx = None;
         s.history.seen = Some(v);
         s.history.changed = None;
         s.refilter();
+        if let Some(f) = reopen {
+            self.open_file(f, cx);
+        }
         cx.notify();
         true
     }

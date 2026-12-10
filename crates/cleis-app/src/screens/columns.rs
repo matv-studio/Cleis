@@ -431,6 +431,21 @@ impl CleisApp {
 
     pub fn save_columns(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        // Audit of 09/12 (bug 5): the columns as they were saved, for Ctrl+Z.
+        if !s.quiet_steps {
+            let mut before = s.vault.vault_columns().unwrap_or_default();
+            before.extend(s.vault.contact_columns().unwrap_or_default());
+            let same =
+                before.len() == s.columns.len() && before.iter().all(|c| s.columns.contains(c));
+            if !same {
+                let tab = s.tab;
+                s.remember(crate::app::RecordStep {
+                    columns: Some(before),
+                    tab: Some(tab),
+                    ..Default::default()
+                });
+            }
+        }
         let of = |t: Table| -> Vec<ColumnDef> {
             s.columns.iter().filter(|c| c.table == t).cloned().collect()
         };

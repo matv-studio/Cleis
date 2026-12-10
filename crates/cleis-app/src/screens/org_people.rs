@@ -623,8 +623,15 @@ impl CleisApp {
             members,
             updated: cleis_core::now(),
         };
+        let before = s.agenda.groups.iter().find(|x| x.id == g.id).cloned();
         match s.vault.put_group(space, &g) {
             Ok(()) => {
+                // Ctrl+Z in the Calendar (audit of 09/12).
+                s.agenda.redo.clear();
+                s.agenda.undo.push(super::agenda::UndoStep {
+                    groups: vec![(g.id, before)],
+                    ..Default::default()
+                });
                 s.agenda.groups.retain(|x| x.id != g.id);
                 if id.is_none() {
                     s.prefs.calendar.groups.push(g.id);
@@ -649,8 +656,14 @@ impl CleisApp {
             return;
         };
         let Some(s) = self.session() else { return };
+        let before = s.agenda.groups.iter().find(|g| g.id == id).cloned();
         match s.vault.purge_group(id) {
             Ok(_) => {
+                s.agenda.redo.clear();
+                s.agenda.undo.push(super::agenda::UndoStep {
+                    groups: vec![(id, before)],
+                    ..Default::default()
+                });
                 s.agenda.groups.retain(|g| g.id != id);
                 s.prefs.calendar.groups.retain(|g| *g != id);
                 s.prefs.calendar.groups_on.remove(&id);

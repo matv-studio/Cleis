@@ -3716,6 +3716,17 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .map(|i| cleis_core::text::fold(i.read(cx).value().trim()))
         .unwrap_or_default();
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
+    // Audit of 09/12 (small window): the columns give way down to a minimum each, so Item keeps
+    // its room (at 1 100 px it fell to nothing, its title written letter by letter).
+    const ITEM_MIN: f32 = 140.;
+    let col = |d: Div, basis: f32, min: f32| {
+        d.flex_basis(px(basis))
+            .flex_shrink(1.)
+            .min_w(px(min))
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+    };
     let mut table = div().flex().flex_col().child(
         cols(div())
             .h(px(32.))
@@ -3724,12 +3735,12 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .text_size(TEXT_XS)
             .text_color(t.text_muted)
             .font_weight(W_MEDIUM)
-            .child(div().w(px(170.)).child(tr("Date ↓")))
-            .child(div().w(px(170.)).child(tr("Member")))
-            .child(div().w(px(130.)).child(tr("Action")))
-            .child(div().flex_1().min_w_0().child(tr("Item")))
-            .child(div().w(px(140.)).child(tr("Space")))
-            .child(div().w(px(220.)).child(tr("Device"))),
+            .child(col(div(), 170., 140.).child(tr("Date ↓")))
+            .child(col(div(), 170., 100.).child(tr("Member")))
+            .child(div().w(px(130.)).flex_none().child(tr("Action")))
+            .child(div().flex_1().min_w(px(ITEM_MIN)).child(tr("Item")))
+            .child(col(div(), 140., 80.).child(tr("Space")))
+            .child(col(div(), 220., 110.).child(tr("Device"))),
     );
     let events = ui
         .log
@@ -3775,42 +3786,30 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .border_b_1()
                 .border_color(t.line)
                 .child(
-                    div()
-                        .w(px(170.))
+                    col(div(), 170., 140.)
                         .text_color(t.text_muted)
                         .child(crate::format::when(e.at, cleis_core::now())),
                 )
-                .child(
-                    div()
-                        .w(px(170.))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(who),
-                )
-                .child(
-                    div()
-                        .w(px(130.))
-                        .flex()
-                        .child(chip(t, tone, tr(e.action.label()), false)),
-                )
+                .child(col(div(), 170., 100.).child(who))
+                .child(div().w(px(130.)).flex_none().flex().child(chip(
+                    t,
+                    tone,
+                    tr(e.action.label()),
+                    false,
+                )))
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(ITEM_MIN))
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
                         .child(item),
                 )
-                .child(div().w(px(140.)).text_color(t.text_muted).child(space))
+                .child(col(div(), 140., 80.).text_color(t.text_muted).child(space))
                 .child(
-                    div()
-                        .w(px(220.))
+                    col(div(), 220., 110.)
                         .text_color(t.text_muted)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
                         .child(e.device.clone()),
                 ),
         );
@@ -6388,7 +6387,6 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
         | "ctx-cal-sidebar"
         | "ctx-cal-mine"
         | "ctx-cal-card"
-        | "confirm-transfer"
         | "confirm-remove" => {
             use super::ctx::{CtxMenu, CtxTarget, Sub};
             use gpui_kit::point;
@@ -6493,16 +6491,10 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     closing: 0,
                 });
             }
-            if let Some(id) = member {
-                match m {
-                    "confirm-transfer" => {
-                        app.ask_action(crate::app::ConfirmAction::TransferSuper(id), cx)
-                    }
-                    "confirm-remove" => {
-                        app.ask_action(crate::app::ConfirmAction::RemoveMember(id), cx)
-                    }
-                    _ => {}
-                }
+            if let Some(id) = member
+                && m == "confirm-remove"
+            {
+                app.ask_action(crate::app::ConfirmAction::RemoveMember(id), cx)
             }
         }
         "recovery-key" => {

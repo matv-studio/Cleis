@@ -2986,10 +2986,12 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                     };
                     div().absolute().inset_0().child(moving)
                 })
-                .when(v.full && at > 0, |d| {
+                // Audit of 09/12 (point 9): the arrows inside the window, on its edges, in both
+                // sizes (outside it, they lay over the tree and the page's text).
+                .when(at > 0, |d| {
                     d.child(nav("viewer-prev", "chevronL", -1, true, false, cx))
                 })
-                .when(v.full && at + 1 < all.len(), |d| {
+                .when(at + 1 < all.len(), |d| {
                     d.child(nav("viewer-next", "chevronR", 1, false, false, cx))
                 }),
         )
@@ -3004,20 +3006,6 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
             .min(area_w - ARROWS_ROOM - 16.)
             .max(POP_MIN.0),
         (area_h * POP_SHARE).max(POP_MIN.1),
-    );
-    // Around the window, an arrow on each side when there is a file before or after it.
-    let outer =
-        |id: &'static str, ico: &'static str, by: i32, shown: bool, cx: &mut Context<CleisApp>| {
-            div()
-                .flex_none()
-                .w(px(ARROW_SLOT))
-                .when(shown && !v.full, |d| {
-                    d.child(nav(id, ico, by, by < 0, true, cx))
-                })
-        };
-    let (prev, next) = (
-        outer("viewer-prev", "chevronL", -1, at > 0, cx),
-        outer("viewer-next", "chevronR", 1, at + 1 < all.len(), cx),
     );
     let fitted = fit.unwrap_or(1.);
     let (pop_w, pop_h) = match size {
@@ -3047,29 +3035,20 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         .with_spring("viewer-morph", spring, move |f, p| {
             let p = p.clamp(0., 1.);
             let lerp = |a: f32, b: f32| a + (b - a) * p;
-            // The arrows' room closes as the window grows to the whole view.
-            let slot = |d: gpui_kit::Div| {
-                d.w(px(lerp(ARROW_SLOT, 0.)))
-                    .mx(px(lerp(ARROW_GAP, 0.)))
-                    .opacity(1. - p)
+            f.child(
+                panel
+                    .id("viewer-window")
+                    .flex_none()
+                    .w(px(lerp(pop_w, area_w)))
+                    .h(px(lerp(pop_h, area_h)))
+                    .max_w_full()
+                    .max_h_full()
+                    .rounded(px(lerp(radius, 0.)))
                     .overflow_hidden()
-            };
-            f.child(slot(prev))
-                .child(
-                    panel
-                        .id("viewer-window")
-                        .flex_none()
-                        .w(px(lerp(pop_w, area_w)))
-                        .h(px(lerp(pop_h, area_h)))
-                        .max_w_full()
-                        .max_h_full()
-                        .rounded(px(lerp(radius, 0.)))
-                        .overflow_hidden()
-                        .when(p < 0.98, |d| d.border_1().border_color(line).shadow_lg())
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .test_support(),
-                )
-                .child(slot(next))
+                    .when(p < 0.98, |d| d.border_1().border_color(line).shadow_lg())
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .test_support(),
+            )
         });
     let layer = div()
         .absolute()

@@ -346,14 +346,19 @@ pub fn render(
                             crate::app::Tab::Library => {
                                 s.library.search.as_ref().map(|(st, _)| st.clone())
                             }
+                            // Audit of 09/12 (bug 7): Health's box (find by password) and
+                            // Activity's search, never the Vault's from there.
+                            crate::app::Tab::Health => {
+                                s.health.find.as_ref().map(|(st, _)| st.clone())
+                            }
+                            crate::app::Tab::Activity => {
+                                s.org.as_ref().and_then(|o| o.ui.log_search.clone())
+                            }
+                            crate::app::Tab::Vault => Some(s.search.clone()),
                             _ => None,
                         };
-                        let search = match own {
-                            Some(st) => st,
-                            None => {
-                                s.tab = crate::app::Tab::Vault;
-                                s.search.clone()
-                            }
+                        let Some(search) = own else {
+                            return;
                         };
                         search.update(cx, |st, cx| {
                             st.focus(window, cx);
@@ -1196,9 +1201,10 @@ fn cell_box(c: &ColumnDef, w: Option<f32>) -> Div {
     }
 }
 
-/// Columns never narrowed (D-183): amounts and the 2FA code, unreadable when cut.
+/// Columns never narrowed (D-183): amounts and the 2FA code, unreadable when cut; dates too
+/// (audit of 09/12, point 13: « Jan 23, 2… » with the inspector open).
 fn keeps_width(c: &ColumnDef) -> bool {
-    is_num(c) || c.id.0 == "totp"
+    is_num(c) || c.id.0 == "totp" || matches!(c.kind, cleis_core::column::ColumnKind::Date)
 }
 
 /// The narrowest an amount's column gets: its whole width.
@@ -2883,15 +2889,77 @@ impl CleisApp {
         let Some(s) = self.session() else {
             return false;
         };
-        let Some(step) = (if redo {
-            s.redo_records.pop()
+        // Audit of 09/12 (bug 4): the Vault undoes its items' changes, the Contacts their
+        // contacts' changes; one stack for both, so a contact made in Contacts is not undone
+        // by Ctrl+Z in the Vault.
+        let tab = s.tab;
+        let mine = move |st: &RecordStep| match (tab, st.tab) {
+            (Tab::Vault | Tab::Contacts, Some(t)) => t == tab,
+            (Tab::Vault, None) => !st.entries.is_empty(),
+            (Tab::Contacts, None) => !st.contacts.is_empty(),
+            _ => true,
+        };
+        let stack = if redo {
+            &mut s.redo_records
         } else {
-            s.undo_records.pop()
-        }) else {
+            &mut s.undo_records
+        };
+        let Some(at) = stack.iter().rposition(mine) else {
             return false;
         };
+        let mut step = stack.remove(at);
+        // Said in the message: what came back or went (one name, or how many).
+        let what = match (step.entries.len(), step.contacts.len()) {
+            (1, 0) => {
+                let id = step.entries[0].0;
+                s.entries
+                    .iter()
+                    .chain(s.trash.iter())
+                    .find(|e| e.id == id)
+                    .map(|e| e.name.clone())
+                    .or_else(|| match &step.entries[0].1 {
+                        Was::Live(e) | Was::Trashed(e) => Some(e.name.clone()),
+                        Was::Missing => None,
+                    })
+            }
+            (0, 1) => {
+                let id = step.contacts[0].0;
+                s.contacts
+                    .iter()
+                    .chain(s.contact_trash.iter())
+                    .find(|c| c.id == id)
+                    .map(|c| c.display_name())
+                    .or_else(|| match &step.contacts[0].1 {
+                        Was::Live(c) | Was::Trashed(c) => Some(c.display_name()),
+                        Was::Missing => None,
+                    })
+            }
+            (0, 0) => match &step.folder {
+                Some(crate::app::FolderStep::Made(id))
+                | Some(crate::app::FolderStep::Renamed(id, _))
+                | Some(crate::app::FolderStep::Icon(id, _)) => s
+                    .spaces
+                    .iter()
+                    .find(|x| x.id == *id)
+                    .map(|x| x.name.clone()),
+                Some(crate::app::FolderStep::Deleted(info, _)) => Some(info.name.clone()),
+                None if step.columns.is_some() => Some(tr("columns").to_owned()),
+                None if step.types.is_some() => Some(tr("contact types").to_owned()),
+                None => None,
+            },
+            (n, 0) => match &step.folder {
+                Some(crate::app::FolderStep::Deleted(info, _)) => Some(info.name.clone()),
+                _ => Some(crate::i18n::plural(n, "{} item", "{} items")),
+            },
+            (0, n) => match &step.folder {
+                Some(crate::app::FolderStep::Deleted(info, _)) => Some(info.name.clone()),
+                _ if step.types.is_some() => Some(tr("contact types").to_owned()),
+                _ => Some(crate::i18n::plural(n, "{} contact", "{} contacts")),
+            },
+            _ => None,
+        };
         // What is there now, for the other way.
-        let back = RecordStep {
+        let mut back = RecordStep {
             entries: step
                 .entries
                 .iter()
@@ -2902,8 +2970,102 @@ impl CleisApp {
                 .iter()
                 .map(|(id, _)| (*id, s.was_contact(*id)))
                 .collect(),
+            tab: step.tab,
+            ..Default::default()
         };
+        s.quiet_steps = true;
         let mut failed = None;
+        // Audit of 09/12 (bug 5): columns and contact types as they were saved.
+        let mut save_cols = false;
+        if let Some(cols) = step.columns.take() {
+            back.columns = Some(std::mem::replace(&mut s.columns, cols));
+            save_cols = true;
+        }
+        let mut save_types = false;
+        if let Some(types) = step.types.take() {
+            back.types = Some(std::mem::replace(&mut s.contact_types, types));
+            save_types = true;
+        }
+        // A folder: made again (its contents back in it), deleted, renamed, its icon.
+        let mut after_folder: Option<crate::app::FolderStep> = None;
+        let mut reload = false;
+        match step.folder.take() {
+            Some(crate::app::FolderStep::Made(id)) => {
+                if let Some(info) = s.spaces.iter().find(|x| x.id == id).cloned() {
+                    let home = super::folders::home_of(s, &info);
+                    for e in s.entries.iter().chain(s.trash.iter()) {
+                        if e.space == id && !back.entries.iter().any(|(x, _)| *x == e.id) {
+                            back.entries.push((e.id, s.was_entry(e.id)));
+                        }
+                    }
+                    for c in s.contacts.iter().chain(s.contact_trash.iter()) {
+                        if c.space == id && !back.contacts.iter().any(|(x, _)| *x == c.id) {
+                            back.contacts.push((c.id, s.was_contact(c.id)));
+                        }
+                    }
+                    match s.vault.delete_space(id, home) {
+                        Ok(_) => {
+                            back.folder = Some(crate::app::FolderStep::Deleted(info, home));
+                            if s.filter == crate::app::Filter::Space(id) {
+                                s.filter = crate::app::Filter::All;
+                            }
+                            if s.contacts_ui.filter == super::contacts::ContactFilter::Folder(id) {
+                                s.contacts_ui.filter = super::contacts::ContactFilter::All;
+                            }
+                            reload = true;
+                        }
+                        Err(e) => failed = Some(e.to_string()),
+                    }
+                }
+            }
+            Some(crate::app::FolderStep::Deleted(info, _home)) => {
+                match s
+                    .vault
+                    .create_space(&info.name, info.kind, info.mode, info.for_contacts)
+                {
+                    Ok(new) => {
+                        if info.icon.is_some() {
+                            let _ = s.vault.set_space_icon(new, info.icon.as_deref());
+                        }
+                        // Its contents go back in it (the folder has a new id).
+                        let to_new = |sp: &mut cleis_core::SpaceId| {
+                            if *sp == info.id {
+                                *sp = new;
+                            }
+                        };
+                        for (_, w) in step.entries.iter_mut() {
+                            if let Was::Live(e) | Was::Trashed(e) = w {
+                                to_new(&mut e.space);
+                            }
+                        }
+                        for (_, w) in step.contacts.iter_mut() {
+                            if let Was::Live(c) | Was::Trashed(c) = w {
+                                to_new(&mut c.space);
+                            }
+                        }
+                        back.folder = Some(crate::app::FolderStep::Made(new));
+                        reload = true;
+                    }
+                    Err(e) => failed = Some(e.to_string()),
+                }
+            }
+            Some(crate::app::FolderStep::Renamed(id, old)) => {
+                if let Some(cur) = s.spaces.iter().find(|x| x.id == id).map(|x| x.name.clone()) {
+                    back.folder = Some(crate::app::FolderStep::Renamed(id, cur));
+                    after_folder = Some(crate::app::FolderStep::Renamed(id, old));
+                }
+            }
+            Some(crate::app::FolderStep::Icon(id, old)) => {
+                let cur = s
+                    .spaces
+                    .iter()
+                    .find(|x| x.id == id)
+                    .and_then(|x| x.icon.clone());
+                back.folder = Some(crate::app::FolderStep::Icon(id, cur));
+                after_folder = Some(crate::app::FolderStep::Icon(id, old));
+            }
+            None => {}
+        }
         for (id, was) in step.entries {
             let live = s.entries.iter().position(|e| e.id == id);
             let gone = s.trash.iter().position(|e| e.id == id);
@@ -2988,6 +3150,10 @@ impl CleisApp {
                 failed = Some(e.to_string());
             }
         }
+        if reload {
+            let _ = crate::sync::reload(s);
+            s.vault_name = None;
+        }
         if redo {
             s.undo_records.push(back);
         } else {
@@ -3007,10 +3173,29 @@ impl CleisApp {
             s.selected_contact = None;
         }
         s.refilter();
-        s.toast = Some(match failed {
-            Some(e) => crate::trf!("Not saved: {}", e).into(),
-            None if redo => tr("Redone").into(),
-            None => tr("Undone").into(),
+        if save_cols {
+            self.save_columns(cx);
+        }
+        if save_types {
+            self.save_contact_types(cx);
+        }
+        match after_folder {
+            Some(crate::app::FolderStep::Renamed(id, name)) => self.rename_folder_to(id, name, cx),
+            Some(crate::app::FolderStep::Icon(id, icon)) => {
+                self.set_space_icon(id, icon.as_deref(), cx)
+            }
+            _ => {}
+        }
+        let Some(s) = self.session() else {
+            return true;
+        };
+        s.quiet_steps = false;
+        s.toast = Some(match (failed, what) {
+            (Some(e), _) => crate::trf!("Not saved: {}", e).into(),
+            (None, Some(w)) if redo => crate::trf!("Redone: {}", w).into(),
+            (None, Some(w)) => crate::trf!("Undone: {}", w).into(),
+            (None, None) if redo => tr("Redone").into(),
+            (None, None) => tr("Undone").into(),
         });
         cx.notify();
         true

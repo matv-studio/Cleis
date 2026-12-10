@@ -302,7 +302,6 @@ for theme in ${THEMES:-dark}; do
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme
   shot "toast-$theme" --demo --unlocked --tab calendar --menu toast --theme $theme
   shot "ctx-member-$theme" --demo --unlocked --tab settings --page members --menu ctx-member --theme $theme
-  shot "confirm-transfer-$theme" --demo --unlocked --tab settings --page members --menu confirm-transfer --theme $theme
   shot "vault-tabs-org-$theme" --demo --unlocked --two-orgs --theme $theme
   shot "vault-tabs-personal-$theme" --demo --unlocked --two-orgs --vault-tab personal --theme $theme
   shot "vault-tabs-settings-$theme" --demo --unlocked --two-orgs --tab settings --theme $theme

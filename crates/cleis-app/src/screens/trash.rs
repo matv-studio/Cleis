@@ -344,11 +344,6 @@ impl CleisApp {
                     .to_owned(),
                 "Remove",
             ),
-            A::TransferSuper(id) => (
-                crate::trf!("Transfer Admin to {}?", member(id)),
-                tr("You become Admin.").to_owned(),
-                "Transfer",
-            ),
             A::MakeSuper(id) => (
                 crate::trf!("Make {} Admin?", member(id)),
                 tr("They can do everything, including taking this role from you.").to_owned(),
@@ -575,7 +570,6 @@ impl CleisApp {
                 self.delete_contact(id);
             }
             ConfirmAction::RemoveMember(id) => self.org_revoke(id, cx),
-            ConfirmAction::TransferSuper(id) => self.org_transfer(id, cx),
             ConfirmAction::MakeSuper(id) => self.org_member(
                 cleis_core::org::MemberChange {
                     member: id,

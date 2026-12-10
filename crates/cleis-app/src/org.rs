@@ -2659,20 +2659,6 @@ impl CleisApp {
         );
     }
 
-    /// Hands the Super Admin role to `member`; this member becomes Admin (D-60).
-    pub fn org_transfer(&mut self, member: MemberId, cx: &mut Context<Self>) {
-        self.org_request::<_, MemberView>(
-            "/v1/members/transfer",
-            IdOnly { id: member.0 },
-            |app, r, cx| {
-                if r.is_ok() {
-                    app.toast(tr("Admin transferred"), cx);
-                }
-            },
-            cx,
-        );
-    }
-
     pub fn org_devices(&mut self, cx: &mut Context<Self>) {
         if let Some(o) = self.session().and_then(|s| s.org.as_mut()) {
             o.ui.devices_busy = true;
@@ -2706,6 +2692,9 @@ impl CleisApp {
         let Some(mut info) = s.spaces.iter().find(|x| x.id == id).cloned() else {
             return;
         };
+        if info.name != name {
+            s.remember_folder(crate::app::FolderStep::Renamed(id, info.name.clone()));
+        }
         let Some(key) = s.vault.space_key(id).cloned() else {
             return;
         };
@@ -2728,6 +2717,12 @@ impl CleisApp {
     /// space's is sealed again with its key and sent, so every member sees it.
     pub fn set_space_icon(&mut self, id: SpaceId, icon: Option<&str>, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
+        let old = s.spaces.iter().find(|x| x.id == id).map(|x| x.icon.clone());
+        if let Some(old) = old
+            && old.as_deref() != icon
+        {
+            s.remember_folder(crate::app::FolderStep::Icon(id, old));
+        }
         if let Err(e) = s.vault.set_space_icon(id, icon) {
             s.toast = Some(crate::trf!("Not done: {}", e).into());
             cx.notify();

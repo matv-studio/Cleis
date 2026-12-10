@@ -239,12 +239,20 @@ impl CleisApp {
                         .create_space(&name, SpaceKind::Personal, EncryptionMode::EndToEnd, false)
                         .map(|id| {
                             s.filter = Filter::Space(id);
+                            s.remember_folder(crate::app::FolderStep::Made(id));
                         }),
                     FolderDialog::Rename(id, _) => {
-                        let same = s.spaces.iter().any(|x| x.id == *id && x.name == name);
-                        if same {
+                        let old = s
+                            .spaces
+                            .iter()
+                            .find(|x| x.id == *id)
+                            .map(|x| x.name.clone());
+                        if old.as_deref() == Some(name.as_str()) {
                             cx.notify();
                             return;
+                        }
+                        if let Some(old) = old {
+                            s.remember_folder(crate::app::FolderStep::Renamed(*id, old));
                         }
                         s.vault.rename_space(*id, &name)
                     }
@@ -253,6 +261,10 @@ impl CleisApp {
             }
             FolderDialog::Delete(id) => {
                 let home = contacts_home(s, *id).unwrap_or_else(|| s.vault.home_space());
+                // Ctrl+Z makes it again with what was in it (audit of 09/12).
+                if let Some(info) = s.spaces.iter().find(|x| x.id == *id).cloned() {
+                    s.remember_folder(crate::app::FolderStep::Deleted(info, home));
+                }
                 s.vault.delete_space(*id, home).map(|_| {
                     if s.filter == Filter::Space(*id) {
                         s.filter = Filter::All;
@@ -327,6 +339,30 @@ pub fn edit_row(
 }
 
 /// Where a deleted contacts' folder sends its contacts: My contacts (None for a vault folder).
+/// Where a personal folder's contents go when it is deleted: My contacts for a contacts'
+/// folder, the personal vault for the others.
+pub fn home_of(s: &Session, info: &cleis_store::SpaceInfo) -> SpaceId {
+    contacts_home(s, info.id).unwrap_or_else(|| s.vault.home_space())
+}
+
+impl CleisApp {
+    /// A folder named again (Ctrl+Z of a rename): a personal one in the vault, an
+    /// organization's through it.
+    pub fn rename_folder_to(&mut self, id: SpaceId, name: String, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.org_of(id).is_some() {
+            self.org_rename_space(id, name, cx);
+            return;
+        }
+        if let Err(e) = s.vault.rename_space(id, &name) {
+            s.toast = Some(crate::trf!("Not done: {}", e).into());
+        }
+        let _ = crate::sync::reload(s);
+        s.vault_name = None;
+        cx.notify();
+    }
+}
+
 fn contacts_home(s: &Session, id: SpaceId) -> Option<SpaceId> {
     let sp = s.spaces.iter().find(|x| x.id == id)?;
     if !sp.for_contacts {

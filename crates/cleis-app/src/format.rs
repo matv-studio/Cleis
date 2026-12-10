@@ -131,6 +131,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn backup_seconds_before_am_pm() {
+        let s = backup_name_seconds("2026-11-28-101501");
+        assert!(s.ends_with(":01 AM") || s.ends_with(":01 PM"), "{s}");
+        assert!(!s.contains("M:"), "{s}");
+    }
+
+    #[test]
     fn money_format() {
         assert_eq!(money_cents(167_976, "EUR"), "€1,679.76");
         assert_eq!(money_cents(999, "USD"), "$9.99");
@@ -177,9 +184,15 @@ pub fn backup_name(name: &str) -> String {
 
 /// The same with its seconds, for two backups of the same minute.
 pub fn backup_name_seconds(name: &str) -> String {
-    match name.get(15..17).filter(|_| name.len() == 17) {
-        Some(sec) => format!("{}:{sec}", backup_name(name)),
-        None => backup_name(name),
+    // Audit of 09/12 (bug 6): the seconds go after the minutes, before AM / PM
+    // (`10:15:01 AM`, not `10:15 AM:01`).
+    let Some(sec) = name.get(15..17).filter(|_| name.len() == 17) else {
+        return backup_name(name);
+    };
+    let full = backup_name(name);
+    match full.rsplit_once(' ') {
+        Some((head, ap)) if ap == "AM" || ap == "PM" => format!("{head}:{sec} {ap}"),
+        _ => format!("{full}:{sec}"),
     }
 }
 

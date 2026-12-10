@@ -798,6 +798,23 @@ impl CleisApp {
     pub fn save_contact_types(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let stored = s.vault.shared_types().unwrap_or_default();
+        // Audit of 09/12 (bug 5): the types as they were saved, for Ctrl+Z.
+        if !s.quiet_steps {
+            let mut before = s.vault.contact_types().unwrap_or_default();
+            for x in &stored {
+                match before.iter_mut().find(|t| t.id == x.ty.id) {
+                    Some(t) => *t = x.ty.clone(),
+                    None => before.push(x.ty.clone()),
+                }
+            }
+            if before != s.contact_types {
+                s.remember(crate::app::RecordStep {
+                    types: Some(before),
+                    tab: Some(crate::app::Tab::Contacts),
+                    ..Default::default()
+                });
+            }
+        }
         let mut local = vec![];
         let mut failed = None;
         for ty in &s.contact_types {
@@ -860,6 +877,7 @@ impl CleisApp {
 
     /// Deletes a type: its contacts become Default; its fields stay (they hold values).
     pub fn delete_contact_type(&mut self, id: &str, cx: &mut Context<Self>) {
+        let from = self.session().map_or(0, |s| s.undo_records.len());
         let ids: Vec<ContactId> = match self.session() {
             Some(s) => {
                 s.contacts_ui.type_menu = None;
@@ -887,6 +905,8 @@ impl CleisApp {
             );
         }
         if let Some(s) = self.session() {
+            // One Ctrl+Z puts the type back with its contacts (audit of 09/12).
+            s.merge_steps_since(from);
             s.toast = Some(tr("Type deleted").into());
         }
         cx.notify();
@@ -1080,8 +1100,12 @@ impl CleisApp {
         let tid = ty.id.clone();
         s.contact_types.push(ty);
         s.contacts_ui.new_type = None;
+        let from = s.undo_records.len();
         self.save_columns(cx);
         self.save_contact_types(cx);
+        if let Some(s) = self.session() {
+            s.merge_steps_since(from);
+        }
         match contact {
             Some(c) => self.set_contact_type(c, Some(tid), window, cx),
             None => {
@@ -1163,8 +1187,12 @@ impl CleisApp {
             // A field of every contact: a column of the list too, as before (D-159).
             c.visible = true;
         }
+        let from = s.undo_records.len();
         self.save_columns(cx);
         self.save_contact_types(cx);
+        if let Some(s) = self.session() {
+            s.merge_steps_since(from);
+        }
     }
 }
 

@@ -8575,7 +8575,8 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     use cleis_app::screens::agenda::today;
     let (_dir, h, app) = demo_open(cx);
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
-    let day = today();
+    // 10/12/2026: a day of the demo with no card at 08:30 (a Thursday has the dentist's).
+    let day = today() + 700;
     app.update(cx, |a, cx| {
         let Phase::Main(s) = &mut a.phase else {
             panic!()
@@ -8589,6 +8590,19 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let col = format!("hours-{day}");
     assert!(window_has(cx, h, &col), "the hours of the day");
+    // 10/12/2026: the morning in view whatever the day's untimed band (a day with many tasks
+    // left 08:30 below the window).
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.hours_placed.set(true);
+        s.scrolls
+            .handle("cal-hours")
+            .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-7. * 48.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
     // A double click at 08:30 (48 px an hour; the hours open at 07:30, the untimed band above
     // them as tall as the day's tasks): an event for that hour, 08:00 to 09:00.
     act(cx, h, |w, cx| {
@@ -8659,7 +8673,16 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     assert!(!hours);
     act(cx, h, |w, cx| w.click("cal-filter-hours", cx));
     assert!(window_has(cx, h, &col));
-    // Tasks unticked: no task card left in the day, the events stay.
+    // Tasks unticked: no task card left in the day, the events stay (today: the demo's tasks).
+    let day = today();
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.day = day;
+        cx.notify();
+    });
+    cx.run_until_parked();
     let task_cards = |cx: &mut TestAppContext| {
         let ids: Vec<String> = app.read_with(cx, |a, _| {
             let Phase::Main(s) = &a.phase else { panic!() };
@@ -14977,11 +15000,36 @@ fn audit_crawl(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 #[ignore = "audit tool: writes a report, asserts nothing"]
 fn audit_probes(cx: &mut TestAppContext) {
+    let out = probe_run(cx);
+    let out_path = std::env::var("AUDIT_OUT").unwrap_or_else(|_| "/tmp/probes.txt".into());
+    std::fs::write(out_path, out).unwrap();
+}
+
+/// The audit of 09/12's probes hold once fixed (10/12/2026): Back brings filters and the viewer
+/// back, Ctrl+Z stays in its tab and undoes columns and new pages, the member menu offers one
+/// Admin, Health masks its passwords once left.
+#[gpui_kit::test]
+fn audit_probes_hold(cx: &mut TestAppContext) {
+    let out = probe_run(cx);
+    let has = |needle: &str| assert!(out.contains(needle), "{needle}\n{out}");
+    has("Favorites chosen (true), Back -> tab Contacts, filter back to All: true");
+    has("NAV health-filter: Back -> tab Health, issue shown Any");
+    has("Back -> viewer still open false, tab Library, same page true");
+    has("-> 26 (deleted) -> 27 after Ctrl+Z");
+    has("UNDO across-tabs: contacts 9 -> 10 (new contact) ; Ctrl+Z in the Vault -> contacts 10");
+    assert!(!out.contains("\"cx-role-admin\""), "{out}");
+    has("still shown false");
+    has(
+        "UNDO library lib-row-new: live pages / nodes (66, 66) -> (67, 67) -> after Ctrl+Z (66, 67)",
+    );
+    has("UNDO library lib-new: live pages / nodes (66, 67) -> (67, 68) -> after Ctrl+Z (66, 68)");
+}
+
+fn probe_run(cx: &mut TestAppContext) -> String {
     use cleis_app::screens::contacts::ContactFilter;
     use gpui_kit::NavigationDirection;
-    use std::io::Write;
-    let out_path = std::env::var("AUDIT_OUT").unwrap_or_else(|_| "/tmp/probes.txt".into());
-    let mut out = std::fs::File::create(&out_path).unwrap();
+    use std::fmt::Write;
+    let mut out = String::new();
     let st = AuditState::default();
     let (_dir, h, app, _reset) = audit_fresh(cx, &st, (1440., 900.));
     let frame = |cx: &mut TestAppContext| {
@@ -15272,4 +15320,132 @@ fn audit_probes(cx: &mut TestAppContext) {
         );
     }
     let _ = writeln!(out, "END");
+    out
+}
+
+/// Audit of 09/12 (bug 5): a folder deleted with its items, a folder made, a contact type
+/// deleted with the contacts that had it: each comes back with one Ctrl+Z, in its own tab.
+#[gpui_kit::test]
+fn folders_and_types_undone(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let read = |cx: &mut TestAppContext, f: &dyn Fn(&cleis_app::app::Session) -> usize| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => f(s),
+            _ => panic!(),
+        })
+    };
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    // A personal folder with two items, deleted: its items go to the personal vault.
+    let (folder, items) = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let id = s
+            .vault
+            .create_space(
+                "Audit folder",
+                cleis_store::SpaceKind::Personal,
+                cleis_store::EncryptionMode::EndToEnd,
+                false,
+            )
+            .unwrap();
+        let mut ids = vec![];
+        for n in ["One", "Two"] {
+            let e = cleis_core::Entry::new(id, n);
+            s.vault.put_entry(&e).unwrap();
+            ids.push(e.id);
+        }
+        let _ = cleis_app::sync::reload(s);
+        (id, ids)
+    });
+    let in_folder = move |s: &cleis_app::app::Session| {
+        let sp = s
+            .spaces
+            .iter()
+            .find(|x| x.name == "Audit folder")
+            .map(|x| x.id);
+        s.entries
+            .iter()
+            .filter(|e| Some(e.space) == sp && items.contains(&e.id))
+            .count()
+    };
+    assert_eq!(read(cx, &in_folder), 2);
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.folder = Some(cleis_app::app::FolderDialog::Delete(folder));
+        }
+        a.folder_confirm(cx);
+    });
+    assert_eq!(
+        read(cx, &|s| usize::from(
+            s.spaces.iter().any(|x| x.name == "Audit folder")
+        )),
+        0
+    );
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    assert_eq!(read(cx, &in_folder), 2, "the folder is back with its items");
+    // Redo deletes it again; undo once more brings it back.
+    app.update(cx, |a, cx| assert!(a.records_undo(true, cx)));
+    assert_eq!(
+        read(cx, &|s| usize::from(
+            s.spaces.iter().any(|x| x.name == "Audit folder")
+        )),
+        0
+    );
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    assert_eq!(read(cx, &in_folder), 2);
+
+    // Contacts: a type given to one contact, then deleted; one Ctrl+Z puts both back.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let cid = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let types = s.contact_types.clone();
+        let mut ty = cleis_core::contact_type::new_type(
+            &mut s.columns,
+            &types,
+            "Audit type",
+            "user",
+            None,
+            &|x| x.to_owned(),
+        );
+        ty.id = "audit-type".into();
+        s.contact_types.push(ty);
+        let cid = s.contacts[0].id;
+        a.save_contact_types(cx);
+        a.update_contact(
+            cid,
+            |c| {
+                c.ctype = Some("audit-type".into());
+                None
+            },
+            cx,
+        );
+        cid
+    });
+    let typed = move |s: &cleis_app::app::Session| {
+        usize::from(s.contact_types.iter().any(|t| t.id == "audit-type"))
+            + usize::from(
+                s.contacts
+                    .iter()
+                    .any(|c| c.id == cid && c.ctype.as_deref() == Some("audit-type")),
+            )
+    };
+    assert_eq!(read(cx, &typed), 2);
+    app.update(cx, |a, cx| a.delete_contact_type("audit-type", cx));
+    assert_eq!(read(cx, &typed), 0);
+    // Ctrl+Z in the Vault does not touch it.
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    app.update(cx, |a, cx| {
+        a.records_undo(false, cx);
+    });
+    assert_eq!(read(cx, &typed), 0);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    assert_eq!(
+        read(cx, &typed),
+        2,
+        "type and its contact back with one Ctrl+Z"
+    );
 }

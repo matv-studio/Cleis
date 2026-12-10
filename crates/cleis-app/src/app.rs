@@ -83,7 +83,6 @@ pub enum ConfirmAction {
     EmptyContactTrash,
     // Audit U-1: the organization's actions that cannot be undone from this window.
     RemoveMember(cleis_core::MemberId),
-    TransferSuper(cleis_core::MemberId),
     MakeSuper(cleis_core::MemberId),
     ResetStep(cleis_core::MemberId),
     SignOutMember(cleis_core::MemberId),
@@ -203,6 +202,56 @@ pub enum Was<T> {
 pub struct RecordStep {
     pub entries: Vec<(EntryId, Was<Entry>)>,
     pub contacts: Vec<(cleis_core::ContactId, Was<Contact>)>,
+    /// Audit of 09/12 (bug 5): the columns as they were saved before (a column deleted, a
+    /// type's field added).
+    pub columns: Option<Vec<ColumnDef>>,
+    /// The contact types as they were saved before (a type made, deleted, its icon, fields).
+    pub types: Option<Vec<cleis_core::contact_type::ContactType>>,
+    /// A folder made, renamed, given an icon or deleted.
+    pub folder: Option<FolderStep>,
+    /// The tab it was done in, for a change that is neither an item's nor a contact's.
+    pub tab: Option<Tab>,
+}
+
+impl RecordStep {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+            && self.contacts.is_empty()
+            && self.columns.is_none()
+            && self.types.is_none()
+            && self.folder.is_none()
+    }
+
+    /// Two steps made by one action, as one (the earlier state of each record kept).
+    pub fn absorb(&mut self, later: RecordStep) {
+        for (id, w) in later.entries {
+            if !self.entries.iter().any(|(x, _)| *x == id) {
+                self.entries.push((id, w));
+            }
+        }
+        for (id, w) in later.contacts {
+            if !self.contacts.iter().any(|(x, _)| *x == id) {
+                self.contacts.push((id, w));
+            }
+        }
+        self.columns = self.columns.take().or(later.columns);
+        self.types = self.types.take().or(later.types);
+        self.folder = self.folder.take().or(later.folder);
+        self.tab = self.tab.or(later.tab);
+    }
+}
+
+/// A folder's change, for Ctrl+Z (audit of 09/12).
+#[derive(Clone)]
+pub enum FolderStep {
+    Made(cleis_core::SpaceId),
+    /// Its name before.
+    Renamed(cleis_core::SpaceId, String),
+    /// Its icon before.
+    Icon(cleis_core::SpaceId, Option<String>),
+    /// A personal folder deleted: what it was, and where its contents went. The step's items
+    /// and contacts are its contents, as they were in it.
+    Deleted(SpaceInfo, cleis_core::SpaceId),
 }
 
 /// Changes kept for Ctrl+Z.
@@ -210,7 +259,7 @@ const UNDO_DEPTH: usize = 100;
 
 /// `Session::remember` where the session's items are borrowed (an inspector saving a field).
 pub fn push_step(undo: &mut Vec<RecordStep>, redo: &mut Vec<RecordStep>, step: RecordStep) {
-    if step.entries.is_empty() && step.contacts.is_empty() {
+    if step.is_empty() {
         return;
     }
     redo.clear();
@@ -240,6 +289,8 @@ pub struct Session {
     /// they were before each change, the latest last.
     pub undo_records: Vec<RecordStep>,
     pub redo_records: Vec<RecordStep>,
+    /// Set while Ctrl+Z puts things back: what it saves is not a new step.
+    pub quiet_steps: bool,
     /// Items and contacts picked together (D-161: Ctrl+click, Shift+click), acted on at once
     /// from the bar above the list.
     pub picked: std::collections::BTreeSet<EntryId>,
@@ -497,7 +548,52 @@ impl Session {
         let entries = ids.iter().map(|id| (*id, self.was_entry(*id))).collect();
         self.remember(RecordStep {
             entries,
-            contacts: vec![],
+            ..Default::default()
+        });
+    }
+
+    /// The steps kept since the stack had `from` of them, made one (one action, one Ctrl+Z).
+    pub fn merge_steps_since(&mut self, from: usize) {
+        if self.undo_records.len() <= from + 1 {
+            return;
+        }
+        let mut rest = self.undo_records.split_off(from);
+        let mut first = rest.remove(0);
+        for st in rest {
+            first.absorb(st);
+        }
+        self.undo_records.push(first);
+    }
+
+    /// A folder's change kept for Ctrl+Z, with what was in it when it goes.
+    pub fn remember_folder(&mut self, f: FolderStep) {
+        if self.quiet_steps {
+            return;
+        }
+        let (entries, contacts) = match &f {
+            FolderStep::Deleted(info, _) => (
+                self.entries
+                    .iter()
+                    .chain(self.trash.iter())
+                    .filter(|e| e.space == info.id)
+                    .map(|e| (e.id, self.was_entry(e.id)))
+                    .collect(),
+                self.contacts
+                    .iter()
+                    .chain(self.contact_trash.iter())
+                    .filter(|c| c.space == info.id)
+                    .map(|c| (c.id, self.was_contact(c.id)))
+                    .collect(),
+            ),
+            _ => (vec![], vec![]),
+        };
+        let tab = self.tab;
+        self.remember(RecordStep {
+            entries,
+            contacts,
+            folder: Some(f),
+            tab: Some(tab),
+            ..Default::default()
         });
     }
 
@@ -505,8 +601,8 @@ impl Session {
     pub fn remember_contacts(&mut self, ids: &[cleis_core::ContactId]) {
         let contacts = ids.iter().map(|id| (*id, self.was_contact(*id))).collect();
         self.remember(RecordStep {
-            entries: vec![],
             contacts,
+            ..Default::default()
         });
     }
 
@@ -1827,6 +1923,7 @@ impl CleisApp {
             contact_trash,
             undo_records: vec![],
             redo_records: vec![],
+            quiet_steps: false,
             picked: Default::default(),
             picked_contacts: Default::default(),
             prefs,

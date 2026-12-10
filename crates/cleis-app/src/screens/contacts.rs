@@ -4414,6 +4414,7 @@ impl CleisApp {
                 s.spaces = spaces;
                 super::agenda_org::take_calendars(s);
                 s.contacts_ui.filter = ContactFilter::Folder(id);
+                s.remember_folder(crate::app::FolderStep::Made(id));
             }
             Err(e) => s.toast = Some(crate::trf!("Folder not created: {}", e).into()),
         }
