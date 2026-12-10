@@ -3924,11 +3924,15 @@ pub fn media_tile(
     let group = SharedString::from(format!("tile-{id}"));
     // 10/12/2026: a tile keeps its shape (16:9) whatever the page's width (full width
     // stretched them).
+    // 10/12/2026: a folder is drawn with a tab on its top left, not as a file's rectangle.
+    let tabbed = folder && !card;
     let face = div()
         .relative()
-        .when(!card, |d| d.w_full().aspect_ratio(16. / 9.))
+        .when(!card && !folder, |d| d.w_full().aspect_ratio(16. / 9.))
+        .when(tabbed, |d| d.w_full().flex_1().min_h_0())
         .when(card, |d| d.h(px(face_h)).w(px(face_h)).flex_none())
         .rounded(RADIUS_MD)
+        .when(tabbed, |d| d.rounded_tl(px(0.)))
         .overflow_hidden()
         .border_1()
         .border_color(if selected { t.accent_text } else { t.line })
@@ -3998,14 +4002,10 @@ pub fn media_tile(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("database", 14., gpui_kit::white())),
+                            .child(icon("folder", 14., gpui_kit::white())),
                     )
             }
-            (None, true, _) => d.child(icon(
-                "database",
-                if small { 15. } else { 30. },
-                t.text_muted,
-            )),
+            (None, true, _) => d.child(icon("folder", if small { 15. } else { 30. }, t.text_muted)),
             (None, false, FileType::Video) => {
                 d.child(icon("play", if small { 16. } else { 34. }, t.text_muted))
             }
@@ -4027,6 +4027,32 @@ pub fn media_tile(
                     .child(ext),
             )
         });
+    let face = if tabbed {
+        let line = if selected { t.accent_text } else { t.line };
+        let hover = if selected { line } else { t.line_strong };
+        div()
+            .w_full()
+            .aspect_ratio(16. / 9.)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .w(gpui_kit::relative(0.4))
+                    .h(px(if small { 7. } else { 11. }))
+                    .mb(px(-1.))
+                    .rounded_t(RADIUS_MD)
+                    .border_t_1()
+                    .border_l_1()
+                    .border_r_1()
+                    .border_color(if selected { line } else { t.line_strong })
+                    .group_hover(group.clone(), |d| d.border_color(hover))
+                    .bg(t.surface_active),
+            )
+            .child(face)
+            .into_any_element()
+    } else {
+        face.into_any_element()
+    };
     let space = n.space;
     let tile = div()
         .id(SharedString::from(format!("lib-tile-{id}")))
@@ -4053,8 +4079,11 @@ pub fn media_tile(
                 .flex()
                 .flex_col()
                 .gap(px(1.))
+                // 10/12/2026: a folder's name centred under it.
+                .when(tabbed, |d| d.items_center().text_center())
                 .child(
                     div()
+                        .max_w_full()
                         .text_size(if small { TEXT_SM } else { TEXT_MD })
                         .font_weight(W_MEDIUM)
                         .truncate()
@@ -4077,12 +4106,11 @@ pub fn media_tile(
     let tile = match at {
         TileIn::Folder => tile.on_click(cx.listener(
             move |this, ev: &gpui_kit::ClickEvent, window, cx| {
-                if ev.click_count() >= 2 {
-                    if folder {
-                        this.open_page(id, window, cx);
-                    } else {
-                        this.open_file(id, cx);
-                    }
+                // 10/12/2026: one click goes into a folder.
+                if folder {
+                    this.open_page(id, window, cx);
+                } else if ev.click_count() >= 2 {
+                    this.open_file(id, cx);
                 } else if let Some(s) = this.session() {
                     s.library.files.selected = (!folder).then_some(id);
                     cx.notify();

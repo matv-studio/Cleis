@@ -420,6 +420,32 @@ pub fn children(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<P
     v.into_iter().map(|(id, _)| *id).collect()
 }
 
+/// Whether `id` lies in a media folder (one of its folders or files).
+pub fn in_media(ui: &LibraryUi, id: PageId) -> bool {
+    let mut at = ui.nodes.get(&id).and_then(|n| n.meta.parent);
+    for _ in 0..32 {
+        let Some(p) = at.and_then(|p| ui.nodes.get(&p)) else {
+            return false;
+        };
+        if p.meta.kind == NodeKind::Folder && p.meta.media {
+            return true;
+        }
+        at = p.meta.parent;
+    }
+    false
+}
+
+/// A node's icon in the tree: a folder in a media folder is drawn as a folder (10/12/2026).
+pub fn node_icon(ui: &LibraryUi, id: PageId, t: &Tokens, size: f32) -> AnyElement {
+    match ui.nodes.get(&id) {
+        Some(n) if n.meta.kind == NodeKind::Folder && n.meta.icon.is_none() && in_media(ui, id) => {
+            page_icon(t, None, NodeKind::Folder, size)
+        }
+        Some(n) => meta_icon(t, &n.meta, size),
+        None => div().into_any_element(),
+    }
+}
+
 /// `children`, read from the sidebar's index (made at its first use in this drawing).
 fn kids_of(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<PageId> {
     let mut cache = ui.kids_cache.borrow_mut();
@@ -429,16 +455,13 @@ fn kids_of(ui: &LibraryUi, space: SpaceId, parent: Option<PageId>) -> Vec<PageId
         let mut by: std::collections::HashMap<(SpaceId, Option<PageId>), Group> =
             Default::default();
         // 07/12/2026 (user's request, second time): a media folder shows in the tree, also one
-        // a page shows ("/" › Media folder), but never its contents.
+        // a page shows ("/" › Media folder), but never its files; its folders do (10/12/2026),
+        // and theirs.
         for (id, n) in &ui.nodes {
             if n.meta.trashed.is_some() || n.meta.template {
                 continue;
             }
-            if n.meta
-                .parent
-                .and_then(|p| ui.nodes.get(&p))
-                .is_some_and(|p| p.meta.kind == NodeKind::Folder && p.meta.media)
-            {
+            if n.meta.kind != NodeKind::Folder && in_media(ui, *id) {
                 continue;
             }
             let parent = n.meta.parent.filter(|p| ui.nodes.contains_key(p));
@@ -1647,20 +1670,26 @@ fn node_row(
                 .items_center()
                 .justify_center()
                 .hover(|d| d.bg(t.surface_active))
-                .when(has_kids || n.meta.kind == NodeKind::Folder, |d| {
-                    d.child(icon(
-                        if open { "chevron" } else { "chevronR" },
-                        12.,
-                        t.text_faint,
-                    ))
-                })
+                // 10/12/2026: a media folder (or one of its folders) has an arrow only when it
+                // holds folders; a collection always has one.
+                .when(
+                    has_kids
+                        || (n.meta.kind == NodeKind::Folder && !n.meta.media && !in_media(ui, id)),
+                    |d| {
+                        d.child(icon(
+                            if open { "chevron" } else { "chevronR" },
+                            12.,
+                            t.text_faint,
+                        ))
+                    },
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.toggle_node(id, cx)
                 }))
                 .test_support(),
         )
-        .child(meta_icon(t, &n.meta, 16.))
+        .child(node_icon(ui, id, t, 16.))
         .child(
             div()
                 .flex_1()
