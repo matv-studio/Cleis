@@ -16111,3 +16111,45 @@ fn code_block_copied(cx: &mut TestAppContext) {
     let clip = cx.update(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
     assert_eq!(clip.as_deref(), Some("cargo run -p cleis-app -- --demo"));
 }
+
+/// 10/12/2026 (user's request): an element taken out of the page that shows it (a media folder
+/// dragged elsewhere in the tree) leaves that page, as deleting it does; one Ctrl+Z brings both
+/// back.
+#[gpui_kit::test]
+fn moved_out_of_its_page_unlinked(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let find = |cx: &mut TestAppContext, t: &str| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == t && n.meta.trashed.is_none())
+                .map(|(id, _)| *id)
+                .unwrap()
+        })
+    };
+    let (day, rushes) = (find(cx, "Shoot day"), find(cx, "Rushes"));
+    let shows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let key = cleis_core::library::Target::Page(rushes).key();
+            s.library.nodes[&day]
+                .blocks
+                .iter()
+                .any(|b| b.target.as_deref() == Some(key.as_str()))
+        })
+    };
+    assert!(shows(cx));
+    app.update(cx, |a, cx| a.move_page_into(rushes, None, cx));
+    assert!(!shows(cx), "no longer shown by the page it left");
+    app.update(cx, |a, cx| {
+        a.lib_undo(false, cx);
+    });
+    assert!(shows(cx), "Ctrl+Z: back in its page");
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.nodes[&rushes].meta.parent, Some(day));
+    });
+}

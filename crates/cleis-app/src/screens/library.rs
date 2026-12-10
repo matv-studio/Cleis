@@ -4765,11 +4765,10 @@ impl CleisApp {
         cx.notify();
     }
 
-    pub fn trash_page(&mut self, id: PageId, cx: &mut Context<Self>) {
-        self.lib_change(id, |d| d.set_trashed(Some(cleis_core::now())), cx);
-        // 07/12/2026 (user's request): the folders and files a page shows go out of it with
-        // the item deleted from the tree (no "Folder removed" left behind); restored, a page's
-        // own folder or file comes back at its end.
+    /// Takes out the blocks (folder, file, table) that show `id`: in every page (it went to the
+    /// trash), or only in `from` (it moved out of that page, 10/12/2026: unlinked as deleting
+    /// does).
+    pub fn unshow_page(&mut self, id: PageId, from: Option<PageId>, cx: &mut Context<Self>) {
         let shown: Vec<(PageId, Vec<String>)> = self
             .session()
             .map(|s| {
@@ -4777,7 +4776,7 @@ impl CleisApp {
                 s.library
                     .nodes
                     .iter()
-                    .filter(|(_, n)| n.meta.trashed.is_none())
+                    .filter(|(p, n)| n.meta.trashed.is_none() && from.is_none_or(|f| f == **p))
                     .filter_map(|(p, n)| {
                         // 08/12/2026: tables too (a Project Table deleted from the tree stayed in
                         // its page), and blocks in toggles or columns.
@@ -4808,6 +4807,14 @@ impl CleisApp {
                 cx,
             );
         }
+    }
+
+    pub fn trash_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        self.lib_change(id, |d| d.set_trashed(Some(cleis_core::now())), cx);
+        // 07/12/2026 (user's request): the folders and files a page shows go out of it with
+        // the item deleted from the tree (no "Folder removed" left behind); restored, a page's
+        // own folder or file comes back at its end.
+        self.unshow_page(id, None, cx);
         if let Some(s) = self.session() {
             s.ctx = None;
             if s.library
@@ -5033,14 +5040,21 @@ impl CleisApp {
             .and_then(|c| c.last().copied())
             .and_then(|l| s.library.nodes.get(&l))
             .map(|n| n.meta.order);
-        self.lib_change(
-            id,
-            |d| {
-                d.set_parent(into)?;
-                d.set_order(cleis_core::library::order_between(last, None))
-            },
-            cx,
-        );
+        let was = s.library.nodes.get(&id).and_then(|n| n.meta.parent);
+        self.lib_batch(|a| {
+            a.lib_change(
+                id,
+                |d| {
+                    d.set_parent(into)?;
+                    d.set_order(cleis_core::library::order_between(last, None))
+                },
+                cx,
+            );
+            // Out of its page: the page no longer shows it.
+            if let Some(w) = was.filter(|w| Some(*w) != into) {
+                a.unshow_page(id, Some(w), cx);
+            }
+        });
     }
 
     /// A page dragged above or below another in the sidebar: beside it, in its folder.
@@ -5080,14 +5094,20 @@ impl CleisApp {
                 order(sibs.get(i)),
             )
         };
-        self.lib_change(
-            id,
-            |d| {
-                d.set_parent(parent)?;
-                d.set_order(o)
-            },
-            cx,
-        );
+        let was = me.meta.parent;
+        self.lib_batch(|a| {
+            a.lib_change(
+                id,
+                |d| {
+                    d.set_parent(parent)?;
+                    d.set_order(o)
+                },
+                cx,
+            );
+            if let Some(w) = was.filter(|w| Some(*w) != parent) {
+                a.unshow_page(id, Some(w), cx);
+            }
+        });
     }
 
     pub fn open_icon_picker(
