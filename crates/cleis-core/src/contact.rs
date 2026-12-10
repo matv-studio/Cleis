@@ -246,6 +246,10 @@ pub struct Contact {
     /// newest first, a few kept); shown in its History.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<SetAside>,
+    /// Mockup 70g: what an invoice needs of a company (SIREN, VAT number, addresses, terms), a
+    /// freelancer's rate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing: Option<crate::billing::ContactBilling>,
 }
 
 /// A version of a contact set aside: where it came from, when, and its fields then.
@@ -330,6 +334,7 @@ impl Contact {
             updated: t,
             updated_by: None,
             versions: vec![],
+            billing: None,
         }
     }
 

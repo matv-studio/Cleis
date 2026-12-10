@@ -5,6 +5,7 @@
 
 pub mod account_contacts;
 pub mod autofill;
+pub mod billing;
 pub mod code;
 pub mod column;
 pub mod contact;
@@ -45,13 +46,32 @@ pub mod work;
 /// The kinds of sealed records an organization's server keeps and its members exchange (D-148:
 /// events, tasks, the answers, groups and published calendars since 0.3.0).
 pub const RECORD_KINDS: &[&str] = &[
-    "entry", "contact", "event", "task", "reply", "group", "mirror", "page", "blob",
+    "entry",
+    "contact",
+    "event",
+    "task",
+    "reply",
+    "group",
+    "mirror",
+    "page",
+    "blob",
     // An organization's contact type and its fields (D-161).
     "ctype", // A calendar link for everyone of an organization (mockup 59h).
     "osub",
     // An organization's mailbox of contacts (mockup 69d), in its admins' space.
     "mbox", // The colours of an organization's contact labels (10/12/2026).
     "clabel",
+    // Billing (lot 70, D-245): settings, catalog, costs, quotes, invoices, purchases, projects,
+    // the figures shared by an admin.
+    "bset",
+    "brates",
+    "bcosts",
+    "bquote",
+    "binvoice",
+    "bpurchase",
+    "bproj",
+    "bshared",
+    "bspace",
 ];
 
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};

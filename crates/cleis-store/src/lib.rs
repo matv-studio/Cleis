@@ -119,6 +119,10 @@ pub struct SpaceInfo {
     /// through the organization key, never listed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin: bool,
+    /// The organization's Billing space (lot 70, D-245): quotes, invoices, purchases, the
+    /// catalog; only its members open it (and see the Billing tab); never listed in the Vault.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub billing: bool,
 }
 
 #[derive(Serialize, Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
@@ -495,6 +499,7 @@ impl Vault {
             icon: None,
             calendar: false,
             admin: false,
+            billing: false,
         };
         let wrapped = wrap_key(&self.account.public(), &key, id.0.as_bytes())?;
         let sealed = seal(
@@ -512,6 +517,14 @@ impl Vault {
 
     /// Marks a space as an organization's calendar (D-149; the demo, the tests: the app makes
     /// them through the organization).
+    /// Lot 70 (D-245): the organization's Billing space (the demo makes one this way).
+    pub fn mark_billing(&mut self, id: SpaceId) -> Result<()> {
+        self.update_space(id, |info| info.billing = true)
+    }
+    /// The organization's admins' space (mockup 69d; the demo makes one this way).
+    pub fn mark_admin(&mut self, id: SpaceId) -> Result<()> {
+        self.update_space(id, |info| info.admin = true)
+    }
     pub fn mark_calendar(&mut self, id: SpaceId) -> Result<()> {
         self.update_space(id, |info| info.calendar = true)
     }
@@ -931,6 +944,27 @@ impl Vault {
     }
     pub fn purge_org_sub(&self, id: &str) -> Result<bool> {
         self.purge("osub", id)
+    }
+
+    /// Billing (lot 70, D-245): a record of one of the `b…` kinds (settings, catalog, costs,
+    /// quotes, invoices, purchases, projects, shared figures), sealed in its space.
+    pub fn put_bill<T: Serialize>(
+        &self,
+        kind: &str,
+        id: &str,
+        space: SpaceId,
+        updated: i64,
+        value: &T,
+    ) -> Result<()> {
+        debug_assert!(kind.starts_with('b'));
+        self.put(kind, &format!("{id}-{space}"), space, updated, value)
+    }
+    /// Every record of a Billing kind this vault opens.
+    pub fn bills<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
+        self.load_all(kind, false)
+    }
+    pub fn purge_bill(&self, kind: &str, id: &str, space: SpaceId) -> Result<bool> {
+        self.purge(kind, &format!("{id}-{space}"))
     }
 
     /// An organization's mailbox of contacts (mockup 69d), in its admins' space.

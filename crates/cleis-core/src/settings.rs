@@ -64,6 +64,8 @@ pub struct Tabs {
     pub contacts: bool,
     pub health: bool,
     pub activity: bool,
+    /// Lot 70 (D-245): off by default; shown to the Billing space's members only.
+    pub billing: bool,
 }
 
 impl Default for Tabs {
@@ -75,6 +77,7 @@ impl Default for Tabs {
             // Off until asked for (30/11/2026): Settings › Preferences shows it.
             health: false,
             activity: true,
+            billing: false,
         }
     }
 }

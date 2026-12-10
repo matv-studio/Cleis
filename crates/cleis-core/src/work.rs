@@ -235,6 +235,12 @@ pub struct Event {
     /// write"); the copy is not read back as an event of its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy: Option<crate::outside::OutsideRef>,
+    /// Mockup 70f: the activity of the project it is (an id of Billing's catalog), and whether
+    /// its time is left out of the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uncounted: bool,
     pub created: Timestamp,
     pub updated: Timestamp,
 }
@@ -263,6 +269,8 @@ impl Default for Event {
             page: None,
             outside: None,
             copy: None,
+            activity: None,
+            uncounted: false,
             created: t,
             updated: t,
         }
@@ -310,6 +318,12 @@ pub struct Task {
     /// Mockup 66e: its copy in an account's calendar (written there as an event).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside: Option<crate::outside::OutsideRef>,
+    /// Mockup 70f: the activity of the project it is (Billing's catalog), and whether its time
+    /// is left out of the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uncounted: bool,
 }
 
 impl Default for Task {
@@ -336,6 +350,8 @@ impl Default for Task {
             page: None,
             named: Vec::new(),
             outside: None,
+            activity: None,
+            uncounted: false,
         }
     }
 }
@@ -360,6 +376,15 @@ pub fn ymd(days: i64) -> (i64, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// The day number of a date, `None` when it is not one.
+pub fn days_from_ymd(y: i64, m: u32, d: u32) -> Option<i64> {
+    if !(1..=12).contains(&m) || d == 0 || d > 31 {
+        return None;
+    }
+    let day = days(y, m, d);
+    (ymd(day) == (y, m, d)).then_some(day)
 }
 
 /// The day number of a date.
