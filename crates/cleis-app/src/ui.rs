@@ -2656,9 +2656,16 @@ pub fn corner_caps(radius: f32, outside: Hsla, line: Hsla) -> impl IntoElement {
     .right(px(-1.))
 }
 
-/// The bar of things picked together (mockup 71b, 10/12/2026), the same in every tab: floating
-/// at the bottom centre of the list it acts on (its parent is `relative`), over the rows, the
-/// toolbar left in view. How many, a line, the actions, a line, the cross.
+thread_local! {
+    /// The window's size at its last drawing (the selection bar sits at its bottom).
+    pub static WINDOW: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0., 0.)) };
+}
+
+/// The bar of things picked together (mockup 71b, 10/12/2026), the same in every tab: how
+/// many, a line, the actions, a line, the cross.
+/// 10/12/2026 (user's request): the bar of the items picked, always at the same place at the
+/// bottom of the window, whatever list holds them (it sat at the bottom of a table shown in a
+/// page). Laid over everything; only the bar takes the pointer.
 pub fn pick_pill(
     id: &'static str,
     t: &Tokens,
@@ -2666,39 +2673,72 @@ pub fn pick_pill(
     actions: Vec<AnyElement>,
     clear: AnyElement,
 ) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom(px(16.))
-        .flex()
-        .justify_center()
-        .child(drop_in(
-            div()
-                .id(id)
-                .occlude()
-                .h(px(40.))
-                .px(px(6.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .rounded(RADIUS_LG)
-                .bg(t.surface_raised)
-                .border_1()
-                .border_color(t.line_strong)
-                .shadow_lg()
+    let (w, h) = WINDOW.with(|c| c.get());
+    let bar = pick_bar(id, t, n, actions, clear);
+    if w <= 0. || h <= 0. {
+        return div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom(px(16.))
+            .flex()
+            .justify_center()
+            .child(bar);
+    }
+    div().absolute().child(
+        gpui_kit::deferred(
+            gpui_kit::anchored()
+                .position_mode(gpui_kit::AnchoredPositionMode::Window)
+                .position(gpui_kit::point(px(0.), px(0.)))
                 .child(
                     div()
-                        .px(px(10.))
-                        .text_size(TEXT_SM)
-                        .font_weight(W_MEDIUM)
-                        .whitespace_nowrap()
-                        .child(crate::trf!("{} selected", n)),
-                )
-                .child(div().w(px(1.)).h(px(20.)).bg(t.line))
-                .children(actions)
-                .child(div().w(px(1.)).h(px(20.)).bg(t.line))
-                .child(clear)
-                .test_support(),
-        ))
+                        .w(px(w))
+                        .h(px(h))
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .items_center()
+                        .pb(STATUSBAR_H + px(24.))
+                        .child(bar),
+                ),
+        )
+        .with_priority(1),
+    )
+}
+
+fn pick_bar(
+    id: &'static str,
+    t: &Tokens,
+    n: usize,
+    actions: Vec<AnyElement>,
+    clear: AnyElement,
+) -> impl IntoElement {
+    div().child(drop_in(
+        div()
+            .id(id)
+            .occlude()
+            .h(px(40.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .rounded(RADIUS_LG)
+            .bg(t.surface_raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow_lg()
+            .child(
+                div()
+                    .px(px(10.))
+                    .text_size(TEXT_SM)
+                    .font_weight(W_MEDIUM)
+                    .whitespace_nowrap()
+                    .child(crate::trf!("{} selected", n)),
+            )
+            .child(div().w(px(1.)).h(px(20.)).bg(t.line))
+            .children(actions)
+            .child(div().w(px(1.)).h(px(20.)).bg(t.line))
+            .child(clear)
+            .test_support(),
+    ))
 }
