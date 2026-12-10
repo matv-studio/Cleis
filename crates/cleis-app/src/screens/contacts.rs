@@ -66,6 +66,10 @@ pub enum ContactMenu {
 #[derive(Default)]
 pub struct ContactsUi {
     pub filter: ContactFilter,
+    /// The label whose menu is open (mockup 71c).
+    pub label_aim: Option<String>,
+    /// A label renamed in place: its name before, its box.
+    pub label_rename: Option<(String, Entity<InputState>, Subscription)>,
     /// The cards' area width at the last frame (how many cards a row holds).
     pub cards_w: std::rc::Rc<std::cell::Cell<f32>>,
     pub search: Option<Entity<InputState>>,
@@ -137,16 +141,6 @@ enum Pick {
     Email,
     Phone,
     Label(String),
-}
-
-fn label_tone(l: &str) -> Tone {
-    match l {
-        "Client" => Tone::Set,
-        "VIP" => Tone::Warn,
-        "Prospect" => Tone::Auto,
-        "Team" => Tone::Ok,
-        _ => Tone::Neutral,
-    }
 }
 
 fn tip(
@@ -223,7 +217,12 @@ impl CleisApp {
 fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let ui = &s.contacts_ui;
     let n = ui.picks.count();
-    let row = |id: String, label: String, on: bool, count: usize, pick: Pick, dot: Option<Tone>| {
+    let row = |id: String,
+               label: String,
+               on: bool,
+               count: usize,
+               pick: Pick,
+               dot: Option<gpui_kit::Hsla>| {
         div()
             .id(SharedString::from(id))
             .h(px(28.))
@@ -235,14 +234,7 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
             .cursor_pointer()
             .hover(|d| d.bg(t.surface_hover))
             .child(crate::ui::tick_box(t, on))
-            .when_some(dot, |d, tone| {
-                let c = match tone {
-                    Tone::Set => t.set_text,
-                    Tone::Warn => t.warning_text,
-                    Tone::Auto => t.auto_text,
-                    Tone::Ok => t.success_text,
-                    _ => t.text_faint,
-                };
+            .when_some(dot, |d, c| {
                 d.child(div().size(px(8.)).flex_none().rounded_full().bg(c))
             })
             .child(div().flex_1().truncate().child(label))
@@ -374,7 +366,7 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                         on,
                         n,
                         Pick::Label(l.clone()),
-                        Some(label_tone(&l)),
+                        Some(super::contact_labels::dot(s, t, &l)),
                     ));
                 }
             }
@@ -989,51 +981,105 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         );
         let mut lsec = div().flex().flex_col().gap(px(2.));
         for (l, n) in labels {
-            let tone = label_tone(&l);
-            let dot = match tone {
-                Tone::Set => t.set_text,
-                Tone::Warn => t.warning_text,
-                Tone::Auto => t.auto_text,
-                Tone::Ok => t.success_text,
-                _ => t.text_faint,
-            };
+            let dot = super::contact_labels::dot(s, t, &l);
+            // Mockup 71c: renamed in place.
+            if let Some((_, input, _)) = ui.label_rename.as_ref().filter(|(o, _, _)| *o == l) {
+                lsec = lsec.child(
+                    div()
+                        .capture_key_down(cx.listener(
+                            |this, ev: &gpui_kit::KeyDownEvent, _, cx| {
+                                if ev.keystroke.key == "escape" {
+                                    cx.stop_propagation();
+                                    this.cancel_label_rename(cx);
+                                }
+                            },
+                        ))
+                        .child(super::contact_labels::rename_row(input, t, dot)),
+                );
+                continue;
+            }
             let active = *f == ContactFilter::Label(l.clone());
             let fg = if active { t.accent_text } else { t.text_muted };
+            let aimed = ui.label_aim.as_deref() == Some(l.as_str()) && s.ctx.is_some();
+            let more_l = l.clone();
+            let row = div()
+                .id(SharedString::from(format!("cf-label-{l}")))
+                .group("cf-label")
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .h(CONTROL_MD)
+                .px(px(8.))
+                .rounded(RADIUS_MD)
+                .cursor_pointer()
+                .text_color(fg)
+                .when(active, |d| d.bg(t.accent_soft))
+                .when(!active, |d| d.hover(|s| s.bg(t.surface_hover)))
+                .child(
+                    div()
+                        .w(px(16.))
+                        .flex()
+                        .justify_center()
+                        .child(div().size(px(8.)).rounded_full().bg(dot)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(l.clone()),
+                )
+                // The count, or "…" under the pointer (its menu, mockup 71c).
+                .child(
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_faint)
+                        .when(!aimed, |d| d.group_hover("cf-label", |d| d.invisible()))
+                        .when(aimed, |d| d.invisible())
+                        .child(n.to_string()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right(px(4.))
+                        .top_0()
+                        .bottom_0()
+                        .flex()
+                        .items_center()
+                        .child(
+                            icon_button(
+                                SharedString::from(format!("cf-label-more-{l}")),
+                                t,
+                                "more",
+                                true,
+                            )
+                            .when(!aimed, |d| {
+                                d.invisible().group_hover("cf-label", |d| d.visible())
+                            })
+                            .tooltip(tip("More"))
+                            .on_click(cx.listener(
+                                move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_label_menu(&more_l, ev.position(), window, cx);
+                                },
+                            ))
+                            .test_support(),
+                        ),
+                )
+                .relative();
+            let filter_to = ContactFilter::Label(l.clone());
             lsec = lsec.child(
-                div()
-                    .id(SharedString::from(format!("cf-label-{l}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .h(CONTROL_MD)
-                    .px(px(8.))
-                    .rounded(RADIUS_MD)
-                    .cursor_pointer()
-                    .text_color(fg)
-                    .when(active, |d| d.bg(t.accent_soft))
-                    .when(!active, |d| d.hover(|s| s.bg(t.surface_hover)))
-                    .child(
-                        div()
-                            .w(px(16.))
-                            .flex()
-                            .justify_center()
-                            .child(div().size(px(8.)).rounded_full().bg(dot)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(l.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_faint)
-                            .child(n.to_string()),
-                    )
-                    .on_click(cx.listener(set(ContactFilter::Label(l.clone()))))
+                super::contact_labels::label_row_events(row, &l, cx)
+                    .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
+                        if ev.click_count() < 2 {
+                            if let Some(s) = this.session() {
+                                s.contacts_ui.filter = filter_to.clone();
+                                s.refilter();
+                            }
+                            cx.notify();
+                        }
+                    }))
                     .test_support(),
             );
         }
@@ -1137,10 +1183,10 @@ fn cell(w: f32) -> Div {
     col_sized(d, (w > 0.).then_some(w))
 }
 
-fn labels_row(t: &Tokens, c: &Contact) -> Div {
+fn labels_row(s: &Session, t: &Tokens, c: &Contact) -> Div {
     let mut d = div().flex().gap(px(4.)).overflow_hidden();
     for l in &c.labels {
-        d = d.child(chip(t, label_tone(l), l.clone(), false));
+        d = d.child(super::contact_labels::chip(s, t, l));
     }
     d
 }
@@ -1323,7 +1369,7 @@ fn contact_cell(
                 )
                 .into_any_element()
         }
-        "labels" => base.child(labels_row(t, c)).into_any_element(),
+        "labels" => base.child(labels_row(s, t, c)).into_any_element(),
         "company" => base
             .child(if c.company.is_empty() {
                 "—".to_owned()
@@ -1621,6 +1667,7 @@ fn table(
 
 /// A contact's card (fixed height: the cards are drawn row by row, 09/12/2026).
 fn card(
+    s: &Session,
     c: &Contact,
     selected: bool,
     picked: &std::collections::BTreeSet<ContactId>,
@@ -1718,7 +1765,7 @@ fn card(
                 .text_color(t.text_muted)
                 .child(c.primary_phone().unwrap_or_default()),
         )
-        .child(labels_row(t, c))
+        .child(labels_row(s, t, c))
         .test_support()
         .into_any_element()
 }
@@ -1767,8 +1814,15 @@ fn cards(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>)
                         for id in ids.iter().skip(r * per).take(per) {
                             if let Some(c) = s.contacts.iter().find(|c| c.id == *id) {
                                 let selected = sel == Some(*id) || s.picked_contacts.contains(id);
-                                row =
-                                    row.child(card(c, selected, &s.picked_contacts, aimed, &t, cx));
+                                row = row.child(card(
+                                    s,
+                                    c,
+                                    selected,
+                                    &s.picked_contacts,
+                                    aimed,
+                                    &t,
+                                    cx,
+                                ));
                             }
                         }
                         row.into_any_element()
@@ -2289,6 +2343,14 @@ fn inspector(
                 .on_click(cx.listener(move |this, _, _, cx| this.export_vcard(vec![id], cx)))
                 .test_support(),
         )
+        // Mockup 71d: an item linked from here (the Linked tab then shows).
+        .child(
+            menu_item("cm-link-item", t, Some("link"), tr("Link an item…"), false)
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.open_link_item(id, window, cx)),
+                )
+                .test_support(),
+        )
         .child(
             menu_item("cm-merge", t, Some("users"), tr("Merge & fix"), false)
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -2449,6 +2511,14 @@ fn inspector(
                 .on_click(cx.listener(move |this, _, _, cx| this.copy(card.clone(), "Contact", cx)))
                 .test_support(),
         );
+    // Mockup 71d (D-239): Linked only when the contact is linked somewhere (or an item is
+    // being chosen for it).
+    let show_linked = linked_count(s, c) > 0 || ui.menu == Some(ContactMenu::Link);
+    let shown_tab = if ui.tab == 1 && !show_linked {
+        0
+    } else {
+        ui.tab
+    };
     let tabs = div()
         .px(px(12.))
         .flex()
@@ -2459,8 +2529,9 @@ fn inspector(
             ["Details", "Linked", "History"]
                 .iter()
                 .enumerate()
+                .filter(|(i, _)| *i != 1 || show_linked)
                 .map(|(i, name)| {
-                    let on = ui.tab as usize == i;
+                    let on = shown_tab as usize == i;
                     div()
                         .id(SharedString::from(format!("ctab-{name}")))
                         .h(px(30.))
@@ -2484,7 +2555,7 @@ fn inspector(
                         .test_support()
                 }),
         );
-    let body = match ui.tab {
+    let body = match shown_tab {
         1 => linked(s, c, t, cx),
         2 => history(c, t, cx),
         _ => details(s, c, ed, t, cx),
@@ -2744,7 +2815,7 @@ fn details(
                 .flex()
                 .items_center()
                 .gap(px(2.))
-                .child(chip(t, label_tone(l), l.clone(), false))
+                .child(super::contact_labels::chip(s, t, l))
                 .child(
                     icon_button(SharedString::from(format!("unlabel-{l}")), t, "x", true)
                         .invisible()
@@ -3029,6 +3100,51 @@ fn linked(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> D
                 .when(open, |d| d.child(deferred(crate::ui::drop_in(pick)))),
         )
         .children(uses(s, c, t, cx))
+}
+
+/// How many things the contact is linked to: its items, the events and tasks it takes part in,
+/// the pages that mention it or whose rows name it (mockup 71d: none, no Linked tab).
+pub fn linked_count(s: &Session, c: &Contact) -> usize {
+    use cleis_core::library::Cell;
+    use cleis_core::work::Person;
+    let who = Person::Contact(c.id);
+    let key = format!("contact:{}", c.id);
+    c.linked_entries.len()
+        + s.agenda
+            .events
+            .iter()
+            .filter(|e| e.people.contains(&who))
+            .count()
+        + s.agenda
+            .tasks
+            .iter()
+            .filter(|k| k.assignees.contains(&who))
+            .count()
+        + s.library
+            .nodes
+            .values()
+            .filter(|n| n.meta.trashed.is_none())
+            .filter(|n| {
+                n.cells
+                    .values()
+                    .any(|v| matches!(v, Cell::Contact(x) if *x == c.id))
+                    || n.blocks
+                        .iter()
+                        .any(|b| b.text.contains(&key) || b.target.as_deref() == Some(key.as_str()))
+            })
+            .count()
+}
+
+impl CleisApp {
+    /// "Link an item…" (the contact's menu, its right-click): its Linked tab, the picker open.
+    pub fn open_link_item(&mut self, id: ContactId, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_contact(id, window, cx);
+        if let Some(s) = self.session() {
+            s.contacts_ui.tab = 1;
+            s.contacts_ui.menu = Some(ContactMenu::Link);
+        }
+        cx.notify();
+    }
 }
 
 /// Where else the contact is (audit 01/12/2026): the events and tasks of the calendar it takes

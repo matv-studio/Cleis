@@ -1581,6 +1581,22 @@ impl CleisApp {
                 .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == key))
                 .map(|e| e.id)
                 .collect();
+            // Audit of 09/12: one Ctrl+Z subscribes again, its events back.
+            let mut step = super::agenda::UndoStep::default();
+            for e in s.agenda.events.iter().filter(|e| gone.contains(&e.id)) {
+                step.events.push((e.id, Some(e.clone())));
+            }
+            step.outside = s
+                .prefs
+                .calendar
+                .outside
+                .iter()
+                .position(|c| c.key == key)
+                .map(|i| (key.clone(), Some((i, s.prefs.calendar.outside[i].clone()))))
+                .into_iter()
+                .collect();
+            s.agenda.undo.push(step);
+            s.agenda.redo.clear();
             for id in &gone {
                 let _ = s.vault.purge_event(*id);
             }

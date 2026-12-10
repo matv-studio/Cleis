@@ -116,6 +116,18 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 .on_click(cx.listener(move |this, _, _, cx| this.duplicate_entry(id, cx)))
                 .test_support(),
         )
+        // Mockup 71d: a contact linked from here (its Linked tab then shows).
+        .child(
+            menu_item(
+                "menu-link-contact",
+                t,
+                Some("link"),
+                tr("Link a contact…"),
+                false,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.open_link_contact(cx)))
+            .test_support(),
+        )
         .children(
             s.spaces
                 .iter()
@@ -255,22 +267,31 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(s) = this.session() {
                     s.history_tab = label == "History";
+                    s.linked_tab = label == "Linked";
                 }
                 cx.notify();
             }))
             .test_support()
     };
+    // Mockup 71d (D-239): Linked only when the item is linked somewhere (or a contact is being
+    // chosen for it).
+    let links = links_of(s, e.id);
+    let show_linked = links.0.len() + links.1.len() > 0 || s.link_contact_menu;
+    let on_linked = s.linked_tab && show_linked && !s.history_tab;
     let tabs = div()
         .flex()
         .gap(px(2.))
         .px(px(12.))
         .border_b_1()
         .border_color(t.line)
-        .child(tab("Details", !s.history_tab, cx))
+        .child(tab("Details", !s.history_tab && !on_linked, cx))
+        .when(show_linked, |d| d.child(tab("Linked", on_linked, cx)))
         .child(tab("History", s.history_tab, cx));
 
     let body = if s.history_tab {
         history(s, e, t, cx).into_any_element()
+    } else if on_linked {
+        linked(s, e, links, t, cx).into_any_element()
     } else {
         details(s, ed, e, t, now, &copy, cx).into_any_element()
     };
@@ -1575,5 +1596,217 @@ impl CleisApp {
             },
             cx,
         );
+    }
+}
+
+/// The contacts that link item `id`, and the Library's pages that mention it (mockup 71d).
+pub fn links_of(
+    s: &Session,
+    id: cleis_core::EntryId,
+) -> (Vec<cleis_core::ContactId>, Vec<cleis_core::PageId>) {
+    let contacts = s
+        .contacts
+        .iter()
+        .filter(|c| c.linked_entries.contains(&id))
+        .map(|c| c.id)
+        .collect();
+    let key = format!("entry:{id}");
+    let mut pages: Vec<(i64, cleis_core::PageId)> = s
+        .library
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.meta.trashed.is_none())
+        .filter(|(_, n)| {
+            n.blocks
+                .iter()
+                .any(|b| b.text.contains(&key) || b.target.as_deref() == Some(key.as_str()))
+        })
+        .map(|(p, n)| (n.meta.updated, *p))
+        .collect();
+    pages.sort_by_key(|p| std::cmp::Reverse(p.0));
+    (contacts, pages.into_iter().map(|p| p.1).collect())
+}
+
+/// The Linked tab of an item (mockup 71d): its contacts (unlinked by their cross), Link a
+/// contact, the pages that mention it. A click opens a contact or a page.
+fn linked(
+    s: &Session,
+    e: &Entry,
+    links: (Vec<cleis_core::ContactId>, Vec<cleis_core::PageId>),
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let eid = e.id;
+    let head = |label: &str| {
+        div()
+            .text_size(TEXT_SM)
+            .font_weight(W_MEDIUM)
+            .text_color(t.text_muted)
+            .child(crate::i18n::tr_owned(label))
+    };
+    let line = |id: SharedString| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(36.))
+            .px(px(10.))
+            .bg(t.bg)
+            .border_1()
+            .border_color(t.line)
+            .rounded(RADIUS_MD)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+    };
+    let mut contacts = div().flex().flex_col().gap(px(6.)).child(head("Contacts"));
+    for cid in links.0 {
+        let Some(c) = s.contacts.iter().find(|c| c.id == cid) else {
+            continue;
+        };
+        contacts = contacts.child(
+            line(SharedString::from(format!("item-link-{cid}")))
+                .child(crate::ui::contact_avatar(t, c, 20.))
+                .child(div().flex_1().min_w_0().truncate().child(c.display_name()))
+                .when(!c.company.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .truncate()
+                            .child(c.company.clone()),
+                    )
+                })
+                .child(
+                    icon_button(
+                        SharedString::from(format!("item-unlink-{cid}")),
+                        t,
+                        "x",
+                        true,
+                    )
+                    .tooltip(tip(tr("Unlink")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.update_contact(
+                            cid,
+                            move |c| {
+                                c.linked_entries.retain(|x| *x != eid);
+                                None
+                            },
+                            cx,
+                        )
+                    }))
+                    .test_support(),
+                )
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.show_contact(cid, window, cx)),
+                )
+                .test_support(),
+        );
+    }
+    let picker = s.link_contact_menu.then(|| {
+        let mut m = menu_box(t)
+            .top(px(32.))
+            .left_0()
+            .w(px(260.))
+            .max_h(px(320.))
+            .id("item-link-pick")
+            .overflow_y_scroll();
+        let mut all: Vec<_> = s
+            .contacts
+            .iter()
+            .filter(|c| !c.linked_entries.contains(&eid))
+            .collect();
+        all.sort_by_key(|c| cleis_core::text::fold(&c.display_name()));
+        for c in all {
+            let cid = c.id;
+            m = m.child(
+                menu_item(
+                    format!("item-link-to-{cid}"),
+                    t,
+                    None,
+                    c.display_name(),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.link_contact_menu = false;
+                    }
+                    this.update_contact(
+                        cid,
+                        move |c| {
+                            c.linked_entries.push(eid);
+                            None
+                        },
+                        cx,
+                    )
+                }))
+                .test_support(),
+            );
+        }
+        m
+    });
+    contacts = contacts.child(
+        div()
+            .relative()
+            .child(
+                button("item-link-contact", t, BtnKind::Default, true)
+                    .child(icon("link", 14., t.text))
+                    .child(tr("Link a contact"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.link_contact_menu = !s.link_contact_menu;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+            .children(picker.map(|m| gpui_kit::deferred(crate::ui::drop_in(m)))),
+    );
+    let mut out = div().flex().flex_col().gap(px(16.)).child(contacts);
+    if !links.1.is_empty() {
+        let mut pages = div().flex().flex_col().gap(px(6.)).child(head("Library"));
+        for page in links.1 {
+            let title = s
+                .library
+                .nodes
+                .get(&page)
+                .map(|n| n.meta.title.clone())
+                .filter(|x| !x.is_empty())
+                .unwrap_or_else(|| tr("Untitled").to_owned());
+            pages = pages.child(
+                line(SharedString::from(format!("item-page-{page}")))
+                    .child(icon("file", 14., t.text_muted))
+                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(tr("mentions it")),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.load_library();
+                        this.open_page(page, window, cx);
+                    }))
+                    .test_support(),
+            );
+        }
+        out = out.child(pages);
+    }
+    out
+}
+
+impl CleisApp {
+    /// "Link a contact…" (the item's menu, its right-click): its Linked tab, the picker open.
+    pub fn open_link_contact(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.linked_tab = true;
+            s.history_tab = false;
+            s.link_contact_menu = true;
+            if let Some(ed) = s.editor.as_mut() {
+                ed.menu = None;
+            }
+        }
+        cx.notify();
     }
 }

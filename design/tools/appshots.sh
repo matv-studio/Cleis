@@ -286,6 +286,8 @@ for theme in ${THEMES:-dark}; do
   shot "cal-ctx-sidebar-$theme" --demo --unlocked --tab calendar --menu ctx-cal-sidebar --theme $theme
   shot "cal-ctx-mine-$theme" --demo --unlocked --tab calendar --menu ctx-cal-mine --theme $theme
   shot "cal-delete-local-$theme" --demo --unlocked --tab calendar --menu delete-local --theme $theme
+  shot "cal-ics-import-$theme" --demo --unlocked --tab calendar --menu ics-import --theme $theme
+  shot "search-all-$theme" --demo --unlocked --tab library --menu search-all --theme $theme
   shot "cal-ctx-card-$theme" --demo --unlocked --tab calendar --menu ctx-cal-card --theme $theme
   shot "viewer-html-$theme" --demo --unlocked --tab library --lib viewer-html --theme $theme
   shot "viewer-html-code-$theme" --demo --unlocked --tab library --lib viewer-html-code --theme $theme
@@ -296,7 +298,7 @@ for theme in ${THEMES:-dark}; do
   done
   # D-161: folded headings, the sidebar's toggle and ctx menus.
   shot "ctx-contacts-sidebar-$theme" --demo --unlocked --menu ctx-contacts-sidebar --theme $theme
-  for m in contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-filter contact-import contact-import-review contact-import-file vault-picked contacts-picked contact-type-menu cal-search contact-linked contact-version subscribe settings-outside settings-rename form-calendar form-teams settings-connect settings-colour settings-wheel subscribe-wheel; do
+  for m in contact-label-menu contact-types contact-type contact-field contact-new-type contact-trash contact-customize contact-filter contact-import contact-import-review contact-import-file vault-picked contacts-picked contact-type-menu cal-search contact-linked contact-version subscribe settings-outside settings-rename form-calendar form-teams settings-connect settings-colour settings-wheel subscribe-wheel; do
     shot "$m-$theme" --demo --unlocked --menu $m --theme $theme
   done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme

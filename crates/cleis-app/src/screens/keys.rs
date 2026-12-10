@@ -383,7 +383,7 @@ pub fn page(s: &Session, af: &AutofillState, t: &Tokens, cx: &mut Context<CleisA
         }
         sec
     };
-    let in_cleis = group("In Cleis", &["lock", "new", "search"], cx);
+    let in_cleis = group("In Cleis", &["lock", "new", "search", "everywhere"], cx);
     let item = group(
         "Selected item",
         &["copy_user", "copy_pass", "copy_totp", "duplicate", "trash"],
@@ -396,13 +396,29 @@ pub fn page(s: &Session, af: &AutofillState, t: &Tokens, cx: &mut Context<CleisA
     } else {
         "Ctrl+Y"
     };
-    let fixed: [(&'static str, &str); 7] = [
+    // Audit of 09/12 (point 33): every key built in, the browsing, the text and the player's
+    // too.
+    let (back, forward) = if cfg!(target_os = "macos") {
+        ("Ctrl+[", "Ctrl+]")
+    } else {
+        ("Alt+←", "Alt+→")
+    };
+    let fixed: [(&'static str, &str); 16] = [
         ("Undo", "Ctrl+Z"),
         ("Redo", redo),
+        ("Back (also the mouse's side button)", back),
+        ("Forward", forward),
         ("Show or hide the sidebar", "Ctrl+\\"),
         ("Rename the page", "F2"),
         ("Blocks of a page", "/"),
         ("Select every block", "Ctrl+A"),
+        ("Bold", "Ctrl+B"),
+        ("Italic", "Ctrl+I"),
+        ("Underline", "Ctrl+U"),
+        ("Play or pause (player)", "Space"),
+        ("Back or forward 10 s (player)", "J / L"),
+        ("Mute (player)", "M"),
+        ("Full screen (player)", "F"),
         ("Close", "Esc"),
     ];
     let mut built_in = section(t).child(section_title(t, tr("Built in")));

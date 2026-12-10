@@ -1,5 +1,18 @@
 # Cleis — état
 
+## 10/12/2026 (0.4.2 en préparation, D-239)
+- Maquettes 71a à 71f validées (02:32) ; tout l'audit du 09/12 corrigé : lots A (bugs : rôles,
+  Précédent / Suivant, Ctrl+F par onglet, heure des sauvegardes, Transfer retiré, Ctrl+Z
+  complété), B (mise en page), C (cases et barre de sélection communes, flèches de tri,
+  info-bulles), D (couleurs, menus animés), E (étiquettes des Contacts, Linked, Activity qui
+  ouvre l'élément, Sort by des Contacts, raccourcis listés, fichiers dans « @ », import .ics,
+  recherche Ctrl+K avec ses deux réglages), texte 35 (chaînes françaises) et les cas de Ctrl+Z
+  à confirmer (essai `undo_cases_confirmed`). Deux défauts de l'utilisateur corrigés (ligne sous
+  l'onglet choisi, poignée des panneaux sous les dossiers).
+- Prochaines étapes : vérification complète (format, analyse, essais, parcours, captures), CI
+  verte, puis 0.4.2 (notes, `check.ps1`, étiquette, `release.ps1`, brouillon ; l'utilisateur
+  publie). Maquettes 70 (Billing) en attente de validation.
+
 ## 09/12/2026 (0.4.1, D-232)
 - Audit complet (demande du 09/12 au soir) : rapport `docs/AUDIT-2026-12-09.md` (bugs, mise en
   page, charte, animations, parité, Ctrl+Z, Précédent / Suivant ; lots A à E proposés, rien de

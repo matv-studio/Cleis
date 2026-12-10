@@ -547,6 +547,11 @@ impl CleisApp {
                     self.delete_sign_label(&l, cx);
                 }
             }
+            ConfirmAction::DeleteContactLabel => {
+                if let Some(l) = s.contacts_ui.label_aim.take() {
+                    self.delete_contact_label(&l, cx);
+                }
+            }
             ConfirmAction::GoMembers => {
                 s.tab = crate::app::Tab::Settings;
                 s.settings_page = "Members";

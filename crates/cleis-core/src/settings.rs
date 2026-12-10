@@ -134,10 +134,11 @@ impl SidebarShortcuts {
 /// Shortcuts inside Cleis (mockup 38, 27/11/2026): `(id, label, default)`. Changed ones are
 /// kept in `Preferences::app_keys`; written like the global ones (`Ctrl+Shift+C`, `Ctrl` is ⌘ on
 /// macOS), a bare key allowed only for `Del`, `Backspace` and F1-F24.
-pub const APP_KEYS: [(&str, &str, &str); 8] = [
+pub const APP_KEYS: [(&str, &str, &str); 9] = [
     ("lock", "Lock", "Ctrl+L"),
     ("new", "New item", "Ctrl+N"),
     ("search", "Search", "Ctrl+F"),
+    ("everywhere", "Search everywhere", "Ctrl+K"),
     ("copy_user", "Copy username", "Ctrl+C"),
     ("copy_pass", "Copy password", "Ctrl+Shift+C"),
     ("copy_totp", "Copy 2FA code", "Ctrl+Alt+C"),
@@ -387,11 +388,19 @@ pub struct Preferences {
     pub folder_lines: bool,
     /// The labels of signing in with another account (D-113); `None`: the presets.
     pub sign_in_labels: Option<Vec<crate::SignIn>>,
+    /// The contacts' labels given a colour (mockup 71c): a name of the labels' palette
+    /// (`blue`, `orange`…); a label not here takes its colour from its name.
+    #[serde(default)]
+    pub contact_label_colors: std::collections::BTreeMap<String, String>,
     /// The list's total cost per month rather than per year (a click on it, 28/11/2026).
     pub total_monthly: bool,
     /// Items of the same name in a folder on one line to unfold (D-123, mockups 53c–53e; on by
     /// default).
     pub group_names: bool,
+    /// Ctrl+K opens one search over every tab (mockup 71f, D-239; on by default).
+    pub search_all: bool,
+    /// Its icon in the top bar, beside the bell (D-239; on by default).
+    pub search_icon: bool,
     /// The groups left open (`<space>/<folded name>`), kept between sessions.
     pub open_groups: std::collections::BTreeSet<String>,
     /// Sections of the sidebars folded (My vault, an organization, a Library section; D-154).
@@ -642,8 +651,11 @@ impl Default for Preferences {
             item_order: Vec::new(),
             folder_lines: true,
             sign_in_labels: None,
+            contact_label_colors: Default::default(),
             total_monthly: false,
             group_names: true,
+            search_all: true,
+            search_icon: true,
             open_groups: Default::default(),
             folded_sections: Default::default(),
             panel_widths: Default::default(),

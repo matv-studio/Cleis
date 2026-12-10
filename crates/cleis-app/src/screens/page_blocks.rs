@@ -357,23 +357,28 @@ pub fn mention_targets(s: &Session, page: PageId, query: &str) -> Vec<Mention> {
                 && n.meta.kind != NodeKind::Folder
                 && hit(&n.meta.title)
         })
+        // Audit of 09/12 (point 34): files in a section of their own.
         .map(|(id, n)| Mention {
             target: Target::Page(*id),
             label: title_of(&s.library, *id),
-            icon: if n.meta.kind == NodeKind::Table {
-                "table"
-            } else {
-                "file"
+            icon: match n.meta.kind {
+                NodeKind::Table => "table",
+                NodeKind::File => "clip",
+                _ => "file",
             },
             sub: n
                 .meta
                 .parent
                 .map(|p| title_of(&s.library, p))
                 .unwrap_or_default(),
-            group: "Pages and projects",
+            group: if n.meta.kind == NodeKind::File {
+                "Files"
+            } else {
+                "Pages and projects"
+            },
         })
         .collect();
-    pages.sort_by_key(|m| cleis_core::text::fold(&m.label));
+    pages.sort_by_key(|m| (m.group == "Files", cleis_core::text::fold(&m.label)));
     v.extend(pages.into_iter().take(per));
     let mut tasks: Vec<Mention> = s
         .agenda
@@ -4205,6 +4210,7 @@ impl CleisApp {
                     s.filter = crate::app::Filter::All;
                     s.selected = Some(e);
                     s.history_tab = false;
+                    s.link_contact_menu = false;
                     s.refilter();
                 }
                 self.ensure_editor(window, cx);

@@ -31,12 +31,12 @@ const ACCOUNT: [(&str, &str); 8] = [
 /// Pages of the navigation: `(group, organization key, [(icon, name)])`. Without an
 /// organization, Import & export stays under My account with a page to join one (D-54); with
 /// several, each has its group (D-69).
-type Group = (String, Option<String>, Vec<(&'static str, &'static str)>);
+pub(crate) type Group = (String, Option<String>, Vec<(&'static str, &'static str)>);
 
 /// The organization's page about the member (01/12/2026, from Account).
 pub const ORG_PROFILE: &str = "Profile";
 
-fn groups(s: &Session) -> Vec<Group> {
+pub(crate) fn groups(s: &Session) -> Vec<Group> {
     let mut account: Vec<_> = ACCOUNT.to_vec();
     // Lot 4 (D-157): the protection of the Library's files, with the Library shown.
     if s.prefs.tabs.library {
@@ -73,7 +73,7 @@ fn groups(s: &Session) -> Vec<Group> {
 }
 
 /// What a page is called in the navigation (its id stays).
-fn shown_name(name: &str) -> &str {
+pub(crate) fn shown_name(name: &str) -> &str {
     match name {
         n if n == super::import::ORG_PAGE => "Import & export",
         n if n == super::org::SYNC_PAGE => "Sync & backups",
@@ -747,6 +747,45 @@ fn preferences(
                             t,
                             p.group_names,
                             |p| p.group_names = !p.group_names,
+                            cx,
+                        )),
+                )
+                // Mockup 71f (D-239): the search over every tab, and its icon in the top bar.
+                .child(
+                    row(t, false)
+                        .child(
+                            div()
+                                .id("search-all-label")
+                                .flex_1()
+                                .child(tr("Search everywhere"))
+                                .tooltip(crate::ui::tip(crate::trf!(
+                                    "{}: one search over items, pages, contacts, events and settings",
+                                    p.app_key("everywhere")
+                                ))),
+                        )
+                        .child(toggle(
+                            "pref-search-all",
+                            t,
+                            p.search_all,
+                            |p| p.search_all = !p.search_all,
+                            cx,
+                        )),
+                )
+                .child(
+                    row(t, false)
+                        .when(!p.search_all, |d| d.opacity(0.45))
+                        .child(
+                            div()
+                                .id("search-icon-label")
+                                .flex_1()
+                                .child(tr("Search icon"))
+                                .tooltip(crate::ui::tip(tr("In the top bar, beside the bell"))),
+                        )
+                        .child(toggle(
+                            "pref-search-icon",
+                            t,
+                            p.search_icon,
+                            |p| p.search_icon = !p.search_icon,
                             cx,
                         )),
                 )

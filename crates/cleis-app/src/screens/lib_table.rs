@@ -4248,9 +4248,12 @@ impl CleisApp {
     pub fn trash_ticked(&mut self, table: PageId, cx: &mut Context<Self>) {
         let rows = self.ticked_rows(table);
         let n = rows.len();
-        for r in rows {
-            self.trash_page(r, cx);
-        }
+        // One Ctrl+Z puts them all back (audit of 09/12).
+        self.lib_batch(|this| {
+            for r in rows {
+                this.trash_page(r, cx);
+            }
+        });
         if let Some(s) = self.session() {
             s.toast = Some(
                 crate::i18n::plural(n, "{} row moved to the trash", "{} rows moved to the trash")
@@ -4273,18 +4276,30 @@ impl CleisApp {
             let (space, order) = (n.space, n.meta.order);
             if let Ok(doc) = n.doc.copy_as(PageId::new(), &title, n.meta.parent) {
                 let _ = doc.set_order(order + 0.5);
+                // Made in the trash, taken out as a step: one Ctrl+Z removes the copies.
+                let _ = doc.set_trashed(Some(cleis_core::now()));
                 made.push((space, doc));
             }
         }
         let n = made.len();
+        let mut ids = vec![];
         for (space, d) in made {
             let id = d.id;
             s.library
                 .nodes
                 .insert(id, super::library::Node::new(space, d));
             super::library::save(s, id);
+            ids.push(id);
         }
-        s.toast = Some(crate::i18n::plural(n, "{} row duplicated", "{} rows duplicated").into());
+        self.lib_batch(|this| {
+            for id in ids {
+                this.lib_edit(id, true, |d| d.set_trashed(None), cx);
+            }
+        });
+        if let Some(s) = self.session() {
+            s.toast =
+                Some(crate::i18n::plural(n, "{} row duplicated", "{} rows duplicated").into());
+        }
         cx.notify();
     }
 

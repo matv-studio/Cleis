@@ -51,6 +51,8 @@ pub enum CtxTarget {
     CalMine,
     /// A Library table (mockups 68c to 68e): what was aimed at is `library.table.ctx`.
     Table(cleis_core::PageId, super::lib_table::TableAt),
+    /// A contacts' label (mockup 71c): which one is `contacts_ui.label_aim`.
+    ContactLabel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1502,7 +1504,7 @@ pub fn render(
         CtxTarget::Member(id) => member_menu(s, id, m.sub, t, cx)?,
         CtxTarget::ListVoid => list_void_menu(s, m.sub, t, cx),
         CtxTarget::SidebarVoid => (sidebar_void_menu(s, t, cx), None),
-        CtxTarget::ContactsVoid => (contacts_void_menu(s, t, cx), None),
+        CtxTarget::ContactsVoid => contacts_void_menu(s, m.sub, t, cx),
         CtxTarget::PasswordField(id) => (password_field_menu(s, id, t, cx)?, None),
         CtxTarget::Work(e, k) => work_menu(s, e, k, m.sub, t, cx)?,
         CtxTarget::Lib(page, space) => lib_menu(s, page, space, m.sub, t, cx)?,
@@ -1650,6 +1652,10 @@ pub fn render(
             ));
             (r.menu, None)
         }
+        CtxTarget::ContactLabel => (
+            super::contact_labels::menu(s, t, cx).unwrap_or_else(|| menu_box(t)),
+            None,
+        ),
         CtxTarget::ContactTrash => {
             let mut r = Rows::new(t);
             r.row(act(
@@ -1974,6 +1980,18 @@ fn cal_sidebar_menu(
         cx,
         |this, window, cx| this.open_subscribe(window, cx),
     ));
+    r.row(act(
+        item(
+            "cx-cal-import",
+            t,
+            "upload",
+            tr("Import a file…"),
+            None,
+            false,
+        ),
+        cx,
+        |this, _, cx| this.pick_ics(cx),
+    ));
     if s.org.is_some() {
         r.sep();
         r.row(act(
@@ -2112,7 +2130,12 @@ fn cal_mine_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 }
 
 /// A right-click among the contacts outside any contact (as mockup 35 for the vault).
-fn contacts_void_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+fn contacts_void_menu(
+    s: &Session,
+    sub: Option<Sub>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> (Div, Option<(f32, Div)>) {
     let mut r = Rows::new(t);
     r.row(act(
         item(
@@ -2139,6 +2162,17 @@ fn contacts_void_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Di
         |this, window, cx| this.start_new_folder(window, cx),
     ));
     r.sep();
+    // Audit of 09/12 (point 31): Sort by, as in the Vault (the contacts have no own order).
+    r.sub_y = r.y;
+    r.row(parent(
+        "cx-csort",
+        t,
+        "list",
+        "Sort by",
+        Sub::Sort,
+        sub == Some(Sub::Sort),
+        cx,
+    ));
     r.row(act(
         item(
             "cx-contact-columns",
@@ -2180,7 +2214,44 @@ fn contacts_void_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Di
         // The contacts import (vCard, CSV), not the Vault's (09/12/2026).
         |this, _, cx| this.open_contact_import(cx),
     ));
-    r.menu
+    let subm = (sub == Some(Sub::Sort)).then(|| {
+        let now = s
+            .prefs
+            .contact_sort
+            .as_ref()
+            .map_or("name", |c| c.column.as_str())
+            .to_owned();
+        let mut m = menu_box(t).w(px(200.));
+        for (col, label) in [
+            ("name", "Name"),
+            ("company", "Company"),
+            ("email", "Email"),
+            ("city", "City"),
+            ("birthday", "Birthday"),
+        ] {
+            m = m.child(
+                check_item(format!("cx-csort-{col}"), t, label, now == col)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_ctx(cx);
+                        this.update_prefs(
+                            move |p| {
+                                p.contact_sort = Some(cleis_core::settings::ColumnSort {
+                                    column: col.to_owned(),
+                                    desc: false,
+                                })
+                            },
+                            cx,
+                        );
+                        if let Some(s) = this.session() {
+                            s.refilter();
+                        }
+                    }))
+                    .test_support(),
+            );
+        }
+        (r.sub_y, m)
+    });
+    (r.menu, subm)
 }
 
 /// Mockup 35b: a right-click in the sidebar outside any folder.
@@ -2422,6 +2493,25 @@ fn entry_menu(
         ),
         cx,
         move |this, _, cx| this.duplicate_entry(id, cx),
+    ));
+    // Mockup 71d: a contact linked to the item, from its panel's Linked tab.
+    r.row(act(
+        item(
+            "cx-link-contact",
+            t,
+            "link",
+            tr("Link a contact…"),
+            None,
+            false,
+        ),
+        cx,
+        move |this, window, cx| {
+            if let Some(s) = this.session() {
+                s.selected = Some(id);
+            }
+            this.ensure_editor(window, cx);
+            this.open_link_contact(cx);
+        },
     ));
     r.sub_y = r.y;
     r.row(parent(
@@ -2790,6 +2880,12 @@ fn contact_menu(
         ),
         cx,
         move |this, _, cx| this.duplicate_contact(id, cx),
+    ));
+    // Mockup 71d: an item linked to the contact, from its panel's Linked tab.
+    r.row(act(
+        item("cx-link-item", t, "link", tr("Link an item…"), None, false),
+        cx,
+        move |this, window, cx| this.open_link_item(id, window, cx),
     ));
     r.row(act(
         item("cx-vcard", t, "download", tr("Export vCard"), None, false),

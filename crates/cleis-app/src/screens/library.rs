@@ -265,8 +265,13 @@ pub struct LibraryUi {
     /// The pages changed, in the order of their steps (audit 01/12/2026): Ctrl+Z takes back
     /// the latest change of the Library, whichever page it was on (a page trashed from the
     /// tree while another is open).
-    pub undo_order: Vec<PageId>,
-    pub redo_order: Vec<PageId>,
+    /// Each with its tag: the steps of one action on several pages (rows ticked, a duplicate)
+    /// share theirs, and one Ctrl+Z takes them back together (audit of 09/12).
+    pub undo_order: Vec<(PageId, u64)>,
+    pub redo_order: Vec<(PageId, u64)>,
+    pub undo_tag: u64,
+    /// The tag of the action under way on several pages (`lib_batch`).
+    pub undo_batch: Option<u64>,
     /// Pages, tables and folders made from "/" in a page (host, block, made): Ctrl+Z taking
     /// the block back takes them to the trash, Ctrl+Y brings them back (D-183).
     pub made_from: Vec<(PageId, String, PageId)>,
@@ -1541,7 +1546,7 @@ impl gpui_kit::Render for PageGhost {
 
 /// The line of a page where the search's words are (its title aside): a block's text, else a
 /// value of its table; the words' range in it.
-fn found_line(n: &Node, q: &str) -> Option<(String, std::ops::Range<usize>)> {
+pub(crate) fn found_line(n: &Node, q: &str) -> Option<(String, std::ops::Range<usize>)> {
     let snip = |text: &str| cleis_core::text::snippet(text, q, 18, 60);
     if cleis_core::text::fold(&n.meta.title).contains(q) {
         return None;
@@ -4066,7 +4071,11 @@ impl CleisApp {
             u.end();
             if u.steps() > steps {
                 let lib = &mut s.library;
-                lib.undo_order.push(id);
+                let tag = lib.undo_batch.unwrap_or_else(|| {
+                    lib.undo_tag += 1;
+                    lib.undo_tag
+                });
+                lib.undo_order.push((id, tag));
                 lib.redo_order.clear();
                 if lib.undo_order.len() > 500 {
                     lib.undo_order.remove(0);
@@ -4892,8 +4901,8 @@ impl CleisApp {
             }
             s.library.nodes.remove(&p);
             s.library.undo.remove(&p);
-            s.library.undo_order.retain(|x| *x != p);
-            s.library.redo_order.retain(|x| *x != p);
+            s.library.undo_order.retain(|x| x.0 != p);
+            s.library.redo_order.retain(|x| x.0 != p);
         }
         // Its tasks stay in the calendar, without their page.
         let mut changed = vec![];
@@ -4932,11 +4941,15 @@ impl CleisApp {
                 made.push((d.id, d));
             }
         }
+        // Made in the trash, then taken out as a step: Ctrl+Z puts the copy back there
+        // (audit of 09/12).
+        let _ = made[0].1.set_trashed(Some(cleis_core::now()));
         for (pid, d) in made {
             s.library.nodes.insert(pid, Node::new(space, d));
             save(s, pid);
         }
         s.ctx = None;
+        self.lib_edit(new, true, |d| d.set_trashed(None), cx);
         self.open_page(new, window, cx);
     }
 
@@ -5113,55 +5126,76 @@ impl CleisApp {
             return false;
         };
         // The latest change of the Library first, whichever page; the page open when none
-        // is known (its keeper made before the order was kept).
-        let mut done = false;
-        let mut id = s.library.open;
-        // The folders and tables the page showed before the step (08/12/2026: taken after it,
-        // they never differed, and a table or folder stayed in the trash).
-        let mut shown = None;
+        // is known (its keeper made before the order was kept). The steps that share its tag
+        // (one action on several pages) go with it.
+        let mut done: Vec<(PageId, std::collections::HashSet<PageId>)> = vec![];
+        let mut tag = None;
         loop {
-            let next = if redo {
-                s.library.redo_order.pop()
+            let stack = if redo {
+                &mut s.library.redo_order
             } else {
-                s.library.undo_order.pop()
+                &mut s.library.undo_order
             };
-            let Some(p) = next else { break };
+            match (stack.last(), tag) {
+                (None, _) => break,
+                (Some((_, t)), Some(want)) if *t != want => break,
+                _ => {}
+            }
+            let Some((p, t)) = stack.pop() else { break };
+            // The folders and tables the page showed before the step (08/12/2026: taken
+            // after it, they never differed, and a table or folder stayed in the trash).
             let before = folder_targets(s, p);
             let lib = &mut s.library;
             let Some(u) = lib.undo.get_mut(&p) else {
                 continue;
             };
             if if redo { u.redo() } else { u.undo() } {
-                shown = Some(before);
                 if redo {
-                    lib.undo_order.push(p);
+                    lib.undo_order.push((p, t));
                 } else {
-                    lib.redo_order.push(p);
+                    lib.redo_order.push((p, t));
                 }
-                id = Some(p);
-                done = true;
-                break;
+                tag = Some(t);
+                done.push((p, before));
             }
         }
-        let Some(id) = id else {
-            return false;
-        };
-        let folders = shown.unwrap_or_else(|| folder_targets(s, id));
-        if !done && let Some(u) = s.library.undo.get_mut(&id) {
-            done = if redo { u.redo() } else { u.undo() };
+        if done.is_empty() {
+            let Some(id) = s.library.open else {
+                return false;
+            };
+            let before = folder_targets(s, id);
+            let Some(u) = s.library.undo.get_mut(&id) else {
+                return false;
+            };
+            if !(if redo { u.redo() } else { u.undo() }) {
+                return false;
+            }
+            done.push((id, before));
         }
-        if done {
+        for (id, folders) in done {
             if let Some(n) = s.library.nodes.get_mut(&id) {
                 n.refresh();
             }
-            s.library.resync = true;
             save(s, id);
             files_follow(s, id);
             folders_follow(s, id, &folders);
             made_follow(s, id);
-            cx.notify();
         }
-        done
+        s.library.resync = true;
+        cx.notify();
+        true
+    }
+
+    /// Steps made by `f` on several pages, taken back by one Ctrl+Z.
+    pub fn lib_batch(&mut self, f: impl FnOnce(&mut Self)) {
+        if let Some(s) = self.session() {
+            s.library.undo_tag += 1;
+            s.library.undo_batch = Some(s.library.undo_tag);
+        }
+        f(self);
+        if let Some(s) = self.session() {
+            s.library.undo_batch = None;
+        }
     }
 
     /// "+ New" of the top bar (and its shortcut): a page in the folder open, or in the first

@@ -665,3 +665,20 @@ exactement ceci (seul le numéro de version change) :
   audit_crawl -- --ignored` clique chaque élément de chaque état de démo (`AUDIT_STATES`,
   `AUDIT_OUT`, `AUDIT_FROM` / `AUDIT_TO`, `AUDIT_SIZE`) et note DEAD / LOST / NOUNDO ;
   `audit_probes` : Précédent / Suivant et Ctrl+Z ciblés. 3 s par clic : par tranches d'états.
+- Suites de l'audit (D-239) : barre des éléments cochés = `ui::pick_pill` (posée en
+  `absolute` sur la liste, la barre d'outils reste) ; case à cocher = `ui::tick_box` (16 px),
+  jamais une case faite à la main. Ctrl+Z du Vault et des Contacts : chaque pas porte son
+  onglet (`RecordStep::tab`), Ctrl+Z prend le dernier de l'onglet montré ; plusieurs
+  enregistrements d'une même action : `merge_steps_since(len)` ; un dossier : `remember_folder`.
+  Library : une action sur plusieurs pages passe par `app.lib_batch(|a| …)` (un Ctrl+Z) ; une
+  copie naît à la corbeille (`set_trashed`) puis en sort par `lib_edit` (sinon Ctrl+Z ne
+  l'enlève pas). Calendrier : `UndoStep::outside` pour un abonnement.
+- Étiquettes des Contacts (71c) : `screens/contact_labels.rs`, couleur dans
+  `Preferences::contact_label_colors` ; onglet Linked (71d) montré seulement quand
+  `inspector::links_of` n'est pas vide (ou le choix ouvert). Démo `--menu contact-label-menu`.
+- Import .ics (71e) : `screens/ics_import.rs` (`ics_text` pour les essais, `demo::ICS_SAMPLE`) ;
+  démo `--tab calendar --menu ics-import` ; essai `ics_file_imported_into_a_calendar`.
+- Recherche partout (71f) : `screens/search_all.rs` (`hits` sans fenêtre pour les essais) ;
+  touche `everywhere` d'`APP_KEYS` ; réglages `search_all`, `search_icon` (ids
+  `pref-search-all`, `pref-search-icon` ; l'icône de la barre est `search-all`). Démo `--menu
+  search-all` ; essai `search_everywhere_opens_in_place`.

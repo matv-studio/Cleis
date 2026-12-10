@@ -3772,3 +3772,48 @@ fn media_demo(
     docs.push((team, rushes));
     docs.push((team, selects));
 }
+
+/// Mockup 71e: a calendar file to import (fictitious, dates of 2027); the demo has "Company
+/// holidays" already, which the dialog leaves out.
+pub const ICS_SAMPLE: &str = "BEGIN:VCALENDAR\r
+VERSION:2.0\r
+PRODID:-//Example Studio//Holidays//EN\r
+BEGIN:VEVENT\r
+UID:holiday-1@example-studio.com\r
+DTSTART;VALUE=DATE:20270101\r
+DTEND;VALUE=DATE:20270102\r
+SUMMARY:New Year's Day\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:holiday-2@example-studio.com\r
+DTSTART;VALUE=DATE:20270329\r
+DTEND;VALUE=DATE:20270330\r
+SUMMARY:Easter Monday\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:holiday-3@example-studio.com\r
+DTSTART;VALUE=DATE:20270501\r
+DTEND;VALUE=DATE:20270502\r
+SUMMARY:Labour Day\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:holiday-4@example-studio.com\r
+DTSTART;VALUE=DATE:20270714\r
+DTEND;VALUE=DATE:20270715\r
+SUMMARY:Bastille Day\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:retreat-1@example-studio.com\r
+DTSTART:20270115T093000Z\r
+DTEND:20270115T120000Z\r
+SUMMARY:Studio retreat — planning\r
+LOCATION:Example Studio, room 2\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:holiday-5@example-studio.com\r
+DTSTART;VALUE=DATE:20271225\r
+DTEND;VALUE=DATE:20271226\r
+SUMMARY:Christmas Day\r
+END:VEVENT\r
+END:VCALENDAR\r
+";

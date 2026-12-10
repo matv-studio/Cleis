@@ -333,6 +333,10 @@ pub fn render(
                         Some(crate::app::Tab::Library) => this.library_new(window, cx),
                         _ => {}
                     }
+                } else if p.search_all && pressed(k, &p.app_key("everywhere")) {
+                    // Mockup 71f: one search over every tab.
+                    cx.stop_propagation();
+                    this.toggle_search_all(window, cx);
                 } else if pressed(k, &p.app_key("search")) {
                     cx.stop_propagation();
                     // The search of the tab shown (D-161): the Contacts' and the Library's
@@ -496,6 +500,10 @@ pub fn render(
         })
         .when_some(super::outside::subscribe_dialog(s, &t, cx), |d, dlg| {
             d.child(dlg)
+        })
+        .when_some(super::search_all::dialog(s, &t, cx), |d, dlg| d.child(dlg))
+        .when_some(super::ics_import::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-ics", dlg))
         })
         .when_some(super::ctx::outside(s, cx), |d, m| d.child(m))
         .when_some(super::ctx::render(s, &t, window, cx), |d, m| d.child(m))
@@ -852,6 +860,7 @@ fn topbar(
                 .child(sync_status(s, t, cx))
                 // The calendar's notifications (D-137): in Cleis only.
                 // D-179: also for a yearly renewal coming, with the Calendar tab hidden.
+                .children(super::search_all::icon_in_bar(s, t, cx))
                 .when(
                     s.prefs.tabs.calendar || super::agenda_org::renewal_due(s),
                     |d| d.child(super::agenda_org::bell(s, t, cx)),
@@ -2855,6 +2864,7 @@ impl CleisApp {
         s.selected = Some(e.id);
         s.entries.push(e);
         s.history_tab = false;
+        s.link_contact_menu = false;
         s.refilter();
         self.ensure_editor(window, cx);
         if let Some(name) = self

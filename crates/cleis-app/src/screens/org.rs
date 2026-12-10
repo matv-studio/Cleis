@@ -3761,11 +3761,41 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             Action::Exported | Action::SpaceReencrypted | Action::KeyRotated => Tone::Warn,
             _ => Tone::Neutral,
         };
+        // Audit of 09/12 (point 29): a line opens what it is about, when it is still here.
+        let target = e
+            .item
+            .as_deref()
+            .and_then(|x| x.split_once('/'))
+            .and_then(|(k, id)| {
+                let u: uuid::Uuid = id.parse().ok()?;
+                match k {
+                    "entry" => s
+                        .entries
+                        .iter()
+                        .any(|x| x.id.0 == u)
+                        .then_some(LogTarget::Entry(cleis_core::EntryId(u))),
+                    "contact" => s
+                        .contacts
+                        .iter()
+                        .any(|x| x.id.0 == u)
+                        .then_some(LogTarget::Contact(cleis_core::ContactId(u))),
+                    _ => None,
+                }
+            });
         table = table.child(
             cols(div())
+                .id(SharedString::from(format!("log-{}", e.seq)))
                 .h(px(34.))
                 .border_b_1()
                 .border_color(t.line)
+                .when_some(target, |d, target| {
+                    d.cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover))
+                        .tooltip(tip(tr("Open")))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_log_target(target, window, cx)
+                        }))
+                })
                 .child(
                     col(div(), 170., 140.)
                         .text_color(t.text_muted)
@@ -5836,6 +5866,19 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.agenda.connect_menu = m == "cal-none-connect";
             }
         }
+        // Mockup 71e: a .ics file read, its dialog open.
+        "ics-import" => app.ics_text("Studio holidays 2027.ics", crate::demo::ICS_SAMPLE, cx),
+        // Mockup 71f: the search over every tab, with a word typed.
+        "search-all" => {
+            app.toggle_search_all(window, cx);
+            if let Some(sa) = app.session().and_then(|s| s.search_all.as_ref()) {
+                let input = sa.input.clone();
+                input.update(cx, |st, cx| st.set_value("client", window, cx));
+            }
+            if let Some(sa) = app.session().and_then(|s| s.search_all.as_mut()) {
+                sa.query = "client".into();
+            }
+        }
         // Mockup 66d: My calendar about to be deleted.
         "delete-local" => app.ask_action(crate::app::ConfirmAction::DeleteLocalCalendar, cx),
         // Mockup 66b: the filter's menu, and hours swept with their menu.
@@ -6633,6 +6676,16 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 }
                 s.contacts_ui.tab = 2;
             }
+        }
+        // Mockup 71c: a label's menu in the Contacts' sidebar, and its colour given.
+        "contact-label-menu" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+                s.prefs
+                    .contact_label_colors
+                    .insert("Supplier".into(), "green".into());
+            }
+            app.open_label_menu("Supplier", gpui_kit::point(px(160.), px(420.)), window, cx);
         }
         "contact-linked" => {
             if let Some(s) = app.session() {
@@ -8448,5 +8501,36 @@ impl CleisApp {
             .ok();
         })
         .detach();
+    }
+}
+
+/// What a line of Activity opens (audit of 09/12, point 29).
+#[derive(Clone, Copy)]
+pub enum LogTarget {
+    Entry(cleis_core::EntryId),
+    Contact(cleis_core::ContactId),
+}
+
+impl CleisApp {
+    pub fn open_log_target(
+        &mut self,
+        target: LogTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            LogTarget::Entry(id) => {
+                self.open_tab(crate::app::Tab::Vault, None, cx);
+                if let Some(s) = self.session() {
+                    s.filter = crate::app::Filter::All;
+                    s.selected = Some(id);
+                    s.history_tab = false;
+                    s.refilter();
+                }
+                self.ensure_editor(window, cx);
+                cx.notify();
+            }
+            LogTarget::Contact(id) => self.show_contact(id, window, cx),
+        }
     }
 }

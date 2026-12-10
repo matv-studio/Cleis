@@ -8408,6 +8408,23 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
     down(cx);
     act(cx, h, |w, cx| w.click("ct-add-field", cx));
     act(cx, h, |w, cx| w.click("ct-sug-Accents", cx));
+    // Audit of 09/12: the suggested field taken back by one Ctrl+Z, and made again by redo.
+    let fields = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.contact_types
+                .iter()
+                .find(|t| t.id == ty)
+                .unwrap()
+                .fields
+                .len()
+        })
+    };
+    assert_eq!(fields(cx), 9);
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    assert_eq!(fields(cx), 8);
+    app.update(cx, |a, cx| assert!(a.records_undo(true, cx)));
+    assert_eq!(fields(cx), 9);
     down(cx);
     act(cx, h, |w, cx| w.click("ct-add-field", cx));
     act(cx, h, |w, cx| w.click("ct-kind-Number", cx));
@@ -11033,6 +11050,7 @@ fn every_menu_line_does_something(cx: &mut TestAppContext) {
             let in_place = [
                 "cx-move",
                 "cx-sort",
+                "cx-csort",
                 "cx-copy",
                 "cx-lib-wide",
                 "cx-work-cal",
@@ -15448,4 +15466,333 @@ fn folders_and_types_undone(cx: &mut TestAppContext) {
         2,
         "type and its contact back with one Ctrl+Z"
     );
+}
+
+/// Mockup 71e (D-239): a .ics file imported into a calendar: one unticked, the rest made;
+/// a second reading leaves them out; one Ctrl+Z takes the whole import back.
+#[gpui_kit::test]
+fn ics_file_imported_into_a_calendar(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let count = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.agenda.events.len(),
+            _ => panic!(),
+        })
+    };
+    let before = count(cx);
+    app.update(cx, |a, cx| {
+        a.ics_text("Holidays.ics", cleis_app::demo::ICS_SAMPLE, cx)
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "ics-import"));
+    // Bastille Day (the fifth, sorted by day) left out by hand.
+    act(cx, h, |w, cx| w.click("ics-ev-4", cx));
+    act(cx, h, |w, cx| w.click("ics-go", cx));
+    assert!(!window_has(cx, h, "ics-import"));
+    assert_eq!(count(cx), before + 5);
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => {
+            assert!(!s.agenda.events.iter().any(|e| e.title == "Bastille Day"));
+            let retreat = s
+                .agenda
+                .events
+                .iter()
+                .find(|e| e.title.starts_with("Studio retreat"))
+                .unwrap();
+            assert!(retreat.start.is_some());
+            assert!(
+                retreat.notes.contains("room 2"),
+                "the place kept in the notes"
+            );
+        }
+        _ => panic!(),
+    });
+    // Read again: the five made are already here, only Bastille Day is offered.
+    app.update(cx, |a, cx| {
+        a.ics_text("Holidays.ics", cleis_app::demo::ICS_SAMPLE, cx)
+    });
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => assert_eq!(s.agenda.import.as_ref().unwrap().count(), 1),
+        _ => panic!(),
+    });
+    act(cx, h, |w, cx| w.click("ics-cancel", cx));
+    // One Ctrl+Z: the five gone.
+    app.update(cx, |a, cx| assert!(a.agenda_undo(false, cx)));
+    assert_eq!(count(cx), before);
+}
+
+/// Mockup 71f (D-239): Ctrl+K searches every tab; Enter opens the result in its tab; Tab
+/// moves the filter; the search and its icon turned off in Settings.
+#[gpui_kit::test]
+fn search_everywhere_opens_in_place(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    assert!(window_has(cx, h, "search-all"), "the icon in the top bar");
+    act(cx, h, |w, cx| w.press("ctrl-k", cx));
+    assert!(window_has(cx, h, "search-all-box"));
+    act(cx, h, |w, cx| w.input("client", cx));
+    let hits = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => {
+                let sa = s.search_all.as_ref().unwrap();
+                cleis_app::screens::search_all::hits(s, &sa.query, sa.filter)
+                    .into_iter()
+                    .map(|h| (format!("{:?}", h.kind), h.title))
+                    .collect::<Vec<_>>()
+            }
+            _ => panic!(),
+        })
+    };
+    let all = hits(cx);
+    assert!(all.iter().any(|(k, _)| k == "Calendar"), "{all:?}");
+    assert!(all.iter().any(|(k, _)| k == "Library"), "{all:?}");
+    // Tab: the next tab's filter alone.
+    act(cx, h, |w, cx| w.press("tab", cx));
+    let first = hits(cx);
+    assert!(first.iter().all(|(k, _)| *k == first[0].0), "{first:?}");
+    // The Calendar's: Enter opens the first event on its day.
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(sa) = s.search_all.as_mut()
+        {
+            sa.filter = Some(cleis_app::screens::search_all::Kind::Calendar);
+            sa.at = 0;
+        }
+        cx.notify();
+    });
+    let title = hits(cx)[0].1.clone();
+    act(cx, h, |w, cx| w.press("enter", cx));
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => {
+            assert!(s.search_all.is_none());
+            assert_eq!(s.tab, cleis_app::app::Tab::Calendar);
+            assert!(s.agenda.detail.is_some(), "its card open");
+            assert!(s.agenda.events.iter().any(|e| e.title == title));
+        }
+        _ => panic!(),
+    });
+    // Escape closes; the icon opens again.
+    act(cx, h, |w, cx| w.click("search-all", cx));
+    assert!(window_has(cx, h, "search-all-box"));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(!window_has(cx, h, "search-all-box"));
+    // Settings › General: the icon off and on, then the search off (Ctrl+K does nothing).
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("pref-search-icon", cx));
+    assert!(!window_has(cx, h, "search-all"));
+    act(cx, h, |w, cx| w.click("pref-search-icon", cx));
+    assert!(window_has(cx, h, "search-all"));
+    act(cx, h, |w, cx| w.click("pref-search-all", cx));
+    assert!(!window_has(cx, h, "search-all"));
+    act(cx, h, |w, cx| w.press("ctrl-k", cx));
+    assert!(!window_has(cx, h, "search-all-box"));
+}
+
+/// Audit of 09/12: the Ctrl+Z cases the crawl could not settle, each taken back by one undo:
+/// rows ticked (Duplicate, Move to trash), a page duplicated, an item and a contact trashed by
+/// the right-click, a calendar card deleted and moved, a calendar unsubscribed, a suggested
+/// field added to a contact type.
+#[gpui_kit::test]
+fn undo_cases_confirmed(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let live = |cx: &mut TestAppContext, ids: &[cleis_core::PageId]| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            ids.iter()
+                .filter(|id| {
+                    s.library
+                        .nodes
+                        .get(id)
+                        .is_some_and(|n| n.meta.trashed.is_none())
+                })
+                .count()
+        })
+    };
+    // Library: two rows of Projects ticked.
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let (table, rows) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (id, _) = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Projects")
+            .unwrap();
+        let rows = cleis_app::screens::library::rows_of(&s.library, *id);
+        (*id, rows[..2].to_vec())
+    });
+    let tick = |cx: &mut TestAppContext| {
+        app.update(cx, |a, _| {
+            let Phase::Main(s) = &mut a.phase else {
+                panic!()
+            };
+            s.library.table.ticked = Some((table, rows.iter().copied().collect(), None));
+        })
+    };
+    let count_rows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::library::rows_of(&s.library, table)
+                .into_iter()
+                .filter(|r| {
+                    s.library
+                        .nodes
+                        .get(r)
+                        .is_some_and(|n| n.meta.trashed.is_none())
+                })
+                .count()
+        })
+    };
+    let n_rows = count_rows(cx);
+    tick(cx);
+    app.update(cx, |a, cx| a.duplicate_ticked(table, cx));
+    assert_eq!(count_rows(cx), n_rows + 2);
+    app.update(cx, |a, cx| assert!(a.lib_undo(false, cx)));
+    assert_eq!(count_rows(cx), n_rows, "one Ctrl+Z removes both copies");
+    tick(cx);
+    app.update(cx, |a, cx| a.trash_ticked(table, cx));
+    assert_eq!(live(cx, &rows), 0);
+    app.update(cx, |a, cx| assert!(a.lib_undo(false, cx)));
+    assert_eq!(live(cx, &rows), 2, "one Ctrl+Z puts both back");
+    // A page duplicated: Ctrl+Z takes the copy away.
+    let pages = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .values()
+                .filter(|n| n.meta.trashed.is_none() && n.meta.title == "Projects (copy)")
+                .count()
+        })
+    };
+    act(cx, h, |w, cx| {
+        let _ = (w, cx);
+    });
+    cx.update_window(h.into(), |_, w, cx| {
+        app.update(cx, |a, cx| a.duplicate_page(table, w, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(pages(cx), 1);
+    app.update(cx, |a, cx| assert!(a.lib_undo(false, cx)));
+    assert_eq!(pages(cx), 0);
+    // An item trashed by the right-click: back.
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    let item = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.entries[0].id
+    });
+    app.update(cx, |a, cx| a.trash_entry(item, cx));
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.entries.iter().any(|e| e.id == item));
+    });
+    // A contact trashed by the right-click: back.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let who = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contacts[0].id
+    });
+    app.update(cx, |a, cx| a.ask_delete_contact(who, cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.contacts.iter().any(|c| c.id == who));
+    });
+    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.contacts.iter().any(|c| c.id == who));
+    });
+    // Calendar: a card deleted, then one moved to the organization's Team Planning.
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let mine = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .find(|e| e.outside.is_none() && s.org_of(e.space).is_none())
+            .unwrap()
+            .clone()
+    });
+    app.update(cx, |a, cx| a.delete_work(Some(mine.id), None, cx));
+    let has = |cx: &mut TestAppContext, title: String| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.agenda.events.iter().filter(|e| e.title == title).count()
+        })
+    };
+    assert_eq!(has(cx, mine.title.clone()), 0);
+    app.update(cx, |a, cx| assert!(a.agenda_undo(false, cx)));
+    assert_eq!(has(cx, mine.title.clone()), 1);
+    let org = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        if s.org.is_none() {
+            cleis_app::demo::org(s);
+        }
+        s.org.as_ref().unwrap().m.key()
+    });
+    app.update(cx, |a, cx| {
+        a.move_work_to(
+            Some(mine.id),
+            None,
+            cleis_app::screens::agenda::MoveTarget::Org(org),
+            cx,
+        )
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            !s.agenda.events.iter().any(|e| e.id == mine.id),
+            "moved: a new id"
+        );
+    });
+    app.update(cx, |a, cx| assert!(a.agenda_undo(false, cx)));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.events.iter().any(|e| e.id == mine.id));
+        assert_eq!(
+            s.agenda
+                .events
+                .iter()
+                .filter(|e| e.title == mine.title)
+                .count(),
+            1
+        );
+    });
+    // A subscription removed: back with its events.
+    let (key, n_events) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| !c.is_account())
+            .unwrap();
+        let n = s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == c.key))
+            .count();
+        (c.key.clone(), n)
+    });
+    assert!(n_events > 0);
+    app.update(cx, |a, cx| a.remove_outside(&key, cx));
+    app.update(cx, |a, cx| assert!(a.agenda_undo(false, cx)));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.calendar.outside.iter().any(|c| c.key == key));
+        let n = s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == key))
+            .count();
+        assert_eq!(n, n_events);
+    });
 }

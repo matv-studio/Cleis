@@ -3181,6 +3181,22 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   tout Cleis, avec deux réglages (la fonction ; l'icône de la barre du haut). Deux défauts vus
   par l'utilisateur : une ligne passe sous l'onglet choisi (absente de la charte) ; la poignée
   qui redimensionne un panneau passe sous les lignes grises des dossiers.
+  Fait (10/12) : poignée dans `deferred` ; onglet choisi qui couvre le contour de la scène.
+  Barre de sélection = `ui::pick_pill` (Vault, Contacts, Library, Calendar) ; case =
+  `ui::tick_box`. Étiquettes : couleurs dans `Preferences::contact_label_colors`, renommage et
+  suppression en un Ctrl+Z (`screens/contact_labels.rs`). Linked : `inspector::links_of`.
+  Import .ics : `screens/ics_import.rs` (bouton « + » des calendriers, ou fichier déposé ;
+  occurrences d'une répétition lues d'un an avant à deux ans après ; « déjà là » = même titre,
+  jour et heure, faute d'UID gardé par les événements de Cleis ; lieu ajouté aux notes ; un
+  Ctrl+Z). Recherche partout : `screens/search_all.rs` (Ctrl+K réglable dans Shortcuts ;
+  réglages `search_all` et `search_icon` dans General › Appearance, allumés par défaut ;
+  résultats : éléments, pages et leur texte, contacts, événements et tâches, pages des
+  réglages ; parties verrouillées exclues par `Session::hides`). Ctrl+Z de la Library : les
+  pas d'une même action sur plusieurs pages portent une étiquette commune (`lib_batch`,
+  `undo_order: Vec<(PageId, u64)>`) ; une copie (Duplicate, lignes cochées) naît à la
+  corbeille puis en sort par un pas. Désabonnement d'un calendrier : `UndoStep::outside`.
+  Reste en suspens : le réglage Ctrl+K pourrait rechercher aussi les titres des sections des
+  réglages (seules les pages sont trouvées).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

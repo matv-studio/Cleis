@@ -80,6 +80,8 @@ pub struct AgendaUi {
     pub proposal: Option<super::agenda_org::Proposal>,
     /// My published calendar is to be written again.
     pub mirror_dirty: bool,
+    /// Mockup 71e: a `.ics` file read, waiting in its dialog.
+    pub import: Option<super::ics_import::IcsImport>,
     /// Outside calendars (D-163): those being read, my answers to send, when each link was
     /// last tried, when Outlook was, when my published link was checked and what it holds.
     pub outside_busy: std::collections::BTreeSet<String>,
@@ -337,6 +339,8 @@ pub struct UndoStep {
         (EventId, cleis_core::MemberId, cleis_core::SpaceId),
         Option<cleis_core::work::Reply>,
     )>,
+    /// Audit of 09/12: a calendar subscribed to, as it was (its place in the list), by key.
+    pub outside: Vec<(String, Option<(usize, cleis_core::outside::OutsideCal)>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1607,6 +1611,12 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         .min_h_0()
         .flex()
         .flex_col()
+        // Mockup 71e: a .ics dropped on the Calendar opens the import dialog.
+        .on_drop(cx.listener(|this, p: &gpui_kit::ExternalPaths, _, cx| {
+            if super::ics_import::dropped(this, p.paths(), cx) {
+                cx.stop_propagation();
+            }
+        }))
         // A click where nothing types gives the keyboard back to the window (Ctrl+Z, E, T).
         .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
             if window.focused(cx).is_none() {
@@ -6773,6 +6783,7 @@ impl CleisApp {
                 s.filter = crate::app::Filter::All;
                 s.selected = Some(id);
                 s.history_tab = false;
+                s.link_contact_menu = false;
                 s.refilter();
             }
             self.ensure_editor(window, cx);
@@ -7952,6 +7963,19 @@ impl CleisApp {
                 None => s.vault.purge_reply(event, me).map(|_| ()),
             };
             failed = failed.or(r.err());
+        }
+        for (key, target) in step.outside {
+            let cals = &mut s.prefs.calendar.outside;
+            let now = cals
+                .iter()
+                .position(|c| c.key == key)
+                .map(|i| (i, cals[i].clone()));
+            back.outside.push((key.clone(), now));
+            cals.retain(|c| c.key != key);
+            if let Some((i, c)) = target {
+                cals.insert(i.min(cals.len()), c);
+            }
+            let _ = s.vault.set_preferences(&mut s.prefs);
         }
         // Undone in reverse: the step made the other way goes back in the same order.
         back.events.reverse();

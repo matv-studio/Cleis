@@ -437,6 +437,7 @@ impl CleisApp {
         s.filter = Filter::All;
         s.selected = Some(id);
         s.history_tab = false;
+        s.link_contact_menu = false;
         s.refilter();
         cx.notify();
         if password {

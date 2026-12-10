@@ -108,6 +108,8 @@ pub enum ConfirmAction {
     /// D-113: a sign-in label used by items (`Session::label_to_delete`); they go back to a
     /// password.
     DeleteSignLabel,
+    /// Mockup 71c: a contacts' label (`contacts_ui.label_aim`) taken off every contact.
+    DeleteContactLabel,
     /// D-208: what Cleis keeps at a place erased, then the place disconnected
     /// (`Session::place_to_erase`: `main` or a copy's id).
     ErasePlace,
@@ -300,6 +302,8 @@ pub struct Session {
     pub filter: Filter,
     pub selected: Option<EntryId>,
     pub search: Entity<InputState>,
+    /// Mockup 71f: the search over every tab (Ctrl+K), when open.
+    pub search_all: Option<crate::screens::search_all::SearchAll>,
     pub query: String,
     pub reveal: bool,
     pub toast: Option<SharedString>,
@@ -320,6 +324,9 @@ pub struct Session {
     pub editor: Option<crate::editor::EntryEditor>,
     /// Inspector on its History tab.
     pub history_tab: bool,
+    /// The item panel's Linked tab (mockup 71d), and its contact picker open.
+    pub linked_tab: bool,
+    pub link_contact_menu: bool,
     /// Question shown over the window.
     pub confirm: Option<Confirm>,
     /// The backup the confirmation is about (mockup 49i).
@@ -1931,6 +1938,7 @@ impl CleisApp {
             filter: Filter::All,
             selected: None,
             search,
+            search_all: None,
             query: String::new(),
             reveal: false,
             toast: None,
@@ -1943,6 +1951,8 @@ impl CleisApp {
             main_focus: cx.focus_handle(),
             editor: None,
             history_tab: false,
+            linked_tab: false,
+            link_contact_menu: false,
             confirm: None,
             backup_to_delete: None,
             place_to_erase: None,
