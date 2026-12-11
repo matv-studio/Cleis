@@ -633,7 +633,11 @@ pub fn cal_share(s: &Session, key: &str) -> Share {
         .outside
         .iter()
         .find(|c| c.key == key)
-        .and_then(|c| c.share)
+        .and_then(|c| match c.owner() {
+            // D-249: another person's calendar is never shown as mine.
+            Some(_) => Some(Share::Nobody),
+            None => c.share,
+        })
         .unwrap_or(s.prefs.calendar.share)
 }
 
@@ -2977,7 +2981,11 @@ impl CleisApp {
                             .iter()
                             .find(|c| c.key == r.calendar)
                     })
-                    .and_then(|c| c.share)
+                    .and_then(|c| match c.owner() {
+                        // D-249: another person's calendar shared with my account.
+                        Some(_) => Some(Share::Nobody),
+                        None => c.share,
+                    })
                     .unwrap_or(share)
             };
             let pick = |level: Share| -> Vec<&Event> {

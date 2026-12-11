@@ -579,6 +579,170 @@ pub fn grant_has_calendar(p: Provider, g: &cloud::Grant) -> bool {
     }
 }
 
+/// A calendar as its account lists it: (key, name, source, default).
+pub(crate) type Listed = (String, String, Source, bool);
+
+/// An account's calendars as its provider lists them (at the connection and at each reading,
+/// D-249): (key, name, source, default). `account` may be empty for Google (its primary
+/// calendar's id then names it).
+pub(crate) fn list_calendars(
+    p: Provider,
+    api: &str,
+    token: &str,
+    account: &str,
+) -> Result<(String, Vec<Listed>), String> {
+    let account = account.to_owned();
+    Ok(match p {
+        Provider::Microsoft => {
+            let (_, v) = cloud::graph("GET", &format!("{api}/me/calendars"), token, None)?;
+            // A work or school account has an organization (tenant): Teams meetings.
+            let work = !account.ends_with("@outlook.com")
+                && !account.ends_with("@hotmail.com")
+                && !account.ends_with("@live.com")
+                && v["value"].as_array().is_some_and(|v| {
+                    v.iter().any(|c| {
+                        c["allowedOnlineMeetingProviders"]
+                            .as_array()
+                            .is_some_and(|p| p.iter().any(|x| x == "teamsForBusiness"))
+                    })
+                });
+            let cals: Vec<Listed> = v["value"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| {
+                    let id = c["id"].as_str()?.to_owned();
+                    let default = c["isDefaultCalendar"].as_bool().unwrap_or(false);
+                    // D-249: another person's calendar shared with the account.
+                    let owner = c["owner"]["address"]
+                        .as_str()
+                        .filter(|o| !o.is_empty() && !o.eq_ignore_ascii_case(&account))
+                        .map(str::to_owned)
+                        .filter(|_| !default);
+                    Some((
+                        format!("ms:{account}:{id}"),
+                        c["name"].as_str().unwrap_or("Calendar").to_owned(),
+                        Source::Outlook {
+                            account: account.clone(),
+                            calendar: id,
+                            can_edit: c["canEdit"].as_bool().unwrap_or(false),
+                            default,
+                            work,
+                            owner,
+                        },
+                        default,
+                    ))
+                })
+                .collect();
+            (account, cals)
+        }
+        Provider::Google => {
+            let mut cals = vec![];
+            let mut account = account;
+            let mut url = format!("{}/users/me/calendarList?maxResults=250", gcal(api));
+            for _ in 0..20 {
+                let (_, v) = cloud::google("GET", &url, token, None)?;
+                for c in v["items"].as_array().into_iter().flatten() {
+                    let Some(id) = c["id"].as_str() else { continue };
+                    let primary = c["primary"].as_bool() == Some(true);
+                    if primary && account.is_empty() {
+                        account = id.to_owned();
+                    }
+                    let role = c["accessRole"].as_str().unwrap_or("reader");
+                    if role == "freeBusyReader" {
+                        continue;
+                    }
+                    cals.push((
+                        id.to_owned(),
+                        c["summaryOverride"]
+                            .as_str()
+                            .or(c["summary"].as_str())
+                            .unwrap_or("Calendar")
+                            .to_owned(),
+                        matches!(role, "owner" | "writer"),
+                        primary,
+                        // D-249: a calendar the account does not own.
+                        (role != "owner" && !primary).then(|| id.to_owned()),
+                    ));
+                }
+                match v["nextPageToken"].as_str() {
+                    Some(t) => {
+                        url = format!(
+                            "{}/users/me/calendarList?maxResults=250&pageToken={}",
+                            gcal(api),
+                            seg(t)
+                        )
+                    }
+                    None => break,
+                }
+            }
+            let cals = cals
+                .into_iter()
+                .map(|(id, name, can_edit, primary, owner)| {
+                    (
+                        format!("g:{account}:{id}"),
+                        name,
+                        Source::Google {
+                            account: account.clone(),
+                            calendar: id,
+                            can_edit,
+                            default: primary,
+                            owner,
+                        },
+                        primary,
+                    )
+                })
+                .collect();
+            (account, cals)
+        }
+    })
+}
+
+/// D-249: the calendars of an account as just listed: each one's source brought up to date
+/// (another person's told apart), a new one added unticked.
+fn relist(app: &mut CleisApp, listed: Vec<Listed>, cx: &mut Context<CleisApp>) {
+    let Some(s) = app.session() else { return };
+    let have = &s.prefs.calendar.outside;
+    let changed = listed.iter().any(|(key, _, source, _)| {
+        have.iter()
+            .find(|c| &c.key == key)
+            .is_none_or(|c| &c.source != source)
+    });
+    if !changed {
+        return;
+    }
+    let taken = have.iter().filter(|c| c.is_account()).count();
+    app.calendar_prefs_with(
+        move |cp| {
+            let colours = [Colour::Blue, Colour::Purple, Colour::Teal, Colour::Orange];
+            for (n, (key, name, source, _)) in listed.into_iter().enumerate() {
+                if let Some(c) = cp.outside.iter_mut().find(|c| c.key == key) {
+                    c.source = source;
+                    continue;
+                }
+                cp.outside.push(OutsideCal {
+                    key,
+                    source,
+                    name,
+                    colour: colours[(taken + n) % colours.len()],
+                    own: None,
+                    shown: false,
+                    used: true,
+                    every: 5,
+                    read: None,
+                    error: None,
+                    rename: None,
+                    org: None,
+                    tasks: false,
+                    mine: false,
+                    share: None,
+                });
+            }
+        },
+        cx,
+    );
+}
+
 /// An account signed in (by Connect, or with the vault's own sign-in that asked for the
 /// calendars too): its calendars listed, the account kept, the default calendar shown.
 pub fn adopt(
@@ -600,106 +764,18 @@ pub fn adopt(
         } else {
             g
         };
-        let (account, cals) = match p {
+        let account = match p {
             Provider::Microsoft => {
                 let (_, me) = cloud::graph("GET", &format!("{api}/me"), &g.token, None)?;
-                let account = me["mail"]
+                me["mail"]
                     .as_str()
                     .or(me["userPrincipalName"].as_str())
                     .map(str::to_owned)
-                    .unwrap_or(g.account.clone());
-                let (_, v) = cloud::graph("GET", &format!("{api}/me/calendars"), &g.token, None)?;
-                // A work or school account has an organization (tenant): Teams meetings.
-                let work = !account.ends_with("@outlook.com")
-                    && !account.ends_with("@hotmail.com")
-                    && !account.ends_with("@live.com")
-                    && v["value"].as_array().is_some_and(|v| {
-                        v.iter().any(|c| {
-                            c["allowedOnlineMeetingProviders"]
-                                .as_array()
-                                .is_some_and(|p| p.iter().any(|x| x == "teamsForBusiness"))
-                        })
-                    });
-                let cals: Vec<(String, String, Source, bool)> = v["value"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|c| {
-                        let id = c["id"].as_str()?.to_owned();
-                        let default = c["isDefaultCalendar"].as_bool().unwrap_or(false);
-                        Some((
-                            format!("ms:{account}:{id}"),
-                            c["name"].as_str().unwrap_or("Calendar").to_owned(),
-                            Source::Outlook {
-                                account: account.clone(),
-                                calendar: id,
-                                can_edit: c["canEdit"].as_bool().unwrap_or(false),
-                                default,
-                                work,
-                            },
-                            default,
-                        ))
-                    })
-                    .collect();
-                (account, cals)
+                    .unwrap_or(g.account.clone())
             }
-            Provider::Google => {
-                let mut cals = vec![];
-                let mut account = g.account.clone();
-                let mut url = format!("{}/users/me/calendarList?maxResults=250", gcal(&api));
-                for _ in 0..20 {
-                    let (_, v) = cloud::google("GET", &url, &g.token, None)?;
-                    for c in v["items"].as_array().into_iter().flatten() {
-                        let Some(id) = c["id"].as_str() else { continue };
-                        let primary = c["primary"].as_bool() == Some(true);
-                        if primary && account.is_empty() {
-                            account = id.to_owned();
-                        }
-                        let role = c["accessRole"].as_str().unwrap_or("reader");
-                        if role == "freeBusyReader" {
-                            continue;
-                        }
-                        cals.push((
-                            id.to_owned(),
-                            c["summaryOverride"]
-                                .as_str()
-                                .or(c["summary"].as_str())
-                                .unwrap_or("Calendar")
-                                .to_owned(),
-                            matches!(role, "owner" | "writer"),
-                            primary,
-                        ));
-                    }
-                    match v["nextPageToken"].as_str() {
-                        Some(t) => {
-                            url = format!(
-                                "{}/users/me/calendarList?maxResults=250&pageToken={}",
-                                gcal(&api),
-                                seg(t)
-                            )
-                        }
-                        None => break,
-                    }
-                }
-                let cals = cals
-                    .into_iter()
-                    .map(|(id, name, can_edit, primary)| {
-                        (
-                            format!("g:{account}:{id}"),
-                            name,
-                            Source::Google {
-                                account: account.clone(),
-                                calendar: id,
-                                can_edit,
-                                default: primary,
-                            },
-                            primary,
-                        )
-                    })
-                    .collect();
-                (account, cals)
-            }
+            Provider::Google => g.account.clone(),
         };
+        let (account, cals) = list_calendars(p, &api, &g.token, &account)?;
         Ok::<_, String>((g, account, cals, api))
     });
     cx.spawn(async move |this, cx| {
@@ -1258,12 +1334,18 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
         let e = cloud::Endpoints::of_api(cloud_of(p), &acc.api);
         let api = acc.api.clone();
         let account = acc.account.clone();
+        let listed_as = account.clone();
         let task = cx.background_spawn(async move {
             let g = match p {
                 Provider::Microsoft => cloud::refresh_scoped(&e, &acc.refresh, SCOPES)?,
                 Provider::Google => cloud::refresh_google(&e, &acc.refresh)?,
             };
             let token = g.token.clone();
+            // D-249: the list read again each time (a calendar added in Outlook, another
+            // person's calendar told apart); an error leaves the list as it was.
+            let listed = list_calendars(p, &api, &token, &listed_as)
+                .ok()
+                .map(|x| x.1);
             // Sent: (local event, its new outside id and change key) or a deletion done.
             let mut sent: Vec<(EventId, Option<Sent>)> = vec![];
             let mut errors = vec![];
@@ -1288,7 +1370,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     Err(e) => read.push((c.key.clone(), vec![], Some(e))),
                 }
             }
-            Ok::<_, String>((g.refresh, sent, errors, read))
+            Ok::<_, String>((g.refresh, sent, errors, read, listed))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -1297,7 +1379,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     s.agenda.outside_busy.remove(&busy_key);
                 }
                 match r {
-                    Ok((refresh, sent, errors, read)) => {
+                    Ok((refresh, sent, errors, read, listed)) => {
+                        if let Some(listed) = listed {
+                            relist(app, listed, cx);
+                        }
                         if let Some(s) = app.session() {
                             let acc = Account {
                                 provider: p,

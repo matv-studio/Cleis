@@ -345,10 +345,18 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         .iter()
                         .enumerate()
                         .map(|(i, (id, name, edit))| {
+                            // D-249: a person's name is another person's calendar shared
+                            // with the account.
+                            let owner = if name.contains(' ') {
+                                "nadia.petit@example-studio.com"
+                            } else {
+                                "lea@example-studio.com"
+                            };
                             serde_json::json!({
                                 "id": id, "name": name, "canEdit": edit,
                                 "isDefaultCalendar": i == 0,
                                 "allowedOnlineMeetingProviders": ["teamsForBusiness"],
+                                "owner": {"name": name, "address": owner},
                             })
                         })
                         .collect();
@@ -1662,6 +1670,41 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             .find(|c| c.key == key_b)
             .unwrap();
         assert!(a_.shown && a_.writable() && !b_.shown && !b_.writable());
+        assert!(a_.owner().is_none() && b_.owner().is_none());
+    });
+    // D-249: a calendar added in Outlook later is seen at the next reading; another person's
+    // (Nadia's, shared with Lea) is told apart: never shared to the members as Lea's.
+    st.calendars
+        .lock()
+        .unwrap()
+        .push(("cal-n".into(), "Nadia Petit".into(), false));
+    app.update(cx, cleis_app::outlook::read_accounts);
+    let key_n = "ms:lea@example-studio.com:cal-n".to_owned();
+    until(cx, "Nadia's calendar listed", |cx| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.prefs.calendar.outside.iter().any(|c| c.key == key_n),
+            _ => false,
+        })
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key_n)
+            .unwrap();
+        assert_eq!(n.owner(), Some("nadia.petit@example-studio.com"));
+        assert!(!n.shown);
+        assert_eq!(
+            cleis_app::screens::agenda_org::cal_share(s, &key_n),
+            cleis_core::work::Share::Nobody
+        );
+        assert_ne!(
+            cleis_app::screens::agenda_org::cal_share(s, &key_a),
+            cleis_core::work::Share::Nobody
+        );
     });
     let m = local(cx, "Client review").unwrap();
     let r = m.outside.clone().unwrap();

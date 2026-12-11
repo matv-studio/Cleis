@@ -26,6 +26,10 @@ pub enum Source {
         /// `isOnlineMeeting` for a personal account).
         #[serde(default)]
         work: bool,
+        /// D-249: another person's calendar shared with the account (Graph's `owner`): never
+        /// shared to the organization's members, never shown as the account's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
     },
     /// A Google calendar (Gmail, Google Workspace: Meet links included).
     Google {
@@ -38,6 +42,10 @@ pub enum Source {
         /// The account's primary calendar.
         #[serde(default)]
         default: bool,
+        /// D-249: a calendar the account does not own (`accessRole` other than owner):
+        /// another person's, or a public one (holidays).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
     },
     /// A calendar published as a link (`https://`, `webcal://`): read only.
     Link { url: String },
@@ -183,6 +191,14 @@ impl OutsideCal {
             Source::Outlook { work, can_edit, .. } => *work && *can_edit,
             Source::Google { can_edit, .. } => *can_edit,
             Source::Link { .. } => false,
+        }
+    }
+
+    /// D-249: the owner of a calendar shared with the account (another person's), if any.
+    pub fn owner(&self) -> Option<&str> {
+        match &self.source {
+            Source::Outlook { owner, .. } | Source::Google { owner, .. } => owner.as_deref(),
+            Source::Link { .. } => None,
         }
     }
 
