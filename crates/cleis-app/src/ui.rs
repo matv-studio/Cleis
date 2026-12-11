@@ -344,11 +344,12 @@ pub fn begin_page(shown: Option<String>) {
     MERGED.with(|m| *m.borrow_mut() = (shown, 0));
 }
 
-/// Two settings cards side by side, each half the width (lot 74, D-249: shorter pages).
+/// Two settings cards side by side, each half the width and the same height (lot 74, D-249:
+/// shorter pages; remark of 11/12 16:54: never one card shorter than the other).
 pub fn two(a: Div, b: Div) -> Div {
     div()
         .flex()
-        .items_start()
+        .items_stretch()
         .gap(px(16.))
         .child(a.flex_1().min_w_0())
         .child(b.flex_1().min_w_0())

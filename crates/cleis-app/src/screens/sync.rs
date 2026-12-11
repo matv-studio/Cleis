@@ -788,15 +788,10 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         // Mockup 69c: Shared sync under Sync.
         .child(sync)
         .child(shared_card(s, t, cx))
-        // Mockup 74k: Backups and New device side by side, then this computer.
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(16.))
-                .child(backups_sec.flex_1().min_w_0())
-                .child(device.flex_1().min_w_0()),
-        )
+        // Backups (its list of dated copies) is much taller than New device: one under the other
+        // (two cards side by side keep the same height, 11/12 16:54).
+        .child(device)
+        .child(backups_sec)
         .child(vault_place(s, t, cx))
 }
 

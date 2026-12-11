@@ -758,3 +758,5 @@ exactement ceci (seul le numéro de version change) :
   `outlook::SCOPES`, `mailbox::scopes_of`) pour qu'un compte connecté avant renouvelle encore.
   Un compte de calendrier garde le coffre sans nouvelle connexion : `vault_to_account`
   (`acc-sync-use-<n>`).
+- Cartes côte à côte (D-249, remarque du 11/12 16:54) : `ui::two` leur donne la même hauteur ;
+  jamais deux cartes de contenu très inégal sur une ligne (Backups reste seule).
