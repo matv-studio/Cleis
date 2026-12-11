@@ -124,6 +124,10 @@ pub struct OutsideCal {
     /// Mockup 73a: what the organizations' members see of it; `None`: as My calendar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share: Option<crate::work::Share>,
+    /// Mockup 74a, "Copy into Cleis calendar" (D-250): its events, kept in the vault and so on
+    /// every computer of it, stay in My calendar when the account is disconnected.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
 }
 
 fn yes() -> bool {
@@ -322,6 +326,7 @@ mod tests {
             tasks: false,
             mine: false,
             share: None,
+            keep: false,
         };
         assert_eq!(c.host().as_deref(), Some("calendar.example-school.com"));
         assert!(!c.writable());

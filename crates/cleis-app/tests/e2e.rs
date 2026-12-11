@@ -14447,6 +14447,7 @@ fn unticked_calendar_shows_alone(cx: &mut TestAppContext) {
                     tasks: false,
                     mine: false,
                     share: None,
+                    keep: false,
                 });
             },
             cx,

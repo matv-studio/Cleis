@@ -41,7 +41,8 @@ mettre à jour (sortes `b…` de Billing).
     une connexion avec tous les droits (calendriers, contacts, fichiers, envoi), réutilisée pour
     le même compte ;
   - 74h : fait (`ConfirmAction::DisconnectAccount`, compte dans `AgendaUi::disconnect`) ;
-  - Copy into Cleis calendar (copie des événements du compte dans le calendrier Cleis) ;
+  - Copy into Cleis calendar : fait (`OutsideCal::keep`, gardés à la déconnexion, allumé pour
+    un compte nouveau) ;
   - 74e/74f : calendriers des contacts rangés sous leur compte dans la barre latérale (après
     ses calendriers, sans ceux des membres que Team montre) ; couleur par clic droit
     (`CtxTarget::CalOutside`, `AgendaUi::ctx_cal`, `outside::colour_menu`) : fait ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les

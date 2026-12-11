@@ -456,10 +456,16 @@ impl CleisApp {
                 let own = cals.iter().filter(|c| c.owner().is_none()).count();
                 let shared = cals.len() - own;
                 let mut body = crate::trf!(
-                    "{} and {} shared with it leave Cleis; the copies in My calendar stay.",
+                    "{} and {} shared with it leave Cleis.",
                     crate::i18n::plural(own, "Its {} calendar", "Its {} calendars"),
                     crate::i18n::plural(shared, "{} calendar", "{} calendars")
                 );
+                body.push(' ');
+                body.push_str(if cals.iter().any(|c| c.keep) {
+                    tr("Their events stay in My calendar.")
+                } else {
+                    tr("Their events leave too.")
+                });
                 let keeps_vault = super::accounts::cards(s).iter().any(|c| {
                     c.address.eq_ignore_ascii_case(&acc) && !c.stored.is_empty()
                 });

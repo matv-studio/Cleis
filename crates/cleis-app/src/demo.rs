@@ -501,6 +501,8 @@ fn outside_calendars(
             "Company holidays" => Some(cleis_core::work::Share::Nobody),
             _ => None,
         },
+        // Mockup 74a: Camille's work calendars kept in Cleis.
+        keep: true,
     };
     let gacc = "camille@example-mail.com";
     let google = |id: &str, name: &str, colour, own: Option<&str>, can_edit, default| OutsideCal {
@@ -525,6 +527,7 @@ fn outside_calendars(
         tasks: false,
         mine: false,
         share: None,
+        keep: false,
     };
     let link =
         |id: &str, name: &str, url: &str, colour, every, read, error: Option<&str>| OutsideCal {
@@ -543,6 +546,7 @@ fn outside_calendars(
             tasks: false,
             mine: false,
             share: None,
+            keep: false,
         };
     let cals = vec![
         outlook("AAMkCal1", "Calendar", Colour::Blue, true, true, true),

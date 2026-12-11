@@ -1386,6 +1386,26 @@ impl CleisApp {
     /// A calendar dropped: its events leave the vault with it.
     pub fn remove_outside(&mut self, key: &str, cx: &mut Context<Self>) {
         let key = key.to_owned();
+        // D-250, "Copy into Cleis calendar": an account calendar's events stay in My
+        // calendar, as plain events of Cleis.
+        if let Some(s) = self.session()
+            && s.prefs
+                .calendar
+                .outside
+                .iter()
+                .any(|c| c.key == key && c.keep)
+        {
+            for e in s
+                .agenda
+                .events
+                .iter_mut()
+                .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == key))
+            {
+                e.outside = None;
+                e.copy = None;
+                let _ = s.vault.put_event(e);
+            }
+        }
         if let Some(s) = self.session() {
             let gone: Vec<cleis_core::EventId> = s
                 .agenda
@@ -1584,6 +1604,7 @@ impl CleisApp {
             tasks: false,
             mine: false,
             share: None,
+            keep: false,
         };
         let key = cal.key.clone();
         s.agenda.subscribe = None;

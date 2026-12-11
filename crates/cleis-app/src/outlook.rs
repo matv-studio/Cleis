@@ -739,6 +739,7 @@ fn relist(app: &mut CleisApp, listed: Vec<Listed>, cx: &mut Context<CleisApp>) {
                     tasks: false,
                     mine: false,
                     share: None,
+                    keep: false,
                 });
             }
         },
@@ -824,6 +825,7 @@ pub fn adopt(
                         tasks: false,
                         mine: false,
                         share: None,
+                        keep: false,
                     });
                 }
                 // Mockups 74b, 74c: read and written at once (Cleis events into its default
@@ -839,11 +841,13 @@ pub fn adopt(
                             crate::screens::accounts::Mode::Write,
                         );
                         for c in cp.outside.iter_mut().filter(|c| {
-                            c.provider() == Some(p)
-                                && c.account() == Some(acc_key.as_str())
-                                && c.owner().is_some()
+                            c.provider() == Some(p) && c.account() == Some(acc_key.as_str())
                         }) {
-                            c.shown = true;
+                            // D-250: a new account's events kept in Cleis (74a).
+                            c.keep = true;
+                            if c.owner().is_some() {
+                                c.shown = true;
+                            }
                         }
                     },
                     cx,

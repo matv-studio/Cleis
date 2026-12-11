@@ -124,6 +124,7 @@ pub fn org_subs_follow(s: &mut Session) -> bool {
             tasks: false,
             mine: false,
             share: None,
+            keep: false,
         });
     }
     let p = &mut s.prefs.calendar.outside;

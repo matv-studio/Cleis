@@ -788,6 +788,42 @@ fn card_view(
             );
         }
     }
+    // D-250, "Copy into Cleis calendar": its events stay in My calendar if it is disconnected.
+    if now != Mode::Off {
+        let keep = cals.iter().any(|c| c.keep);
+        let a = acc.clone();
+        sec = sec.child(
+            row(t, false)
+                .pl(px(22.))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("acc-keep-label-{ai}")))
+                        .flex_1()
+                        .text_color(t.text_muted)
+                        .child(tr("Copy into Cleis calendar"))
+                        .tooltip(tip(tr(
+                            "Its events are kept in your vault, so every computer of it shows them; they stay in My calendar if the account is disconnected",
+                        ))),
+                )
+                .child(
+                    switch(SharedString::from(format!("acc-keep-{ai}")), t, keep)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let a = a.clone();
+                            this.calendar_prefs_with(
+                                move |p| {
+                                    for c in p.outside.iter_mut().filter(|c| {
+                                        c.provider() == Some(pv) && c.account() == Some(a.as_str())
+                                    }) {
+                                        c.keep = !keep;
+                                    }
+                                },
+                                cx,
+                            );
+                        }))
+                        .test_support(),
+                ),
+        );
+    }
     // Its own calendars.
     if now != Mode::Off {
         for c in &own {

@@ -2311,7 +2311,14 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
                 .iter()
                 .any(|c| c.key == key || c.key == hol)
         );
-        assert!(!s.agenda.events.iter().any(|e| e.title == "Christmas"));
+        // D-250, Copy into Cleis calendar (on for a new account): its events stay, as Cleis's.
+        let kept = s
+            .agenda
+            .events
+            .iter()
+            .find(|e| e.title == "Christmas")
+            .unwrap();
+        assert!(kept.outside.is_none());
     });
 }
 
