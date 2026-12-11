@@ -5383,9 +5383,11 @@ fn organization_sync_page(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("sub-History", cx));
     assert!(window_has(cx, h, "org-sync-page") && window_has(cx, h, "org-backup-now"));
     assert!(window_has(cx, h, "obk-restore-4") && !window_has(cx, h, "obk-restore-5"));
+    reveal(cx, h, "obk-more");
     act(cx, h, |w, cx| w.click("obk-more", cx));
     assert!(window_has(cx, h, "obk-restore-7"));
     act(cx, h, |w, cx| w.hover("obk-row-0", cx));
+    reveal(cx, h, "obk-del-0");
     act(cx, h, |w, cx| w.click("obk-del-0", cx));
     act(cx, h, |w, cx| w.click("confirm-ok", cx));
     let left = app.read_with(cx, |a, _| {
