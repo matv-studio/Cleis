@@ -970,7 +970,17 @@ pub struct FlipState {
         std::collections::HashMap<String, (gpui_kit::Point<gpui_kit::Pixels>, std::time::Instant)>,
     /// Places (and slots) read this frame, before the area's own.
     seen: Vec<(String, gpui_kit::Point<gpui_kit::Pixels>, String)>,
+    /// 11/12/2026: items that came into a shown area (a calendar ticked): they fade in.
+    born: std::collections::HashMap<String, std::time::Instant>,
+    /// Items going away (a calendar unticked), still drawn while they fade out.
+    going: std::collections::HashMap<String, std::time::Instant>,
+    /// The area was drawn once since it last changed whole (another period, another view):
+    /// what is new in it then is what came in.
+    warm: bool,
 }
+
+/// How long an item takes to fade in or out of a list (11/12/2026).
+pub const FADE_MS: u64 = 180;
 
 impl Flip {
     /// How far `key` still is from its place.
@@ -987,15 +997,59 @@ impl Flip {
         }
     }
 
+    /// The whole area changes (another period, another view): its items appear with it, none
+    /// fades in on its own.
+    pub fn cold(&self) {
+        let mut st = self.0.borrow_mut();
+        st.at.clear();
+        st.gliding.clear();
+        st.born.clear();
+        st.going.clear();
+        st.warm = false;
+    }
+
+    /// `key` is drawn while it goes away (since `at`): it fades out.
+    pub fn leave(&self, key: &str, at: std::time::Instant) {
+        self.0
+            .borrow_mut()
+            .going
+            .entry(key.to_owned())
+            .or_insert(at);
+    }
+
+    /// How opaque `key` is now: fading in when it just came, out when it goes.
+    fn opacity(&self, key: &str) -> f32 {
+        let mut st = self.0.borrow_mut();
+        let ease = |t0: &std::time::Instant| {
+            let p = (t0.elapsed().as_secs_f32() * 1000. / FADE_MS as f32).min(1.);
+            1. - (1. - p).powi(3)
+        };
+        if let Some(t0) = st.going.get(key) {
+            return 1. - ease(t0);
+        }
+        if st.warm && !st.at.contains_key(key) && !st.born.contains_key(key) {
+            st.born.insert(key.to_owned(), std::time::Instant::now());
+        }
+        st.born.get(key).map_or(1., ease)
+    }
+
     /// `el`, gliding to its place when it moved. `key`: the item (the same across frames);
     /// `slot`: where it belongs (its day and rank, its place in a list…).
     pub fn item(&self, key: impl Into<String>, slot: String, el: impl IntoElement) -> Div {
         let key = key.into();
         let off = self.offset(&key);
+        let o = self.opacity(&key);
         let me = self.clone();
         div()
             .w_full()
-            .child(div().relative().left(off.x).top(off.y).child(el))
+            .child(
+                div()
+                    .relative()
+                    .left(off.x)
+                    .top(off.y)
+                    .when(o < 1., |d| d.opacity(o))
+                    .child(el),
+            )
             .on_children_prepainted(move |b, _, _| {
                 if let Some(b) = b.first() {
                     let natural = gpui_kit::point(b.origin.x - off.x, b.origin.y - off.y);
@@ -1011,10 +1065,18 @@ impl Flip {
     pub fn item_inline(&self, key: impl Into<String>, slot: String, el: impl IntoElement) -> Div {
         let key = key.into();
         let off = self.offset(&key);
+        let o = self.opacity(&key);
         let me = self.clone();
         div()
             .flex_none()
-            .child(div().relative().left(off.x).top(off.y).child(el))
+            .child(
+                div()
+                    .relative()
+                    .left(off.x)
+                    .top(off.y)
+                    .when(o < 1., |d| d.opacity(o))
+                    .child(el),
+            )
             .on_children_prepainted(move |b, _, _| {
                 if let Some(b) = b.first() {
                     let natural = gpui_kit::point(b.origin.x - off.x, b.origin.y - off.y);
@@ -1053,6 +1115,10 @@ impl Flip {
             let now = std::time::Instant::now();
             let mut moving = false;
             let seen: Vec<_> = std::mem::take(&mut me.0.borrow_mut().seen);
+            // Only what is drawn now keeps its place: an item gone and back fades in again.
+            let now_keys: std::collections::HashSet<String> =
+                seen.iter().map(|(k, _, _)| k.clone()).collect();
+            me.0.borrow_mut().at.retain(|k, _| now_keys.contains(k));
             for (k, abs, slot) in seen {
                 let rel = gpui_kit::point(abs.x - origin.x, abs.y - origin.y);
                 let was = me.0.borrow().at.get(&k).cloned();
@@ -1071,7 +1137,14 @@ impl Flip {
             let mut st = me.0.borrow_mut();
             st.gliding
                 .retain(|_, (_, t0)| t0.elapsed().as_millis() < u128::from(MOVE_MS));
-            moving |= !st.gliding.is_empty();
+            let fading = |t0: &std::time::Instant| t0.elapsed().as_millis() < u128::from(FADE_MS);
+            if still {
+                st.born.clear();
+            }
+            st.born.retain(|_, t0| fading(t0));
+            st.going.retain(|k, t0| fading(t0) && now_keys.contains(k));
+            st.warm = true;
+            moving |= !st.gliding.is_empty() || !st.born.is_empty() || !st.going.is_empty();
             drop(st);
             if moving {
                 window.request_animation_frame();

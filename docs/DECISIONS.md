@@ -3402,6 +3402,16 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   (`type_code` : 380, 386 acompte, 381 avoir, 503 avoir sur acompte).
   En suspens : B2/S2/M2 (facture déjà payée) non émis ; cadre choisi à la main non proposé.
 
+- **D-248 (11/12/2026, demande de l'utilisateur) — calendrier : seules les cartes touchées
+  s'animent.** Cocher ou décocher un calendrier, une personne, un groupe, un filtre ou « seul » ne
+  refait plus apparaître toute la grille (remplace le fondu du 07/12) : la grille entière ne
+  s'anime qu'au changement de période, de vue ou des week-ends (`view_period`, `Flip::cold`).
+  Une carte qui arrive apparaît en fondu (`Flip::opacity`, 180 ms), une carte retirée reste
+  dessinée le temps de s'effacer (`AgendaUi::fade`, instantané des cartes avant le changement
+  pris par `calendar_prefs_with` et `calendar_solo`, `drawn` pour la semaine et le mois ; `shown`
+  ne les compte plus), les autres glissent à leur place. Mouvements réduits du système : rien ne
+  s'anime.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

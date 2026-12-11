@@ -8748,6 +8748,10 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     };
     assert!(task_cards(cx) > 0, "the demo's tasks of today");
     act(cx, h, |w, cx| w.click("cal-filter-tasks", cx));
+    // 11/12/2026: they fade out first.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
     assert_eq!(task_cards(cx), 0);
     act(cx, h, |w, cx| w.click("cal-filter-tasks", cx));
     assert!(task_cards(cx) > 0);
@@ -16053,8 +16057,9 @@ fn project_tasks_like_my_tasks(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, &format!("lib-task-{task}")));
     // Its subtasks unfolded, one ticked, one added.
     act(cx, h, |w, cx| w.click(format!("lib-task-subs-{task}"), cx));
-    act(cx, h, |w, cx| w.click(format!("lib-sub-{task}-2"), cx));
+    // 11/12/2026: by the day of the week, the subtasks may unfold at the window's foot.
     page_scroll(cx, h, -600.);
+    act(cx, h, |w, cx| w.click(format!("lib-sub-{task}-2"), cx));
     act(cx, h, |w, cx| w.click(format!("lib-sub-add-{task}"), cx));
     act(cx, h, |w, cx| {
         w.input("Testimonials", cx);
@@ -17091,4 +17096,41 @@ fn table_switches_projects_and_calendar(cx: &mut TestAppContext) {
     }
     act(cx, h, |w, cx| w.click("lib-set-projects", cx));
     assert_eq!(state(cx), (false, None));
+}
+
+/// 11/12/2026: a calendar unticked fades its own cards out (drawn a moment more), the rest of
+/// the grid stays still; what the grid shows no longer counts them at once.
+#[gpui_kit::test]
+fn unticked_calendar_fades_its_cards_only(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let titles = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => (
+                cleis_app::screens::agenda::shown_titles(s),
+                cleis_app::screens::agenda::drawn_titles(s),
+            ),
+            _ => (vec![], vec![]),
+        })
+    };
+    let (before, _) = titles(cx);
+    assert!(!before.is_empty());
+    app.update(cx, |a, cx| {
+        a.calendar_solo(cleis_app::screens::agenda::Solo::Outside("none".into()), cx)
+    });
+    let (shown, drawn) = titles(cx);
+    assert!(shown.len() < before.len(), "taken away at once");
+    assert_eq!(drawn.len(), before.len(), "still drawn while they fade out");
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let (_, drawn) = titles(cx);
+    assert_eq!(drawn.len(), shown.len(), "gone once faded");
 }

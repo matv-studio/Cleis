@@ -734,3 +734,9 @@ exactement ceci (seul le numéro de version change) :
   (`is_projects` ne sert qu'à l'import). Un modèle qui en a besoin les allume dans
   `templates::build`. Essai `table_switches_projects_and_calendar` ; la section est en bas du
   panneau Columns (`table_switches`).
+- Fondus du calendrier (D-248) : la grille ne s'anime entière qu'au changement de `view_period` ;
+  un filtre passe par `calendar_prefs_with` (instantané `AgendaUi::fade`), la semaine et le mois
+  dessinent `drawn(s)` (cartes qui s'effacent comprises), les essais lisent `shown_titles` (sans
+  elles) ; une carte absente d'une fenêtre d'essai après un filtre : attendre 250 ms réels puis
+  redessiner (`calendar_hours_double_click_sweep_and_filter`). `Flip::leave` / `cold`.
+

@@ -129,6 +129,12 @@ pub struct AgendaUi {
     /// The month's cards and the Team view's, gliding to a new day (D-183).
     pub month_flip: crate::ui::Flip,
     pub team_flip: crate::ui::Flip,
+    /// 11/12/2026: a calendar, a person or a filter just unticked: when, and the cards shown
+    /// before (`Item::key`), drawn a moment more while they fade out.
+    pub fade: Option<(std::time::Instant, std::collections::HashSet<String>)>,
+    /// The span and view, and the period, the flips were last drawn for: another one, and the
+    /// whole grid changes at once (nothing fades in on its own).
+    pub flip_for: std::cell::Cell<(u64, i64)>,
     /// Mockup 66b: each day's column of hours as last drawn (its bounds, for the pointer).
     pub hour_cols: std::rc::Rc<
         std::cell::RefCell<std::collections::HashMap<i64, gpui_kit::Bounds<gpui_kit::Pixels>>>,
@@ -749,6 +755,7 @@ impl CleisApp {
     /// A click on a calendar's name: shown alone, or everything again (mockup 65b).
     pub fn calendar_solo(&mut self, solo: Solo, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
+            s.agenda.fade = Some((std::time::Instant::now(), shown_keys(s)));
             s.agenda.solo = if s.agenda.solo.as_ref() == Some(&solo) {
                 None
             } else {
@@ -763,6 +770,57 @@ pub(super) struct Shown<'a> {
     pub events: Vec<&'a Event>,
     pub tasks: Vec<&'a Task>,
     pub mirrors: Vec<(&'a cleis_core::work::MirrorItem, cleis_core::MemberId)>,
+    /// Cards no longer shown, drawn while they fade out (`Item::key`), and since when.
+    pub leaving: std::collections::HashSet<String>,
+    pub left_at: Option<std::time::Instant>,
+}
+
+/// What the week and the month draw: what is shown, plus the cards a filter just took away,
+/// a moment more while they fade out (11/12/2026).
+pub(super) fn drawn<'a>(s: &'a Session) -> Shown<'a> {
+    let mut out = shown(s);
+    // 11/12/2026: the cards a filter just took away stay a moment, fading out.
+    if let Some((at, before)) = &s.agenda.fade
+        && at.elapsed().as_millis() < u128::from(crate::ui::FADE_MS)
+    {
+        let now: std::collections::HashSet<String> = out
+            .events
+            .iter()
+            .map(|e| Item::Event(e).key())
+            .chain(out.tasks.iter().map(|k| Item::Task(k).key()))
+            .collect();
+        for e in &s.agenda.events {
+            let k = Item::Event(e).key();
+            if before.contains(&k) && !now.contains(&k) {
+                out.events.push(e);
+                out.leaving.insert(k);
+            }
+        }
+        for t in &s.agenda.tasks {
+            let k = Item::Task(t).key();
+            if before.contains(&k) && !now.contains(&k) {
+                out.tasks.push(t);
+                out.leaving.insert(k);
+            }
+        }
+        out.left_at = Some(*at);
+    }
+    out
+}
+
+/// The titles the grid draws, fading cards included (the tests).
+pub fn drawn_titles(s: &Session) -> Vec<String> {
+    drawn(s).events.iter().map(|e| e.title.clone()).collect()
+}
+
+/// The keys of the cards shown now (events and tasks), before a filter changes.
+pub(super) fn shown_keys(s: &Session) -> std::collections::HashSet<String> {
+    let sh = shown(s);
+    sh.events
+        .iter()
+        .map(|e| Item::Event(e).key())
+        .chain(sh.tasks.iter().map(|k| Item::Task(k).key()))
+        .collect()
 }
 
 pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
@@ -809,6 +867,8 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
             })
             .collect(),
         mirrors: Vec::new(),
+        leaving: Default::default(),
+        left_at: None,
     };
     // 07/12/2026: one Outlook / Google meeting in several of my calendars (mine and a
     // group's) shown once.
@@ -1509,7 +1569,34 @@ impl CleisApp {
     }
 }
 
+/// The span and view shown (with the week-ends), and the period: another one and the whole
+/// grid changes.
+fn view_period(s: &Session) -> (u64, i64) {
+    use std::hash::{Hash, Hasher};
+    let p = &s.prefs.calendar;
+    let period = match p.span.as_str() {
+        "month" => {
+            let (y, m, _) = work::ymd(s.agenda.day);
+            y * 12 + m as i64
+        }
+        "day" => s.agenda.day,
+        _ => week_of(s),
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&p.span, &p.view, p.weekends).hash(&mut h);
+    (h.finish(), period)
+}
+
 pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
+    // Another period or view: the whole grid changes, nothing in it fades on its own
+    // (11/12/2026); before the cards are drawn.
+    let vp = view_period(s);
+    if s.agenda.flip_for.get() != vp {
+        s.agenda.flip_for.set(vp);
+        s.agenda.flip.cold();
+        s.agenda.month_flip.cold();
+        s.agenda.team_flip.cold();
+    }
     let p = &s.prefs.calendar;
     let team_view = p.view == "team";
     let center: AnyElement = if no_calendar(s) {
@@ -1714,27 +1801,14 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                                         let mut h =
                                             std::collections::hash_map::DefaultHasher::new();
                                         (&p.span, &p.view).hash(&mut h);
-                                        // 07/12/2026: a calendar shown alone, ticked or
-                                        // unticked, the week-ends shown: the days fade to
-                                        // what they show now.
-                                        (
-                                            format!("{:?}", s.agenda.solo),
-                                            &p.hidden,
-                                            &p.people,
-                                            &p.groups_on,
-                                            p.team,
-                                            p.renewals,
-                                            p.birthdays,
-                                            &p.off,
-                                            &p.tables,
-                                            p.weekends,
-                                        )
-                                            .hash(&mut h);
-                                        for c in &p.outside {
-                                            (&c.key, c.shown).hash(&mut h);
-                                        }
+                                        // 11/12/2026 (replaces 07/12): a calendar ticked or
+                                        // unticked no longer fades the whole grid, its own
+                                        // cards fade in or out (`Flip`); the week-ends shown
+                                        // or not still change the days.
+                                        p.weekends.hash(&mut h);
                                         h.finish()
                                     };
+
                                     let (v0, p0, d0) = s.agenda.shown.get();
                                     let dir = if v0 != view {
                                         0.
@@ -3143,7 +3217,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
     let from = *days.first().unwrap_or(&ui.day);
     let to = *days.last().unwrap_or(&ui.day);
     let all = marks(s, from, to);
-    let sh = shown(s);
+    let sh = drawn(s);
     let weekend_after = p.span == "week" && !p.weekends;
     // The cards over several days, once, above the columns.
     let mut long: Vec<Item> = vec![];
@@ -3310,6 +3384,11 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             *n += 1;
             if *n > 1 {
                 key = format!("{key}#{n}");
+            }
+            if let Some(at) = sh.left_at
+                && sh.leaving.contains(&it.key())
+            {
+                s.agenda.flip.leave(&key, at);
             }
             body = body.child(s.agenda.flip.item(
                 key,
@@ -3821,7 +3900,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
     let from = *days.first().unwrap_or(&ui.day);
     let to = *days.last().unwrap_or(&ui.day);
     let all = marks(s, from, to);
-    let sh = shown(s);
+    let sh = drawn(s);
     let mut heads = div()
         .h(px(28.))
         .flex_none()
@@ -4029,6 +4108,11 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     *c += 1;
                     if *c > 1 {
                         key = format!("{key}#{c}");
+                    }
+                    if let Some(at) = sh.left_at
+                        && sh.leaving.contains(&it.key())
+                    {
+                        s.agenda.month_flip.leave(&key, at);
                     }
                     cell = cell.child(s.agenda.month_flip.item(
                         key,
@@ -6923,6 +7007,10 @@ impl CleisApp {
         cx: &mut Context<Self>,
     ) {
         let Some(s) = self.session() else { return };
+        // What the grid shows before: the cards taken away fade out (11/12/2026).
+        if s.tab == crate::app::Tab::Calendar {
+            s.agenda.fade = Some((std::time::Instant::now(), shown_keys(s)));
+        }
         f(&mut s.prefs.calendar);
         if let Err(e) = s.vault.set_preferences(&mut s.prefs) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
