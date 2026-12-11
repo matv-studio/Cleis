@@ -3659,5 +3659,6 @@
   "Also in {}": "Aussi dans {}",
   "Write tasks is on for this account: the task is written there too, as an event at its time": "Écrire les tâches est activé pour ce compte : la tâche y est aussi écrite, comme événement à son heure",
   "Read and write: events made in Cleis go there too. Click for read only": "Lecture et écriture : les événements créés dans Cleis y vont aussi. Cliquer pour la lecture seule",
-  "Read only. Click to allow writing": "Lecture seule. Cliquer pour autoriser l'écriture"
+  "Read only. Click to allow writing": "Lecture seule. Cliquer pour autoriser l'écriture",
+  "Keeps everything": "Garde tout"
 }

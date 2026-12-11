@@ -42,7 +42,9 @@ mettre à jour (sortes `b…` de Billing).
   - 74j : fait (Calendar au pied du formulaire d'un événement ; « Also in … » pour une tâche
     quand Write tasks est allumé, `outside::form_task_calendar`). 74c fait : écriture en un clic depuis
     le volet du Calendar (`outside::write_toggle`, id `cal-acc-write-<adresse>`) ;
-  - 74k/74l : Sync & backups en tableau (rôle, Keeps, Add a place depuis Accounts) ;
+  - 74k : fait (Main sur chaque principal, cinq icônes Keeps qui ouvrent le menu de la place,
+    Backups et New device côte à côte). Reste 74l : Add a place qui propose les comptes de
+    Accounts ;
   - mise en page compacte des autres pages de réglages (demi-cartes côte à côte, tableaux) ;
   - essais, captures, notes anglaises de la 0.4.5, CLAUDE.md, DECISIONS.
 

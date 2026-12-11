@@ -1560,7 +1560,10 @@ fn folder_places_main_and_copy(cx: &mut TestAppContext) {
     );
     let partial: &'static str = Box::leak(format!("place-partial-{copy}").into_boxed_str());
     assert!(window_has(cx, h, partial));
-    assert!(!window_has(cx, h, "place-partial-main"));
+    assert!(
+        window_has(cx, h, "place-partial-main"),
+        "every place shows what it keeps (74k)"
+    );
     let conf = cleis_app::sync::load_config(&path);
     assert!(!conf.copies[0].kept.keeps("contacts") && conf.kept.keeps("contacts"));
     // Taken back in: sent again at once.

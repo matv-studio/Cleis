@@ -63,6 +63,19 @@ fn place_row(
         .child(action)
 }
 
+/// One of a place's five "Keeps" icons (mockup 74k), dimmed when left out.
+fn keep_icon(t: &Tokens, name: &str, on: bool) -> Div {
+    div()
+        .size(px(20.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(RADIUS_SM)
+        .when(on, |d| d.bg(t.surface_active))
+        .when(!on, |d| d.opacity(0.35))
+        .child(icon(name, 12., if on { t.text } else { t.text_muted }))
+}
+
 /// Settings › My account › Sync & backups; each organization has its own page (D-115).
 pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>) -> Div {
     let c = &s.sync;
@@ -103,20 +116,49 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
     };
     let open = s.place_menu.clone();
     // A place that leaves something out says so (its tooltip names what).
-    let partial = |key: &str, kept: &crate::sync::Kept| {
-        let left = kept.left_names();
-        div().when(!left.is_empty(), |d| {
-            d.child(
-                div()
-                    .id(SharedString::from(format!("place-partial-{key}")))
-                    .child(chip(t, Tone::Neutral, tr("Partial"), false))
-                    .tooltip(crate::ui::tip(crate::trf!(
+    // Mockup 74k: what a place keeps, five icons (the vault's items always); a click opens the
+    // place's menu, its ticks first.
+    let partial = |key: &str, kept: &crate::sync::Kept, cx: &mut Context<CleisApp>| {
+        let k = key.to_owned();
+        let mut icons = div()
+            .id(SharedString::from(format!("place-partial-{key}")))
+            .flex()
+            .items_center()
+            .gap(px(3.))
+            .cursor_pointer()
+            .child(keep_icon(t, "lock", true))
+            .tooltip(crate::ui::tip({
+                let left = kept.left_names();
+                if left.is_empty() {
+                    tr("Keeps everything").to_owned()
+                } else {
+                    crate::trf!(
                         "Leaves out: {}",
                         left.iter().map(|l| tr(l)).collect::<Vec<_>>().join(", ")
-                    )))
-                    .test_support(),
-            )
-        })
+                    )
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if let Some(s) = this.session() {
+                    s.place_menu = if s.place_menu.as_deref() == Some(k.as_str()) {
+                        None
+                    } else {
+                        Some(k.clone())
+                    };
+                }
+                cx.notify();
+            }));
+        for (group, _, _) in crate::sync::KEPT_GROUPS {
+            let ico = match *group {
+                "contacts" => "users",
+                "calendar" => "calendar",
+                "pages" => "file",
+                _ => "image",
+            };
+            icons = icons.child(keep_icon(t, ico, kept.keeps(group)));
+        }
+        icons.test_support()
     };
     // A place's "…" and its menu (Make main for a copy, Disconnect).
     let more = |key: String, copy: bool, cx: &mut Context<CleisApp>| {
@@ -401,18 +443,16 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .when(!c.copies.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .id("place-main-chip")
-                                    .child(chip(t, Tone::Set, tr("Main"), false))
-                                    .tooltip(tip(
-                                        "Merged with this computer at each sync; the other places hold a copy of it",
-                                    ))
-                                    .test_support(),
-                            )
-                        })
-                        .child(partial("main", &c.kept))
+                        .child(
+                            div()
+                                .id("place-main-chip")
+                                .child(chip(t, Tone::Set, tr("Main"), false))
+                                .tooltip(tip(
+                                    "Merged with this computer at each sync; the other places hold a copy of it",
+                                ))
+                                .test_support(),
+                        )
+                        .child(partial("main", &c.kept, cx))
                         .child(status(c.busy, &c.last_error, c.last_sync))
                         .child(more("main".into(), false, cx)),
                     true,
@@ -444,7 +484,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                                     )))
                                     .test_support(),
                             )
-                            .child(partial(&cp.id, &cp.kept))
+                            .child(partial(&cp.id, &cp.kept, cx))
                             .child(status(cp.busy, &cp.last_error, cp.last_sync))
                             .child(more(cp.id.clone(), true, cx)),
                         false,
@@ -710,9 +750,16 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         // Mockup 69c: Shared sync under Sync.
         .child(sync)
         .child(shared_card(s, t, cx))
-        .child(device)
+        // Mockup 74k: Backups and New device side by side, then this computer.
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(16.))
+                .child(backups_sec.flex_1().min_w_0())
+                .child(device.flex_1().min_w_0()),
+        )
         .child(vault_place(s, t, cx))
-        .child(backups_sec)
 }
 
 /// D-211: where the vault is on this computer; Move… takes it, its files and backups to another
