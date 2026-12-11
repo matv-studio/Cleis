@@ -1696,6 +1696,31 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     // Mockup 74b: "Use it for" after the sign-in.
     assert!(window_has(cx, h, "use-for"));
     act(cx, h, |w, cx| w.click("use-for-done", cx));
+    // D-250: the same account keeps the vault without a new sign-in.
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::accounts::cards(s)
+            .iter()
+            .position(|c| c.address == "lea@example-studio.com")
+            .unwrap()
+    });
+    let use_it = format!("acc-sync-use-{card}");
+    reveal(cx, h, &use_it);
+    act(cx, h, |w, cx| w.click(use_it.clone(), cx));
+    until(cx, "the vault kept in Lea's OneDrive", |cx| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .sync
+                .remote
+                .iter()
+                .chain(s.sync.copies.iter().filter_map(|c| c.remote.as_ref()))
+                .any(|r| {
+                    matches!(r, cleis_app::remote::RemotePlace::OneDrive { account, .. }
+                        if account == "lea@example-studio.com")
+                }),
+            _ => false,
+        })
+    });
     // Mockup 74c: written at once; read only in one click from the Calendar's sidebar.
     let mode = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {

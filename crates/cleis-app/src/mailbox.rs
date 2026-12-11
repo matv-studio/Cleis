@@ -21,9 +21,6 @@ use std::collections::BTreeMap;
 pub const MS_SCOPES: &str = "openid profile email offline_access User.Read Contacts.ReadWrite";
 /// Mockup 73d: the work account's sign-in, with a shared mailbox's contacts and calendars.
 pub const MS_WORK_SCOPES: &str = "openid profile email offline_access User.Read Contacts.ReadWrite Contacts.ReadWrite.Shared Calendars.ReadWrite Calendars.ReadWrite.Shared";
-/// Asked at the work sign-in: the mailbox's access plus sending (Billing, D-245); renewals of
-/// the mailbox keep `MS_WORK_SCOPES`, so an account signed in before still syncs.
-pub const MS_SIGN_IN_SCOPES: &str = "openid profile email offline_access User.Read Contacts.ReadWrite Contacts.ReadWrite.Shared Calendars.ReadWrite Calendars.ReadWrite.Shared Mail.Send Mail.Send.Shared";
 
 /// The access a mailbox was signed in with: 73d's (a tenant read) or 69d's.
 pub fn scopes_of(m: &Mailbox) -> &'static str {
@@ -731,11 +728,9 @@ impl CleisApp {
             self.toast(tr("Not available in this build"), cx);
             return;
         }
-        let scopes = match service {
-            Service::Outlook => MS_SCOPES,
-            Service::Google => GOOGLE_SCOPES,
-        };
-        let pending = match cloud::prepare_scoped(c, &e, "", false, scopes) {
+        // D-250: everything Cleis can use, asked at once.
+        let scopes = c.all_scopes(false);
+        let pending = match cloud::prepare_scoped(c, &e, "", false, &scopes) {
             Ok(p) => p,
             Err(err) => {
                 self.toast_for(err, 6, cx);

@@ -3427,6 +3427,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   `owner`, Google rôle autre que *owner*) ne sont ni partagés aux membres ni comptés comme ceux de
   la personne (remarque du 11/12 12:19).
 
+- **D-250 (11/12/2026, réponse de 15:07) — tous les droits d'un coup.** Une connexion Microsoft
+  demande les fichiers du coffre (`Files.ReadWrite.AppFolder`, `Files.ReadWrite` pour un dossier
+  choisi), les calendriers (`Calendars.ReadWrite`, `.Shared`), les contacts
+  (`Contacts.ReadWrite`, `.Shared`) et l'envoi (`Mail.Send`, `.Shared`) ; Google : `drive.appdata`,
+  la liste des calendriers, leurs événements, les contacts (le sélecteur de dossier de Google garde
+  `drive.file` seul). Chaque usage s'allume ou s'éteint ensuite dans Settings › Accounts sans
+  reconnexion ; le coffre va dans un compte déjà connecté par « Use » (jeton de renouvellement
+  du compte). Renouvellements inchangés (droits de chaque usage) : les comptes connectés avant
+  continuent ; un compte d'avant la 0.4.5 se reconnecte une fois pour le reste. Risque accepté
+  par l'utilisateur : un tenant qui réserve l'un de ces droits à l'administrateur refuse la
+  connexion entière.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -257,13 +257,14 @@ impl CleisApp {
             self.toast(tr("Not available in this build"), cx);
             return;
         }
+        // D-250: everything Cleis can use, asked at once (Billing sends from this account,
+        // D-245); Google's server sign-in stays an identity only.
         let scopes = if which == "google" {
-            "openid email profile"
+            "openid email profile".to_owned()
         } else {
-            // Billing sends its documents from this account (D-245).
-            crate::mailbox::MS_SIGN_IN_SCOPES
+            c.all_scopes(false)
         };
-        let pending = match cloud::prepare_scoped(c, &e, "", false, scopes) {
+        let pending = match cloud::prepare_scoped(c, &e, "", false, &scopes) {
             Ok(p) => p,
             Err(err) => {
                 self.toast_for(err, 6, cx);

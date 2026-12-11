@@ -52,6 +52,8 @@ exactement ceci (seul le numéro de version change) :
   (`/share/CACHEDEV1_DATA/.cleis-server`).
 
 ## Règles propres à l'app
+- **Version visée** (demande du 11/12/2026) : tout ce que l'utilisateur demande au fil de l'eau va
+  dans la version qui suit, pas dans deux ou trois, sauf s'il le dit explicitement.
 - **Auteur des commits : `Claude <noreply@anthropic.com>`.** Aucun nom ni adresse de compte personnel
   dans l'historique (D-41). Messages en anglais, à l'impératif, préfixés par la zone :
   `crypto: …`, `core: …`, `store: …`, `app: …`, `server: …`, `docs: …`, `ci: …`. Terminer par les
@@ -750,3 +752,8 @@ exactement ceci (seul le numéro de version change) :
   essai prend le rang par `accounts::cards`. Mode d'un compte : `mode` / `set_mode` (Off = `used`
   faux). Un calendrier d'une autre personne : `OutsideCal::owner()` (jamais partagé, `cal_share`
   rend Nobody), liste relue à chaque lecture (`outlook::relist`).
+- Droits demandés (D-250) : toute connexion Microsoft / Google demande tout d'un coup
+  (`Cloud::all_scopes`) ; chaque renouvellement garde les siens (`Cloud::scopes`,
+  `outlook::SCOPES`, `mailbox::scopes_of`) pour qu'un compte connecté avant renouvelle encore.
+  Un compte de calendrier garde le coffre sans nouvelle connexion : `vault_to_account`
+  (`acc-sync-use-<n>`).

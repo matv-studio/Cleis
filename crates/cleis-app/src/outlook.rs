@@ -523,11 +523,9 @@ pub fn connect(app: &mut CleisApp, p: Provider, hint: &str, cx: &mut Context<Cle
         app.toast(tr("Not available in this build"), cx);
         return;
     }
-    let scopes = match p {
-        Provider::Microsoft => SCOPES,
-        Provider::Google => GOOGLE_SCOPES,
-    };
-    let pending = match cloud::prepare_scoped(c, &e, hint, false, scopes) {
+    // D-250: everything Cleis can use, asked at once.
+    let scopes = c.all_scopes(false);
+    let pending = match cloud::prepare_scoped(c, &e, hint, false, &scopes) {
         Ok(p) => p,
         Err(err) => {
             app.toast_for(err, 6, cx);
@@ -862,6 +860,16 @@ pub fn adopt(
         .ok();
     })
     .detach();
+}
+
+/// D-250: an account kept for its calendars (its renewal token, which carries every right asked
+/// at its sign-in).
+pub fn kept_account(s: &Session, p: Provider, account: &str) -> Option<Account> {
+    s.vault
+        .org_setting::<Option<Account>>(&setting_key(p, account))
+        .ok()
+        .flatten()
+        .flatten()
 }
 
 /// The account given back: its keys forgotten on this vault (the provider keeps Cleis allowed

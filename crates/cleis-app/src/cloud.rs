@@ -80,13 +80,26 @@ impl Cloud {
     /// The vault's sign-in, with the calendars too when asked (01/12/2026); not with Google's
     /// picker, which wants its access alone.
     pub fn sign_in_scopes(self, custom: bool, calendar: bool) -> String {
-        let base = self.scopes(custom);
-        match (self, custom, calendar) {
-            (_, _, false) | (Cloud::Google, true, _) => base.to_owned(),
-            (Cloud::Microsoft, _, true) => format!("{base} Calendars.ReadWrite"),
-            (Cloud::Google, false, true) => format!(
-                "{base} https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events"
+        let _ = calendar;
+        self.all_scopes(custom)
+    }
+
+    /// D-250 (11/12/2026, demande de l'utilisateur): every sign-in asks at once for all that
+    /// Cleis can use (the vault's files, calendars, contacts, sending), so each use is switched
+    /// on or off in Settings › Accounts without signing in again. Renewals keep asking only for
+    /// what each use had (`scopes`, `outlook::SCOPES`, `mailbox::scopes_of`): an account signed
+    /// in before still renews. Google's picker (`custom`) wants `drive.file` alone.
+    pub fn all_scopes(self, custom: bool) -> String {
+        match (self, custom) {
+            (Cloud::Microsoft, _) => format!(
+                "{} Calendars.ReadWrite Calendars.ReadWrite.Shared Contacts.ReadWrite Contacts.ReadWrite.Shared Mail.Send Mail.Send.Shared",
+                self.scopes(custom)
             ),
+            (Cloud::Google, false) => format!(
+                "{} https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/contacts",
+                self.scopes(false)
+            ),
+            (Cloud::Google, true) => self.scopes(true).to_owned(),
         }
     }
 
@@ -266,7 +279,7 @@ pub struct Pending {
 /// The loopback listener and the provider's address (no network). `custom` (D-110): the vault
 /// goes to a folder the person chooses (Google: its folder picker opens after the sign-in).
 pub fn prepare(cloud: Cloud, e: &Endpoints, hint: &str, custom: bool) -> Result<Pending, String> {
-    prepare_scoped(cloud, e, hint, custom, cloud.scopes(custom))
+    prepare_scoped(cloud, e, hint, custom, &cloud.all_scopes(custom))
 }
 
 /// The same with the access asked given (D-163: Outlook's calendars, `Calendars.ReadWrite`,
@@ -1188,10 +1201,18 @@ mod tests {
             Cloud::Google.sign_in_scopes(true, true),
             "https://www.googleapis.com/auth/drive.file"
         );
-        assert_eq!(
-            Cloud::Microsoft.sign_in_scopes(true, false),
-            Cloud::Microsoft.scopes(true)
-        );
+        // D-250: every right asked at once, whatever the use; renewals keep their own.
+        let all = Cloud::Microsoft.sign_in_scopes(true, false);
+        for scope in [
+            "Files.ReadWrite",
+            "Calendars.ReadWrite.Shared",
+            "Contacts.ReadWrite",
+            "Mail.Send",
+        ] {
+            assert!(all.contains(scope), "{scope}");
+        }
+        assert!(Cloud::Google.all_scopes(false).ends_with("/auth/contacts"));
+        assert!(!Cloud::Microsoft.scopes(false).contains("Mail.Send"));
     }
 
     #[test]
@@ -1217,7 +1238,7 @@ mod tests {
         assert!(!p.url.contains("trigger_onepick"));
         // D-110, "Custom folder": the whole OneDrive; Google's picker with drive.file alone.
         let p = prepare(Cloud::Microsoft, &m, "", true).unwrap();
-        assert!(p.url.contains("Files.ReadWrite&"));
+        assert!(p.url.contains("Files.ReadWrite%20"));
         assert!(!p.url.contains("AppFolder"));
         let p = prepare(Cloud::Google, &e, "", true).unwrap();
         assert!(

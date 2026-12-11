@@ -374,6 +374,53 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     page
 }
 
+impl CleisApp {
+    /// D-250: the vault kept in an account's storage (OneDrive's or Google Drive's app folder)
+    /// with the renewal token its calendars use: no new sign-in. An account signed in before
+    /// 0.4.5 lacks the files' right: its renewal fails and Sync & backups says so.
+    pub fn vault_to_account(&mut self, p: Provider, account: &str, cx: &mut Context<Self>) {
+        let Some(acc) = self
+            .session()
+            .and_then(|s| crate::outlook::kept_account(s, p, account))
+        else {
+            return;
+        };
+        let c = match p {
+            Provider::Microsoft => crate::cloud::Cloud::Microsoft,
+            Provider::Google => crate::cloud::Cloud::Google,
+        };
+        let e = self.cloud_hosts.of(c).clone();
+        let place = super::cloud::place_of(c, &e.api, account, None);
+        // A token for the files first (the calendars' renewal token, asked for them).
+        let task =
+            cx.background_spawn(async move { crate::cloud::refresh(c, &e, &acc.refresh, false) });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| match r {
+                Ok(g) => {
+                    let secret = crate::remote::Secret {
+                        token: g.token,
+                        key: String::new(),
+                        refresh: g.refresh,
+                        expires: g.expires,
+                    };
+                    app.connect_remote(place, secret, cx)
+                }
+                Err(e) => app.toast_for(
+                    crate::trf!(
+                        "Sign in to this account again to keep the vault there: {}",
+                        e
+                    ),
+                    8,
+                    cx,
+                ),
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
 /// Mockup 74b: after the browser sign-in, what the account is used for, the same rows as its
 /// card in Settings › Accounts.
 pub fn use_for_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
@@ -535,6 +582,29 @@ fn card_view(
             ),
         )
         .child(faint(t, stored))
+        // D-250: an account signed in with every right keeps the vault (or a copy of it) at
+        // once, without signing in again.
+        .when(card.stored.is_empty() && card.calendar && pv.is_some(), |d| {
+            let (a, p) = (acc.clone(), pv);
+            d.child(
+                button(
+                    SharedString::from(format!("acc-sync-use-{ai}")),
+                    t,
+                    BtnKind::Default,
+                    true,
+                )
+                .child(tr("Use"))
+                .tooltip(tip(tr(
+                    "Keeps your vault in this account's storage (a copy if it is already kept elsewhere)",
+                )))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(p) = p {
+                        this.vault_to_account(p, &a, cx)
+                    }
+                }))
+                .test_support(),
+            )
+        })
         .child(
             button(
                 SharedString::from(format!("acc-sync-open-{ai}")),
