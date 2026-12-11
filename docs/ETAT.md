@@ -1,8 +1,10 @@
 # Cleis — état
 
 ## 11/12/2026 midi — contenu de la 0.4.5 (demande de l'utilisateur, 12:42)
-La 0.4.5 réunit tout ce qui suit. **Prête à construire** sur `fd4290c` (version 0.4.5, CI
-verte, `check.ps1` Windows et Mac OK, 11/12 ~17:00) ; attend la validation de l'utilisateur pour
+La 0.4.5 réunit tout ce qui suit. **Prête à construire** sur `4bd1444` (version 0.4.5, CI
+verte, `check.ps1` Windows et Mac OK, 11/12 ~17:50 ; ajouté 17:12 : onglet de démarrage
+redemandé à la première image, sans cause trouvée sur Linux (essai mot de passe et « Nothing »,
+ordre des onglets changé : bon) ; Dates in the Calendar seulement pour un tableau daté) ; attend la validation de l'utilisateur pour
 `tag.yml` (sha complet) puis `release.ps1`. Ajouté à 15:07 à la demande de l'utilisateur : tous
 les droits d'un coup (D-250), Copy into Cleis calendar, Add a place depuis Accounts (74l),
 d'autres cartes deux par deux. Compactage fait aussi (16:04, dans la 0.4.5) : Autofill, Calendar,
