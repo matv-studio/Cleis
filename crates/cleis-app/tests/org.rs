@@ -81,7 +81,9 @@ fn reveal(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) {
                 let Some(e) = w.try_find(key) else {
                     return 0.;
                 };
-                let body = w.find("settings-body").bounds();
+                let Some(body) = w.try_find("settings-body").map(|b| b.bounds()) else {
+                    return 0.;
+                };
                 let b = e.bounds();
                 if b.origin.y < body.origin.y {
                     200.

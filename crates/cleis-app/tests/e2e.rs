@@ -427,6 +427,7 @@ fn first_launch_creates_vault(cx: &mut TestAppContext) {
     // The tabs are on the Navigation page (D-176).
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
     act(cx, h, |w, cx| w.click("sub-Tabs", cx));
+    reveal(cx, h, "tab-contacts");
     act(cx, h, |w, cx| w.click("tab-contacts", cx));
     whole_lock(cx, &app);
     act(cx, h, |w, cx| w.click("lock", cx));
@@ -474,6 +475,7 @@ fn autofill_settings_and_quick_access(cx: &mut TestAppContext) {
     // Mockup 38: the system-wide shortcuts are in Settings › Shortcuts.
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
     act(cx, h, |w, cx| w.click("sub-Everywhere", cx));
+    reveal(cx, h, "qa-keys");
     act(cx, h, |w, cx| w.click("qa-keys", cx));
     act(cx, h, |w, cx| w.press("ctrl-shift-k", cx));
     app.read_with(cx, |a, _| match &a.phase {
@@ -1856,7 +1858,9 @@ fn reveal(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) {
                 let Some(e) = w.try_find(key) else {
                     return 0.;
                 };
-                let body = w.find("settings-body").bounds();
+                let Some(body) = w.try_find("settings-body").map(|b| b.bounds()) else {
+                    return 0.;
+                };
                 let b = e.bounds();
                 if b.origin.y < body.origin.y {
                     200.
@@ -2666,6 +2670,7 @@ fn server_address_and_activity_tab(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
 
     act(cx, h, |w, cx| w.click("sub-Tabs", cx));
+    reveal(cx, h, "tab-activity");
     act(cx, h, |w, cx| w.click("tab-activity", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -3511,6 +3516,7 @@ fn split_shortcuts_start_in_and_password_menu(cx: &mut TestAppContext) {
     // Startup is on the General page (D-176).
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
     act(cx, h, |w, cx| w.click("sub-Startup", cx));
+    reveal(cx, h, "start");
     act(cx, h, |w, cx| w.click("start", cx));
     assert!(window_has(cx, h, format!("start-vault:{studio}").as_str()));
     act(cx, h, |w, cx| w.click("start-vault:personal", cx));
@@ -3609,6 +3615,7 @@ fn delete_backups_and_account(cx: &mut TestAppContext) {
     // The account is deleted from Settings › Account (D-176), its last card.
     act(cx, h, |w, cx| w.click("set-Account", cx));
     act(cx, h, |w, cx| w.click("sub-Delete", cx));
+    reveal(cx, h, "erase-account");
     act(cx, h, |w, cx| w.click("erase-account", cx));
     act(cx, h, |w, cx| {
         w.input("not it", cx);
@@ -5033,6 +5040,7 @@ fn show_filters_preferences_and_backups(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
     // 02/12/2026: the Notifications card grew a line; Startup is brought into view first.
     act(cx, h, |w, cx| w.click("sub-Startup", cx));
+    reveal(cx, h, "start");
     act(cx, h, |w, cx| w.click("start", cx));
     assert!(window_has(cx, h, "start-vault:personal"));
     act(cx, h, |w, cx| w.click("start-vault:personal", cx));
@@ -5897,6 +5905,7 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         w.press("enter", cx);
     });
     act(cx, h, |w, cx| w.click("sub-0", cx));
+    reveal(cx, h, "detail-done");
     act(cx, h, |w, cx| w.click("detail-done", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -10820,6 +10829,7 @@ fn yearly_renewal_notice(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
     act(cx, h, |w, cx| w.click("sub-Notifications", cx));
+    reveal(cx, h, "renewal-notice");
     act(cx, h, |w, cx| w.click("renewal-notice", cx));
     assert_eq!(renewals(cx), 0);
     assert!(!window_has(cx, h, "bell"));
@@ -10876,6 +10886,7 @@ fn reminders_of_the_day_in_the_bell(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
     act(cx, h, |w, cx| w.click("sub-Notifications", cx));
+    reveal(cx, h, "reminder-notice");
     act(cx, h, |w, cx| w.click("reminder-notice", cx));
     assert!(marks(cx).is_empty());
 }
