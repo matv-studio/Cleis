@@ -442,6 +442,41 @@ impl CleisApp {
                 ),
                 "Delete",
             ),
+            A::DisconnectAccount => {
+                let Some((pv, acc)) = s.agenda.disconnect.clone() else {
+                    return;
+                };
+                let cals: Vec<_> = s
+                    .prefs
+                    .calendar
+                    .outside
+                    .iter()
+                    .filter(|c| c.provider() == Some(pv) && c.account() == Some(acc.as_str()))
+                    .collect();
+                let own = cals.iter().filter(|c| c.owner().is_none()).count();
+                let shared = cals.len() - own;
+                let mut body = crate::trf!(
+                    "{} and {} shared with it leave Cleis; the copies in My calendar stay.",
+                    crate::i18n::plural(own, "Its {} calendar", "Its {} calendars"),
+                    crate::i18n::plural(shared, "{} calendar", "{} calendars")
+                );
+                let keeps_vault = super::accounts::cards(s).iter().any(|c| {
+                    c.address.eq_ignore_ascii_case(&acc) && !c.stored.is_empty()
+                });
+                body.push(' ');
+                body.push_str(if keeps_vault {
+                    tr("Your vault stays there: Sync & backups moves it elsewhere first.")
+                } else {
+                    tr("Your vault stays where it is.")
+                });
+                body.push(' ');
+                body.push_str(tr("On your other computers too."));
+                (
+                    crate::trf!("Disconnect {}?", acc),
+                    body,
+                    "Disconnect",
+                )
+            }
             A::DeleteLocalCalendar => {
                 let mine = |space| !super::agenda_org::is_calendar(&s.agenda, space);
                 let events = s
@@ -537,6 +572,11 @@ impl CleisApp {
             }
             ConfirmAction::MoveVault => self.move_vault_and_restart(cx),
             ConfirmAction::DeleteLocalCalendar => self.delete_local_calendar(cx),
+            ConfirmAction::DisconnectAccount => {
+                if let Some((pv, acc)) = self.session().and_then(|s| s.agenda.disconnect.take()) {
+                    self.disconnect_account(pv, &acc, cx)
+                }
+            }
             ConfirmAction::ErasePlace => {
                 if let Some(k) = s.place_to_erase.take() {
                     self.erase_place(&k, cx);

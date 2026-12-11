@@ -3647,5 +3647,13 @@
   "Your vault (passwords, contacts, Library, Cleis calendar) kept in this account: main place or a copy, set in Sync & backups": "Votre coffre (mots de passe, contacts, Library, calendrier Cleis) gardé dans ce compte : emplacement principal ou copie, réglé dans Sync & backups",
   "Read and write: the events made in Cleis written to the calendar chosen, kept up to date there": "Lecture et écriture : les événements créés dans Cleis écrits dans le calendrier choisi et tenus à jour",
   "Calendars other people share with this account in Outlook or Google; shown in the Calendar under it, never shared with your organization": "Calendriers que d'autres personnes partagent avec ce compte dans Outlook ou Google ; montrés dans le Calendar sous lui, jamais partagés avec votre organisation",
-  "Use it for": "Utiliser pour"
+  "Use it for": "Utiliser pour",
+  "{} and {} shared with it leave Cleis; the copies in My calendar stay.": "{} et {} partagés avec lui quittent Cleis ; les copies dans My calendar restent.",
+  "Its {} calendar": "Son {} calendrier",
+  "Its {} calendars": "Ses {} calendriers",
+  "{} calendar": "{} calendrier",
+  "{} calendars": "{} calendriers",
+  "Your vault stays there: Sync & backups moves it elsewhere first.": "Votre coffre y reste : Sync & backups le déplace d'abord ailleurs.",
+  "Your vault stays where it is.": "Votre coffre reste où il est.",
+  "On your other computers too.": "Sur vos autres ordinateurs aussi."
 }

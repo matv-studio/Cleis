@@ -33,7 +33,7 @@ mettre à jour (sortes `b…` de Billing).
     compte connecté est lu et écrit d'office (74c), ses calendriers de contacts cochés. Reste :
     une connexion avec tous les droits (calendriers, contacts, fichiers, envoi), réutilisée pour
     le même compte ;
-  - 74h : fenêtre Disconnect (ce qui reste, ce qui part) ;
+  - 74h : fait (`ConfirmAction::DisconnectAccount`, compte dans `AgendaUi::disconnect`) ;
   - Copy into Cleis calendar (copie des événements du compte dans le calendrier Cleis) ;
   - 74e/74f : calendriers des contacts dans la barre latérale du Calendar, sous leur compte,
     couleur par clic droit ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les

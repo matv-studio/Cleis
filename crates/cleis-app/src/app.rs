@@ -121,6 +121,9 @@ pub enum ConfirmAction {
     MoveVault,
     /// Mockup 66d: My calendar deleted, its events and tasks with it.
     DeleteLocalCalendar,
+    /// Mockup 74h: an account disconnected (`AgendaUi::disconnect`), saying what stays and what
+    /// goes.
+    DisconnectAccount,
 }
 
 pub struct Welcome {

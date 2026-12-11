@@ -496,7 +496,12 @@ fn card_view(
                 .tooltip(tip(tr(
                     "Its calendars and the calendars shared with it leave Cleis, on every computer of the vault",
                 )))
-                .on_click(cx.listener(move |this, _, _, cx| this.disconnect_account(pv, &a, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.agenda.disconnect = Some((pv, a.clone()));
+                    }
+                    this.ask_action(crate::app::ConfirmAction::DisconnectAccount, cx)
+                }))
                 .test_support(),
             );
     }

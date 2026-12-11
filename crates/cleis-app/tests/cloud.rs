@@ -2225,14 +2225,21 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
             .unwrap();
         assert!(c.own.is_none() && c.colour == cleis_core::work::Colour::None);
     });
-    // Disconnected: its calendars and their events leave.
-    app.update(cx, |a, cx| {
-        a.disconnect_account(
-            cleis_core::outside::Provider::Google,
-            "lea@example-mail.com",
-            cx,
-        )
+    // Disconnected (mockup 74h: asked first, saying what stays): its calendars and their
+    // events leave.
+    act(cx, h, |w, cx| w.click("set-Accounts", cx));
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::accounts::cards(s)
+            .iter()
+            .position(|c| c.address == "lea@example-mail.com")
+            .expect("Lea's Google account")
     });
+    let off = format!("set-outlook-off-{card}");
+    reveal(cx, h, &off);
+    act(cx, h, |w, cx| w.click(off.clone(), cx));
+    assert!(window_has(cx, h, "confirm-ok"));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(
