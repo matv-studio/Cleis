@@ -54,6 +54,7 @@ for theme in ${THEMES:-dark}; do
   shot "space-members-$theme" --demo --unlocked --tab settings --page spaces --menu space-members --theme $theme
   shot "account-page-$theme" --demo --unlocked --tab settings --page account --theme $theme
   shot "accounts-$theme" --demo --unlocked --tab settings --page accounts --theme $theme
+  shot "use-for-$theme" --demo --unlocked --tab calendar --menu use-for --theme $theme
   # 28/11/2026 (mockups 49): filters, preferences, places, backups, chosen folders, leaving.
   shot "filter-show-$theme" --demo --unlocked --menu filter-show --theme $theme
   shot "all-items-lines-$theme" --demo --unlocked --theme $theme

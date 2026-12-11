@@ -97,6 +97,8 @@ pub struct AgendaUi {
     pub published: Option<String>,
     pub out_menu: Option<super::outside::OutMenu>,
     pub subscribe: Option<super::outside::SubscribeForm>,
+    /// Mockup 74b: an account just signed in, its "Use it for" shown.
+    pub use_for: Option<(cleis_core::outside::Provider, String)>,
     /// Groups unfolded in the Team view.
     pub team_open: std::collections::BTreeSet<cleis_core::GroupId>,
     /// A card being dragged: where, and the card as it would be dropped there (drawn instead).

@@ -1690,6 +1690,9 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     until(cx, "the meeting read", |cx| {
         local(cx, "Client review").is_some()
     });
+    // Mockup 74b: "Use it for" after the sign-in.
+    assert!(window_has(cx, h, "use-for"));
+    act(cx, h, |w, cx| w.click("use-for-done", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let a_ = s
@@ -2072,6 +2075,9 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
         })
     };
     until(cx, "the call read", |cx| local(cx, "Agency call").is_some());
+    // Mockup 74b: "Use it for" after the sign-in.
+    assert!(window_has(cx, h, "use-for"));
+    act(cx, h, |w, cx| w.click("use-for-done", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let cal = |k: &str| {

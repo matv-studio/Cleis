@@ -193,6 +193,11 @@ pub fn set_mode(p: &mut CalendarPrefs, pv: Provider, acc: &str, m: Mode) {
             .or(writable.first())
             .map(|c| c.key.clone())
     };
+    // Write tasks is kept when the account stays written to.
+    let tasks = p
+        .outside
+        .iter()
+        .any(|c| c.provider() == Some(pv) && c.account() == Some(acc) && c.tasks);
     for c in p
         .outside
         .iter_mut()
@@ -200,7 +205,7 @@ pub fn set_mode(p: &mut CalendarPrefs, pv: Provider, acc: &str, m: Mode) {
     {
         c.used = m != Mode::Off;
         let here = m == Mode::Write && first.as_deref() == Some(c.key.as_str());
-        c.tasks = here && (c.tasks || c.mine);
+        c.tasks = here && tasks;
         c.mine = here;
     }
 }
@@ -369,6 +374,65 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     page
 }
 
+/// Mockup 74b: after the browser sign-in, what the account is used for, the same rows as its
+/// card in Settings › Accounts.
+pub fn use_for_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let (pv, acc) = s.agenda.use_for.clone()?;
+    let kind = match pv {
+        Provider::Microsoft => Kind::Microsoft,
+        Provider::Google => Kind::Google,
+    };
+    let card = cards(s)
+        .into_iter()
+        .find(|c| c.kind == kind && c.address.eq_ignore_ascii_case(&acc))?;
+    let body = dialog_box(t)
+        .id("use-for")
+        .w(px(640.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(TEXT_LG)
+                        .font_weight(W_MEDIUM)
+                        .child(tr("Use it for")),
+                )
+                .child(chip(t, Tone::Ok, tr("Signed in"), true)),
+        )
+        .child(card_view(
+            s,
+            t,
+            &s.prefs.calendar,
+            USE_FOR,
+            &card,
+            &in_team(s),
+            cx,
+        ))
+        .child(
+            div().flex().justify_end().child(
+                button("use-for-done", t, BtnKind::Primary, false)
+                    .child(tr("Done"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.agenda.use_for = None;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            ),
+        );
+    Some(scrim(t).child(body.test_support()))
+}
+
+/// The card's rank in "Use it for" (its ids apart from the page's).
+pub const USE_FOR: usize = 900;
+
 fn card_view(
     s: &Session,
     t: &Tokens,
@@ -475,7 +539,14 @@ fn card_view(
             )
             .child(tr("Open"))
             .child(icon("arrowR", 12., t.text_muted))
-            .on_click(cx.listener(|this, _, _, cx| this.go_to_page("Sync & backups", cx)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                // From "Use it for" (any tab): Settings, the dialog closed.
+                if let Some(s) = this.session() {
+                    s.agenda.use_for = None;
+                    s.tab = crate::app::Tab::Settings;
+                }
+                this.go_to_page("Sync & backups", cx)
+            }))
             .test_support(),
         ),
     );

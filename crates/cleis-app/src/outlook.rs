@@ -661,8 +661,13 @@ pub(crate) fn list_calendars(
                             .to_owned(),
                         matches!(role, "owner" | "writer"),
                         primary,
-                        // D-249: a calendar the account does not own.
-                        (role != "owner" && !primary).then(|| id.to_owned()),
+                        // D-249: another person's calendar (a public one, such as holidays,
+                        // stays as it was).
+                        (role != "owner"
+                            && !primary
+                            && id.contains('@')
+                            && !id.ends_with("calendar.google.com"))
+                        .then(|| id.to_owned()),
                     ));
                 }
                 match v["nextPageToken"].as_str() {
@@ -823,7 +828,31 @@ pub fn adopt(
                         share: None,
                     });
                 }
-                app.calendar_prefs_with(move |p| p.outside.extend(list), cx);
+                // Mockups 74b, 74c: read and written at once (Cleis events into its default
+                // calendar), the calendars others share with it shown; "Use it for" says so.
+                let acc_key = account.clone();
+                app.calendar_prefs_with(
+                    move |cp| {
+                        cp.outside.extend(list);
+                        crate::screens::accounts::set_mode(
+                            cp,
+                            p,
+                            &acc_key,
+                            crate::screens::accounts::Mode::Write,
+                        );
+                        for c in cp.outside.iter_mut().filter(|c| {
+                            c.provider() == Some(p)
+                                && c.account() == Some(acc_key.as_str())
+                                && c.owner().is_some()
+                        }) {
+                            c.shown = true;
+                        }
+                    },
+                    cx,
+                );
+                if let Some(s) = app.session() {
+                    s.agenda.use_for = Some((p, account.clone()));
+                }
                 app.toast(crate::trf!("{} connected", account), cx);
                 read_accounts(app, cx);
             }

@@ -5894,6 +5894,15 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
         }
         // Mockup 66d: My calendar about to be deleted.
         "delete-local" => app.ask_action(crate::app::ConfirmAction::DeleteLocalCalendar, cx),
+        // Mockup 74b: an account just signed in, what it is used for.
+        "use-for" => {
+            if let Some(s) = app.session() {
+                s.agenda.use_for = Some((
+                    cleis_core::outside::Provider::Microsoft,
+                    "camille.martin@example-studio.com".into(),
+                ));
+            }
+        }
         // Mockup 66b: the filter's menu, and hours swept with their menu.
         "cal-filter" => {
             if let Some(s) = app.session() {

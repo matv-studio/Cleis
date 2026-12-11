@@ -29,8 +29,10 @@ mettre à jour (sortes `b…` de Billing).
   Contacts' calendars (interrupteurs ; ceux d'un membre visible dans Team ne sont pas répétés).
   Settings › Calendar garde un lien vers Accounts.
 - Reste :
-  - 74b : fenêtre « Use it for » après la connexion, une connexion avec tous les droits
-    (calendriers, contacts, fichiers, envoi), réutilisée pour le même compte ;
+  - 74b : fait (`accounts::use_for_dialog`, `AgendaUi::use_for`, démo `--menu use-for`) ; un
+    compte connecté est lu et écrit d'office (74c), ses calendriers de contacts cochés. Reste :
+    une connexion avec tous les droits (calendriers, contacts, fichiers, envoi), réutilisée pour
+    le même compte ;
   - 74h : fenêtre Disconnect (ce qui reste, ce qui part) ;
   - Copy into Cleis calendar (copie des événements du compte dans le calendrier Cleis) ;
   - 74e/74f : calendriers des contacts dans la barre latérale du Calendar, sous leur compte,

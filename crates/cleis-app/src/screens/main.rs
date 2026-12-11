@@ -546,6 +546,9 @@ pub fn render(
         .when_some(super::outside::subscribe_dialog(s, &t, cx), |d, dlg| {
             d.child(dlg)
         })
+        .when_some(super::accounts::use_for_dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-use-for", dlg))
+        })
         .when_some(super::search_all::dialog(s, &t, cx), |d, dlg| d.child(dlg))
         .when_some(super::ics_import::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-ics", dlg))

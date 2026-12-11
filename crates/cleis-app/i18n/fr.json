@@ -3646,5 +3646,6 @@
   "{} person": "{} personne",
   "Your vault (passwords, contacts, Library, Cleis calendar) kept in this account: main place or a copy, set in Sync & backups": "Votre coffre (mots de passe, contacts, Library, calendrier Cleis) gardé dans ce compte : emplacement principal ou copie, réglé dans Sync & backups",
   "Read and write: the events made in Cleis written to the calendar chosen, kept up to date there": "Lecture et écriture : les événements créés dans Cleis écrits dans le calendrier choisi et tenus à jour",
-  "Calendars other people share with this account in Outlook or Google; shown in the Calendar under it, never shared with your organization": "Calendriers que d'autres personnes partagent avec ce compte dans Outlook ou Google ; montrés dans le Calendar sous lui, jamais partagés avec votre organisation"
+  "Calendars other people share with this account in Outlook or Google; shown in the Calendar under it, never shared with your organization": "Calendriers que d'autres personnes partagent avec ce compte dans Outlook ou Google ; montrés dans le Calendar sous lui, jamais partagés avec votre organisation",
+  "Use it for": "Utiliser pour"
 }
