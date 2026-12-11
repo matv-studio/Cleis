@@ -6823,13 +6823,6 @@ pub fn form_dialog(
                     if event { "People" } else { "Assignees" },
                     people,
                 ))
-                // An organization's calendar chosen (59c): no account calendar to pick.
-                .when_some(
-                    (event && goes_org.is_none())
-                        .then(|| super::outside::form_calendar(s, f, t, cx))
-                        .flatten(),
-                    |d, c| d.child(form_row(t, "Calendar", c)),
-                )
                 .child(form_row(t, "Project", project))
                 .child(form_row(t, "Colour", swatches))
                 .child(form_row(t, "Reminder", reminder))
@@ -6899,6 +6892,20 @@ pub fn form_dialog(
                                 .test_support(),
                         )
                     },
+                )
+                // Mockup 74j: the calendar beside Cancel and Create; an organization's calendar
+                // chosen (59c) has no account calendar to pick; a task shows where Write tasks
+                // writes it too.
+                .when_some(
+                    if event {
+                        goes_org
+                            .is_none()
+                            .then(|| super::outside::form_calendar(s, f, t, cx))
+                            .flatten()
+                    } else {
+                        super::outside::form_task_calendar(s, t)
+                    },
+                    |d, c| d.child(c),
                 )
                 .child(div().flex_1())
                 .child(

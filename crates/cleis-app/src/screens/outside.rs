@@ -1671,6 +1671,29 @@ impl CleisApp {
 /// The form's Calendar row (an event): my calendar or a calendar of an account one can write to,
 /// and a meeting (Teams for a work or school Microsoft account, Meet for Google). An event
 /// already in an account stays in its calendar.
+/// Mockup 74j: a task's foot names the calendar Write tasks writes it to, if any.
+pub fn form_task_calendar(s: &Session, t: &Tokens) -> Option<Div> {
+    let key = crate::outlook::tasks_calendar(s)?;
+    let c = s.prefs.calendar.outside.iter().find(|c| c.key == key)?;
+    Some(
+        div().child(
+        div()
+            .id("form-task-cal")
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(TEXT_SM)
+            .text_color(t.text_muted)
+            .child(dot(t, cal_hue(t, c)))
+            .child(crate::trf!("Also in {}", c.label()))
+            .tooltip(tip(tr(
+                "Write tasks is on for this account: the task is written there too, as an event at its time",
+            )))
+            .test_support(),
+        ),
+    )
+}
+
 pub fn form_calendar(
     s: &Session,
     f: &super::agenda::WorkForm,

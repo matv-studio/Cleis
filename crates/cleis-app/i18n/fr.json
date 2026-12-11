@@ -3655,5 +3655,7 @@
   "{} calendars": "{} calendriers",
   "Your vault stays there: Sync & backups moves it elsewhere first.": "Votre coffre y reste : Sync & backups le déplace d'abord ailleurs.",
   "Your vault stays where it is.": "Votre coffre reste où il est.",
-  "On your other computers too.": "Sur vos autres ordinateurs aussi."
+  "On your other computers too.": "Sur vos autres ordinateurs aussi.",
+  "Also in {}": "Aussi dans {}",
+  "Write tasks is on for this account: the task is written there too, as an event at its time": "Écrire les tâches est activé pour ce compte : la tâche y est aussi écrite, comme événement à son heure"
 }

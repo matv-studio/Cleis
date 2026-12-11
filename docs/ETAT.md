@@ -38,8 +38,9 @@ mettre à jour (sortes `b…` de Billing).
   - 74e/74f : calendriers des contacts dans la barre latérale du Calendar, sous leur compte,
     couleur par clic droit ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les
     disponibilités) ;
-  - 74c/74j : choix du calendrier au pied des formulaires (Event ; Task si Write tasks),
-    écriture en un clic depuis le volet ;
+  - 74j : fait (Calendar au pied du formulaire d'un événement ; « Also in … » pour une tâche
+    quand Write tasks est allumé, `outside::form_task_calendar`). Reste 74c : écriture en un clic
+    depuis le volet du Calendar ;
   - 74k/74l : Sync & backups en tableau (rôle, Keeps, Add a place depuis Accounts) ;
   - mise en page compacte des autres pages de réglages (demi-cartes côte à côte, tableaux) ;
   - essais, captures, notes anglaises de la 0.4.5, CLAUDE.md, DECISIONS.
