@@ -936,9 +936,9 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
         .gap(px(16.))
         .child(heading)
         .child(company)
-        .child(sending)
-        .child(div().flex().gap(px(16.)).child(numbering).child(vat))
-        .child(docs)
+        .child(crate::ui::two(numbering, vat))
+        // D-249: the small cards two by two.
+        .child(crate::ui::two(sending, docs))
 }
 
 // ------------------------------------------------------------------ a contact's Billing (70g)

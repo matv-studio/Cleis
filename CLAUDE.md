@@ -52,8 +52,9 @@ exactement ceci (seul le numéro de version change) :
   (`/share/CACHEDEV1_DATA/.cleis-server`).
 
 ## Règles propres à l'app
-- **Version visée** (demande du 11/12/2026) : tout ce que l'utilisateur demande au fil de l'eau va
-  dans la version qui suit, pas dans deux ou trois, sauf s'il le dit explicitement.
+- **Version visée** (demandes du 11/12/2026, 15:07 et 16:04) : tout ce que l'utilisateur demande va
+  dans la version de travail actuelle (celle en préparation), tant qu'il ne demande pas
+  explicitement une version au-dessus ; ne rien repousser à la suivante de soi-même.
 - **Auteur des commits : `Claude <noreply@anthropic.com>`.** Aucun nom ni adresse de compte personnel
   dans l'historique (D-41). Messages en anglais, à l'impératif, préfixés par la zone :
   `crypto: …`, `core: …`, `store: …`, `app: …`, `server: …`, `docs: …`, `ci: …`. Terminer par les

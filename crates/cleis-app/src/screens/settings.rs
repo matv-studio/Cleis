@@ -2047,7 +2047,8 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                         .test_support(),
                 ),
         )
-        .child(
+        // D-249: Filling beside Detection.
+        .child(crate::ui::two(
             section(t)
                 .when(!a.enabled, |d| d.opacity(0.45))
                 .child(section_title(t, tr("Filling")))
@@ -2088,8 +2089,6 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                         .child(div().flex_1().min_w_0().child(tr("Typing speed")))
                         .child(seg("af-speed", speed_ix, speed_btns)),
                 ),
-        )
-        .child(
             section(t)
                 .when(!a.enabled, |d| d.opacity(0.45))
                 .child(section_title(t, tr("Detection")))
@@ -2124,7 +2123,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                             cx,
                         )),
                 ),
-        )
+        ))
         .child(
             section(t)
                 .child(section_title(t, tr("Linked apps")))

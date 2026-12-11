@@ -8552,6 +8552,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
         );
     }
     let share = share.build(t);
+    let mut outs = super::outside::settings_sections(s, t, cx);
     div()
         .flex()
         .flex_col()
@@ -8563,15 +8564,22 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                 .font_weight(W_STRONG)
                 .child(tr("Calendar")),
         )
-        .child(section(t).child(section_title(t, "Week")).child(toggle_row(
-            "set-weekends",
-            None,
-            "Show weekends",
-            p.weekends,
-            true,
-            |p| p.weekends = !p.weekends,
-            cx,
-        )))
+        // D-249: Week beside the way to the accounts (small cards two by two).
+        .child({
+            let week = section(t).child(section_title(t, "Week")).child(toggle_row(
+                "set-weekends",
+                None,
+                "Show weekends",
+                p.weekends,
+                true,
+                |p| p.weekends = !p.weekends,
+                cx,
+            ));
+            match outs.is_empty() {
+                true => week,
+                false => crate::ui::two(week, outs.remove(0)),
+            }
+        })
         .when(s.org.is_some(), |d| {
             d.child(
                 section(t)
@@ -8662,7 +8670,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
             }
             sec
         })
-        .children(super::outside::settings_sections(s, t, cx))
+        .children(outs)
 }
 
 /// Where a project typed in the form goes: the table its projects are in (one named like

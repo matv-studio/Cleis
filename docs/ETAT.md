@@ -5,8 +5,9 @@ La 0.4.5 réunit tout ce qui suit. **Prête à construire** sur `fd4290c` (versi
 verte, `check.ps1` Windows et Mac OK, 11/12 ~17:00) ; attend la validation de l'utilisateur pour
 `tag.yml` (sha complet) puis `release.ps1`. Ajouté à 15:07 à la demande de l'utilisateur : tous
 les droits d'un coup (D-250), Copy into Cleis calendar, Add a place depuis Accounts (74l),
-d'autres cartes deux par deux. Reste pour la 0.4.6 : compacter Calendar, Autofill, Library,
-Import & export et les pages People, Security, Mailbox, Billing de l'organisation.
+d'autres cartes deux par deux. Compactage fait aussi (16:04, dans la 0.4.5) : Autofill, Calendar,
+Billing ; People, Security (politique, chiffrement), Mailbox, Library, Import & export gardent
+leurs cartes pleine largeur (tableaux ou listes).
 
 **Déjà sur `main` (CI verte)**
 - Lot 70 Billing (D-245) : projets, devis, factures, achats, marges, Factur-X PDF/A-3,
