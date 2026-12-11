@@ -81,14 +81,14 @@ fn reveal(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) {
                 let Some(e) = w.try_find(key) else {
                     return 0.;
                 };
-                if e.visible() {
-                    return 0.;
-                }
                 let body = w.find("settings-body").bounds();
-                if e.bounds().origin.y > body.origin.y {
+                let b = e.bounds();
+                if b.origin.y < body.origin.y {
+                    200.
+                } else if b.origin.y + b.size.height > body.origin.y + body.size.height {
                     -200.
                 } else {
-                    200.
+                    0.
                 }
             })
             .unwrap();

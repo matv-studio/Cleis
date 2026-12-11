@@ -94,7 +94,7 @@ fn kind_icon(c: &OutsideCal) -> &'static str {
     c.provider().map_or("link", provider_icon)
 }
 
-fn provider_icon(p: Provider) -> &'static str {
+pub(crate) fn provider_icon(p: Provider) -> &'static str {
     match p {
         Provider::Microsoft => "window",
         Provider::Google => "globe",
@@ -102,7 +102,7 @@ fn provider_icon(p: Provider) -> &'static str {
 }
 
 /// When a calendar was last read, for tooltips: "Read 3 min ago", or its error.
-fn read_text(c: &OutsideCal) -> String {
+pub(crate) fn read_text(c: &OutsideCal) -> String {
     if let Some(e) = &c.error {
         return crate::i18n::tr_dynamic(e);
     }
@@ -517,145 +517,28 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     let p = &s.prefs.calendar;
     let mut out = vec![];
 
-    // Accounts (Outlook, Google): each with its calendars.
-    let mut accounts: Vec<(Provider, &str)> = p
-        .outside
+    // Lot 74 (D-249): the accounts are on Settings › Accounts; here, a way there.
+    let n = super::accounts::cards(s)
         .iter()
-        .filter_map(|c| Some((c.provider()?, c.account()?)))
-        .collect();
-    accounts.sort();
-    accounts.dedup();
-    // The address the person joined the organization with: offered to the sign-in.
-    let mine = s
-        .org
-        .as_ref()
-        .and_then(|o| o.me())
-        .map(|m| m.email.clone())
-        .filter(|e| e.contains('@'))
-        .unwrap_or_default();
-    let open = s.agenda.out_menu == Some(OutMenu::Connect);
-    let mut m = menu_box(t).relative().w(px(280.));
-    if !mine.is_empty() {
-        m = m.child(
-            div()
-                .px(px(10.))
-                .py(px(6.))
-                .text_size(TEXT_XS)
-                .text_color(t.text_faint)
-                .truncate()
-                .child(crate::trf!("As {}", mine)),
-        );
-    }
-    for (pv, label, key) in [
-        (
-            Provider::Microsoft,
-            "Outlook or Microsoft 365",
-            "set-connect-microsoft",
-        ),
-        (Provider::Google, "Google", "set-connect-google"),
-    ] {
-        let hint = mine.clone();
-        m = m.child(
-            menu_item(key, t, Some(provider_icon(pv)), tr(label), false)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.out_menu(None, cx);
-                    this.connect_account(pv, &hint, cx)
-                }))
-                .test_support(),
-        );
-    }
-    let mut sec = section(t).child(
-        div()
-            .flex()
-            .items_center()
-            .child(section_title(t, "Accounts").flex_1())
+        .filter(|c| c.calendar)
+        .count();
+    let mut sec = section(t).child(section_title(t, "Accounts")).child(
+        row(t, true)
+            .child(div().flex_1().text_color(t.text_muted).child(if n == 0 {
+                tr("No account connected").to_owned()
+            } else {
+                crate::i18n::plural(n, "{} account connected", "{} accounts connected")
+            }))
             .child(
-                div()
-                    .relative()
-                    .child(
-                        button("set-outlook-add", t, BtnKind::Default, true)
-                            .child(icon("plus", 13., t.text_muted))
-                            .child(tr("Connect an account"))
-                            .child(icon("chevron", 12., t.text_muted))
-                            .tooltip(tip(tr(
-                                "Outlook, Microsoft 365 or Google: their calendars, Teams and Meet meetings",
-                            )))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.out_menu(Some(OutMenu::Connect), cx)
-                            }))
-                            .test_support(),
+                button("cal-accounts-open", t, BtnKind::Default, true)
+                    .child(tr("Open Accounts"))
+                    .child(icon("arrowR", 12., t.text_muted))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.go_to_page(super::accounts::PAGE, cx)),
                     )
-                    .when(open, |d| {
-                        d.child(popup_below(menu_in("set-connect-menu", m), CONTROL_SM))
-                    }),
+                    .test_support(),
             ),
     );
-    if accounts.is_empty() {
-        sec = sec.child(
-            div()
-                .text_size(TEXT_SM)
-                .text_color(t.text_muted)
-                .child(tr("No account connected")),
-        );
-    }
-    for (ai, (pv, acc)) in accounts.iter().copied().enumerate() {
-        let acc_owned = acc.to_string();
-        let cals: Vec<&OutsideCal> = p
-            .outside
-            .iter()
-            .filter(|c| c.provider() == Some(pv) && c.account() == Some(acc))
-            .collect();
-        let read = cals.first().map(|c| read_text(c)).unwrap_or_default();
-        sec = sec.child(
-            row(t, true)
-                .when(ai > 0, |d| d.border_t_1().border_color(t.line).pt(px(12.)))
-                .child(icon(provider_icon(pv), 16., t.text_muted))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(div().truncate().child(acc.to_string()))
-                        .child(
-                            div()
-                                .text_size(TEXT_SM)
-                                .text_color(t.text_muted)
-                                .truncate()
-                                .child(format!("{} · {read}", tr(pv.label()))),
-                        ),
-                )
-                .child(
-                    icon_button(
-                        SharedString::from(format!("set-outlook-sync-{ai}")),
-                        t,
-                        "refresh",
-                        true,
-                    )
-                    .tooltip(tip(tr("Read again now")))
-                    .on_click(cx.listener(|this, _, _, cx| this.read_outside_now(true, cx)))
-                    .test_support(),
-                )
-                .child(
-                    button(
-                        SharedString::from(format!("set-outlook-off-{ai}")),
-                        t,
-                        BtnKind::Default,
-                        true,
-                    )
-                    .child(tr("Disconnect"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.disconnect_account(pv, &acc_owned, cx)
-                    }))
-                    .test_support(),
-                ),
-        );
-        sec = sec.child(write_row(s, t, ai, pv, acc, &cals, cx));
-        for c in cals {
-            sec = sec.child(cal_row(s, t, c, cx));
-        }
-    }
     // Where new events go: my calendar or a calendar of an account one can write to.
     let writable: Vec<&OutsideCal> = p.outside.iter().filter(|c| c.writable()).collect();
     if !writable.is_empty() {
@@ -994,172 +877,8 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     out
 }
 
-/// Mockup 69e: an account read only, or read and written (My calendar copied to one of its
-/// calendars), and whether my tasks go there too.
-fn write_row(
-    s: &Session,
-    t: &Tokens,
-    ai: usize,
-    pv: Provider,
-    acc: &str,
-    cals: &[&OutsideCal],
-    cx: &mut Context<CleisApp>,
-) -> Div {
-    let writable: Vec<&OutsideCal> = cals.iter().copied().filter(|c| c.writable()).collect();
-    let target = writable.iter().find(|c| c.mine).copied();
-    let on = target.is_some();
-    let tasks = target.is_some_and(|c| c.tasks);
-    let acc_key = acc.to_owned();
-    let pick = |key: Option<String>, tasks: Option<bool>| {
-        let acc = acc_key.clone();
-        move |p: &mut cleis_core::settings::CalendarPrefs| {
-            let was_tasks = p.outside.iter().any(|c| {
-                c.provider() == Some(pv) && c.account() == Some(acc.as_str()) && c.mine && c.tasks
-            });
-            let tasks = tasks.unwrap_or(was_tasks);
-            for c in p
-                .outside
-                .iter_mut()
-                .filter(|c| c.provider() == Some(pv) && c.account() == Some(acc.as_str()))
-            {
-                let here = key.as_deref() == Some(c.key.as_str());
-                c.mine = here;
-                c.tasks = here && tasks;
-            }
-        }
-    };
-    // Read and write: the default calendar for new events if it is this account's, else its
-    // first one that can be written.
-    let first = s
-        .prefs
-        .calendar
-        .new_in
-        .as_ref()
-        .and_then(|k| writable.iter().find(|c| &c.key == k))
-        .or(writable.first())
-        .map(|c| c.key.clone());
-    let ro = pick(None, None);
-    let rw = pick(first, None);
-    let mut seg = super::agenda::SegBox::new(&format!("set-acc-write-{ai}"));
-    seg = seg.opt(
-        super::agenda::seg_button("set-acc-ro", t, "Read only", !on)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.calendar_prefs_with(ro.clone(), cx);
-                if !this.demo {
-                    crate::outlook::read_accounts(this, cx);
-                }
-            }))
-            .test_support(),
-        !on,
-    );
-    seg = seg.opt(
-        super::agenda::seg_button("set-acc-rw", t, "Read and write", on)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.calendar_prefs_with(rw.clone(), cx);
-                if !this.demo {
-                    crate::outlook::read_accounts(this, cx);
-                }
-            }))
-            .test_support(),
-        on,
-    );
-    // Its own id: the two options' ids are the same from one account to the next.
-    let seg = div()
-        .id(SharedString::from(format!("set-acc-seg-{ai}")))
-        .flex()
-        .child(seg.build(t));
-    let mut r = row(t, false)
-        .pl(px(28.))
-        .child(
-            div()
-                .id(SharedString::from(format!("set-acc-write-label-{ai}")))
-                .flex_1()
-                .min_w_0()
-                .child(tr("My calendar"))
-                .tooltip(tip(tr(
-                    "Read and write: the events of My calendar written in the calendar chosen, kept up to date there",
-                ))),
-        )
-        .child(seg);
-    if writable.is_empty() {
-        return r;
-    }
-    if let Some(c) = target {
-        let menu_key = acc.to_owned();
-        let open = s.agenda.out_menu == Some(OutMenu::Mine(menu_key.clone()));
-        let mut m = menu_box(t).relative().w(px(220.));
-        for (i, w) in writable.iter().enumerate() {
-            let here = w.key == c.key;
-            let set = pick(Some(w.key.clone()), None);
-            m = m.child(
-                menu_item(
-                    format!("set-acc-cal-{ai}-{i}"),
-                    t,
-                    here.then_some("check"),
-                    w.label().to_owned(),
-                    false,
-                )
-                .when(!here, |d| d.pl(px(30.)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.calendar_prefs_with(set.clone(), cx);
-                    this.out_menu(None, cx);
-                    if !this.demo {
-                        crate::outlook::read_accounts(this, cx);
-                    }
-                }))
-                .test_support(),
-            );
-        }
-        let toggle_tasks = pick(Some(c.key.clone()), Some(!tasks));
-        r = r
-            .child(
-                div()
-                    .relative()
-                    .child(
-                        button(
-                            SharedString::from(format!("set-acc-cal-{ai}")),
-                            t,
-                            BtnKind::Default,
-                            false,
-                        )
-                        .child(c.label().to_owned())
-                        .child(icon("chevron", 12., t.text_muted))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.out_menu(Some(OutMenu::Mine(menu_key.clone())), cx)
-                        }))
-                        .test_support(),
-                    )
-                    .when(open, |d| {
-                        d.child(popup_below(menu_in("set-acc-cal-menu", m), CONTROL_MD))
-                    }),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("set-acc-tasks-label-{ai}")))
-                    .text_size(TEXT_SM)
-                    .text_color(t.text_muted)
-                    .child(tr("Tasks"))
-                    .tooltip(tip(tr(
-                        "My tasks written there too, as events at their time (✓ when done)",
-                    ))),
-            )
-            .child(
-                switch(SharedString::from(format!("set-acc-tasks-{ai}")), t, tasks)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.calendar_prefs_with(toggle_tasks.clone(), cx);
-                        if !this.demo {
-                            crate::outlook::read_accounts(this, cx);
-                        }
-                    }))
-                    .test_support(),
-            );
-    }
-    r
-}
-
 /// One calendar of an account in Settings: colour, name, read only, default, shown.
-fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) -> Div {
+pub(crate) fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<CleisApp>) -> Div {
     let k = c.key.clone();
     row(t, false)
         .pl(px(28.))

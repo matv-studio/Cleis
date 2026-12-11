@@ -15,10 +15,11 @@ use gpui_kit::{Context, Div, SharedString, div, px};
 // Account holds what Security was (27/11/2026, mockups 39a, 39b). 01/12/2026 (D-176): the
 // pages reordered, each card a sub-section in the navigation; Navigation out of Preferences
 // (shown as General), the organization's profile on the organization's own page.
-const ACCOUNT: [(&str, &str); 6] = [
+const ACCOUNT: [(&str, &str); 7] = [
     // Lot 74 (D-249, mockup 74i): Account is shown as Security and holds Devices; General
     // (Preferences) holds Navigation and Keyboard shortcuts.
     ("shield", "Account"),
+    ("link", super::accounts::PAGE),
     ("sync", "Sync & backups"),
     ("gear", "Preferences"),
     ("fill", "Autofill"),
@@ -145,6 +146,7 @@ pub fn page(
         "Import & export" => super::import::page(s, t, cx),
         p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
         "Sync & backups" => super::sync::page(s, t, s.sync_menu, cx),
+        p if p == super::accounts::PAGE => super::accounts::page(s, t, cx),
         "Account" => merged([
             super::account::page(s, s.account_pick, hosts, t, cx),
             super::devices::page(s, path, t, cx),

@@ -744,3 +744,9 @@ exactement ceci (seul le numéro de version change) :
   titre de page passe par `ui::page_heading`. Essais : les pages sont plus longues,
   `reveal(cx, h, id)` fait défiler `settings-body` jusqu'à l'élément ; fenêtre de `tests/org.rs`
   haute de 2000 px.
+- Settings › Accounts (D-249, 74a) : `screens/accounts.rs` ; `cards(s)` réunit par adresse les
+  comptes de calendrier (`prefs.calendar.outside`) et ceux qui gardent le coffre (`sync.remote`,
+  `copies`, `account_of`) ; ids par rang de carte (`set-acc-seg-<n>`, `set-acc-tasks-<n>`) : un
+  essai prend le rang par `accounts::cards`. Mode d'un compte : `mode` / `set_mode` (Off = `used`
+  faux). Un calendrier d'une autre personne : `OutsideCal::owner()` (jamais partagé, `cal_share`
+  rend Nobody), liste relue à chaque lecture (`outlook::relist`).

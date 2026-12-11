@@ -427,6 +427,7 @@ fn main() {
                                         cleis_app::screens::org_contacts::ORG_CONTACTS
                                     }
                                     "shortcuts" => "Shortcuts",
+                                    "accounts" => "Accounts",
                                     "calendar" => "Calendar",
                                     "files" => "Library files",
                                     "billing" => "Billing",

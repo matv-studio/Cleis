@@ -1855,14 +1855,14 @@ fn reveal(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) {
                 let Some(e) = w.try_find(key) else {
                     return 0.;
                 };
-                if e.visible() {
-                    return 0.;
-                }
                 let body = w.find("settings-body").bounds();
-                if e.bounds().origin.y > body.origin.y {
+                let b = e.bounds();
+                if b.origin.y < body.origin.y {
+                    200.
+                } else if b.origin.y + b.size.height > body.origin.y + body.size.height {
                     -200.
                 } else {
-                    200.
+                    0.
                 }
             })
             .unwrap();
@@ -9399,19 +9399,20 @@ fn outside_calendars(cx: &mut TestAppContext) {
     );
     app.update(cx, |a, _| a.ics_stand_in = Some(ics));
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    app.update(cx, |a, cx| {
-        if let Phase::Main(s) = &mut a.phase {
-            s.settings_page = "Calendar";
-        }
-        cx.notify();
-    });
-    cx.run_until_parked();
-    // Connect an account: Outlook or Google, offered as the address joined with.
+    // Lot 74 (D-249): an account is added from Settings › Accounts; Outlook or Google.
+    act(cx, h, |w, cx| w.click("set-Accounts", cx));
     act(cx, h, |w, cx| w.click("set-outlook-add", cx));
     assert!(window_has(cx, h, "set-connect-microsoft") && window_has(cx, h, "set-connect-google"));
     act(cx, h, |w, cx| w.click("set-outlook-add", cx));
     assert!(!window_has(cx, h, "set-connect-google"));
-    settings_bottom(cx, h, "set-outlook-add");
+    act(cx, h, |w, cx| w.click("set-Calendar", cx));
+    act(cx, h, |w, cx| w.click("cal-accounts-open", cx));
+    assert!(
+        window_has(cx, h, "set-outlook-add"),
+        "Calendar leads to Accounts"
+    );
+    act(cx, h, |w, cx| w.click("set-Calendar", cx));
+    settings_bottom(cx, h, "cal-accounts-open");
     act(cx, h, |w, cx| w.click("set-subscribe", cx));
     assert!(window_has(cx, h, "subscribe-dialog"));
     // Default (no colour), then one's own from the wheel, then Default again.
@@ -9635,6 +9636,8 @@ fn outside_calendars(cx: &mut TestAppContext) {
         })
     };
     let first = label(cx).2;
+    // Lot 74 (D-249): an account's calendars are on Settings › Accounts.
+    act(cx, h, |w, cx| w.click("set-Accounts", cx));
     // Brought into sight (the page goes on below it: mockup 69e's rows).
     let name = format!("set-name-{acc}");
     for _ in 0..40 {
@@ -9683,7 +9686,8 @@ fn outside_calendars(cx: &mut TestAppContext) {
         w.press("enter", cx);
     });
     assert_eq!(label(cx), (first.clone(), None, first));
-    settings_bottom(cx, h, format!("set-unsubscribe-{row}").leak());
+    act(cx, h, |w, cx| w.click("set-Calendar", cx));
+    reveal(cx, h, &format!("set-unsubscribe-{row}"));
     act(cx, h, |w, cx| w.click(format!("set-unsubscribe-{row}"), cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };

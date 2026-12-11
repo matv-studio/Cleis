@@ -58,6 +58,43 @@ fn window_has(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) -> bool 
 }
 
 /// Waits (real time: the network runs on threads) until `f` holds.
+/// Lot 74 (D-249): a settings page holds several former pages; `settings-body` scrolls until
+/// the element `id` shows.
+fn reveal(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) {
+    for _ in 0..40 {
+        let key = gpui_kit::SharedString::from(id.to_owned());
+        let step = cx
+            .update_window(h.into(), move |_, w, _| {
+                let Some(e) = w.try_find(key) else {
+                    return 0.;
+                };
+                let body = w.find("settings-body").bounds();
+                let b = e.bounds();
+                if b.origin.y < body.origin.y {
+                    200.
+                } else if b.origin.y + b.size.height > body.origin.y + body.size.height {
+                    -200.
+                } else {
+                    0.
+                }
+            })
+            .unwrap();
+        if step == 0. {
+            return;
+        }
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "settings-body",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(step),
+                )),
+                cx,
+            )
+        });
+    }
+}
+
 fn until(cx: &mut TestAppContext, what: &str, mut f: impl FnMut(&mut TestAppContext) -> bool) {
     for _ in 0..200 {
         cx.run_until_parked();
@@ -1633,7 +1670,7 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     app.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase {
-            s.settings_page = "Calendar";
+            s.settings_page = "Accounts";
         }
         cx.notify();
     });
@@ -1838,8 +1875,17 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     };
     assert!(!in_outlook("Send the invoices"), "off by default");
     // Mockup 69e: the account read and written (My calendar into cal-a), then its Tasks switch.
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::accounts::cards(s)
+            .iter()
+            .position(|c| c.address == "lea@example-studio.com")
+            .expect("Lea's account")
+    });
+    let seg0 = format!("set-acc-seg-{card}");
+    reveal(cx, h, &seg0);
     act(cx, h, |w, cx| {
-        w.within("set-acc-seg-0").click("set-acc-rw", cx)
+        w.within(seg0.clone()).click("set-acc-rw", cx)
     });
     let ka = key_a.clone();
     app.update(cx, |a, cx| {
@@ -1855,10 +1901,8 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             cx,
         )
     });
-    let tasks = (0..4)
-        .map(|i| format!("set-acc-tasks-{i}"))
-        .find(|id| window_has(cx, h, id))
-        .expect("the Tasks switch of the account written to");
+    let tasks = format!("set-acc-tasks-{card}");
+    reveal(cx, h, &tasks);
     act(cx, h, |w, cx| w.click(tasks.clone(), cx));
     app.update(cx, cleis_app::outlook::read_outlook);
     until(cx, "the task written as an event", |_| {
@@ -1950,6 +1994,7 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     });
     until(cx, "a second one written", |_| in_outlook("Board meeting"));
     let seg = tasks.replace("set-acc-tasks-", "set-acc-seg-");
+    reveal(cx, h, &seg);
     act(cx, h, |w, cx| w.within(seg.clone()).click("set-acc-ro", cx));
     app.update(cx, cleis_app::outlook::read_outlook);
     until(cx, "Read only: the copies taken back", |_| {
@@ -2009,7 +2054,7 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     app.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase {
-            s.settings_page = "Calendar";
+            s.settings_page = "Accounts";
         }
         cx.notify();
     });

@@ -1,5 +1,47 @@
 # Cleis — état
 
+## 11/12/2026 midi — contenu de la 0.4.5 (demande de l'utilisateur, 12:42)
+La 0.4.5 réunit tout ce qui suit ; elle n'est pas lancée tant que le lot 74 n'est pas fini.
+Procédure : notes `docs/notes/v0.4.5.md` (anglais), commit « Version », CI verte,
+`check.ps1 -Sha`, validation de l'utilisateur, `tag.yml`, `release.ps1`. Serveur du NAS à
+mettre à jour (sortes `b…` de Billing).
+
+**Déjà sur `main` (CI verte)**
+- Lot 70 Billing (D-245) : projets, devis, factures, achats, marges, Factur-X PDF/A-3,
+  envoi par Graph (`Mail.Send`, `Mail.Send.Shared` à ajouter dans Entra).
+- Interrupteurs des tableaux (D-246) : « Rows are projects », « Dates in the Calendar »,
+  éteints par défaut.
+- Langue des documents de facturation (D-247, français par défaut), cadre BT-23, codes 386
+  (acompte) et 503 (avoir d'acompte).
+- Calendrier (D-248) : seules les cartes ajoutées ou retirées par un filtre s'animent.
+- Réglages raccourcis (D-249, 74i) : Security (+ Devices), General (+ Navigation, Keyboard
+  shortcuts) ; organisation : Organization (profil, serveur, sauvegardes), People (membres,
+  espaces), Security (politique, chiffrement), Calendar, Mailbox, Billing, Import & export.
+- Calendriers d'autres personnes (D-249, remarque de 12:19) : un calendrier partagé avec un
+  compte (Graph `owner`, rôle Google autre que *owner*) n'est plus publié aux membres comme
+  celui du titulaire ; la liste des calendriers d'un compte est relue à chaque lecture (un
+  calendrier ajouté dans Outlook apparaît).
+
+**Lot 74 en cours (maquettes 74a–74l validées à 11:56)**
+- Fait localement, à pousser : page Settings › Accounts (`screens/accounts.rs`) : une carte par
+  compte (calendrier et/ou stockage du coffre), Sync & backups (rôle Main / Copy), Calendar Off /
+  Read / Read and write en un clic, « New events go to », Write tasks, calendriers du compte,
+  Contacts' calendars (interrupteurs ; ceux d'un membre visible dans Team ne sont pas répétés).
+  Settings › Calendar garde un lien vers Accounts.
+- Reste :
+  - 74b : fenêtre « Use it for » après la connexion, une connexion avec tous les droits
+    (calendriers, contacts, fichiers, envoi), réutilisée pour le même compte ;
+  - 74h : fenêtre Disconnect (ce qui reste, ce qui part) ;
+  - Copy into Cleis calendar (copie des événements du compte dans le calendrier Cleis) ;
+  - 74e/74f : calendriers des contacts dans la barre latérale du Calendar, sous leur compte,
+    couleur par clic droit ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les
+    disponibilités) ;
+  - 74c/74j : choix du calendrier au pied des formulaires (Event ; Task si Write tasks),
+    écriture en un clic depuis le volet ;
+  - 74k/74l : Sync & backups en tableau (rôle, Keeps, Add a place depuis Accounts) ;
+  - mise en page compacte des autres pages de réglages (demi-cartes côte à côte, tableaux) ;
+  - essais, captures, notes anglaises de la 0.4.5, CLAUDE.md, DECISIONS.
+
 ## 10/12/2026 soir (lot 70 Billing codé, D-245)
 - Onglet Billing complet (70a-70j, 70f sans étiquettes d'activité) : modèle `cleis_core::billing`,
   données `crate::billing`, écrans `screens/billing.rs`, `bill_projects.rs`, `bill_docs.rs`,
