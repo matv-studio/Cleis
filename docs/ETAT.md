@@ -1,7 +1,14 @@
 # Cleis — état
 
 ## 11/12/2026 midi — contenu de la 0.4.5 (demande de l'utilisateur, 12:42)
-La 0.4.5 réunit tout ce qui suit ; elle n'est pas lancée tant que le lot 74 n'est pas fini.
+La 0.4.5 réunit tout ce qui suit. **Prête à construire** : commit « Version 0.4.5 » `8f95f09`
+(CI verte, `check.ps1` Windows et Mac OK, 11/12 ~15:40) ; attend la validation de l'utilisateur
+pour `tag.yml` puis `release.ps1`.
+Non fait dans la 0.4.5 (à décider) : connexion unique avec tous les droits (risque : un consentement
+administrateur exigé dans un tenant ferait échouer une connexion qui marche aujourd'hui), Copy into
+Cleis calendar (les connexions sont dans le coffre : tous les ordinateurs du coffre lisent déjà le
+compte), Add a place qui propose les comptes de Accounts (74l), mise en page compacte au-delà de
+Security / Organization / Sync & backups.
 Procédure : notes `docs/notes/v0.4.5.md` (anglais), commit « Version », CI verte,
 `check.ps1 -Sha`, validation de l'utilisateur, `tag.yml`, `release.ps1`. Serveur du NAS à
 mettre à jour (sortes `b…` de Billing).
