@@ -10502,6 +10502,7 @@ fn devices_of_the_vault(cx: &mut TestAppContext) {
             .expect("this computer wrote itself");
         assert_eq!(mine.version, env!("CARGO_PKG_VERSION"));
     });
+    reveal(cx, h, "forget-device-2");
     act(cx, h, |w, cx| w.click("forget-device-2", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
