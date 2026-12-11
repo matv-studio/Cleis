@@ -526,6 +526,8 @@ impl CleisApp {
                 "standard" => st.regime = Regime::Standard,
                 "franchise" => st.regime = Regime::Franchise,
                 "debits" => st.vat_on_debits = !st.vat_on_debits,
+                "doc-fr" => st.doc_language = "fr".into(),
+                "doc-en" => st.doc_language = "en".into(),
                 _ => {}
             }
             b::save(s, st, tr("Billing settings"))
@@ -882,8 +884,28 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
             "Default rate",
             bx("vat_rate", &b::pct_text(st.vat_rate), "20 %"),
         ));
+    let fr_docs = st.doc_language != "en";
     let docs = section(t)
         .child(section_title(t, tr("Documents")))
+        .child(row(
+            "Language",
+            div()
+                .flex()
+                .id("bset-language")
+                .tooltip(crate::ui::tip(tr(
+                    "Quotes, invoices and their e-mails; an invoice is written in French",
+                )))
+                .child(crate::ui::slide_seg(
+                    "bset-doc-language",
+                    t,
+                    usize::from(!fr_docs),
+                    vec![
+                        seg("doc-fr", "French", fr_docs, cx),
+                        seg("doc-en", "English", !fr_docs, cx),
+                    ],
+                ))
+                .into_any_element(),
+        ))
         .child(row(
             "Payment (days)",
             bx("payment_days", &st.payment_days.to_string(), "30"),

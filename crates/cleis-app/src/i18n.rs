@@ -31,13 +31,38 @@ pub fn set_language(tag: &str) {
     LANG.store(u8::from(fr), Ordering::Relaxed);
 }
 
+thread_local! {
+    /// The language of a document being written on this thread (see [`scoped`]).
+    static DOC: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Put back when dropped: a document written in another language than the interface's (an
+/// invoice in French, 11/12/2026), on this thread only.
+pub struct Scoped(Option<bool>);
+
+/// Writes in `tag`'s language, on this thread, until the value returned is dropped.
+pub fn scoped(tag: &str) -> Scoped {
+    let fr = tag
+        .split(['-', '_'])
+        .next()
+        .is_some_and(|p| p.eq_ignore_ascii_case("fr"));
+    Scoped(DOC.with(|d| d.replace(Some(fr))))
+}
+
+impl Drop for Scoped {
+    fn drop(&mut self) {
+        DOC.with(|d| d.set(self.0));
+    }
+}
+
 /// The tag of the language shown (`en` or `fr`).
 pub fn current_tag() -> &'static str {
     if is_french() { "fr" } else { "en" }
 }
 
 pub fn is_french() -> bool {
-    LANG.load(Ordering::Relaxed) == 1
+    DOC.with(|d| d.get())
+        .unwrap_or_else(|| LANG.load(Ordering::Relaxed) == 1)
 }
 
 /// The text in the chosen language.
@@ -178,6 +203,19 @@ macro_rules! trf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_document_in_its_own_language() {
+        let fr = super::scoped("fr");
+        assert_eq!(super::tr("Deposit invoice"), "Facture d'acompte");
+        {
+            let _en = super::scoped("en");
+            assert_eq!(super::tr("Deposit invoice"), "Deposit invoice");
+        }
+        assert!(super::is_french());
+        drop(fr);
+        assert_eq!(super::DOC.with(|d| d.get()), None);
+    }
+
     use super::*;
 
     #[test]

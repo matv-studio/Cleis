@@ -992,6 +992,38 @@ pub fn short_day(day: i64) -> String {
     }
 }
 
+/// A date on a document, always with its year: `8 Jan 2027` (`8 janv. 2027`).
+pub fn full_day(day: i64) -> String {
+    let short = short_day(day);
+    let (y, _, _) = cleis_core::work::ymd(day);
+    if short.ends_with(&y.to_string()) {
+        short
+    } else {
+        format!("{short} {y}")
+    }
+}
+
+/// A setting left at its default (written in English) printed in the documents' language.
+pub fn doc_default(v: &str) -> String {
+    let d = cleis_core::billing::Settings::default();
+    if v == d.payment_terms || v == d.penalties {
+        crate::i18n::tr_owned(v)
+    } else {
+        v.to_owned()
+    }
+}
+
+/// The operation's category, printed on quotes and invoices.
+pub fn operation_mention(o: cleis_core::billing::Operation) -> String {
+    use cleis_core::billing::Operation;
+    crate::i18n::tr(match o {
+        Operation::Goods => "Operation: delivery of goods",
+        Operation::Services => "Operation: provision of services",
+        Operation::Both => "Operation: delivery of goods and provision of services",
+    })
+    .to_owned()
+}
+
 /// A member's name and initials.
 pub fn member(s: &Session, m: MemberId) -> (String, String) {
     let name = s.org.as_ref().map(|o| o.member_name(m)).unwrap_or_default();

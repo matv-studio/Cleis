@@ -252,6 +252,9 @@ pub struct Settings {
     pub quote_valid_days: u32,
     /// Deposit asked on signature (percent).
     pub deposit: u32,
+    /// The language of quotes, invoices and their e-mails (`fr`, `en`), whatever the interface's:
+    /// an invoice is written in French (11/12/2026, D-245).
+    pub doc_language: String,
     pub updated: Timestamp,
 }
 
@@ -279,6 +282,7 @@ impl Default for Settings {
             currency: "EUR".into(),
             quote_valid_days: 30,
             deposit: 30,
+            doc_language: "fr".into(),
             updated: 0,
         }
     }
@@ -1354,13 +1358,49 @@ pub fn ymd_compact(day: i64) -> String {
 /// The invoice as UN/CEFACT Cross Industry Invoice XML, EN 16931 profile (Factur-X 1.0): the XML
 /// a Factur-X PDF carries as `factur-x.xml`.
 pub fn cii_xml(inv: &Invoice, s: &Settings) -> String {
+    cii_xml_of(inv, s, false)
+}
+
+/// BT-3, the document's type (UNTDID 1001): 380 an invoice, 386 a deposit invoice, 381 a credit
+/// note, 503 a credit note on a deposit invoice.
+pub fn type_code(inv: &Invoice, deposit_credited: bool) -> &'static str {
+    match inv.kind {
+        InvoiceKind::Deposit(_) => "386",
+        InvoiceKind::Credit(_) if deposit_credited => "503",
+        InvoiceKind::Credit(_) => "381",
+        _ => "380",
+    }
+}
+
+/// BT-23, the French invoicing frame ("cadre de facturation", 11/12/2026): its letter is the
+/// operation (B goods, S services, M both), its digit 4 for the final invoice after a deposit,
+/// else 1.
+pub fn business_process(inv: &Invoice) -> String {
+    let letter = match inv.operation {
+        Operation::Goods => 'B',
+        Operation::Services => 'S',
+        Operation::Both => 'M',
+    };
+    let digit = if matches!(inv.kind, InvoiceKind::Balance) {
+        '4'
+    } else {
+        '1'
+    };
+    format!("{letter}{digit}")
+}
+
+/// [`cii_xml`], knowing whether the invoice a credit note corrects was a deposit invoice.
+pub fn cii_xml_of(inv: &Invoice, s: &Settings, deposit_credited: bool) -> String {
     let t = inv.totals();
-    let type_code = if inv.is_credit() { "381" } else { "380" };
+    let type_code = type_code(inv, deposit_credited);
+    let process = business_process(inv);
     let mut x = String::new();
     x.push_str(r#"<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
-<rsm:ExchangedDocumentContext><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>urn:cen.eu:en16931:2017</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>
 "#);
+    x.push_str(&format!(
+        "<rsm:ExchangedDocumentContext><ram:BusinessProcessSpecifiedDocumentContextParameter><ram:ID>{process}</ram:ID></ram:BusinessProcessSpecifiedDocumentContextParameter><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>urn:cen.eu:en16931:2017</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>\n"
+    ));
     x.push_str(&format!(
         "<rsm:ExchangedDocument><ram:ID>{}</ram:ID><ram:TypeCode>{type_code}</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format=\"102\">{}</udt:DateTimeString></ram:IssueDateTime>",
         xml_escape(&inv.number),
@@ -1830,6 +1870,28 @@ mod tests {
         );
         assert!(x.contains("schemeID=\"0002\">900990001<"));
         assert!(x.contains("<ram:CityName>Paris</ram:CityName>"));
+        // BT-23 before the profile, BT-3 by the kind of document.
+        assert!(
+            x.contains("<ram:BusinessProcessSpecifiedDocumentContextParameter><ram:ID>S1</ram:ID>")
+        );
+        assert!(x.contains("<ram:TypeCode>380</ram:TypeCode>"));
+        let deposit = Invoice {
+            kind: InvoiceKind::Deposit(30),
+            ..inv.clone()
+        };
+        assert!(cii_xml(&deposit, &s).contains("<ram:TypeCode>386</ram:TypeCode>"));
+        let balance = Invoice {
+            kind: InvoiceKind::Balance,
+            operation: Operation::Both,
+            ..inv.clone()
+        };
+        assert!(cii_xml(&balance, &s).contains("<ram:ID>M4</ram:ID>"));
+        let credit = Invoice {
+            kind: InvoiceKind::Credit(doc_id()),
+            ..inv.clone()
+        };
+        assert!(cii_xml(&credit, &s).contains("<ram:TypeCode>381</ram:TypeCode>"));
+        assert!(cii_xml_of(&credit, &s, true).contains("<ram:TypeCode>503</ram:TypeCode>"));
         let p = purchase_from_cii(&x).unwrap();
         assert_eq!(p.number, "F-2027-0012");
         assert_eq!(p.supplier_name, "Example Studio SAS");

@@ -16943,6 +16943,10 @@ fn billing_quote_to_payment_and_purchase(cx: &mut TestAppContext) {
     assert_eq!(name, format!("{number}.pdf"));
     let xml = cleis_app::bill_pdf::factur_x_of(&pdf).unwrap();
     assert!(xml.contains(&number) && xml.contains("urn:cen.eu:en16931:2017"));
+    // A deposit invoice (BT-3 386) of services (BT-23 S1); the interface stays in English.
+    assert!(xml.contains("<ram:TypeCode>386</ram:TypeCode>"), "{xml}");
+    assert!(xml.contains("<ram:ID>S1</ram:ID>"));
+    assert!(!cleis_app::i18n::is_french());
     // A credit note, as a draft; Ctrl+Z takes it away.
     act(cx, h, |w, cx| w.click("binv-credit", cx));
     let credits = |cx: &mut TestAppContext| {

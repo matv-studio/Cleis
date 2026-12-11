@@ -3388,6 +3388,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   le fait. Les deux passent par `lib_change` (Ctrl+Z, synchronisés avec la page).
   Pourquoi : les tableaux importés de Notion n'étaient pas reconnus ; l'utilisateur choisit.
 
+- **D-247 (11/12/2026, demande de l'utilisateur) — langue des documents, cadre de facturation.**
+  Settings › Billing › Documents › Language (`Settings::doc_language`, `fr` par défaut) : devis,
+  factures, avoirs et leurs e-mails s'écrivent dans cette langue quelle que soit celle de
+  l'interface (une facture se rédige en français ; en langue étrangère l'administration peut
+  exiger une traduction). `i18n::scoped(tag)` : langue du fil courant le temps d'un document
+  (jamais la langue globale : les essais tournent en parallèle). Dates des documents avec
+  l'année (`full_day`), mentions par catégorie d'opération (« livraison de biens », « prestation
+  de services »), option pour la TVA sur les débits dans les termes de la loi, conditions laissées
+  par défaut traduites (`doc_default`). Facture d'acompte titrée comme telle.
+  Factur-X : BT-23 « cadre de facturation » (`business_process` : B/S/M selon l'opération,
+  4 pour le solde après acompte, sinon 1) avant le profil EN 16931 ; BT-3 selon le document
+  (`type_code` : 380, 386 acompte, 381 avoir, 503 avoir sur acompte).
+  En suspens : B2/S2/M2 (facture déjà payée) non émis ; cadre choisi à la main non proposé.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -45,7 +45,9 @@ pub struct Labels {
     pub iban: String,
 }
 
-pub fn document(p: &Printed, attach: Option<(&Invoice, &Settings)>) -> Vec<u8> {
+/// `attach`: the invoice, the settings and whether the invoice a credit note corrects was a
+/// deposit invoice (its BT-3), for the Factur-X XML.
+pub fn document(p: &Printed, attach: Option<(&Invoice, &Settings, bool)>) -> Vec<u8> {
     let mut d = Sheet::new();
     let ink = 0.1;
     let muted = 0.42;
@@ -263,10 +265,10 @@ pub fn document(p: &Printed, attach: Option<(&Invoice, &Settings)>) -> Vec<u8> {
         d.text(false, 8., muted, LEFT, Sheet::H - 48., &bank);
     }
     let _ = p.currency;
-    let attachment = attach.map(|(inv, s)| Attachment {
+    let attachment = attach.map(|(inv, s, deposit_credited)| Attachment {
         name: "factur-x.xml".into(),
         mime: "text/xml".into(),
-        data: cii_xml(inv, s).into_bytes(),
+        data: cleis_core::billing::cii_xml_of(inv, s, deposit_credited).into_bytes(),
         xmp: xmp(&p.title, p.number),
     });
     d.finish(attachment)
@@ -425,7 +427,7 @@ mod tests {
             unit: &unit,
             pct: &pct,
         };
-        let pdf = document(&p, Some((&inv, &s)));
+        let pdf = document(&p, Some((&inv, &s, false)));
         if let Ok(out) = std::env::var("CLEIS_BILL_OUT") {
             std::fs::write(out, &pdf).unwrap();
         }

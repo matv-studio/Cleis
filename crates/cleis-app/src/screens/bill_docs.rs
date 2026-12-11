@@ -161,7 +161,9 @@ pub fn new_invoice_for(s: &mut Session, page: PageId, what: &str) -> Result<Opti
 
 /// The address and the subject of a document sent by e-mail.
 pub fn send_defaults(s: &Session, id: DocId) -> Option<(String, String)> {
-    let co = b::settings(s).legal_name;
+    let st = b::settings(s);
+    let _lang = crate::i18n::scoped(&st.doc_language);
+    let co = st.legal_name;
     if let Some(q) = b::quote(s, id) {
         let to = if q.client.person_email.is_empty() {
             q.client.email.clone()
@@ -988,6 +990,10 @@ fn send_mail(
 /// A document's file name and PDF (an invoice's carries its Factur-X).
 pub fn pdf_of(s: &Session, id: DocId) -> Option<(String, Vec<u8>)> {
     let st = b::settings(s);
+    // Written in the documents' language, whatever the interface's (11/12/2026).
+    let _lang = crate::i18n::scoped(&st.doc_language);
+    let terms = b::doc_default(&st.payment_terms);
+    let penalties = b::doc_default(&st.penalties);
     let cur = st.currency.clone();
     let money = |c: i64| crate::format::money_cents(c, &cur);
     let qty = |q: i64| b::qty_text(q);
@@ -1022,10 +1028,7 @@ pub fn pdf_of(s: &Session, id: DocId) -> Option<(String, Vec<u8>)> {
     }
     if let Some(q) = b::quote(s, id) {
         let mut m = mentions.clone();
-        m.push(crate::trf!(
-            "Operation: {}",
-            crate::i18n::tr_owned(q.operation.label()).to_lowercase()
-        ));
+        m.push(b::operation_mention(q.operation));
         if q.deposit > 0 {
             m.push(crate::trf!("Deposit on signature: {} %", q.deposit));
         }
@@ -1035,10 +1038,10 @@ pub fn pdf_of(s: &Session, id: DocId) -> Option<(String, Vec<u8>)> {
         let p = crate::bill_pdf::Printed {
             title: tr("Quote").to_owned(),
             number: &q.number,
-            date: b::short_day(q.date),
+            date: b::full_day(q.date),
             when: crate::trf!(
                 "Valid until {}",
-                b::short_day(q.date + i64::from(q.valid_days))
+                b::full_day(q.date + i64::from(q.valid_days))
             ),
             company: &st,
             client: &q.client,
@@ -1059,19 +1062,16 @@ pub fn pdf_of(s: &Session, id: DocId) -> Option<(String, Vec<u8>)> {
     }
     let i = b::invoice(s, id)?;
     let mut m = mentions;
-    m.push(crate::trf!(
-        "Operation: {}",
-        crate::i18n::tr_owned(i.operation.label()).to_lowercase()
-    ));
+    m.push(b::operation_mention(i.operation));
     if i.vat_on_debits {
-        m.push(tr("VAT on debits").to_owned());
+        m.push(tr("Option for paying VAT on debits").to_owned());
     }
     m.push(crate::trf!(
         "Payment: {} — due {}",
-        st.payment_terms,
-        b::short_day(i.due)
+        terms,
+        b::full_day(i.due)
     ));
-    m.push(crate::trf!("Late penalties: {}", st.penalties));
+    m.push(crate::trf!("Late penalties: {}", penalties));
     if let InvoiceKind::Credit(of) = &i.kind
         && let Some(o) = b::invoice(s, *of)
     {
@@ -1086,18 +1086,18 @@ pub fn pdf_of(s: &Session, id: DocId) -> Option<(String, Vec<u8>)> {
         i.number.clone()
     };
     let p = crate::bill_pdf::Printed {
-        title: if i.is_credit() {
-            tr("Credit note")
-        } else {
-            tr("Invoice")
+        title: match i.kind {
+            InvoiceKind::Credit(_) => tr("Credit note"),
+            InvoiceKind::Deposit(_) => tr("Deposit invoice"),
+            _ => tr("Invoice"),
         }
         .to_owned(),
         number: &number,
-        date: b::short_day(i.date),
+        date: b::full_day(i.date),
         when: if i.is_credit() {
             String::new()
         } else {
-            crate::trf!("Due {}", b::short_day(i.due))
+            crate::trf!("Due {}", b::full_day(i.due))
         },
         company: &st,
         client: &i.client,
@@ -1111,7 +1111,14 @@ pub fn pdf_of(s: &Session, id: DocId) -> Option<(String, Vec<u8>)> {
         unit: &unit,
         pct: &pct,
     };
-    let attach = i.issued().then_some((i, &st));
+    // A credit note on a deposit invoice is a 503 (BT-3).
+    let deposit_credited = match i.kind {
+        InvoiceKind::Credit(of) => {
+            b::invoice(s, of).is_some_and(|o| matches!(o.kind, InvoiceKind::Deposit(_)))
+        }
+        _ => false,
+    };
+    let attach = i.issued().then_some((i, &st, deposit_credited));
     Some((
         format!("{number}.pdf"),
         crate::bill_pdf::document(&p, attach),
