@@ -4236,17 +4236,19 @@ fn table_switches(n: &Node, id: PageId, t: &Tokens, cx: &mut Context<CleisApp>) 
         );
     let first = dates.first().map(|(d, _)| d.clone());
     let on = shown.is_some();
+    // 11/12/2026 (user's request): only for a table that has a date column.
+    if dates.is_empty() {
+        return box_;
+    }
     box_ = box_.child(
         line("lib-set-calendar-row", "calendar", "Dates in the Calendar")
-            .tooltip(tip(if dates.is_empty() {
-                tr("Add a date column first")
-            } else {
-                tr("Its rows on their day in the Calendar, a layer From Cleis")
-            }))
+            .tooltip(tip(tr(
+                "Its rows on their day in the Calendar, a layer From Cleis",
+            )))
             .child(
                 switch("lib-set-calendar", t, on)
-                    .when(locked || dates.is_empty(), |d| d.opacity(0.5))
-                    .when(!locked && !dates.is_empty(), |d| {
+                    .when(locked, |d| d.opacity(0.5))
+                    .when(!locked, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             let to = if on { None } else { first.clone() };
                             this.set_table_calendar(id, to, cx)

@@ -17164,6 +17164,11 @@ fn table_switches_projects_and_calendar(cx: &mut TestAppContext) {
         s.prefs.calendar.tables.contains(&format!("table:{table}"))
     });
     assert!(ticked);
+    // Its switch takes it out of From Cleis, and back.
+    act(cx, h, |w, cx| w.click("lib-set-calendar", cx));
+    assert_eq!(state(cx), (true, None));
+    act(cx, h, |w, cx| w.click("lib-set-calendar", cx));
+    assert_eq!(state(cx), (true, Some("date".into())));
     // Ctrl+Z takes the Calendar back off; the projects stay.
     act(cx, h, |w, cx| w.press("escape", cx));
     act(cx, h, |w, cx| w.press("ctrl-z", cx));
@@ -17174,6 +17179,34 @@ fn table_switches_projects_and_calendar(cx: &mut TestAppContext) {
     }
     act(cx, h, |w, cx| w.click("lib-set-projects", cx));
     assert_eq!(state(cx), (false, None));
+    // A table without a date column has no Calendar switch (11/12/2026): Shoots' dates removed.
+    app.update(cx, |a, cx| {
+        let dates: Vec<String> = match &a.phase {
+            Phase::Main(s) => s.library.nodes[&table]
+                .fields
+                .iter()
+                .filter(|f| f.kind == cleis_core::library::FieldKind::Date)
+                .map(|f| f.id.clone())
+                .collect(),
+            _ => vec![],
+        };
+        a.lib_change(
+            table,
+            |d| {
+                for f in &dates {
+                    d.remove_field(f)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    if !window_has(cx, h, "lib-table-settings-panel") {
+        act(cx, h, |w, cx| w.click("lib-table-settings", cx));
+    }
+    assert!(window_has(cx, h, "lib-set-projects"));
+    assert!(!window_has(cx, h, "lib-set-calendar"));
 }
 
 /// 11/12/2026: a calendar unticked fades its own cards out (drawn a moment more), the rest of
@@ -17211,4 +17244,66 @@ fn unticked_calendar_fades_its_cards_only(cx: &mut TestAppContext) {
     std::thread::sleep(std::time::Duration::from_millis(250));
     let (_, drawn) = titles(cx);
     assert_eq!(drawn.len(), shown.len(), "gone once faded");
+}
+
+/// 11/12/2026 (17:12, "Cleis opens on the first tab"): the tab chosen in General › Startup is
+/// the one shown once the vault opens.
+#[gpui_kit::test]
+fn opens_in_the_tab_chosen(cx: &mut TestAppContext) {
+    // The password, then "Nothing" on this computer (opens alone at launch) with the tabs'
+    // order dragged (11/12/2026, user's case: Windows, Calendar or Library chosen).
+    for nothing in [false, true] {
+        for (start, want) in [
+            ("library", Tab::Library),
+            ("calendar", Tab::Calendar),
+            ("contacts", Tab::Contacts),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("demo.cleis");
+            cleis_app::demo::create(&path).unwrap();
+            {
+                let v = cleis_store::LockedVault::open(&path)
+                    .unwrap()
+                    .unlock(cleis_app::demo::PASSWORD)
+                    .unwrap();
+                let mut p = v.preferences().unwrap();
+                p.start_in = start.into();
+                p.tabs.library = true;
+                p.tabs.calendar = true;
+                p.tabs.contacts = true;
+                if nothing {
+                    p.tab_order = ["tab-Contacts", "tab-Vault", "tab-Calendar", "tab-Library"]
+                        .map(String::from)
+                        .to_vec();
+                }
+                v.set_preferences(&mut p).unwrap();
+                if nothing {
+                    cleis_app::opening::set_nothing(&path, &v).unwrap();
+                }
+            }
+            let (h, app) = open(cx, &path);
+            if !nothing {
+                act(cx, h, |w, cx| {
+                    w.click("master-password", cx);
+                    w.input(cleis_app::demo::PASSWORD, cx);
+                    w.press("enter", cx);
+                });
+            }
+            for _ in 0..50 {
+                cx.run_until_parked();
+                if app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_))) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            cx.run_until_parked();
+            app.read_with(cx, |a, _| {
+                let Phase::Main(s) = &a.phase else {
+                    panic!("not open")
+                };
+                assert_eq!(s.tab, want, "{start}, nothing: {nothing}");
+            });
+            assert!(window_has(cx, h, &format!("tab-{want:?}")));
+        }
+    }
 }

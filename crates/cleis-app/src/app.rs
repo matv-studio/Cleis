@@ -1112,6 +1112,10 @@ pub struct CleisApp {
     pub demo: bool,
     /// Opened at launch by the start key of "Tabs" locking: the tabs chosen lock as it opens.
     pub start_locked: bool,
+    /// General › Startup's tab (11/12/2026, "Cleis always opens on the first tab"): asked
+    /// again at the first frame, whatever the way Cleis opened (start key of "Tabs" locking
+    /// included).
+    pub start_tab: Option<Tab>,
     /// Middle-click scrolling under way (mockup 48j).
     pub autoscroll: Option<crate::scroll::Auto>,
     /// Pages opened from the vault (a site's address), kept instead of opened in screenshots
@@ -1226,6 +1230,7 @@ impl CleisApp {
             main_hwnd: crate::tray::hwnd_of(window),
             demo: false,
             start_locked: false,
+            start_tab: None,
             autoscroll: None,
             update: crate::screens::update::UpdateState {
                 pre: true,
@@ -2105,6 +2110,7 @@ impl CleisApp {
         if let Some(tab) = other {
             self.open_tab(tab, None, cx);
         }
+        self.start_tab = self.session().map(|s| s.tab);
         self.open_gate(window, cx);
         self.check_accessibility(cx);
         if !cfg!(test) && !self.no_shortcuts {
@@ -2429,6 +2435,13 @@ impl CleisApp {
 
 impl Render for CleisApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The start tab kept at the first frame (anything that moved it while Cleis opened).
+        if let Some(tab) = self.start_tab.take()
+            && let Phase::Main(s) = &self.phase
+            && s.tab != tab
+        {
+            self.open_tab(tab, None, cx);
+        }
         let screen = match &self.phase {
             Phase::Welcome(_) => {
                 crate::screens::welcome::render(self, window, cx).into_any_element()
