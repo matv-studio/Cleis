@@ -35,12 +35,13 @@ mettre à jour (sortes `b…` de Billing).
     le même compte ;
   - 74h : fait (`ConfirmAction::DisconnectAccount`, compte dans `AgendaUi::disconnect`) ;
   - Copy into Cleis calendar (copie des événements du compte dans le calendrier Cleis) ;
-  - 74e/74f : calendriers des contacts dans la barre latérale du Calendar, sous leur compte,
-    couleur par clic droit ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les
+  - 74e/74f : calendriers des contacts rangés sous leur compte dans la barre latérale (après
+    ses calendriers, sans ceux des membres que Team montre) ; reste la couleur d'une personne
+    par clic droit ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les
     disponibilités) ;
   - 74j : fait (Calendar au pied du formulaire d'un événement ; « Also in … » pour une tâche
-    quand Write tasks est allumé, `outside::form_task_calendar`). Reste 74c : écriture en un clic
-    depuis le volet du Calendar ;
+    quand Write tasks est allumé, `outside::form_task_calendar`). 74c fait : écriture en un clic depuis
+    le volet du Calendar (`outside::write_toggle`, id `cal-acc-write-<adresse>`) ;
   - 74k/74l : Sync & backups en tableau (rôle, Keeps, Add a place depuis Accounts) ;
   - mise en page compacte des autres pages de réglages (demi-cartes côte à côte, tableaux) ;
   - essais, captures, notes anglaises de la 0.4.5, CLAUDE.md, DECISIONS.

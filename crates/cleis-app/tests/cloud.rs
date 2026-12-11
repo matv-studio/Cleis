@@ -1693,6 +1693,24 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     // Mockup 74b: "Use it for" after the sign-in.
     assert!(window_has(cx, h, "use-for"));
     act(cx, h, |w, cx| w.click("use-for-done", cx));
+    // Mockup 74c: written at once; read only in one click from the Calendar's sidebar.
+    let mode = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::accounts::mode(
+                &s.prefs.calendar,
+                cleis_core::outside::Provider::Microsoft,
+                "lea@example-studio.com",
+            )
+        })
+    };
+    assert_eq!(mode(cx), cleis_app::screens::accounts::Mode::Write);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| {
+        w.click("cal-acc-write-lea@example-studio.com", cx)
+    });
+    assert_eq!(mode(cx), cleis_app::screens::accounts::Mode::Read);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let a_ = s

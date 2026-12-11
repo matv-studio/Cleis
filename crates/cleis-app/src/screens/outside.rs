@@ -228,21 +228,23 @@ fn palette(
 pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div> {
     let cals = &s.prefs.calendar.outside;
     let mut out = vec![];
-    let several = {
-        let mut a: Vec<_> = cals.iter().filter_map(|c| c.account()).collect();
-        a.sort();
-        a.dedup();
-        a.len() > 1
-    };
     for (key, title, accounts) in [
         ("cal-sec-accounts", "Accounts", true),
         ("cal-sec-links", "Subscriptions", false),
     ] {
         // 07/12/2026: a calendar switched off in Settings is not listed.
-        let list: Vec<&OutsideCal> = cals
+        // D-249 (74f): another person's calendar under its account, after the account's own;
+        // one of a member Team shows is not listed twice.
+        let team = super::accounts::in_team(s);
+        let mut list: Vec<&OutsideCal> = cals
             .iter()
             .filter(|c| c.is_account() == accounts && c.used)
+            .filter(|c| {
+                c.owner()
+                    .is_none_or(|o| !team.iter().any(|m| m.eq_ignore_ascii_case(o)))
+            })
             .collect();
+        list.sort_by_key(|c| (c.account().map(str::to_owned), c.owner().is_some()));
         if list.is_empty() {
             continue;
         }
@@ -250,8 +252,8 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         let mut rows = div().flex().flex_col().gap(px(2.));
         let mut last: Option<&str> = None;
         for c in list {
-            // Several accounts: each one's address above its calendars.
-            if accounts && several && c.account() != last {
+            // Each account's address above its calendars, with its writing in one click (74c).
+            if accounts && c.account() != last {
                 last = c.account();
                 rows = rows.child(
                     div()
@@ -265,9 +267,11 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .child(icon(kind_icon(c), 11., t.text_faint))
                         .child(
                             div()
+                                .flex_1()
                                 .truncate()
                                 .child(c.account().unwrap_or_default().to_owned()),
-                        ),
+                        )
+                        .children(write_toggle(s, t, c, cx)),
                 );
             }
             let k = c.key.clone();
@@ -1671,6 +1675,42 @@ impl CleisApp {
 /// The form's Calendar row (an event): my calendar or a calendar of an account one can write to,
 /// and a meeting (Teams for a work or school Microsoft account, Meet for Google). An event
 /// already in an account stays in its calendar.
+/// Mockup 74c: an account written to or read only, in one click from the Calendar's sidebar.
+fn write_toggle(
+    s: &Session,
+    t: &Tokens,
+    c: &OutsideCal,
+    cx: &mut Context<CleisApp>,
+) -> Option<impl IntoElement> {
+    use super::accounts::{Mode, mode, set_mode};
+    let pv = c.provider()?;
+    let acc = c.account()?.to_owned();
+    let now = mode(&s.prefs.calendar, pv, &acc);
+    let on = now == Mode::Write;
+    Some(
+        icon_button(
+            SharedString::from(format!("cal-acc-write-{acc}")),
+            t,
+            if on { "pen" } else { "lock" },
+            true,
+        )
+        .tooltip(tip(if on {
+            tr("Read and write: events made in Cleis go there too. Click for read only")
+        } else {
+            tr("Read only. Click to allow writing")
+        }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let a = acc.clone();
+            let m = if on { Mode::Read } else { Mode::Write };
+            this.calendar_prefs_with(move |p| set_mode(p, pv, &a, m), cx);
+            if !this.demo {
+                crate::outlook::read_accounts(this, cx);
+            }
+        }))
+        .test_support(),
+    )
+}
+
 /// Mockup 74j: a task's foot names the calendar Write tasks writes it to, if any.
 pub fn form_task_calendar(s: &Session, t: &Tokens) -> Option<Div> {
     let key = crate::outlook::tasks_calendar(s)?;

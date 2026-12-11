@@ -230,7 +230,7 @@ fn set_target(p: &mut CalendarPrefs, pv: Provider, acc: &str, key: &str, tasks: 
 
 /// D-249: the people whose own calendar a member shows in Team (published, not Nobody): their
 /// calendar shared with an account is not listed twice.
-fn in_team(s: &Session) -> Vec<String> {
+pub(crate) fn in_team(s: &Session) -> Vec<String> {
     let mut out = vec![];
     for o in s.all_orgs() {
         let Some(st) = o.state.as_ref() else { continue };
