@@ -99,6 +99,8 @@ pub struct AgendaUi {
     pub subscribe: Option<super::outside::SubscribeForm>,
     /// Mockup 74b: an account just signed in, its "Use it for" shown.
     pub use_for: Option<(cleis_core::outside::Provider, String)>,
+    /// Mockup 74f: the calendar whose colour menu is open (right-click in the sidebar).
+    pub ctx_cal: Option<String>,
     /// Mockup 74h: the account a Disconnect asks about.
     pub disconnect: Option<(cleis_core::outside::Provider, String)>,
     /// Groups unfolded in the Team view.

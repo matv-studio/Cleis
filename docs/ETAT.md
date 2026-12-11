@@ -36,8 +36,8 @@ mettre à jour (sortes `b…` de Billing).
   - 74h : fait (`ConfirmAction::DisconnectAccount`, compte dans `AgendaUi::disconnect`) ;
   - Copy into Cleis calendar (copie des événements du compte dans le calendrier Cleis) ;
   - 74e/74f : calendriers des contacts rangés sous leur compte dans la barre latérale (après
-    ses calendriers, sans ceux des membres que Team montre) ; reste la couleur d'une personne
-    par clic droit ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les
+    ses calendriers, sans ceux des membres que Team montre) ; couleur par clic droit
+    (`CtxTarget::CalOutside`, `AgendaUi::ctx_cal`, `outside::colour_menu`) : fait ; partage de lecture (`Calendars.Read.Shared`, getSchedule pour les
     disponibilités) ;
   - 74j : fait (Calendar au pied du formulaire d'un événement ; « Also in … » pour une tâche
     quand Write tasks est allumé, `outside::form_task_calendar`). 74c fait : écriture en un clic depuis

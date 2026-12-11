@@ -1710,6 +1710,22 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         w.click("cal-acc-write-lea@example-studio.com", cx)
     });
     assert_eq!(mode(cx), cleis_app::screens::accounts::Mode::Read);
+    // Mockup 74f: a calendar's colour by right-click in the sidebar.
+    let row = format!("out-{key_a}");
+    act(cx, h, |w, cx| w.right_click(row.clone(), cx));
+    act(cx, h, |w, cx| w.click("cx-col-purple", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key_a)
+            .unwrap();
+        assert_eq!(c.colour, cleis_core::work::Colour::Purple);
+        assert!(s.ctx.is_none(), "closed by the pick");
+    });
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };

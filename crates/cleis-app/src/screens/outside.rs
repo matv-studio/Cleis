@@ -285,6 +285,22 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             rows = rows.child(
                 super::agenda::solo_look(div(), s, &me, t)
                     .id(SharedString::from(format!("out-{}", c.key)))
+                    // Mockup 74f: right-click, its colour (a person's, an account's calendar).
+                    .on_mouse_down(gpui_kit::MouseButton::Right, {
+                        let ck = c.key.clone();
+                        let open = super::ctx::on_right(super::ctx::CtxTarget::CalOutside, cx);
+                        let me = cx.entity().downgrade();
+                        move |e, w, app| {
+                            let ck = ck.clone();
+                            me.update(app, |this, _| {
+                                if let Some(s) = this.session() {
+                                    s.agenda.ctx_cal = Some(ck);
+                                }
+                            })
+                            .ok();
+                            open(e, w, app)
+                        }
+                    })
                     .h(px(28.))
                     .px(px(8.))
                     .flex()
@@ -1675,6 +1691,47 @@ impl CleisApp {
 /// The form's Calendar row (an event): my calendar or a calendar of an account one can write to,
 /// and a meeting (Teams for a work or school Microsoft account, Meet for Google). An event
 /// already in an account stays in its calendar.
+/// Mockup 74f: the colour of a calendar of the sidebar (a person's, an account's), by
+/// right-click.
+pub fn colour_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let Some(c) = s
+        .agenda
+        .ctx_cal
+        .as_ref()
+        .and_then(|k| s.prefs.calendar.outside.iter().find(|c| &c.key == k))
+    else {
+        return div();
+    };
+    let key = c.key.clone();
+    menu_box(t)
+        .relative()
+        .p(px(8.))
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .child(
+            div()
+                .text_size(TEXT_XS)
+                .text_color(t.text_faint)
+                .truncate()
+                .child(c.label().to_owned()),
+        )
+        .child(palette(
+            "cx-col",
+            (c.colour, c.own.as_deref()),
+            WheelFor::Calendar(c.key.clone()),
+            s,
+            t,
+            move |this, colour, own, cx| {
+                this.set_outside_colour(&key, colour, own, cx);
+                if let Some(s) = this.session() {
+                    s.ctx = None;
+                }
+            },
+            cx,
+        ))
+}
+
 /// Mockup 74c: an account written to or read only, in one click from the Calendar's sidebar.
 fn write_toggle(
     s: &Session,

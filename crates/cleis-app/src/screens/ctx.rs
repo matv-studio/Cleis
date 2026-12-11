@@ -51,6 +51,9 @@ pub enum CtxTarget {
     CalSidebar,
     /// My calendar's row (mockup 66d).
     CalMine,
+    /// Mockup 74f: an account's calendar or a person's in the Calendar sidebar
+    /// (`AgendaUi::ctx_cal`): its colour.
+    CalOutside,
     /// A Library table (mockups 68c to 68e): what was aimed at is `library.table.ctx`.
     Table(cleis_core::PageId, super::lib_table::TableAt),
     /// A contacts' label (mockup 71c): which one is `contacts_ui.label_aim`.
@@ -1538,6 +1541,7 @@ pub fn render(
         CtxTarget::Block(page) => block_menu(s, page, m.sub, t, cx)?,
         CtxTarget::CalSidebar => cal_sidebar_menu(s, m.sub, t, cx),
         CtxTarget::CalMine => (cal_mine_menu(s, t, cx), None),
+        CtxTarget::CalOutside => (super::outside::colour_menu(s, t, cx), None),
         CtxTarget::Table(table, at) => super::table_ctx::menu(s, table, at, m.sub, t, cx)?,
         CtxTarget::Day(day) => {
             use super::agenda::FormKind;
