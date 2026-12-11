@@ -1243,6 +1243,7 @@ fn security_open_code_and_password(cx: &mut TestAppContext) {
     unlock(cx, cleis_app::demo::PASSWORD);
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Account", cx));
+    reveal(cx, h, "open-code");
     act(cx, h, |w, cx| w.click("open-code", cx));
     act(cx, h, |w, cx| {
         w.input("000000", cx);
@@ -4228,7 +4229,7 @@ fn account_page_holds_security(cx: &mut TestAppContext) {
         !window_has(cx, h, "acc-revoke"),
         "nothing to revoke while local"
     );
-    settings_bottom(cx, h, "open-code");
+    reveal(cx, h, "erase-account");
     assert!(window_has(cx, h, "erase-account"));
     // One vault: no tab of its own to offer.
     act(cx, h, |w, cx| w.click("set-Preferences", cx));

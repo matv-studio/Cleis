@@ -45,7 +45,9 @@ mettre à jour (sortes `b…` de Billing).
   - 74k : fait (Main sur chaque principal, cinq icônes Keeps qui ouvrent le menu de la place,
     Backups et New device côte à côte). Reste 74l : Add a place qui propose les comptes de
     Accounts ;
-  - mise en page compacte des autres pages de réglages (demi-cartes côte à côte, tableaux) ;
+  - mise en page compacte (`ui::two`) : Security (Two-factor et Clipboard côte à côte),
+    Organization (Identity et Account key), Sync & backups (Backups et New device) ; à étendre
+    page par page ;
   - essais, captures, notes anglaises de la 0.4.5, CLAUDE.md, DECISIONS.
 
 ## 10/12/2026 soir (lot 70 Billing codé, D-245)

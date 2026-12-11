@@ -7599,7 +7599,16 @@ pub fn profile(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex_col()
         .gap(px(16.))
         .child(head(t, tr("Profile")))
-        .children(profile_sections(s, t, cx))
+        .children({
+            // D-249: Identity beside the account key.
+            let mut v = profile_sections(s, t, cx);
+            if v.len() == 2 {
+                let b = v.pop().unwrap_or_else(div);
+                let a = v.pop().unwrap_or_else(div);
+                v.push(crate::ui::two(a, b));
+            }
+            v
+        })
 }
 
 /// What the organization knows of you (was Settings › Profile): in Settings › Account since
@@ -7612,7 +7621,16 @@ pub fn profile_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div 
         .flex_col()
         .gap(px(16.))
         .child(head(t, tr("Profile")))
-        .children(profile_sections(s, t, cx))
+        .children({
+            // D-249: Identity beside the account key.
+            let mut v = profile_sections(s, t, cx);
+            if v.len() == 2 {
+                let b = v.pop().unwrap_or_else(div);
+                let a = v.pop().unwrap_or_else(div);
+                v.push(crate::ui::two(a, b));
+            }
+            v
+        })
 }
 
 pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div> {

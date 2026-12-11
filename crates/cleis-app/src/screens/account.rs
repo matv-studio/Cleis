@@ -52,7 +52,17 @@ pub fn page(
         .gap(px(16.))
         .child(head)
         .child(account)
-        .children(super::security::sections(s, t, cx))
+        .children({
+            // D-249: the small cards two by two (Two-factor beside Clipboard).
+            let mut v = super::security::sections(s, t, cx).into_iter();
+            let (unlock, two_factor, locking, clipboard) = (
+                v.next().unwrap_or_else(div),
+                v.next().unwrap_or_else(div),
+                v.next().unwrap_or_else(div),
+                v.next().unwrap_or_else(div),
+            );
+            [unlock, locking, crate::ui::two(two_factor, clipboard)]
+        })
         .child(super::erase::account_section(t, cx))
 }
 

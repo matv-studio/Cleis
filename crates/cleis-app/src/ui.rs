@@ -344,6 +344,16 @@ pub fn begin_page(shown: Option<String>) {
     MERGED.with(|m| *m.borrow_mut() = (shown, 0));
 }
 
+/// Two settings cards side by side, each half the width (lot 74, D-249: shorter pages).
+pub fn two(a: Div, b: Div) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(16.))
+        .child(a.flex_1().min_w_0())
+        .child(b.flex_1().min_w_0())
+}
+
 pub fn section_title(t: &Tokens, title: &str) -> Div {
     subs::name_slot(title);
     div()
