@@ -293,14 +293,7 @@ pub fn page(s: &Session, af: &AutofillState, t: &Tokens, cx: &mut Context<CleisA
     let head = div()
         .flex()
         .items_center()
-        .child(
-            div()
-                .flex_1()
-                .text_size(TEXT_XL)
-                .line_height(px(26.))
-                .font_weight(W_STRONG)
-                .child(tr("Keyboard shortcuts")),
-        )
+        .child(crate::ui::page_heading(tr("Keyboard shortcuts")).flex_1())
         .child(
             button("keys-reset-all", t, BtnKind::Ghost, true)
                 .child(tr("Reset all"))

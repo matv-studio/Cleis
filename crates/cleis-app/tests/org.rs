@@ -25,7 +25,7 @@ fn open(cx: &mut TestAppContext, path: &Path) -> (WindowHandle<Root>, Entity<Cle
         let opts = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {
                 origin: Point::default(),
-                size: size(px(1440.), px(900.)),
+                size: size(px(1440.), px(2000.)),
             })),
             ..Default::default()
         };
@@ -71,6 +71,43 @@ fn server(dir: PathBuf) -> (String, String) {
 }
 
 /// Runs syncs until the app has nothing left to do with the server.
+/// Lot 74 (D-249): a settings page holds several former pages; `settings-body` scrolls until
+/// the element `id` shows.
+fn reveal(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) {
+    for _ in 0..40 {
+        let key = gpui_kit::SharedString::from(id.to_owned());
+        let step = cx
+            .update_window(h.into(), move |_, w, _| {
+                let Some(e) = w.try_find(key) else {
+                    return 0.;
+                };
+                if e.visible() {
+                    return 0.;
+                }
+                let body = w.find("settings-body").bounds();
+                if e.bounds().origin.y > body.origin.y {
+                    -200.
+                } else {
+                    200.
+                }
+            })
+            .unwrap();
+        if step == 0. {
+            return;
+        }
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "settings-body",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(step),
+                )),
+                cx,
+            )
+        });
+    }
+}
+
 fn window_has(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) -> bool {
     let id = gpui_kit::SharedString::from(id.to_owned());
     cx.update_window(h.into(), move |_, w, _| w.try_find(id).is_some())
@@ -462,6 +499,7 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     let _ = lea_id;
     act(cx, lh, |w, cx| w.click("tab-Settings", cx));
     act(cx, lh, |w, cx| w.click("set-Members", cx));
+    reveal(cx, lh, &format!("more-{hugo_id0}"));
     act(cx, lh, |w, cx| w.click(format!("more-{hugo_id0}"), cx));
     assert!(!window_has(cx, lh, &format!("transfer-{hugo_id0}")));
     act(cx, lh, |w, cx| w.click(format!("mksuper-{hugo_id0}"), cx));
@@ -515,7 +553,8 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     // Settings › Spaces: a space renamed and an empty one deleted.
-    act(cx, lh, |w, cx| w.click("set-Spaces", cx));
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    reveal(cx, lh, &format!("rename-{general}"));
     act(cx, lh, |w, cx| w.click(format!("rename-{general}"), cx));
     act(cx, lh, |w, cx| {
         w.click("rename-space", cx);
@@ -565,6 +604,7 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     let hugo_id = session(cx, &hugo, |s| s.org.as_ref().unwrap().m.member);
     act(cx, lh, |w, cx| w.click("tab-Settings", cx));
     act(cx, lh, |w, cx| w.click("set-Members", cx));
+    reveal(cx, lh, &format!("more-{hugo_id}"));
     act(cx, lh, |w, cx| w.click(format!("more-{hugo_id}"), cx));
     act(cx, lh, |w, cx| w.click(format!("revoke-{hugo_id}"), cx));
     act(cx, lh, |w, cx| w.click("confirm-ok", cx));
@@ -576,7 +616,7 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     });
 
     // Re-encryption from Settings › Encryption, to end-to-end.
-    act(cx, lh, |w, cx| w.click("set-Encryption", cx));
+    act(cx, lh, |w, cx| w.click("set-Security policy", cx));
     session(cx, &lea, |s| {
         assert!(s.org.as_ref().unwrap().state.as_ref().unwrap().spaces[0].needs_rekey)
     });
@@ -707,7 +747,7 @@ fn sms_second_step(cx: &mut TestAppContext) {
     cx.run_until_parked();
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     // The organization's Profile page (D-176, out of Account).
-    act(cx, h, |w, cx| w.click("set-Profile", cx));
+    act(cx, h, |w, cx| w.click("set-Server", cx));
     act(cx, h, |w, cx| w.click("second-step-set", cx));
     act(cx, h, |w, cx| w.click("srv-method-1", cx));
     act(cx, h, |w, cx| {
@@ -840,16 +880,20 @@ fn refused_changes_and_moves(cx: &mut TestAppContext) {
     // Mockup 46f (D-101): Settings › Spaces, General unfolded; Lea takes from Hugo the editing
     // and the showing of passwords there (his role keeps both elsewhere). An administrator's
     // boxes cannot be clicked.
-    act(cx, lh, |w, cx| w.click("set-Spaces", cx));
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    reveal(cx, lh, &format!("space-row-{general}"));
     act(cx, lh, |w, cx| w.click(format!("space-row-{general}"), cx));
     assert!(window_has(cx, lh, &format!("sm-edit-{general}-{hugo_id}")));
+    reveal(cx, lh, &format!("sm-edit-{general}-{lea_id}"));
     act(cx, lh, |w, cx| {
         w.click(format!("sm-edit-{general}-{lea_id}"), cx)
     });
+    reveal(cx, lh, &format!("sm-edit-{general}-{hugo_id}"));
     act(cx, lh, |w, cx| {
         w.click(format!("sm-edit-{general}-{hugo_id}"), cx)
     });
     sync(cx, &lea);
+    reveal(cx, lh, &format!("sm-show-{general}-{hugo_id}"));
     act(cx, lh, |w, cx| {
         w.click(format!("sm-show-{general}-{hugo_id}"), cx)
     });
@@ -887,6 +931,7 @@ fn refused_changes_and_moves(cx: &mut TestAppContext) {
         );
     });
     // Given back: Edit again.
+    reveal(cx, lh, &format!("sm-edit-{general}-{hugo_id}"));
     act(cx, lh, |w, cx| {
         w.click(format!("sm-edit-{general}-{hugo_id}"), cx)
     });
@@ -1603,6 +1648,7 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
     // D-98: Lea, Super Admin, deletes the organization; the folder keeps only the mark and
     // Hugo's app forgets it at its next sync.
     act(cx, lh, |w, cx| w.click("set-Server", cx));
+    reveal(cx, lh, "del-org");
     act(cx, lh, |w, cx| {
         w.click("del-org", cx);
     });

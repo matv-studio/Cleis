@@ -304,6 +304,46 @@ pub fn section(t: &Tokens) -> Div {
     }
 }
 
+/// A page's title in Settings (lot 74, D-249): pages merged into one (Security, People…) draw
+/// their own heads; the first takes the name shown in the navigation, the next ones become the
+/// page's parts (a smaller title).
+pub fn page_heading(text: impl Into<SharedString>) -> Div {
+    let (n, over) = MERGED.with(|m| {
+        let mut m = m.borrow_mut();
+        let n = m.1;
+        m.1 += 1;
+        (n, m.0.clone())
+    });
+    let text: SharedString = match (n, over) {
+        (0, Some(o)) => o.into(),
+        _ => text.into(),
+    };
+    if n == 0 {
+        div()
+            .text_size(TEXT_XL)
+            .line_height(px(26.))
+            .font_weight(W_STRONG)
+            .child(text)
+    } else {
+        div()
+            .pt(px(12.))
+            .text_size(TEXT_LG)
+            .line_height(px(24.))
+            .font_weight(W_STRONG)
+            .child(text)
+    }
+}
+
+thread_local! {
+    static MERGED: std::cell::RefCell<(Option<String>, usize)> =
+        const { std::cell::RefCell::new((None, 0)) };
+}
+
+/// Begins a Settings page: its shown name replaces the first head (`page_heading`).
+pub fn begin_page(shown: Option<String>) {
+    MERGED.with(|m| *m.borrow_mut() = (shown, 0));
+}
+
 pub fn section_title(t: &Tokens, title: &str) -> Div {
     subs::name_slot(title);
     div()

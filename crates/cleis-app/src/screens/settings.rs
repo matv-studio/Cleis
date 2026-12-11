@@ -15,18 +15,35 @@ use gpui_kit::{Context, Div, SharedString, div, px};
 // Account holds what Security was (27/11/2026, mockups 39a, 39b). 01/12/2026 (D-176): the
 // pages reordered, each card a sub-section in the navigation; Navigation out of Preferences
 // (shown as General), the organization's profile on the organization's own page.
-const ACCOUNT: [(&str, &str); 8] = [
-    ("cloud", "Account"),
-    ("laptop", "Devices"),
-    ("gear", "Preferences"),
-    ("tabs", "Navigation"),
-    ("fill", "Autofill"),
-    // Mockup 38: every keyboard shortcut, the system-wide ones included.
-    ("keyboard", "Shortcuts"),
+const ACCOUNT: [(&str, &str); 6] = [
+    // Lot 74 (D-249, mockup 74i): Account is shown as Security and holds Devices; General
+    // (Preferences) holds Navigation and Keyboard shortcuts.
+    ("shield", "Account"),
     ("sync", "Sync & backups"),
+    ("gear", "Preferences"),
+    ("fill", "Autofill"),
     // 0.3.0 (mockup Settings-Calendar): the week, the layers From Cleis.
     ("calendar", "Calendar"),
+    ("keyboard", "Shortcuts"),
 ];
+
+/// The page shown is `name` (its old ids included, `canonical`).
+pub fn on_page(s: &Session, name: &str) -> bool {
+    canonical(s.settings_page, s.org.is_some()) == name
+}
+
+/// Lot 74 (D-249, mockup 74i): the pages merged into another; an old id still opens its page.
+pub fn canonical(page: &'static str, has_org: bool) -> &'static str {
+    match page {
+        "Devices" | "Security" => "Account",
+        "Navigation" | "Shortcuts" => "Preferences",
+        ORG_PROFILE | "Organization" if has_org => "Server",
+        p if p == super::org::SYNC_PAGE => "Server",
+        "Spaces" => "Members",
+        "Encryption" => "Security policy",
+        p => p,
+    }
+}
 
 /// Pages of the navigation: `(group, organization key, [(icon, name)])`. Without an
 /// organization, Import & export stays under My account with a page to join one (D-54); with
@@ -37,7 +54,11 @@ pub(crate) type Group = (String, Option<String>, Vec<(&'static str, &'static str
 pub const ORG_PROFILE: &str = "Profile";
 
 pub(crate) fn groups(s: &Session) -> Vec<Group> {
-    let mut account: Vec<_> = ACCOUNT.to_vec();
+    let mut account: Vec<_> = ACCOUNT
+        .iter()
+        .copied()
+        .filter(|p| p.1 != "Shortcuts")
+        .collect();
     // Lot 4 (D-157): the protection of the Library's files, with the Library shown.
     if s.prefs.tabs.library {
         account.push(("folder", "Library files"));
@@ -50,25 +71,18 @@ pub(crate) fn groups(s: &Session) -> Vec<Group> {
     }
     let mut out = vec![(tr("My account").into(), None, account)];
     for o in s.all_orgs() {
-        let mut org = vec![("user", ORG_PROFILE)];
+        // Lot 74 (D-249, mockup 74i): Organization (the profile, the server, its backups),
+        // People (members, spaces), Security (policy, encryption), Calendar, Mailbox, Billing.
+        let mut org = vec![("server", "Server")];
         if o.can(cleis_core::org::Perm::Manage) {
             org.extend([
                 ("users", "Members"),
-                ("folder", "Spaces"),
-                ("calendar", super::outside::ORG_CALENDAR),
-                ("users", super::org_contacts::ORG_CONTACTS),
                 ("shield", "Security policy"),
-                ("key", "Encryption"),
+                ("calendar", super::outside::ORG_CALENDAR),
+                ("mail", super::org_contacts::ORG_CONTACTS),
+                // Lot 70 (D-245, mockup 70h): the company's billing, for its admins.
+                ("receipt", "Billing"),
             ]);
-        }
-        org.push(("server", "Server"));
-        // Lot 70 (D-245, mockup 70h): the company's billing, for its admins.
-        if o.can(cleis_core::org::Perm::Manage) {
-            org.push(("receipt", "Billing"));
-        }
-        // D-115 (mockup 50f): its backups on a page of its own, with the Backups right (D-67).
-        if o.can(cleis_core::org::Perm::Backups) {
-            org.push(("sync", super::org::SYNC_PAGE));
         }
         org.push(("upload", super::import::ORG_PAGE));
         out.push((o.m.name.clone(), Some(o.m.key()), org));
@@ -82,11 +96,14 @@ pub(crate) fn shown_name(name: &str) -> &str {
         n if n == super::import::ORG_PAGE => "Import & export",
         n if n == super::org::SYNC_PAGE => "Sync & backups",
         n if n == super::outside::ORG_CALENDAR => "Calendar",
-        n if n == super::org_contacts::ORG_CONTACTS => "Contacts",
+        n if n == super::org_contacts::ORG_CONTACTS => "Mailbox",
         "Preferences" => "General",
         "Shortcuts" => "Keyboard shortcuts",
         "Library files" => "Library",
-        "Server" => "Server",
+        "Account" => "Security",
+        "Server" => "Organization",
+        "Members" => "People",
+        "Security policy" => "Security",
         n => n,
     }
 }
@@ -118,30 +135,45 @@ pub fn page(
         .org
         .as_ref()
         .is_some_and(|o| o.can(cleis_core::org::Perm::Backups));
-    let body = match s.settings_page {
+    let has_org = s.org.is_some();
+    let current_page = canonical(s.settings_page, has_org);
+    crate::ui::begin_page(Some(crate::i18n::tr_owned(shown_name(current_page))));
+    let body = match current_page {
         "Autofill" => autofill(s, s.ax_state, t, cx),
-        "Shortcuts" => super::keys::page(s, af, t, cx),
         "Calendar" => super::agenda::settings_page(s, t, cx),
         "Library files" => super::lib_files::settings_page(s, t, cx),
         "Import & export" => super::import::page(s, t, cx),
         p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
-        "Security" => super::account::page(s, s.account_pick, hosts, t, cx),
-        p if p == super::org::SYNC_PAGE && manage => super::org::sync_page(s, path, t, cx),
         "Sync & backups" => super::sync::page(s, t, s.sync_menu, cx),
-        "Account" => super::account::page(s, s.account_pick, hosts, t, cx),
-        "Members" => super::org::members(s, t, cx),
-        "Navigation" => navigation_page(s, &s.prefs, t, cx),
-        ORG_PROFILE => super::org::profile_page(s, t, cx),
-        "Spaces" => super::org::spaces(s, t, cx),
+        "Account" => merged([
+            super::account::page(s, s.account_pick, hosts, t, cx),
+            super::devices::page(s, path, t, cx),
+        ]),
+        "Members" => merged([super::org::members(s, t, cx), super::org::spaces(s, t, cx)]),
         p if p == super::outside::ORG_CALENDAR => super::outside::org_calendar_page(s, t, cx),
         p if p == super::org_contacts::ORG_CONTACTS => super::org_contacts::page(s, t, cx),
-        "Devices" => super::devices::page(s, path, t, cx),
-        "Security policy" => super::org::policy(s, t, cx),
-        "Encryption" => super::org::encryption(s, t, cx),
+        "Security policy" => merged([
+            super::org::policy(s, t, cx),
+            super::org::encryption(s, t, cx),
+        ]),
+        "Server" if has_org => {
+            let mut parts = vec![
+                super::org::profile_page(s, t, cx),
+                super::org::server(s, t, cx),
+            ];
+            if manage {
+                parts.push(super::org::sync_page(s, path, t, cx));
+            }
+            merged(parts)
+        }
         "Server" | "Organization" => super::org::server(s, t, cx),
         "Billing" => super::bill_rates::settings_page(s, t, cx),
         "Add an organization" => super::org::join_page(s, t, cx),
-        _ => preferences(s, &s.prefs, s.pref_menu, t, cx).children(updates),
+        _ => merged([
+            preferences(s, &s.prefs, s.pref_menu, t, cx).children(updates),
+            navigation_page(s, &s.prefs, t, cx),
+            super::keys::page(s, af, t, cx),
+        ]),
     };
     let subs = crate::ui::subs::end();
     let current = if subs.len() > 1 {
@@ -176,7 +208,7 @@ pub fn page(
                 .child(group),
         );
         for (ico, name) in pages {
-            let active = shown && s.settings_page == name;
+            let active = shown && current_page == name;
             // 03/12/2026: the page left fades its highlight out and rolls its contents up;
             // the page chosen fades in and unrolls them (marks of the click, `go_to_page`).
             let left_since = leaving(s, &format!("fold-subs-{name}")).filter(|_| shown && !active);
@@ -287,7 +319,7 @@ pub fn page(
                 .pt(px(24.))
                 .pb(px(40.))
                 .child(crate::ui::page_in(
-                    format!("settings-{}", s.settings_page),
+                    format!("settings-{current_page}"),
                     div()
                         .max_w(px(960.))
                         .mx_auto()
@@ -299,6 +331,12 @@ pub fn page(
             t,
             cx,
         ))
+}
+
+/// Pages shown as one (lot 74, D-249): one under the other, the next ones' heads smaller
+/// (`ui::page_heading`).
+fn merged(parts: impl IntoIterator<Item = Div>) -> Div {
+    div().flex().flex_col().gap(px(16.)).children(parts)
 }
 
 fn toggle(
@@ -686,11 +724,7 @@ fn preferences(
         .flex_col()
         .gap(px(16.))
         .child(
-            div()
-                .text_size(TEXT_XL)
-                .line_height(px(26.))
-                .font_weight(W_STRONG)
-                .child(tr("General")),
+            crate::ui::page_heading(tr("General")),
         )
         // Mockup 49d: Appearance first (the folder lines, the language and the currency
         // there too), Startup second, Navigation third.
@@ -992,13 +1026,7 @@ fn navigation_page(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<Cl
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(
-            div()
-                .text_size(TEXT_XL)
-                .line_height(px(26.))
-                .font_weight(W_STRONG)
-                .child(tr("Navigation")),
-        )
+        .child(crate::ui::page_heading(tr("Navigation")))
         .child(navigation_section(s, p, t, cx))
         // 01/12/2026: the sidebar's shortcuts in a card of their own.
         .child(
@@ -2396,9 +2424,12 @@ impl CleisApp {
     /// Settings: the page `name` shown, its body from the top; the navigation's highlight and
     /// sub-sections move from the page left (03/12/2026).
     pub fn go_to_page(&mut self, name: &'static str, cx: &mut Context<Self>) {
-        let Some(old) = self.session().map(|s| s.settings_page) else {
+        let Some((old, has_org)) = self.session().map(|s| (s.settings_page, s.org.is_some()))
+        else {
             return;
         };
+        let name = canonical(name, has_org);
+        let old = canonical(old, has_org);
         if old != name {
             self.mark_leaving(format!("fold-subs-{old}"), cx);
             self.mark_leaving(format!("unfold-subs-{name}"), cx);

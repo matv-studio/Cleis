@@ -190,11 +190,7 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
         .flex_col()
         .gap(px(16.))
         .child(
-            div()
-                .text_size(TEXT_XL)
-                .line_height(px(26.))
-                .font_weight(W_STRONG)
-                .child(tr("Devices")),
+            crate::ui::page_heading(tr("Devices")),
         )
         .child(
             section(t)

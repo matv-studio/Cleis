@@ -188,7 +188,8 @@ impl CleisApp {
     /// drawing, with the window).
     pub fn ensure_sending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        if s.tab != crate::app::Tab::Settings || s.settings_page != "Server" || !shown(s) {
+        if s.tab != crate::app::Tab::Settings || !super::settings::on_page(s, "Server") || !shown(s)
+        {
             return;
         }
         let Some(o) = s.org.as_mut() else { return };

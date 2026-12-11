@@ -53,7 +53,7 @@ pub fn render(
     {
         crate::ui::subs::begin(&super::settings::page_key(s));
     }
-    let update_section = matches!(&app.phase, Phase::Main(s) if s.tab == Tab::Settings && s.settings_page == "Preferences")
+    let update_section = matches!(&app.phase, Phase::Main(s) if s.tab == Tab::Settings && super::settings::on_page(s, "Preferences"))
         .then(|| super::update::section_of(app, &t, cx));
     crate::ui::subs::pause();
     // Settings › Autofill on a Mac: whether Accessibility works (asked only there).

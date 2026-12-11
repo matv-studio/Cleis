@@ -3412,6 +3412,21 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ne les compte plus), les autres glissent à leur place. Mouvements réduits du système : rien ne
   s'anime.
 
+- **D-249 (11/12/2026, maquettes 74a–74l validées à 11:56) — réglages raccourcis, une page
+  Accounts, Sync & backups en tableau.** Navigation (74i) : My account = Security (ex-Account,
+  avec Devices), Accounts, Sync & backups, General (avec Navigation et Keyboard shortcuts),
+  Autofill, Calendar, Library, Import & export ; organisation = Organization (profil du membre,
+  serveur, sauvegardes), People (membres, espaces), Security (politique, chiffrement), Calendar,
+  Mailbox (ex-Contacts), Billing, Import & export. Les ids internes restent (`Account`,
+  `Preferences`, `Server`, `Members`, `Security policy`) : `settings::canonical` ramène les
+  anciens (`Devices`, `Navigation`, `Spaces`…) à leur page, `on_page` les compare ; pages réunies
+  par `merged`, le premier titre prend le nom montré, les suivants sont des titres de partie
+  (`ui::page_heading`, `begin_page`). Une seule page Accounts : un compte extérieur (Microsoft,
+  Google, GitHub, NAS) servi pour ce qui est coché ; Cleis ne demande pas pro ou perso (réponse
+  de l'utilisateur). Les calendriers d'un compte dont le propriétaire n'est pas le compte (Graph
+  `owner`, Google rôle autre que *owner*) ne sont ni partagés aux membres ni comptés comme ceux de
+  la personne (remarque du 11/12 12:19).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

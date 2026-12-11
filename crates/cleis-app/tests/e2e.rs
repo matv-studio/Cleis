@@ -425,7 +425,8 @@ fn first_launch_creates_vault(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("fav", cx));
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     // The tabs are on the Navigation page (D-176).
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     act(cx, h, |w, cx| w.click("tab-contacts", cx));
     whole_lock(cx, &app);
     act(cx, h, |w, cx| w.click("lock", cx));
@@ -471,7 +472,8 @@ fn autofill_settings_and_quick_access(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("method-Typing", cx));
     act(cx, h, |w, cx| w.click("speed-Slow", cx));
     // Mockup 38: the system-wide shortcuts are in Settings › Shortcuts.
-    act(cx, h, |w, cx| w.click("set-Shortcuts", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Everywhere", cx));
     act(cx, h, |w, cx| w.click("qa-keys", cx));
     act(cx, h, |w, cx| w.press("ctrl-shift-k", cx));
     app.read_with(cx, |a, _| match &a.phase {
@@ -1843,6 +1845,43 @@ Camille,Dubois,,camille@example-print.com,,Example Print,\n",
 }
 
 /// Whether an element with this id is drawn.
+/// Lot 74 (D-249): a settings page holds several former pages; `settings-body` scrolls until
+/// the element `id` shows.
+fn reveal(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) {
+    for _ in 0..40 {
+        let key = gpui_kit::SharedString::from(id.to_owned());
+        let step = cx
+            .update_window(h.into(), move |_, w, _| {
+                let Some(e) = w.try_find(key) else {
+                    return 0.;
+                };
+                if e.visible() {
+                    return 0.;
+                }
+                let body = w.find("settings-body").bounds();
+                if e.bounds().origin.y > body.origin.y {
+                    -200.
+                } else {
+                    200.
+                }
+            })
+            .unwrap();
+        if step == 0. {
+            return;
+        }
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "settings-body",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(step),
+                )),
+                cx,
+            )
+        });
+    }
+}
+
 fn window_has(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str) -> bool {
     let id = gpui_kit::SharedString::from(id.to_owned());
     cx.update_window(h.into(), move |_, w, _| w.try_find(id).is_some())
@@ -2448,7 +2487,9 @@ fn vault_tabs_and_two_organizations(cx: &mut TestAppContext) {
         cleis_app::demo::second_org(s);
     });
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
+    reveal(cx, h, "vault-tabs");
     act(cx, h, |w, cx| w.click("vault-tabs", cx));
     read(cx, &|s| {
         assert!(s.prefs.vault_tabs);
@@ -2511,7 +2552,9 @@ fn vault_tabs_and_two_organizations(cx: &mut TestAppContext) {
     });
 
     // Off again: one Vault tab with everything.
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
+    reveal(cx, h, "vault-tabs");
     act(cx, h, |w, cx| w.click("vault-tabs", cx));
     act(cx, h, |w, cx| w.click("tab-Vault", cx));
     read(cx, &|s| {
@@ -2619,7 +2662,9 @@ fn server_address_and_activity_tab(cx: &mut TestAppContext) {
         assert!(!o.m.pins.is_empty(), "same key, still pinned");
     });
 
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     act(cx, h, |w, cx| w.click("tab-activity", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -2764,9 +2809,11 @@ fn sidebar_sections_and_shortcuts(cx: &mut TestAppContext) {
 
     // Vault tabs on: Renew soon (off by default since 27/11/2026) shown in the personal vault only.
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
+    reveal(cx, h, "vault-tabs");
     act(cx, h, |w, cx| w.click("vault-tabs", cx));
-    settings_bottom(cx, h, "vault-tabs");
+    reveal(cx, h, "sc-personal-2");
     act(cx, h, |w, cx| w.click("sc-personal-2", cx));
     act(cx, h, |w, cx| w.click("tab-vault-personal", cx));
     let has = |cx: &mut TestAppContext, id: &str| {
@@ -2789,8 +2836,10 @@ fn sidebar_sections_and_shortcuts(cx: &mut TestAppContext) {
 
     // The same everywhere: one choice for every vault.
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     settings_bottom(cx, h, "settings-body");
+    reveal(cx, h, "shortcuts-same");
     act(cx, h, |w, cx| w.click("shortcuts-same", cx));
     act(cx, h, |w, cx| w.click("sc-all-1", cx));
     act(cx, h, |w, cx| w.click(format!("tab-vault-{acme}"), cx));
@@ -3423,8 +3472,10 @@ fn split_shortcuts_start_in_and_password_menu(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "f-all"));
     assert!(!window_has(cx, h, "fv-personal-1"));
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     settings_bottom(cx, h, "settings-body");
+    reveal(cx, h, "shortcuts-same");
     act(cx, h, |w, cx| w.click("shortcuts-same", cx));
     // Per vault: All items is the vault's own name, so only two tags each.
     assert!(window_has(cx, h, "sc-personal-1"));
@@ -3449,10 +3500,12 @@ fn split_shortcuts_start_in_and_password_menu(cx: &mut TestAppContext) {
 
     // Start in: with vault tabs, the organization's tab is offered and used at the next unlock.
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     // The tabs' rows (Library since 30/11/2026) put the switch lower: down to it.
     settings_down(cx, h, "settings-body", -4000.);
     settings_down(cx, h, "settings-body", 300.);
+    reveal(cx, h, "vault-tabs");
     act(cx, h, |w, cx| w.click("vault-tabs", cx));
     // Startup is on the General page (D-176).
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
@@ -3771,7 +3824,8 @@ fn keyboard_shortcuts(cx: &mut TestAppContext) {
         })
     };
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Shortcuts", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Everywhere", cx));
     // Duplicate on Ctrl+Shift+D.
     act(cx, h, |w, cx| w.click("duplicate-keys", cx));
     act(cx, h, |w, cx| w.press("ctrl-shift-d", cx));
@@ -4177,7 +4231,8 @@ fn account_page_holds_security(cx: &mut TestAppContext) {
     settings_bottom(cx, h, "open-code");
     assert!(window_has(cx, h, "erase-account"));
     // One vault: no tab of its own to offer.
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     assert!(!window_has(cx, h, "vault-tabs"));
     // Signed in to GitHub: Revoke access appears; Sync & backups no longer offers GitHub.
     act(cx, h, |w, cx| w.click("set-Account", cx));
@@ -4469,8 +4524,10 @@ fn organization_view_targets(cx: &mut TestAppContext) {
     });
     // The grid of Preferences hides Birthdays soon.
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     settings_bottom(cx, h, "settings-body");
+    reveal(cx, h, "sc-contacts-2");
     act(cx, h, |w, cx| w.click("sc-contacts-2", cx));
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
     assert!(!window_has(cx, h, "cf-bday"));
@@ -4963,13 +5020,14 @@ fn show_filters_preferences_and_backups(cx: &mut TestAppContext) {
     for id in ["folder-lines", "lang", "currency", "start"] {
         assert!(window_has(cx, h, id), "{id}");
     }
-    // 01/12/2026 (D-176): the tabs and the sidebar's shortcuts on a page of their own; each
-    // card of a page is a sub-section under its name, a click goes to it and outlines it.
-    assert!(!window_has(cx, h, "navigation-title"));
+    // Lot 74 (D-249): the tabs and the sidebar's shortcuts back on General, under it; each card
+    // of a page is a sub-section under its name, a click goes to it and outlines it.
+    assert!(window_has(cx, h, "navigation-title"));
     assert!(window_has(cx, h, "sub-Appearance") && window_has(cx, h, "sub-Updates"));
     act(cx, h, |w, cx| w.click("sub-Startup", cx));
     assert_eq!(cleis_app::ui::subs::flashing().as_deref(), Some("Startup"));
-    act(cx, h, |w, cx| w.click("set-Navigation", cx));
+    act(cx, h, |w, cx| w.click("set-Preferences", cx));
+    act(cx, h, |w, cx| w.click("sub-Tabs", cx));
     assert!(window_has(cx, h, "navigation-title") && window_has(cx, h, "sub-Sidebar shortcuts"));
     act(cx, h, |w, cx| w.click("set-Preferences", cx));
     // 02/12/2026: the Notifications card grew a line; Startup is brought into view first.
@@ -5321,9 +5379,8 @@ fn organization_sync_page(cx: &mut TestAppContext) {
         !window_has(cx, h, "org-backup-now"),
         "My account's page only"
     );
-    act(cx, h, |w, cx| {
-        w.click("set-Organization sync & backups", cx)
-    });
+    act(cx, h, |w, cx| w.click("set-Server", cx));
+    act(cx, h, |w, cx| w.click("sub-History", cx));
     assert!(window_has(cx, h, "org-sync-page") && window_has(cx, h, "org-backup-now"));
     assert!(window_has(cx, h, "obk-restore-4") && !window_has(cx, h, "obk-restore-5"));
     act(cx, h, |w, cx| w.click("obk-more", cx));
@@ -10431,7 +10488,8 @@ fn devices_of_the_vault(cx: &mut TestAppContext) {
     let me = cleis_app::screens::devices::this_device(&path);
     assert!(cleis_app::screens::devices::id_path(&path).exists());
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
-    act(cx, h, |w, cx| w.click("set-Devices", cx));
+    act(cx, h, |w, cx| w.click("set-Account", cx));
+    act(cx, h, |w, cx| w.click("sub-This vault", cx));
     assert!(window_has(cx, h, "device-0") && window_has(cx, h, "device-2"));
     assert!(!window_has(cx, h, "forget-device-0"), "not this one");
     app.read_with(cx, |a, _| {

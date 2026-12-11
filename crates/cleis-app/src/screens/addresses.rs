@@ -332,7 +332,7 @@ impl CleisApp {
     pub fn ensure_addresses(&mut self, cx: &mut Context<Self>) {
         let demo = self.demo;
         let Some(s) = self.session() else { return };
-        if s.tab != crate::app::Tab::Settings || s.settings_page != "Server" {
+        if s.tab != crate::app::Tab::Settings || !super::settings::on_page(s, "Server") {
             return;
         }
         let Some(o) = s.org.as_mut() else { return };

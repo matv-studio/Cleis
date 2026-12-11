@@ -739,4 +739,8 @@ exactement ceci (seul le numéro de version change) :
   dessinent `drawn(s)` (cartes qui s'effacent comprises), les essais lisent `shown_titles` (sans
   elles) ; une carte absente d'une fenêtre d'essai après un filtre : attendre 250 ms réels puis
   redessiner (`calendar_hours_double_click_sweep_and_filter`). `Flip::leave` / `cold`.
-
+- Réglages réunis (D-249) : un id de page ancien reste valable (`settings::canonical`) ; pour
+  savoir la page montrée, `settings::on_page(s, "Server")`, jamais `s.settings_page == …`. Un
+  titre de page passe par `ui::page_heading`. Essais : les pages sont plus longues,
+  `reveal(cx, h, id)` fait défiler `settings-body` jusqu'à l'élément ; fenêtre de `tests/org.rs`
+  haute de 2000 px.

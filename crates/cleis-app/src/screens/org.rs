@@ -504,14 +504,7 @@ pub(crate) fn head(t: &Tokens, title: &str) -> Div {
         .flex()
         .items_center()
         .gap(px(12.))
-        .child(
-            div()
-                .flex_1()
-                .text_size(TEXT_XL)
-                .line_height(px(26.))
-                .font_weight(W_STRONG)
-                .child(crate::i18n::tr_owned(title)),
-        )
+        .child(crate::ui::page_heading(crate::i18n::tr_owned(title)).flex_1())
         .text_color(t.text)
 }
 
@@ -3184,13 +3177,7 @@ pub fn sync_page(
         .items_center()
         .gap(px(8.))
         .min_h(px(32.))
-        .child(
-            div()
-                .text_size(TEXT_XL)
-                .line_height(px(26.))
-                .font_weight(W_STRONG)
-                .child(tr("Sync & backups")),
-        )
+        .child(crate::ui::page_heading(tr("Sync & backups")))
         .child(
             chip(t, Tone::Neutral, o.m.name.clone(), false)
                 .child(icon("users", 12., t.text_muted))
@@ -5295,7 +5282,7 @@ impl CleisApp {
         }
         // Devices are fetched when their page is shown.
         let want_devices = self.session().is_some_and(|s| {
-            s.settings_page == "Devices"
+            super::settings::on_page(s, "Account")
                 && s.org
                     .as_ref()
                     .is_some_and(|o| o.ui.devices.is_none() && !o.ui.devices_busy)
@@ -5305,7 +5292,7 @@ impl CleisApp {
         }
         // Hosted server: its state and addresses, read when the Server page is shown.
         let want_host = self.session().is_some_and(|s| {
-            s.settings_page == "Server"
+            super::settings::on_page(s, "Server")
                 && s.org.as_ref().is_some_and(|o| {
                     o.local.host_dir.is_some() && o.ui.host.is_none() && !o.ui.host_busy
                 })

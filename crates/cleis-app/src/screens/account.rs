@@ -40,11 +40,7 @@ pub fn page(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
-    let head = div()
-        .text_size(TEXT_XL)
-        .line_height(px(26.))
-        .font_weight(W_STRONG)
-        .child(tr("Account"));
+    let head = crate::ui::page_heading(tr("Account"));
     let account = if signed_in(s) {
         signed(s, t, cx)
     } else {
