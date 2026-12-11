@@ -912,8 +912,9 @@ fn preferences(
                         )),
                 )
         )
-        // 01/12/2026: the language and the currency in a card of their own.
-        .child(
+        // 01/12/2026: the language and the currency in a card of their own; D-249: beside
+        // the notifications.
+        .child(crate::ui::two(
             section(t)
                 .child(section_title(t, tr("Language & region")))
                 .child(
@@ -947,9 +948,7 @@ fn preferences(
                             cx,
                         )),
                 ),
-        )
-        // D-179: what Cleis tells by itself.
-        .child(
+            // D-179: what Cleis tells by itself.
             section(t)
                 .child(section_title(t, tr("Notifications")))
                 .child(
@@ -991,7 +990,7 @@ fn preferences(
                             cx,
                         )),
                 ),
-        )
+        ))
         .child(
             section(t)
                 .child(section_title(t, tr("Startup")))

@@ -51,8 +51,8 @@ mettre à jour (sortes `b…` de Billing).
     quand Write tasks est allumé, `outside::form_task_calendar`). 74c fait : écriture en un clic depuis
     le volet du Calendar (`outside::write_toggle`, id `cal-acc-write-<adresse>`) ;
   - 74k : fait (Main sur chaque principal, cinq icônes Keeps qui ouvrent le menu de la place,
-    Backups et New device côte à côte). Reste 74l : Add a place qui propose les comptes de
-    Accounts ;
+    Backups et New device côte à côte). 74l fait : Add a place propose d'abord les comptes déjà
+    connectés (`add-acc-<n>`, `vault_to_account`) ;
   - mise en page compacte (`ui::two`) : Security (Two-factor et Clipboard côte à côte),
     Organization (Identity et Account key), Sync & backups (Backups et New device) ; à étendre
     page par page ;

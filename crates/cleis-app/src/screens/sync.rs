@@ -356,10 +356,48 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                 }))
                 .test_support()
         };
+        // Mockup 74l: the accounts already connected that can hold the vault, first.
+        let mut from_accounts = vec![];
+        for (n, c) in super::accounts::cards(s).into_iter().enumerate() {
+            let p = match c.kind {
+                super::accounts::Kind::Microsoft => cleis_core::outside::Provider::Microsoft,
+                super::accounts::Kind::Google => cleis_core::outside::Provider::Google,
+                _ => continue,
+            };
+            if !c.calendar || !c.stored.is_empty() {
+                continue;
+            }
+            let store = if p == cleis_core::outside::Provider::Microsoft {
+                "OneDrive"
+            } else {
+                "Google Drive"
+            };
+            let a = c.address.clone();
+            from_accounts.push(
+                menu_item(
+                    SharedString::from(format!("add-acc-{n}")),
+                    t,
+                    Some("cloud"),
+                    format!("{} · {store}", c.address),
+                    false,
+                )
+                .tooltip(tip(tr("From your Accounts: no new sign-in")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.place_menu = None;
+                    }
+                    this.vault_to_account(p, &a, cx)
+                }))
+                .test_support(),
+            );
+        }
+        let has_accounts = !from_accounts.is_empty();
         let menu = menu_box(t)
             .top(px(32.))
             .right_0()
-            .w(px(240.))
+            .w(px(360.))
+            .children(from_accounts)
+            .when(has_accounts, |d| d.child(div().h(px(1.)).my(px(4.)).bg(t.line)))
             .child(item(
                 "add-gdrive",
                 "cloud",
