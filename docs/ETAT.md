@@ -23,7 +23,7 @@ mettre à jour (sortes `b…` de Billing).
   calendrier ajouté dans Outlook apparaît).
 
 **Lot 74 en cours (maquettes 74a–74l validées à 11:56)**
-- Fait localement, à pousser : page Settings › Accounts (`screens/accounts.rs`) : une carte par
+- Poussé (`c442117`, `9119cee`) : page Settings › Accounts (`screens/accounts.rs`) : une carte par
   compte (calendrier et/ou stockage du coffre), Sync & backups (rôle Main / Copy), Calendar Off /
   Read / Read and write en un clic, « New events go to », Write tasks, calendriers du compte,
   Contacts' calendars (interrupteurs ; ceux d'un membre visible dans Team ne sont pas répétés).
