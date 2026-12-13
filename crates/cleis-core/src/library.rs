@@ -581,6 +581,50 @@ pub struct Field {
 /// The title of a row: every table has it, under its own name ("Project", "Subject").
 pub const TITLE: &str = "title";
 
+/// The field holding a project's number (13/12/2026, user's request): the template's `no`,
+/// else one named as a file or project number, in French or English ("Numéro de dossier",
+/// "N° de projet", "Project number", "Job no."), else an ID field.
+pub fn number_field(fields: &[Field]) -> Option<&Field> {
+    fn says_number(name: &str) -> bool {
+        let n = crate::text::fold(name).replace(['°', 'º', '.', ':', '#'], " ");
+        let words: Vec<&str> = n.split_whitespace().collect();
+        let number = name.contains('#')
+            || words
+                .iter()
+                .any(|w| matches!(*w, "numero" | "num" | "number" | "no" | "n" | "nr" | "nb"));
+        let what = words
+            .iter()
+            .any(|w| matches!(*w, "dossier" | "projet" | "project" | "file" | "job"));
+        number && what
+    }
+    fields
+        .iter()
+        .find(|f| f.id == "no")
+        .or_else(|| {
+            fields
+                .iter()
+                .find(|f| f.id != TITLE && says_number(&f.name))
+        })
+        .or_else(|| {
+            fields
+                .iter()
+                .find(|f| matches!(f.kind, FieldKind::AutoId { .. }))
+        })
+}
+
+/// The number a row of `fields` carries in its number field (see `number_field`), empty when
+/// none.
+pub fn number_in(fields: &[Field], cells: &std::collections::BTreeMap<String, Cell>) -> String {
+    let Some(f) = number_field(fields) else {
+        return String::new();
+    };
+    match cells.get(&f.id) {
+        Some(Cell::Number(x)) => format!("{x:.0}"),
+        Some(c) => c.display(&f.kind).trim().to_owned(),
+        None => String::new(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FieldKind {
@@ -3021,5 +3065,65 @@ mod tests {
         let copy = t.copy_as(PageId::new(), "Projects 2", None).unwrap();
         assert_eq!(copy.fields().len(), 2);
         assert_eq!(copy.views().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::*;
+
+    fn field(id: &str, name: &str, kind: FieldKind) -> Field {
+        Field {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            width: None,
+        }
+    }
+
+    #[test]
+    fn project_numbers_found_by_their_names() {
+        let named = |name: &str| {
+            let fields = vec![
+                field(TITLE, "Projet", FieldKind::Text),
+                field("f1", "Client", FieldKind::Text),
+                field("f2", name, FieldKind::Number { decimals: 0 }),
+            ];
+            number_field(&fields).map(|f| f.id.clone())
+        };
+        for n in [
+            "Numéro de dossier",
+            "N° de dossier",
+            "N° dossier",
+            "Numéro de projet",
+            "No. projet",
+            "Project number",
+            "File number",
+            "Job no.",
+            "Project #",
+        ] {
+            assert_eq!(named(n).as_deref(), Some("f2"), "{n}");
+        }
+        for n in [
+            "Numéro de téléphone",
+            "Budget",
+            "Dossier",
+            "Number of pages",
+        ] {
+            assert_eq!(named(n), None, "{n}");
+        }
+        // The template's own `no` comes first.
+        let fields = vec![
+            field("f2", "Numéro de dossier", FieldKind::Text),
+            field("no", "No.", FieldKind::Number { decimals: 0 }),
+        ];
+        assert_eq!(number_field(&fields).unwrap().id, "no");
+        let mut cells = std::collections::BTreeMap::new();
+        cells.insert("no".to_owned(), Cell::Number(2412.));
+        assert_eq!(number_in(&fields, &cells), "2412");
+        let fields = vec![field("f2", "Numéro de dossier", FieldKind::Text)];
+        let mut cells = std::collections::BTreeMap::new();
+        cells.insert("f2".to_owned(), Cell::Text(" 24-031 ".into()));
+        assert_eq!(number_in(&fields, &cells), "24-031");
     }
 }

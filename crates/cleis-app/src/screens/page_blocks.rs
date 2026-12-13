@@ -9,7 +9,7 @@ use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
-use cleis_core::library::{Block, BlockKind, Cell, NodeKind, Place, Target};
+use cleis_core::library::{Block, BlockKind, NodeKind, Place, Target};
 use cleis_core::{PageId, TaskId};
 use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{
@@ -687,7 +687,7 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String, String
             }
             let name = title_of(&s.library, *id);
             // Its number, shown beside the name and searched too (10/12/2026).
-            let no = number_of(n);
+            let no = number_of(&s.library, n);
             (q.is_empty()
                 || cleis_core::text::fold(&name).contains(&q)
                 || (!no.is_empty() && no.contains(&q)))
@@ -698,13 +698,13 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String, String
     v
 }
 
-/// A project's number (its "no" cell), empty when it has none.
-pub fn number_of(n: &Node) -> String {
-    match n.cells.get("no") {
-        Some(Cell::Number(x)) => format!("{x:.0}"),
-        Some(Cell::Text(x)) => x.trim().to_owned(),
-        _ => String::new(),
-    }
+/// A project's number (its table's number field: `no`, a "Numéro de dossier" or "Project
+/// number", 13/12/2026), empty when it has none.
+pub fn number_of(lib: &super::library::LibraryUi, n: &Node) -> String {
+    let Some(table) = n.meta.parent.and_then(|p| lib.nodes.get(&p)) else {
+        return String::new();
+    };
+    cleis_core::library::number_in(&table.fields, &n.cells)
 }
 
 /// The tables one can show in a page.

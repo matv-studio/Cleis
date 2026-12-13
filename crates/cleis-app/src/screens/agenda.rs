@@ -6078,7 +6078,7 @@ pub fn form_dialog(
         let chosen_no = f
             .page
             .and_then(|p| s.library.nodes.get(&p))
-            .map(super::page_blocks::number_of)
+            .map(|n| super::page_blocks::number_of(&s.library, n))
             .unwrap_or_default();
         div()
             .relative()
