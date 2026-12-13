@@ -7724,6 +7724,14 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
             )
         });
     }
+    // Mockup 75d: a text file is a window on it now, taller: all of it in sight.
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "lib-page-scroll",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-300.))),
+            cx,
+        )
+    });
     act(cx, h, |w, cx| w.right_click(notes_block.clone(), cx));
     act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
     assert!(
@@ -7762,6 +7770,14 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
             )
         });
     }
+    // Mockup 75d: a text file is a window on it now, taller: all of it in sight.
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "lib-page-scroll",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-300.))),
+            cx,
+        )
+    });
     act(cx, h, |w, cx| w.right_click(notes_block.clone(), cx));
     act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
     assert!(trashed(cx, notes));
@@ -7810,6 +7826,14 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
             )
         });
     }
+    // Mockup 75d: a text file is a window on it now, taller: all of it in sight.
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "lib-page-scroll",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-300.))),
+            cx,
+        )
+    });
     act(cx, h, |w, cx| w.right_click(notes_block.clone(), cx));
     act(cx, h, |w, cx| w.click("cx-blk-delete", cx));
     app.update(cx, |a, cx| a.empty_lib_trash(cx));
@@ -18455,4 +18479,98 @@ fn health_leaks_and_shared_passwords(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "hchip-only"));
     act(cx, h, |w, cx| w.click("hchip-only-x", cx));
     assert!(!window_has(cx, h, "hchip-only"));
+}
+
+/// Mockup 75d (13/12/2026): a file drawn by Cleis (here Markdown) shows as a window on it in a
+/// page, its height dragged at its bottom edge and its width at its left edge, both kept.
+#[gpui_kit::test]
+fn file_preview_resized_at_its_edges(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::library(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let (notes, md) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let id = |t: &str| {
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == t)
+                .map(|(id, _)| *id)
+                .unwrap()
+        };
+        (id("Notes"), id("crew-notes.md"))
+    });
+    let mut b = cleis_core::library::Block::new(cleis_core::library::BlockKind::File, "");
+    b.target = Some(cleis_core::library::Target::Page(md).key());
+    let bid = b.id.clone();
+    let first = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&notes].blocks.first().map(|b| b.id.clone())
+    });
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            let at = first.map_or(
+                cleis_core::library::Place::End,
+                cleis_core::library::Place::Before,
+            );
+            a.lib_change(notes, |d| d.insert(at, &b).map(|_| ()), cx);
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, notes);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.render_frame(cx));
+    cx.run_until_parked();
+    assert!(
+        window_has(cx, h, &format!("blk-prev-edge-b-{bid}")),
+        "a window on the file"
+    );
+    let view = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&notes]
+                .blocks
+                .iter()
+                .find(|b| b.id == bid)
+                .and_then(|b| b.view.clone())
+        })
+    };
+    let b2 = bid.clone();
+    act(cx, h, |w, cx| w.hover(format!("blk-file-{b2}"), cx));
+    let b3 = bid.clone();
+    act(cx, h, |w, cx| {
+        let edge = w.find(format!("blk-prev-edge-b-{b3}")).bounds();
+        let from = edge.center();
+        let to = gpui_kit::point(from.x, from.y + gpui_kit::px(80.));
+        w.drag(from, to, cx)
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.render_frame(cx));
+    let v = view(cx).unwrap_or_default();
+    let h1 = cleis_app::screens::lib_files::view_height(Some(&v)).expect("a height kept");
+    assert!((380. ..420.).contains(&h1), "{v}");
+    let b4 = bid.clone();
+    act(cx, h, |w, cx| w.hover(format!("blk-file-{b4}"), cx));
+    let b5 = bid.clone();
+    act(cx, h, |w, cx| {
+        let edge = w.find(format!("blk-prev-edge-l-{b5}")).bounds();
+        let from = edge.center();
+        let to = gpui_kit::point(from.x + gpui_kit::px(100.), from.y);
+        w.drag(from, to, cx)
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.render_frame(cx));
+    let v = view(cx).unwrap_or_default();
+    let (w, _) = cleis_app::screens::lib_files::img_view(Some(&v));
+    assert!(w.is_some_and(|w| (500. ..540.).contains(&w)), "{v}");
+    assert!(
+        cleis_app::screens::lib_files::view_height(Some(&v)).is_some(),
+        "height kept: {v}"
+    );
 }

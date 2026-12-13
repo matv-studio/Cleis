@@ -480,8 +480,10 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             .gap(px(4.))
             .rounded(RADIUS_MD)
             .border_1()
-            .border_color(if on { t.set_text } else { t.line })
-            .bg(if on { t.set_bg } else { t.surface })
+            // 13/12/2026 (user's request): the tile chosen is outlined in the app's accent,
+            // no background of its own.
+            .border_color(if on { t.focus } else { t.line })
+            .bg(t.surface)
             .child(
                 div()
                     .flex()
@@ -865,12 +867,8 @@ fn dropdown_button(
         .gap(px(7.))
         .rounded(RADIUS_MD)
         .border_1()
-        .border_color(if set {
-            t.set_text.opacity(0.6)
-        } else {
-            t.line_strong
-        })
-        .bg(if set { t.set_bg } else { t.surface })
+        .border_color(if set { t.focus } else { t.line_strong })
+        .bg(t.surface)
         .cursor_pointer()
         .hover(|d| d.bg(t.surface_hover))
         .text_size(TEXT_SM)

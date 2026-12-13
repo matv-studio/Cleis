@@ -68,7 +68,10 @@ pub fn render(
     );
     let dragging = cx.has_active_drag();
     // An image's edge let go anywhere: its width kept (D-158).
-    if !dragging && matches!(&app.phase, Phase::Main(s) if s.library.files.resizing.is_some()) {
+    if !dragging
+        && matches!(&app.phase, Phase::Main(s) if s.library.files.resizing.is_some()
+            || s.library.files.resizing_h.is_some())
+    {
         app.end_img_resize(cx);
     }
     // A picture dragged sideways let go: its place kept (mockup 59l).

@@ -31,6 +31,7 @@ pub mod inspector;
 pub mod keys;
 pub mod lib_blocks;
 pub mod lib_files;
+pub mod lib_glance;
 pub mod lib_history;
 pub mod lib_table;
 pub mod lib_tasks;

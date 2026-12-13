@@ -2771,6 +2771,42 @@ pub fn library_shot(
                 );
             }
         }
+        // Mockup 75d: a page showing a file of each kind: a card, a thumbnail, previews.
+        "file-glances" => {
+            if let Some(p) = find(app, "Reading list") {
+                let names = [
+                    ("Launch kit.html", Some("card")),
+                    ("Studio lease.docx", Some("thumb")),
+                    ("Shoot plan.pptx", Some("thumb")),
+                    ("render_farm.py", Some("thumb")),
+                    ("Launch budget.csv", None),
+                    ("crew-notes.md", Some("w:520 h:260")),
+                ];
+                let mut blocks = vec![];
+                for (name, view) in names {
+                    if let Some(id) = find(app, name) {
+                        let mut b = cleis_core::library::Block::new(
+                            cleis_core::library::BlockKind::File,
+                            "",
+                        );
+                        b.target = Some(cleis_core::library::Target::Page(id).key());
+                        b.view = view.map(str::to_owned);
+                        blocks.push(b);
+                    }
+                }
+                app.lib_change(
+                    p,
+                    |d| {
+                        for b in &blocks {
+                            d.insert(cleis_core::library::Place::End, b)?;
+                        }
+                        Ok(())
+                    },
+                    cx,
+                );
+                app.open_page(p, window, cx);
+            }
+        }
         // 01/12/2026: "/" › Comments placed at the end of a page, two comments in it.
         "comments-block" => {
             if let Some(p) = find(app, "Camera kit") {
