@@ -6,8 +6,14 @@ use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Issue {
+    /// Seen this many times in data leaks (Have I Been Pwned, mockup 77c).
+    Leaked {
+        count: u64,
+    },
     Weak,
-    Reused { count: usize },
+    Reused {
+        count: usize,
+    },
     Old,
     NoTwoFactor,
 }
@@ -38,6 +44,7 @@ pub struct Finding {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
+    pub leaked: usize,
     pub weak: usize,
     pub reused: usize,
     pub old: usize,
@@ -85,6 +92,17 @@ pub fn scan_by<'a>(
     policy_of: impl Fn(&Entry) -> &'a Policy,
     now: Timestamp,
 ) -> (Vec<Finding>, Summary) {
+    scan_with(entries, policy_of, now, |_| None)
+}
+
+/// [`scan_by`] with what is known of leaks: how often an item's password was seen in them
+/// (`None`: not checked, `Some(0)`: checked, not found).
+pub fn scan_with<'a>(
+    entries: &[Entry],
+    policy_of: impl Fn(&Entry) -> &'a Policy,
+    now: Timestamp,
+    leaked: impl Fn(&Entry) -> Option<u64>,
+) -> (Vec<Finding>, Summary) {
     // Group by a hash so passwords are compared without being copied around.
     // An item signed in with another account (D-113) has no password of its own to judge.
     let mut by_hash: HashMap<[u8; 32], usize> = HashMap::new();
@@ -100,6 +118,10 @@ pub fn scan_by<'a>(
         let max_age = i64::from(policy.max_age_days) * 86_400;
         let mut issues = vec![];
         if e.uses_password() {
+            if let Some(n) = leaked(e).filter(|n| *n > 0) {
+                issues.push(Issue::Leaked { count: n });
+                s.leaked += 1;
+            }
             if is_weak(&e.password, policy) {
                 issues.push(Issue::Weak);
                 s.weak += 1;
@@ -129,12 +151,13 @@ pub fn scan_by<'a>(
         }
     }
     findings.sort_by_key(|f| {
-        std::cmp::Reverse(
+        std::cmp::Reverse((
+            f.issues.iter().any(|i| matches!(i, Issue::Leaked { .. })),
             f.issues
                 .iter()
                 .filter(|i| !matches!(i, Issue::NoTwoFactor))
                 .count(),
-        )
+        ))
     });
     (findings, s)
 }
@@ -179,6 +202,7 @@ mod tests {
         assert_eq!(
             s,
             Summary {
+                leaked: 0,
                 weak: 1,
                 reused: 2,
                 old: 1,

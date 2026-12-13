@@ -330,6 +330,10 @@ pub struct Preferences {
     #[serde(default = "yes")]
     pub reminder_notice: bool,
     pub open_at_login: bool,
+    /// Mockup 77c: passwords checked against Have I Been Pwned at each start and each scan;
+    /// `None` until the question is answered.
+    #[serde(default)]
+    pub leak_check: Option<bool>,
     /// View shown after unlocking: `all`, `favorites` or `contacts`.
     pub start_in: String,
     /// Verification code asked when Cleis opens (Security › Opening the app).
@@ -701,6 +705,7 @@ impl Default for Preferences {
             renewal_notice: true,
             reminder_notice: true,
             open_at_login: true,
+            leak_check: None,
             not_duplicates: Default::default(),
             member_columns: Default::default(),
             ignored_emails: Default::default(),

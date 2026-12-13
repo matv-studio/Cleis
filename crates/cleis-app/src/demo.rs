@@ -5083,3 +5083,23 @@ pub fn billing_shot(
     }
     cx.notify();
 }
+
+/// Mockup 77c: what Have I Been Pwned would say of the demo's passwords (never asked: the demo
+/// stays off the network).
+pub fn leaks(s: &mut crate::app::Session) {
+    s.prefs.leak_check = Some(true);
+    for e in &s.entries {
+        if !e.uses_password() || e.password.is_empty() {
+            continue;
+        }
+        let n = match e.password.as_str() {
+            "Studio2024" => 3842,
+            "admin1234" => 268_493,
+            _ => 0,
+        };
+        s.leaks
+            .seen
+            .insert(e.id, (cleis_crypto::sha256(e.password.as_bytes()), n));
+    }
+    s.leaks.at = Some(cleis_core::now() - 120);
+}

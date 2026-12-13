@@ -40,6 +40,10 @@ pub fn render(
     app.ensure_pdf_find(window, cx);
     app.ensure_wheel_input(window, cx);
     app.ensure_health_find(window, cx);
+    // Mockup 77c: Health shown, the items not asked about leaks yet are asked.
+    if matches!(&app.phase, crate::app::Phase::Main(s) if s.tab == crate::app::Tab::Health) {
+        app.follow_leaks(cx);
+    }
     app.ensure_library(window, cx);
     app.ensure_cal_search(window, cx);
     app.ensure_other_vault(window, cx);

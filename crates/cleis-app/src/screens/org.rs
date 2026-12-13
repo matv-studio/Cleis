@@ -1778,6 +1778,23 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     Rc::new(|app, i, cx| app.org_set_policy(|p| p.max_age_days = MAX_AGE[i].0, cx)),
                     cx,
                 )),
+        )
+        // Mockup 77c: the members may compare the organization's passwords with leaks.
+        .child(
+            row(t, false)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(tr("Allow the leak check (Have I Been Pwned)")),
+                )
+                .child(
+                    switch("pol-leaks", t, !p.no_leak_check)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.org_set_policy(|p| p.no_leak_check = !p.no_leak_check, cx)
+                        }))
+                        .test_support(),
+                ),
         );
     let integrity = st.integrity.as_ref();
     let log = section(t)
@@ -6684,6 +6701,26 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.contacts_ui.filter = super::contacts::ContactFilter::Org(k);
             }
         }
+        // Mockups 77b, 77c: Health with Where open, a shared password unfolded, the question.
+        "health-where" | "health-open" | "health-leak" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Health;
+                match m {
+                    "health-where" => s.health.vault_menu = true,
+                    "health-leak" => s.health.leak_ask = true,
+                    _ => {
+                        s.health.only = super::health::IssueKind::Reused;
+                        let first = s
+                            .entries
+                            .iter()
+                            .filter(|e| e.password == "Studio2024")
+                            .map(|e| e.id)
+                            .collect::<Vec<_>>();
+                        s.health.open.extend(first);
+                    }
+                }
+            }
+        }
         // Mockup 43a: Health › Change on the first item whose password is the problem.
         "health-change" => {
             let id = app.session().and_then(|s| {
@@ -7435,7 +7472,14 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         "health-vault" => {
             if let Some(s) = app.session() {
-                s.health.vault = s.org.as_ref().map(|o| crate::app::Scope::Org(o.m.key()));
+                s.health.places = s
+                    .org
+                    .as_ref()
+                    .map(|o| {
+                        crate::screens::health::WherePick::Vault(crate::app::Scope::Org(o.m.key()))
+                    })
+                    .into_iter()
+                    .collect();
                 s.health.vault_menu = true;
             }
         }

@@ -1470,6 +1470,28 @@ fn health_change_weak_password(cx: &mut TestAppContext) {
         let e = s.entries.iter().find(|e| e.id == f.entry).unwrap();
         (e.id, e.password.clone())
     });
+    // Mockup 77a: the shared password is one line; unfolded, each item has its own.
+    let reused: Vec<_> = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let pw = s
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .password
+            .clone();
+        s.entries
+            .iter()
+            .filter(|e| e.password == pw)
+            .map(|e| e.id)
+            .collect()
+    });
+    let line = reused
+        .iter()
+        .find(|x| window_has(cx, h, &format!("hline-{x}")))
+        .copied()
+        .unwrap();
+    act(cx, h, |w, cx| w.click(format!("hline-{line}"), cx));
     // Its password in the report, masked; its eye shows it, the heading's eye all of them.
     let revealed = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {
@@ -2608,22 +2630,31 @@ fn health_by_vault(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         s.spaces.iter().find(|x| x.name == "Banking").unwrap().id
     });
+    // Mockup 77b: Where ticks vaults and spaces; each one in force is a chip, Clear unticks.
+    use cleis_app::screens::health::WherePick;
+    act(cx, h, |w, cx| w.click("health-where", cx));
     act(cx, h, |w, cx| w.click(format!("hs-{banking}"), cx));
     act(cx, h, |w, cx| w.click("hv-personal", cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        assert_eq!(s.health.vault, Some(cleis_app::app::Scope::Personal));
-        assert_eq!(s.health.space, Some(banking), "Banking is personal: kept");
-    });
+    let places = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.health.places.clone()
+        })
+    };
+    assert_eq!(
+        places(cx),
+        vec![
+            WherePick::Space(banking),
+            WherePick::Vault(cleis_app::app::Scope::Personal)
+        ]
+    );
     act(cx, h, |w, cx| w.click(format!("hv-{acme}"), cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        assert_eq!(
-            s.health.vault,
-            Some(cleis_app::app::Scope::Org(acme.clone()))
-        );
-        assert_eq!(s.health.space, None, "Banking is not Acme's");
-    });
+    assert!(places(cx).contains(&WherePick::Vault(cleis_app::app::Scope::Org(acme.clone()))));
+    act(cx, h, |w, cx| w.click("health-where", cx));
+    assert!(window_has(cx, h, "hchip-where"));
+    act(cx, h, |w, cx| w.click("hchip-clear", cx));
+    assert!(places(cx).is_empty());
+    assert!(!window_has(cx, h, "hchip-where"));
 }
 
 /// Audit L-6: the server's address is changed on Settings › Server (its key stays pinned);
@@ -5334,9 +5365,10 @@ fn health_find_a_password(cx: &mut TestAppContext) {
         assert!(s.health.find_shown);
     });
     // Only My vault: Dropbox alone.
+    act(cx, h, |w, cx| w.click("health-where", cx));
     act(cx, h, |w, cx| w.click("hv-personal", cx));
     assert!(window_has(cx, h, fix(2)) && !window_has(cx, h, fix(0)));
-    act(cx, h, |w, cx| w.click("hv-all", cx));
+    act(cx, h, |w, cx| w.click("hw-all", cx));
     // "Change" works from here too.
     act(cx, h, |w, cx| w.click(fix(1), cx));
     act(cx, h, |w, cx| w.click("health-change-apply", cx));
@@ -18341,4 +18373,86 @@ fn undo_after_cut_and_paste(cx: &mut TestAppContext) {
     );
     act(cx, h, |w, cx| w.press("ctrl-z", cx));
     assert_eq!(texts(cx), ["One", "Two", "Three"]);
+}
+
+/// Mockups 77a-c (13/12/2026): a shared password is one line, unfolded on a click; the leak
+/// check asks first, then asks Have I Been Pwned (here its stand-in) and lists the leaked first;
+/// No 2FA is a figure only.
+#[gpui_kit::test]
+fn health_leaks_and_shared_passwords(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    let (p, s) = cleis_core::pwned::split("Studio2024");
+    app.update(cx, |a, _| {
+        a.pwned_stand_in = Some([(format!("{p}{s}"), 3842u64)].into_iter().collect());
+    });
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Health", cx));
+    let ids = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let mut v: Vec<_> = s
+                .entries
+                .iter()
+                .filter(|e| e.password == "Studio2024")
+                .map(|e| e.id)
+                .collect();
+            v.sort();
+            v
+        })
+    };
+    let shared = ids(cx);
+    assert_eq!(shared.len(), 3);
+    // One line for the three; unfolded, each has its own line and Change.
+    let line = shared
+        .iter()
+        .find(|id| window_has(cx, h, &format!("hline-{id}")))
+        .copied()
+        .expect("one line for the shared password");
+    assert_eq!(
+        shared
+            .iter()
+            .filter(|id| window_has(cx, h, &format!("hline-{id}")))
+            .count(),
+        1
+    );
+    act(cx, h, |w, cx| w.click(format!("hline-{line}"), cx));
+    for id in &shared {
+        assert!(window_has(cx, h, &format!("hkid-{id}")), "{id}");
+    }
+    // No 2FA: a figure, it chooses nothing.
+    act(cx, h, |w, cx| w.click("st-2fa", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.health.only, cleis_app::screens::health::IssueKind::Any);
+    });
+    // Leaked while the check is off: the question; Check asks the stand-in.
+    act(cx, h, |w, cx| w.click("st-leaked", cx));
+    assert!(window_has(cx, h, "health-leak-dialog"));
+    act(cx, h, |w, cx| w.click("leak-yes", cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.prefs.leak_check, Some(true));
+        let e = s.entries.iter().find(|e| e.id == line).unwrap();
+        assert_eq!(cleis_app::leaks::count(s, e), Some(3842));
+        let other = s
+            .entries
+            .iter()
+            .find(|e| e.password == "admin1234")
+            .unwrap();
+        assert_eq!(cleis_app::leaks::count(s, other), Some(0));
+    });
+    act(cx, h, |w, cx| w.click("st-leaked", cx));
+    assert!(window_has(cx, h, &format!("hline-{line}")));
+    assert!(window_has(cx, h, "hchip-only"));
+    act(cx, h, |w, cx| w.click("hchip-only-x", cx));
+    assert!(!window_has(cx, h, "hchip-only"));
 }

@@ -35,6 +35,7 @@ pub mod open_code;
 pub mod org;
 pub mod outside;
 pub mod phone;
+pub mod pwned;
 pub mod settings;
 pub mod templates;
 pub mod text;

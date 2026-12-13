@@ -253,6 +253,7 @@ fn main() {
                                 cleis_app::demo::agenda_shared(s);
                             }
                             cleis_app::demo::library(s);
+                            cleis_app::demo::leaks(s);
                             if !no_org {
                                 cleis_app::demo::billing(s);
                             }

@@ -148,6 +148,9 @@ for theme in ${THEMES:-dark}; do
   shot "contact-photo-$theme" --demo --unlocked --tab contacts --menu contact-photo --theme $theme
   shot "merge-$theme" --demo --unlocked --tab contacts --page merge --theme $theme
   shot "health-$theme" --demo --unlocked --tab health --theme $theme
+  shot "health-where-$theme" --demo --unlocked --tab health --menu health-where --theme $theme
+  shot "health-open-$theme" --demo --unlocked --tab health --menu health-open --theme $theme
+  shot "health-leak-$theme" --demo --unlocked --tab health --menu health-leak --theme $theme
   shot "account-$theme" --demo --unlocked --tab settings --page account --theme $theme
   shot "settings-default-$theme" --demo --unlocked --tab settings --theme $theme
   shot "wheel-$theme" --demo --unlocked --tab settings --menu wheel --theme $theme

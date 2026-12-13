@@ -416,6 +416,8 @@ pub struct Session {
     pub profile_edit: Option<crate::screens::profile::ProfileEdit>,
     /// Health tab: space shown and issue filter.
     pub health: crate::screens::health::HealthUi,
+    /// Mockup 77c: what Have I Been Pwned said of the passwords (in memory only).
+    pub leaks: crate::leaks::Leaks,
     /// Open select of Settings › Preferences.
     pub pref_menu: Option<&'static str>,
     /// Vault toolbar: Filter menu (screen 01b) and Cards view.
@@ -1079,6 +1081,9 @@ pub struct CleisApp {
     pub ics_stand_in: Option<String>,
     /// The tests' stand-in for every web page read (D-171: a bookmark's page).
     pub web_stand_in: Option<String>,
+    /// The tests' and demo's stand-in for Have I Been Pwned: a password's SHA-1 (upper-case
+    /// hexadecimal) and how often it was seen (mockup 77c).
+    pub pwned_stand_in: Option<std::collections::BTreeMap<String, u64>>,
     /// The tests' stand-in for the DNS of Merge & fix › E-mail addresses (mockup 59f).
     pub mail_stand_in: Option<std::collections::BTreeMap<String, cleis_core::email_check::Verdict>>,
     /// When the click-outside layer last closed a menu: the button of that menu, clicked to
@@ -1251,6 +1256,7 @@ impl CleisApp {
             ics_stand_in: None,
             web_stand_in: None,
             mail_stand_in: None,
+            pwned_stand_in: None,
             menus_closed_at: None,
             outlook_url: None,
             _ticker: ticker,
@@ -2014,6 +2020,7 @@ impl CleisApp {
             account_menu: false,
             profile_edit: None,
             health: Default::default(),
+            leaks: Default::default(),
             pref_menu: None,
             vault_filter: Default::default(),
             filter_menu: false,
@@ -2077,6 +2084,8 @@ impl CleisApp {
         self.note_device();
         self.take_calendar_after(cx);
         self.roll_renewals(cx);
+        // Mockup 77c (user's request, 13/12/2026): leaks asked at each start.
+        self.check_leaks(true, cx);
         // Start in a vault tab (mockup 37k): known once the organizations are loaded.
         let start = self.session().and_then(|s| {
             let key = s.prefs.start_in.strip_prefix("vault:")?;
