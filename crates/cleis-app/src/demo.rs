@@ -2660,8 +2660,18 @@ pub fn library_shot(
                 }
             }
         }
-        "context" => {
-            if let Some(p) = find(app, "Clients") {
+        "context" | "page-menu" | "page-menu-b" => {
+            if what == "page-menu-b"
+                && let Some(s) = app.session()
+            {
+                s.prefs.library.menu_compact = true;
+            }
+            let name = if what == "context" {
+                "Clients"
+            } else {
+                "Studio handbook"
+            };
+            if let Some(p) = find(app, name) {
                 app.open_page(p, window, cx);
                 let space = app
                     .session()
@@ -2672,7 +2682,9 @@ pub fn library_shot(
                     window,
                     cx,
                 );
-                if let Some(m) = app.session().and_then(|s| s.ctx.as_mut()) {
+                if what == "context"
+                    && let Some(m) = app.session().and_then(|s| s.ctx.as_mut())
+                {
                     m.sub = Some(crate::screens::ctx::Sub::NewPage);
                 }
             }

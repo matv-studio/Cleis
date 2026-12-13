@@ -220,6 +220,8 @@ for theme in ${THEMES:-dark}; do
   shot "lib-search-$theme" --demo --unlocked --tab library --lib search --theme $theme
   shot "lib-short-$theme" --demo --unlocked --no-org --tab library --theme $theme
   shot "lib-context-$theme" --demo --unlocked --tab library --lib context --theme $theme
+  shot "lib-page-menu-$theme" --demo --unlocked --tab library --lib page-menu --theme $theme
+  shot "lib-page-menu-b-$theme" --demo --unlocked --tab library --lib page-menu-b --theme $theme
   # 01/12/2026: Full width as a box in a page's menu; comments placed by "/".
   shot "lib-context-page-$theme" --demo --unlocked --tab library --lib context-page --theme $theme
   shot "lib-comments-block-$theme" --demo --unlocked --tab library --lib comments-block --theme $theme

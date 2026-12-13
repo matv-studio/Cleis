@@ -85,6 +85,10 @@ pub enum Sub {
     TableSort,
     /// A table's value: Insert a row ▸ above, below.
     TableInsert,
+    /// Mockup 76a: the page menu's Upload ▸ (files, a folder).
+    Upload,
+    /// Mockup 76a: the page menu's Export ▸ (PDF, Markdown).
+    Export,
 }
 
 pub struct CtxMenu {
@@ -173,7 +177,34 @@ impl<'a> Rows<'a> {
         self.menu = m.child(div().h(px(1.)).my(px(4.)).bg(t.line));
         self.y += SEP;
     }
+
+    /// A row of its own height (`h`): a heading, a row of icons, a segmented choice.
+    pub(crate) fn tall(&mut self, el: impl IntoElement, h: f32) {
+        let m = std::mem::replace(&mut self.menu, div());
+        self.menu = m.child(el);
+        self.y += h;
+    }
+
+    /// The name of a group of rows (mockup 76a), `right` at its end.
+    pub(crate) fn head(&mut self, text: &str, right: Option<AnyElement>) {
+        let t = self.t;
+        let el = div()
+            .h(px(HEAD))
+            .px(px(8.))
+            .flex()
+            .items_end()
+            .pb(px(2.))
+            .text_size(TEXT_XS)
+            .font_weight(W_MEDIUM)
+            .text_color(t.text_faint)
+            .child(div().flex_1().child(crate::i18n::tr_owned(text)))
+            .children(right);
+        self.tall(el, HEAD);
+    }
 }
+
+/// A group's name in a menu (mockup 76a).
+const HEAD: f32 = 24.;
 
 /// The keys of a shortcut inside Cleis, as chosen (mockup 38); none: not shown.
 fn keys_of(s: &Session, name: &str) -> String {
@@ -199,6 +230,22 @@ pub(crate) fn item(
                     .child(keys(k)),
             )
         })
+}
+
+/// What an icon of the reduced page menu does.
+type IconAct = dyn Fn(&mut CleisApp, &mut Window, &mut Context<CleisApp>);
+
+/// `parent` where a binding of that name hides it.
+fn sub_row(
+    id: &str,
+    t: &Tokens,
+    icon_name: &str,
+    label: &'static str,
+    sub: Sub,
+    open: bool,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    parent(id, t, icon_name, label, sub, open, cx)
 }
 
 /// A row that opens a submenu ("Move to ▸").
@@ -472,102 +519,168 @@ fn lib_menu(
         .or_else(|| super::library::sections(s).first().map(|x| x.0))?;
     // New pages go in the page right-clicked (beside it when it is a row of a table).
     let parent = page;
+    // Mockup 76a: extended (groups with their name, option A) or reduced (a row of icons,
+    // option B), switched by the small button at the top right, the last one kept.
+    let compact = s.prefs.library.menu_compact;
+    let switch_btn = |cx: &mut Context<CleisApp>| {
+        // The icon of Full width (user's request, 13/12): shrink while extended, expand while
+        // reduced; it plays its own scale as it changes.
+        crate::ui::width_button("cx-lib-compact", t, !compact)
+            .size(px(22.))
+            .tooltip(tip(if compact {
+                "Extended menu"
+            } else {
+                "Reduced menu"
+            }))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.update_prefs(|p| p.library.menu_compact = !p.library.menu_compact, cx);
+                this.ctx_sub(None, cx);
+            }))
+            .test_support()
+            .into_any_element()
+    };
+    let in_media = node.is_some_and(|n| n.meta.media);
+    let is_file = node.is_some_and(|n| n.meta.kind == NodeKind::File);
+    let is_page = node.is_some_and(|n| n.meta.kind == NodeKind::Page);
     let mut r = Rows::new(t);
+    let mut prot_y = None;
+    let mut move_y = None;
+    let mut upload_y = None;
+    let mut export_y = None;
+    let fav = page.is_some_and(|p| s.prefs.library.favorites.contains(&p.to_string()));
+    // Option B: the frequent actions of the page in a row of icons, their names in tooltips.
+    if compact {
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .px(px(2.))
+            .h(px(38.));
+        if let (Some(p), Some(n)) = (page, node) {
+            let dup = keys_of(s, "duplicate");
+            let del = keys_of(s, "trash");
+            let mut add = |id: &'static str,
+                           ico: &'static str,
+                           name: String,
+                           f: Box<IconAct>,
+                           cx: &mut Context<CleisApp>| {
+                row = std::mem::replace(&mut row, div()).child(
+                    div()
+                        .id(id)
+                        .flex_1()
+                        .h(px(32.))
+                        .rounded(RADIUS_SM)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover))
+                        .tooltip(crate::ui::tip(name))
+                        .child(icon(ico, 15., t.text))
+                        .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                            if *on {
+                                this.ctx_sub_later(cx);
+                            }
+                        }))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.close_ctx(cx);
+                            f(this, window, cx);
+                        }))
+                        .test_support(),
+                );
+            };
+            let with = |name: &'static str, k: &str| -> String {
+                if k.is_empty() {
+                    tr(name).to_owned()
+                } else {
+                    format!("{} · {k}", tr(name))
+                }
+            };
+            add(
+                "cx-lib-fav",
+                if fav { "starFill" } else { "star" },
+                tr(if fav {
+                    "Remove from favorites"
+                } else {
+                    "Add to favorites"
+                })
+                .to_owned(),
+                Box::new(move |this, _, cx| this.toggle_favorite(p, cx)),
+                cx,
+            );
+            add(
+                "cx-lib-icon",
+                "smile",
+                tr("Change icon…").to_owned(),
+                Box::new(move |this, window, cx| {
+                    this.open_icon_picker(super::library::IconFor::Page(p), window, cx)
+                }),
+                cx,
+            );
+            add(
+                "cx-lib-rename",
+                "pen",
+                with("Rename", "F2"),
+                Box::new(move |this, window, cx| this.start_rename(p, window, cx)),
+                cx,
+            );
+            if !is_file {
+                add(
+                    "cx-lib-duplicate",
+                    "copy",
+                    with("Duplicate", &dup),
+                    Box::new(move |this, window, cx| this.duplicate_page(p, window, cx)),
+                    cx,
+                );
+            }
+            if n.meta.kind == NodeKind::Page {
+                add(
+                    "cx-lib-history",
+                    "clock",
+                    tr("Version history…").to_owned(),
+                    Box::new(move |this, _, cx| this.open_history(p, cx)),
+                    cx,
+                );
+            }
+            add(
+                "cx-lib-trash",
+                "trash",
+                with("Move to trash", &del),
+                Box::new(move |this, _, cx| this.trash_page(p, cx)),
+                cx,
+            );
+        } else {
+            row = row.child(div().flex_1());
+        }
+        r.tall(row.child(switch_btn(cx)), 38.);
+        r.sep();
+    } else {
+        r.head("Add in this page", Some(switch_btn(cx)));
+    }
+    // Add in this page: New ▸ (pages, a collection, a media folder, a table, templates),
+    // Upload ▸, Import from Notion.
     r.sub_y = r.y;
     r.row(parent_row(
         "cx-lib-new-page",
         t,
-        "file",
-        "New page",
+        "plus",
+        "New",
         Sub::NewPage,
         sub == Some(Sub::NewPage),
         cx,
         move |this, window, cx| this.create_blank_page(space, parent, window, cx),
     ));
-    // D-159: a collection holds pages, tables and folders; a media folder, files only.
-    let in_media = node.is_some_and(|n| n.meta.media);
-    if !in_media {
-        r.row(act(
-            item(
-                "cx-lib-new-folder",
-                t,
-                "folder",
-                tr("New collection"),
-                None,
-                false,
-            ),
-            cx,
-            move |this, window, cx| this.new_folder(space, parent, window, cx),
-        ));
-    }
-    r.row(act(
-        item(
-            "cx-lib-new-media",
-            t,
-            "database",
-            if in_media {
-                tr("New folder")
-            } else {
-                tr("New media folder")
-            },
-            None,
-            false,
-        ),
-        cx,
-        move |this, window, cx| this.new_media_folder(space, parent, window, cx),
-    ));
-    // Files of the computer (D-157): into the folder, or shown in the page right-clicked.
-    let is_file = node.is_some_and(|n| n.meta.kind == NodeKind::File);
     if !is_file {
-        let on_page = node
-            .filter(|n| n.meta.kind == NodeKind::Page)
-            .and(page)
-            .map(|p| (p, None));
-        r.row(act(
-            item(
-                "cx-lib-upload",
-                t,
-                "upload",
-                tr("Upload files…"),
-                None,
-                false,
-            ),
+        upload_y = Some(r.y);
+        r.row(sub_row(
+            "cx-lib-upload-sub",
+            t,
+            "upload",
+            "Upload",
+            Sub::Upload,
+            sub == Some(Sub::Upload),
             cx,
-            {
-                let on_page = on_page.clone();
-                move |this, _, cx| {
-                    this.upload_prompt(
-                        super::lib_files::UploadTo {
-                            space,
-                            parent,
-                            blocks: on_page.clone(),
-                        },
-                        cx,
-                    )
-                }
-            },
-        ));
-        r.row(act(
-            item(
-                "cx-lib-upload-folder",
-                t,
-                "folder",
-                tr("Upload a folder…"),
-                None,
-                false,
-            ),
-            cx,
-            move |this, _, cx| {
-                this.upload_prompt_for(
-                    super::lib_files::UploadTo {
-                        space,
-                        parent,
-                        blocks: on_page.clone(),
-                    },
-                    true,
-                    cx,
-                )
-            },
         ));
     }
     r.row(act(
@@ -582,8 +695,6 @@ fn lib_menu(
         cx,
         move |this, _, cx| this.import_notion_prompt(space, parent, cx),
     ));
-    let mut prot_y = None;
-    let mut move_y = None;
     if let (Some(p), Some(n)) = (page, node) {
         // A file: open it, with its app, save a copy (D-157).
         if is_file {
@@ -625,10 +736,48 @@ fn lib_menu(
                 move |this, _, cx| this.save_file_copy(p, cx),
             ));
         }
-        // Move to › (audit 01/12, parity with the Vault): another place in the same space.
-        if !n.meta.template && n.meta.trashed.is_none() {
+        let movable = !n.meta.template && n.meta.trashed.is_none();
+        let protectable = matches!(n.meta.kind, NodeKind::Folder | NodeKind::Page);
+        let templatable = is_page && !n.meta.template;
+        r.sep();
+        if !compact {
+            // This page.
+            r.head("This page", None);
+            r.row(act(
+                item("cx-lib-rename", t, "pen", tr("Rename"), Some("F2"), false),
+                cx,
+                move |this, window, cx| this.start_rename(p, window, cx),
+            ));
+            r.row(act(
+                item("cx-lib-icon", t, "smile", tr("Icon…"), None, false),
+                cx,
+                move |this, window, cx| {
+                    this.open_icon_picker(super::library::IconFor::Page(p), window, cx)
+                },
+            ));
+            r.row(toggle(
+                toggle_item("cx-lib-fav", t, "Favorite", fav),
+                cx,
+                move |this, _, cx| this.toggle_favorite(p, cx),
+            ));
+            if !is_file {
+                r.row(act(
+                    item(
+                        "cx-lib-duplicate",
+                        t,
+                        "copy",
+                        tr("Duplicate"),
+                        Some(&*keys_of(s, "duplicate")),
+                        false,
+                    ),
+                    cx,
+                    move |this, window, cx| this.duplicate_page(p, window, cx),
+                ));
+            }
+        }
+        if movable {
             move_y = Some(r.y);
-            r.row(parent_row(
+            r.row(sub_row(
                 "cx-lib-move",
                 t,
                 "folder",
@@ -636,68 +785,9 @@ fn lib_menu(
                 Sub::Move,
                 sub == Some(Sub::Move),
                 cx,
-                |_, _, _| {},
             ));
         }
-        // Protection › (D-138): a folder or a page, for everything under it.
-        if matches!(n.meta.kind, NodeKind::Folder | NodeKind::Page) {
-            prot_y = Some(r.y);
-            r.row(parent_row(
-                "cx-lib-protection",
-                t,
-                "lock",
-                "Protection",
-                Sub::Protection,
-                sub == Some(Sub::Protection),
-                cx,
-                |_, _, _| {},
-            ));
-        }
-        let fav = s.prefs.library.favorites.contains(&p.to_string());
-        r.sep();
-        r.row(act(
-            item(
-                "cx-lib-fav",
-                t,
-                if fav { "starFill" } else { "star" },
-                if fav {
-                    tr("Remove from favorites")
-                } else {
-                    tr("Add to favorites")
-                },
-                None,
-                false,
-            ),
-            cx,
-            move |this, _, cx| this.toggle_favorite(p, cx),
-        ));
-        r.row(act(
-            item("cx-lib-icon", t, "smile", tr("Change icon…"), None, false),
-            cx,
-            move |this, window, cx| {
-                this.open_icon_picker(super::library::IconFor::Page(p), window, cx)
-            },
-        ));
-        r.row(act(
-            item("cx-lib-rename", t, "pen", tr("Rename"), Some("F2"), false),
-            cx,
-            move |this, window, cx| this.start_rename(p, window, cx),
-        ));
-        if !is_file {
-            r.row(act(
-                item(
-                    "cx-lib-duplicate",
-                    t,
-                    "copy",
-                    tr("Duplicate"),
-                    Some(&*keys_of(s, "duplicate")),
-                    false,
-                ),
-                cx,
-                move |this, window, cx| this.duplicate_page(p, window, cx),
-            ));
-        }
-        if n.meta.kind == NodeKind::Page && !n.meta.template {
+        if templatable {
             r.row(act(
                 item(
                     "cx-lib-template",
@@ -711,7 +801,38 @@ fn lib_menu(
                 move |this, _, cx| this.save_as_template(p, cx),
             ));
         }
-        if n.meta.kind == NodeKind::Page {
+        if compact {
+            if protectable {
+                prot_y = Some(r.y);
+                r.row(sub_row(
+                    "cx-lib-protection",
+                    t,
+                    "lock",
+                    "Protection",
+                    Sub::Protection,
+                    sub == Some(Sub::Protection),
+                    cx,
+                ));
+            }
+            if is_page {
+                export_y = Some(r.y);
+                r.row(sub_row(
+                    "cx-lib-export-sub",
+                    t,
+                    "download",
+                    "Export",
+                    Sub::Export,
+                    sub == Some(Sub::Export),
+                    cx,
+                ));
+            }
+        }
+        // Display: Full width, Text size (mockup 75c).
+        if is_page {
+            r.sep();
+            if !compact {
+                r.head("Display", None);
+            }
             let wide = n.meta.wide;
             // 01/12/2026: a box to tick, the menu stays open (charter 6, a check changed in a
             // menu leaves it open).
@@ -722,49 +843,190 @@ fn lib_menu(
                     this.lib_change(p, |d| d.set_wide(!wide), cx);
                 },
             ));
-            r.row(act(
-                item(
-                    "cx-lib-export",
+            r.row(plain(
+                div()
+                    .id("cx-lib-size-head")
+                    .h(px(ROW))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(t.text)
+                    .child(icon("textSize", 14., t.text_muted))
+                    .child(tr("Text size")),
+                cx,
+            ));
+            let now = match n.meta.text_size.as_deref() {
+                Some("s") => 0,
+                Some("l") => 2,
+                _ => 1,
+            };
+            let opts: Vec<AnyElement> = [
+                ("s", "Small", 0usize),
+                ("m", "Default", 1),
+                ("l", "Large", 2),
+            ]
+            .into_iter()
+            .map(|(k, name, i)| {
+                crate::ui::seg_option(SharedString::from(format!("cx-lib-size-{k}")), t, i == now)
+                    .flex_1()
+                    .justify_center()
+                    .text_size(match k {
+                        "s" => TEXT_XS,
+                        "l" => px(14.),
+                        _ => TEXT_SM,
+                    })
+                    .child(tr(name))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        let v = match k {
+                            "s" => Some("s"),
+                            "l" => Some("l"),
+                            _ => None,
+                        };
+                        this.lib_change(p, |d| d.set_text_size(v), cx);
+                        cx.notify();
+                    }))
+                    .test_support()
+                    .into_any_element()
+            })
+            .collect();
+            r.tall(
+                div().px(px(8.)).pb(px(6.)).child(
+                    div()
+                        .flex()
+                        .child(crate::ui::slide_seg("cx-lib-size", t, now, opts).flex_1()),
+                ),
+                34.,
+            );
+        }
+        if !compact {
+            // Keep and share.
+            r.sep();
+            r.head("Keep and share", None);
+            if is_page {
+                export_y = Some(r.y);
+                r.row(sub_row(
+                    "cx-lib-export-sub",
                     t,
                     "download",
-                    tr("Export as Markdown…"),
-                    None,
-                    false,
-                ),
-                cx,
-                move |this, _, cx| this.export_markdown(p, cx),
-            ));
+                    "Export",
+                    Sub::Export,
+                    sub == Some(Sub::Export),
+                    cx,
+                ));
+                r.row(act(
+                    item(
+                        "cx-lib-history",
+                        t,
+                        "clock",
+                        tr("Version history…"),
+                        None,
+                        false,
+                    ),
+                    cx,
+                    move |this, _, cx| this.open_history(p, cx),
+                ));
+            }
+            if protectable {
+                prot_y = Some(r.y);
+                r.row(sub_row(
+                    "cx-lib-protection",
+                    t,
+                    "lock",
+                    "Protection",
+                    Sub::Protection,
+                    sub == Some(Sub::Protection),
+                    cx,
+                ));
+            }
+            r.sep();
             r.row(act(
                 item(
-                    "cx-lib-history",
+                    "cx-lib-trash",
                     t,
-                    "clock",
-                    tr("Version history…"),
-                    None,
-                    false,
+                    "trash",
+                    tr("Move to trash"),
+                    Some(&*keys_of(s, "trash")),
+                    true,
                 ),
                 cx,
-                move |this, _, cx| this.open_history(p, cx),
-            ));
-            r.row(act(
-                item("cx-lib-pdf", t, "file", tr("Export as PDF…"), None, false),
-                cx,
-                move |this, _, cx| this.export_pdf(p, cx),
+                move |this, _, cx| this.trash_page(p, cx),
             ));
         }
-        r.sep();
-        r.row(act(
+    }
+    // The menu changes between extended and reduced: it fades into its new form.
+    r.menu = div().child(crate::ui::fade_in(
+        if compact {
+            "cx-lib-menu-b"
+        } else {
+            "cx-lib-menu-a"
+        },
+        std::mem::replace(&mut r.menu, div()),
+    ));
+    if sub == Some(Sub::Upload)
+        && let Some(y) = upload_y
+    {
+        let on_page = node
+            .filter(|n| n.meta.kind == NodeKind::Page)
+            .and(page)
+            .map(|p| (p, None));
+        let mut m = Rows::new(t);
+        {
+            let on_page = on_page.clone();
+            m.row(sub_act(
+                item("cx-lib-upload", t, "upload", tr("Files…"), None, false),
+                cx,
+                move |this, _, cx| {
+                    this.upload_prompt(
+                        super::lib_files::UploadTo {
+                            space,
+                            parent,
+                            blocks: on_page.clone(),
+                        },
+                        cx,
+                    )
+                },
+            ));
+        }
+        m.row(sub_act(
             item(
-                "cx-lib-trash",
+                "cx-lib-upload-folder",
                 t,
-                "trash",
-                tr("Move to trash"),
-                Some(&*keys_of(s, "trash")),
-                true,
+                "folder",
+                tr("A folder…"),
+                None,
+                false,
             ),
             cx,
-            move |this, _, cx| this.trash_page(p, cx),
+            move |this, _, cx| {
+                this.upload_prompt_for(
+                    super::lib_files::UploadTo {
+                        space,
+                        parent,
+                        blocks: on_page.clone(),
+                    },
+                    true,
+                    cx,
+                )
+            },
         ));
+        return Some((r.menu, Some((y, m.menu))));
+    }
+    if sub == Some(Sub::Export)
+        && let (Some(p), Some(y)) = (page, export_y)
+    {
+        let mut m = Rows::new(t);
+        m.row(sub_act(
+            item("cx-lib-pdf", t, "file", tr("PDF…"), None, false),
+            cx,
+            move |this, _, cx| this.export_pdf(p, cx),
+        ));
+        m.row(sub_act(
+            item("cx-lib-export", t, "download", tr("Markdown…"), None, false),
+            cx,
+            move |this, _, cx| this.export_markdown(p, cx),
+        ));
+        return Some((r.menu, Some((y, m.menu))));
     }
     if sub == Some(Sub::Move)
         && let (Some(p), Some(n), Some(y)) = (page, node, move_y)
@@ -909,6 +1171,54 @@ fn lib_menu(
                 },
             ));
             if tpl == Template::Blank {
+                m.sep();
+                // Mockup 76a: what can be made here, then the templates.
+                if !in_media {
+                    m.row(sub_act(
+                        item(
+                            "cx-lib-new-folder",
+                            t,
+                            "folder",
+                            tr("Collection"),
+                            None,
+                            false,
+                        ),
+                        cx,
+                        move |this, window, cx| this.new_folder(space, parent, window, cx),
+                    ));
+                }
+                m.row(sub_act(
+                    item(
+                        "cx-lib-new-media",
+                        t,
+                        "database",
+                        if in_media {
+                            tr("Folder")
+                        } else {
+                            tr("Media folder")
+                        },
+                        None,
+                        false,
+                    ),
+                    cx,
+                    move |this, window, cx| this.new_media_folder(space, parent, window, cx),
+                ));
+                if !in_media {
+                    m.row(sub_act(
+                        item(
+                            "cx-lib-new-table",
+                            t,
+                            "table",
+                            tr("Advanced table"),
+                            None,
+                            false,
+                        ),
+                        cx,
+                        move |this, window, cx| {
+                            this.create_from_template(space, parent, Template::Table, window, cx)
+                        },
+                    ));
+                }
                 m.sep();
             }
         }

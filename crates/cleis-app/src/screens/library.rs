@@ -2232,18 +2232,26 @@ fn header(
                 .gap(px(8.))
                 .child(icon_el)
                 .child(div().flex_1().min_w_0().map(|d| {
+                    // Mockup 75c: the title follows the page's text size.
+                    let k: f32 = match n.meta.text_size.as_deref() {
+                        Some("s") => 26. / 30.,
+                        Some("l") => 34. / 30.,
+                        _ => 1.,
+                    };
+                    let (big, high): (f32, f32) = if table { (26., 34.) } else { (30., 40.) };
+                    let (big, high): (f32, f32) = ((big * k).round(), (high * k).round());
                     match title {
                         Some(input) => d.child(
                             gpui_kit::component::input::Input::new(&input)
                                 .id("lib-title")
                                 .appearance(false)
-                                .text_size(px(if table { 26. } else { 30. }))
-                                .line_height(px(if table { 34. } else { 40. }))
+                                .text_size(px(big))
+                                .line_height(px(high))
                                 .font_weight(W_STRONG),
                         ),
                         None => d
-                            .text_size(px(30.))
-                            .line_height(px(40.))
+                            .text_size(px(big))
+                            .line_height(px(high))
                             .font_weight(W_STRONG)
                             .child(title_of(ui, id)),
                     }

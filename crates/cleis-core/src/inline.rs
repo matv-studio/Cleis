@@ -1,6 +1,7 @@
 //! Inline formatting of a Library block (D-151, D-153). A block's text is kept with light marks
 //! — `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``, `[text](https://…)`, and the tags
-//! `<u>…</u>` (underline), `<c:red>…</c>` (colour), `<bg:red>…</bg>` (background) — and is never
+//! `<u>…</u>` (underline), `<c:red>…</c>` (colour), `<bg:red>…</bg>` (background), `<sz:l>…</sz>`
+//! (size: s, l, xl) — and is never
 //! shown with them: [`parse`] gives the shown text and its styled runs; [`Rich`] is the same text
 //! while it is typed in (the box holds the shown text, the styles beside it) and writes the marks
 //! back ([`Rich::to_source`]). When a mark cannot be written unambiguously the tags `<b>`, `<i>`,
@@ -27,6 +28,15 @@ pub struct Style {
     pub code: bool,
     pub color: u8,
     pub bg: u8,
+    /// Mockup 75b: the size of the words, 0 the block's own, else an index in [`SIZES`].
+    pub size: u8,
+}
+
+/// Sizes the words can take (mockup 75b): Small, Large, Extra large, written `<sz:s>`…
+pub const SIZES: [&str; 3] = ["s", "l", "xl"];
+
+fn size_index(name: &str) -> Option<u8> {
+    SIZES.iter().position(|x| *x == name).map(|i| i as u8 + 1)
 }
 
 impl Style {
@@ -135,12 +145,19 @@ pub fn parse(src: &str) -> Parsed {
                     st.bg = 0;
                     true
                 }
+                "/sz" => {
+                    st.size = 0;
+                    true
+                }
                 _ => {
                     if let Some(n) = tag.strip_prefix("c:").and_then(tone_index) {
                         st.color = n;
                         true
                     } else if let Some(n) = tag.strip_prefix("bg:").and_then(tone_index) {
                         st.bg = n;
+                        true
+                    } else if let Some(n) = tag.strip_prefix("sz:").and_then(size_index) {
+                        st.size = n;
                         true
                     } else {
                         false
@@ -323,6 +340,8 @@ pub enum Mark {
     /// 0: none.
     Color(u8),
     Bg(u8),
+    /// 0: the block's own size (mockup 75b).
+    Size(u8),
     Link(Option<String>),
 }
 
@@ -542,6 +561,7 @@ impl Rich {
             Mark::Code => c.style.code = on,
             Mark::Color(n) => c.style.color = if on { *n } else { 0 },
             Mark::Bg(n) => c.style.bg = if on { *n } else { 0 },
+            Mark::Size(n) => c.style.size = if on { *n } else { 0 },
             Mark::Link(l) => c.link = if on { l.clone() } else { None },
         }
     }
@@ -555,6 +575,7 @@ impl Rich {
             Mark::Code => c.style.code,
             Mark::Color(n) => c.style.color == *n,
             Mark::Bg(n) => c.style.bg == *n,
+            Mark::Size(n) => c.style.size == *n,
             Mark::Link(l) => c.link == *l,
         }
     }
@@ -693,6 +714,10 @@ impl Rich {
         let mut out = String::new();
         let mut cur = Style::default();
         let close = |out: &mut String, cur: &mut Style, to: &Style| {
+            if cur.size != 0 && cur.size != to.size {
+                out.push_str("</sz>");
+                cur.size = 0;
+            }
             if cur.bg != 0 && cur.bg != to.bg {
                 out.push_str("</bg>");
                 cur.bg = 0;
@@ -726,6 +751,8 @@ impl Rich {
             let mut to = *st;
             if !tags {
                 to.code = false;
+                // Markdown keeps the words, not their size (mockup 75b).
+                to.size = 0;
             }
             close(&mut out, &mut cur, &to);
             if to.bold && !cur.bold {
@@ -748,6 +775,9 @@ impl Rich {
             }
             if to.code && !cur.code {
                 out.push_str("<code>");
+            }
+            if to.size != cur.size && to.size != 0 {
+                out.push_str(&format!("<sz:{}>", SIZES[to.size as usize - 1]));
             }
             cur = to;
             let esc = |s: &str| -> String {
@@ -980,5 +1010,35 @@ mod tests {
         let mut j = a.clone();
         j.append(&b);
         assert_eq!(j.to_source(), "one **two** three");
+    }
+
+    #[test]
+    fn sizes_read_written_and_set() {
+        let p = parse("a <sz:l>big</sz> <sz:s>small</sz> <b><sz:xl>huge</sz></b>");
+        assert_eq!(p.text, "a big small huge");
+        let size_of = |w: &str| {
+            let at = p.text.find(w).unwrap();
+            p.runs
+                .iter()
+                .find(|r| r.range.contains(&at))
+                .unwrap()
+                .style
+                .size
+        };
+        assert_eq!(
+            (size_of("big"), size_of("small"), size_of("huge")),
+            (2, 1, 3)
+        );
+        let mut r = Rich::from_source("one two three");
+        r.set(4..7, &Mark::Size(2), true);
+        let src = r.to_source();
+        assert_eq!(src, "one <sz:l>two</sz> three");
+        assert_eq!(
+            Rich::from_source(&src).to_source(),
+            src,
+            "written again the same"
+        );
+        r.set(4..7, &Mark::Size(2), false);
+        assert_eq!(r.to_source(), "one two three");
     }
 }

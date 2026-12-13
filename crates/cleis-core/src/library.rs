@@ -1565,6 +1565,8 @@ pub struct Meta {
     pub media: bool,
     /// Shown across the whole width of the window (D-168).
     pub wide: bool,
+    /// Mockup 75c: the page's text size, "s" (small) or "l" (large); none: the default.
+    pub text_size: Option<String>,
     /// A media folder shown as a list rather than as tiles.
     pub as_list: bool,
     /// How a media folder shows its files (mockup 64j): big tiles, small ones, cards, a list.
@@ -1799,6 +1801,7 @@ impl PageDoc {
             protection: get_str(&m, "protection").and_then(|k| Protection::from_key(&k)),
             media: get_bool(&m, "media"),
             wide: get_bool(&m, "wide"),
+            text_size: get_str(&m, "text_size").filter(|v| v == "s" || v == "l"),
             as_list: get_str(&m, "view").is_some_and(|v| v == "list"),
             folder_view: FolderView::of(get_str(&m, "view").as_deref().unwrap_or_default()),
             projects: get_bool(&m, "projects"),
@@ -1850,6 +1853,10 @@ impl PageDoc {
     }
     pub fn set_template(&self, on: bool) -> R<()> {
         self.set_meta("template", on)
+    }
+    /// Mockup 75c: the page's text size ("s", "l"; `None` the default).
+    pub fn set_text_size(&self, size: Option<&str>) -> R<()> {
+        self.set_meta("text_size", size.unwrap_or(""))
     }
     pub fn set_wide(&self, on: bool) -> R<()> {
         self.set_meta("wide", on)

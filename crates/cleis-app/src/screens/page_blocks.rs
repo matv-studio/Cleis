@@ -32,6 +32,8 @@ pub enum TextMenu {
     TurnInto,
     Link,
     Color,
+    /// Mockup 75b: the block's text size.
+    Size,
 }
 
 /// The kinds offered by "/" (mockup Lib-Insert), with their words to filter.
@@ -902,6 +904,41 @@ impl gpui_kit::Render for BlockGhost {
     }
 }
 
+/// How much bigger or smaller a block's text is drawn (mockups 75b, 75c): the page's text size
+/// (Small 13/15, Large 17/15), then the block's own size mark (Small 13, Large 18, Extra large
+/// 22, over 15).
+pub fn text_scale(s: &Session, page: PageId, b: &Block) -> f32 {
+    let page_scale = match s
+        .library
+        .nodes
+        .get(&page)
+        .and_then(|n| n.meta.text_size.as_deref())
+    {
+        Some("s") => 13. / 15.,
+        Some("l") => 17. / 15.,
+        _ => 1.,
+    };
+    page_scale * block_scale(b)
+}
+
+/// The block's own size mark (the first one its text carries).
+pub fn block_scale(b: &Block) -> f32 {
+    if !b.text.contains("<sz:") {
+        return 1.;
+    }
+    match cleis_core::inline::parse(&b.text)
+        .runs
+        .iter()
+        .map(|r| r.style.size)
+        .find(|n| *n != 0)
+    {
+        Some(1) => 13. / 15.,
+        Some(2) => 18. / 15.,
+        Some(3) => 22. / 15.,
+        _ => 1.,
+    }
+}
+
 /// A block drawn without its controls (a drag, the place it would land).
 pub fn block_look(b: &Block, t: &Tokens) -> Div {
     let (size, weight) = match b.heading() {
@@ -978,6 +1015,8 @@ fn block_row(
         Some(_) => (16., W_STRONG, 8.),
         None => (15., FontWeight(400.), 0.),
     };
+    // Mockups 75b, 75c: the page's text size, then the block's own.
+    let size: f32 = (size * text_scale(s, page, b)).round();
     let line = (size * 1.5_f32).round().max(LINE);
     let tone = b.color.as_deref().map(|c| tone_color(t, c));
     let prefix: Option<AnyElement> = match b.kind {
@@ -3926,13 +3965,16 @@ impl CleisApp {
                 Mark::Code => st.code = !st.code,
                 Mark::Color(n) => st.color = n,
                 Mark::Bg(n) => st.bg = n,
+                Mark::Size(n) => st.size = n,
                 Mark::Link(_) => {}
             }
             e.pending = Some(st);
             return true;
         }
         match &mark {
-            Mark::Color(_) | Mark::Bg(_) | Mark::Link(_) => e.rich.set(r.clone(), &mark, true),
+            Mark::Color(_) | Mark::Bg(_) | Mark::Size(_) | Mark::Link(_) => {
+                e.rich.set(r.clone(), &mark, true)
+            }
             _ => e.rich.toggle(r.clone(), &mark),
         }
         let rich = e.rich.clone();
@@ -3952,6 +3994,37 @@ impl CleisApp {
             self.lib_type(page, |d| d.set_text(&block, &src), cx);
         }
         true
+    }
+
+    /// Mockup 75b: the size of the block typed in (Small, Default, Large, Extra large). GPUI
+    /// draws one size per text, so the size goes to the block's whole text, kept as a mark.
+    pub fn block_text_size(&mut self, n: u8, window: &mut Window, cx: &mut Context<Self>) {
+        use cleis_core::inline::Mark;
+        let t = crate::theme::tokens(cx).clone();
+        let Some(e) = self.session().and_then(|s| s.library.editing.as_mut()) else {
+            return;
+        };
+        let (page, block, input) = (e.page, e.block.clone(), e.input.clone());
+        let all = 0..e.rich.len();
+        e.rich.set(all, &Mark::Size(n), n != 0);
+        if n == 0 {
+            for k in 1..=cleis_core::inline::SIZES.len() as u8 {
+                let all = 0..e.rich.len();
+                e.rich.set(all, &Mark::Size(k), false);
+            }
+        }
+        e.pending = None;
+        let rich = e.rich.clone();
+        let decos = decorations(&rich, &t);
+        input.update(cx, |i, cx| {
+            i.set_decorations(decos, cx);
+            i.focus(window, cx);
+        });
+        let src = rich.to_source();
+        if let Some(s) = self.session() {
+            s.library.text_menu = None;
+        }
+        self.lib_change(page, |d| d.set_text(&block, &src), cx);
     }
 
     /// A line of the "/" menu picked.
@@ -5599,6 +5672,16 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
             )
             .child(sep())
             .child(
+                menu_btn("size", TextMenu::Size, cx)
+                    .child(icon("textSize", 15., t.text))
+                    .child(icon("chevron", 12., t.text_muted))
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tr("Text size"))
+                            .build(window, cx)
+                    })
+                    .test_support(),
+            )
+            .child(
                 menu_btn("color", TextMenu::Color, cx)
                     .child(div().font_weight(W_STRONG).underline().child("A"))
                     .child(icon("chevron", 12., t.text_muted))
@@ -5736,6 +5819,60 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
                     n,
                     cx,
                 ));
+            }
+            Some(div().child(m))
+        }
+        // Mockup 75b: each size written at its size, the block's own ticked.
+        Some(TextMenu::Size) => {
+            let now = rich.style_at(0).size;
+            let mut m = menu_box(t).relative().w(px(210.)).child(
+                div()
+                    .px(px(8.))
+                    .pt(px(6.))
+                    .pb(px(2.))
+                    .text_size(TEXT_XS)
+                    .font_weight(W_STRONG)
+                    .text_color(t.text_muted)
+                    .child(tr("Text size")),
+            );
+            for (k, name, px_size) in [
+                (1u8, "Small", 13.),
+                (0, "Default", 15.),
+                (2, "Large", 18.),
+                (3, "Extra large", 22.),
+            ] {
+                m = m.child(
+                    div()
+                        .id(SharedString::from(format!("tb-size-{k}")))
+                        .min_h(px(30.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(
+                            div()
+                                .w(px(14.))
+                                .when(now == k, |d| d.child(icon("check", 13., t.text))),
+                        )
+                        .child(div().flex_1().text_size(px(px_size)).child(tr(name)))
+                        .child(
+                            div()
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .child(format!("{px_size}")),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.block_text_size(k, window, cx);
+                            }),
+                        )
+                        .test_support(),
+                );
             }
             Some(div().child(m))
         }

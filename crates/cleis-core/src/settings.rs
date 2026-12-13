@@ -468,6 +468,8 @@ pub struct LibraryPrefs {
     pub link_show: String,
     /// The strip of files under the viewer hidden (07/12/2026; shown by default).
     pub no_strip: bool,
+    /// Mockup 76a: the page menu reduced (a row of icons, option B); extended by default.
+    pub menu_compact: bool,
 }
 
 impl LibraryPrefs {

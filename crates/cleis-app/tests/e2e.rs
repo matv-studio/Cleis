@@ -6550,6 +6550,17 @@ fn library_rich_text_and_tables(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tb-color", cx));
     act(cx, h, |w, cx| w.click("tb-color-9", cx));
     assert_eq!(blocks(cx)[1].text, "make ***<c:red>this</c>*** bold");
+    // Text size (mockup 75b): the whole block, from the bar's menu.
+    act(cx, h, |w, cx| w.click("tb-size", cx));
+    act(cx, h, |w, cx| w.click("tb-size-2", cx));
+    let sized = blocks(cx)[1].text.clone();
+    assert!(
+        sized.starts_with("<sz:l>make ") && sized.ends_with(" bold</sz>"),
+        "{sized}"
+    );
+    act(cx, h, |w, cx| w.click("tb-size", cx));
+    act(cx, h, |w, cx| w.click("tb-size-0", cx));
+    assert_eq!(blocks(cx)[1].text, "make ***<c:red>this</c>*** bold");
     // "/table": a simple table, typed cell after cell with Tab; a row from its menu.
     act(cx, h, |w, cx| w.press("end", cx));
     act(cx, h, |w, cx| w.press("enter", cx));
@@ -10042,6 +10053,38 @@ fn full_width_box_and_comments_block(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "cx-lib-wide"), "the menu stays open");
     act(cx, h, |w, cx| w.click("cx-lib-wide", cx));
     assert!(!wide(cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    // Mockup 76a: the menu in groups (A) by default; the button at the top right turns it into
+    // a row of icons (B), kept for the next time.
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{site}"), cx));
+    assert!(window_has(cx, h, "cx-lib-rename"));
+    assert!(!app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.library.menu_compact,
+        _ => panic!(),
+    }));
+    act(cx, h, |w, cx| w.click("cx-lib-compact", cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.prefs.library.menu_compact,
+        _ => panic!(),
+    }));
+    assert!(window_has(cx, h, "cx-lib-compact"), "the menu stays open");
+    assert!(window_has(cx, h, "cx-lib-trash"), "the icons of the page");
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.right_click(format!("lib-node-{site}"), cx));
+    assert!(window_has(cx, h, "cx-lib-fav"), "reduced again");
+    // Text size of the page (mockup 75c), from the menu.
+    act(cx, h, |w, cx| w.click("cx-lib-size-l", cx));
+    let size = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.library.nodes[&site].meta.text_size.clone(),
+            _ => panic!(),
+        })
+    };
+    assert_eq!(size(cx).as_deref(), Some("l"));
+    act(cx, h, |w, cx| w.click("cx-lib-size-m", cx));
+    assert_eq!(size(cx), None);
+    // Back to the groups.
+    act(cx, h, |w, cx| w.click("cx-lib-compact", cx));
     act(cx, h, |w, cx| w.press("escape", cx));
     // No comments under the page by default.
     assert!(!window_has(cx, h, "lib-comment-box"));
