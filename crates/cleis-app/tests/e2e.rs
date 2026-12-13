@@ -17307,3 +17307,56 @@ fn opens_in_the_tab_chosen(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// 13/12/2026 (video of the user): the vault's folders and an organization's spaces share
+/// one `Flip`; each section forgot the other's places and its rows faded in again at every
+/// frame. Redrawn, nothing fades any more; the same for a page and its table.
+#[gpui_kit::test]
+fn shared_glides_do_not_flicker(cx: &mut TestAppContext) {
+    let (_d, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        cleis_app::demo::second_org(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    let fading = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            (s.side_flip.came(), s.library.flip.came())
+        })
+    };
+    let redraw = |cx: &mut TestAppContext| {
+        cx.update_window(h.into(), |_, w, _| w.refresh()).unwrap();
+        cx.run_until_parked();
+    };
+    // Let the first fade end (real time: the fades read the clock).
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    redraw(cx);
+    let before = fading(cx).0;
+    for _ in 0..4 {
+        redraw(cx);
+        assert_eq!(fading(cx).0, before, "the sidebar's rows fade in again");
+    }
+    // A page with blocks and a table (several areas of the Library's Flip).
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Workflows")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    open_lib_page(cx, h, &app, page);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    redraw(cx);
+    let before = fading(cx).1;
+    for _ in 0..4 {
+        redraw(cx);
+        assert_eq!(fading(cx).1, before, "the page's items fade in again");
+    }
+}
