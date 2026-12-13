@@ -42,6 +42,8 @@ pub fn canonical(page: &'static str, has_org: bool) -> &'static str {
         p if p == super::org::SYNC_PAGE => "Server",
         "Spaces" => "Members",
         "Encryption" => "Security policy",
+        // 13/12/2026: the subscriptions for everyone and the mailbox's calendars, in Mailbox.
+        p if p == super::outside::ORG_CALENDAR => super::org_contacts::ORG_CONTACTS,
         p => p,
     }
 }
@@ -79,7 +81,6 @@ pub(crate) fn groups(s: &Session) -> Vec<Group> {
             org.extend([
                 ("users", "Members"),
                 ("shield", "Security policy"),
-                ("calendar", super::outside::ORG_CALENDAR),
                 ("mail", super::org_contacts::ORG_CONTACTS),
                 // Lot 70 (D-245, mockup 70h): the company's billing, for its admins.
                 ("receipt", "Billing"),

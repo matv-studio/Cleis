@@ -8793,12 +8793,20 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
     assert!(!hours);
     act(cx, h, |w, cx| w.click("cal-filter-hours", cx));
     assert!(window_has(cx, h, &col));
-    // Tasks unticked: no task card left in the day, the events stay (today: the demo's tasks).
-    let day = today();
+    // Tasks unticked: no task card left in the day, the events stay (today: the demo's tasks;
+    // the week-ends shown, so that a Saturday or a Sunday shows today too).
+    // The first day from today with some of the demo's tasks (none on a week-end).
+    let day = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (today()..today() + 7)
+            .find(|d| s.agenda.tasks.iter().any(|k| k.on(*d)))
+            .expect("a day with tasks")
+    });
     app.update(cx, |a, cx| {
         let Phase::Main(s) = &mut a.phase else {
             panic!()
         };
+        s.prefs.calendar.weekends = true;
         s.agenda.day = day;
         cx.notify();
     });

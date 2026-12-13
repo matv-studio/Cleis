@@ -2021,6 +2021,12 @@ fn for_whom(
 }
 
 pub fn org_calendar_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    super::org_contacts::page(s, t, cx)
+}
+
+/// The organization's links for everyone (mockup 59h); under the mailbox's sign-in since
+/// 13/12/2026 (user's request).
+pub fn subscriptions_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let org = s.org.as_ref().map(|o| o.m.key()).unwrap_or_default();
     let subs: Vec<&cleis_core::work::OrgSub> = s
         .agenda
@@ -2122,13 +2128,7 @@ pub fn org_calendar_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 .test_support(),
         );
     }
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
-        .child(super::org::head(t, tr("Calendar")))
-        .children(super::org_contacts::calendars_card(s, t, cx))
-        .child(card)
+    card
 }
 
 impl CleisApp {

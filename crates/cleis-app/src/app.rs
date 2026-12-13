@@ -2436,7 +2436,8 @@ impl CleisApp {
 impl Render for CleisApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The start tab kept at the first frame (anything that moved it while Cleis opened).
-        if let Some(tab) = self.start_tab.take()
+        // Not in the demo: its --tab is set after the opening.
+        if let Some(tab) = self.start_tab.take().filter(|_| !self.demo)
             && let Phase::Main(s) = &self.phase
             && s.tab != tab
         {
