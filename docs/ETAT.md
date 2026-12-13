@@ -1,8 +1,9 @@
 # Cleis — état
 
 ## 13/12/2026 nuit — contenu de la 0.4.6 (D-251)
-Tout ce qui suit va dans la 0.4.6 (build demandé par l'utilisateur à 02:48, maquettes
-téléphone pendant le build, captures du README mises à jour ensuite).
+**0.4.6 en brouillon** (étiquette sur `f617059`, CI verte, `check.ps1` Windows et Mac OK,
+`release.ps1` fini à 05:38 : Windows, deux Mac, serveur) ; l'utilisateur publie. Maquettes
+téléphone (lot 78, à valider) sur le canevas ; captures du README refaites (`fc5029d`).
 - Liste de 01:04 (15 points) : étiquettes des Contacts par section ; numéro de dossier ou de
   projet lu dans sa table (`number_field`) ; « Subscriptions for everyone » sous la connexion
   de Mailbox ; scintillement des sections et des onglets de vues (`Flip` balayé par image) ;
