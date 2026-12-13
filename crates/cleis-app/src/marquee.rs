@@ -25,13 +25,27 @@ pub struct Marquee {
     /// 13/12/2026 (user's request): pressed over this thing (a block's text): a rectangle
     /// only once the mouse leaves it; inside, the press selects its text.
     pub over: Option<String>,
+    /// 13/12/2026 (user's request): how far the area was scrolled when the press began; the
+    /// rectangle keeps its corner where it was pressed in the page while it scrolls.
+    pub scrolled: Point<Pixels>,
 }
 
 impl Marquee {
-    fn rect(&self) -> Bounds<Pixels> {
-        let (x0, x1) = (self.from.x.min(self.to.x), self.from.x.max(self.to.x));
-        let (y0, y1) = (self.from.y.min(self.to.y), self.from.y.max(self.to.y));
+    /// The rectangle, its first corner where it was pressed in the page scrolled since by
+    /// `now - scrolled`.
+    fn rect_at(&self, now: Point<Pixels>) -> Bounds<Pixels> {
+        let from = self.from + (now - self.scrolled);
+        let (x0, x1) = (from.x.min(self.to.x), from.x.max(self.to.x));
+        let (y0, y1) = (from.y.min(self.to.y), from.y.max(self.to.y));
         Bounds::new(gpui_kit::point(x0, y0), gpui_kit::size(x1 - x0, y1 - y0))
+    }
+}
+
+/// How far an area's list is scrolled (a page's blocks); nothing for the others.
+fn scroll_of(s: &Session, area: &'static str) -> Point<Pixels> {
+    match area {
+        "lib" => s.library.page_scroll.offset(),
+        _ => Point::default(),
     }
 }
 
@@ -107,7 +121,7 @@ fn inside(area: &'static str, r: Bounds<Pixels>) -> Vec<String> {
 /// The rectangle, over everything, in the accent's colours.
 fn drawn(s: &Session, area: &'static str, t: &Tokens) -> Option<gpui_kit::AnyElement> {
     let m = s.marquee.as_ref().filter(|m| m.area == area && m.moved)?;
-    let r = m.rect();
+    let r = m.rect_at(scroll_of(s, area));
     Some(
         gpui_kit::deferred(
             gpui_kit::anchored()
@@ -147,12 +161,14 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
                     return;
                 }
                 if let Some(s) = this.session() {
+                    let scrolled = scroll_of(s, area);
                     s.marquee = Some(Marquee {
                         area,
                         from: ev.position,
                         to: ev.position,
                         moved: false,
                         over: None,
+                        scrolled,
                     });
                 }
             }),
@@ -171,12 +187,14 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
                     return;
                 };
                 if let Some(s) = this.session() {
+                    let scrolled = scroll_of(s, area);
                     s.marquee = Some(Marquee {
                         area,
                         from: ev.position,
                         to: ev.position,
                         moved: false,
                         over: Some(key),
+                        scrolled,
                     });
                 }
             },
@@ -208,8 +226,40 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
                     return;
                 }
                 m.moved = true;
-                let keys = inside(area, m.rect());
+                let now = match area {
+                    "lib" => s.library.page_scroll.offset(),
+                    _ => Point::default(),
+                };
+                let keys = inside(area, m.rect_at(now));
                 pick(this, keys, cx);
+                cx.notify();
+            }),
+        )
+        // The wheel turned while drawing: the page moves under the mouse, the rectangle
+        // follows its first corner; read once the list has scrolled.
+        .on_scroll(
+            cx.listener(move |this, _: &gpui_kit::ScrollEvent, window, cx| {
+                let drawing = this
+                    .session()
+                    .and_then(|s| s.marquee.as_ref())
+                    .is_some_and(|m| m.area == area && m.moved);
+                if !drawing {
+                    return;
+                }
+                let app = cx.entity().downgrade();
+                window.on_next_frame(move |_, cx| {
+                    let _ = app.update(cx, |this, cx| {
+                        let Some(s) = this.session() else { return };
+                        let now = scroll_of(s, area);
+                        let Some(m) = s.marquee.as_ref().filter(|m| m.area == area && m.moved)
+                        else {
+                            return;
+                        };
+                        let keys = inside(area, m.rect_at(now));
+                        pick(this, keys, cx);
+                        cx.notify();
+                    });
+                });
                 cx.notify();
             }),
         )

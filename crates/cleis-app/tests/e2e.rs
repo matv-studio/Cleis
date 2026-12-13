@@ -17744,3 +17744,134 @@ fn undo_in_a_block_goes_through_the_page(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.press("ctrl-z", cx));
     assert_eq!(texts(cx), ["One", "Two"], "Ctrl+Z out of the blocks");
 }
+
+/// 13/12/2026 (user's request): the page scrolled while a rectangle is drawn, its first
+/// corner stays where it was pressed in the page: the first block stays picked.
+#[gpui_kit::test]
+fn rectangle_keeps_its_corner_while_the_page_scrolls(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    use gpui_kit::{InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let made: Vec<Block> = (0..60)
+        .map(|k| Block::new(BlockKind::Text, &format!("Line {k}")))
+        .collect();
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    let ids2 = ids.clone();
+    let to = std::rc::Rc::new(std::cell::Cell::new(gpui_kit::Point::default()));
+    let to2 = to.clone();
+    act(cx, h, move |w, cx| {
+        let one = w.find(format!("blk-text-{}", ids2[1])).bounds();
+        let four = w.find(format!("blk-text-{}", ids2[4])).bounds();
+        let from = gpui_kit::point(one.left() + gpui_kit::px(6.), one.center().y);
+        let m = Modifiers::default();
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: from,
+                pressed_button: None,
+                modifiers: m,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: m,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+        let at = gpui_kit::point(from.x + gpui_kit::px(20.), four.center().y);
+        for k in 1..=4 {
+            let f = k as f32 / 4.;
+            w.dispatch_event(
+                MouseMoveEvent {
+                    position: from + (at - from) * f,
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: m,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            w.render_frame(cx);
+        }
+        to2.set(at);
+    });
+    let picked = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.blocks_selected.clone()
+        })
+    };
+    assert_eq!(picked(cx), ids[1..=4].to_vec());
+    // The wheel turned, the button still held: the page scrolls down by some lines.
+    let at = to.get();
+    act(cx, h, move |w, cx| {
+        w.dispatch_event(
+            gpui_kit::ScrollEvent {
+                position: at,
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-200.),
+                )),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+    });
+    act(cx, h, move |w, cx| {
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: at + gpui_kit::point(gpui_kit::px(2.), gpui_kit::px(0.)),
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::default(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+    });
+    let now = picked(cx);
+    assert_eq!(
+        now.first(),
+        Some(&ids[1]),
+        "the first corner stayed on line 1"
+    );
+    assert!(now.len() > 4, "more lines below: {}", now.len());
+}
