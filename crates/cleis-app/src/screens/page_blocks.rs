@@ -1722,6 +1722,37 @@ pub fn decorations(
         .collect()
 }
 
+/// `b` and what it holds under new ids (a copy beside the original).
+fn fresh(b: &mut Block) {
+    b.id = cleis_core::library::new_id();
+    for c in &mut b.children {
+        fresh(c);
+    }
+    for t in &mut b.tabs {
+        t.id = cleis_core::library::new_id();
+        for c in &mut t.children {
+            fresh(c);
+        }
+    }
+}
+
+/// The files a block shows, in it or below it (`page:<id>` of a File block).
+fn file_targets(b: &Block, out: &mut Vec<PageId>) {
+    if b.kind == BlockKind::File
+        && let Some(Target::Page(id)) = b.target.as_deref().and_then(Target::parse)
+    {
+        out.push(id);
+    }
+    for c in &b.children {
+        file_targets(c, out);
+    }
+    for t in &b.tabs {
+        for c in &t.children {
+            file_targets(c, out);
+        }
+    }
+}
+
 /// Inner side margin of the smallest text box (`Size::XSmall`).
 const EDIT_INSET: f32 = 4.;
 
@@ -3679,6 +3710,14 @@ impl CleisApp {
         let Some(text) = item.text() else {
             return false;
         };
+        // Blocks copied in Cleis: themselves, after the block typed in (in its place when
+        // it is empty).
+        if let Some((page, block, input)) = self.editing_of() {
+            let empty = input.read(cx).value().is_empty();
+            if self.paste_clip(page, &text, block, empty, window, cx) {
+                return true;
+            }
+        }
         if text.trim_end_matches(['\n', '\r']).contains('\n') {
             return self.paste_lines(&text, window, cx);
         }
@@ -3692,6 +3731,70 @@ impl CleisApp {
             return false;
         }
         self.mark_selection(cleis_core::inline::Mark::Link(Some(url)), true, window, cx);
+        cx.notify();
+        true
+    }
+
+    /// The blocks copied or cut in Cleis, pasted after `after` (in its place when `replace`)
+    /// while the clipboard still holds their text: as they were, under new ids; the files they
+    /// show come out of the trash. False when the clipboard holds something else.
+    pub fn paste_clip(
+        &mut self,
+        page: PageId,
+        text: &str,
+        after: String,
+        replace: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(s) = self.session() else {
+            return false;
+        };
+        let Some(blocks) = s
+            .library
+            .clip
+            .as_ref()
+            .filter(|(md, _)| md.trim_end() == text.trim_end())
+            .map(|(_, b)| b.clone())
+        else {
+            return false;
+        };
+        let mut made: Vec<Block> = blocks;
+        let mut files = vec![];
+        for b in &mut made {
+            fresh(b);
+            file_targets(b, &mut files);
+        }
+        let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+        self.lib_change(
+            page,
+            |d| {
+                let mut at = after.clone();
+                for b in &made {
+                    d.insert(Place::After(at.clone()), b)?;
+                    at = b.id.clone();
+                }
+                if replace {
+                    d.remove(&after)?;
+                }
+                Ok(())
+            },
+            cx,
+        );
+        // A file cut from another page: out of that page's trash too.
+        if let Some(s) = self.session() {
+            let parents: std::collections::BTreeSet<PageId> = files
+                .iter()
+                .filter_map(|f| s.library.nodes.get(f).and_then(|n| n.meta.parent))
+                .filter(|p| *p != page)
+                .collect();
+            for p in parents {
+                super::library::files_follow(s, p);
+            }
+            s.library.editing = None;
+            s.library.blocks_selected = ids;
+        }
+        let _ = window;
         cx.notify();
         true
     }
@@ -4562,18 +4665,6 @@ impl CleisApp {
         self.lib_change(
             page,
             |d| {
-                fn fresh(b: &mut Block) {
-                    b.id = cleis_core::library::new_id();
-                    for c in &mut b.children {
-                        fresh(c);
-                    }
-                    for t in &mut b.tabs {
-                        t.id = cleis_core::library::new_id();
-                        for c in &mut t.children {
-                            fresh(c);
-                        }
-                    }
-                }
                 let mut after = last.clone();
                 for id in &ids {
                     let Some(mut b) = d.block(id) else { continue };
@@ -5863,6 +5954,7 @@ impl CleisApp {
                 let md = cleis_core::library::blocks_markdown_with(&blocks, &|b| {
                     super::lib_blocks::export_lines(s, page, b)
                 });
+                s.library.clip = Some((md.clone(), blocks.clone()));
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(md));
                 if k.key == "x" {
                     self.remove_blocks(page, &blocks, cx);
@@ -5872,6 +5964,15 @@ impl CleisApp {
             ("backspace" | "delete", false) => {
                 self.remove_blocks(page, &blocks, cx);
                 true
+            }
+            // Blocks copied here come back as they were, after the last one selected.
+            ("v", true) => {
+                let text = cx.read_from_clipboard().and_then(|c| c.text());
+                let after = blocks.last().map(|b| b.id.clone());
+                match (text, after) {
+                    (Some(t), Some(after)) => self.paste_clip(page, &t, after, false, window, cx),
+                    _ => false,
+                }
             }
             ("escape", false) => {
                 s.library.blocks_selected.clear();

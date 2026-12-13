@@ -300,6 +300,10 @@ pub struct LibraryUi {
     /// Blocks of the open page selected (Ctrl+A twice, a click on handles, Shift / Ctrl
     /// with it): Delete, Ctrl+C, Ctrl+X and a drag act on them all (D-155).
     pub blocks_selected: Vec<String>,
+    /// 13/12/2026 (user's request: a picture cut then pasted came back as a link): the blocks
+    /// copied or cut last, with the text put in the clipboard; pasted while that text is
+    /// still there, they come back as they were (pictures and files included).
+    pub clip: Option<(String, Vec<Block>)>,
     /// The open page was chosen in the tree, and nothing in it touched since (08/12/2026):
     /// Del / Backspace send it to the trash.
     pub tree_aimed: bool,

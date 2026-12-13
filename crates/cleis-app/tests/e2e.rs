@@ -17875,3 +17875,91 @@ fn rectangle_keeps_its_corner_while_the_page_scrolls(cx: &mut TestAppContext) {
     );
     assert!(now.len() > 4, "more lines below: {}", now.len());
 }
+
+/// 13/12/2026 (user's request): a picture cut then pasted comes back as a picture, not as a
+/// link — in another page too, its file out of the trash.
+#[gpui_kit::test]
+fn cut_picture_pasted_as_itself(cx: &mut TestAppContext) {
+    use cleis_core::library::BlockKind;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let find = |cx: &mut TestAppContext, title: &str| {
+        let title = title.to_owned();
+        app.read_with(cx, move |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| n.meta.title == title)
+                .map(|(id, _)| *id)
+                .unwrap()
+        })
+    };
+    let kit = find(cx, "Camera kit");
+    let notes = find(cx, "Notes");
+    open_lib_page(cx, h, &app, kit);
+    let (file_block, target) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let b = s.library.nodes[&kit]
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::File)
+            .unwrap();
+        (b.id.clone(), b.target.clone().unwrap())
+    });
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.library.blocks_selected = vec![file_block.clone()];
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.press("ctrl-x", cx));
+    let file_trashed = |cx: &mut TestAppContext| {
+        let t = target.clone();
+        app.read_with(cx, move |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let id = match cleis_core::library::Target::parse(&t) {
+                Some(cleis_core::library::Target::Page(p)) => p,
+                _ => panic!(),
+            };
+            s.library.nodes[&id].meta.trashed.is_some()
+        })
+    };
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            !s.library.nodes[&kit]
+                .blocks
+                .iter()
+                .any(|b| b.id == file_block)
+        );
+    });
+    // Pasted in another page, typing in one of its blocks.
+    open_lib_page(cx, h, &app, notes);
+    let first = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&notes]
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Text)
+            .unwrap()
+            .id
+            .clone()
+    });
+    act(cx, h, |w, cx| w.click(format!("blk-text-{first}"), cx));
+    act(cx, h, |w, cx| w.press("ctrl-v", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let blocks = &s.library.nodes[&notes].blocks;
+        let ix = blocks.iter().position(|b| b.id == first).unwrap();
+        let next = &blocks[ix + 1];
+        assert_eq!(next.kind, BlockKind::File, "the picture itself");
+        assert_eq!(next.target.as_deref(), Some(target.as_str()));
+        assert!(
+            !blocks.iter().any(|b| b.text.contains("cleis:")),
+            "no link made of it"
+        );
+    });
+    assert!(!file_trashed(cx), "its file out of the trash");
+}
