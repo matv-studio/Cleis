@@ -1101,16 +1101,20 @@ fn block_menu(
             cx,
         ));
     }
+    // 13/12/2026 (user's request): a colour for the blocks with a background (a callout,
+    // code), its tint; text takes its colours from the text bar.
     let tone_y = r.y;
-    r.row(parent(
-        "cx-blk-tone",
-        t,
-        "palette",
-        "Colour",
-        Sub::Tone,
-        sub == Some(Sub::Tone),
-        cx,
-    ));
+    if matches!(b.kind, BlockKind::Callout | BlockKind::Code) {
+        r.row(parent(
+            "cx-blk-tone",
+            t,
+            "palette",
+            "Colour",
+            Sub::Tone,
+            sub == Some(Sub::Tone),
+            cx,
+        ));
+    }
     if b.kind == BlockKind::Task && cleis_core::library::task_target(&b).is_none() {
         r.row(act(
             item(
@@ -1372,6 +1376,17 @@ fn block_menu(
     let subm = match sub {
         Some(Sub::TurnInto) => {
             let mut m = Rows::new(t);
+            // 13/12/2026 (user's request): the toggle headings right after Toggle.
+            let kind_row =
+                |m: &mut Rows, k: BlockKind, name: &'static str, cx: &mut Context<CleisApp>| {
+                    // A toggle heading is not ticked as a plain toggle.
+                    let on = b.kind == k && (k != BlockKind::Toggle || b.heading().is_none());
+                    m.row(sub_act(
+                        check_item(format!("cx-blk-kind-{}", k.key()), t, name, on),
+                        cx,
+                        move |this, _, cx| this.block_turn_into(page, k, cx),
+                    ));
+                };
             for (k, name) in [
                 (BlockKind::Text, "Text"),
                 (BlockKind::H1, "Heading 1"),
@@ -1381,17 +1396,8 @@ fn block_menu(
                 (BlockKind::Bullet, "Bulleted list"),
                 (BlockKind::Number, "Numbered list"),
                 (BlockKind::Toggle, "Toggle"),
-                (BlockKind::Quote, "Quote"),
-                (BlockKind::Callout, "Callout"),
-                (BlockKind::Code, "Code"),
             ] {
-                // A toggle heading is not ticked as a plain toggle.
-                let on = b.kind == k && (k != BlockKind::Toggle || b.heading().is_none());
-                m.row(sub_act(
-                    check_item(format!("cx-blk-kind-{}", k.key()), t, name, on),
-                    cx,
-                    move |this, _, cx| this.block_turn_into(page, k, cx),
-                ));
+                kind_row(&mut m, k, name, cx);
             }
             // 10/12/2026: toggle headings, as in Notion.
             for (level, name) in [
@@ -1405,6 +1411,13 @@ fn block_menu(
                     cx,
                     move |this, _, cx| this.block_turn_heading(page, level, cx),
                 ));
+            }
+            for (k, name) in [
+                (BlockKind::Quote, "Quote"),
+                (BlockKind::Callout, "Callout"),
+                (BlockKind::Code, "Code"),
+            ] {
+                kind_row(&mut m, k, name, cx);
             }
             Some((turn_y, m.menu))
         }

@@ -1218,7 +1218,8 @@ fn block_row(
                 .p(px(10.))
                 .pr(px(40.))
                 .rounded(RADIUS_MD)
-                .bg(t.surface)
+                // 13/12/2026: its colour (right-click › Colour) tints its background.
+                .bg(tone.map(|c| c.opacity(0.10)).unwrap_or(t.surface))
                 .border_1()
                 .border_color(t.line)
                 .hover(|d| d.border_color(t.line_strong))

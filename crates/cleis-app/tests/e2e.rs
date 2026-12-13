@@ -18040,3 +18040,93 @@ fn typed_address_becomes_a_bookmark(cx: &mut TestAppContext) {
         "the sentence stays text"
     );
 }
+
+/// 13/12/2026 (user's request): right-click › Colour only on a callout or code (their
+/// background), not on text; Turn into lists the toggle headings right after Toggle.
+#[gpui_kit::test]
+fn block_menu_colour_and_turn_into(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let made = vec![
+        Block::new(BlockKind::Text, "Words"),
+        Block::new(BlockKind::Code, "let x = 1;"),
+    ];
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    let open_menu = |cx: &mut TestAppContext, id: String| {
+        let app = app.clone();
+        cx.update_window(h.into(), move |_, w, cx| {
+            app.update(cx, |a, cx| {
+                a.open_block_menu(
+                    page,
+                    &id,
+                    gpui_kit::point(gpui_kit::px(400.), gpui_kit::px(200.)),
+                    w,
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    open_menu(cx, ids[0].clone());
+    assert!(window_has(cx, h, "cx-blk-turn"));
+    assert!(!window_has(cx, h, "cx-blk-tone"), "no Colour on text");
+    act(cx, h, |w, cx| w.click("cx-blk-turn", cx));
+    let y = |cx: &mut TestAppContext, id: &str| {
+        let id = id.to_owned();
+        cx.update_window(h.into(), move |_, w, _| w.find(id).bounds().origin.y)
+            .unwrap()
+    };
+    let toggle = y(cx, "cx-blk-kind-toggle");
+    let th1 = y(cx, "cx-blk-kind-toggle_h1");
+    let th3 = y(cx, "cx-blk-kind-toggle_h3");
+    let quote = y(cx, "cx-blk-kind-quote");
+    assert!(
+        toggle < th1 && th1 < th3 && th3 < quote,
+        "toggle headings after Toggle"
+    );
+    act(cx, h, |w, cx| w.press("escape", cx));
+    open_menu(cx, ids[1].clone());
+    assert!(window_has(cx, h, "cx-blk-tone"), "Colour on code");
+    act(cx, h, |w, cx| w.click("cx-blk-tone", cx));
+    act(cx, h, |w, cx| w.click("cx-blk-tone-Green", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let b = s.library.nodes[&page]
+            .blocks
+            .iter()
+            .find(|b| b.id == ids[1])
+            .unwrap();
+        assert_eq!(b.color.as_deref(), Some("ok"));
+    });
+}
