@@ -63,8 +63,8 @@ and macOS.
     <td width="50%" valign="top">
       <img src="docs/images/health.png" alt="Health report">
       <h3>Health</h3>
-      Weak, reused and old passwords and accounts without 2FA, vault by vault: what needs your
-      attention, in one place.
+      Leaked, reused, weak and old passwords in one list, a shared password on one line. Leaks
+      are checked with Have I Been Pwned: only the start of a fingerprint leaves your computer.
     </td>
   </tr>
 </table>
