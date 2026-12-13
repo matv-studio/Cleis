@@ -6085,6 +6085,8 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
     act(cx, h, |w, cx| w.click("cx-lib-fav", cx));
     assert!(window_has(cx, h, &format!("lib-fav-{page}")));
+    // A box ticked in a menu leaves it open (charter 6).
+    act(cx, h, |w, cx| w.press("escape", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.library.nodes[&page].meta.title, "Kick-off notes");
@@ -11252,6 +11254,13 @@ fn every_menu_line_does_something(cx: &mut TestAppContext) {
                 "cx-csort",
                 "cx-copy",
                 "cx-lib-wide",
+                "cx-lib-compact",
+                "cx-lib-size",
+                "cx-lib-export-sub",
+                "cx-lib-upload-sub",
+                "cx-lib-move",
+                "cx-lib-protection",
+                "cx-lib-fav",
                 "cx-work-cal",
                 "cx-cal-connect",
             ];
