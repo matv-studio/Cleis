@@ -17482,3 +17482,114 @@ fn folding_a_folder_closes_its_open_item(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click(format!("fline-{cspace}"), cx));
     assert_eq!(selected(cx).1, None);
 }
+
+/// 13/12/2026 (user's request): a rectangle starts over a block too — pressed in its text,
+/// moving inside it selects its text; leaving it, the blocks touched are picked.
+#[gpui_kit::test]
+fn rectangle_starts_over_a_block(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    use gpui_kit::{
+        InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    };
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let made: Vec<Block> = ["One", "Two", "Three"]
+        .iter()
+        .map(|t| Block::new(BlockKind::Text, t))
+        .collect();
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    let picked = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.blocks_selected.clone()
+        })
+    };
+    let ids2 = ids.clone();
+    act(cx, h, move |w, cx| {
+        let one = w.find(format!("blk-text-{}", ids2[0])).bounds();
+        let three = w.find(format!("blk-text-{}", ids2[2])).bounds();
+        let from = gpui_kit::point(one.left() + gpui_kit::px(6.), one.center().y);
+        let m = Modifiers::default();
+        let mv = |w: &mut gpui_kit::Window, at, cx: &mut gpui_kit::App| {
+            w.dispatch_event(
+                MouseMoveEvent {
+                    position: at,
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: m,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            w.render_frame(cx);
+        };
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: from,
+                pressed_button: None,
+                modifiers: m,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: m,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+        // Along its own line: its text, no rectangle.
+        mv(w, from + gpui_kit::point(gpui_kit::px(30.), gpui_kit::px(0.)), cx);
+        // Down to "Three".
+        let to = gpui_kit::point(from.x + gpui_kit::px(30.), three.center().y);
+        for k in 1..=4 {
+            let f = k as f32 / 4.;
+            mv(w, from + (to - from) * f, cx);
+        }
+        w.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: to,
+                modifiers: m,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    assert_eq!(picked(cx), ids, "the three blocks, from the first pressed");
+}

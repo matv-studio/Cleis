@@ -22,6 +22,9 @@ pub struct Marquee {
     pub to: Point<Pixels>,
     /// Moved far enough to be a rectangle (not a click).
     pub moved: bool,
+    /// 13/12/2026 (user's request): pressed over this thing (a block's text): a rectangle
+    /// only once the mouse leaves it; inside, the press selects its text.
+    pub over: Option<String>,
 }
 
 impl Marquee {
@@ -57,11 +60,33 @@ pub fn mark(area: &'static str, key: String) -> impl IntoElement {
 }
 
 fn hit(area: &'static str, at: Point<Pixels>) -> bool {
+    under(area, at).is_some()
+}
+
+/// The thing drawn under `at`, the smallest when several hold it (a block in a column).
+fn under(area: &'static str, at: Point<Pixels>) -> Option<String> {
     PLACES.with(|p| {
-        p.borrow()
-            .get(area)
-            .is_some_and(|m| m.values().any(|b| b.contains(&at)))
+        p.borrow().get(area).and_then(|m| {
+            m.iter()
+                .filter(|(_, b)| b.contains(&at))
+                .min_by(|a, b| {
+                    let size = |b: &Bounds<Pixels>| f32::from(b.size.width) * f32::from(b.size.height);
+                    size(a.1).total_cmp(&size(b.1))
+                })
+                .map(|(k, _)| k.clone())
+        })
     })
+}
+
+fn place_of(area: &'static str, key: &str) -> Option<Bounds<Pixels>> {
+    PLACES.with(|p| p.borrow().get(area).and_then(|m| m.get(key).copied()))
+}
+
+/// The areas whose rectangles may start over a thing (a page's blocks: as in Notion, the
+/// rectangle starts when the mouse leaves the block pressed). Not the calendar, whose cards
+/// are dragged.
+fn starts_over(area: &'static str) -> bool {
+    area == "lib"
 }
 
 fn inside(area: &'static str, r: Bounds<Pixels>) -> Vec<String> {
@@ -126,10 +151,35 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
                         from: ev.position,
                         to: ev.position,
                         moved: false,
+                        over: None,
                     });
                 }
             }),
         )
+        // Pressed over a thing: seen before the thing stops the press (its text takes it).
+        .capture_any_mouse_down(cx.listener(
+            move |this, ev: &gpui_kit::MouseDownEvent, window, _| {
+                if !starts_over(area)
+                    || ev.button != MouseButton::Left
+                    || ev.click_count > 1
+                    || near_edge(window, ev.position)
+                {
+                    return;
+                }
+                let Some(key) = under(area, ev.position) else {
+                    return;
+                };
+                if let Some(s) = this.session() {
+                    s.marquee = Some(Marquee {
+                        area,
+                        from: ev.position,
+                        to: ev.position,
+                        moved: false,
+                        over: Some(key),
+                    });
+                }
+            },
+        ))
         .on_mouse_move(
             cx.listener(move |this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
                 let Some(s) = this.session() else { return };
@@ -147,6 +197,13 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
                 m.to = ev.position;
                 let d = m.to - m.from;
                 if !m.moved && f32::from(d.x).abs() + f32::from(d.y).abs() < 6. {
+                    return;
+                }
+                // Still inside the thing pressed: its text is being selected.
+                if !m.moved
+                    && let Some(k) = &m.over
+                    && place_of(area, k).is_some_and(|b| b.contains(&ev.position))
+                {
                     return;
                 }
                 m.moved = true;
