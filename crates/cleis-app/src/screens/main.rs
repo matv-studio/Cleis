@@ -1188,16 +1188,36 @@ pub fn folder_line(
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let k = line_key(space);
+            let k2 = k.clone();
             this.update_prefs(
                 |p| {
-                    if !p.folded_sections.remove(&k) {
-                        p.folded_sections.insert(k);
+                    if !p.folded_sections.remove(&k2) {
+                        p.folded_sections.insert(k2);
                     }
                 },
                 cx,
             );
+            let mut close = (false, false);
             if let Some(s) = this.session() {
                 s.refilter();
+                // 13/12/2026 (user's request): the folder folded takes away the item or the
+                // contact open from it, its panel closed.
+                if s.prefs.folded_sections.contains(&k) {
+                    close.0 = s
+                        .selected
+                        .and_then(|id| s.entries.iter().find(|e| e.id == id))
+                        .is_some_and(|e| e.space == space);
+                    close.1 = s
+                        .selected_contact
+                        .and_then(|id| s.contacts.iter().find(|c| c.id == id))
+                        .is_some_and(|c| c.space == space);
+                }
+            }
+            if close.0 {
+                this.deselect(cx);
+            }
+            if close.1 {
+                this.deselect_contact(cx);
             }
         }))
         .child(div().text_color(t.text).child(name.to_owned()))

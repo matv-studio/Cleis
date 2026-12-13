@@ -17439,3 +17439,46 @@ fn contact_labels_follow_the_section(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "cf-label-Org-only"));
     assert!(!window_has(cx, h, "cf-label-Mine-only"));
 }
+
+/// 13/12/2026 (user's request): folding a folder's line closes the item or the contact
+/// open from it; another folder folded leaves it open.
+#[gpui_kit::test]
+fn folding_a_folder_closes_its_open_item(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    let (id, space, other) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.folder_lines());
+        let e = &s.entries[s.visible[0]];
+        let other = s
+            .visible
+            .iter()
+            .map(|i| s.entries[*i].space)
+            .find(|sp| *sp != e.space)
+            .expect("a second folder");
+        (e.id, e.space, other)
+    });
+    act(cx, h, |w, cx| w.click(format!("row-{id}"), cx));
+    let selected = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            (s.selected, s.selected_contact)
+        })
+    };
+    assert_eq!(selected(cx).0, Some(id));
+    act(cx, h, |w, cx| w.click(format!("fline-{other}"), cx));
+    assert_eq!(selected(cx).0, Some(id), "another folder: still open");
+    act(cx, h, |w, cx| w.click(format!("fline-{space}"), cx));
+    assert_eq!(selected(cx).0, None, "its folder folded: closed");
+    // The contacts: the same.
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let (cid, cspace) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = cleis_app::screens::contacts::listed(s)[0];
+        (c.id, c.space)
+    });
+    act(cx, h, |w, cx| w.click(format!("c-{cid}"), cx));
+    assert_eq!(selected(cx).1, Some(cid));
+    act(cx, h, |w, cx| w.click(format!("fline-{cspace}"), cx));
+    assert_eq!(selected(cx).1, None);
+}
