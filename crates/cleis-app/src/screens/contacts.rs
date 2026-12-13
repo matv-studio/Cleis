@@ -74,6 +74,9 @@ pub struct ContactsUi {
     pub label_rename: Option<(String, Entity<InputState>, Subscription)>,
     /// The cards' area width at the last frame (how many cards a row holds).
     pub cards_w: std::rc::Rc<std::cell::Cell<f32>>,
+    /// 13/12/2026: the section chosen last (All, My contacts, an organization, a folder); a
+    /// label chosen keeps it, and the labels listed are those its contacts carry.
+    pub section: std::rc::Rc<std::cell::RefCell<ContactFilter>>,
     pub search: Option<Entity<InputState>>,
     pub query: String,
     pub editor: Option<ContactEditor>,
@@ -420,24 +423,50 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
         })
 }
 
+/// The section a label belongs to (13/12/2026): the filter itself when it is one, the one
+/// kept while a label is chosen, every contact otherwise.
+pub fn label_section(s: &Session) -> ContactFilter {
+    let ui = &s.contacts_ui;
+    match &ui.filter {
+        f @ (ContactFilter::All
+        | ContactFilter::Mine
+        | ContactFilter::Org(_)
+        | ContactFilter::Folder(_)
+        | ContactFilter::Uncategorized) => {
+            *ui.section.borrow_mut() = f.clone();
+            f.clone()
+        }
+        ContactFilter::Label(_) => ui.section.borrow().clone(),
+        _ => {
+            *ui.section.borrow_mut() = ContactFilter::All;
+            ContactFilter::All
+        }
+    }
+}
+
+/// `c` is in what `f` shows.
+fn shows(s: &Session, f: &ContactFilter, c: &Contact) -> bool {
+    match f {
+        ContactFilter::All | ContactFilter::Merge => true,
+        ContactFilter::Favorites => c.favorite,
+        ContactFilter::Birthdays => birthday_soon(c),
+        ContactFilter::Folder(sp) => c.space == *sp,
+        ContactFilter::Label(l) => c.labels.contains(l) && shows(s, &label_section(s), c),
+        ContactFilter::Mine => s.org_of(c.space).is_none() && is_personal(s, c.space),
+        ContactFilter::Org(k) => s.org_of(c.space).is_some_and(|o| o.m.key() == *k),
+        ContactFilter::Uncategorized => is_uncategorized(s, c.space),
+        ContactFilter::Type(t) => c.ctype.as_deref() == Some(t.as_str()),
+        ContactFilter::Trash | ContactFilter::Import => false,
+    }
+}
+
 pub fn listed(s: &Session) -> Vec<&Contact> {
     let ui = &s.contacts_ui;
     let q = ui.query.trim();
     let mut v: Vec<&Contact> = s
         .contacts
         .iter()
-        .filter(|c| match &ui.filter {
-            ContactFilter::All | ContactFilter::Merge => true,
-            ContactFilter::Favorites => c.favorite,
-            ContactFilter::Birthdays => birthday_soon(c),
-            ContactFilter::Folder(sp) => c.space == *sp,
-            ContactFilter::Label(l) => c.labels.contains(l),
-            ContactFilter::Mine => s.org_of(c.space).is_none() && is_personal(s, c.space),
-            ContactFilter::Org(k) => s.org_of(c.space).is_some_and(|o| o.m.key() == *k),
-            ContactFilter::Uncategorized => is_uncategorized(s, c.space),
-            ContactFilter::Type(t) => c.ctype.as_deref() == Some(t.as_str()),
-            ContactFilter::Trash | ContactFilter::Import => false,
-        })
+        .filter(|c| shows(s, &ui.filter, c))
         .filter(|c| q.is_empty() || matches(&c.search_text(), q))
         .filter(|c| ui.picks.keeps(c))
         // Mockup 63: a locked part stays out of the lists.
@@ -545,6 +574,22 @@ fn filter_org(s: &Session, f: &ContactFilter) -> Option<String> {
 fn all_labels(s: &Session) -> Vec<(String, usize)> {
     let mut m: std::collections::BTreeMap<String, usize> = Default::default();
     for c in &s.contacts {
+        for l in &c.labels {
+            *m.entry(l.clone()).or_default() += 1;
+        }
+    }
+    m.into_iter().collect()
+}
+
+/// The labels the contacts of the section shown carry (13/12/2026), with their count.
+fn section_labels(s: &Session) -> Vec<(String, usize)> {
+    let sec = label_section(s);
+    let mut m: std::collections::BTreeMap<String, usize> = Default::default();
+    for c in s
+        .contacts
+        .iter()
+        .filter(|c| shows(s, &sec, c) && !s.hides("contacts", c.space))
+    {
         for l in &c.labels {
             *m.entry(l.clone()).or_default() += 1;
         }
@@ -985,7 +1030,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             ));
         }
     }
-    let labels = all_labels(s);
+    let labels = section_labels(s);
     if !labels.is_empty() {
         // The labels fold under their heading (D-161).
         let lfold = s.prefs.folded_sections.contains("cf-labels");

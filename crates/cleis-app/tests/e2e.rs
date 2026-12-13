@@ -17360,3 +17360,74 @@ fn shared_glides_do_not_flicker(cx: &mut TestAppContext) {
         assert_eq!(fading(cx).1, before, "the page's items fade in again");
     }
 }
+
+/// 13/12/2026: the labels listed are those of the section shown — My contacts, an
+/// organization, a folder — and a label chosen keeps its section.
+#[gpui_kit::test]
+fn contact_labels_follow_the_section(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    // One personal contact labelled "Mine-only", one of the organization "Org-only".
+    let (mine, org, okey, ospace) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let mine = s
+            .contacts
+            .iter()
+            .find(|c| s.org_of(c.space).is_none())
+            .unwrap()
+            .id;
+        let o = s
+            .contacts
+            .iter()
+            .find(|c| s.org_of(c.space).is_some())
+            .expect("a contact of the organization");
+        (mine, o.id, s.org_of(o.space).unwrap().m.key(), o.space)
+    });
+    app.update(cx, |a, cx| {
+        a.update_contact(
+            mine,
+            |c| {
+                c.labels.insert("Mine-only".into());
+                None
+            },
+            cx,
+        );
+        a.update_contact(
+            org,
+            |c| {
+                c.labels.insert("Org-only".into());
+                None
+            },
+            cx,
+        );
+    });
+    act(cx, h, |w, cx| w.click("cf-all", cx));
+    assert!(window_has(cx, h, "cf-label-Mine-only"));
+    assert!(window_has(cx, h, "cf-label-Org-only"));
+    act(cx, h, |w, cx| w.click("cf-mine", cx));
+    assert!(window_has(cx, h, "cf-label-Mine-only"));
+    assert!(!window_has(cx, h, "cf-label-Org-only"));
+    // A label chosen: still My contacts' labels, its contacts only from there.
+    act(cx, h, |w, cx| w.click("cf-label-Mine-only", cx));
+    assert!(!window_has(cx, h, "cf-label-Org-only"));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let ids: Vec<_> = cleis_app::screens::contacts::listed(s)
+            .iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, vec![mine]);
+    });
+    act(cx, h, |w, cx| w.click(format!("cf-org-{okey}"), cx));
+    assert!(window_has(cx, h, "cf-label-Org-only"));
+    assert!(!window_has(cx, h, "cf-label-Mine-only"));
+    act(cx, h, |w, cx| w.click(format!("cf-folder-{ospace}"), cx));
+    assert!(window_has(cx, h, "cf-label-Org-only"));
+    assert!(!window_has(cx, h, "cf-label-Mine-only"));
+}
