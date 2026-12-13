@@ -16321,6 +16321,44 @@ fn code_block_copied(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click(format!("code-copy-{bid}"), cx));
     let clip = cx.update(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
     assert_eq!(clip.as_deref(), Some("cargo run -p cleis-app -- --demo"));
+    // 13/12/2026 (user's report): Enter in code writes a new line of the code (it left the
+    // block); Backspace at its start keeps the block while it holds text.
+    let app2 = app.clone();
+    let b2 = bid.clone();
+    cx.update_window(h.into(), move |_, window, cx| {
+        app2.update(cx, |a, cx| a.edit_block(notes, &b2, Some(0), window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.press("end", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    act(cx, h, |w, cx| w.input("cargo test", cx));
+    let block = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let n = &s.library.nodes[&notes];
+            (
+                n.doc.block(&bid).map(|b| (b.kind, b.text.clone())),
+                n.blocks.len(),
+            )
+        })
+    };
+    let (now, count) = block(cx);
+    assert_eq!(
+        now,
+        Some((
+            cleis_core::library::BlockKind::Code,
+            "cargo run -p cleis-app -- --demo\ncargo test".to_owned()
+        ))
+    );
+    act(cx, h, |w, cx| w.press("ctrl-home", cx));
+    act(cx, h, |w, cx| w.press("backspace", cx));
+    let (after, count2) = block(cx);
+    assert_eq!(
+        after.map(|x| x.0),
+        Some(cleis_core::library::BlockKind::Code)
+    );
+    assert_eq!(count, count2, "no block added nor taken away");
 }
 
 /// 10/12/2026 (user's request): an element taken out of the page that shows it (a media folder

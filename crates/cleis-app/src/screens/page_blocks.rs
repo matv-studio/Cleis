@@ -2915,7 +2915,9 @@ impl CleisApp {
                     };
                     this.box_changed(page, &bid, v, cur, code, window, cx);
                 }
-                InputEvent::PressEnter { secondary, .. } if !*secondary => {
+                // 13/12/2026 (user's report): Enter in code is a new line of the code, never
+                // a new block (↓ on the last line leaves it).
+                InputEvent::PressEnter { secondary, .. } if !*secondary && !code => {
                     this.block_enter(window, cx);
                 }
                 _ => {}
@@ -3417,6 +3419,11 @@ impl CleisApp {
         else {
             return false;
         };
+        // 13/12/2026 (user's report): code with something in it stays code; only an empty
+        // one turns back into text.
+        if b.kind == BlockKind::Code && !text.is_empty() {
+            return true;
+        }
         if b.kind != BlockKind::Text {
             self.lib_change(page, |d| d.set_kind(&block, BlockKind::Text), cx);
             if let Some(s) = self.session() {
