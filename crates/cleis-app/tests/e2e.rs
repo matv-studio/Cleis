@@ -8271,7 +8271,40 @@ fn subpages_and_folders_shown_in_their_page(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.press("enter", cx));
     let (id, _, parent) = made(cx, "Call sheet").unwrap();
     assert_eq!(parent, Some(page));
-    assert!(!linked(cx, id), "not linked in its parent's text");
+
+    // 13/12/2026 (user's request, replacing 03/12): linked in its parent too, one line, before
+    // an empty last line; one Ctrl+Z takes the page and its link back.
+    assert!(linked(cx, id), "linked in its parent's text");
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let blocks = &s.library.nodes[&page].blocks;
+        let key = Target::Page(id).key();
+        let link = blocks
+            .iter()
+            .find(|b| b.target.as_deref() == Some(key.as_str()))
+            .unwrap();
+        assert!(link.view.is_none(), "one line, not a preview");
+        let last = blocks.last().unwrap();
+        assert!(
+            last.target.as_deref() == Some(key.as_str())
+                || (last.kind == BlockKind::Text && last.text.is_empty()),
+            "after what the page holds"
+        );
+    });
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.click(format!("lib-node-{page}"), cx));
+    // Ctrl+Z: its name typed, then the page and its link together.
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert!(linked(cx, id), "the name first");
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert!(!linked(cx, id), "Ctrl+Z: its link goes");
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.library.nodes[&id].meta.trashed.is_some(),
+            "and the page with it"
+        );
+    });
 }
 
 /// Unlocks the demo vault, its Library made (`--demo` does it at start).
@@ -18129,4 +18162,93 @@ fn block_menu_colour_and_turn_into(cx: &mut TestAppContext) {
             .unwrap();
         assert_eq!(b.color.as_deref(), Some("ok"));
     });
+}
+
+/// 13/12/2026 (user's report: "after a cut and paste, Ctrl+Z does nothing"): blocks cut then
+/// pasted, Ctrl+Z takes the paste back, then the cut.
+#[gpui_kit::test]
+fn undo_after_cut_and_paste(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let made: Vec<Block> = ["One", "Two", "Three"]
+        .iter()
+        .map(|t| Block::new(BlockKind::Text, t))
+        .collect();
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    let texts = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .map(|b| b.text.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    let select = |cx: &mut TestAppContext, id: &str| {
+        let id = id.to_owned();
+        app.update(cx, move |a, cx| {
+            let Phase::Main(s) = &mut a.phase else {
+                panic!()
+            };
+            s.library.blocks_selected = vec![id];
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    // "One" cut, pasted after "Three" (blocks selected).
+    select(cx, &ids[0]);
+    act(cx, h, |w, cx| w.press("ctrl-x", cx));
+    assert_eq!(texts(cx), ["Two", "Three"]);
+    select(cx, &ids[2]);
+    act(cx, h, |w, cx| w.press("ctrl-v", cx));
+    assert_eq!(texts(cx), ["Two", "Three", "One"]);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(texts(cx), ["Two", "Three"], "Ctrl+Z: the paste");
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(texts(cx), ["One", "Two", "Three"], "Ctrl+Z: the cut");
+    // Pasted while typing in a block: the same.
+    select(cx, &ids[1]);
+    act(cx, h, |w, cx| w.press("ctrl-x", cx));
+    act(cx, h, |w, cx| w.click(format!("blk-text-{}", ids[2]), cx));
+    act(cx, h, |w, cx| w.press("ctrl-v", cx));
+    assert_eq!(texts(cx), ["One", "Three", "Two"]);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(
+        texts(cx),
+        ["One", "Three"],
+        "Ctrl+Z after a paste in a block"
+    );
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(texts(cx), ["One", "Two", "Three"]);
 }

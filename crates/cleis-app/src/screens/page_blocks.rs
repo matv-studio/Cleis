@@ -3803,8 +3803,11 @@ impl CleisApp {
             }
             s.library.editing = None;
             s.library.blocks_selected = ids;
+            // The box typed in is gone: the keys (Ctrl+Z) go to the page again (13/12/2026:
+            // they went nowhere after a paste in a block).
+            let focus = s.main_focus.clone();
+            window.focus(&focus, cx);
         }
-        let _ = window;
         cx.notify();
         true
     }

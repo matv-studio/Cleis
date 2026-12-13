@@ -4662,8 +4662,28 @@ impl CleisApp {
             s.prefs.library.open.insert(p.to_string());
         }
         save(s, id);
+        // 13/12/2026 (user's request, replacing 03/12): a page made in a page shows in it as
+        // its link, one line (icon and title), after what the page holds; one Ctrl+Z takes
+        // both back.
+        let host = np.parent.filter(|p| {
+            fresh
+                && s.library
+                    .nodes
+                    .get(p)
+                    .is_some_and(|n| n.meta.kind == NodeKind::Page)
+        });
         if fresh {
-            self.lib_edit(id, true, |d| d.set_trashed(None), cx);
+            self.lib_batch(|a| {
+                a.lib_edit(id, true, |d| d.set_trashed(None), cx);
+                if let Some(h) = host {
+                    a.link_in_page(h, id, cx);
+                }
+            });
+            // Its name box is gone: the keys (Ctrl+Z) go to the Library again.
+            if let Some(s) = self.session() {
+                let f = s.main_focus.clone();
+                window.focus(&f, cx);
+            }
         }
         self.make_missing_tables(id, cx);
         let Some(s) = self.session() else { return };
@@ -5246,6 +5266,28 @@ impl CleisApp {
         s.library.resync = true;
         cx.notify();
         true
+    }
+
+    /// `page`'s link put in `host`, one line, after its last block that holds something (an
+    /// empty last line stays last).
+    pub fn link_in_page(&mut self, host: PageId, page: PageId, cx: &mut Context<Self>) {
+        let mut link = Block::new(BlockKind::Link, "");
+        link.target = Some(cleis_core::library::Target::Page(page).key());
+        self.lib_edit(
+            host,
+            true,
+            |d| {
+                let blocks = d.blocks();
+                let place = match blocks.last() {
+                    Some(l) if l.kind == BlockKind::Text && l.text.is_empty() => {
+                        cleis_core::library::Place::Before(l.id.clone())
+                    }
+                    _ => cleis_core::library::Place::End,
+                };
+                d.insert(place, &link)
+            },
+            cx,
+        );
     }
 
     /// Steps made by `f` on several pages, taken back by one Ctrl+Z.
