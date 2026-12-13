@@ -2573,7 +2573,8 @@ fn inspector(
     // being chosen for it).
     let show_linked = linked_count(s, c) > 0 || ui.menu == Some(ContactMenu::Link);
     // Lot 70 (mockup 70g): what an invoice needs of the contact, with Billing on.
-    let show_billing = super::bill_rates::contact_tab_shown(s, c);
+    // D-251: a contact's billing is Reelin's now (0.4.6).
+    let show_billing = false;
     let shown_tab = if ui.tab == 1 && !show_linked || ui.tab == 3 && !show_billing {
         0
     } else {

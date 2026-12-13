@@ -43,7 +43,8 @@ pub fn take_calendars(s: &mut Session) {
     // Mockup 69d: the admins' space is never listed either.
     let (cal, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut s.spaces)
         .into_iter()
-        .filter(|sp| !sp.admin)
+        // D-251: nor another app's (Reelin).
+        .filter(|sp| !sp.admin && sp.app.is_none())
         .partition(|sp| sp.calendar);
     s.spaces = rest;
     s.agenda.spaces = cal;

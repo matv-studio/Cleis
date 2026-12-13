@@ -1,0 +1,64 @@
+{
+  "id": "01a26d7b-a62d-75f0-b782-d65438bfc3a1",
+  "space": "01a26d7b-a068-7222-8b76-e5310c25633c",
+  "kind": "organization",
+  "prefix": "",
+  "given": "",
+  "additional": "",
+  "family": "",
+  "suffix": "",
+  "nickname": "",
+  "company": "Example Bank",
+  "department": "",
+  "job_title": "",
+  "emails": [
+    {
+      "label": "Work",
+      "value": "accounts@example-bank.com",
+      "preferred": false
+    }
+  ],
+  "phones": [],
+  "addresses": [
+    {
+      "label": "Work",
+      "value": {
+        "street": "",
+        "extended": "",
+        "po_box": "",
+        "city": "Paris",
+        "region": "",
+        "postal_code": "",
+        "country": ""
+      },
+      "preferred": false
+    }
+  ],
+  "urls": [],
+  "birthday": null,
+  "anniversary": null,
+  "labels": [],
+  "favorite": false,
+  "notes": "",
+  "linked_entries": [],
+  "fields": {},
+  "created": 1797133149,
+  "updated": 1797133149,
+  "updated_by": null,
+  "billing": {
+    "legal_name": "Example Bank SA",
+    "siren": "900 990 001",
+    "siret": "900 990 001 00017",
+    "vat_number": "FR 12 900990001",
+    "head_office": "4 rue de l'Exemple, 75002 Paris",
+    "billing_address": "4 rue de l'Exemple, 75002 Paris",
+    "delivery_address": "",
+    "payment_terms": "30 days end of month · transfer",
+    "invoice_email": "",
+    "vat_rate": null,
+    "operation": "services",
+    "purchase_order": false,
+    "rate_day": null,
+    "rate_hour": null
+  }
+}

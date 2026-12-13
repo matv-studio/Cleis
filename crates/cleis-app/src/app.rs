@@ -2111,7 +2111,6 @@ impl CleisApp {
                 "library" if t.library => Some(Tab::Library),
                 "calendar" if t.calendar => Some(Tab::Calendar),
                 "health" if t.health => Some(Tab::Health),
-                "billing" if t.billing => Some(Tab::Billing),
                 "activity" if t.activity && s.all_orgs().next().is_some() => Some(Tab::Activity),
                 _ => None,
             }

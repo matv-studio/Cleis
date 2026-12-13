@@ -1,0 +1,110 @@
+{
+  "id": "01a26d7b-a63e-736f-91fb-b0e671d008a6",
+  "space": "01a26d7b-a628-7547-ae49-51fdac53f77c",
+  "number": "D-2026-041",
+  "title": "Brand film",
+  "project": "01a26d7b-a1d7-7331-a6da-d26bd79c2f6c",
+  "client": {
+    "contact": "01a26d7b-a62d-75f0-b782-d65438bfc3a1",
+    "name": "Example Bank",
+    "legal_name": "Example Bank SA",
+    "siren": "900 990 001",
+    "vat_number": "FR 12 900990001",
+    "address": "4 rue de l'Exemple, 75002 Paris",
+    "delivery": "",
+    "email": "accounts@example-bank.com",
+    "person": "Sofia Rossi · Brand manager",
+    "person_email": "sofia@example-bank.com",
+    "purchase_order": ""
+  },
+  "date": 20781,
+  "valid_days": 30,
+  "lines": [
+    {
+      "id": "ccd535e5ff42",
+      "kind": {
+        "t": "section"
+      },
+      "description": "Shooting",
+      "unit": "day",
+      "qty": 0,
+      "price": 0,
+      "discount": 0,
+      "vat": 0
+    },
+    {
+      "id": "0a784e6aed89",
+      "kind": {
+        "t": "activity",
+        "v": "cam"
+      },
+      "description": "Camera operator",
+      "unit": "day",
+      "qty": 3000,
+      "price": 65000,
+      "discount": 0,
+      "vat": 2000
+    },
+    {
+      "id": "2852c39bf06a",
+      "kind": {
+        "t": "section"
+      },
+      "description": "Post-production",
+      "unit": "day",
+      "qty": 0,
+      "price": 0,
+      "discount": 0,
+      "vat": 0
+    },
+    {
+      "id": "ec2255e16afb",
+      "kind": {
+        "t": "activity",
+        "v": "edit"
+      },
+      "description": "Editing",
+      "unit": "day",
+      "qty": 3000,
+      "price": 55000,
+      "discount": 0,
+      "vat": 2000
+    },
+    {
+      "id": "fb4086825cb9",
+      "kind": {
+        "t": "section"
+      },
+      "description": "Management",
+      "unit": "day",
+      "qty": 0,
+      "price": 0,
+      "discount": 0,
+      "vat": 0
+    },
+    {
+      "id": "c8b195b86f50",
+      "kind": {
+        "t": "activity",
+        "v": "pm"
+      },
+      "description": "Project management",
+      "unit": "day",
+      "qty": 2000,
+      "price": 60000,
+      "discount": 0,
+      "vat": 2000
+    }
+  ],
+  "status": "signed",
+  "sent": 1795405149,
+  "signed": 20784,
+  "deposit": 30,
+  "operation": "services",
+  "vat_on_debits": false,
+  "payment": "30 days, transfer",
+  "notes": "",
+  "invoices": [],
+  "created": 1795405149,
+  "updated": 1797133149
+}

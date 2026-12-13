@@ -1,0 +1,25 @@
+{
+  "id": "01a26d7b-a646-7628-a60d-f69f65272fcf",
+  "space": "01a26d7b-a628-7547-ae49-51fdac53f77c",
+  "supplier": "01a26d7b-a62d-75f0-b782-d65a6f569122",
+  "supplier_name": "Nadia Petit",
+  "number": "NP-2027-003",
+  "date": 20800,
+  "excl": 120000,
+  "vat": 0,
+  "description": "3 days camera operator × 400 €",
+  "mention": "VAT not applicable, art. 293 B of the CGI",
+  "project": "01a26d7b-a1d7-7331-a6da-d26bd79c2f6c",
+  "activity": "cam",
+  "person": null,
+  "category": "Freelance",
+  "status": "received",
+  "rebill": false,
+  "rebilled_on": null,
+  "file": [
+    "01a26d7b-a646-7628-a60d-f6a0a3fb3469",
+    "NP-2027-003.pdf"
+  ],
+  "created": 1797046749,
+  "updated": 1797133149
+}

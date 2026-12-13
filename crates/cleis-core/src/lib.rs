@@ -75,6 +75,16 @@ pub const RECORD_KINDS: &[&str] = &[
     "bspace",
 ];
 
+/// D-251: Reelin, an app of the same organization, keeps its own kinds, all named `r.` then
+/// 1 to 32 lower-case letters or `_`; the server and the vault carry them sealed like the
+/// others, and Cleis shows none of them.
+pub fn is_record_kind(kind: &str) -> bool {
+    RECORD_KINDS.contains(&kind)
+        || kind.strip_prefix("r.").is_some_and(|k| {
+            !k.is_empty() && k.len() <= 32 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        })
+}
+
 pub use column::{ColumnDef, ColumnKind, ColumnScope, Value};
 pub use contact::{Address, Contact, Labeled, PartialDate};
 pub use entry::{Entry, LinkedApp, SignIn, Subscription};
@@ -83,3 +93,18 @@ pub use ids::{
 };
 pub use money::{Money, Period};
 pub use work::{Event, Task};
+
+#[cfg(test)]
+mod kind_tests {
+    #[test]
+    fn reelin_kinds() {
+        assert!(super::is_record_kind("entry"));
+        assert!(super::is_record_kind("r.lead"));
+        assert!(super::is_record_kind("r.mail_link"));
+        assert!(!super::is_record_kind("r."));
+        assert!(!super::is_record_kind("r.Lead"));
+        assert!(!super::is_record_kind("r.lead-1"));
+        assert!(!super::is_record_kind(&format!("r.{}", "a".repeat(33))));
+        assert!(!super::is_record_kind("x.lead"));
+    }
+}

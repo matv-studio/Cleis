@@ -1,0 +1,28 @@
+{
+  "space": "01a26d7b-a628-7547-ae49-51fdac53f77c",
+  "projects": {
+    "01a26d7b-a1d7-7331-a6da-d26bd79c2f6c": {
+      "internal_cost": 266000,
+      "by_activity": {
+        "edit": 152000,
+        "pm": 114000
+      }
+    },
+    "01a26d7b-a1d8-7019-badd-5a9ea28aac46": {
+      "internal_cost": 297000,
+      "by_activity": {
+        "edit": 192000,
+        "motion": 105000
+      }
+    },
+    "01a26d7b-a1da-71a2-812d-9fd9522980ff": {
+      "internal_cost": 112000,
+      "by_activity": {
+        "edit": 64000,
+        "grade": 48000
+      }
+    }
+  },
+  "costs": null,
+  "updated": 1797133149
+}

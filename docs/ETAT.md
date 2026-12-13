@@ -1,5 +1,31 @@
 # Cleis — état
 
+## 13/12/2026 nuit — contenu de la 0.4.6 (D-251)
+Tout ce qui suit va dans la 0.4.6 (build demandé par l'utilisateur à 02:48, maquettes
+téléphone pendant le build, captures du README mises à jour ensuite).
+- Liste de 01:04 (15 points) : étiquettes des Contacts par section ; numéro de dossier ou de
+  projet lu dans sa table (`number_field`) ; « Subscriptions for everyone » sous la connexion
+  de Mailbox ; scintillement des sections et des onglets de vues (`Flip` balayé par image) ;
+  replier un groupe ferme l'élément ouvert ; rectangle de sélection commencé sur un bloc et qui
+  garde son coin au défilement ; boîte d'un long texte à la bonne largeur (`WRAP_MARGIN`) ;
+  adresse tapée seule → signet ; Ctrl+Z de toute la page et après couper-coller ; couper-coller
+  d'une image ; Colour seulement pour légende et code ; Turn into avec les titres repliables.
+- Maquettes 75a (icônes des sous-sections), 75b/75c (taille du texte : bloc entier, limite de
+  GPUI : pas de taille par mot), 75d (image de chaque fichier, aperçu redimensionnable à
+  gauche, à droite, en bas : `lib_glance.rs`, `PreviewResize`), 76a (menu de page en groupes
+  ou réduit, bouton en haut à droite, `menu_compact`), nouvelle page faite dans une page
+  ajoutée en lien.
+- Bloc code : Entrée reste dans le bloc, Retour arrière au début ne le change plus en texte.
+- Health refait (maquettes 77a-c) : tuiles qui choisissent la liste (contour de l'accent),
+  Where et Sort nommés, puces des filtres, un mot de passe partagé = une ligne dépliable, No 2FA
+  un chiffre seulement ; fuites vérifiées par Have I Been Pwned (k-anonymat, au démarrage et à
+  Scan, après accord ; politique `no_leak_check`).
+- Reelin (D-251) : sortes `r.…`, espaces `SpaceInfo::app` cachés, formats gelés
+  (`docs/FORMATS.md`, essai `formats.rs`), compteur `/v1/counter` ; Billing retiré de
+  l'interface (code des écrans encore compilé, à effacer). Le serveur du NAS doit être mis à
+  jour pour le compteur et les sortes `r.`.
+- Reste : cause de l'onglet de démarrage (filet de sécurité en place depuis la 0.4.5).
+
 ## 11/12/2026 midi — contenu de la 0.4.5 (demande de l'utilisateur, 12:42)
 La 0.4.5 réunit tout ce qui suit. **Prête à construire** sur `4bd1444` (version 0.4.5, CI
 verte, `check.ps1` Windows et Mac OK, 11/12 ~17:50 ; ajouté 17:12 : onglet de démarrage

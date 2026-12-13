@@ -1,0 +1,82 @@
+{
+  "space": "01a26d7b-a628-7547-ae49-51fdac53f77c",
+  "activities": [
+    {
+      "id": "cam",
+      "name": "Camera operator",
+      "icon": "camera",
+      "unit": "day",
+      "day": 65000,
+      "hour": null,
+      "flat": null,
+      "section": "Shooting"
+    },
+    {
+      "id": "edit",
+      "name": "Editing",
+      "icon": "film",
+      "unit": "day",
+      "day": 55000,
+      "hour": 7000,
+      "flat": null,
+      "section": "Post-production"
+    },
+    {
+      "id": "grade",
+      "name": "Colour grading",
+      "icon": "palette",
+      "unit": "day",
+      "day": 60000,
+      "hour": 8000,
+      "flat": null,
+      "section": "Post-production"
+    },
+    {
+      "id": "sound",
+      "name": "Sound mix",
+      "icon": "headphones",
+      "unit": "hour",
+      "day": null,
+      "hour": 9000,
+      "flat": null,
+      "section": "Post-production"
+    },
+    {
+      "id": "motion",
+      "name": "Motion design",
+      "icon": "sparkle",
+      "unit": "day",
+      "day": 62000,
+      "hour": null,
+      "flat": null,
+      "section": "Post-production"
+    },
+    {
+      "id": "pm",
+      "name": "Project management",
+      "icon": "briefcase",
+      "unit": "day",
+      "day": 60000,
+      "hour": null,
+      "flat": null,
+      "section": "Management"
+    },
+    {
+      "id": "cuts",
+      "name": "Social cut-downs (×3)",
+      "icon": "tag",
+      "unit": "flat",
+      "day": 45000,
+      "hour": null,
+      "flat": 45000,
+      "section": "Delivery"
+    }
+  ],
+  "visibility": {
+    "day_costs": "admins",
+    "time": "some",
+    "margins": "some",
+    "done_only": false
+  },
+  "updated": 1797133149
+}

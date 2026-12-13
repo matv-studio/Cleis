@@ -760,3 +760,23 @@ exactement ceci (seul le numéro de version change) :
   (`acc-sync-use-<n>`).
 - Cartes côte à côte (D-249, remarque du 11/12 16:54) : `ui::two` leur donne la même hauteur ;
   jamais deux cartes de contenu très inégal sur une ligne (Backups reste seule).
+- Glissements partagés (13/12/2026) : un `Flip` sert plusieurs zones ; `sweep()` (au rendu)
+  n'oublie que les clés qu'aucune zone n'a lues à l'image d'avant ; essais : `Flip::came()`.
+- Rectangle de sélection (13/12/2026) : `marquee::starts_over("lib")` le laisse partir d'un
+  bloc (`capture_any_mouse_down`), `scrolled` garde le coin au défilement ; essais : envoyer
+  un `ScrollEvent` (`w.scroll` annule le rectangle).
+- Copier / couper des blocs : `LibraryUi::clip` garde les blocs, `paste_clip` les remet avec
+  de nouveaux ids ; après un collage ou une page créée, `main_focus` reprend le clavier (sinon
+  Ctrl+Z ne part pas).
+- Taille du texte (75b/c) : marque `<sz:s|l|xl>` sur tout le bloc (GPUI n'a pas de taille par
+  morceau de ligne) ; échelle de la page `Meta::text_size` ; `page_blocks::text_scale`.
+- Icônes des sous-sections des réglages : `ui::sub_icon(titre)` (une entrée par titre nouveau).
+- Image d'un fichier (75d) : `lib_glance::glance` (lu une fois, en fond), `face` pour la
+  dessiner ; aperçu redimensionné par `PreviewResize` (le départ pris au clic,
+  `resize_from`), hauteur `h:<px>` dans la vue (`view_height`).
+- Health (77a-c) : `HealthUi::places` (Where, `WherePick`), `open` (lignes dépliées, clé : le
+  premier élément) ; fuites : `crate::leaks` (`check_leaks`, `follow_leaks`, `count`), jamais le
+  réseau en démo ni en essai sans `pwned_stand_in` ; la démo remplit `demo::leaks`.
+- Reelin (D-251) : `is_record_kind` partout où une sorte est vérifiée ; un format partagé qui
+  change casse `cleis-core/tests/formats.rs` (régénérer par `write_format_fixtures`, le noter
+  dans `docs/FORMATS.md`).

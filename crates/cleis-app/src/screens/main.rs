@@ -625,15 +625,7 @@ fn topbar(
             tr("Contacts").into(),
         ));
     }
-    // Lot 70 (D-245): between Contacts and Health, for the Billing space's members.
-    if s.prefs.tabs.billing && crate::billing::space(s).is_some() {
-        tabs.push((
-            Tab::Billing,
-            None,
-            "tab-Billing".into(),
-            tr("Billing").into(),
-        ));
-    }
+    // D-251: Billing left Cleis for Reelin (0.4.6); its tab is no longer offered.
     if s.prefs.tabs.health {
         tabs.push((Tab::Health, None, "tab-Health".into(), tr("Health").into()));
     }

@@ -3242,6 +3242,7 @@ impl CleisApp {
             calendar,
             admin,
             billing,
+            app: None,
         };
         // "Uncategorized" and the calendar are everyone's: the key wrapped for each member
         // right away.
@@ -4254,7 +4255,8 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
         if let Some(k) = k
             && let Ok(info) = cleis_store::open_space_info(&k, sv.id, &sv.sealed)
         {
-            if info.admin {
+            // D-251: another app's space (Reelin) is hidden as the admins' one is.
+            if info.admin || info.app.is_some() {
                 o.hidden.insert(sv.id);
             }
             names.insert(sv.id, info.name);

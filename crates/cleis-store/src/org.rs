@@ -253,7 +253,7 @@ impl Vault {
                     |x| x.get(0),
                 )
                 .optional()?;
-            if gen_here != Some(r.key_gen) || !cleis_core::RECORD_KINDS.contains(&r.kind.as_str()) {
+            if gen_here != Some(r.key_gen) || !cleis_core::is_record_kind(&r.kind) {
                 continue;
             }
             let local: Option<(i64, i64)> = self
@@ -435,6 +435,7 @@ mod tests {
             calendar: false,
             admin: false,
             billing: false,
+            app: None,
         };
         let (sealed, _, key) = a.create_org_space("org1", info.clone()).unwrap();
         assert!(a.is_org_space(info.id).unwrap());

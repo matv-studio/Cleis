@@ -3439,6 +3439,40 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   par l'utilisateur : un tenant qui réserve l'un de ces droits à l'administrateur refuse la
   connexion entière.
 
+- **D-251 (13/12/2026, demande de 01:09) — Reelin dans la même organisation ; Billing sort de
+  Cleis.** Reelin (dépôt `Alunites/Reelin`, note « Reelin sur le serveur de Cleis » du 11/12)
+  garde ses données dans l'organisation de Cleis. Ce que Cleis en porte dès la 0.4.6 :
+  - Sortes `r.` puis 1 à 32 minuscules ou `_` (`cleis_core::is_record_kind`), acceptées par
+    le serveur (`push`) et par le coffre (`org.rs`, copie reçue), scellées comme les autres ;
+    `Vault::put_reelin`, `reelin`, `purge_reelin` (reprise du correctif `outils/cleis-r.patch`
+    de Reelin).
+  - Espace d'une autre appli : `SpaceInfo::app` (`Some("reelin")`), caché partout comme
+    l'espace des admins (`OrgSession::hidden`, `take_calendars`). Reelin crée ses espaces
+    réservés (D-207) avec ce champ.
+  - Formats partagés gelés : `contact`, `ctype`, `clabel`, `bset`, `brates`, `bcosts`,
+    `bquote`, `binvoice`, `bpurchase`, `bproj`, `bshared` ; fixtures dans
+    `crates/cleis-core/tests/formats/` (tirées de la démo par `write_format_fixtures`), essai
+    `formats.rs` ; tout changement s'annonce dans `docs/FORMATS.md`.
+  - Compteur du serveur : `POST /v1/counter` (`NextNumber { name, floor }` → `NumberReply`),
+    une instruction SQLite (`INSERT … ON CONFLICT … RETURNING`), jamais deux fois le même
+    numéro, jamais sous `floor` (reprise après Billjobs, D-22 de Reelin) ; rôle qui ajoute des
+    éléments. Limite : une organisation en dossier partagé rejoue l'opération sur chaque copie
+    (deux postes hors ligne peuvent tirer le même numéro) ; Reelin vise le serveur du NAS.
+  - Robot sans fenêtre (point 5 de la note) : rien à coder dans Cleis, c'est un membre de
+    l'organisation (ordinateur ajouté, D-193) avec la clé des espaces de Reelin ; à faire côté
+    Reelin. Accès au code (point 6) : dépôt public.
+  - Billing (lot 70, D-245) sort de l'interface : plus d'onglet, de page Settings › Billing, de
+    réglage Billing tab ni d'onglet Billing d'un contact ; Reelin reprend écrans et logique
+    (D-32 de Reelin). Restent : les sortes `b…` au serveur, les types de
+    `cleis-core/src/billing.rs` (`ContactBilling` sur les contacts), l'API du coffre, le temps
+    passé du Calendar (vue Time, lignes d'un projet, lu par Reelin) et la colonne Billing des
+    tables de projets. Le code des écrans (`screens/billing.rs`, `bill_docs.rs`, `bill_rates.rs`,
+    `bill_pdf.rs`) reste compilé mais n'est plus atteint : à effacer quand le temps passé ne
+    dépend plus de `bill_projects` (en suspens).
+  - En suspens (non bloquant pour Reelin) : droits d'écriture par sorte `r.…` réglables,
+    transfert de propriété d'un espace réservé, « Number » traduit « Nombre » dans les devis
+    (sans objet depuis la sortie de Billing).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -1,0 +1,67 @@
+{
+  "space": "01a26d7b-a62a-7321-adca-59f748d6a8e3",
+  "people": [
+    {
+      "id": "c98e87ac276b",
+      "member": "01a26d7b-a5ee-7426-b07f-dad78434f6af",
+      "contact": null,
+      "name": "Lea Martin",
+      "kind": "staff",
+      "per_day": 38000,
+      "per_hour": null,
+      "activities": [
+        "pm"
+      ]
+    },
+    {
+      "id": "3e51b61b48c3",
+      "member": "01a26d7b-a5ee-7426-b07f-dad854e171a9",
+      "contact": null,
+      "name": "Hugo Bernard",
+      "kind": "staff",
+      "per_day": 32000,
+      "per_hour": null,
+      "activities": [
+        "edit",
+        "grade"
+      ]
+    },
+    {
+      "id": "989f9b62179b",
+      "member": "01a26d7b-a5ee-7426-b07f-dad94ac9f251",
+      "contact": null,
+      "name": "Ines Petit",
+      "kind": "staff",
+      "per_day": 35000,
+      "per_hour": null,
+      "activities": [
+        "motion"
+      ]
+    },
+    {
+      "id": "5327d4eb4630",
+      "member": null,
+      "contact": "01a26d7b-a62d-75f0-b782-d65a6f569122",
+      "name": "Nadia Petit",
+      "kind": "freelancer",
+      "per_day": 40000,
+      "per_hour": null,
+      "activities": [
+        "cam"
+      ]
+    },
+    {
+      "id": "4dba38b97361",
+      "member": null,
+      "contact": "01a26d7b-a62d-75f0-b782-d65b39b962db",
+      "name": "Theo Roux",
+      "kind": "freelancer",
+      "per_day": null,
+      "per_hour": 9000,
+      "activities": [
+        "sound"
+      ]
+    }
+  ],
+  "updated": 1797133149
+}

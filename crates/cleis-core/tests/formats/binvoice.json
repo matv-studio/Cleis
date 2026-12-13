@@ -1,0 +1,116 @@
+{
+  "id": "01a26d7b-a642-7651-983d-c359e4669832",
+  "space": "01a26d7b-a628-7547-ae49-51fdac53f77c",
+  "number": "F-2026-0007",
+  "kind": {
+    "t": "full"
+  },
+  "title": "Annual report 2026",
+  "quote": "01a26d7b-a63e-736f-91fb-b0ecb474b4d9",
+  "project": "01a26d7b-a1da-71a2-812d-9fd9522980ff",
+  "client": {
+    "contact": "01a26d7b-a62d-75f0-b782-d658e049efbb",
+    "name": "Example Hosting",
+    "legal_name": "Example Hosting SA",
+    "siren": "900 990 005",
+    "vat_number": "FR 56 900990005",
+    "address": "5 place de l'Exemple, 59000 Lille",
+    "delivery": "",
+    "email": "accounts@example-hosting.com",
+    "person": "",
+    "person_email": "",
+    "purchase_order": ""
+  },
+  "date": 20760,
+  "due": 20790,
+  "lines": [
+    {
+      "id": "324d342b796f",
+      "kind": {
+        "t": "activity",
+        "v": "edit"
+      },
+      "description": "Editing",
+      "unit": "day",
+      "qty": 2000,
+      "price": 55000,
+      "discount": 0,
+      "vat": 2000
+    },
+    {
+      "id": "08027de93e74",
+      "kind": {
+        "t": "activity",
+        "v": "grade"
+      },
+      "description": "Colour grading",
+      "unit": "day",
+      "qty": 1000,
+      "price": 60000,
+      "discount": 0,
+      "vat": 2000
+    },
+    {
+      "id": "e43a0f34b43d",
+      "kind": {
+        "t": "activity",
+        "v": "pm"
+      },
+      "description": "Project management",
+      "unit": "day",
+      "qty": 500,
+      "price": 60000,
+      "discount": 0,
+      "vat": 2000
+    },
+    {
+      "id": "b2ec9b0e453d",
+      "kind": {
+        "t": "activity",
+        "v": "sound"
+      },
+      "description": "Sound mix",
+      "unit": "hour",
+      "qty": 2000,
+      "price": 9000,
+      "discount": 0,
+      "vat": 2000
+    }
+  ],
+  "operation": "services",
+  "vat_on_debits": false,
+  "steps": [
+    {
+      "state": "issued",
+      "at": 1793590869,
+      "note": ""
+    },
+    {
+      "state": "sent",
+      "at": 1793591169,
+      "note": "accounts@example-hosting.com"
+    },
+    {
+      "state": "approved",
+      "at": 1793850369,
+      "note": ""
+    },
+    {
+      "state": "cashed",
+      "at": 1794196089,
+      "note": "payment recorded"
+    }
+  ],
+  "payments": [
+    {
+      "day": 20767,
+      "cents": 261600,
+      "note": "Transfer"
+    }
+  ],
+  "sent_to": "",
+  "notes": "",
+  "rebilled": [],
+  "created": 1793590749,
+  "updated": 1797133149
+}

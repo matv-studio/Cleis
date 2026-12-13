@@ -123,6 +123,10 @@ pub struct SpaceInfo {
     /// catalog; only its members open it (and see the Billing tab); never listed in the Vault.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub billing: bool,
+    /// D-251: a space of another app of the organization (`reelin`): its records are that app's,
+    /// Cleis lists it nowhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
@@ -500,6 +504,7 @@ impl Vault {
             calendar: false,
             admin: false,
             billing: false,
+            app: None,
         };
         let wrapped = wrap_key(&self.account.public(), &key, id.0.as_bytes())?;
         let sealed = seal(
@@ -965,6 +970,30 @@ impl Vault {
     }
     pub fn purge_bill(&self, kind: &str, id: &str, space: SpaceId) -> Result<bool> {
         self.purge(kind, &format!("{id}-{space}"))
+    }
+
+    /// D-251: a record of one of Reelin's `r.…` kinds, sealed in its space (Cleis never reads
+    /// them; Reelin uses these through the same vault).
+    pub fn put_reelin<T: Serialize>(
+        &self,
+        kind: &str,
+        id: &str,
+        space: SpaceId,
+        updated: i64,
+        value: &T,
+    ) -> Result<()> {
+        debug_assert!(kind.starts_with("r.") && cleis_core::is_record_kind(kind));
+        self.put(kind, id, space, updated, value)
+    }
+
+    /// Every record of a Reelin kind this vault opens.
+    pub fn reelin<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
+        self.load_all(kind, false)
+    }
+
+    /// A Reelin record erased.
+    pub fn purge_reelin(&self, kind: &str, id: &str) -> Result<bool> {
+        self.purge(kind, id)
     }
 
     /// An organization's mailbox of contacts (mockup 69d), in its admins' space.
