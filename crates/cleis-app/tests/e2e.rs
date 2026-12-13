@@ -17963,3 +17963,80 @@ fn cut_picture_pasted_as_itself(cx: &mut TestAppContext) {
     });
     assert!(!file_trashed(cx), "its file out of the trash");
 }
+
+/// 13/12/2026 (user's request): a web address typed alone in a line, Enter: the line becomes
+/// its bookmark and a new line follows; an address within a sentence stays text.
+#[gpui_kit::test]
+fn typed_address_becomes_a_bookmark(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        a.web_stand_in = Some("<html><head><title>Example Studio</title></head></html>".into())
+    });
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let made = vec![
+        Block::new(BlockKind::Text, ""),
+        Block::new(BlockKind::Text, ""),
+    ];
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    act(cx, h, |w, cx| w.click(format!("blk-text-{}", ids[0]), cx));
+    act(cx, h, |w, cx| {
+        w.input("https://example-studio.com/work", cx);
+        w.press("enter", cx);
+    });
+    let blocks = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .map(|b| (b.kind, b.target.clone(), b.text.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let v = blocks(cx);
+    assert_eq!(v[0].0, BlockKind::Bookmark);
+    assert_eq!(v[0].1.as_deref(), Some("https://example-studio.com/work"));
+    assert_eq!(v[1].0, BlockKind::Text, "a new line after it");
+    // Within a sentence: text.
+    act(cx, h, |w, cx| w.click(format!("blk-text-{}", ids[1]), cx));
+    act(cx, h, |w, cx| {
+        w.input("See https://example-studio.com", cx);
+        w.press("enter", cx);
+    });
+    assert!(
+        blocks(cx)
+            .iter()
+            .any(|(k, _, t)| *k == BlockKind::Text && t.contains("See ")),
+        "the sentence stays text"
+    );
+}

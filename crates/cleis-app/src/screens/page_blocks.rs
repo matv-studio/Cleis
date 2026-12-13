@@ -3276,6 +3276,15 @@ impl CleisApp {
             let st = input.read(cx);
             (st.value().to_string(), st.selected_range())
         };
+        // 13/12/2026 (user's request): a web address typed alone in a line, Enter at its end:
+        // the line becomes its bookmark, a new line below.
+        if b.kind == BlockKind::Text
+            && cur.start == text.len()
+            && pasted_address(&text).is_some_and(|u| u.starts_with("http"))
+        {
+            self.choose_bookmark(page, &block, text.trim(), window, cx);
+            return;
+        }
         // An empty sub-item goes back one level, still an item (08/12/2026, as Notion does).
         let nested = self
             .session()
