@@ -70,7 +70,8 @@ fn under(area: &'static str, at: Point<Pixels>) -> Option<String> {
             m.iter()
                 .filter(|(_, b)| b.contains(&at))
                 .min_by(|a, b| {
-                    let size = |b: &Bounds<Pixels>| f32::from(b.size.width) * f32::from(b.size.height);
+                    let size =
+                        |b: &Bounds<Pixels>| f32::from(b.size.width) * f32::from(b.size.height);
                     size(a.1).total_cmp(&size(b.1))
                 })
                 .map(|(k, _)| k.clone())

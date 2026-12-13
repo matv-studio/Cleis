@@ -1725,6 +1725,9 @@ pub fn decorations(
 /// Inner side margin of the smallest text box (`Size::XSmall`).
 const EDIT_INSET: f32 = 4.;
 
+/// What a multi-line box leaves free at the right of its lines (gpui-base's `RIGHT_MARGIN`).
+const WRAP_MARGIN: f32 = 10.;
+
 /// A block's text: the box when typed in, the text with its marks otherwise.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn text_view(
@@ -1868,24 +1871,31 @@ pub(crate) fn text_view(
             })
             .children(text_bar(s, t, cx))
             // The smallest box keeps 4 px each side inside its editor and none above:
-            // pulled out by as much, its text sits exactly where the shown text was.
+            // pulled out by as much, its text sits exactly where the shown text was. The box
+            // also wraps its lines 10 px before its right edge (gpui-component's margin):
+            // widened by as much on the right, a long text wraps where it did shown
+            // (13/12/2026, user's request: it wrapped sooner once clicked).
             .child(
-                div().mx(px(-EDIT_INSET)).child(
-                    gpui_kit::component::Sizable::xsmall(Textarea::new(&e.input))
-                        .on_paste({
-                            let app = cx.entity().downgrade();
-                            move |item, window, cx| {
-                                app.update(cx, |this, cx| this.paste_in_block(item, window, cx))
-                                    .unwrap_or(false)
-                            }
-                        })
-                        .appearance(false)
-                        .text_size(px(size))
-                        .line_height(px(line))
-                        .font_weight(weight)
-                        .p_0(),
-                ),
+                div()
+                    .ml(px(-EDIT_INSET))
+                    .mr(px(-(EDIT_INSET + WRAP_MARGIN)))
+                    .child(
+                        gpui_kit::component::Sizable::xsmall(Textarea::new(&e.input))
+                            .on_paste({
+                                let app = cx.entity().downgrade();
+                                move |item, window, cx| {
+                                    app.update(cx, |this, cx| this.paste_in_block(item, window, cx))
+                                        .unwrap_or(false)
+                                }
+                            })
+                            .appearance(false)
+                            .text_size(px(size))
+                            .line_height(px(line))
+                            .font_weight(weight)
+                            .p_0(),
+                    ),
             )
+            .test_support()
             .into_any_element();
     }
     let parsed = cleis_core::inline::parse(&b.text);

@@ -17573,7 +17573,11 @@ fn rectangle_starts_over_a_block(cx: &mut TestAppContext) {
         );
         w.render_frame(cx);
         // Along its own line: its text, no rectangle.
-        mv(w, from + gpui_kit::point(gpui_kit::px(30.), gpui_kit::px(0.)), cx);
+        mv(
+            w,
+            from + gpui_kit::point(gpui_kit::px(30.), gpui_kit::px(0.)),
+            cx,
+        );
         // Down to "Three".
         let to = gpui_kit::point(from.x + gpui_kit::px(30.), three.center().y);
         for k in 1..=4 {
@@ -17592,4 +17596,69 @@ fn rectangle_starts_over_a_block(cx: &mut TestAppContext) {
         );
     });
     assert_eq!(picked(cx), ids, "the three blocks, from the first pressed");
+}
+
+/// 13/12/2026 (user's request): a long text clicked keeps its lines — the box wraps where
+/// the shown text did (it wrapped 10 px sooner, a line more).
+#[gpui_kit::test]
+fn long_text_keeps_its_lines_when_typed_in(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    // Texts of many lengths: one of them ends near the right edge in one of the two.
+    let made: Vec<Block> = (0..24)
+        .map(|k| {
+            let mut t = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do ".repeat(2);
+            t.push_str(&"word ".repeat(k));
+            Block::new(BlockKind::Text, &t)
+        })
+        .collect();
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    for id in ids.iter().take(12) {
+        let shown = cx
+            .update_window(h.into(), |_, w, _| {
+                w.find(format!("blk-text-{id}")).bounds().size.height
+            })
+            .unwrap();
+        act(cx, h, |w, cx| w.click(format!("blk-text-{id}"), cx));
+        let typed = cx
+            .update_window(h.into(), |_, w, _| {
+                w.find("blk-editing").bounds().size.height
+            })
+            .unwrap();
+        assert!(
+            (f32::from(typed) - f32::from(shown)).abs() < 4.,
+            "{id}: {shown:?} shown, {typed:?} typed in"
+        );
+        act(cx, h, |w, cx| w.press("escape", cx));
+    }
 }
