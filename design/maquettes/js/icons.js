@@ -1,5 +1,8 @@
 // Icônes dessinées pour l'application : 16 × 16, trait 1,5, extrémités arrondies (charte §4).
 const P = {
+  dot: '<circle cx="8" cy="8" r="1.6"/>',
+  layers: '<path d="m8 2.5 5.5 3L8 8.5 2.5 5.5Z"/><path d="m2.5 8.2 5.5 3 5.5-3M2.5 10.9l5.5 3 5.5-3"/>',
+  textSize: '<path d="M2.5 12.5 6 3.5l3.5 9M3.7 9.5h4.6M10 12.5l2.2-5.5 2.2 5.5M10.7 11h3"/>',
   mask: '<path d="M2.5 3.5c1.9.8 3.6 1 5.5 1s3.6-.2 5.5-1v4c0 3.2-2.5 5.5-5.5 5.5S2.5 10.7 2.5 7.5Z"/><path d="M5.2 7.2c.5-.4 1.1-.4 1.6 0M9.2 7.2c.5-.4 1.1-.4 1.6 0M6.2 10c1.1.7 2.5.7 3.6 0"/>',
   mic: '<rect x="5.75" y="1.5" width="4.5" height="8" rx="2.25"/><path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25"/>',
   ruler: '<path d="m2 11 9-9 3 3-9 9Z"/><path d="m5 8 1.5 1.5M7 6l1 1M9 4l1.5 1.5"/>',

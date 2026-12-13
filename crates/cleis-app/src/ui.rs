@@ -357,12 +357,78 @@ pub fn two(a: Div, b: Div) -> Div {
 
 pub fn section_title(t: &Tokens, title: &str) -> Div {
     subs::name_slot(title);
+    // Mockup 75a: the card's title takes the icon of its sub-section.
     div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
         .text_size(TEXT_LG)
         .line_height(px(20.))
         .font_weight(W_MEDIUM)
         .text_color(t.text)
+        .child(icon(sub_icon(title), 15., t.text_muted))
         .child(crate::i18n::tr_owned(title))
+}
+
+/// The icon of a settings sub-section, by its title (mockup 75a); a card of its own gets a
+/// plain dot of a square.
+pub fn sub_icon(title: &str) -> &'static str {
+    match title {
+        "Accounts" => "link",
+        "Addresses" | "Where is it?" => "map",
+        "Appearance" => "palette",
+        "Backups" => "archive",
+        "Built in" => "box",
+        "Calendars" | "My calendar on other screens" | "Week" => "calendar",
+        "Clipboard" => "clip",
+        "Company" => "building",
+        "Contacts" | "First contacts" => "user",
+        "Delete" => "trash",
+        "Detection" => "search",
+        "Documents" => "file",
+        "E-mail addresses" | "Mailbox" | "Sending" => "mail",
+        "Everywhere" => "globe",
+        "Export" => "download",
+        "Filling" => "key",
+        "From Cleis" => "layers",
+        "Groups" => "users",
+        "History" => "clock",
+        "Language & region" => "globe",
+        "Linked apps" => "chain",
+        "Locking" | "Protection by folder" => "lock",
+        "Move" => "arrowR",
+        "New device" => "laptop",
+        "New folders" => "folderPlus",
+        "Notifications" => "bell",
+        "Numbering" => "hash",
+        "Opening Cleis" | "Startup" => "rocket",
+        "Publish my calendar" => "send",
+        "Shared sync" => "users",
+        "Sidebar shortcuts" => "panelLeft",
+        "Sign in" => "user",
+        "Subscriptions" | "Subscriptions for everyone" => "repeat",
+        "Sync" => "sync",
+        "System permissions" => "shield",
+        "Tabs" => "tabs",
+        "This computer" => "laptop",
+        "This vault" => "database",
+        "Two-factor authentication" => "totp",
+        "Updates" => "refresh",
+        "VAT" | "Rates" | "Costs" => "euro",
+        "Warnings" => "warn",
+        "Places" => "server",
+        "Password" | "Master password" => "key",
+        "Devices" => "laptop",
+        "Encryption" => "shield",
+        "Members" | "People" => "users",
+        "Spaces" => "folder",
+        "Server" | "Organization" => "server",
+        "Profile" => "user",
+        "Import" => "upload",
+        "Library" | "Library files" => "book",
+        "Keyboard shortcuts" | "Shortcuts" => "keyboard",
+        _ => "dot",
+    }
 }
 
 /// The sub-sections of a settings page (01/12/2026, as in Revel): while a page is drawn, each

@@ -255,8 +255,12 @@ pub fn page(
             );
             if active && subs.len() > 1 {
                 SUBS_SEEN.with(|m| m.borrow_mut().insert(name, subs.clone()));
-                // Rows of 26 px and 4 px below (`sub_list`).
-                crate::ui::fold_height_hint(&format!("subs-{name}"), subs.len() as f32 * 26. + 4.);
+                // Its rows and their room (`sub_list`): 4 px above, 8 below.
+                let n = subs.len() as f32;
+                crate::ui::fold_height_hint(
+                    &format!("subs-{name}"),
+                    n * SUB_ROW + (n - 1.) * SUB_GAP + 12.,
+                );
                 nav = nav.children(crate::ui::fold_section(
                     s,
                     &format!("subs-{name}"),
@@ -2393,17 +2397,30 @@ fn sub_list(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
-    let mut d = div().flex().flex_col().pb(px(4.));
+    // Mockup 75a: rows of 26 px 3 px apart, each with its icon, behind a thin guide line,
+    // 4 px above the group and 8 px below.
+    let mut d = div()
+        .flex()
+        .flex_col()
+        .gap(px(SUB_GAP))
+        .mt(px(4.))
+        .mb(px(8.))
+        .ml(px(15.))
+        .pl(px(10.))
+        .border_l_1()
+        .border_color(t.line);
     for (key, title) in subs {
         let on = current == Some(key.as_str());
         let k = key.clone();
+        let fg = if on { t.text } else { t.text_muted };
         d = d.child(
             div()
                 .id(SharedString::from(format!("sub-{key}")))
                 .flex()
                 .items_center()
-                .h(px(26.))
-                .pl(px(32.))
+                .gap(px(8.))
+                .h(px(SUB_ROW))
+                .pl(px(8.))
                 .pr(px(8.))
                 .rounded(RADIUS_MD)
                 .cursor_pointer()
@@ -2411,8 +2428,10 @@ fn sub_list(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_color(if on { t.text } else { t.text_muted })
+                .text_color(fg)
+                .when(on, |d| d.bg(t.surface_hover))
                 .hover(|d| d.bg(t.surface_hover).text_color(t.text))
+                .child(icon(crate::ui::sub_icon(title), 13., fg))
                 .child(crate::i18n::tr_owned(title))
                 .on_click(cx.listener(move |this, _, _, cx| this.go_to_sub(&k, cx)))
                 .test_support(),
@@ -2420,6 +2439,10 @@ fn sub_list(
     }
     d
 }
+
+/// A sub-section's row and the room between two (mockup 75a).
+const SUB_ROW: f32 = 26.;
+const SUB_GAP: f32 = 3.;
 
 impl CleisApp {
     /// Settings: the page `name` shown, its body from the top; the navigation's highlight and
