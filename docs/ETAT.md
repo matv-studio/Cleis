@@ -26,6 +26,8 @@ téléphone (lot 78, à valider) sur le canevas ; captures du README refaites (`
   l'interface (code des écrans encore compilé, à effacer). Le serveur du NAS doit être mis à
   jour pour le compteur et les sortes `r.`.
 - Reste : cause de l'onglet de démarrage (filet de sécurité en place depuis la 0.4.5).
+- Téléphone (lot 78, 21:09 à 21:31) : 78e-n ; place et filtres en boutons fins sous les
+  onglets, feuilles du bas ; balayages validés, réglables (78n). Suivi : `docs/CONCEPTION-telephone.md`.
 
 ## 11/12/2026 midi — contenu de la 0.4.5 (demande de l'utilisateur, 12:42)
 La 0.4.5 réunit tout ce qui suit. **Prête à construire** sur `4bd1444` (version 0.4.5, CI

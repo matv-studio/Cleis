@@ -1,0 +1,136 @@
+# Cleis sur téléphone et tablette — document de développement
+
+Tenu à chaque échange sur l'app téléphone, pour que rien de ce qui a été dit ne se perde. Les
+demandes de l'utilisateur sont notées telles quelles (date, heure), puis ce qu'elles
+impliquent. Maquettes : canevas « Cleis — maquettes », page « 78 Téléphone » (lot 78) ;
+scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas dans le dépôt).
+
+État : **maquettes en cours de validation, rien n'est codé.** Version visée : non fixée par
+l'utilisateur (une app téléphone n'est pas dans la 0.4.x tant qu'il ne le demande pas).
+
+## 1. Demandes de l'utilisateur
+
+| Date | Demande | Suite |
+|---|---|---|
+| 13/12/2026 02:48 | « fais les maquettes pour l'application version téléphone » (pendant le build 0.4.6) | 78a-d |
+| 13/12/2026 21:09 | « va plus loin sur les template téléphone stp, plus d'écrans et trouve une autre façon d'afficher les filtres, comment sont affichés les espaces ? Il va y avoir bcp de problématiques posés et qui ne sont pas répondus » | 78e-m |
+| 13/12/2026 21:22 | « J'aime pas les filtres dans les bulles » ; bouton filtre et dossiers / espaces en bas, le clic ouvre un menu de sélection qui se déroule depuis le bas | 78a, c, e, f, g, i, j, l refaits |
+| 13/12/2026 21:22 | « j'aime bcp 78g, le swipe pour afficher les actions rapides. Il faudra pouvoir les personnaliser dans les settings » ; tenir un doc de dev de ce qui se dit | 78n ; ce document |
+| 13/12/2026 21:31 | Filtres et dossiers « en dessous de Vault, Contacts, Calendrier, Library, More dans l'espace en dessous », bouton plus fin que normal | Boutons fins sous les onglets (§ 3.2) |
+
+## 2. Validé par l'utilisateur
+
+- **Balayages (78g)** : actions rapides au balayage d'une ligne, à personnaliser dans les
+  réglages (78n, § 3.4).
+- **Pas de puces (« bulles ») pour les filtres**, ni ligne de résumé en haut : refusé le 13/12
+  21:22.
+- **Place et filtres sous la barre d'onglets**, dans la bande du bas, en boutons fins (13/12
+  21:31).
+
+## 3. Ce que montrent les maquettes (proposé, sauf § 2)
+
+### 3.1 Structure
+- Cinq onglets en bas : Vault, Contacts, Calendar, Library, More (Health, Activity, réglages
+  du téléphone, organisations, Lock Cleis sous More).
+- Thème sombre de la charte « Apps interne », accent bronze ; iOS montré, Android avec les
+  mêmes écrans (geste retour, empreinte).
+- Tablette : trois colonnes comme l'ordinateur (places, liste, élément) (78l).
+
+### 3.2 Place et filtres : deux boutons fins sous les onglets (78f)
+- Sous la rangée d'onglets, dans la bande du bas (celle de l'indicateur d'accueil), deux
+  boutons fins (26 px) : à gauche **la place** (espace, plusieurs, un dossier ; pastille de
+  couleur ou icône, chevron vers le haut), à droite **Filters** avec leur nombre (contour de
+  l'accent quand des filtres sont actifs).
+- Chaque bouton ouvre une **feuille qui monte du bas** (ressort), à mi-hauteur ou tirée en
+  pleine hauteur, fermée par un glissement vers le bas.
+- Feuille des places : raccourcis (All, Favorites, 2FA, To fix), puis chaque coffre et ses
+  espaces cochés (un ou plusieurs), un espace déplie ses dossiers ; « Show N items » dit ce qui
+  restera.
+- Feuille des filtres : quoi montrer (plusieurs, chacun avec son nombre), le tri, grouper par
+  espace ; Clear en haut à gauche.
+- Le titre de l'écran dit ce qui est montré (« 3 of 6 items »).
+- Rien trouvé : l'écran dit quel filtre vide la liste et le retire en un geste.
+- Appui long sur le bouton de place : retour à All items.
+- La même paire de boutons dans chaque onglet :
+  - Contacts : My contacts, espaces d'une organisation · types, étiquettes.
+  - Calendar : calendriers montrés · tâches, week-ends ; vue Team : équipe ou groupe · People.
+  - Library : espaces ; dans une table, le bouton de gauche choisit la vue (Cards, Board,
+    Calendar, vues de la table) · filtres de la table.
+  - Health : places · problèmes.
+
+### 3.3 Espaces (78e)
+- La barre latérale de l'ordinateur devient la feuille des places (Mail, Fichiers) : une place
+  montrée à la fois, « Select » pour en cocher plusieurs.
+- Une section par organisation, repliable (gardé). Organisation verrouillée : dite sur place,
+  son PIN dans une feuille (Face ID si sa politique le permet, D-98, D-231). Injoignable :
+  « offline · depuis ».
+- Un espace ouvert : nom, organisation, membres ; ses dossiers puis ses éléments ; la recherche
+  cherche dans l'espace, tirée vers le bas partout.
+
+### 3.4 Actions sur un élément (78g, 78n)
+- Appui long : copier identifiant, mot de passe, code 2FA, ouvrir le site, favori, déplacer,
+  partager avec un membre, corbeille.
+- **Balayages** (validé) : deux actions de chaque côté par défaut ; un balayage complet fait la
+  première. Toast « Password copied · cleared in 30 s ».
+- **Réglages › Swipe actions** (78n) :
+  - une ligne par onglet (Vault, Contacts, My tasks, Library) avec ses actions de chaque côté ;
+  - par onglet : aperçu en direct, gauche / droite, jusqu'à trois actions par côté,
+    réordonnées par leur poignée, Reset ;
+  - choix d'une action dans une feuille (couleur propre ; une action déjà prise dit où ;
+    « None » laisse le côté vide) ;
+  - interrupteurs : balayage complet = première action ; vibration au seuil ;
+  - un élément sans l'action (pas de 2FA) montre la suivante ;
+  - gardé dans les préférences du coffre (D-225) : le même sur téléphone et tablette.
+- Défauts : Vault ← copier le mot de passe, code 2FA · → favori ; Contacts ← appeler, message
+  · → favori ; My tasks ← demain, une date · → fait ; Library ← favori · → corbeille (demande
+  d'abord pour une page qui a des sous-pages).
+- Édition complète (abonnement, colonnes de l'organisation, fichiers, « Add a field ») ;
+  historique avec restauration.
+
+### 3.5 Autres écrans
+- 78a : ouverture Face ID / mot de passe ; un élément (copie en un geste, anneau du code 2FA,
+  fuite dite sur l'élément) ; recherche partout (71f).
+- 78b : remplissage par le système (iOS AutoFill credential provider, Android Autofill
+  service ; pas de clavier à nous) ; nouvel élément, générateur, clé 2FA par QR ; widget des
+  codes 2FA (favoris, masqués tant que le téléphone est verrouillé).
+- 78c, 78j : Contacts (appel, message, mail, plan ; liés, 71d) ; Calendar (jour avec heures,
+  semaine en liste, mois à points, Team, My tasks ; réponse Going / Maybe / No ; rappels en
+  notifications).
+- 78d, 78i : Library (lecture et écriture, barre au-dessus du clavier, « / » ou + en quatre
+  groupes ; tables en cartes, une ligne = sa page) ; Health de 77 ; premier lancement (code
+  scanné depuis l'ordinateur : clé propre au téléphone, D-193 ; ou coffre ouvert depuis sa
+  place).
+- 78h : notifications sans secret sur l'écran verrouillé ; approuver un ordinateur depuis le
+  téléphone (même code sur les deux écrans, puis Face ID) ; admin sur téléphone (membres,
+  espaces, activité, demandes ; politique, chiffrement, serveur, sauvegardes restent sur
+  l'ordinateur) ; partage d'un élément.
+- 78k : hors ligne (coffre scellé sur le téléphone, changements en attente) ; même champ changé
+  des deux côtés = une question ; masqué dans le sélecteur d'apps, captures bloquées sur
+  Android ; Security (ouverture, verrouillage, presse-papiers, « Forget this phone »).
+- 78l : noms Cleis sur les appels sans copier les contacts (iOS Call Directory, identification
+  de l'appelant Android) ; import depuis le carnet du téléphone.
+
+## 4. À décider par l'utilisateur (78m)
+
+1. **Comment construire l'app.** Cœur Rust partagé dans les deux cas (`cleis-core`,
+   `cleis-store`, `cleis-crypto`, `cleis-net`).
+   - Écrans natifs (SwiftUI, Jetpack Compose) : contrôles des systèmes ; deux codes d'interface.
+   - Écrans GPUI par gpui-mobile : un seul code avec l'ordinateur ; crate très jeune, iOS de
+     GPUI encore une demande de fusion chez Zed (#43655).
+2. **Notifications push** : passent par Apple et Google ; le serveur du NAS ne pousse pas seul,
+   il faut un relais.
+3. **Stores (dépense)** : Apple Developer 99 USD par an ; Google Play 25 USD une fois.
+
+À confirmer : ce qui reste sur l'ordinateur ; Library (Word, PowerPoint, PDF en lecture seule
+sur téléphone).
+
+## 5. Pour le code (quand il sera demandé)
+
+- Maquette validée avant chaque écran (règle du projet) ; les scénarios de ce document
+  deviennent les essais de bout en bout.
+- Préférences des balayages dans `Preferences` (synchronisées, D-225) ; actions nommées en
+  anglais dans les données, jamais traduites dans un id.
+- Les choix du téléphone qui ne concernent que lui (ouverture, verrouillage, presse-papiers)
+  ne vont pas dans `Preferences` (réglages propres à l'appareil).
+- iOS : extension AutoFill credential provider, extension Call Directory, widget ; Android :
+  Autofill service, identification de l'appelant, `FLAG_SECURE` sur les écrans de secrets.

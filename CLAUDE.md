@@ -8,6 +8,8 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
+   App téléphone et tablette : `docs/CONCEPTION-telephone.md` (demandes, choix validés, questions ;
+   à tenir à chaque échange sur le sujet).
 2. Outils : Rust stable (voir `rust-toolchain.toml`), `cargo test --workspace`,
    `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`.
 3. Maquettes : `design/maquettes/` (HTML statique, charte « Apps interne »). Captures :
