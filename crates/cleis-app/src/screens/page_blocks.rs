@@ -2790,6 +2790,10 @@ impl CleisApp {
             });
             return;
         }
+        // Another block typed in: its typing is a step of its own for Ctrl+Z (13/12/2026).
+        if let Some(u) = s.library.undo.get_mut(&page) {
+            u.cut();
+        }
         s.library.slash = s
             .library
             .slash

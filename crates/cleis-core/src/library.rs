@@ -2574,6 +2574,10 @@ impl UndoKeeper {
     pub fn end(&mut self) {
         self.undo.group_end();
     }
+    /// Typing that follows starts a step of its own (another block typed in, 13/12/2026).
+    pub fn cut(&mut self) {
+        self.last_step = true;
+    }
 }
 
 /// The task a task box stands for (`target` of a [`BlockKind::Task`]: `task:<id>`).

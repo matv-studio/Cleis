@@ -17662,3 +17662,85 @@ fn long_text_keeps_its_lines_when_typed_in(cx: &mut TestAppContext) {
         act(cx, h, |w, cx| w.press("escape", cx));
     }
 }
+
+/// 13/12/2026 (user's request): Ctrl+Z in a block being typed in goes back through the whole
+/// page — the typing in this block, then what was done in another block, then a block added.
+#[gpui_kit::test]
+fn undo_in_a_block_goes_through_the_page(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, Place};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes")
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    let made: Vec<Block> = ["One", "Two"]
+        .iter()
+        .map(|t| Block::new(BlockKind::Text, t))
+        .collect();
+    let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+    let app2 = app.clone();
+    cx.update_window(h.into(), move |_, _, cx| {
+        app2.update(cx, |a, cx| {
+            a.lib_change(
+                page,
+                |d| {
+                    for b in d.blocks() {
+                        d.remove(&b.id)?;
+                    }
+                    for b in &made {
+                        d.insert(Place::End, b)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+        })
+    })
+    .unwrap();
+    open_lib_page(cx, h, &app, page);
+    let texts = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .map(|b| b.text.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    act(cx, h, |w, cx| w.click(format!("blk-text-{}", ids[0]), cx));
+    act(cx, h, |w, cx| {
+        w.press("end", cx);
+        w.input(" first", cx);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1500));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click(format!("blk-text-{}", ids[1]), cx));
+    act(cx, h, |w, cx| {
+        w.press("end", cx);
+        w.input(" second", cx);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1500));
+    cx.run_until_parked();
+    assert_eq!(texts(cx), ["One first", "Two second"]);
+    // Still typing in "Two": its typing goes, then the other block's.
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(texts(cx), ["One first", "Two"]);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(texts(cx), ["One", "Two"], "the other block's typing too");
+    // And back.
+    act(cx, h, |w, cx| w.press("ctrl-y", cx));
+    assert_eq!(texts(cx), ["One first", "Two"]);
+    // Out of the blocks: the same.
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(texts(cx), ["One", "Two"], "Ctrl+Z out of the blocks");
+}
