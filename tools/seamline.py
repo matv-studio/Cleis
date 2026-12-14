@@ -77,7 +77,7 @@ def fetch(dest: pathlib.Path) -> None:
     put("macos-x64/seamline-server", dest / "macos-x64" / "seamline-server")
     put("README.md", dest / "SERVER.md")
     put("THIRD_PARTY_LICENSES.txt", dest / "THIRD_PARTY_LICENSES.txt")
-    print(f"Seamline v{ver}: {name} → {dest}")
+    print(f"Seamline v{ver}: {name} -> {dest}")
     for p in sorted(server.iterdir()):
         print(f"  server/{p.name}")
 
