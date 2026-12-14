@@ -813,4 +813,12 @@ exactement ceci (seul le numéro de version change) :
   password_changed)`), `ignore_health` / `unignore_health` ; section `health-ignored`
   dépliée si `folded_sections` contient `health-ignored-open`. Démo `--menu health-ignored`,
   `health-ignore-menu` ; essai `health_problem_ignored_and_back`.
-
+- « +N » d'un jour (D-262) : `AgendaUi::rooms` (cartes qui tiennent, mesurées à l'image) et
+  `day_list` (liste ouverte) ; ids `more-<jour>`, `day-list`, `day-list-close`. Démo `--menu
+  cal-plus|cal-plus-open`, essai `calendar_full_day_plus_n` (deux images avant de chercher).
+- Champ à remplir (D-264) : `ui::needed(t, vide, champ)` + `ui::needed_icon(id, t, info)` en
+  `suffix` de l'`Input` (ids `edit-name-needed`, `contact-name-needed`, `form-title-needed`,
+  `lib-title-needed`) ; un nom ou un titre en boîte prend `TEXT_LG` sur l'`Input` lui-même (la
+  taille du parent ne passe plus quand l'apparence est gardée).
+- Notification cliquée (D-263) : `open_note(kind)` (`agenda_org.rs`) ; les boutons de la ligne
+  arrêtent la propagation.

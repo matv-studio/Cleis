@@ -3576,6 +3576,34 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     supprimer pour tous se fait dans Columns. Métiers et étiquettes en bas de la fiche, sous un
     trait.
 
+- **D-261 (14/12/2026, maquette 79c validée) — « Sync my Private Data » dans Settings › Accounts.**
+  La ligne « Sync & backups / Use / Open » d'un compte devient un interrupteur : allumé, le
+  coffre est gardé dans ce compte (rôle écrit à côté : « main place » ou « copy », « partial » si
+  des groupes sont laissés) ; l'éteindre retire une copie aussitôt, la place principale après
+  confirmation (`ConfirmAction::StopMainSync`). Rien n'est effacé dans le compte (l'effacement
+  reste dans Sync & backups). Allumé sur un compte de calendrier : `vault_to_account` ; sinon
+  Settings › Sync & backups.
+- **D-262 (14/12/2026, maquette 80a validée à 15:45) — « +N » d'un jour trop plein.**
+  Semaine sans heures et mois : quand les cartes d'un jour dépassent sa hauteur, la dernière
+  place montre « +N » (comme Teams) ; un clic ouvre la liste du jour par-dessus la vue (cartes
+  entières, défilement, Échap / clic ailleurs / ×), sans changer de vue. Mesure à l'image
+  (`AgendaUi::rooms`, nombre de cartes qui tiennent, cumulé carte par carte), redessin quand il
+  change. Remplace « +N more » du mois, qui ouvrait la vue Day.
+- **D-263 (14/12/2026, demande de 15:47) — Clic sur une notification.** La ligne de la cloche
+  ouvre son sujet : invitation, réponse, rappel, ajout → le calendrier au jour, détail de
+  l'événement ou de la tâche ; renouvellement → l'élément (Health) ; mention → la page ;
+  organisation déplacée → Settings › Organization. Les boutons de la ligne (Accept, ×…) gardent
+  leur action seule.
+- **D-264 (14/12/2026, maquettes 80b option A et 80c validées à 15:45) — Champs visibles, champ
+  à remplir.** Le nom d'un élément, d'un contact (avec poste et société) et le titre d'un
+  événement ou d'une tâche sont dans une boîte comme les autres champs (plus de texte nu qui ne
+  montre pas qu'on peut écrire) ; une même taille pour ces titres (15 px, `TEXT_LG`, demi-gras),
+  le formulaire passe de 20 px à 15 px. Un champ obligatoire vide : contour et triangle orange
+  (`ui::needed`, `ui::needed_icon`, info-bulle « Needed: … ») — nom d'un élément, d'un contact,
+  titre d'une page ; dans le formulaire, seulement après Create / Save sans titre (pas sur un
+  formulaire qu'on vient d'ouvrir), le clavier va au titre. Titre de page : triangle seul, pas
+  de boîte (titre de document).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
