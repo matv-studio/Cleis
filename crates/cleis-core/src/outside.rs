@@ -27,7 +27,9 @@ pub enum Source {
         #[serde(default)]
         work: bool,
         /// D-249: another person's calendar shared with the account (Graph's `owner`): never
-        /// shared to the organization's members, never shown as the account's.
+        /// shared to the organization's members, never shown as the account's. D-258: empty
+        /// for a calendar the account added (`canShare` false) whose owner Graph does not
+        /// give.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner: Option<String>,
     },

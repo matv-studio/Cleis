@@ -612,10 +612,16 @@ pub(crate) fn list_calendars(
                     let id = c["id"].as_str()?.to_owned();
                     let default = c["isDefaultCalendar"].as_bool().unwrap_or(false);
                     // D-249: another person's calendar shared with the account.
+                    // D-258: Graph names the account itself as the owner of a calendar it
+                    // added (a colleague's, a group's, one added in Teams); only the one who
+                    // created a calendar can share it, so `canShare` false tells it apart.
+                    // Its owner is then unknown (empty): never shown as the account's.
+                    let added = !c["canShare"].as_bool().unwrap_or(true);
                     let owner = c["owner"]["address"]
                         .as_str()
                         .filter(|o| !o.is_empty() && !o.eq_ignore_ascii_case(&account))
                         .map(str::to_owned)
+                        .or_else(|| added.then(String::new))
                         .filter(|_| !default);
                     Some((
                         format!("ms:{account}:{id}"),

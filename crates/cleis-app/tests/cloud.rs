@@ -408,7 +408,7 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         .map(|(id, name, owner)| {
                             serde_json::json!({
                                 "id": id, "name": name, "canEdit": false,
-                                "isDefaultCalendar": false,
+                                "isDefaultCalendar": false, "canShare": false,
                                 "owner": {"name": name, "address": owner},
                             })
                         })
@@ -1854,6 +1854,12 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         "Gilles Example".into(),
         "gilles@example-studio.com".into(),
     ));
+    // D-258: a calendar the account added (Teams), Graph naming the account as its owner.
+    st.people.lock().unwrap().push((
+        "cal-off".into(),
+        "Team days off".into(),
+        "lea@example-studio.com".into(),
+    ));
     app.update(cx, cleis_app::outlook::read_accounts);
     let key_g = "ms:lea@example-studio.com:cal-g".to_owned();
     until(cx, "Gilles' calendar listed from its group", |cx| {
@@ -1872,6 +1878,22 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             .find(|c| c.key == key_g)
             .unwrap();
         assert_eq!(g.owner(), Some("gilles@example-studio.com"));
+        let off = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == "ms:lea@example-studio.com:cal-off")
+            .unwrap();
+        assert_eq!(
+            off.owner(),
+            Some(""),
+            "an added calendar is not the account's"
+        );
+        assert_eq!(
+            cleis_app::screens::agenda_org::cal_share(s, &off.key),
+            cleis_core::work::Share::Nobody
+        );
         assert_eq!(
             cleis_app::screens::agenda_org::cal_share(s, &key_n),
             cleis_core::work::Share::Nobody
