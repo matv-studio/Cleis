@@ -3735,5 +3735,17 @@
   "Ignore all": "Tout ignorer",
   "Open the item": "Ouvrir l'élément",
   "Ignored": "Ignorés",
-  "Stop ignoring": "Ne plus ignorer"
+  "Stop ignoring": "Ne plus ignorer",
+  "Sync my Private Data": "Synchroniser mes données privées",
+  "Your vault (passwords, contacts, Library, Cleis calendar) kept in this account, encrypted: the main place, or a copy when another place is the main one. Places and backups: Settings › Sync & backups": "Votre coffre (mots de passe, contacts, Library, calendrier Cleis) gardé dans ce compte, chiffré : l'emplacement principal, ou une copie quand un autre emplacement est le principal. Emplacements et sauvegardes : Réglages › Synchro et sauvegardes",
+  "main place": "emplacement principal",
+  "copy": "copie",
+  "Stop syncing your private data here?": "Ne plus synchroniser vos données privées ici ?",
+  "This vault stays on this computer; the copy kept in {} is not erased (Settings › Sync & backups erases it). Another computer no longer receives your changes.": "Ce coffre reste sur cet ordinateur ; la copie gardée dans {} n'est pas effacée (Réglages › Synchro et sauvegardes l'efface). Un autre ordinateur ne reçoit plus vos changements.",
+  "{} more event": "{} autre événement",
+  "{} more events": "{} autres événements",
+  "Needed: a name for the item": "À remplir : un nom pour l'élément",
+  "Needed: a name for the contact": "À remplir : un nom pour le contact",
+  "Needed: a title": "À remplir : un titre",
+  "Needed: a title for the page": "À remplir : un titre pour la page"
 }

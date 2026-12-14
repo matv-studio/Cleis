@@ -99,13 +99,22 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
 
     // Header: icon, editable name, space, favorite, menu.
     let name_state = input(Field::Name);
+    // Mockups 80b (A), 80c (D-264): the name in a box like the other fields; empty, the
+    // orange triangle.
+    let unnamed = e.name.trim().is_empty();
     let name_box = input(Field::Name).map(|st| {
         Input::new(&st)
             .id("edit-name")
-            .appearance(false)
             .text_size(TEXT_LG)
             .line_height(px(20.))
             .font_weight(W_MEDIUM)
+            .when(unnamed, |i| {
+                i.suffix(crate::ui::needed_icon(
+                    "edit-name-needed",
+                    t,
+                    "Needed: a name for the item",
+                ))
+            })
     });
     let more_open = ed.menu == Some(Menu::More);
     let more_menu = menu_box(t)
@@ -175,15 +184,18 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                     let full = e.name.clone();
                     // Audit of 09/12 (point 13): out of the box, the name is text that ends
                     // with « … »; a click puts the keyboard in the box.
-                    let shown = (!ed.name_typing).then(|| {
+                    let shown = (!ed.name_typing && !unnamed).then(|| {
                         let st = name_state.clone();
                         div()
                             .id("edit-name-text")
                             .absolute()
                             .inset_0()
+                            .m(px(1.))
+                            .pl(px(11.))
+                            .rounded(RADIUS_MD)
                             .flex()
                             .items_center()
-                            .bg(t.surface)
+                            .bg(t.bg)
                             .text_size(TEXT_LG)
                             .line_height(px(20.))
                             .font_weight(W_MEDIUM)
@@ -199,7 +211,8 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         div()
                             .id("edit-name-tip")
                             .relative()
-                            .child(boxed(t, ed, Field::Name, b))
+                            .w_full()
+                            .child(crate::ui::needed(t, unnamed, boxed(t, ed, Field::Name, b)))
                             .children(shown)
                             .when(full.chars().count() > 22, |d| {
                                 d.tooltip(crate::ui::tip(full))

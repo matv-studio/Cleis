@@ -2443,25 +2443,40 @@ fn inspector(
         );
     // D-183: the buttons beside the name only; the job title and the company below use the
     // panel's whole width (they were cut at 100 px).
-    let mut name_row =
+    let mut name_row = div().flex().items_start().gap(px(4.)).child(
         div()
-            .flex()
-            .items_start()
-            .gap(px(4.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when_some(input(Field::Name), |d, st| {
-                        d.child(
-                            div()
+            .flex_1()
+            .min_w_0()
+            // Mockups 80b (A), 80c (D-264): in a box; empty, the orange triangle.
+            .when_some(input(Field::Name), |d, st| {
+                let unnamed = cleis_core::contact_edit::text(c, Field::Name)
+                    .trim()
+                    .is_empty();
+                d.child(
+                    div()
+                        .w_full()
+                        .text_size(TEXT_LG)
+                        .line_height(px(20.))
+                        .font_weight(W_MEDIUM)
+                        .child(crate::ui::needed(
+                            t,
+                            unnamed,
+                            Input::new(&st)
+                                .id("contact-name")
                                 .text_size(TEXT_LG)
                                 .line_height(px(20.))
                                 .font_weight(W_MEDIUM)
-                                .child(Input::new(&st).id("contact-name").appearance(false)),
-                        )
-                    }),
-            );
+                                .when(unnamed, |i| {
+                                    i.suffix(crate::ui::needed_icon(
+                                        "contact-name-needed",
+                                        t,
+                                        "Needed: a name for the contact",
+                                    ))
+                                }),
+                        )),
+                )
+            }),
+    );
     name_row = name_row
         .child(
             icon_button(
@@ -2515,26 +2530,22 @@ fn inspector(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(4.))
                 .child(name_row)
                 .when_some(input(Field::JobTitle), |d, st| {
                     d.child(
-                        div().text_size(TEXT_SM).text_color(t.text_muted).child(
-                            Input::new(&st)
-                                .id("contact-title")
-                                .appearance(false)
-                                .small(),
-                        ),
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(Input::new(&st).id("contact-title").small()),
                     )
                 })
                 .when_some(input(Field::Company), |d, st| {
                     d.child(
-                        div().text_size(TEXT_SM).text_color(t.text_muted).child(
-                            Input::new(&st)
-                                .id("contact-company")
-                                .appearance(false)
-                                .small(),
-                        ),
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(Input::new(&st).id("contact-company").small()),
                     )
                 }),
         );

@@ -1751,7 +1751,7 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             .position(|c| c.address == "lea@example-studio.com")
             .unwrap()
     });
-    let use_it = format!("acc-sync-use-{card}");
+    let use_it = format!("acc-sync-switch-{card}");
     reveal(cx, h, &use_it);
     act(cx, h, |w, cx| w.click(use_it.clone(), cx));
     until(cx, "the vault kept in Lea's OneDrive", |cx| {
@@ -1767,6 +1767,26 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
                 }),
             _ => false,
         })
+    });
+    // Mockup 79c (D-261): the switch turned off again (a question for the main place); nothing
+    // of the account keeps the vault.
+    act(cx, h, |w, cx| w.click(use_it.clone(), cx));
+    if window_has(cx, h, "confirm-ok") {
+        act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    }
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            !s.sync
+                .remote
+                .iter()
+                .chain(s.sync.copies.iter().filter_map(|c| c.remote.as_ref()))
+                .any(
+                    |r| matches!(r, cleis_app::remote::RemotePlace::OneDrive { account, .. }
+                    if account == "lea@example-studio.com")
+                ),
+            "off: no longer kept there"
+        );
     });
     // Mockup 74c: written at once; read only in one click from the Calendar's sidebar.
     let mode = |cx: &mut TestAppContext| {

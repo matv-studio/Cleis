@@ -34,10 +34,17 @@ pub enum Detail {
 }
 
 const DETAIL_W: f32 = 380.;
+/// The form's message when Create or Save is tried without a title (D-264).
+const NO_TITLE: &str = "Give it a title";
 
 /// What the Calendar tab keeps while it is open.
 #[derive(Default)]
 pub struct AgendaUi {
+    /// Mockup 80a (D-262): the day whose whole list is open over the view (its "+N").
+    pub day_list: Option<i64>,
+    /// Mockup 80a: how many cards each day's column of the week holds, measured at the last
+    /// frame (`None`: not measured yet, every card shown).
+    pub rooms: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<i64, usize>>>,
     pub events: Vec<Event>,
     pub tasks: Vec<Task>,
     /// The day the view is on (days since 1970).
@@ -1089,7 +1096,7 @@ pub fn shown_days(s: &Session) -> Vec<i64> {
 
 /// The Monday of the week shown: on a Saturday or a Sunday with the weekends hidden, the coming
 /// week (the one that ended is behind).
-fn week_of(s: &Session) -> i64 {
+pub fn week_of(s: &Session) -> i64 {
     let day = s.agenda.day;
     let start = work::week_start(day);
     if !s.prefs.calendar.weekends && work::weekday(day) >= 5 {
@@ -2649,6 +2656,125 @@ const LANE_TALL: f32 = TALL_H + 4.;
 /// A thin card (D-129, D-143): no colour unless chosen; then a bar on its left and a hint of it
 /// in the body. `line`: one line (the month, a card over several days). Its edges are handles:
 /// dragged onto another day, the card runs over several days; the card itself moves.
+/// Mockup 80a (D-262): the "+N" of a full day; a click opens the whole day over the view.
+fn plus_chip(
+    s: &Session,
+    t: &Tokens,
+    day: i64,
+    n: usize,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let open = s.agenda.day_list == Some(day);
+    div()
+        .relative()
+        .flex_none()
+        .flex()
+        .child(
+            div()
+                .id(SharedString::from(format!("more-{day}")))
+                .h(px(22.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .border_1()
+                .border_color(if open { t.focus } else { t.line_strong })
+                .bg(if open { t.accent_soft } else { t.surface })
+                .text_size(TEXT_XS)
+                .font_weight(W_STRONG)
+                .text_color(t.text)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(format!("+{n}"))
+                .tooltip(crate::ui::tip(crate::i18n::plural(
+                    n,
+                    "{} more event",
+                    "{} more events",
+                )))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(s) = this.session() {
+                        s.agenda.day_list = if s.agenda.day_list == Some(day) {
+                            None
+                        } else {
+                            Some(day)
+                        };
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(open, |d| d.child(day_list(s, t, day, cx)))
+}
+
+/// Mockup 80a: the whole day over the view (date, count, every card, scrolling); a click
+/// outside or × closes it, the view stays.
+fn day_list(s: &Session, t: &Tokens, day: i64, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let sh = drawn(s);
+    let items: Vec<Item> = on_day(&sh, day).into_iter().collect();
+    let (_, m, dd) = work::ymd(day);
+    let wd = work::weekday(day) as usize;
+    let mut list = div()
+        .id("day-list-body")
+        .max_h(px(440.))
+        .overflow_y_scroll()
+        .p(px(8.))
+        .flex()
+        .flex_col()
+        .gap(px(6.));
+    let n = items.len();
+    for it in items {
+        list = list.child(card(s, t, it, day, false, cx));
+    }
+    let pop = menu_box(t)
+        .relative()
+        .w(px(300.))
+        .p_0()
+        .id("day-list")
+        .occlude()
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            if let Some(s) = this.session() {
+                s.agenda.day_list = None;
+            }
+            cx.notify();
+        }))
+        .child(
+            div()
+                .h(px(40.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(div().font_weight(W_STRONG).child(format!(
+                    "{} {dd} {}",
+                    tr(work::WEEKDAYS_LONG[wd]),
+                    tr(month_long(m))
+                )))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_faint)
+                        .child(crate::i18n::plural(n, "{} event", "{} events")),
+                )
+                .child(div().flex_1())
+                .child(
+                    icon_button("day-list-close", t, "x", true)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.agenda.day_list = None;
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                ),
+        )
+        .child(list)
+        .test_support();
+    crate::ui::popup_below_left(crate::ui::drop_in(pop), px(22.))
+}
+
 fn card(
     s: &Session,
     t: &Tokens,
@@ -3373,11 +3499,64 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     }
                 }),
             );
-        for (rank, it) in on_day(&sh, day)
-            .into_iter()
-            .filter(|i| !i.long())
-            .enumerate()
-        {
+        // Mockup 80a (D-262): as many cards as the column holds (measured at the last frame),
+        // the last place a "+N" when the day has more.
+        let day_items: Vec<Item> = on_day(&sh, day).into_iter().filter(|i| !i.long()).collect();
+        let total = day_items.len();
+        let room = s.agenda.rooms.borrow().get(&day).copied();
+        let shown_n = match room {
+            Some(r) if total > r => r.saturating_sub(1).max(1),
+            _ => total,
+        };
+        let rooms = s.agenda.rooms.clone();
+        let col_h = std::rc::Rc::new(std::cell::Cell::new(0f32));
+        let col_h2 = col_h.clone();
+        // The column's height (a canvas over it), then the cards' (their list).
+        body = body.relative().child(
+            gpui_kit::canvas(
+                move |b, _, _| col_h2.set(f32::from(b.size.height)),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        );
+        let mut inner =
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .on_children_prepainted(move |b, window, _| {
+                    let cards: Vec<f32> = b
+                        .iter()
+                        .take(shown_n)
+                        .map(|x| f32::from(x.size.height))
+                        .collect();
+                    if cards.is_empty() || col_h.get() <= 0. {
+                        return;
+                    }
+                    // The cards shown, one after the other, while they fit; then as many more of
+                    // their average height as the rest of the column holds.
+                    let room = col_h.get() - 8.;
+                    let (mut used, mut fits) = (0f32, 0usize);
+                    for h in &cards {
+                        if used + h > room {
+                            break;
+                        }
+                        used += h + 4.;
+                        fits += 1;
+                    }
+                    if fits == cards.len() {
+                        let each = cards.iter().sum::<f32>() / cards.len() as f32 + 4.;
+                        fits += ((room - used + 4.) / each).floor().max(0.) as usize;
+                    }
+                    let fits = fits.max(1);
+                    let mut r = rooms.borrow_mut();
+                    if r.get(&day) != Some(&fits) {
+                        r.insert(day, fits);
+                        window.refresh();
+                    }
+                });
+        for (rank, it) in day_items.into_iter().take(shown_n).enumerate() {
             // D-184: a whole-day event is a full card too (the week's days scroll).
             let whole = false;
             // 07/12/2026: every key once (two cards with one key made the column shake).
@@ -3396,12 +3575,16 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             {
                 s.agenda.flip.leave(&key, at);
             }
-            body = body.child(s.agenda.flip.item(
+            inner = inner.child(s.agenda.flip.item(
                 key,
                 format!("{day}-{rank}"),
                 card(s, t, it, day, whole, cx),
             ));
         }
+        if total > shown_n {
+            inner = inner.child(plus_chip(s, t, day, total - shown_n, cx));
+        }
+        body = body.child(inner);
         bodies = bodies.child(body.test_support());
     }
     if hours {
@@ -4128,22 +4311,9 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 }
                 n += 1;
             }
+            // Mockup 80a (D-262): "+N" opens the whole day over the month.
             if total > shown_n {
-                cell = cell.child(
-                    div()
-                        .id(SharedString::from(format!("more-{day}")))
-                        .px(px(4.))
-                        .text_size(TEXT_XS)
-                        .text_color(t.text_muted)
-                        .cursor_pointer()
-                        .hover(|d| d.text_color(t.text))
-                        .child(crate::trf!("+{} more", total - shown_n))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.open_day(day, cx)
-                        }))
-                        .test_support(),
-                );
+                cell = cell.child(plus_chip(s, t, day, total - shown_n, cx));
             }
             cells = cells.child(cell.test_support());
         }
@@ -6773,22 +6943,30 @@ pub fn form_dialog(
                         .test_support(),
                 ),
         )
-        .child(
+        // Mockups 80b (A), 80c (D-264): the title in a box, the size of the other names
+        // (an item's, a contact's); Create tried without it: the orange triangle.
+        .child({
+            let missing = f.error.as_deref() == Some(tr(NO_TITLE))
+                && f.title.read(cx).value().trim().is_empty();
             div()
                 .px(px(14.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .text_size(TEXT_XL)
-                .line_height(px(26.))
-                .font_weight(W_STRONG)
-                .child(
+                .text_size(TEXT_LG)
+                .line_height(px(20.))
+                .font_weight(W_MEDIUM)
+                .child(crate::ui::needed(
+                    t,
+                    missing,
                     Input::new(&f.title)
                         .id("form-title")
-                        .appearance(false)
-                        .text_size(TEXT_XL)
-                        .line_height(px(26.)),
-                ),
-        )
+                        .text_size(TEXT_LG)
+                        .line_height(px(20.))
+                        .when(missing, |i| {
+                            i.suffix(crate::ui::needed_icon("form-title-needed", t, "Needed: a title"))
+                        }),
+                ))
+        })
         .child(
             div()
                 .px(px(14.))
@@ -7020,11 +7198,6 @@ impl CleisApp {
     }
 
     /// A day from the month's "+N more": shown alone.
-    fn open_day(&mut self, day: i64, cx: &mut Context<Self>) {
-        self.go_to(day, cx);
-        self.calendar_prefs_with(|p| p.span = "day".into(), cx);
-    }
-
     /// Previous or next day, week or month.
     pub fn agenda_step(&mut self, step: i64, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
@@ -7670,7 +7843,10 @@ impl CleisApp {
         };
         let title = f.title.read(cx).value().trim().to_string();
         if title.is_empty() {
-            f.error = Some(tr("Give it a title").into());
+            f.error = Some(tr(NO_TITLE).into());
+            // D-264: the keyboard goes to the title.
+            let st = f.title.clone();
+            st.update(cx, |i, cx| i.focus(window, cx));
             cx.notify();
             return;
         }

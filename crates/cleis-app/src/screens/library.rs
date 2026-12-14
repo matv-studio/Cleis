@@ -2256,7 +2256,15 @@ fn header(
                                 .appearance(false)
                                 .text_size(px(big))
                                 .line_height(px(high))
-                                .font_weight(W_STRONG),
+                                .font_weight(W_STRONG)
+                                // Mockup 80c (D-264): a page without a title, the triangle.
+                                .when(input.read(cx).value().trim().is_empty(), |i| {
+                                    i.suffix(crate::ui::needed_icon(
+                                        "lib-title-needed",
+                                        t,
+                                        "Needed: a title for the page",
+                                    ))
+                                }),
                         ),
                         None => d
                             .text_size(px(big))

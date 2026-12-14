@@ -117,6 +117,8 @@ pub enum ConfirmAction {
     /// D-208: what Cleis keeps at a place erased, then the place disconnected
     /// (`Session::place_to_erase`: `main` or a copy's id).
     ErasePlace,
+    /// Mockup 79c (D-261): "Sync my Private Data" turned off on the main place.
+    StopMainSync,
     /// D-211: the vault moved to `Session::vault_move_to` at the next start.
     MoveVault,
     /// Mockup 66d: My calendar deleted, its events and tasks with it.

@@ -8715,6 +8715,75 @@ fn contact_fields_chosen_per_person(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, &format!("ccustom-{}", langs.0)));
 }
 
+/// Mockup 80a (D-262): a day with more cards than its column holds shows "+N"; a click opens
+/// the whole day over the week, the view staying; a click on × closes it.
+#[gpui_kit::test]
+fn calendar_full_day_plus_n(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let _ = cx.update_window(h.into(), |_, window, cx| {
+        app.update(cx, |a, cx| {
+            cleis_app::screens::org::demo_dialog(a, "cal-plus", window, cx);
+            cx.notify();
+        })
+    });
+    // Measured at a frame, applied at the next.
+    act(cx, h, |_, _| {});
+    act(cx, h, |_, _| {});
+    let day = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::agenda::week_of(s) + 2
+    });
+    let chip = format!("more-{day}");
+    assert!(window_has(cx, h, &chip), "the full day shows +N");
+    act(cx, h, |w, cx| w.click(chip.clone(), cx));
+    assert!(window_has(cx, h, "day-list"), "the whole day over the view");
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.agenda.day_list, Some(day));
+        assert_eq!(s.prefs.calendar.span, "week", "the view stays");
+    });
+    act(cx, h, |w, cx| w.click("day-list-close", cx));
+    assert!(!window_has(cx, h, "day-list"));
+}
+
+/// Mockups 80b, 80c (D-264): Create without a title shows the orange triangle and leaves the
+/// form open; a title typed removes it.
+#[gpui_kit::test]
+fn needed_title_triangle(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
+    act(cx, h, |w, cx| w.click("new-event", cx));
+    assert!(window_has(cx, h, "work-form"));
+    assert!(
+        !window_has(cx, h, "form-title-needed"),
+        "not on a form just opened"
+    );
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    assert!(window_has(cx, h, "work-form"), "nothing saved");
+    assert!(window_has(cx, h, "form-title-needed"));
+    act(cx, h, |w, cx| w.input("Review — Example Hotels", cx));
+    assert!(!window_has(cx, h, "form-title-needed"));
+    act(cx, h, |w, cx| w.click("form-save", cx));
+    assert!(!window_has(cx, h, "work-form"));
+    // An item without a name: the triangle in its inspector.
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    let id = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.entries[0].id
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.entries[0].name.clear();
+            s.selected = Some(id);
+        }
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "edit-name-needed"));
+}
+
 /// Mockup 79d (D-259): a problem ignored leaves the list for the folded "Ignored" section,
 /// kept with its password's date; "Stop ignoring" brings it back.
 #[gpui_kit::test]
@@ -11177,10 +11246,20 @@ fn yearly_renewal_notice(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(renewals(cx), 1, "the yearly one only");
-    act(cx, h, |w, cx| w.click(format!("renew-open-{id}"), cx));
+    // D-263: a click on the notification itself opens the item.
+    let key = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::agenda_org::notes(s)
+            .into_iter()
+            .find(|n| n.key.starts_with("renew:"))
+            .unwrap()
+            .key
+    });
+    act(cx, h, |w, cx| w.click(format!("note-{key}"), cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.selected, Some(id));
+        assert!(!s.agenda.bell, "the bell closed");
     });
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Preferences", cx));

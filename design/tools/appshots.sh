@@ -91,6 +91,8 @@ for theme in ${THEMES:-dark}; do
   shot "sign-in-edit-$theme" --demo --unlocked --menu sign-edit --theme $theme
   shot "health-find-$theme" --demo --unlocked --menu health-find --theme $theme
   shot "health-find-none-$theme" --demo --unlocked --menu health-none --theme $theme
+  shot "cal-plus-$theme" --demo --unlocked --tab calendar --menu cal-plus --theme $theme
+  shot "cal-plus-open-$theme" --demo --unlocked --tab calendar --menu cal-plus-open --theme $theme
   shot "health-ignored-$theme" --demo --unlocked --menu health-ignored --theme $theme
   shot "health-ignore-menu-$theme" --demo --unlocked --menu health-ignore-menu --theme $theme
   shot "ax-attention-$theme" --demo --unlocked --menu ax-attention --theme $theme

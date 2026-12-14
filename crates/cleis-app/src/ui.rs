@@ -3052,3 +3052,25 @@ pub fn side_bg<E: ParentElement + Styled>(
         None => el.bg(t.surface),
     }
 }
+
+/// Mockup 80c (D-264): a field that must be filled left empty: an orange border around it
+/// (`on`), its triangle given by [`needed_icon`].
+pub fn needed(t: &Tokens, on: bool, el: impl IntoElement) -> Div {
+    div()
+        .w_full()
+        .rounded(RADIUS_MD)
+        .when(on, |d| d.border_1().border_color(t.warning_text))
+        .child(el)
+}
+
+/// Mockup 80c: the warning triangle of a needed field, at its right; its tooltip says what is
+/// needed.
+pub fn needed_icon(id: impl Into<ElementId>, t: &Tokens, why: &'static str) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .child(icon("warn", 14., t.warning_text))
+        .tooltip(tip(crate::i18n::tr(why)))
+        .test_support()
+}

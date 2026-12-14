@@ -5886,6 +5886,49 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         "people" => app.toggle_picker(window, cx),
+        // Mockup 80a (D-262): a full day of the week, its "+N" and (`cal-plus-open`) its list.
+        "cal-plus" | "cal-plus-open" => {
+            if let Some(s) = app.session() {
+                let day = super::agenda::week_of(s) + 2;
+                if let Some(base) = s.agenda.events.first().cloned() {
+                    for (i, (title, start)) in [
+                        ("Scouting Cartier", None),
+                        ("Example Labs meeting", Some(600u16)),
+                        ("Film / visit", Some(840)),
+                        ("Edit review", Some(960)),
+                        ("Grading session", Some(660)),
+                        ("Sound mix", Some(900)),
+                        ("Anouk off", None),
+                        ("Krystel off", None),
+                        ("Busy", Some(1080)),
+                        ("Client call", Some(570)),
+                        ("Rushes check", Some(750)),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let mut e = base.clone();
+                        e.id = cleis_core::EventId::new();
+                        e.title = title.into();
+                        e.day = day;
+                        e.end_day = day;
+                        e.start = start;
+                        e.end = start.map(|x| x + 60);
+                        e.repeat = Default::default();
+                        e.colour = [
+                            cleis_core::work::Colour::Blue,
+                            cleis_core::work::Colour::Purple,
+                            cleis_core::work::Colour::Orange,
+                            cleis_core::work::Colour::Teal,
+                        ][i % 4];
+                        s.agenda.events.push(e);
+                    }
+                }
+                if m == "cal-plus-open" {
+                    s.agenda.day_list = Some(day);
+                }
+            }
+        }
         // Mockup 66a: no calendar yet (a new vault without an organization), and its menu.
         "cal-none" | "cal-none-connect" => {
             if let Some(s) = app.session() {
