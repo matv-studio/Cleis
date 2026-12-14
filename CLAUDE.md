@@ -20,7 +20,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    profile|devices|spaces|server-here|shortcuts] [--menu filter|columns|new-column|open-code|invite|invite-code|
    new-role|new-space|rekey|server-code|super-admin|rename-space|delete-space|new-folder|folder-menu|
    delete-folder|create-elsewhere|create-folder|server-sms|server-identity|place-github|place-sftp|
-   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|data-place|addresses|addresses-menu|parts|parts-locked|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-types|contact-type|contact-field|contact-new-type|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
+   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|data-place|addresses|addresses-menu|parts|parts-locked|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-fields|contact-field|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
@@ -97,8 +97,7 @@ exactement ceci (seul le numéro de version change) :
 - `crates/cleis-crypto` — Argon2id, AES-256-GCM, X25519 (enveloppe de clés), Ed25519, empreintes,
   RS256 (jetons Google / Microsoft, `ring`).
 - `crates/cleis-core` — modèle sans E/S : `billing` (facturation, D-245 : catalogue, coûts,
-  devis, factures, achats, marges, numérotation, Factur-X CII), `entry`, `contact`, `column`, `formula`, `money`, `totp`,
-  `contact_type` (types de contact, D-159 ; `SharedType` d'une organisation, D-161),
+  devis, factures, achats, marges, numérotation, Factur-X CII), `entry`, `contact`, `column` (`FieldDef` d'un contact, D-252), `formula`, `money`, `totp`,
   `ics` (lecture et écriture iCalendar, événements Graph, D-163), `outside` (agendas Outlook et Google, liens .ics, D-163, D-165), `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
   personnalisés, D-161), `import_csv`, `import_json` (Bitwarden, D-152), `import_notion` (export Markdown & CSV, D-152), `vcard`, `phone` (format des numéros par pays, D-105), `work` (événements, tâches, dates
   en jours, « From Cleis », D-148), `library` (pages CRDT Loro, blocs, champs, vues, valeurs,
@@ -150,8 +149,8 @@ exactement ceci (seul le numéro de version change) :
   D-151), `screens/page_blocks.rs` (blocs d'une page, menu « / »), `screens/lib_files.rs` (fichiers :
   téléversement en morceaux, lecteur, aperçus, protection, Settings › Library files, D-157), `screens/lib_history.rs` (historique des versions, commentaires, D-168), `screens/lib_blocks.rs` (colonnes, sommaire, signet, équation, bloc synchronisé, aperçu, D-171), `math.rs` (LaTeX par RaTeX, SVG et contours pour le PDF, D-171), `webdav.rs` (place NAS par WebDAV, D-174), `screens/other_vault.rs` (place qui tient un autre coffre, D-172), `screens/org_move.rs` (déplacer une organisation, maquette 54, D-181), `screens/devices.rs` (ordinateurs du coffre, D-176), `cleis-autofill/src/platform/{windows,macos}_clip.rs` (collage unique, D-177), `cleis-store/src/adopt.rs` (import rescellé d'un autre coffre, D-172), `page_pdf.rs` (page en PDF,
   Geist embarquée, D-168), `screens/lib_table.rs`
-  (tables, vues, valeurs, page de ligne, cases de sélection D-159), `screens/contact_types.rs` (types de
-  contact, D-159), `screens/contact_import.rs` (import des contacts en trois étapes, D-161), `screens/emoji.rs`,
+  (tables, vues, valeurs, page de ligne, cases de sélection D-159), `screens/contact_fields.rs` (champs
+  choisis par personne, D-252), `screens/contact_import.rs` (import des contacts en trois étapes, D-161), `screens/emoji.rs`,
   `screens/` (un fichier par écran ; `org.rs` : Members, Security policy, Encryption,
   Server, Activity, dialogues), `demo.rs` (données fictives, organisation de démo), `tests/e2e.rs`,
   `tests/org.rs` (deux fenêtres contre un vrai serveur).
@@ -335,10 +334,14 @@ exactement ceci (seul le numéro de version change) :
 - Dossiers médias (D-159) : `Meta::media` (genre) et `Meta::as_list` (vue) sont deux choses ;
   le bloc `BlockKind::Folder` parcourt ses sous-dossiers par `Files::browsing` (id du bloc →
   dossier), sans changer de page. Dans l'interface, `NodeKind::Folder` non médias = « Collection ».
-- Types de contact (D-159) : un champ est une colonne des contacts ; `field_named` réutilise une
-  colonne du même nom, et une colonne faite avant les types (de tous les contacts) n'est jamais
-  prise par un type. L'éditeur range `custom` : champs de tous, puis ceux du type (`typed_from`).
-  Un menu flottant sans id ne prend pas `.test_support()` (panique « requires an existing
+- Champs d'un contact (D-252, types retirés) : un champ est une colonne des contacts ;
+  `contact_field_named` réutilise une colonne du même nom (cachée dans la liste si nouvelle). La
+  fiche montre `contact_fields::shown_fields` (champs remplis + `ContactsUi::added_fields`, remis
+  à zéro à l'ouverture d'un autre contact) ; tout enregistrement d'un contact écrit
+  `field_defs` (`column::field_defs_of`), relus par `contact_fields::load_shared`
+  (`adopt_field_defs`). `retire_types` (ouverture, rechargement) reprend une fois les anciens
+  types ; `ctype` reste accepté par le serveur. Essai : `show_contact_field` avant de taper
+  dans un champ vide. Un menu flottant sans id ne prend pas `.test_support()` (panique « requires an existing
   ElementId ») ; la fiche est plus haute que la fenêtre d'essai : `w.scroll("contact-body", …)`.
 - `.test_support()` change le type de l'élément dans les essais : une fermeture qui reçoit un
   élément déjà passé par `.test_support()` ne compile qu'hors essais ; l'appeler dans la fermeture
@@ -359,10 +362,6 @@ exactement ceci (seul le numéro de version change) :
   retrait, autre couleur). Ils mesurent leurs enfants à l'image précédente
   (`on_children_prepainted`) : la première image n'a pas de surlignage (rafraîchie aussitôt).
   Une option qui garde `bg(accent_soft)` quand elle est choisie double le surlignage.
-- Types de contact d'une organisation (D-161) : enregistrements `ctype` (`SharedType`), écrits
-  par `save_contact_types` dans `contact_types::types_space`, relus par
-  `contact_types::load_shared` après chaque rechargement ; le réglage `contact_types` ne garde
-  que ceux de My contacts.
 - Agendas extérieurs (D-163) : un événement lu porte `outside` (`OutsideRef`) ; son id est
   `outlook::event_id(agenda, id)` ; il part vers Outlook quand `fingerprint(e) != seen`. Essais :
   `app.ics_stand_in` (texte d'un lien), `outlook_url` + faux Graph de `tests/cloud.rs` ; la démo
@@ -707,9 +706,9 @@ exactement ceci (seul le numéro de version change) :
   background|background-image|background-everywhere`, essai
   `background_hue_and_picture`. Réglages en groupe (`calendar.*`…) : un champ nouveau d'un
   groupe se fusionne seul (`settings::GROUPS`) ; calendrier de compte : `OutsideCal::share`.
-- Types et étiquettes (D-242) : pas de type dans la barre latérale des Contacts (menu Type du
-  panneau, filtre `ContactPicks::types`) ; couleur d'étiquette d'une organisation par
-  `share_label` (`SharedLabels`, sorte `clabel`), relue par `load_shared`. Import : jamais de
+- Étiquettes (D-242) : couleur d'étiquette d'une organisation par
+  `share_label` (`SharedLabels`, sorte `clabel`), relue par `contact_fields::load_shared`, espace par
+  `contact_labels::shared_space`. Import : jamais de
   champ créé d'office (`Target::NoteLine`). Champ supprimé : `ask_delete_contact_field`
   (`cfield-delete-<id>`, survol `cfield-<id>`) ; essai `contact_field_deleted_and_label_colour_shared`.
 - Import Notion, fichiers (D-243) : `Imported::attachments` (page, bloc, chemin dans l'archive) ;
@@ -782,3 +781,17 @@ exactement ceci (seul le numéro de version change) :
 - Reelin (D-251) : `is_record_kind` partout où une sorte est vérifiée ; un format partagé qui
   change casse `cleis-core/tests/formats.rs` (régénérer par `write_format_fixtures`, le noter
   dans `docs/FORMATS.md`).
+- Import des mots de passe (D-253) : ordre JSON → HTML → XML → CSV (`screens/import.rs`) ;
+  `import_xml::xml_preview` / `import_html::html_preview` rendent un `Preview` de colonnes
+  Bitwarden (`folder`, `name`, `login_uri`…) ; un en-tête inconnu passe par
+  `import_csv::guess_target`. Essai `import_xml_and_html_exports` (l'onglet Vault s'ouvre après
+  chaque import : recliquer `tab-Settings`).
+- HTML vivant dans une page (D-254) : `ensure_inline_web` (appelé par `main.rs` après
+  `ensure_viewer_web`) lit `Files::inline_places` (bornes posées au dessin de la fenêtre
+  d'aperçu) et tient `inline_webs` ; vue cachée dès qu'elle n'est pas entière dans
+  `page_scroll` ou que quelque chose la couvre. Jamais `Page::new` au dessin (`inline_making`).
+- Mise à jour du serveur (D-255) : le suivi lit `/v1/hello` et `/v1/server-update` par
+  `conn.client.get`, jamais par `Conn::retry` (qui se reconnecte et demande un code). Paquet
+  nommé dans le journal : `selfupdate::named_in_zip`.
+- Calendriers Microsoft (D-256) : `outlook::ms_calendars` (`/me/calendars` + `/me/calendarGroups`,
+  pages suivies, ids dédoublonnés) ; faux Graph : groupes `g-mine`, `g-people`.

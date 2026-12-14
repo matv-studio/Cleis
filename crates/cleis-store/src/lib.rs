@@ -1094,24 +1094,55 @@ impl Vault {
     pub fn set_contact_columns(&self, c: &[ColumnDef]) -> Result<()> {
         self.set_setting("contact_columns", &c)
     }
-    /// The types of the contacts (D-159).
-    pub fn contact_types(&self) -> Result<Vec<cleis_core::contact_type::ContactType>> {
-        Ok(self.setting("contact_types")?.unwrap_or_default())
-    }
-    /// An organization's contact type (D-161), in one of its contacts spaces: its members
-    /// receive it with its fields.
-    pub fn put_shared_type(
+    /// 14/12/2026, contact types retired: what the types held, read once to keep their
+    /// fields. The fields of this vault's types (their column ids), and those of the
+    /// organizations' types with their definitions (a member had them from the type only).
+    pub fn retired_contact_types(
         &self,
-        space: SpaceId,
-        t: &cleis_core::contact_type::SharedType,
-    ) -> Result<()> {
-        self.put("ctype", &t.ty.id, space, t.updated, t)
+    ) -> Result<(
+        Vec<cleis_core::ColumnId>,
+        Vec<cleis_core::column::ColumnDef>,
+    )> {
+        #[derive(serde::Deserialize)]
+        struct Ty {
+            #[serde(default)]
+            fields: Vec<cleis_core::ColumnId>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Shared {
+            ty: Ty,
+            #[serde(default)]
+            fields: Vec<cleis_core::column::ColumnDef>,
+        }
+        let mut ids: Vec<cleis_core::ColumnId> = self
+            .setting::<Vec<Ty>>("contact_types")?
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|t| t.fields)
+            .collect();
+        let mut defs = vec![];
+        for x in self.load_all::<Shared>("ctype", false)? {
+            ids.extend(x.ty.fields);
+            defs.extend(x.fields);
+        }
+        Ok((ids, defs))
     }
-    pub fn shared_types(&self) -> Result<Vec<cleis_core::contact_type::SharedType>> {
-        self.load_all("ctype", false)
-    }
-    pub fn purge_shared_type(&self, id: &str) -> Result<bool> {
-        self.purge("ctype", id)
+    /// The types forgotten once their fields were kept: the setting emptied, the organizations'
+    /// type records taken out of this copy (the server keeps them for an older app).
+    pub fn forget_contact_types(&self) -> Result<()> {
+        self.set_setting("contact_types", &Vec::<()>::new())?;
+        #[derive(serde::Deserialize)]
+        struct Id {
+            ty: IdOnly,
+        }
+        #[derive(serde::Deserialize)]
+        struct IdOnly {
+            id: String,
+        }
+        for x in self.load_all::<Id>("ctype", true)? {
+            self.purge("ctype", &x.ty.id)?;
+        }
+        Ok(())
     }
     /// The colours of an organization's contact labels (one record per organization).
     pub fn put_shared_labels(&self, l: &cleis_core::contact::SharedLabels) -> Result<()> {
@@ -1120,9 +1151,6 @@ impl Vault {
     }
     pub fn shared_labels(&self) -> Result<Vec<cleis_core::contact::SharedLabels>> {
         self.load_all("clabel", false)
-    }
-    pub fn set_contact_types(&self, t: &[cleis_core::contact_type::ContactType]) -> Result<()> {
-        self.set_setting("contact_types", &t)
     }
     pub fn preferences(&self) -> Result<Preferences> {
         Ok(self
@@ -1305,6 +1333,24 @@ mod tests {
         )
         .unwrap();
         (dir, path, v)
+    }
+
+    /// 14/12/2026: the retired contact types are read once (their fields) and forgotten.
+    #[test]
+    fn retired_contact_types_read_then_forgotten() {
+        let (_d, _p, v) = fresh();
+        let id = cleis_core::ColumnId("c-langs".into());
+        v.set_setting(
+            "contact_types",
+            &serde_json::json!([{"id": "t1", "name": "Actor", "icon": "mask", "fields": [id.0]}]),
+        )
+        .unwrap();
+        let (ids, defs) = v.retired_contact_types().unwrap();
+        assert_eq!(ids, vec![id]);
+        assert!(defs.is_empty());
+        v.forget_contact_types().unwrap();
+        let (ids, _) = v.retired_contact_types().unwrap();
+        assert!(ids.is_empty());
     }
 
     /// Library files (D-157): each piece sealed with its file and number in the AAD (a piece

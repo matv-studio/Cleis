@@ -10,7 +10,6 @@ pub mod code;
 pub mod column;
 pub mod contact;
 pub mod contact_edit;
-pub mod contact_type;
 pub mod dedupe;
 pub mod device;
 pub mod edit;
@@ -23,8 +22,10 @@ pub mod ics;
 pub mod ids;
 pub mod import_contacts;
 pub mod import_csv;
+pub mod import_html;
 pub mod import_json;
 pub mod import_notion;
+pub mod import_xml;
 pub mod inline;
 pub mod journal;
 pub mod library;
@@ -56,7 +57,8 @@ pub const RECORD_KINDS: &[&str] = &[
     "mirror",
     "page",
     "blob",
-    // An organization's contact type and its fields (D-161).
+    // An organization's contact type and its fields (D-161; retired 14/12/2026: still
+    // accepted, so an older app's sync is not refused, and read once to keep its fields).
     "ctype", // A calendar link for everyone of an organization (mockup 59h).
     "osub",
     // An organization's mailbox of contacts (mockup 69d), in its admins' space.

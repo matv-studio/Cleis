@@ -1825,14 +1825,15 @@ pub const FOLDER_ICONS: [&str; 30] = [
 ];
 
 /// Every Cleis icon a folder, a space, a contact type or a page can take (03/12/2026: the same
-/// set everywhere): the folder grid's first, then the Library's, then the contact types'.
+/// set everywhere): the folder grid's first, then the Library's, then people's trades.
 pub fn cleis_icons() -> &'static [&'static str] {
     static ALL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
         let mut v: Vec<&'static str> = FOLDER_ICONS.to_vec();
+        // The icons of the retired contact types (14/12/2026) stay offered.
         for n in crate::screens::emoji::CLEIS_ICONS
             .iter()
-            .chain(cleis_core::contact_type::TYPE_ICONS.iter())
+            .chain(["mask", "mic", "ruler", "camera", "palette", "building"].iter())
         {
             if !v.contains(n) {
                 v.push(n);

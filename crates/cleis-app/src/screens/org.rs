@@ -6768,16 +6768,6 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 }
             }
         }
-        // 10/12/2026: a type is managed in the contact's panel (its menu, with Delete).
-        "contact-type-menu" => {
-            let picked = super::contact_types::demo(app.session().expect("open"));
-            if let Some(s) = app.session() {
-                s.tab = crate::app::Tab::Contacts;
-                s.contacts_ui.picks.types.clear();
-                s.selected_contact = picked;
-                s.contacts_ui.menu = Some(super::contacts::ContactMenu::Type);
-            }
-        }
         // Audit 01/12/2026: a contact's Linked tab, its events and the pages that name it.
         // Mockup 69d: a contact changed on two sides, the other version in its History.
         "contact-version" => {
@@ -6961,27 +6951,14 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 s.customize = true;
             }
         }
-        // D-159: contact types, the type of a contact, Add a field.
-        "contact-types" | "contact-type" | "contact-field" | "contact-new-type" => {
+        // 14/12/2026: a contact's own fields and "Add a field" (types retired).
+        "contact-field" | "contact-fields" => {
             if let Some(s) = app.session() {
-                super::contact_types::demo(s);
-                s.contacts_ui.menu = match m {
-                    "contact-type" => Some(super::contacts::ContactMenu::Type),
-                    "contact-field" => Some(super::contacts::ContactMenu::AddField),
-                    _ => None,
-                };
-            }
-            // The New type dialog, from the Crew model.
-            if m == "contact-new-type" {
-                app.open_new_type(None, None, window, cx);
-                app.new_type_model(Some("crew"), window, cx);
-                app.new_type_field(
-                    "Union card",
-                    cleis_core::column::ColumnKind::Checkbox,
-                    false,
-                    window,
-                    cx,
-                );
+                s.tab = crate::app::Tab::Contacts;
+                s.selected_contact = super::contact_fields::demo(s);
+                if m == "contact-field" {
+                    s.contacts_ui.menu = Some(super::contacts::ContactMenu::AddField);
+                }
             }
         }
         // Mockups 48e, 48f: a contact's type menu, its birthday's calendar.

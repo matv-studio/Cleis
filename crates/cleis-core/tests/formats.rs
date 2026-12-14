@@ -22,7 +22,6 @@ fn same<T: Serialize + DeserializeOwned>(name: &str) {
 fn shared_formats_stay() {
     use cleis_core::billing::*;
     same::<cleis_core::Contact>("contact");
-    same::<cleis_core::contact_type::SharedType>("ctype");
     same::<cleis_core::contact::SharedLabels>("clabel");
     same::<Settings>("bset");
     same::<Rates>("brates");

@@ -3473,6 +3473,71 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     transfert de propriété d'un espace réservé, « Number » traduit « Nombre » dans les devis
     (sans objet depuis la sortie de Billing).
 
+- **D-252 (14/12/2026, demande de 12:00) — Types de contact retirés ; champs choisis par
+  personne.** Le code des types est supprimé (`contact_type.rs`, `screens/contact_types.rs`,
+  barre Type, filtres, modèles, `ctype`). Réponse de l'utilisateur : « Option B, mais il
+  restent des champs customs si des contacts les utilisent. On choisit les champs par
+  personne, ce qui facilitera l'import et synchro des contacts de l'entreprise. »
+  - Une fiche ne montre que les champs qu'elle remplit (et ceux ajoutés depuis son ouverture,
+    vides jusqu'à la saisie) ; « Add a field » propose les champs des contacts qu'elle n'a pas
+    (les plus employés d'abord) ou un nouveau champ (`screens/contact_fields.rs`).
+  - Un champ voyage avec le contact : `Contact::field_defs` (id, nom, sorte), écrit à chaque
+    enregistrement (`column::field_defs_of`) ; un autre membre, un import, une synchro ajoutent
+    les champs inconnus à leurs colonnes (`adopt_field_defs`, cachés dans la liste). Avant, les
+    champs d'une organisation n'arrivaient aux membres que par ses types.
+  - Une fois par coffre (`retire_types`) : les champs des types (et les définitions des types
+    d'une organisation) sont repris ; ceux qu'aucun contact ne remplit sont supprimés ; la
+    liste et les copies locales `ctype` sont oubliées. Le serveur accepte toujours `ctype`
+    (une appli plus ancienne n'est pas refusée). `docs/FORMATS.md` noté pour Reelin.
+  - En suspens (maquette 79b) : « – » d'un champ = le retirer de cette personne seulement, la
+    suppression pour tous passant par Columns (aujourd'hui la corbeille de l'inspecteur supprime
+    pour tous).
+
+- **D-253 (14/12/2026) — Import des mots de passe en XML et en HTML.** Lus dans la même table que
+  le CSV (mêmes étapes) : KeePass 2 XML (groupes en dossiers, corbeille et historique laissés),
+  SafeInCloud, Sticky Password, et toute liste d'éléments répétés (KeePass 1, Password Safe,
+  Password Dragon) ; HTML : tableaux à en-tête (export HTML de KeePass, page enregistrée),
+  tableaux de détails à deux colonnes, Clipperz. Formats lus d'après leurs exports et les
+  importeurs de Bitwarden, sans en reprendre le code (`import_xml.rs`, `import_html.rs`,
+  `roxmltree`).
+
+- **D-254 (14/12/2026) — Fichier HTML vivant dans une page.** Choix de l'utilisateur parmi
+  trois voies (image prise par la vue web, vue web vivante, les deux) : la vue web du système
+  (WebView2, WKWebView) est posée sur la fenêtre d'aperçu d'une page quand elle est entière
+  dans la page, scripts compris ; coupée par le défilement, sous un menu, un dialogue ou la
+  visionneuse, elle est cachée et l'aperçu de Cleis reste dessous (`ensure_inline_web`,
+  `Files::inline_webs`). Les bords de 10 px restent à Cleis (redimensionnement), le pied ouvre
+  la visionneuse. À vérifier sous Windows et macOS (Linux n'a pas de vue web).
+
+- **D-255 (14/12/2026) — Mise à jour du serveur : l'appli suit le redémarrage sans se
+  reconnecter.** Le NAS était passé en 0.4.6 mais l'appli attendait : chaque lecture repassait
+  par la connexion signée, que le nouveau serveur (sessions oubliées) refusait sans code de
+  l'application d'authentification, et `/v1/hello` n'était jamais lu. Désormais `/v1/hello`
+  (sans session) et l'état de la mise à jour (avec la session d'avant, « unauthorized » =
+  nouveau processus) sont lus sans reconnexion, dix minutes d'horloge au plus. Le journal du
+  serveur nomme le paquet pris (`qnap/CleisServer_0.4.6_x86_64.qpkg`, plus le motif cherché).
+
+- **D-256 (14/12/2026) — Calendriers des collègues (Outlook « Calendriers des contacts »).**
+  Ils manquaient dans Settings › Accounts : `/me/calendars` ne les rend pas toujours.
+  L'appli lit aussi `/me/calendarGroups` puis les calendriers de chaque groupe, et suit les
+  pages (`@odata.nextLink`). Limite documentée par Microsoft et ses forums : un calendrier
+  ajouté seulement avec l'accès « disponibilité » de l'organisation peut rester absent de
+  Graph ; à vérifier sur le compte de l'utilisateur.
+
+- **D-257 (14/12/2026, demande de 12:00) — Le serveur quitte Cleis pour un dépôt commun.** Le
+  serveur devient celui de toutes les apps (Cleis, Reelin…), dans un nouveau dépôt sous
+  matv-studio, avec le socle commun (réponse : « Serveur + socle commun »). Nom à choisir par
+  l'utilisateur (propositions dans `docs/ETAT.md`). Plan proposé, non commencé :
+  1. Nouveau dépôt : `crates/` du serveur, du chiffrement (`cleis-crypto`), des formats
+     partagés (types d'organisation, enregistrements, `RECORD_KINDS`, `FORMATS.md` et ses
+     fixtures), du client réseau, et `local.rs` (API rejouée pour un dossier partagé) ;
+     paquets serveur (QNAP, systemd, Docker), sa CI et ses versions à lui.
+  2. Cleis et Reelin en dépendent par une étiquette du nouveau dépôt (dépendance git), mise à
+     jour volontairement ; le serveur garde une version d'API (`/v1`) et ses migrations.
+  3. La mise à jour du serveur depuis l'appli lit les versions du nouveau dépôt.
+  - En suspens : le nom ; ce que garde `cleis-core` (modèle propre à Cleis) ; où vit la
+    facturation partagée (formats `b…`) ; le compte des versions.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

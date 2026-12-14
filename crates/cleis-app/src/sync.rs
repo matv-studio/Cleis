@@ -116,7 +116,7 @@ pub struct Kept {
 /// What can be left out of a place, by what the person sees: (key, label, kinds). The vault's
 /// items, its folders and settings always go.
 pub const KEPT_GROUPS: &[(&str, &str, &[&str])] = &[
-    ("contacts", "Contacts", &["contact", "ctype"]),
+    ("contacts", "Contacts", &["contact"]),
     (
         "calendar",
         "Calendar",
@@ -380,8 +380,8 @@ pub fn reload(s: &mut Session) -> cleis_store::Result<()> {
     s.spaces = s.vault.spaces()?;
     s.columns = s.vault.vault_columns()?;
     s.columns.extend(s.vault.contact_columns()?);
-    s.contact_types = s.vault.contact_types()?;
-    crate::screens::contact_types::load_shared(s);
+    crate::screens::contact_fields::retire_types(s);
+    crate::screens::contact_fields::load_shared(s);
     s.contact_trash = s.vault.trashed_contacts()?;
     // D-225: the settings changed here and those changed on another computer, both kept.
     let theirs = s.vault.preferences()?;

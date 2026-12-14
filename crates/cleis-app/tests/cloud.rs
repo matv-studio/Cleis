@@ -129,6 +129,8 @@ struct Cloud {
     od_folders: Mutex<Vec<String>>,
     /// D-163: Outlook's calendars (id, name, can edit) and their events; answers sent.
     calendars: Mutex<Vec<(String, String, bool)>>,
+    /// 14/12/2026: calendars only in Outlook's "People's calendars" group (id, name, owner).
+    people: Mutex<Vec<(String, String, String)>>,
     events: Mutex<HashMap<String, Vec<serde_json::Value>>>,
     answers: Mutex<Vec<(String, String)>>,
     made: AtomicU32,
@@ -374,6 +376,49 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         let out = v.clone();
                         reply(&mut stream, 200, &[], &json(out));
                     }
+                    return;
+                }
+                if method == "GET" && path == "/me/calendarGroups" {
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "value": [
+                            {"id": "g-mine", "name": "My Calendars"},
+                            {"id": "g-people", "name": "People's calendars"},
+                        ]})),
+                    );
+                    return;
+                }
+                if method == "GET" && path == "/me/calendarGroups/g-mine/calendars" {
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "value": [] })),
+                    );
+                    return;
+                }
+                if method == "GET" && path == "/me/calendarGroups/g-people/calendars" {
+                    let v: Vec<_> = st
+                        .people
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .map(|(id, name, owner)| {
+                            serde_json::json!({
+                                "id": id, "name": name, "canEdit": false,
+                                "isDefaultCalendar": false,
+                                "owner": {"name": name, "address": owner},
+                            })
+                        })
+                        .collect();
+                    reply(
+                        &mut stream,
+                        200,
+                        &[],
+                        &json(serde_json::json!({ "value": v })),
+                    );
                     return;
                 }
                 if method == "GET" && path == "/me/calendars" {
@@ -1801,6 +1846,32 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             .unwrap();
         assert_eq!(n.owner(), Some("nadia.petit@example-studio.com"));
         assert!(!n.shown);
+    });
+    // 14/12/2026: a colleague's calendar only in Outlook's "People's calendars" group is
+    // listed too, as another person's.
+    st.people.lock().unwrap().push((
+        "cal-g".into(),
+        "Gilles Example".into(),
+        "gilles@example-studio.com".into(),
+    ));
+    app.update(cx, cleis_app::outlook::read_accounts);
+    let key_g = "ms:lea@example-studio.com:cal-g".to_owned();
+    until(cx, "Gilles' calendar listed from its group", |cx| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.prefs.calendar.outside.iter().any(|c| c.key == key_g),
+            _ => false,
+        })
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let g = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .find(|c| c.key == key_g)
+            .unwrap();
+        assert_eq!(g.owner(), Some("gilles@example-studio.com"));
         assert_eq!(
             cleis_app::screens::agenda_org::cal_share(s, &key_n),
             cleis_core::work::Share::Nobody

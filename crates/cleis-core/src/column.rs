@@ -4,6 +4,7 @@
 use crate::ids::{ColumnId, SpaceId};
 use crate::money::{Money, Period};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -344,6 +345,89 @@ pub enum ColumnError {
     Builtin,
 }
 
+/// A contact's field as it travels with the contact (14/12/2026): its column's id, name and
+/// kind.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FieldDef {
+    pub id: ColumnId,
+    pub name: String,
+    pub kind: ColumnKind,
+}
+
+/// The contacts' field of this name (any case, any accent), or a new one (hidden from the list:
+/// a field is chosen per person, 14/12/2026).
+pub fn contact_field_named(
+    cols: &mut Vec<ColumnDef>,
+    name: &str,
+    kind: ColumnKind,
+) -> Result<ColumnId, ColumnError> {
+    let f = crate::text::fold(name.trim());
+    if let Some(c) = cols
+        .iter()
+        .find(|c| c.table == Table::Contacts && crate::text::fold(&c.name) == f)
+    {
+        return Ok(c.id.clone());
+    }
+    let id = add_custom(cols, Table::Contacts, name, kind, ColumnScope::AllSpaces)?;
+    if let Some(c) = cols.iter_mut().find(|c| c.id == id) {
+        c.visible = false;
+    }
+    Ok(id)
+}
+
+/// The definitions of the fields `contact` fills, from the contacts' columns (written with it).
+pub fn field_defs_of(cols: &[ColumnDef], fields: &BTreeMap<ColumnId, Value>) -> Vec<FieldDef> {
+    fields
+        .keys()
+        .filter_map(|id| {
+            cols.iter()
+                .find(|c| c.table == Table::Contacts && !c.builtin && &c.id == id)
+                .map(|c| FieldDef {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    kind: c.kind.clone(),
+                })
+        })
+        .collect()
+}
+
+/// The contacts' columns completed with the fields contacts carry and this vault does not know
+/// yet (another member's field, an import): true when one was added.
+pub fn adopt_field_defs<'a>(
+    cols: &mut Vec<ColumnDef>,
+    defs: impl IntoIterator<Item = &'a FieldDef>,
+) -> bool {
+    let mut added = false;
+    for d in defs {
+        if cols
+            .iter()
+            .any(|c| c.table == Table::Contacts && c.id == d.id)
+        {
+            continue;
+        }
+        let order = cols
+            .iter()
+            .filter(|c| c.table == Table::Contacts)
+            .map(|c| c.order)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        cols.push(ColumnDef {
+            id: d.id.clone(),
+            table: Table::Contacts,
+            name: d.name.clone(),
+            kind: d.kind.clone(),
+            scope: ColumnScope::AllSpaces,
+            builtin: false,
+            visible: false,
+            width: None,
+            order,
+        });
+        added = true;
+    }
+    added
+}
+
 /// Adds a custom column at the end of its table's shown columns.
 pub fn add_custom(
     cols: &mut Vec<ColumnDef>,
@@ -521,6 +605,28 @@ pub fn visible_columns(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contact_fields_travel_with_the_contact() {
+        let mut cols = default_contact_columns();
+        let langs = contact_field_named(&mut cols, "Languages", ColumnKind::Text).unwrap();
+        assert_eq!(
+            contact_field_named(&mut cols, "languages", ColumnKind::Text).unwrap(),
+            langs,
+            "the same field, whatever its case"
+        );
+        assert!(!cols.iter().find(|c| c.id == langs).unwrap().visible);
+        let mut fields = BTreeMap::new();
+        fields.insert(langs.clone(), Value::Text("FR, EN".into()));
+        let defs = field_defs_of(&cols, &fields);
+        assert_eq!(defs.len(), 1);
+        assert_eq!(defs[0].name, "Languages");
+        // Another vault without that field takes it from the contact, once.
+        let mut other = default_contact_columns();
+        assert!(adopt_field_defs(&mut other, &defs));
+        assert!(!adopt_field_defs(&mut other, &defs));
+        assert!(other.iter().any(|c| c.id == langs && c.name == "Languages"));
+    }
 
     #[test]
     fn cells_sorted_up_and_down_empty_last() {

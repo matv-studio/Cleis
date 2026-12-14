@@ -1,5 +1,22 @@
 # Cleis — état
 
+## 14/12/2026 — 0.4.7 en cours (D-252 à D-257)
+0.4.6 publiée ; serveur du NAS déjà en 0.4.6 (`/v1/hello`). Aucun build lancé (demande du 13/12 :
+pas de build avant d'être demandé).
+- Fait (demande de 12:00) : import des mots de passe en XML et HTML (D-253) ; HTML vivant dans
+  une page (D-254) ; suivi de la mise à jour du serveur sans reconnexion (D-255) ; types de
+  contact retirés, champs choisis par personne qui voyagent avec le contact (D-252) ;
+  calendriers des collègues lus par `calendarGroups` (D-256).
+- Fait (demande de 12:42) : liste des projets du formulaire = nom puis numéro aligné à droite
+  (le nom passe derrière) ; taille du texte du menu de page sur la ligne « Text size », boutons
+  plus petits ; Health : titre « One password » retiré (« N items »).
+- À vérifier sur Windows / Mac : vue web d'une page, liste des projets, ligne Text size.
+- Maquettes à valider (canevas, lot 79) : 79a métiers des contacts (comme les étiquettes, à
+  part), 79b « – » d'un champ pour une personne, 79c interrupteur « Sync my Private Data » d'un
+  compte, 79d Health « Not a problem ».
+- Serveur commun (D-257) : plan écrit, nom à choisir. Propositions : Nexus, Relais, Atrium,
+  Socle, Agora, Hub MATV (`matv-hub`), Halle. Dépôt à créer par l'utilisateur sur matv-studio.
+
 ## 13/12/2026 nuit — contenu de la 0.4.6 (D-251)
 **0.4.6 en brouillon** (étiquette sur `f617059`, CI verte, `check.ps1` Windows et Mac OK,
 `release.ps1` fini à 05:38 : Windows, deux Mac, serveur) ; l'utilisateur publie. Maquettes

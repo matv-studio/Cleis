@@ -1376,9 +1376,8 @@ Julien,Moreau,Julien Moreau,Jules,j.moreau@example-legal.com,jules@example.com,,
             "Company,Email,Tax number\nExample Hosting,support@example-hosting.com,FR99000000001\n";
         let p = preview(csv).unwrap();
         let mut cols = crate::column::default_contact_columns();
-        let (id, _) =
-            crate::contact_type::field_named(&mut cols, &[], "Tax number", ColumnKind::Text)
-                .unwrap();
+        let id =
+            crate::column::contact_field_named(&mut cols, "Tax number", ColumnKind::Text).unwrap();
         let r = build(&p, SpaceId::new(), &mut cols);
         assert!(r.new_fields.is_empty());
         let c = &r.contacts[0];

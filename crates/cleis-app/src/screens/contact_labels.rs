@@ -357,7 +357,7 @@ impl CleisApp {
                 labels.iter().any(|l| c.labels.contains(*l))
                     && s.org_of(c.space).is_some_and(|x| x.m.key() == k)
             });
-            let space = super::contact_types::types_space(s, &k);
+            let space = shared_space(s, &k);
             let had = space.is_some_and(|sp| {
                 s.shared_labels
                     .iter()
@@ -472,4 +472,19 @@ pub fn label_row_events(
             }
         }),
     )
+}
+
+/// The contacts space holding an organization's shared label colours (D-242): its
+/// "Uncategorized", else its first contacts folder.
+pub fn shared_space(s: &Session, org: &str) -> Option<cleis_core::SpaceId> {
+    super::contacts::unfiled_of(s, org).or_else(|| {
+        let mut v: Vec<_> = s
+            .spaces
+            .iter()
+            .filter(|sp| sp.for_contacts && s.org_of(sp.id).is_some_and(|o| o.m.key() == org))
+            .map(|sp| sp.id)
+            .collect();
+        v.sort();
+        v.first().copied()
+    })
 }

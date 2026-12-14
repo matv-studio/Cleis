@@ -38,8 +38,6 @@ pub enum ContactFilter {
     /// Contacts outside any folder: the personal ones not in a folder of their own, and each
     /// organization's "Uncategorized" (a shortcut, with All contacts).
     Uncategorized,
-    /// The contacts of a type (D-159), its fields as columns.
-    Type(String),
     /// Contacts deleted, restorable (30/11/2026).
     Trash,
     /// Importing a file (D-161): its columns, then the review.
@@ -55,10 +53,8 @@ pub enum ContactMenu {
     Link,
     /// The type of an email, phone, address or website row (mockup 48e).
     Kind(List, usize),
-    /// "Add a field" (D-159).
+    /// "Add a field" (D-159; per person since 14/12/2026).
     AddField,
-    /// The contact's type, at the bottom of the inspector (D-159).
-    Type,
     /// Merge & fix › E-mail addresses: an address's ⋯ (mockup 59f).
     Mail(usize),
 }
@@ -94,16 +90,14 @@ pub struct ContactsUi {
     pub mail: crate::mail_check::MailCheck,
     pub focus_next: Option<Field>,
     pub subs: Vec<Subscription>,
-    /// The New type dialog (D-159, 30/11/2026).
-    pub new_type: Option<super::contact_types::NewType>,
     /// The menu of a section's "+" (`Some(None)`: My contacts, else an organization's key).
     pub add_menu: Option<Option<String>>,
     /// A field being made from "Add a field".
-    pub new_field: Option<super::contact_types::NewField>,
+    pub new_field: Option<super::contact_fields::NewField>,
+    /// Fields added to a contact since it was opened (shown empty until typed in).
+    pub added_fields: Option<(ContactId, Vec<cleis_core::ColumnId>)>,
     /// Contacts › Import (D-161).
     pub import: super::contact_import::ContactImportUi,
-    /// A type's menu (its id): icon, delete (01/12/2026).
-    pub type_menu: Option<String>,
     /// Filter (D-184, as the Vault's): what the list keeps, its menu, when it closed.
     pub picks: ContactPicks,
     pub filter_open: bool,
@@ -118,8 +112,6 @@ pub struct ContactPicks {
     pub email: bool,
     pub phone: bool,
     pub labels: std::collections::BTreeSet<String>,
-    /// Contacts of these types (10/12/2026: the types left the sidebar for this menu).
-    pub types: std::collections::BTreeSet<String>,
 }
 
 impl ContactPicks {
@@ -129,7 +121,6 @@ impl ContactPicks {
             + usize::from(self.email)
             + usize::from(self.phone)
             + self.labels.len()
-            + self.types.len()
     }
 
     pub fn keeps(&self, c: &Contact) -> bool {
@@ -138,7 +129,6 @@ impl ContactPicks {
             && (!self.email || !c.emails.is_empty())
             && (!self.phone || !c.phones.is_empty())
             && (self.labels.is_empty() || self.labels.iter().any(|l| c.labels.contains(l)))
-            && (self.types.is_empty() || c.ctype.as_ref().is_some_and(|t| self.types.contains(t)))
     }
 }
 
@@ -150,7 +140,6 @@ enum Pick {
     Email,
     Phone,
     Label(String),
-    Type(String),
 }
 
 fn tip(
@@ -267,11 +256,6 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                                 p.labels.insert(l.clone());
                             }
                         }
-                        Pick::Type(id) => {
-                            if !p.types.remove(id) {
-                                p.types.insert(id.clone());
-                            }
-                        }
                     }
                 }
                 cx.notify();
@@ -385,25 +369,6 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                     ));
                 }
             }
-            // 10/12/2026: the types, out of the sidebar, are picked here.
-            if !s.contact_types.is_empty() {
-                m = m
-                    .child(div().h(px(1.)).my(px(4.)).bg(t.line))
-                    .child(head("Types"));
-                for ty in &s.contact_types {
-                    let on = p.types.contains(&ty.id);
-                    let id = ty.id.clone();
-                    let n = count(&|c| c.ctype.as_deref() == Some(id.as_str()));
-                    m = m.child(row(
-                        format!("cfp-type-{}", ty.id),
-                        crate::i18n::tr_owned(&ty.name),
-                        on,
-                        n,
-                        Pick::Type(ty.id.clone()),
-                        None,
-                    ));
-                }
-            }
             if p.count() > 0 {
                 m = m.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
                     menu_item("cfp-clear", t, Some("x"), tr("Clear filters"), false)
@@ -455,7 +420,6 @@ fn shows(s: &Session, f: &ContactFilter, c: &Contact) -> bool {
         ContactFilter::Mine => s.org_of(c.space).is_none() && is_personal(s, c.space),
         ContactFilter::Org(k) => s.org_of(c.space).is_some_and(|o| o.m.key() == *k),
         ContactFilter::Uncategorized => is_uncategorized(s, c.space),
-        ContactFilter::Type(t) => c.ctype.as_deref() == Some(t.as_str()),
         ContactFilter::Trash | ContactFilter::Import => false,
     }
 }
@@ -1522,43 +1486,16 @@ fn contact_row(
     row.test_support().into_any_element()
 }
 
-fn table(
-    s: &Session,
-    list: &[&Contact],
-    sel: Option<ContactId>,
-    t: &Tokens,
-    cx: &mut Context<CleisApp>,
-) -> Div {
+fn table(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let folder = match s.contacts_ui.filter {
         ContactFilter::Folder(f) => Some(f),
         _ => None,
     };
-    let mut cols: Vec<ColumnDef> =
+    let cols: Vec<ColumnDef> =
         cleis_core::column::visible_columns(&s.columns, Table::Contacts, folder)
             .into_iter()
             .cloned()
             .collect();
-    // The contacts of a type (D-159): their name, the type's fields, how to reach them.
-    if let ContactFilter::Type(tid) = &s.contacts_ui.filter
-        && let Some(ty) = s.contact_types.iter().find(|x| &x.id == tid)
-    {
-        let keep =
-            |c: &ColumnDef| c.builtin && ["name", "email", "phone"].contains(&c.id.0.as_str());
-        let (first, rest): (Vec<_>, Vec<_>) = cols
-            .into_iter()
-            .filter(|c| keep(c))
-            .partition(|c| c.id.0 == "name");
-        cols = first;
-        cols.extend(
-            ty.fields
-                .iter()
-                .filter_map(|id| s.columns.iter().find(|c| &c.id == id))
-                // As many as the width allows beside the inspector.
-                .take(if sel.is_some() { 3 } else { 5 })
-                .cloned(),
-        );
-        cols.extend(rest);
-    }
     let mut head = div()
         .w_full()
         .h(px(30.))
@@ -2030,7 +1967,7 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
             )
             .into_any_element()
         } else {
-            table(s, &list, sel, t, cx).into_any_element()
+            table(s, &list, t, cx).into_any_element()
         };
         div()
             .flex_1()
@@ -2197,7 +2134,6 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                         .tooltip(tip(tr("Contacts are encrypted like passwords"))),
                 ),
         )
-        .children(super::contact_types::new_type_dialog(s, t, cx))
 }
 
 /// Customizing the contacts (30/11/2026): what it does, and Done.
@@ -2651,8 +2587,6 @@ fn inspector(
             t,
             cx,
         ))
-        // D-159: the contact's type, always in sight.
-        .child(super::contact_types::type_bar(s, c, t, cx))
 }
 
 fn multi(
@@ -2978,19 +2912,13 @@ fn details(
                     })
             }))
         })
+        // 14/12/2026: the fields this person fills (or was given), then "Add a field".
         .children(
-            ed.custom[..ed.typed_from.min(ed.custom.len())]
+            ed.custom
                 .iter()
                 .map(|(col, st)| custom_field(s, ed, col, st, t, cx).into_any_element()),
         )
-        .child({
-            // D-159: the fields of its type, under its name, then "Add a field".
-            let typed: Vec<AnyElement> = ed.custom[ed.typed_from.min(ed.custom.len())..]
-                .iter()
-                .map(|(col, st)| custom_field(s, ed, col, st, t, cx).into_any_element())
-                .collect();
-            super::contact_types::type_fields(s, c, typed, t, cx)
-        })
+        .child(super::contact_fields::add_field(s, c, t, cx))
         .child(field(t, tr("Labels"), labels))
         .when(!c.linked_entries.is_empty(), |d| {
             d.child(field(t, tr("Linked items"), linked_list(s, c, t, cx)))
@@ -3143,18 +3071,6 @@ impl CleisApp {
                 },
                 cx,
             );
-        }
-        // Out of the types that held it too.
-        if let Some(s) = self.session() {
-            let mut typed = false;
-            for ty in &mut s.contact_types {
-                let before = ty.fields.len();
-                ty.fields.retain(|f| *f != id);
-                typed |= ty.fields.len() != before;
-            }
-            if typed {
-                self.save_contact_types(cx);
-            }
         }
         self.delete_column(cleis_core::column::Table::Contacts, &id, cx);
         if let Some(s) = self.session() {

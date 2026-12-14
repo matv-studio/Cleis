@@ -1874,8 +1874,6 @@
   "{} of {} done · shown in the calendar": "{} sur {} faites · affichées dans le calendrier",
   "{} rows": "{} lignes",
   "{} yes · {} waiting": "{} oui · {} en attente",
-  "Drop a CSV or JSON file here": "Déposez un fichier CSV ou JSON ici",
-  "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV); Bitwarden (CSV or JSON)": "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV) ; Bitwarden (CSV ou JSON)",
   "Strategy": "Stratégie",
   "Import from Notion…": "Importer depuis Notion…",
   "No Notion page in this file": "Aucune page Notion dans ce fichier",
@@ -3715,11 +3713,13 @@
   "no 2FA": "sans 2FA",
   "Hide the password": "Masquer le mot de passe",
   "Show the password": "Afficher le mot de passe",
-  "One password, {} items": "Un mot de passe, {} éléments",
   "Change each one: a new password for each item, one after the other": "Changer chacun : un nouveau mot de passe pour chaque élément, l’un après l’autre",
   "Check for leaked passwords?": "Vérifier les mots de passe fuités ?",
   "Cleis compares your passwords with the ones found in data leaks (Have I Been Pwned). No password leaves this computer: only the first 5 characters of its SHA-1 fingerprint are sent, at each start and each scan.": "Cleis compare vos mots de passe à ceux trouvés dans des fuites de données (Have I Been Pwned). Aucun mot de passe ne quitte cet ordinateur : seuls les 5 premiers caractères de son empreinte SHA-1 sont envoyés, à chaque démarrage et à chaque vérification.",
   "Not now": "Pas maintenant",
   "Check": "Vérifier",
-  "Allow the leak check (Have I Been Pwned)": "Autoriser la vérification des fuites (Have I Been Pwned)"
+  "Allow the leak check (Have I Been Pwned)": "Autoriser la vérification des fuites (Have I Been Pwned)",
+  "Drop a CSV, JSON, XML or HTML file here": "Déposez un fichier CSV, JSON, XML ou HTML ici",
+  "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV); Bitwarden (CSV or JSON); KeePass, SafeInCloud, Sticky Password, Password Safe (XML); KeePass, Clipperz, a table saved as a web page (HTML)": "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV) ; Bitwarden (CSV ou JSON) ; KeePass, SafeInCloud, Sticky Password, Password Safe (XML) ; KeePass, Clipperz, un tableau enregistré en page web (HTML)",
+  "A field for this person": "Un champ pour cette personne"
 }

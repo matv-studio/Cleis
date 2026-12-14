@@ -1161,7 +1161,8 @@ fn line_row(s: &Session, l: &Line, t: &Tokens, cx: &mut Context<CleisApp>) -> An
     let issues = l.issues();
     let (name, sub) = if group {
         (
-            crate::trf!("One password, {} items", l.items.len()),
+            // 14/12/2026 (user's remark): the number of items alone.
+            crate::i18n::plural(l.items.len(), "{} item", "{} items"),
             div()
                 .text_size(TEXT_XS)
                 .text_color(t.text_faint)

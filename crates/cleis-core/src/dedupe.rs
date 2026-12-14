@@ -221,8 +221,10 @@ pub fn merge(keep: &mut Contact, other: &Contact) {
     });
     merge_list(&mut keep.urls, &other.urls, |a, b| fold(a) == fold(b));
     keep.birthday = keep.birthday.or(other.birthday);
-    if keep.ctype.is_none() {
-        keep.ctype.clone_from(&other.ctype);
+    for d in &other.field_defs {
+        if !keep.field_defs.iter().any(|k| k.id == d.id) {
+            keep.field_defs.push(d.clone());
+        }
     }
     keep.anniversary = keep.anniversary.or(other.anniversary);
     keep.labels.extend(other.labels.iter().cloned());

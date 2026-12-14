@@ -6195,16 +6195,8 @@ pub fn form_dialog(
                         .test_support(),
                     );
                 }
-                // The table's name only when there are several project tables.
-                let several = {
-                    let mut t: Vec<&String> = found.iter().map(|x| &x.2).collect();
-                    t.sort();
-                    t.dedup();
-                    t.len() > 1
-                };
-                for (i, (pid, name, table, no)) in found.into_iter().take(40).enumerate() {
+                for (i, (pid, name, _table, no)) in found.into_iter().take(40).enumerate() {
                     let on = f.page == Some(pid);
-                    let bare = no.is_empty();
                     let sel = s.nav.line(
                         Some(k),
                         std::rc::Rc::new(move |this, _, cx| {
@@ -6217,45 +6209,32 @@ pub fn form_dialog(
                     );
                     k += 1;
                     list = list.child(
-                        menu_item(
-                            format!("project-{i}"),
-                            t,
-                            on.then_some("check"),
-                            name,
-                            false,
-                        )
-                        .when(sel, |d| d.bg(t.surface_hover))
-                        .when(!on, |d| d.pl(px(30.)))
-                        // 10/12/2026: the number at the right edge of the list.
-                        .when(!no.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .ml_auto()
-                                    .pl(px(8.))
-                                    .flex_none()
-                                    .text_size(TEXT_SM)
-                                    .text_color(t.text_muted)
-                                    .child(no),
-                            )
-                        })
-                        .when(several, |d| {
-                            d.child(
-                                div()
-                                    .when(bare, |d| d.ml_auto())
-                                    .pl(px(8.))
-                                    .text_size(TEXT_XS)
-                                    .text_color(t.text_faint)
-                                    .child(table),
-                            )
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                                f.page = Some(pid);
-                                f.menu = None;
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
+                        // 14/12/2026 (user's remark): the name, cut before the number; the number
+                        // alone at the right edge (no table name).
+                        menu_item(format!("project-{i}"), t, on.then_some("check"), "", false)
+                            .when(sel, |d| d.bg(t.surface_hover))
+                            .when(!on, |d| d.pl(px(30.)))
+                            // The empty label's gap taken back: aligned with the other lines.
+                            .child(div().ml(px(-8.)).flex_1().min_w_0().truncate().child(name))
+                            .when(!no.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .pl(px(12.))
+                                        .text_size(TEXT_SM)
+                                        .text_color(t.text_muted)
+                                        .child(no),
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut())
+                                {
+                                    f.page = Some(pid);
+                                    f.menu = None;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
                     );
                 }
                 let _ = k;

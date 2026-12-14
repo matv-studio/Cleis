@@ -262,6 +262,10 @@ pub type PreviewTexts = HashMap<(PageId, String), Option<Arc<String>>>;
 
 /// The Library's files: uploads under way, the viewer, the file chosen in a folder, previews,
 /// copies opened with the computer's apps (erased when Cleis locks).
+/// Where each HTML preview window of a page was drawn (block id → file, bounds).
+pub type InlinePlaces =
+    std::rc::Rc<std::cell::RefCell<HashMap<String, (PageId, gpui_kit::Bounds<gpui_kit::Pixels>)>>>;
+
 #[derive(Default)]
 pub struct Files {
     /// An image of a page being made wider or narrower (its block, the width shown).
@@ -310,6 +314,13 @@ pub struct Files {
     pub web_drawn: std::cell::Cell<bool>,
     /// The web view could not be made: Cleis' own rendering for the rest of the session.
     pub web_failed: std::cell::Cell<bool>,
+    /// 14/12/2026: HTML files shown in a page by the system's web view, scripts included (the
+    /// user's choice over a picture): one per preview window (its block's id).
+    pub inline_webs: HashMap<String, super::code_view::WebPage>,
+    /// The preview windows whose web view a task is making (never inside the drawing, D-222).
+    pub inline_making: std::collections::HashSet<String>,
+    /// The HTML preview windows drawn last: block id → (file, where its page part was drawn).
+    pub inline_places: InlinePlaces,
     pub selected: Option<PageId>,
     pub thumbs: std::cell::RefCell<HashMap<(PageId, String), Thumb>>,
     /// Previews being read: a few at a time, so a folder of photos never holds the interface.
@@ -3678,19 +3689,49 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                     },
                 )
             })
-            .child(
+            .child({
+                // 14/12/2026: an HTML file runs as it is (scripts included) in the system's web
+                // view, laid over this part while the window is whole in the page; Cleis' own
+                // rendering stays under it (cut by the scrolling, under a menu).
+                let html = matches!(
+                    *g,
+                    super::lib_glance::Glance::Rendered(cleis_core::code::Rendering::Html, _)
+                ) && cleis_webview::supported()
+                    && !s.library.files.web_failed.get();
+                let live = html
+                    && s.library
+                        .files
+                        .inline_webs
+                        .get(&b.id)
+                        .is_some_and(|w| w.shown);
+                let places = s.library.files.inline_places.clone();
+                let key = b.id.clone();
                 div()
                     .absolute()
                     .inset_0()
                     .bottom(px(30.))
-                    .child(super::lib_glance::face(
-                        &format!("blk-preview-{bid}"),
-                        &g,
-                        w,
-                        height - 30.,
-                        t,
-                    )),
-            )
+                    .when(!live, |d| {
+                        d.child(super::lib_glance::face(
+                            &format!("blk-preview-{bid}"),
+                            &g,
+                            w,
+                            height - 30.,
+                            t,
+                        ))
+                    })
+                    .when(html, |d| {
+                        d.child(
+                            gpui_kit::canvas(
+                                move |bounds, _, _| {
+                                    places.borrow_mut().insert(key.clone(), (id, bounds));
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    })
+            })
             .child(
                 div()
                     .absolute()

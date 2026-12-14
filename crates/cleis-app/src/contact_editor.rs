@@ -18,10 +18,9 @@ pub struct ContactEditor {
     /// New label typed in the inspector (Labels › +).
     pub label: Entity<InputState>,
     pub errors: HashMap<Field, SharedString>,
-    /// Boxes of the custom contact columns of the contact's folder: those of every contact,
-    /// then, from `typed_from`, the fields of its type (D-159).
+    /// Boxes of the custom fields the contact shows (14/12/2026: chosen per person, those it
+    /// fills and those added since it was opened).
     pub custom: Vec<(cleis_core::column::ColumnDef, Entity<InputState>)>,
-    pub typed_from: usize,
     pub custom_errors: HashMap<cleis_core::ColumnId, SharedString>,
     /// Boxes typed in since their last save (saved when left, Enter, or the editing ends).
     pub dirty: std::collections::HashSet<Field>,
@@ -127,6 +126,14 @@ impl CleisApp {
             }
             return;
         }
+        // Fields added to another contact (left empty) are not kept once it is left.
+        if s.contacts_ui
+            .added_fields
+            .as_ref()
+            .is_some_and(|(c, _)| *c != id)
+        {
+            s.contacts_ui.added_fields = None;
+        }
         let Some(c) = s.contacts.iter().find(|c| c.id == id) else {
             return;
         };
@@ -145,25 +152,7 @@ impl CleisApp {
             .map(|f| (f, contact_edit::text(c, f)))
             .collect();
         let notes_text = c.notes.clone();
-        // D-159: the fields of every contact (of no type), then those of its type, in order.
-        let all = crate::editor::editable_custom(
-            &s.columns,
-            cleis_core::column::Table::Contacts,
-            c.space,
-        );
-        let mut cols: Vec<cleis_core::column::ColumnDef> = all
-            .iter()
-            .filter(|col| !cleis_core::contact_type::typed(&s.contact_types, &col.id))
-            .cloned()
-            .collect();
-        let typed_from = cols.len();
-        if let Some(ty) = crate::screens::contact_types::type_of(s, c) {
-            for id in &ty.fields {
-                if let Some(col) = all.iter().find(|x| &x.id == id) {
-                    cols.push(col.clone());
-                }
-            }
-        }
+        let cols = crate::screens::contact_fields::shown_fields(s, c);
         let custom_cols: Vec<(cleis_core::column::ColumnDef, String)> = cols
             .into_iter()
             .map(|col| {
@@ -238,7 +227,6 @@ impl CleisApp {
                 label,
                 errors: HashMap::new(),
                 custom,
-                typed_from,
                 custom_errors: HashMap::new(),
                 dirty: Default::default(),
                 refresh: vec![],
@@ -353,6 +341,8 @@ impl CleisApp {
                         Some(v) => c.fields.insert(id.clone(), v),
                         None => c.fields.remove(id),
                     };
+                    // The field's name and kind travel with the contact (14/12/2026).
+                    c.field_defs = cleis_core::column::field_defs_of(&s.columns, &c.fields);
                     c.updated = cleis_core::now();
                     s.toast = Some(match s.vault.put_contact(c) {
                         Ok(()) => tr("Saved").into(),
@@ -383,6 +373,7 @@ impl CleisApp {
         };
         let before = c.clone();
         let focus = f(c);
+        c.field_defs = cleis_core::column::field_defs_of(&s.columns, &c.fields);
         crate::app::push_step(
             &mut s.undo_records,
             &mut s.redo_records,

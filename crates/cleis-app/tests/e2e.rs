@@ -1686,6 +1686,9 @@ fn contact_columns(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
+    // 14/12/2026: a field is shown on a contact once added to it (chosen per person).
+    app.update(cx, |a, cx| a.show_contact_field(col.clone(), cx));
+    cx.run_until_parked();
     let field: &'static str = format!("ccustom-{}", col.0).leak();
     act(cx, h, |w, cx| {
         w.click(field, cx);
@@ -6372,6 +6375,76 @@ fn import_bitwarden_json(cx: &mut TestAppContext) {
     });
 }
 
+/// Scenario (14/12/2026): passwords imported from a KeePass XML export and from an HTML table
+/// (KeePass' HTML export): both read into the same steps as a CSV, their groups as folders.
+#[gpui_kit::test]
+fn import_xml_and_html_exports(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let xml = dir.path().join("keepass.xml");
+    std::fs::write(
+        &xml,
+        r#"<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<KeePassFile><Root><Group><Name>Database</Name>
+ <Group><Name>Shops</Name>
+  <Entry><String><Key>Title</Key><Value>Example Shop</Value></String>
+   <String><Key>UserName</Key><Value>lea@example-shop.com</Value></String>
+   <String><Key>Password</Key><Value>Shop-2026!</Value></String>
+   <String><Key>URL</Key><Value>https://example-shop.com</Value></String></Entry>
+ </Group></Group></Root></KeePassFile>"#,
+    )
+    .unwrap();
+    let html = dir.path().join("keepass.html");
+    std::fs::write(
+        &html,
+        "<!DOCTYPE html><html><body><h2>Forums</h2><table>\
+<tr><th>Title</th><th>User Name</th><th>Password</th><th>URL</th></tr>\
+<tr><td>Example Forum</td><td>hugo</td><td>Forum&amp;1</td>\
+<td>https://forum.example-shop.com</td></tr></table></body></html>",
+    )
+    .unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    for file in [&xml, &html] {
+        // The import done, the Vault is shown: back to Settings for the next file.
+        act(cx, h, |w, cx| w.click("tab-Settings", cx));
+        act(cx, h, |w, cx| w.click("set-Import & export", cx));
+        app.update(cx, |a, cx| a.load_import(file, cx));
+        cx.run_until_parked();
+        app.update(cx, |a, _| {
+            if let Phase::Main(s) = &mut a.phase {
+                assert!(s.import.error.is_none(), "{:?}", s.import.error);
+                s.import.space = Some(s.vault.home_space());
+            }
+        });
+        act(cx, h, |w, cx| w.click("import-continue", cx));
+        act(cx, h, |w, cx| w.click("import-run", cx));
+    }
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let shop = s
+            .entries
+            .iter()
+            .find(|e| e.name == "Example Shop")
+            .expect("from the XML");
+        assert_eq!(shop.username, "lea@example-shop.com");
+        let forum = s
+            .entries
+            .iter()
+            .find(|e| e.name == "Example Forum")
+            .expect("from the HTML");
+        assert_eq!(forum.username, "hugo");
+        assert!(s.spaces.iter().any(|sp| sp.name == "Shops"));
+        assert!(s.spaces.iter().any(|sp| sp.name == "Forums"));
+    });
+}
+
 /// Library › right-click › Import from Notion…: a "Markdown & CSV" export (a zip holding the
 /// zip of its part, as Notion makes large ones) becomes pages, a table and its rows (D-152).
 #[gpui_kit::test]
@@ -8538,38 +8611,24 @@ fn media_folder_in_a_page_browsed_and_opened(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "lib-folder-new-folder"));
 }
 
-/// Contact types (D-159): a type from a model gives its fields; Add a field suggests, makes a
-/// field of any kind; the sidebar lists the type and shows its contacts; Default again; a type
-/// made from the sidebar.
+/// Scenario (14/12/2026, types retired): fields chosen per person. "Add a field" makes a field
+/// for Camille; another contact does not show it until it is added to them from the same menu;
+/// the field travels with the contact (its name and kind in `field_defs`).
 #[gpui_kit::test]
-fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
+fn contact_fields_chosen_per_person(cx: &mut TestAppContext) {
     let (_dir, h, app) = demo_open(cx);
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
-    let camille = app.read_with(cx, |a, _| {
+    let (camille, other) = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        s.contacts.iter().find(|c| c.given == "Camille").unwrap().id
-    });
-    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
-    // Type › New type…: the dialog, the Actor model, Create.
-    act(cx, h, |w, cx| w.click("ct-type", cx));
-    act(cx, h, |w, cx| w.click("ct-new-type", cx));
-    assert!(window_has(cx, h, "nt-dialog"));
-    act(cx, h, |w, cx| w.click("nt-model-actor", cx));
-    act(cx, h, |w, cx| w.click("nt-create", cx));
-    let (ty, n_fields) = app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        let c = s.contacts.iter().find(|c| c.id == camille).unwrap();
-        let ty = s
-            .contact_types
+        let camille = s.contacts.iter().find(|c| c.given == "Camille").unwrap().id;
+        let other = s
+            .contacts
             .iter()
-            .find(|t| Some(&t.id) == c.ctype.as_ref())
-            .unwrap();
-        (ty.id.clone(), ty.fields.len())
+            .find(|c| c.id != camille && c.kind == cleis_core::contact::ContactKind::Person)
+            .unwrap()
+            .id;
+        (camille, other)
     });
-    assert_eq!(n_fields, 8);
-    cx.run_until_parked();
-    assert!(window_has(cx, h, "ct-add-field"));
-    // A suggested field, then one of any kind, named (the inspector scrolled to its end).
     let down = |cx: &mut TestAppContext| {
         act(cx, h, |w, cx| {
             w.scroll(
@@ -8582,137 +8641,70 @@ fn contact_types_fields_and_type_bar(cx: &mut TestAppContext) {
             )
         })
     };
+    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
     down(cx);
     act(cx, h, |w, cx| w.click("ct-add-field", cx));
-    act(cx, h, |w, cx| w.click("ct-sug-Accents", cx));
-    // Audit of 09/12: the suggested field taken back by one Ctrl+Z, and made again by redo.
-    let fields = |cx: &mut TestAppContext| {
-        app.read_with(cx, |a, _| {
-            let Phase::Main(s) = &a.phase else { panic!() };
-            s.contact_types
-                .iter()
-                .find(|t| t.id == ty)
-                .unwrap()
-                .fields
-                .len()
-        })
-    };
-    assert_eq!(fields(cx), 9);
-    app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
-    assert_eq!(fields(cx), 8);
-    app.update(cx, |a, cx| assert!(a.records_undo(true, cx)));
-    assert_eq!(fields(cx), 9);
-    down(cx);
-    act(cx, h, |w, cx| w.click("ct-add-field", cx));
-    act(cx, h, |w, cx| w.click("ct-kind-Number", cx));
+    act(cx, h, |w, cx| w.click("ct-kind-Text", cx));
     act(cx, h, |w, cx| {
-        w.input("Shoe size", cx);
+        w.input("Languages", cx);
         w.press("enter", cx);
     });
-    app.read_with(cx, |a, _| {
+    let langs = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        let t = s.contact_types.iter().find(|t| t.id == ty).unwrap();
-        assert_eq!(t.fields.len(), 10);
-        let names: Vec<_> = t
-            .fields
+        s.columns
             .iter()
-            .filter_map(|id| s.columns.iter().find(|c| &c.id == id))
-            .map(|c| c.name.clone())
-            .collect();
-        assert!(names.contains(&"Accents".to_owned()));
-        assert!(names.contains(&"Shoe size".to_owned()));
-        // Kept in the vault.
-        assert_eq!(s.vault.contact_types().unwrap().len(), 1);
-    });
-    // The type is picked in Filter (10/12/2026: no more in the sidebar); its contacts listed.
-    assert!(!window_has(cx, h, &format!("ct-type-{ty}")));
-    act(cx, h, |w, cx| w.click("contact-filter", cx));
-    act(cx, h, |w, cx| w.click(format!("cfp-type-{ty}"), cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(s.contacts_ui.picks.types.contains(&ty));
-        let l = cleis_app::screens::contacts::listed(s);
-        assert_eq!(l.len(), 1);
-    });
-    act(cx, h, |w, cx| w.click("cfp-clear", cx));
-    act(cx, h, |w, cx| w.press("escape", cx));
-    // Default again (Camille still shown).
-    act(cx, h, |w, cx| w.click("ct-type", cx));
-    act(cx, h, |w, cx| w.click("ct-pick-default", cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(
-            s.contacts
-                .iter()
-                .find(|c| c.id == camille)
-                .unwrap()
-                .ctype
-                .is_none()
-        );
-    });
-    // A type made from the contact's panel (10/12/2026: the sidebar's "+" makes a folder only),
-    // its own fields typed in the dialog.
-    act(cx, h, |w, cx| w.click("ct-type", cx));
-    act(cx, h, |w, cx| w.click("ct-new-type", cx));
-    act(cx, h, |w, cx| w.input("Dancer", cx));
-    act(cx, h, |w, cx| w.click("nt-field-0", cx));
-    act(cx, h, |w, cx| {
-        w.input("Style", cx);
-        w.press("enter", cx);
-    });
-    act(cx, h, |w, cx| w.input("Years on stage", cx));
-    act(cx, h, |w, cx| w.click("nt-kind-1", cx));
-    act(cx, h, |w, cx| w.click("nt-kind-1-Number", cx));
-    act(cx, h, |w, cx| w.click("nt-create", cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        let t = s.contact_types.iter().find(|t| t.name == "Dancer").unwrap();
-        assert_eq!(t.owner, None, "made in My contacts");
-        let cols: Vec<_> = t
-            .fields
-            .iter()
-            .filter_map(|id| s.columns.iter().find(|c| &c.id == id))
-            .collect();
-        assert_eq!(cols.len(), 2);
-        assert!(matches!(
-            cols[1].kind,
-            cleis_core::column::ColumnKind::Number { .. }
-        ));
-        let camille = s.contacts.iter().find(|c| c.id == camille).unwrap();
-        assert_eq!(
-            camille.ctype.as_deref(),
-            Some(t.id.as_str()),
-            "the contact takes it"
-        );
-    });
-    let dancer = app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        s.contact_types
-            .iter()
-            .find(|t| t.name == "Dancer")
-            .unwrap()
+            .find(|c| c.name == "Languages")
+            .expect("the field made")
             .id
             .clone()
     });
+    down(cx);
     assert!(
-        !window_has(cx, h, &format!("ct-type-{dancer}")),
-        "not in the sidebar"
+        window_has(cx, h, &format!("ccustom-{}", langs.0)),
+        "shown on Camille"
     );
-    // Deleted from the panel: the contact back to Default.
-    act(cx, h, |w, cx| w.click("ct-type", cx));
-    act(cx, h, |w, cx| w.click("ct-delete", cx));
+    act(cx, h, |w, cx| {
+        w.click(format!("ccustom-{}", langs.0), cx);
+        w.input("French, English", cx);
+        w.press("enter", cx);
+    });
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(!s.contact_types.iter().any(|t| t.id == dancer));
+        let c = s.contacts.iter().find(|c| c.id == camille).unwrap();
+        assert_eq!(
+            c.fields.get(&langs),
+            Some(&cleis_core::column::Value::Text("French, English".into()))
+        );
         assert!(
-            s.contacts
+            c.field_defs
                 .iter()
-                .find(|c| c.id == camille)
-                .unwrap()
-                .ctype
-                .is_none()
+                .any(|d| d.id == langs && d.name == "Languages"),
+            "the field travels with the contact"
         );
     });
+    // Another person: not shown until added to them, from the same menu.
+    act(cx, h, |w, cx| w.click(format!("c-{other}"), cx));
+    // The inspector of the contact left fades out first.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    down(cx);
+    assert!(!window_has(cx, h, &format!("ccustom-{}", langs.0)));
+    act(cx, h, |w, cx| w.click("ct-add-field", cx));
+    act(cx, h, |w, cx| w.click(format!("ct-field-{}", langs.0), cx));
+    down(cx);
+    assert!(
+        window_has(cx, h, &format!("ccustom-{}", langs.0)),
+        "added to them"
+    );
+    // Left empty: gone once another contact is opened.
+    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| w.click(format!("c-{other}"), cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    down(cx);
+    assert!(!window_has(cx, h, &format!("ccustom-{}", langs.0)));
 }
 
 /// Rows ticked by their boxes (30/11/2026): one by one, with Shift, all; duplicated, deleted.
@@ -14766,7 +14758,6 @@ fn audit_data(cx: &mut TestAppContext, app: &Entity<CleisApp>) -> Vec<(&'static 
             ("tasks", h(set(&s.agenda.tasks))),
             ("folders", h(set(&s.spaces))),
             ("columns", h(format!("{:?}", s.columns))),
-            ("contact-types", h(format!("{:?}", s.contact_types))),
             ("groups", h(set(&s.agenda.groups))),
             ("pages", h(pages.join("\n"))),
         ]
@@ -15694,58 +15685,52 @@ fn folders_and_types_undone(cx: &mut TestAppContext) {
     app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
     assert_eq!(read(cx, &in_folder), 2);
 
-    // Contacts: a type given to one contact, then deleted; one Ctrl+Z puts both back.
+    // Contacts: a field given to one contact (14/12/2026: chosen per person); Ctrl+Z in the
+    // Vault does not touch it, one Ctrl+Z in Contacts takes it back.
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
-    let cid = app.update(cx, |a, cx| {
+    let (cid, col) = app.update(cx, |a, cx| {
         let Phase::Main(s) = &mut a.phase else {
             panic!()
         };
-        let types = s.contact_types.clone();
-        let mut ty = cleis_core::contact_type::new_type(
+        let col = cleis_core::column::contact_field_named(
             &mut s.columns,
-            &types,
-            "Audit type",
-            "user",
-            None,
-            &|x| x.to_owned(),
-        );
-        ty.id = "audit-type".into();
-        s.contact_types.push(ty);
+            "Audit field",
+            cleis_core::column::ColumnKind::Text,
+        )
+        .unwrap();
         let cid = s.contacts[0].id;
-        a.save_contact_types(cx);
+        a.save_columns(cx);
+        let c2 = col.clone();
         a.update_contact(
             cid,
-            |c| {
-                c.ctype = Some("audit-type".into());
+            move |c| {
+                c.fields
+                    .insert(c2, cleis_core::column::Value::Text("audit".into()));
                 None
             },
             cx,
         );
-        cid
+        (cid, col)
     });
-    let typed = move |s: &cleis_app::app::Session| {
-        usize::from(s.contact_types.iter().any(|t| t.id == "audit-type"))
-            + usize::from(
-                s.contacts
-                    .iter()
-                    .any(|c| c.id == cid && c.ctype.as_deref() == Some("audit-type")),
-            )
+    let filled = move |s: &cleis_app::app::Session| {
+        usize::from(
+            s.contacts
+                .iter()
+                .any(|c| c.id == cid && c.fields.contains_key(&col)),
+        )
     };
-    assert_eq!(read(cx, &typed), 2);
-    app.update(cx, |a, cx| a.delete_contact_type("audit-type", cx));
-    assert_eq!(read(cx, &typed), 0);
-    // Ctrl+Z in the Vault does not touch it.
+    assert_eq!(read(cx, &filled), 1);
     act(cx, h, |w, cx| w.click("tab-Vault", cx));
     app.update(cx, |a, cx| {
         a.records_undo(false, cx);
     });
-    assert_eq!(read(cx, &typed), 0);
+    assert_eq!(read(cx, &filled), 1);
     act(cx, h, |w, cx| w.click("tab-Contacts", cx));
     app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
     assert_eq!(
-        read(cx, &typed),
-        2,
-        "type and its contact back with one Ctrl+Z"
+        read(cx, &filled),
+        0,
+        "the field's value taken back by one Ctrl+Z"
     );
 }
 
@@ -18402,23 +18387,6 @@ fn write_format_fixtures(cx: &mut TestAppContext) {
                 .or(s.contacts.first())
                 .unwrap()
                 .clone()),
-        );
-        let mut cols = vec![];
-        let ty = cleis_core::contact_type::new_type(
-            &mut cols,
-            &[],
-            "Actor",
-            "mask",
-            Some("actor"),
-            &|x| x.to_owned(),
-        );
-        write(
-            "ctype",
-            j(&cleis_core::contact_type::SharedType {
-                ty,
-                fields: cols,
-                updated: 1_797_000_000,
-            }),
         );
         let space = s
             .billing

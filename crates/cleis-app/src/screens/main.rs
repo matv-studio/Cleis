@@ -34,6 +34,7 @@ pub fn render(
     }
     app.ensure_viewer_code(window, cx);
     app.ensure_viewer_web(window, cx);
+    app.ensure_inline_web(window, cx);
     app.ensure_deck(window, cx);
     app.ensure_media(window, cx);
     app.ensure_strip(window);
@@ -3081,7 +3082,6 @@ impl CleisApp {
                     .map(|x| x.name.clone()),
                 Some(crate::app::FolderStep::Deleted(info, _)) => Some(info.name.clone()),
                 None if step.columns.is_some() => Some(tr("columns").to_owned()),
-                None if step.types.is_some() => Some(tr("contact types").to_owned()),
                 None => None,
             },
             (n, 0) => match &step.folder {
@@ -3090,7 +3090,6 @@ impl CleisApp {
             },
             (0, n) => match &step.folder {
                 Some(crate::app::FolderStep::Deleted(info, _)) => Some(info.name.clone()),
-                _ if step.types.is_some() => Some(tr("contact types").to_owned()),
                 _ => Some(crate::i18n::plural(n, "{} contact", "{} contacts")),
             },
             _ => None,
@@ -3112,16 +3111,11 @@ impl CleisApp {
         };
         s.quiet_steps = true;
         let mut failed = None;
-        // Audit of 09/12 (bug 5): columns and contact types as they were saved.
+        // Audit of 09/12 (bug 5): columns as they were saved.
         let mut save_cols = false;
         if let Some(cols) = step.columns.take() {
             back.columns = Some(std::mem::replace(&mut s.columns, cols));
             save_cols = true;
-        }
-        let mut save_types = false;
-        if let Some(types) = step.types.take() {
-            back.types = Some(std::mem::replace(&mut s.contact_types, types));
-            save_types = true;
         }
         // A folder: made again (its contents back in it), deleted, renamed, its icon.
         let mut after_folder: Option<crate::app::FolderStep> = None;
@@ -3312,9 +3306,6 @@ impl CleisApp {
         s.refilter();
         if save_cols {
             self.save_columns(cx);
-        }
-        if save_types {
-            self.save_contact_types(cx);
         }
         match after_folder {
             Some(crate::app::FolderStep::Renamed(id, name)) => self.rename_folder_to(id, name, cx),

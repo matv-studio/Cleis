@@ -41,6 +41,8 @@ pub enum ImportError {
     NoHeader,
     #[error("the file could not be read as JSON: {0}")]
     Json(String),
+    #[error("the file could not be read as XML: {0}")]
+    Xml(String),
     #[error("this export is encrypted: export the vault again as .json (not encrypted)")]
     Encrypted,
     #[error("no item found in this file")]
@@ -146,6 +148,9 @@ const RULES: &[Rule] = &[
     (
         &[
             "username",
+            "user name",
+            "nom d'utilisateur",
+            "nom utilisateur",
             "login",
             "identifiant",
             "id",
@@ -173,6 +178,7 @@ const RULES: &[Rule] = &[
         &[
             "url",
             "website",
+            "web site",
             "site web",
             "lien",
             "link",
@@ -249,6 +255,11 @@ const TECHNICAL: &[&str] = &[
     "vault",
     "archived",
 ];
+
+/// What a column header is taken for (the import of XML and HTML exports reads it too).
+pub fn guess_target(header: &str) -> Option<Target> {
+    guess(header)
+}
 
 fn guess(header: &str) -> Option<Target> {
     let h = fold(header);

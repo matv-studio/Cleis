@@ -214,8 +214,6 @@ pub struct RecordStep {
     /// Audit of 09/12 (bug 5): the columns as they were saved before (a column deleted, a
     /// type's field added).
     pub columns: Option<Vec<ColumnDef>>,
-    /// The contact types as they were saved before (a type made, deleted, its icon, fields).
-    pub types: Option<Vec<cleis_core::contact_type::ContactType>>,
     /// A folder made, renamed, given an icon or deleted.
     pub folder: Option<FolderStep>,
     /// The tab it was done in, for a change that is neither an item's nor a contact's.
@@ -227,7 +225,6 @@ impl RecordStep {
         self.entries.is_empty()
             && self.contacts.is_empty()
             && self.columns.is_none()
-            && self.types.is_none()
             && self.folder.is_none()
     }
 
@@ -244,7 +241,6 @@ impl RecordStep {
             }
         }
         self.columns = self.columns.take().or(later.columns);
-        self.types = self.types.take().or(later.types);
         self.folder = self.folder.take().or(later.folder);
         self.tab = self.tab.or(later.tab);
     }
@@ -290,8 +286,6 @@ pub struct Session {
         std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<cleis_core::dedupe::DuplicateGroup>>)>>,
     pub spaces: Vec<SpaceInfo>,
     pub columns: Vec<ColumnDef>,
-    /// The contacts' types (D-159).
-    pub contact_types: Vec<cleis_core::contact_type::ContactType>,
     /// The colours of the organizations' contact labels (10/12/2026), one per organization.
     pub shared_labels: Vec<cleis_core::contact::SharedLabels>,
     /// Contacts in the trash (30/11/2026).
@@ -1942,7 +1936,6 @@ impl CleisApp {
                     }
                 }),
             ];
-        let contact_types = vault.contact_types().unwrap_or_default();
         let contact_trash = vault.trashed_contacts().unwrap_or_default();
         let mut s = Session {
             vault,
@@ -1952,7 +1945,6 @@ impl CleisApp {
             dups_seen: Default::default(),
             spaces,
             columns,
-            contact_types,
             shared_labels: Vec::new(),
             contact_trash,
             undo_records: vec![],
@@ -2057,8 +2049,10 @@ impl CleisApp {
             agenda: Default::default(),
             library: Default::default(),
         };
-        // The organizations' contact types and their fields (D-161).
-        crate::screens::contact_types::load_shared(&mut s);
+        // 14/12/2026: the contact types retired (their fields kept when a contact fills them),
+        // the organizations' label colours, the fields contacts carry.
+        crate::screens::contact_fields::retire_types(&mut s);
+        crate::screens::contact_fields::load_shared(&mut s);
         match s.prefs.start_in.as_str() {
             "contacts" if s.prefs.tabs.contacts => s.tab = Tab::Contacts,
             // Mockup 49e: one Vault tab, My vault's section (all its folders).

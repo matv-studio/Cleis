@@ -2090,6 +2090,15 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
             .min_h_0()
             .track_scroll(&s.library.page_scroll)
             .overflow_y_scroll()
+            // 14/12/2026: the web views of HTML files follow the page as it scrolls.
+            .on_scroll(cx.listener(|this, _, _, cx| {
+                if this
+                    .session()
+                    .is_some_and(|s| !s.library.files.inline_webs.is_empty())
+                {
+                    cx.notify();
+                }
+            }))
             .pt(px(28.))
             // A click on nothing ends the typing and the selection of blocks, as in Notion
             // (what is clicked inside a block stops the click before it gets here) (D-155).

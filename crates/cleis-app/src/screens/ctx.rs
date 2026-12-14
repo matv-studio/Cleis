@@ -843,38 +843,27 @@ fn lib_menu(
                     this.lib_change(p, |d| d.set_wide(!wide), cx);
                 },
             ));
-            r.row(plain(
-                div()
-                    .id("cx-lib-size-head")
-                    .h(px(ROW))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_color(t.text)
-                    .child(icon("textSize", 14., t.text_muted))
-                    .child(tr("Text size")),
-                cx,
-            ));
             let now = match n.meta.text_size.as_deref() {
                 Some("s") => 0,
                 Some("l") => 2,
                 _ => 1,
             };
+            // 14/12/2026 (user's remark): the same choice, smaller, on the line of its name.
             let opts: Vec<AnyElement> = [
                 ("s", "Small", 0usize),
-                ("m", "Default", 1),
+                ("m", "Normal", 1),
                 ("l", "Large", 2),
             ]
             .into_iter()
             .map(|(k, name, i)| {
                 crate::ui::seg_option(SharedString::from(format!("cx-lib-size-{k}")), t, i == now)
-                    .flex_1()
+                    .h(px(18.))
+                    .px(px(6.))
                     .justify_center()
                     .text_size(match k {
-                        "s" => TEXT_XS,
-                        "l" => px(14.),
-                        _ => TEXT_SM,
+                        "s" => px(10.),
+                        "l" => px(12.5),
+                        _ => px(11.),
                     })
                     .child(tr(name))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -890,14 +879,26 @@ fn lib_menu(
                     .into_any_element()
             })
             .collect();
-            r.tall(
-                div().px(px(8.)).pb(px(6.)).child(
-                    div()
-                        .flex()
-                        .child(crate::ui::slide_seg("cx-lib-size", t, now, opts).flex_1()),
-                ),
-                34.,
-            );
+            r.row(plain(
+                div()
+                    .id("cx-lib-size-head")
+                    .h(px(ROW))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_color(t.text)
+                    .child(icon("textSize", 14., t.text_muted))
+                    // The name gives way (truncated) so that the choice stays in the menu.
+                    .child(div().flex_1().min_w_0().truncate().child(tr("Text size")))
+                    .child(div().flex_none().flex().child(crate::ui::slide_seg(
+                        "cx-lib-size",
+                        t,
+                        now,
+                        opts,
+                    ))),
+                cx,
+            ));
         }
         if !compact {
             // Keep and share.
@@ -1784,7 +1785,6 @@ pub fn menu_open(s: &Session) -> bool {
         || s.security.menu.is_some()
         || s.contacts_ui.menu.is_some()
         || s.contacts_ui.add_menu.is_some()
-        || s.contacts_ui.type_menu.is_some()
         || s.contacts_ui.import.menu.is_some()
         || s.contacts_ui.import.folder_menu
         || s.import.menu.is_some()
@@ -3680,7 +3680,6 @@ impl CleisApp {
         s.contacts_ui.menu = None;
         s.contacts_ui.new_field = None;
         s.contacts_ui.add_menu = None;
-        s.contacts_ui.type_menu = None;
         s.contacts_ui.import.menu = None;
         s.contacts_ui.import.folder_menu = false;
         s.import.menu = None;

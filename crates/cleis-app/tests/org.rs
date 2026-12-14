@@ -2182,10 +2182,11 @@ fn calendar_shared_with_member(cx: &mut TestAppContext) {
     }
 }
 
-/// D-161: an organization's contact type and its fields reach its members (they were kept in
-/// the vault of whoever made them); deleted, they go for everyone.
+/// 14/12/2026 (types retired): a field travels with the contact. Lea gives an organization
+/// contact a field of her own; Hugo, who joins later, sees that field with its name and kind
+/// (it came in the contact's `field_defs`, no shared list needed).
 #[gpui_kit::test]
-fn contact_types_shared_with_member(cx: &mut TestAppContext) {
+fn contact_field_travels_to_a_member(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (addr, code) = server(dir.path().join("server"));
     let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
@@ -2193,38 +2194,34 @@ fn contact_types_shared_with_member(cx: &mut TestAppContext) {
     first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
     sync(cx, &lea);
     let okey = session(cx, &lea, |s| s.org.as_ref().unwrap().m.key());
-    // The organization's "Uncategorized" contacts space, made by the admin.
     lea.update(cx, |a, cx| {
         a.org_new_contacts_space("Uncategorized".into(), true, cx)
     });
     sync(cx, &lea);
-    // An "Actor" type for the organization, from its model (its fields made).
-    let (tid, fields) = lea.update(cx, |a, cx| {
+    let (cid, field) = lea.update(cx, |a, cx| {
         let Phase::Main(s) = &mut a.phase else {
             panic!()
         };
-        let mut ty = cleis_core::contact_type::new_type(
+        let space = cleis_app::screens::contacts::unfiled_of(s, &okey).expect("its space");
+        let field = cleis_core::column::contact_field_named(
             &mut s.columns,
-            &s.contact_types,
-            "Actor",
-            "mask",
-            Some("actor"),
-            &|x: &str| x.to_owned(),
+            "Showreel",
+            cleis_core::column::ColumnKind::Url,
+        )
+        .unwrap();
+        a.save_columns(cx);
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut c = cleis_core::Contact::person(space, "Anouk", "Example");
+        c.fields.insert(
+            field.clone(),
+            cleis_core::column::Value::Text("https://reel.example-studio.com".into()),
         );
-        ty.owner = Some(okey.clone());
-        let out = (ty.id.clone(), ty.fields.clone());
-        s.contact_types.push(ty);
-        a.save_contact_types(cx);
-        a.set_type_icon(&out.0, Some("mic"), cx);
-        out
-    });
-    assert!(!fields.is_empty());
-    session(cx, &lea, |s| {
-        assert!(
-            !s.vault.contact_types().unwrap().iter().any(|t| t.id == tid),
-            "an organization's type is not kept in the vault's own list"
-        );
-        assert_eq!(s.vault.shared_types().unwrap().len(), 1);
+        c.field_defs = cleis_core::column::field_defs_of(&s.columns, &c.fields);
+        s.vault.put_contact(&c).unwrap();
+        s.contacts.push(c.clone());
+        (c.id, field)
     });
     sync(cx, &lea);
     // Hugo invited and joining.
@@ -2250,27 +2247,21 @@ fn contact_types_shared_with_member(cx: &mut TestAppContext) {
     sync(cx, &lea);
     sync(cx, &hugo);
     session(cx, &hugo, |s| {
-        let ty = s
-            .contact_types
+        let c = s
+            .contacts
             .iter()
-            .find(|t| t.id == tid)
-            .expect("the type reached Hugo");
-        assert_eq!(ty.owner.as_deref(), Some(okey.as_str()));
-        assert_eq!(ty.icon, "mic");
-        assert!(ty.show_icon);
-        for f in &fields {
-            assert!(
-                s.columns.iter().any(|c| &c.id == f),
-                "its fields came with it"
-            );
-        }
-    });
-    // Deleted by Lea: gone for Hugo too.
-    lea.update(cx, |a, cx| a.delete_contact_type(&tid, cx));
-    sync(cx, &lea);
-    sync(cx, &hugo);
-    session(cx, &hugo, |s| {
-        assert!(!s.contact_types.iter().any(|t| t.id == tid));
+            .find(|c| c.id == cid)
+            .expect("the contact reached Hugo");
+        assert!(c.fields.contains_key(&field));
+        let col = s
+            .columns
+            .iter()
+            .find(|col| col.id == field)
+            .expect("its field came with it");
+        assert_eq!(col.name, "Showreel");
+        assert!(matches!(col.kind, cleis_core::column::ColumnKind::Url));
+        let shown = cleis_app::screens::contact_fields::shown_fields(s, c);
+        assert!(shown.iter().any(|f| f.id == field), "shown on the contact");
     });
 }
 
