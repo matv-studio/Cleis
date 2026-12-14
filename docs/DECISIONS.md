@@ -3617,6 +3617,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   champ « No. » (`no`, numéro de dossier) du dernier plus un : il reste vide, à remplir. Un
   champ de sorte ID (D-168) se numérote toujours seul.
 
+- **D-267 (14/12/2026, demande de 17:19) — Copie depuis Quick Access d'un élément verrouillé.**
+  Copier un code 2FA (ou un mot de passe) d'une partie verrouillée depuis Quick Access ramenait
+  la fenêtre de Cleis devant avec la carte « Unlock to copy … ». La copie se demande maintenant
+  comme un remplissage (D-232) : Windows Hello / Touch ID seul, ou la petite fenêtre (PIN, mot de
+  passe) sur l'appli de devant ; `PartWait::Copy::fg`, `copy_of_from`. Une copie faite dans la
+  fenêtre de Cleis garde la carte de la fenêtre.
+- **D-268 (14/12/2026, demande de 17:19) — Ouverture avec la session.** Réglage déjà allumé
+  par défaut, mais l'entrée « Cleis » de `HKCU\…\Run` sur le PC pointait vers un programme
+  d'essai du runner de la CI (`…\out\e2e-….exe --background`), écrit par un essai lancé sous
+  le compte de l'utilisateur : Cleis ne démarrait plus avec la session. Seul le programme
+  installé (`Cleis.exe`, `Cleis.app/Contents/MacOS/Cleis`) s'inscrit désormais
+  (`tray::installed_program`) ; la version installée réécrit la bonne entrée à son ouverture.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

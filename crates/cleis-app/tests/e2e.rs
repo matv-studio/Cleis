@@ -13282,6 +13282,20 @@ fn some_parts_lock(cx: &mut TestAppContext) {
             .map(|i| i.locked)
     });
     assert_eq!(locked, Some(true));
+    // 14/12/2026: a 2FA code copied from Quick Access asks in the small window too, Cleis's
+    // window stays behind.
+    let fgc = fg.clone();
+    app.update(cx, |a, cx| {
+        a.copy_of_from(mine.0, "123456".into(), "2FA code", Some(fgc), cx)
+    });
+    act(cx, h, |_, _| {});
+    assert!(!window_has(cx, h, "part-dialog"));
+    assert!(app.read_with(cx, |a, _| {
+        a.fill_popup.as_ref().is_some_and(|p| p.handle.is_some())
+    }));
+    app.update(cx, |a, cx| a.cancel_part_wait(cx));
+    act(cx, h, |_, _| {});
+    assert!(app.read_with(cx, |a, _| a.fill_popup.is_none()));
     let fg2 = fg.clone();
     app.update(cx, |a, cx| {
         a.start_fill_with(

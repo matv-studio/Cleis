@@ -2324,6 +2324,19 @@ impl CleisApp {
 
     /// [`Self::copy`] of an item's field; an organization's item is written to its log.
     pub fn copy_of(&mut self, entry: EntryId, text: String, what: &str, cx: &mut Context<Self>) {
+        self.copy_of_from(entry, text, what, None, cx)
+    }
+
+    /// [`Self::copy_of`] asked from Quick Access over `fg` (14/12/2026): a locked part is
+    /// unlocked as for a fill, Cleis's window stays where it is.
+    pub fn copy_of_from(
+        &mut self,
+        entry: EntryId,
+        text: String,
+        what: &str,
+        fg: Option<cleis_autofill::Foreground>,
+        cx: &mut Context<Self>,
+    ) {
         // Mockup 63: an item of a locked part asks the unlock method first.
         if let Some(s) = self.session()
             && let Some(e) = s.entries.iter().find(|e| e.id == entry)
@@ -2335,6 +2348,7 @@ impl CleisApp {
                     entry,
                     text: zeroize::Zeroizing::new(text),
                     what: what.to_owned(),
+                    fg,
                 },
                 cx,
             );
