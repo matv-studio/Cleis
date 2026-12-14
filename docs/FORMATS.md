@@ -6,7 +6,6 @@ the same server, sealed with the same space keys. These formats do not change wi
 | Kind | Type (cleis-core) | Read by Reelin | Written by Reelin |
 | --- | --- | --- | --- |
 | `contact` | `Contact` (with `billing: ContactBilling`) | yes | yes |
-| `ctype` | `contact_type::SharedType` | yes | no |
 | `clabel` | `contact::SharedLabels` | yes | no |
 | `bset`, `brates`, `bcosts` | `billing::Settings`, `Rates`, `Costs` | yes | yes |
 | `bquote`, `binvoice`, `bpurchase` | `billing::Quote`, `Invoice`, `Purchase` | yes | yes |
@@ -30,3 +29,8 @@ Rules:
 ## Changes
 
 - 0.4.6: formats frozen; `SpaceInfo::app` and `/v1/counter` added.
+- 0.4.7 (14/12/2026): contact types retired. `Contact::ctype` removed (it was never written
+  when empty); `Contact::field_defs` added (`[{ "id", "name", "kind" }]`, the definitions of
+  the custom fields the contact fills, written with it). `ctype` records are no longer
+  written nor read (Cleis reads them once to keep their fields; the server still accepts the
+  kind for older apps).
