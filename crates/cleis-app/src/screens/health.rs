@@ -71,7 +71,31 @@ pub struct HealthUi {
     /// all; masked again when Health is left.
     pub revealed: std::collections::BTreeSet<EntryId>,
     pub reveal_all: bool,
+    /// D-259 (mockup 79d): the ⋯ menu of a line open (by its first item).
+    pub line_menu: Option<EntryId>,
 }
+
+/// D-259: the name a problem is kept under when ignored.
+fn kind_key(i: &Issue) -> &'static str {
+    match i {
+        Issue::Leaked { .. } => "leaked",
+        Issue::Weak => "weak",
+        Issue::Reused { .. } => "reused",
+        Issue::Old => "old",
+        Issue::NoTwoFactor => "2fa",
+    }
+}
+
+/// D-259: the problem `i` of `e` was accepted (and its password not changed since).
+fn is_ignored(s: &Session, e: &cleis_core::Entry, i: &Issue) -> bool {
+    s.prefs
+        .health_ignored
+        .get(&e.id.to_string())
+        .is_some_and(|x| x.covers(kind_key(i), e.password_changed))
+}
+
+/// The folded section of the ignored lines, unfolded (kept: D-259).
+const IGNORED_OPEN: &str = "health-ignored-open";
 
 /// Width of the Password column (the items found by a password).
 const PW_W: f32 = 170.;
@@ -81,7 +105,9 @@ const CHANGED_W: f32 = 120.;
 /// Mockup 77a: the columns of the list (lead, Item, Problem, Where, Last changed, action).
 const LEAD_W: f32 = 28.;
 const WHERE_W: f32 = 190.;
-const ACT_W: f32 = 110.;
+const ACT_W: f32 = 150.;
+/// D-259: the ⋯ of a line.
+const MORE_W: f32 = 32.;
 
 fn matches(i: &Issue, k: IssueKind) -> bool {
     match k {
@@ -290,13 +316,27 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
         cleis_core::now(),
         |e| crate::leaks::count(s, e),
     );
-    // The lines: the findings in Where, those of one password together (mockup 77a).
-    let here: Vec<(&cleis_core::Entry, &[Issue])> = findings
+    // The lines: the findings in Where, those of one password together (mockup 77a); the
+    // problems ignored apart (D-259, mockup 79d).
+    let split: Vec<(&cleis_core::Entry, Vec<Issue>, Vec<Issue>)> = findings
         .iter()
         .filter_map(|f| {
             let e = entries.iter().find(|e| e.id == f.entry)?;
-            in_places(s, &ui.places, e.space).then_some((e, f.issues.as_slice()))
+            in_places(s, &ui.places, e.space).then_some(())?;
+            let (ign, live): (Vec<Issue>, Vec<Issue>) =
+                f.issues.iter().partition(|i| is_ignored(s, e, i));
+            Some((e, live, ign))
         })
+        .collect();
+    let here: Vec<(&cleis_core::Entry, &[Issue])> = split
+        .iter()
+        .filter(|(_, live, _)| !live.is_empty())
+        .map(|(e, live, _)| (*e, live.as_slice()))
+        .collect();
+    let ignored: Vec<(&cleis_core::Entry, &[Issue])> = split
+        .iter()
+        .filter(|(_, _, ign)| ign.iter().any(|i| matches(i, IssueKind::Any)))
+        .map(|(e, _, ign)| (*e, ign.as_slice()))
         .collect();
     let mut lines: Vec<Line> = vec![];
     let mut by_pw: std::collections::HashMap<[u8; 32], usize> = Default::default();
@@ -751,13 +791,70 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
             .child(head_cell(0., "Problem"))
             .child(head_cell(WHERE_W, "Where"))
             .child(head_cell(CHANGED_W, "Last changed"))
-            .child(head_cell(ACT_W, "")),
+            .child(head_cell(ACT_W, ""))
+            .child(div().w(px(MORE_W)).flex_none()),
     );
     for l in shown.iter().take(200) {
         table = table.child(line_row(s, l, t, cx));
         if l.items.len() > 1 && ui.open.contains(&l.first().id) {
             for (e, is) in &l.items {
                 table = table.child(kid_row(s, e, is, t, cx));
+            }
+        }
+    }
+    // D-259 (mockup 79d): the ignored lines, in a section folded under the list.
+    if !ignored.is_empty() {
+        let unfolded = s.prefs.folded_sections.contains(IGNORED_OPEN);
+        table = table.child(
+            div()
+                .id("health-ignored")
+                .h(px(36.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(t.line)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .text_size(TEXT_SM)
+                .font_weight(W_MEDIUM)
+                .text_color(t.text_muted)
+                .child(
+                    div()
+                        .w(px(LEAD_W))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .child(icon(
+                            if unfolded { "chevron" } else { "chevronR" },
+                            13.,
+                            t.text_muted,
+                        )),
+                )
+                .child(icon("eyeOff", 13., t.text_muted))
+                .child(tr("Ignored"))
+                .child(
+                    div()
+                        .text_color(t.text_faint)
+                        .font_weight(W_REGULAR)
+                        .child(ignored.len().to_string()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.update_prefs(
+                        move |p| {
+                            if !p.folded_sections.remove(IGNORED_OPEN) {
+                                p.folded_sections.insert(IGNORED_OPEN.to_owned());
+                            }
+                        },
+                        cx,
+                    );
+                }))
+                .test_support(),
+        );
+        if unfolded {
+            for (e, is) in &ignored {
+                table = table.child(ignored_row(s, e, is, t, cx));
             }
         }
     }
@@ -1191,6 +1288,9 @@ fn line_row(s: &Session, l: &Line, t: &Tokens, cx: &mut Context<CleisApp>) -> An
         }
     }
     let password = issues.iter().any(|i| !matches!(i, Issue::NoTwoFactor));
+    // D-259: the problem "Ignore" accepts: the line's worst one shown.
+    let main = issues.iter().copied().find(|i| matches(i, IssueKind::Any));
+    let ids: Vec<EntryId> = l.items.iter().map(|(e, _)| e.id).collect();
     div()
         .id(SharedString::from(format!("hline-{first}")))
         .min_h(px(44.))
@@ -1262,33 +1362,250 @@ fn line_row(s: &Session, l: &Line, t: &Tokens, cx: &mut Context<CleisApp>) -> An
                 .text_color(t.text_muted)
                 .child(crate::format::date(l.oldest())),
         )
-        .child(div().w(px(ACT_W)).flex_none().px(px(8.)).child(if group {
-            button(
-                SharedString::from(format!("hgroup-{first}")),
+        .child(
+            div()
+                .w(px(ACT_W))
+                .flex_none()
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(if group {
+                    button(
+                        SharedString::from(format!("hgroup-{first}")),
+                        t,
+                        BtnKind::Default,
+                        true,
+                    )
+                    .child(tr("Change…"))
+                    .tooltip(tip(
+                        "Change each one: a new password for each item, one after the other",
+                    ))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.health_change_group(first, window, cx);
+                    }))
+                    .test_support()
+                    .into_any_element()
+                } else {
+                    change_btn(
+                        s,
+                        first,
+                        if password { "Change" } else { "Add 2FA" },
+                        password,
+                        t,
+                        cx,
+                    )
+                })
+                // D-259 (mockup 79d): the line's problem accepted.
+                .when_some(main, |d, i| {
+                    let ids = ids.clone();
+                    d.child(
+                        icon_button(
+                            SharedString::from(format!("hignore-{first}")),
+                            t,
+                            "eyeOff",
+                            true,
+                        )
+                        .tooltip(crate::ui::tip(crate::trf!("Ignore {}", issue_word(&i))))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.ignore_health(&ids, Some(i), cx);
+                        }))
+                        .test_support(),
+                    )
+                }),
+        )
+        .child(line_more(s, first, &ids, main, t, cx))
+        .test_support()
+        .into_any_element()
+}
+
+/// D-259: the word of a problem in "Ignore …" (no count).
+fn issue_word(i: &Issue) -> String {
+    match i {
+        Issue::Reused { .. } => tr("Reused").to_owned(),
+        _ => issue_name(i),
+    }
+}
+
+/// D-259 (mockup 79d): a line's ⋯ and its menu: Ignore its problem, Ignore all, Open the item.
+fn line_more(
+    s: &Session,
+    first: EntryId,
+    ids: &[EntryId],
+    main: Option<Issue>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let open = s.health.line_menu == Some(first);
+    let menu = open.then(|| {
+        let mut m = menu_box(t).relative().w(px(220.));
+        if let Some(i) = main {
+            let ids = ids.to_vec();
+            m = m.child(
+                menu_item(
+                    "hm-ignore",
+                    t,
+                    Some("eyeOff"),
+                    crate::trf!("Ignore {}", issue_word(&i)),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ignore_health(&ids, Some(i), cx);
+                }))
+                .test_support(),
+            );
+        }
+        let all = ids.to_vec();
+        m = m
+            .child(
+                menu_item("hm-ignore-all", t, Some("eyeOff"), tr("Ignore all"), false)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.ignore_health(&all, None, cx);
+                    }))
+                    .test_support(),
+            )
+            .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+            .child(
+                menu_item("hm-open", t, Some("external"), tr("Open the item"), false)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(s) = this.session() {
+                            s.health.line_menu = None;
+                        }
+                        this.fix_from_health(first, false, window, cx);
+                    }))
+                    .test_support(),
+            );
+        popup_below(
+            drop_in(m.occlude().on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                if let Some(s) = this.session() {
+                    s.health.line_menu = None;
+                }
+                cx.notify();
+            }))),
+            CONTROL_SM,
+        )
+    });
+    div()
+        .w(px(MORE_W))
+        .flex_none()
+        .relative()
+        .child(
+            icon_button(
+                SharedString::from(format!("hmore-{first}")),
                 t,
-                BtnKind::Default,
+                "more",
                 true,
             )
-            .child(tr("Change…"))
-            .tooltip(tip(
-                "Change each one: a new password for each item, one after the other",
-            ))
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .tooltip(crate::ui::tip(tr("More")))
+            .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.health_change_group(first, window, cx);
+                if let Some(s) = this.session() {
+                    s.health.line_menu = if s.health.line_menu == Some(first) {
+                        None
+                    } else {
+                        Some(first)
+                    };
+                }
+                cx.notify();
             }))
-            .test_support()
-            .into_any_element()
-        } else {
-            change_btn(
-                s,
-                first,
-                if password { "Change" } else { "Add 2FA" },
-                password,
-                t,
-                cx,
-            )
-        }))
+            .test_support(),
+        )
+        .children(menu)
+}
+
+/// D-259 (mockup 79d): an item whose problems were ignored, faint, with "Stop ignoring".
+fn ignored_row(
+    s: &Session,
+    e: &cleis_core::Entry,
+    issues: &[Issue],
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let id = e.id;
+    let (vault, folder) = s.folder_label(e.space, true);
+    let place = if vault.is_empty() {
+        folder
+    } else {
+        format!("{vault} › {folder}")
+    };
+    let shown: Vec<Issue> = issues
+        .iter()
+        .copied()
+        .filter(|i| matches(i, IssueKind::Any))
+        .collect();
+    div()
+        .id(SharedString::from(format!("hignored-{id}")))
+        .min_h(px(44.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .opacity(0.6)
+                .child(div().w(px(LEAD_W)).flex_none())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(logos(t, &[(e, issues)]))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(div().font_weight(W_MEDIUM).truncate().child(e.name.clone()))
+                                .child(sub_line(s, e, t)),
+                        ),
+                )
+                .child(problem_cell(&shown, t, false))
+                .child(
+                    div()
+                        .w(px(WHERE_W))
+                        .flex_none()
+                        .px(px(8.))
+                        .text_color(t.text_muted)
+                        .truncate()
+                        .child(place),
+                )
+                .child(
+                    div()
+                        .w(px(CHANGED_W))
+                        .flex_none()
+                        .px(px(8.))
+                        .text_color(t.text_muted)
+                        .child(crate::format::date(e.password_changed)),
+                ),
+        )
+        .child(
+            div()
+                .w(px(ACT_W + MORE_W))
+                .flex_none()
+                .px(px(8.))
+                .flex()
+                .child(
+                    button(
+                        SharedString::from(format!("hunignore-{id}")),
+                        t,
+                        BtnKind::Default,
+                        true,
+                    )
+                    .child(tr("Stop ignoring"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.unignore_health(id, cx)))
+                    .test_support(),
+                ),
+        )
         .test_support()
         .into_any_element()
 }
@@ -1534,6 +1851,50 @@ impl CleisApp {
 
     /// Opens the item in the vault: with a new generated password (the old one stays in its
     /// history) when the password is the problem, on the 2FA key box otherwise.
+    /// D-259 (mockup 79d): the problem `kind` (`None`: all) of these items accepted, kept with
+    /// their password's date (a new password makes them problems again).
+    pub fn ignore_health(&mut self, ids: &[EntryId], kind: Option<Issue>, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.health.line_menu = None;
+        let dated: Vec<(String, i64)> = ids
+            .iter()
+            .filter_map(|id| s.entries.iter().find(|e| e.id == *id))
+            .map(|e| (e.id.to_string(), e.password_changed))
+            .collect();
+        let key = kind.map_or("all", |i| kind_key(&i)).to_owned();
+        self.update_prefs(
+            move |p| {
+                for (id, at) in dated {
+                    let x = p.health_ignored.entry(id).or_default();
+                    if x.password_at != at {
+                        x.kinds.clear();
+                        x.password_at = at;
+                    }
+                    if !x.kinds.contains(&key) {
+                        x.kinds.push(key.clone());
+                    }
+                }
+            },
+            cx,
+        );
+        if let Some(s) = self.session() {
+            s.toast = Some(tr("Ignored").into());
+        }
+        cx.notify();
+    }
+
+    /// D-259: an item's problems are problems again.
+    pub fn unignore_health(&mut self, id: EntryId, cx: &mut Context<Self>) {
+        let k = id.to_string();
+        self.update_prefs(
+            move |p| {
+                p.health_ignored.remove(&k);
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
     pub fn fix_from_health(
         &mut self,
         id: EntryId,

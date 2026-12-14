@@ -299,6 +299,22 @@ impl Profile {
     }
 }
 
+/// D-259 (mockup 79d): the problems of an item accepted in Health.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthIgnored {
+    /// The problems by name (`leaked`, `weak`, `reused`, `old`), or `all`.
+    pub kinds: Vec<String>,
+    /// The item's `password_changed` when they were ignored.
+    pub password_at: i64,
+}
+
+impl HealthIgnored {
+    /// The problem `kind` of an item whose password dates from `password_at` stays ignored.
+    pub fn covers(&self, kind: &str, password_at: i64) -> bool {
+        self.password_at == password_at && self.kinds.iter().any(|k| k == kind || k == "all")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -399,6 +415,10 @@ pub struct Preferences {
     /// (`blue`, `orange`…); a label not here takes its colour from its name.
     #[serde(default)]
     pub contact_label_colors: std::collections::BTreeMap<String, String>,
+    /// D-259 (mockup 79d): Health's problems accepted, by item id: which ones, and the date of
+    /// the password then (a password changed since makes them problems again).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub health_ignored: std::collections::BTreeMap<String, HealthIgnored>,
     /// The list's total cost per month rather than per year (a click on it, 28/11/2026).
     pub total_monthly: bool,
     /// Items of the same name in a folder on one line to unfold (D-123, mockups 53c–53e; on by
@@ -645,6 +665,8 @@ const GROUPS: &[&str] = &[
     "profile",
     // 10/12/2026: a label's colour chosen on one computer no longer takes back another's.
     "contact_label_colors",
+    // D-259: an item's problems ignored on one computer, another's on another.
+    "health_ignored",
 ];
 
 /// The settings by name, as saved (stamps left out); those of a group as `group.name`.
@@ -736,6 +758,7 @@ impl Default for Preferences {
             folder_lines: true,
             sign_in_labels: None,
             contact_label_colors: Default::default(),
+            health_ignored: Default::default(),
             total_monthly: false,
             group_names: true,
             search_all: true,

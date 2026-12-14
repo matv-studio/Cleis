@@ -273,6 +273,9 @@ pub fn default_contact_columns() -> Vec<ColumnDef> {
         col(t, "website", "Website", ColumnKind::Url, false, 8),
         col(t, "notes", "Notes", ColumnKind::Text, false, 9),
         col(t, "folder", "Folder", ColumnKind::Text, false, 10),
+        // D-252 (mockup 79a): what each person does, apart from the labels; shown from
+        // Columns (the list of a vault already set keeps its width).
+        col(t, "trades", "Trades", ColumnKind::Text, false, 11),
     ]
 }
 

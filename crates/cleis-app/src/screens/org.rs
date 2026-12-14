@@ -6961,6 +6961,101 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                 }
             }
         }
+        // Mockup 79a (D-252): trades in the sidebar, the list filtered by one, its box.
+        "contact-trades" | "contact-trade-menu" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Contacts;
+                let shown = super::contact_fields::demo(s);
+                let trades = [
+                    ["Editor", "Colorist"],
+                    ["Editor", "Director"],
+                    ["Sound engineer", "Editor"],
+                    ["Actor", "Director"],
+                ];
+                for (k, c) in s
+                    .contacts
+                    .iter_mut()
+                    .filter(|c| c.kind == cleis_core::contact::ContactKind::Person)
+                    .enumerate()
+                {
+                    let pick = trades[k % trades.len()];
+                    if Some(c.id) == shown {
+                        c.trades
+                            .extend(["Editor".to_owned(), "Colorist".to_owned()]);
+                    } else {
+                        c.trades.extend(pick.iter().map(|x| (*x).to_owned()));
+                    }
+                    let _ = s.vault.put_contact(c);
+                }
+                for (t, colour) in [
+                    ("Editor", "blue"),
+                    ("Colorist", "purple"),
+                    ("Director", "orange"),
+                    ("Sound engineer", "green"),
+                ] {
+                    s.prefs
+                        .contact_label_colors
+                        .insert(super::contact_labels::trade_key(t), colour.to_owned());
+                }
+                s.contacts_ui.filter = super::contacts::ContactFilter::Label(
+                    super::contact_labels::trade_key("Editor"),
+                );
+                s.selected_contact = shown;
+                if m == "contact-trade-menu" {
+                    s.contacts_ui.menu = Some(super::contacts::ContactMenu::AddTrade);
+                }
+                // The contact's bottom: its Trades and Labels.
+                s.scrolls
+                    .handle("contact-body")
+                    .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-2000.)));
+                s.refilter();
+            }
+        }
+        // Mockup 79d (D-259): a weak item ignored, the Ignored section unfolded; a line's menu.
+        "health-ignored" | "health-ignore-menu" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Health;
+                let (findings, _) = cleis_core::health::scan(
+                    &s.entries,
+                    &cleis_core::health::Policy::default(),
+                    cleis_core::now(),
+                );
+                let weak: Vec<cleis_core::EntryId> = findings
+                    .iter()
+                    .filter(|f| f.issues.contains(&cleis_core::health::Issue::Weak))
+                    .map(|f| f.entry)
+                    .collect();
+                if let Some(first) = weak.first()
+                    && let Some(e) = s.entries.iter().find(|e| e.id == *first)
+                {
+                    s.prefs.health_ignored.insert(
+                        e.id.to_string(),
+                        cleis_core::settings::HealthIgnored {
+                            kinds: vec!["weak".into()],
+                            password_at: e.password_changed,
+                        },
+                    );
+                }
+                if m == "health-ignored" {
+                    s.prefs
+                        .folded_sections
+                        .insert("health-ignored-open".to_owned());
+                } else {
+                    // A weak item on a line of its own (not a shared password).
+                    s.health.line_menu = findings
+                        .iter()
+                        .filter(|f| {
+                            f.issues.contains(&cleis_core::health::Issue::Weak)
+                                && !f
+                                    .issues
+                                    .iter()
+                                    .any(|i| matches!(i, cleis_core::health::Issue::Reused { .. }))
+                        })
+                        .map(|f| f.entry)
+                        .next_back();
+                }
+            }
+        }
         // Mockups 48e, 48f: a contact's type menu, its birthday's calendar.
         "kind-menu" | "birthday-cal" => {
             if let Some(s) = app.session() {

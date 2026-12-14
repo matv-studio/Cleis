@@ -165,6 +165,56 @@ pub fn add_field(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp
                 ),
         );
     } else {
+        // D-252 (mockup 79b): the contact's own fields it does not show (E-mail and Phone
+        // always show).
+        let id = c.id;
+        let builtin: Vec<(&str, &str, &str, u8)> = [
+            ("ct-builtin-address", "pin", "Address", 0u8),
+            ("ct-builtin-website", "globe", "Website", 1),
+            ("ct-builtin-birthday", "calendar", "Birthday", 2),
+        ]
+        .into_iter()
+        .filter(|(_, _, _, k)| match k {
+            0 => c.addresses.is_empty(),
+            1 => c.urls.is_empty(),
+            _ => !super::contacts::birthday_shown(s, c),
+        })
+        .collect();
+        if !builtin.is_empty() {
+            for (mid, ico, name, k) in builtin {
+                menu = menu.child(
+                    menu_item(mid, t, Some(ico), tr(name), false)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(s) = this.session() {
+                                s.contacts_ui.menu = None;
+                            }
+                            match k {
+                                0 => this.add_contact_row(
+                                    id,
+                                    cleis_core::contact_edit::List::Address,
+                                    cx,
+                                ),
+                                1 => this.add_contact_row(
+                                    id,
+                                    cleis_core::contact_edit::List::Url,
+                                    cx,
+                                ),
+                                _ => {
+                                    if let Some(s) = this.session() {
+                                        s.contacts_ui.added_birthday = Some(id);
+                                        s.contacts_ui.focus_next =
+                                            Some(cleis_core::contact_edit::Field::Birthday);
+                                        s.contacts_ui.editor = None;
+                                    }
+                                    cx.notify();
+                                }
+                            }
+                        }))
+                        .test_support(),
+                );
+            }
+            menu = menu.child(menu_sep(t));
+        }
         let others = other_fields(s, c);
         if !others.is_empty() {
             menu = menu.child(menu_head(t, tr("Fields")));
@@ -245,9 +295,14 @@ impl CleisApp {
             &name,
             window,
             move |this, input, ev: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
+                // D-252: Enter, or leaving the box (no Enter needed), makes the field.
+                if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                     let n = input.read(cx).value().trim().to_owned();
-                    if !n.is_empty() {
+                    let still = this
+                        .session()
+                        .and_then(|s| s.contacts_ui.new_field.as_ref())
+                        .is_some_and(|nf| nf.name == *input);
+                    if !n.is_empty() && still {
                         this.add_contact_field(&n, k2.clone(), window, cx);
                     }
                 }
@@ -276,6 +331,8 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         s.contacts_ui.menu = None;
         s.contacts_ui.new_field = None;
+        // D-252: the keyboard goes to its value.
+        s.contacts_ui.focus_custom = Some(id.clone());
         match &mut s.contacts_ui.added_fields {
             Some((c, v)) if *c == cid => {
                 if !v.contains(&id) {

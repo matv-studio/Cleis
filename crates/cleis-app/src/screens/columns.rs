@@ -174,7 +174,13 @@ fn col_row(c: &ColumnDef, i: usize, t: &Tokens, cx: &mut Context<CleisApp>) -> i
                     .group_hover("colrow", |s| s.visible())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.delete_column(table, &del_id, cx);
+                        // D-252: a contacts field is deleted for everyone here, asked first
+                        // when contacts have a value.
+                        if table == Table::Contacts {
+                            this.ask_delete_contact_field(del_id.clone(), cx);
+                        } else {
+                            this.delete_column(table, &del_id, cx);
+                        }
                     }))
                     .test_support(),
             )

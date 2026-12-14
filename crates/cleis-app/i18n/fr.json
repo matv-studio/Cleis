@@ -3721,5 +3721,19 @@
   "Allow the leak check (Have I Been Pwned)": "Autoriser la vérification des fuites (Have I Been Pwned)",
   "Drop a CSV, JSON, XML or HTML file here": "Déposez un fichier CSV, JSON, XML ou HTML ici",
   "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV); Bitwarden (CSV or JSON); KeePass, SafeInCloud, Sticky Password, Password Safe (XML); KeePass, Clipperz, a table saved as a web page (HTML)": "Notion, Excel, Google Sheets, 1Password, Chrome, Firefox (CSV) ; Bitwarden (CSV ou JSON) ; KeePass, SafeInCloud, Sticky Password, Password Safe (XML) ; KeePass, Clipperz, un tableau enregistré en page web (HTML)",
-  "A field for this person": "Un champ pour cette personne"
+  "A field for this person": "Un champ pour cette personne",
+  "Remove from this person": "Retirer de cette personne",
+  "Trades": "Métiers",
+  "Remove trade": "Retirer le métier",
+  "Add trade": "Ajouter un métier",
+  "Find or make a trade": "Trouver ou créer un métier",
+  "Delete trade…": "Supprimer le métier…",
+  "Delete the trade “{}”?": "Supprimer le métier « {} » ?",
+  "Delete trade": "Supprimer le métier",
+  "Trade deleted · Ctrl+Z to undo": "Métier supprimé · Ctrl+Z pour annuler",
+  "Ignore {}": "Ignorer {}",
+  "Ignore all": "Tout ignorer",
+  "Open the item": "Ouvrir l'élément",
+  "Ignored": "Ignorés",
+  "Stop ignoring": "Ne plus ignorer"
 }

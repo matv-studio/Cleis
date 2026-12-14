@@ -101,6 +101,8 @@ pub enum Target {
     BirthDay,
     Notes,
     Labels,
+    /// D-252: what the person does (a "Trade" / "Métier" column).
+    Trades,
     /// The label of the values of a Google slot ("E-mail 1 - Label" for "E-mail 1 - Value").
     LabelOf(String),
     /// A custom field of this name: made, or the contacts column of the same name. Only when
@@ -154,6 +156,7 @@ impl Target {
             Target::BirthDay => "Birthday · day".into(),
             Target::Notes => "Notes".into(),
             Target::Labels => "Labels".into(),
+            Target::Trades => "Trades".into(),
             Target::LabelOf(_) => "Label of the values beside".into(),
             Target::Field(name) => format!("Custom field · {name}"),
             Target::NoteLine(name) => format!("Notes · {name}"),
@@ -215,6 +218,7 @@ pub fn targets() -> Vec<Target> {
         Target::Anniversary,
         Target::Notes,
         Target::Labels,
+        Target::Trades,
     ]);
     v
 }
@@ -483,6 +487,8 @@ fn known(header: &str) -> Option<Target> {
         }
         "categories" | "categorie" | "category" | "labels" | "label" | "group membership"
         | "groups" | "groupes" | "groupe" | "etiquettes" | "tags" => Target::Labels,
+        "trade" | "trades" | "metier" | "metiers" | "corps de metier" | "skills" | "skill"
+        | "competences" => Target::Trades,
         "url" | "linkedin" | "profile url" | "linkedin url" => Target::Website {
             label: "Work".into(),
             group: None,
@@ -1084,6 +1090,14 @@ pub fn build(p: &Preview, space: SpaceId, cols: &mut Vec<ColumnDef>) -> ContactI
                         }
                         if f == "starred" {
                             c.favorite = true;
+                        }
+                    }
+                }
+                Target::Trades => {
+                    for l in v.split([';', ',']) {
+                        let l = l.trim();
+                        if !l.is_empty() {
+                            c.trades.insert(l.to_owned());
                         }
                     }
                 }

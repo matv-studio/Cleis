@@ -17,6 +17,8 @@ pub struct ContactEditor {
     pub notes: Entity<TextareaState>,
     /// New label typed in the inspector (Labels › +).
     pub label: Entity<InputState>,
+    /// D-252: a trade typed in the inspector (Trades › +).
+    pub trade: Entity<InputState>,
     pub errors: HashMap<Field, SharedString>,
     /// Boxes of the custom fields the contact shows (14/12/2026: chosen per person, those it
     /// fills and those added since it was opened).
@@ -134,6 +136,32 @@ impl CleisApp {
         {
             s.contacts_ui.added_fields = None;
         }
+        let focus = s.contacts_ui.focus_next.take();
+        let focus_custom = s.contacts_ui.focus_custom.take();
+        // D-252 (14/12/2026): a row left empty goes away when a contact is opened, existing
+        // contacts included (not the row just added to be typed in).
+        if focus.is_none()
+            && let Some(c) = s.contacts.iter_mut().find(|c| c.id == id)
+        {
+            let before = (
+                c.emails.len(),
+                c.phones.len(),
+                c.addresses.len(),
+                c.urls.len(),
+            );
+            contact_edit::drop_empty_rows(c);
+            if before
+                != (
+                    c.emails.len(),
+                    c.phones.len(),
+                    c.addresses.len(),
+                    c.urls.len(),
+                )
+            {
+                c.updated = cleis_core::now();
+                let _ = s.vault.put_contact(c);
+            }
+        }
         let Some(c) = s.contacts.iter().find(|c| c.id == id) else {
             return;
         };
@@ -143,8 +171,9 @@ impl CleisApp {
             Field::Company,
             Field::Birthday,
         ];
-        fields.extend((0..c.emails.len()).map(Field::Email));
-        fields.extend((0..c.phones.len()).map(Field::Phone));
+        // E-mail and Phone always show a box (an empty one adds the first row).
+        fields.extend((0..c.emails.len().max(1)).map(Field::Email));
+        fields.extend((0..c.phones.len().max(1)).map(Field::Phone));
         fields.extend((0..c.addresses.len()).map(Field::Address));
         fields.extend((0..c.urls.len()).map(Field::Url));
         let values: Vec<(Field, String)> = fields
@@ -163,7 +192,6 @@ impl CleisApp {
                 (col, v)
             })
             .collect();
-        let focus = s.contacts_ui.focus_next.take();
         let mut inputs = HashMap::new();
         let mut subs = vec![];
         for (f, v) in values {
@@ -192,11 +220,20 @@ impl CleisApp {
             let cid = col.id.clone();
             subs.push(
                 cx.subscribe_in(&st, window, move |this, _, ev: &InputEvent, _, cx| {
-                    if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                        this.commit_contact_custom(&cid, cx);
+                    match ev {
+                        InputEvent::PressEnter { .. } => this.commit_contact_custom(&cid, cx),
+                        // D-252: a field left empty goes away.
+                        InputEvent::Blur => {
+                            this.commit_contact_custom(&cid, cx);
+                            this.drop_added_if_empty(&cid, cx);
+                        }
+                        _ => {}
                     }
                 }),
             );
+            if focus_custom.as_ref() == Some(&col.id) {
+                st.update(cx, |st, cx| st.focus(window, cx));
+            }
             custom.push((col, st));
         }
         let notes = cx.new(|cx| {
@@ -219,12 +256,25 @@ impl CleisApp {
                 }
             }),
         );
+        let trade =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find or make a trade")));
+        subs.push(
+            cx.subscribe_in(&trade, window, |this, input, ev: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { .. } = ev {
+                    let text = input.read(cx).value().trim().to_owned();
+                    if !text.is_empty() {
+                        this.add_tag(&crate::screens::contact_labels::trade_key(&text), cx);
+                    }
+                }
+            }),
+        );
         if let Phase::Main(s) = &mut self.phase {
             s.contacts_ui.editor = Some(ContactEditor {
                 contact: id,
                 inputs,
                 notes,
                 label,
+                trade,
                 errors: HashMap::new(),
                 custom,
                 custom_errors: HashMap::new(),
@@ -233,6 +283,95 @@ impl CleisApp {
                 _subs: subs,
             });
         }
+    }
+
+    /// D-252: a field added to the shown contact and left empty is no longer shown.
+    fn drop_added_if_empty(&mut self, col: &cleis_core::ColumnId, cx: &mut Context<Self>) {
+        let Phase::Main(s) = &mut self.phase else {
+            return;
+        };
+        let Some(id) = s.contacts_ui.editor.as_ref().map(|e| e.contact) else {
+            return;
+        };
+        let filled = s
+            .contacts
+            .iter()
+            .any(|c| c.id == id && c.fields.contains_key(col));
+        if let Some((c, v)) = s.contacts_ui.added_fields.as_mut()
+            && *c == id
+            && !filled
+        {
+            v.retain(|x| x != col);
+            cx.notify();
+        }
+    }
+
+    /// D-252 (14/12/2026): Tab (Shift+Tab) in the contact's boxes goes to the next (previous)
+    /// box shown; in the name of a new field, makes the field and goes to its value. Returns
+    /// false when no box of the contact has the keyboard.
+    pub fn contact_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Phase::Main(s) = &self.phase else {
+            return false;
+        };
+        if let Some(nf) = s.contacts_ui.new_field.as_ref()
+            && gpui_kit::Focusable::focus_handle(nf.name.read(cx), cx).is_focused(window)
+        {
+            let name = nf.name.read(cx).value().trim().to_owned();
+            let kind = nf.kind.clone();
+            if !name.is_empty() {
+                self.add_contact_field(&name, kind, window, cx);
+            }
+            return true;
+        }
+        let Some(ed) = s.contacts_ui.editor.as_ref() else {
+            return false;
+        };
+        let Some(c) = s.contacts.iter().find(|c| c.id == ed.contact) else {
+            return false;
+        };
+        let mut order: Vec<gpui_kit::FocusHandle> = vec![];
+        let push = |f: Field, order: &mut Vec<gpui_kit::FocusHandle>| {
+            if let Some(st) = ed.inputs.get(&f) {
+                order.push(gpui_kit::Focusable::focus_handle(st.read(cx), cx));
+            }
+        };
+        for f in [Field::Name, Field::JobTitle, Field::Company] {
+            push(f, &mut order);
+        }
+        for i in 0..c.emails.len().max(1) {
+            push(Field::Email(i), &mut order);
+        }
+        for i in 0..c.phones.len().max(1) {
+            push(Field::Phone(i), &mut order);
+        }
+        for i in 0..c.addresses.len() {
+            push(Field::Address(i), &mut order);
+        }
+        for i in 0..c.urls.len() {
+            push(Field::Url(i), &mut order);
+        }
+        if crate::screens::contacts::birthday_shown(s, c) {
+            push(Field::Birthday, &mut order);
+        }
+        let shown = crate::screens::contact_fields::shown_fields(s, c);
+        for (col, st) in &ed.custom {
+            if shown.iter().any(|x| x.id == col.id) {
+                order.push(gpui_kit::Focusable::focus_handle(st.read(cx), cx));
+            }
+        }
+        order.push(gpui_kit::Focusable::focus_handle(ed.notes.read(cx), cx));
+        let Some(at) = order.iter().position(|h| h.is_focused(window)) else {
+            return false;
+        };
+        let next = if back {
+            at.checked_sub(1)
+        } else {
+            Some(at + 1).filter(|n| *n < order.len())
+        };
+        if let Some(n) = next {
+            window.focus(&order[n], cx);
+        }
+        true
     }
 
     fn on_contact_event(&mut self, f: Field, ev: &InputEvent, cx: &mut Context<Self>) {
@@ -244,7 +383,21 @@ impl CleisApp {
                     ed.dirty.insert(f);
                 }
             }
-            InputEvent::PressEnter { .. } | InputEvent::Blur => self.commit_contact_field(f, cx),
+            InputEvent::PressEnter { .. } => self.commit_contact_field(f, cx),
+            InputEvent::Blur => {
+                self.commit_contact_field(f, cx);
+                // D-252: Birthday added and left empty goes away.
+                if f == Field::Birthday
+                    && let Phase::Main(s) = &mut self.phase
+                    && let Some(id) = s.contacts_ui.added_birthday
+                    && s.contacts
+                        .iter()
+                        .any(|c| c.id == id && c.birthday.is_none())
+                {
+                    s.contacts_ui.added_birthday = None;
+                    cx.notify();
+                }
+            }
             InputEvent::Focus => {}
         }
     }
@@ -398,7 +551,12 @@ impl CleisApp {
     }
 
     pub fn add_label(&mut self, text: &str, cx: &mut Context<Self>) {
-        let label = text.trim().to_owned();
+        self.add_tag(text.trim(), cx);
+    }
+
+    /// A label, or a trade (D-252: its key), put on the shown contact.
+    pub fn add_tag(&mut self, key: &str, cx: &mut Context<Self>) {
+        let label = key.trim().to_owned();
         let Some(id) = self.shown_contact() else {
             return;
         };
@@ -411,8 +569,13 @@ impl CleisApp {
         }
         self.update_contact(
             id,
-            |c| {
-                c.labels.insert(label);
+            move |c| {
+                let name = crate::screens::contact_labels::name_of(&label)
+                    .trim()
+                    .to_owned();
+                if !name.is_empty() {
+                    crate::screens::contact_labels::tags_mut(c, &label).insert(name);
+                }
                 None
             },
             cx,

@@ -1164,6 +1164,14 @@ fn contacts_edit_merge_delete(cx: &mut TestAppContext) {
         w.input("+41791234567", cx);
         w.press("enter", cx);
     });
+    // D-252: the labels at the bottom of the contact.
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "contact-body",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-3000.))),
+            cx,
+        )
+    });
     act(cx, h, |w, cx| w.click("add-label", cx));
     act(cx, h, |w, cx| {
         w.input("VIP", cx);
@@ -8707,6 +8715,220 @@ fn contact_fields_chosen_per_person(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, &format!("ccustom-{}", langs.0)));
 }
 
+/// Mockup 79d (D-259): a problem ignored leaves the list for the folded "Ignored" section,
+/// kept with its password's date; "Stop ignoring" brings it back.
+#[gpui_kit::test]
+fn health_problem_ignored_and_back(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Health", cx));
+    act(cx, h, |w, cx| w.click("st-weak", cx));
+    let weak = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (findings, _) = cleis_core::health::scan(
+            &s.entries,
+            &cleis_core::health::Policy::default(),
+            cleis_core::now(),
+        );
+        findings
+            .iter()
+            .filter(|f| {
+                f.issues == vec![cleis_core::health::Issue::Weak]
+                    || f.issues
+                        == vec![
+                            cleis_core::health::Issue::Weak,
+                            cleis_core::health::Issue::NoTwoFactor,
+                        ]
+            })
+            .map(|f| f.entry)
+            .collect::<Vec<_>>()
+    });
+    let id = *weak
+        .iter()
+        .find(|x| window_has(cx, h, &format!("hline-{x}")))
+        .expect("a weak line");
+    act(cx, h, |w, cx| w.click(format!("hignore-{id}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let x = &s.prefs.health_ignored[&id.to_string()];
+        assert_eq!(x.kinds, vec!["weak".to_owned()]);
+    });
+    assert!(
+        !window_has(cx, h, &format!("hline-{id}")),
+        "out of the list"
+    );
+    assert!(window_has(cx, h, "health-ignored"), "the Ignored section");
+    assert!(!window_has(cx, h, &format!("hignored-{id}")), "folded");
+    act(cx, h, |w, cx| w.click("health-ignored", cx));
+    assert!(window_has(cx, h, &format!("hignored-{id}")), "unfolded");
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.prefs.folded_sections.contains("health-ignored-open"),
+            "kept"
+        );
+    });
+    act(cx, h, |w, cx| w.click(format!("hunignore-{id}"), cx));
+    assert!(window_has(cx, h, &format!("hline-{id}")), "a problem again");
+    // Ignore all, from the line's menu.
+    act(cx, h, |w, cx| w.click(format!("hmore-{id}"), cx));
+    act(cx, h, |w, cx| w.click("hm-ignore-all", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.prefs.health_ignored[&id.to_string()].kinds,
+            vec!["all".to_owned()]
+        );
+    });
+    // A new password: its problems count again.
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let e = s.entries.iter_mut().find(|e| e.id == id).unwrap();
+        e.password_changed += 1;
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    assert!(
+        window_has(cx, h, &format!("hline-{id}")),
+        "changed since: shown"
+    );
+}
+
+/// Mockups 79a, 79b (D-252): E-mail and Phone always show a box, an empty field goes away,
+/// Tab goes to the next box, Address added from "Add a field"; trades like labels, apart.
+#[gpui_kit::test]
+fn contact_default_boxes_tab_and_trades(cx: &mut TestAppContext) {
+    use cleis_core::contact_edit::Field;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let who = app.update(cx, |a, cx| {
+        let id = {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.contacts
+                .iter()
+                .find(|c| c.kind == cleis_core::contact::ContactKind::Person)
+                .unwrap()
+                .id
+        };
+        // A person with nothing filled, and an empty row left by an older version.
+        a.update_contact(
+            id,
+            |c| {
+                c.emails.clear();
+                c.phones.clear();
+                c.addresses.clear();
+                c.urls = vec![cleis_core::contact::Labeled::new("Work", String::new())];
+                c.birthday = None;
+                None
+            },
+            cx,
+        );
+        id
+    });
+    act(cx, h, |w, cx| w.click(format!("c-{who}"), cx));
+    assert!(window_has(cx, h, "edit-email-0"), "E-mail always");
+    assert!(window_has(cx, h, "edit-phone-0"), "Phone always");
+    assert!(!window_has(cx, h, "edit-address-0"), "no empty Address");
+    assert!(!window_has(cx, h, "edit-website-0"), "no empty Website");
+    assert!(!window_has(cx, h, "edit-birthday"), "no empty Birthday");
+    let urls = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.contacts.iter().find(|c| c.id == who).unwrap().urls.len()
+        })
+    };
+    assert_eq!(urls(cx), 0, "the empty row of an existing contact is gone");
+    // Typed in the empty box: the first address made, no Enter needed (Tab leaves the box).
+    act(cx, h, |w, _| w.activate_window());
+    act(cx, h, |w, cx| {
+        w.click("edit-email-0", cx);
+        w.input("dana@example-mail.com", cx);
+        w.press("tab", cx);
+    });
+    let focused = |cx: &mut TestAppContext, f: Field| {
+        cx.update_window(h.into(), |_, w, cx| {
+            app.update(cx, |a, cx| {
+                let Phase::Main(s) = &a.phase else { panic!() };
+                s.contacts_ui.editor.as_ref().is_some_and(|ed| {
+                    ed.inputs.get(&f).is_some_and(|i| {
+                        gpui_kit::Focusable::focus_handle(i.read(cx), cx).is_focused(w)
+                    })
+                })
+            })
+        })
+        .unwrap()
+    };
+    assert!(focused(cx, Field::Phone(0)), "Tab goes to the phone");
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.contacts.iter().find(|c| c.id == who).unwrap();
+        assert_eq!(c.emails.len(), 1);
+        assert_eq!(c.emails[0].value, "dana@example-mail.com");
+    });
+    act(cx, h, |w, cx| w.press("shift-tab", cx));
+    assert!(focused(cx, Field::Email(0)), "Shift+Tab goes back");
+    // "Add a field" › Address: its box, then left empty, gone.
+    let down = |cx: &mut TestAppContext| {
+        act(cx, h, |w, cx| {
+            w.scroll(
+                "contact-body",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-3000.),
+                )),
+                cx,
+            )
+        })
+    };
+    down(cx);
+    act(cx, h, |w, cx| w.click("ct-add-field", cx));
+    act(cx, h, |w, cx| w.click("ct-builtin-address", cx));
+    assert!(window_has(cx, h, "edit-address-0"));
+    act(cx, h, |w, cx| w.click("edit-email-0", cx));
+    assert!(!window_has(cx, h, "edit-address-0"), "left empty: gone");
+    // Trades: added in their box, listed in the sidebar apart from the labels.
+    down(cx);
+    act(cx, h, |w, cx| w.click("add-trade", cx));
+    act(cx, h, |w, cx| {
+        w.input("Colorist", cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s.contacts.iter().find(|c| c.id == who).unwrap();
+        assert!(c.trades.contains("Colorist"));
+        assert!(!c.labels.contains("Colorist"), "not a label");
+    });
+    assert!(
+        window_has(cx, h, "cf-label-trade:Colorist"),
+        "in the sidebar"
+    );
+    act(cx, h, |w, cx| w.click("cf-label-trade:Colorist", cx));
+    let listed = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::contacts::listed(s)
+            .iter()
+            .map(|c| c.id)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(listed, vec![who], "the trade shows its contacts");
+    // Its colour, chosen like a label's.
+    app.update(cx, |a, cx| {
+        a.set_contact_label_color("trade:Colorist", "purple", cx)
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.prefs
+                .contact_label_colors
+                .get("trade:Colorist")
+                .map(String::as_str),
+            Some("purple")
+        );
+    });
+}
+
 /// Rows ticked by their boxes (30/11/2026): one by one, with Shift, all; duplicated, deleted.
 #[gpui_kit::test]
 fn table_rows_ticked_duplicated_deleted(cx: &mut TestAppContext) {
@@ -15305,7 +15527,8 @@ fn audit_probes_hold(cx: &mut TestAppContext) {
     has("Favorites chosen (true), Back -> tab Contacts, filter back to All: true");
     has("NAV health-filter: Back -> tab Health, issue shown Any");
     has("Back -> viewer still open false, tab Library, same page true");
-    has("-> 26 (deleted) -> 27 after Ctrl+Z");
+    // D-260: one column more (Trades).
+    has("-> 27 (deleted) -> 28 after Ctrl+Z");
     has("UNDO across-tabs: contacts 9 -> 10 (new contact) ; Ctrl+Z in the Vault -> contacts 10");
     assert!(!out.contains("\"cx-role-admin\""), "{out}");
     has("still shown false");
@@ -16818,10 +17041,22 @@ fn contact_field_deleted_and_label_colour_shared(cx: &mut TestAppContext) {
     });
     let row = format!("cfield-{}", field.0);
     act(cx, h, |w, cx| w.hover(row.clone(), cx));
+    // Mockup 79b (D-252): "–" takes the field off this person only.
     act(cx, h, |w, cx| {
-        w.click(format!("cfield-delete-{}", field.0), cx)
+        w.click(format!("cfield-remove-{}", field.0), cx)
     });
-    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.columns.iter().any(|c| c.id == field), "the field stays");
+        let c = s.contacts.iter().find(|c| c.id == camille).unwrap();
+        assert!(!c.fields.contains_key(&field), "off this person");
+    });
+    assert!(!window_has(cx, h, &row), "no longer shown on the person");
+    // Deleting it for everyone is in Columns (asked first when a contact has a value; none
+    // has now).
+    let f2 = field.clone();
+    app.update(cx, |a, cx| a.ask_delete_contact_field(f2, cx));
+    act(cx, h, |_, _| {});
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(

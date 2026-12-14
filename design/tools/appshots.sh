@@ -91,6 +91,8 @@ for theme in ${THEMES:-dark}; do
   shot "sign-in-edit-$theme" --demo --unlocked --menu sign-edit --theme $theme
   shot "health-find-$theme" --demo --unlocked --menu health-find --theme $theme
   shot "health-find-none-$theme" --demo --unlocked --menu health-none --theme $theme
+  shot "health-ignored-$theme" --demo --unlocked --menu health-ignored --theme $theme
+  shot "health-ignore-menu-$theme" --demo --unlocked --menu health-ignore-menu --theme $theme
   shot "ax-attention-$theme" --demo --unlocked --menu ax-attention --theme $theme
   shot "org-sync-$theme" --demo --unlocked --tab settings --page org-backups --menu org-backup-list --theme $theme
   # 28/11/2026 (mockups 52, 53): the inspector's essentials, Add a field, license keys, several
@@ -327,7 +329,7 @@ for theme in ${THEMES:-dark}; do
   done
   # D-161: folded headings, the sidebar's toggle and ctx menus.
   shot "ctx-contacts-sidebar-$theme" --demo --unlocked --menu ctx-contacts-sidebar --theme $theme
-  for m in contact-label-menu contact-fields contact-field contact-trash contact-customize contact-filter contact-import contact-import-review contact-import-file vault-picked contacts-picked cal-search contact-linked contact-version subscribe settings-outside settings-rename form-calendar form-teams settings-connect settings-colour settings-wheel subscribe-wheel; do
+  for m in contact-label-menu contact-fields contact-field contact-trades contact-trade-menu contact-trash contact-customize contact-filter contact-import contact-import-review contact-import-file vault-picked contacts-picked cal-search contact-linked contact-version subscribe settings-outside settings-rename form-calendar form-teams settings-connect settings-colour settings-wheel subscribe-wheel; do
     shot "$m-$theme" --demo --unlocked --menu $m --theme $theme
   done
   shot "customize-$theme" --demo --unlocked --menu customize --theme $theme

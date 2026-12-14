@@ -228,6 +228,7 @@ pub fn merge(keep: &mut Contact, other: &Contact) {
     }
     keep.anniversary = keep.anniversary.or(other.anniversary);
     keep.labels.extend(other.labels.iter().cloned());
+    keep.trades.extend(other.trades.iter().cloned());
     keep.favorite |= other.favorite;
     if !other.notes.trim().is_empty() && !keep.notes.contains(other.notes.trim()) {
         if !keep.notes.is_empty() {

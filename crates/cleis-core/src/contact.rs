@@ -228,6 +228,10 @@ pub struct Contact {
     pub birthday: Option<PartialDate>,
     pub anniversary: Option<PartialDate>,
     pub labels: BTreeSet<String>,
+    /// D-252 (mockup 79a): what the person does (Editor, Colorist…), apart from the labels
+    /// (where you stand with them). Kept like them; absent from older records.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub trades: BTreeSet<String>,
     pub favorite: bool,
     pub notes: String,
     pub linked_entries: Vec<EntryId>,
@@ -325,6 +329,7 @@ impl Contact {
             birthday: None,
             anniversary: None,
             labels: BTreeSet::new(),
+            trades: BTreeSet::new(),
             favorite: false,
             notes: String::new(),
             linked_entries: vec![],
@@ -493,7 +498,7 @@ impl Contact {
             s.push(' ');
             s.push_str(&a.value.one_line());
         }
-        for l in &self.labels {
+        for l in self.labels.iter().chain(&self.trades) {
             s.push(' ');
             s.push_str(l);
         }
@@ -512,6 +517,7 @@ impl Contact {
             "email" => self.primary_email().map(Value::Text),
             "phone" => self.primary_phone().map(Value::Text),
             "labels" => t(self.labels.iter().cloned().collect::<Vec<_>>().join(", ")),
+            "trades" => t(self.trades.iter().cloned().collect::<Vec<_>>().join(", ")),
             "city" => self.city().map(Value::Text),
             "birthday" => self.birthday.map(|b| Value::Date(b.to_vcard())),
             "website" => Self::preferred(&self.urls).map(Value::Text),

@@ -50,6 +50,8 @@ pub enum ContactMenu {
     /// The inspector's avatar: choose or remove the photo (mockup 36e).
     Photo,
     AddLabel,
+    /// D-252: Trades › +.
+    AddTrade,
     Link,
     /// The type of an email, phone, address or website row (mockup 48e).
     Kind(List, usize),
@@ -96,6 +98,10 @@ pub struct ContactsUi {
     pub new_field: Option<super::contact_fields::NewField>,
     /// Fields added to a contact since it was opened (shown empty until typed in).
     pub added_fields: Option<(ContactId, Vec<cleis_core::ColumnId>)>,
+    /// D-252: the custom field whose box takes the keyboard when the boxes are made again.
+    pub focus_custom: Option<cleis_core::ColumnId>,
+    /// D-252: Birthday added from "Add a field" to this contact (shown empty until typed in).
+    pub added_birthday: Option<ContactId>,
     /// Contacts › Import (D-161).
     pub import: super::contact_import::ContactImportUi,
     /// Filter (D-184, as the Vault's): what the list keeps, its menu, when it closed.
@@ -128,7 +134,15 @@ impl ContactPicks {
             && (!self.birthday || c.birthday.is_some())
             && (!self.email || !c.emails.is_empty())
             && (!self.phone || !c.phones.is_empty())
-            && (self.labels.is_empty() || self.labels.iter().any(|l| c.labels.contains(l)))
+            // D-252: a trade and a label ticked: both kept (each group by itself any of).
+            && [true, false].into_iter().all(|trade| {
+                let mut ks = self
+                    .labels
+                    .iter()
+                    .filter(|k| super::contact_labels::is_trade(k) == trade)
+                    .peekable();
+                ks.peek().is_none() || ks.any(|k| super::contact_labels::has(c, k))
+            })
     }
 }
 
@@ -277,6 +291,9 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
     let mut labels: Vec<String> = all.iter().flat_map(|c| c.labels.iter().cloned()).collect();
     labels.sort_by_key(|l| fold(l));
     labels.dedup();
+    let mut trades: Vec<String> = all.iter().flat_map(|c| c.trades.iter().cloned()).collect();
+    trades.sort_by_key(|l| fold(l));
+    trades.dedup();
     let open = ui.filter_open;
     div()
         .relative()
@@ -352,6 +369,25 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                     Pick::Phone,
                     None,
                 ));
+            // D-252 (mockup 79a): the trades in their own group, before the labels.
+            if !trades.is_empty() {
+                m = m
+                    .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+                    .child(head("Trades"));
+                for l in trades {
+                    let k = super::contact_labels::trade_key(&l);
+                    let on = p.labels.contains(&k);
+                    let n = count(&|c| c.trades.contains(&l));
+                    m = m.child(row(
+                        format!("cfp-trade-{l}"),
+                        l.clone(),
+                        on,
+                        n,
+                        Pick::Label(k.clone()),
+                        Some(super::contact_labels::dot(s, t, &k)),
+                    ));
+                }
+            }
             if !labels.is_empty() {
                 m = m
                     .child(div().h(px(1.)).my(px(4.)).bg(t.line))
@@ -416,7 +452,9 @@ fn shows(s: &Session, f: &ContactFilter, c: &Contact) -> bool {
         ContactFilter::Favorites => c.favorite,
         ContactFilter::Birthdays => birthday_soon(c),
         ContactFilter::Folder(sp) => c.space == *sp,
-        ContactFilter::Label(l) => c.labels.contains(l) && shows(s, &label_section(s), c),
+        ContactFilter::Label(l) => {
+            super::contact_labels::has(c, l) && shows(s, &label_section(s), c)
+        }
         ContactFilter::Mine => s.org_of(c.space).is_none() && is_personal(s, c.space),
         ContactFilter::Org(k) => s.org_of(c.space).is_some_and(|o| o.m.key() == *k),
         ContactFilter::Uncategorized => is_uncategorized(s, c.space),
@@ -545,8 +583,9 @@ fn all_labels(s: &Session) -> Vec<(String, usize)> {
     m.into_iter().collect()
 }
 
-/// The labels the contacts of the section shown carry (13/12/2026), with their count.
-fn section_labels(s: &Session) -> Vec<(String, usize)> {
+/// The labels (or, D-252, the trades: their keys) the contacts of the section shown carry
+/// (13/12/2026), with their count.
+fn section_labels(s: &Session, trades: bool) -> Vec<(String, usize)> {
     let sec = label_section(s);
     let mut m: std::collections::BTreeMap<String, usize> = Default::default();
     for c in s
@@ -554,11 +593,19 @@ fn section_labels(s: &Session) -> Vec<(String, usize)> {
         .iter()
         .filter(|c| shows(s, &sec, c) && !s.hides("contacts", c.space))
     {
-        for l in &c.labels {
-            *m.entry(l.clone()).or_default() += 1;
+        if trades {
+            for l in &c.trades {
+                *m.entry(super::contact_labels::trade_key(l)).or_default() += 1;
+            }
+        } else {
+            for l in &c.labels {
+                *m.entry(l.clone()).or_default() += 1;
+            }
         }
     }
-    m.into_iter().collect()
+    let mut v: Vec<(String, usize)> = m.into_iter().collect();
+    v.sort_by_key(|(k, _)| fold(super::contact_labels::name_of(k)));
+    v
 }
 
 pub(crate) fn side_item(
@@ -994,13 +1041,18 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             ));
         }
     }
-    let labels = section_labels(s);
-    if !labels.is_empty() {
+    // D-252 (mockup 79a): the trades, then the labels, each under its heading.
+    for (trades, key, title) in [
+        (true, "cf-trades", "Trades"),
+        (false, "cf-labels", "Labels"),
+    ] {
+        let labels = section_labels(s, trades);
+        if labels.is_empty() {
+            continue;
+        }
         // The labels fold under their heading (D-161).
-        let lfold = s.prefs.folded_sections.contains("cf-labels");
-        side = side.child(
-            crate::ui::fold_head("cf-labels", "cf-labels", "Labels", lfold, t, cx).test_support(),
-        );
+        let lfold = s.prefs.folded_sections.contains(key);
+        side = side.child(crate::ui::fold_head(key, key, title, lfold, t, cx).test_support());
         let mut lsec = div().flex().flex_col().gap(px(2.));
         for (l, n) in labels {
             let dot = super::contact_labels::dot(s, t, &l);
@@ -1050,7 +1102,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                         .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()
-                        .child(l.clone()),
+                        .child(super::contact_labels::name_of(&l).to_owned()),
                 )
                 // The count, or "…" under the pointer (its menu, mockup 71c).
                 .child(
@@ -1106,7 +1158,14 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             );
         }
         if !lfold {
-            side = side.child(crate::ui::unfold("cf-labels-in", lsec));
+            side = side.child(crate::ui::unfold(
+                if trades {
+                    "cf-trades-in"
+                } else {
+                    "cf-labels-in"
+                },
+                lsec,
+            ));
         }
     }
 
@@ -1213,6 +1272,19 @@ fn labels_row(s: &Session, t: &Tokens, c: &Contact) -> Div {
     d
 }
 
+/// D-252: a contact's trades as chips (the Trades column, the cards).
+fn trades_row(s: &Session, t: &Tokens, c: &Contact) -> Div {
+    let mut d = div().flex().gap(px(4.)).overflow_hidden();
+    for l in &c.trades {
+        d = d.child(super::contact_labels::chip(
+            s,
+            t,
+            &super::contact_labels::trade_key(l),
+        ));
+    }
+    d
+}
+
 fn select(
     id: ContactId,
 ) -> impl Fn(&mut CleisApp, &gpui_kit::ClickEvent, &mut Window, &mut Context<CleisApp>) {
@@ -1268,7 +1340,7 @@ fn default_width(c: &ColumnDef) -> f32 {
     match c.id.0.as_str() {
         "name" => 210.,
         "company" | "phone" | "job_title" | "folder" => 150.,
-        "labels" | "website" => 160.,
+        "labels" | "trades" | "website" => 160.,
         "city" => 120.,
         "birthday" => 100.,
         "email" | "notes" => 0.,
@@ -1392,6 +1464,7 @@ fn contact_cell(
                 .into_any_element()
         }
         "labels" => base.child(labels_row(s, t, c)).into_any_element(),
+        "trades" => base.child(trades_row(s, t, c)).into_any_element(),
         "company" => base
             .child(if c.company.is_empty() {
                 "—".to_owned()
@@ -1760,7 +1833,14 @@ fn card(
                 .text_color(t.text_muted)
                 .child(c.primary_phone().unwrap_or_default()),
         )
-        .child(labels_row(s, t, c))
+        .child(
+            div()
+                .flex()
+                .gap(px(4.))
+                .overflow_hidden()
+                .child(trades_row(s, t, c))
+                .child(labels_row(s, t, c)),
+        )
         .test_support()
         .into_any_element()
 }
@@ -2567,6 +2647,22 @@ fn inspector(
         .w(crate::ui::panel_width(s, "contacts-inspector", INSPECTOR_W))
         .flex_none()
         .h_full()
+        // D-252: Tab and Shift+Tab go through the contact's boxes (no Enter needed: a box is
+        // kept when it is left).
+        .capture_action(cx.listener(
+            |this, _: &gpui_kit::component::input::IndentInline, window, cx| {
+                if this.contact_tab(false, window, cx) {
+                    cx.stop_propagation();
+                }
+            },
+        ))
+        .capture_action(cx.listener(
+            |this, _: &gpui_kit::component::input::OutdentInline, window, cx| {
+                if this.contact_tab(true, window, cx) {
+                    cx.stop_propagation();
+                }
+            },
+        ))
         .map(|d| crate::ui::side_bg(d, "contact-insp", s, t))
         .border_l_1()
         .border_color(t.line)
@@ -2631,6 +2727,12 @@ fn multi(
                 .map(|(i, x)| (crate::i18n::tr_owned(&x.label), Field::Url(i)))
                 .collect(),
         ),
+    };
+    // D-252: E-mail and Phone keep an empty box (typed in, it adds the first row).
+    let rows = match list {
+        List::Email if rows.is_empty() => vec![(tr("Work").to_owned(), Field::Email(0))],
+        List::Phone if rows.is_empty() => vec![(tr("Work").to_owned(), Field::Phone(0))],
+        _ => rows,
     };
     let key = label.to_lowercase();
     let add = icon_button(SharedString::from(format!("add-{key}")), t, "plus", true)
@@ -2804,77 +2906,10 @@ fn details(
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
-    let id = c.id;
-    let ui = &s.contacts_ui;
-    let mut labels = div().flex().flex_wrap().items_center().gap(px(4.));
-    for l in &c.labels {
-        let l2 = l.clone();
-        labels = labels.child(
-            div()
-                .id(SharedString::from(format!("label-{l}")))
-                .group("lbl")
-                .flex()
-                .items_center()
-                .gap(px(2.))
-                .child(super::contact_labels::chip(s, t, l))
-                .child(
-                    icon_button(SharedString::from(format!("unlabel-{l}")), t, "x", true)
-                        .invisible()
-                        .group_hover("lbl", |s| s.visible())
-                        .tooltip(tip(tr("Remove label")))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let l = l2.clone();
-                            this.update_contact(
-                                id,
-                                move |c| {
-                                    c.labels.remove(&l);
-                                    None
-                                },
-                                cx,
-                            )
-                        }))
-                        .test_support(),
-                ),
-        );
-    }
-    let label_open = ui.menu == Some(ContactMenu::AddLabel);
-    let mut label_menu = menu_box(t).top(px(28.)).left_0().w(px(220.)).child(
-        div()
-            .p(px(4.))
-            .child(Input::new(&ed.label).id("label-input").small()),
-    );
-    for (l, _) in all_labels(s)
-        .into_iter()
-        .filter(|(l, _)| !c.labels.contains(l))
-    {
-        let l2 = l.clone();
-        label_menu = label_menu.child(
-            menu_item(format!("pick-label-{l}"), t, None, l.clone(), false)
-                .on_click(cx.listener(move |this, _, _, cx| this.add_label(&l2, cx)))
-                .test_support(),
-        );
-    }
-    labels = labels.child(
-        div()
-            .relative()
-            .child(
-                icon_button("add-label", t, "plus", true)
-                    .tooltip(tip(tr("Add label")))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_contact_menu(ContactMenu::AddLabel, cx);
-                        if let Some(ed) = this.session().and_then(|s| s.contacts_ui.editor.as_ref())
-                        {
-                            let l = ed.label.clone();
-                            l.update(cx, |st, cx| st.focus(window, cx));
-                        }
-                    }))
-                    .test_support(),
-            )
-            .when(label_open, |d| {
-                d.child(deferred(crate::ui::drop_in(label_menu)))
-            }),
-    );
     let input = |f: Field| ed.inputs.get(&f).cloned();
+    // D-252 (mockups 79a, 79b): E-mail and Phone always; the other fields when filled (or
+    // added from "Add a field"); Trades and Labels at the bottom, apart from the fields.
+    let shown_custom = super::contact_fields::shown_fields(s, c);
     div()
         .p(px(12.))
         .flex()
@@ -2882,48 +2917,186 @@ fn details(
         .gap(px(12.))
         .child(multi(c, ed, s.contacts_ui.menu, List::Email, t, cx))
         .child(multi(c, ed, s.contacts_ui.menu, List::Phone, t, cx))
-        .child(multi(c, ed, s.contacts_ui.menu, List::Address, t, cx))
-        .child(multi(c, ed, s.contacts_ui.menu, List::Url, t, cx))
-        .when_some(input(Field::Birthday), |d, st| {
-            d.child(field(t, "Birthday", {
-                // Mockup 48f: the vault's calendar, opened from the box.
-                let target = super::calendar::CalTarget::Birthday;
-                let open = s.calendar.as_ref().filter(|c| c.target == target);
-                div()
-                    .relative()
-                    .child(boxed(
-                        t,
-                        ed,
-                        Field::Birthday,
-                        Input::new(&st)
-                            .id("edit-birthday")
-                            .suffix(super::calendar::open_button(
-                                "cal-open-birthday",
-                                target,
-                                t,
-                                cx,
-                            )),
-                    ))
-                    .when_some(open, |d, c| {
-                        d.child(super::calendar::popup(
-                            super::calendar::render(s, c, t, cx),
-                            CONTROL_MD,
-                        ))
-                    })
-            }))
+        .when(!c.addresses.is_empty(), |d| {
+            d.child(multi(c, ed, s.contacts_ui.menu, List::Address, t, cx))
         })
+        .when(!c.urls.is_empty(), |d| {
+            d.child(multi(c, ed, s.contacts_ui.menu, List::Url, t, cx))
+        })
+        .when_some(
+            input(Field::Birthday).filter(|_| birthday_shown(s, c)),
+            |d, st| {
+                d.child(field(t, "Birthday", {
+                    // Mockup 48f: the vault's calendar, opened from the box.
+                    let target = super::calendar::CalTarget::Birthday;
+                    let open = s.calendar.as_ref().filter(|c| c.target == target);
+                    div()
+                        .relative()
+                        .child(boxed(
+                            t,
+                            ed,
+                            Field::Birthday,
+                            Input::new(&st).id("edit-birthday").suffix(
+                                super::calendar::open_button("cal-open-birthday", target, t, cx),
+                            ),
+                        ))
+                        .when_some(open, |d, c| {
+                            d.child(super::calendar::popup(
+                                super::calendar::render(s, c, t, cx),
+                                CONTROL_MD,
+                            ))
+                        })
+                }))
+            },
+        )
         // 14/12/2026: the fields this person fills (or was given), then "Add a field".
         .children(
             ed.custom
                 .iter()
+                .filter(|(col, _)| shown_custom.iter().any(|x| x.id == col.id))
                 .map(|(col, st)| custom_field(s, ed, col, st, t, cx).into_any_element()),
         )
         .child(super::contact_fields::add_field(s, c, t, cx))
-        .child(field(t, tr("Labels"), labels))
+        .child(field(t, tr("Notes"), Textarea::new(&ed.notes)))
         .when(!c.linked_entries.is_empty(), |d| {
             d.child(field(t, tr("Linked items"), linked_list(s, c, t, cx)))
         })
-        .child(field(t, tr("Notes"), Textarea::new(&ed.notes)))
+        .child(div().h(px(1.)).bg(t.line))
+        .child(tag_box(s, c, ed, true, t, cx))
+        .child(tag_box(s, c, ed, false, t, cx))
+}
+
+/// The Labels box of a contact, or (D-252, mockup 79a) its Trades box: its chips, "+" and
+/// its menu (the ones in use, a box to find or make one).
+fn tag_box(
+    s: &Session,
+    c: &Contact,
+    ed: &ContactEditor,
+    trade: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    use super::contact_labels::{name_of, trade_key};
+    let id = c.id;
+    let ui = &s.contacts_ui;
+    let (word, kind) = if trade {
+        ("trade", ContactMenu::AddTrade)
+    } else {
+        ("label", ContactMenu::AddLabel)
+    };
+    let keys: Vec<String> = if trade {
+        c.trades.iter().map(|x| trade_key(x)).collect()
+    } else {
+        c.labels.iter().cloned().collect()
+    };
+    let mut labels = div().flex().flex_wrap().items_center().gap(px(4.));
+    for l in keys {
+        let l2 = l.clone();
+        labels = labels.child(
+            div()
+                .id(SharedString::from(format!("{word}-{}", name_of(&l))))
+                .group("lbl")
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .child(super::contact_labels::chip(s, t, &l))
+                .child(
+                    icon_button(
+                        SharedString::from(format!("un{word}-{}", name_of(&l))),
+                        t,
+                        "x",
+                        true,
+                    )
+                    .invisible()
+                    .group_hover("lbl", |s| s.visible())
+                    .tooltip(tip(tr(if trade {
+                        "Remove trade"
+                    } else {
+                        "Remove label"
+                    })))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let l = l2.clone();
+                        this.update_contact(
+                            id,
+                            move |c| {
+                                super::contact_labels::tags_mut(c, &l).remove(name_of(&l));
+                                None
+                            },
+                            cx,
+                        )
+                    }))
+                    .test_support(),
+                ),
+        );
+    }
+    let open = ui.menu == Some(kind);
+    let input = if trade { &ed.trade } else { &ed.label };
+    let mut menu = menu_box(t).relative().w(px(220.)).child(
+        div()
+            .p(px(4.))
+            .child(Input::new(input).id(format!("{word}-input")).small()),
+    );
+    let mut all: Vec<String> = if trade {
+        s.contacts
+            .iter()
+            .flat_map(|x| x.trades.iter().cloned())
+            .collect()
+    } else {
+        all_labels(s).into_iter().map(|(l, _)| l).collect()
+    };
+    all.sort_by_key(|l| fold(l));
+    all.dedup();
+    for l in all.into_iter().filter(|l| {
+        if trade {
+            !c.trades.contains(l)
+        } else {
+            !c.labels.contains(l)
+        }
+    }) {
+        let k = if trade { trade_key(&l) } else { l.clone() };
+        let dot = super::contact_labels::dot(s, t, &k);
+        menu = menu.child(
+            menu_item(format!("pick-{word}-{l}"), t, None, l.clone(), false)
+                .child(div().size(px(8.)).rounded_full().bg(dot))
+                .on_click(cx.listener(move |this, _, _, cx| this.add_tag(&k, cx)))
+                .test_support(),
+        );
+    }
+    labels = labels.child(
+        div()
+            .relative()
+            .child(
+                icon_button(format!("add-{word}"), t, "plus", true)
+                    .tooltip(tip(tr(if trade { "Add trade" } else { "Add label" })))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_contact_menu(kind, cx);
+                        if let Some(ed) = this.session().and_then(|s| s.contacts_ui.editor.as_ref())
+                        {
+                            let l = if trade {
+                                ed.trade.clone()
+                            } else {
+                                ed.label.clone()
+                            };
+                            l.update(cx, |st, cx| st.focus(window, cx));
+                        }
+                    }))
+                    .test_support(),
+            )
+            // Under "+", above it when the window has no room below (the bottom of the
+            // contact).
+            .when(open, |d| {
+                d.child(crate::ui::popup_below_left(
+                    crate::ui::drop_in(menu),
+                    CONTROL_SM,
+                ))
+            }),
+    );
+    field(t, tr(if trade { "Trades" } else { "Labels" }), labels)
+}
+
+/// D-252: Birthday shows when filled, or added to this contact from "Add a field".
+pub fn birthday_shown(s: &Session, c: &Contact) -> bool {
+    c.birthday.is_some() || s.contacts_ui.added_birthday == Some(c.id)
 }
 
 /// A custom field of the inspector, its calendar for a date.
@@ -2936,7 +3109,8 @@ fn custom_field(
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
     let err = ed.custom_errors.get(&col.id).cloned();
-    // 10/12/2026: a field can be deleted from here, its bin at the top right on hover.
+    // Mockup 79b (D-252): "–" on hover takes the field off this person; deleting it for
+    // everyone is in Columns.
     let group = SharedString::from(format!("cfield-{}", col.id.0));
     let cid = col.id.clone();
     let bin = div()
@@ -2947,15 +3121,15 @@ fn custom_field(
         .group_hover(group.clone(), |d| d.visible())
         .child(
             icon_button(
-                SharedString::from(format!("cfield-delete-{}", col.id.0)),
+                SharedString::from(format!("cfield-remove-{}", col.id.0)),
                 t,
-                "trash",
+                "minus",
                 true,
             )
-            .tooltip(crate::ui::tip(tr("Delete this field")))
+            .tooltip(crate::ui::tip(tr("Remove from this person")))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.ask_delete_contact_field(cid.clone(), cx)
+                this.remove_contact_field(cid.clone(), cx)
             }))
             .test_support(),
         );
@@ -3010,6 +3184,31 @@ fn custom_field(
 }
 
 impl CleisApp {
+    /// Mockup 79b (D-252): a field taken off the shown contact (its value with it); the field
+    /// stays for the others.
+    pub fn remove_contact_field(&mut self, col: cleis_core::ColumnId, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .session()
+            .and_then(|s| s.contacts_ui.editor.as_ref().map(|e| e.contact))
+        else {
+            return;
+        };
+        if let Some(s) = self.session()
+            && let Some((c, v)) = s.contacts_ui.added_fields.as_mut()
+            && *c == id
+        {
+            v.retain(|x| *x != col);
+        }
+        self.update_contact(
+            id,
+            move |c| {
+                c.fields.remove(&col);
+                None
+            },
+            cx,
+        );
+    }
+
     /// 10/12/2026: a contacts field deleted, with its values on every contact; asked first
     /// when some contact has a value.
     pub fn ask_delete_contact_field(&mut self, id: cleis_core::ColumnId, cx: &mut Context<Self>) {
@@ -4298,7 +4497,8 @@ impl CleisApp {
         let mut c = Contact::new(space);
         c.given = tr("New contact").into();
         if let ContactFilter::Label(l) = &s.contacts_ui.filter {
-            c.labels.insert(l.clone());
+            super::contact_labels::tags_mut(&mut c, l)
+                .insert(super::contact_labels::name_of(l).to_owned());
         }
         if matches!(
             s.contacts_ui.filter,

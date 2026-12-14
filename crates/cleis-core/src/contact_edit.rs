@@ -88,8 +88,19 @@ pub fn text(c: &Contact, f: Field) -> String {
     }
 }
 
-fn set_row<T: PartialEq>(v: &mut Vec<Labeled<T>>, i: usize, value: Option<T>) -> Applied {
+/// D-252 (14/12/2026): the row after the last (the empty box shown for E-mail and Phone) is
+/// added with `label` when something is typed in it.
+fn set_row<T: PartialEq>(
+    v: &mut Vec<Labeled<T>>,
+    i: usize,
+    value: Option<T>,
+    label: &str,
+) -> Applied {
     match value {
+        Some(x) if i == v.len() => {
+            v.push(Labeled::new(label, x));
+            Applied::Changed
+        }
         None if i < v.len() => {
             v.remove(i);
             Applied::Removed
@@ -139,7 +150,12 @@ pub fn apply(c: &mut Contact, f: Field, value: &str) -> Result<Applied, EditErro
             if !v.is_empty() && !(v.contains('@') && !v.contains(' ')) {
                 return Err(EditError::Email);
             }
-            set_row(&mut c.emails, i, (!v.is_empty()).then(|| v.to_owned()))
+            set_row(
+                &mut c.emails,
+                i,
+                (!v.is_empty()).then(|| v.to_owned()),
+                labels(List::Email)[0],
+            )
         }
         Field::Phone(i) => {
             let digits = v.chars().filter(char::is_ascii_digit).count();
@@ -153,6 +169,7 @@ pub fn apply(c: &mut Contact, f: Field, value: &str) -> Result<Applied, EditErro
                 &mut c.phones,
                 i,
                 (!v.is_empty()).then(|| crate::phone::format(v)),
+                labels(List::Phone)[0],
             )
         }
         Field::Address(i) => {
@@ -161,10 +178,15 @@ pub fn apply(c: &mut Contact, f: Field, value: &str) -> Result<Applied, EditErro
             if a.as_ref().map(Address::one_line).as_deref() == Some(&text(c, f)) {
                 Applied::Unchanged
             } else {
-                set_row(&mut c.addresses, i, a)
+                set_row(&mut c.addresses, i, a, labels(List::Address)[0])
             }
         }
-        Field::Url(i) => set_row(&mut c.urls, i, (!v.is_empty()).then(|| v.to_owned())),
+        Field::Url(i) => set_row(
+            &mut c.urls,
+            i,
+            (!v.is_empty()).then(|| v.to_owned()),
+            labels(List::Url)[0],
+        ),
         Field::Birthday => {
             let d = if v.is_empty() {
                 None
@@ -281,6 +303,13 @@ mod tests {
         assert_eq!(c.phones[0].label, "Mobile");
         assert_eq!(apply(&mut c, Field::Email(0), ""), Ok(Applied::Removed));
         assert!(c.emails.is_empty());
+        // D-252: the empty box after the last row adds one when typed in.
+        assert_eq!(
+            apply(&mut c, Field::Email(0), "a@example-mail.com"),
+            Ok(Applied::Changed)
+        );
+        assert_eq!(c.emails.len(), 1);
+        assert_eq!(apply(&mut c, Field::Email(0), ""), Ok(Applied::Removed));
         assert_eq!(
             apply(&mut c, Field::Birthday, "12 mars"),
             Ok(Applied::Changed)
