@@ -106,6 +106,8 @@ const CHANGED_W: f32 = 120.;
 const LEAD_W: f32 = 28.;
 const WHERE_W: f32 = 190.;
 const ACT_W: f32 = 150.;
+/// The slot of Change / Change… / Add 2FA in a line (its Ignore icon after it).
+const CHANGE_W: f32 = 84.;
 /// D-259: the ⋯ of a line.
 const MORE_W: f32 = 32.;
 
@@ -1370,7 +1372,9 @@ fn line_row(s: &Session, l: &Line, t: &Tokens, cx: &mut Context<CleisApp>) -> An
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(if group {
+                // 14/12/2026 (user's remark): Change, Change… and Add 2FA in a slot of one
+                // width, so the Ignore icons line up.
+                .child(div().w(px(CHANGE_W)).flex_none().flex().child(if group {
                     button(
                         SharedString::from(format!("hgroup-{first}")),
                         t,
@@ -1396,7 +1400,7 @@ fn line_row(s: &Session, l: &Line, t: &Tokens, cx: &mut Context<CleisApp>) -> An
                         t,
                         cx,
                     )
-                })
+                }))
                 // D-259 (mockup 79d): the line's problem accepted.
                 .when_some(main, |d, i| {
                     let ids = ids.clone();
