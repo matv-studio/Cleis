@@ -1,6 +1,6 @@
 # Cleis — état
 
-## 14/12/2026 — 0.4.7 en cours (D-252 à D-264)
+## 14/12/2026 — 0.4.7 en cours (D-252 à D-266)
 0.4.6 publiée ; serveur du NAS déjà en 0.4.6 (`/v1/hello`). Aucun build lancé (demande du 13/12 :
 pas de build avant d'être demandé).
 - Fait (demande de 12:00) : import des mots de passe en XML et HTML (D-253) ; HTML vivant dans
@@ -17,7 +17,9 @@ pas de build avant d'être demandé).
   (interrupteur « Sync my Private Data », sans réponse).
 - 15:20-15:51 : icônes Ignore alignées ; 79c codé (D-261) ; lot 80 validé (option A) et codé :
   « +N » d'un jour plein (D-262), boîtes visibles et triangle orange des champs à remplir
-  (D-264) ; clic sur une notification qui ouvre son sujet (D-263).
+  (D-264, option B choisie à 16:37 : trait pointillé, boîte d'accent au survol) ; clic sur une
+  notification qui ouvre son sujet (D-263) ; liste des projets sans None, décocher, plus
+  probables d'abord (D-265) ; numéro d'un nouveau projet laissé vide (D-266).
 - Serveur commun (D-257) : plan écrit, nom à choisir. Propositions : Nexus, Relais, Atrium,
   Socle, Agora, Hub MATV (`matv-hub`), Halle. Dépôt à créer par l'utilisateur sur matv-studio.
 

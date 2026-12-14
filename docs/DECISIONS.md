@@ -3594,15 +3594,28 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   l'événement ou de la tâche ; renouvellement → l'élément (Health) ; mention → la page ;
   organisation déplacée → Settings › Organization. Les boutons de la ligne (Accept, ×…) gardent
   leur action seule.
-- **D-264 (14/12/2026, maquettes 80b option A et 80c validées à 15:45) — Champs visibles, champ
-  à remplir.** Le nom d'un élément, d'un contact (avec poste et société) et le titre d'un
-  événement ou d'une tâche sont dans une boîte comme les autres champs (plus de texte nu qui ne
-  montre pas qu'on peut écrire) ; une même taille pour ces titres (15 px, `TEXT_LG`, demi-gras),
+- **D-264 (14/12/2026, maquettes 80b et 80c validées à 15:45 ; option B choisie à 16:37 à la
+  place de A) — Champs visibles, champ à remplir.** Le nom d'un élément, d'un contact (avec
+  poste et société) et le titre d'un événement ou d'une tâche ont un trait pointillé dessous au
+  repos ; sous le pointeur, leur boîte en couleur d'accent (1 px) ; en saisie, l'anneau
+  d'accent du champ (`ui::in_place`). Plus de texte nu qui ne montre pas qu'on peut écrire ; une même taille pour ces titres (15 px, `TEXT_LG`, demi-gras),
   le formulaire passe de 20 px à 15 px. Un champ obligatoire vide : contour et triangle orange
   (`ui::needed`, `ui::needed_icon`, info-bulle « Needed: … ») — nom d'un élément, d'un contact,
   titre d'une page ; dans le formulaire, seulement après Create / Save sans titre (pas sur un
   formulaire qu'on vient d'ouvrir), le clavier va au titre. Titre de page : triangle seul, pas
   de boîte (titre de document).
+
+- **D-265 (14/12/2026, demande de 16:43) — Projet d'un événement ou d'une tâche.** La ligne
+  « None » quitte la liste : le projet choisi, recliqué, est retiré ; sous le pointeur sa coche
+  devient × (« Remove the project »). Une recherche montre d'abord les plus probables
+  (`page_blocks::projects_ranked` : numéro exact, nom exact, nom qui commence par la recherche,
+  mot qui commence par elle, numéro qui commence par elle, le reste ; à rang égal le projet
+  choisi puis le dernier changé) ; « New project » vient en dernier. Entrée prend le premier.
+
+- **D-266 (14/12/2026, demande de 16:56) — Numéro d'un nouveau projet laissé vide.** Une ligne
+  nouvelle d'un tableau (nouveau projet du formulaire, « New » du tableau) ne reçoit plus le
+  champ « No. » (`no`, numéro de dossier) du dernier plus un : il reste vide, à remplir. Un
+  champ de sorte ID (D-168) se numérote toujours seul.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

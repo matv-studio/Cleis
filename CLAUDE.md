@@ -816,6 +816,11 @@ exactement ceci (seul le numéro de version change) :
 - « +N » d'un jour (D-262) : `AgendaUi::rooms` (cartes qui tiennent, mesurées à l'image) et
   `day_list` (liste ouverte) ; ids `more-<jour>`, `day-list`, `day-list-close`. Démo `--menu
   cal-plus|cal-plus-open`, essai `calendar_full_day_plus_n` (deux images avant de chercher).
+- Nom ou titre tapé sur place (D-264, option B) : `ui::in_place(id, t, input)` (trait
+  pointillé, boîte d'accent au survol par `group_hover`, l'anneau du champ en saisie) ; l'`Input`
+  garde son apparence, bord et fond rendus transparents.
+- Liste des projets du formulaire (D-265) : `projects_ranked(s, q, choisi)` (jamais `projects`
+  seul, qui trie par nom) ; pas de ligne None ; démo `--menu task-project-on`.
 - Champ à remplir (D-264) : `ui::needed(t, vide, champ)` + `ui::needed_icon(id, t, info)` en
   `suffix` de l'`Input` (ids `edit-name-needed`, `contact-name-needed`, `form-title-needed`,
   `lib-title-needed`) ; un nom ou un titre en boîte prend `TEXT_LG` sur l'`Input` lui-même (la
