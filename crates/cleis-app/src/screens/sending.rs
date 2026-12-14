@@ -1476,10 +1476,18 @@ impl CleisApp {
                 return Err(st.error.unwrap_or_default());
             }
             let mut away = false;
-            // Followed for at most ten minutes (a QNAP package takes its time).
-            for _ in 0..300 {
+            // Followed for ten minutes at most (a QNAP package takes its time), by the clock: a
+            // call that waits for its timeout does not stretch the wait.
+            //
+            // 14/12/2026: nothing here signs in again. The new server has forgotten this
+            // session; signing in again asked for the authenticator code at every turn and
+            // `/v1/hello` was never read (the NAS was already in 0.4.6, the app still waited).
+            // `/v1/hello` needs no session; the update's own status is read with the session
+            // of the old server, and "unauthorized" means a new process answers.
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            while std::time::Instant::now() < until {
                 std::thread::sleep(std::time::Duration::from_secs(2));
-                match conn.get::<St>("/v1/server-update") {
+                match conn.client.get::<St>("/v1/server-update") {
                     Ok(st) => {
                         if !st.log.is_empty() {
                             server_log = st.log;
@@ -1489,21 +1497,24 @@ impl CleisApp {
                             return Err(st.error.unwrap_or_default());
                         }
                     }
-                    Err(_) if !away => {
+                    Err(e) if !away => {
                         away = true;
                         // The log stays in English, as the server's (its steps are read from it).
-                        note("the server stopped answering: it restarts");
+                        note(if e.code() == Some("unauthorized") {
+                            "the server forgot this session: a new process answers"
+                        } else {
+                            "the server stopped answering: it restarts"
+                        });
                     }
                     Err(_) => {}
                 }
-                if let Ok(h) = conn.get::<Hello>("/v1/hello") {
+                if let Ok(h) = conn.client.get::<Hello>("/v1/hello") {
                     if h.version.trim_start_matches('v') == target.trim_start_matches('v') {
                         note(&format!("the server answered · version {}", h.version));
                         push(&server_log, &mine.borrow());
                         return Ok(h.version);
                     }
-                    if away {
-                        away = false;
+                    if away && !mine.borrow().iter().any(|l| l.contains("still in version")) {
                         note(&format!(
                             "the server answers, still in version {}",
                             h.version
