@@ -1,7 +1,7 @@
 //! Password generator (inspector "Generate"). Uniform choice by rejection sampling over
 //! the operating system's random generator; at least one character of each enabled class.
 
-use cleis_crypto::{CryptoError, random_bytes};
+use seamline_crypto::{CryptoError, random_bytes};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

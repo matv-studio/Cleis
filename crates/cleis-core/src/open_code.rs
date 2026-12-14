@@ -7,7 +7,7 @@
 
 use crate::text::fold;
 use crate::totp::Totp;
-use cleis_crypto::CryptoError;
+use seamline_crypto::CryptoError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +29,7 @@ pub enum Check {
 const RECOVERY_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 
 fn recovery_code() -> Result<String, CryptoError> {
-    let b: [u8; 8] = cleis_crypto::random_bytes()?;
+    let b: [u8; 8] = seamline_crypto::random_bytes()?;
     // 31 symbols: the modulo bias (256 % 31 = 8) is negligible for a one-time code.
     let c: String = b
         .iter()
@@ -41,7 +41,7 @@ fn recovery_code() -> Result<String, CryptoError> {
 impl OpenCode {
     /// New key (160 bits, RFC 4226's recommended length) and 8 recovery codes.
     pub fn generate() -> Result<Self, CryptoError> {
-        let key: [u8; 20] = cleis_crypto::random_bytes()?;
+        let key: [u8; 20] = seamline_crypto::random_bytes()?;
         let recovery = (0..8).map(|_| recovery_code()).collect::<Result<_, _>>()?;
         Ok(Self {
             secret: data_encoding::BASE32_NOPAD.encode(&key),

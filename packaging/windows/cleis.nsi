@@ -108,14 +108,16 @@ Section "Cleis" SecMain
   !insertmacro QuitRunning
   SetOutPath "$INSTDIR"
   File "${SRC}\Cleis.exe"
-  File "${SRC}\cleis-server.exe"
+  File "${SRC}\seamline-server.exe"
+  ; D-257: the server before Seamline, left by an older version.
+  Delete "$INSTDIR\cleis-server.exe"
   File "${SRC}\README.md"
   File "${SRC}\SERVER.md"
   File "${SRC}\THIRD_PARTY.md"
   File "${SRC}\THIRD_PARTY_LICENSES.txt"
   File "${SRC}\OFL.txt"
   File "cleis.ico"
-  ; D-78: Cleis Server for a NAS (QNAP packages, static Linux servers), sent there by Cleis.
+  ; D-78, D-257: Seamline Server for a NAS (QNAP packages, static Linux servers), sent there by Cleis.
   SetOutPath "$INSTDIR\server"
   File /nonfatal "${SRC}\server\*.*"
   SetOutPath "$INSTDIR"
@@ -150,6 +152,7 @@ Section "Uninstall"
   !insertmacro QuitRunning
   Delete "$INSTDIR\Cleis.exe"
   Delete "$INSTDIR\cleis-server.exe"
+  Delete "$INSTDIR\seamline-server.exe"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\SERVER.md"
   Delete "$INSTDIR\THIRD_PARTY.md"

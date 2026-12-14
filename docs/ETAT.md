@@ -21,8 +21,10 @@ pas de build avant d'être demandé).
   notification qui ouvre son sujet (D-263) ; liste des projets sans None, décocher, plus
   probables d'abord (D-265) ; numéro d'un nouveau projet laissé vide (D-266) ; copie depuis Quick Access sans ramener Cleis (D-267) ;
   ouverture avec la session réparée (D-268).
-- Serveur commun (D-257) : plan écrit, nom à choisir. Propositions : Nexus, Relais, Atrium,
-  Socle, Agora, Hub MATV (`matv-hub`), Halle. Dépôt à créer par l'utilisateur sur matv-studio.
+- Serveur commun (D-257) : Seamline créé (17:05) et Cleis branché dessus (étiquette v0.5.0).
+  Ordre d'une version : Seamline v0.5.0 (étiquette, build, publiée par l'utilisateur), puis
+  Cleis 0.4.7 (ses builds prennent les serveurs dans l'archive de Seamline). Sur le NAS : installer
+  `SeamlineServer_0.5.0_x86_64.qpkg` à la main (remplace `CleisServer`, garde ses données).
 
 ## 13/12/2026 nuit — contenu de la 0.4.6 (D-251)
 **0.4.6 en brouillon** (étiquette sur `f617059`, CI verte, `check.ps1` Windows et Mac OK,

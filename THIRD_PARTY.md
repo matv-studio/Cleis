@@ -57,7 +57,7 @@ archive carries `THIRD_PARTY_LICENSES.txt` (the licence files of each crate buil
 
 ## QNAP QDK (build tool, D-78)
 
-The Cleis Server package for QNAP (`CleisServer_*.qpkg`) is assembled with QNAP's QDK
+The Seamline Server package for QNAP (`SeamlineServer_*.qpkg`, built in Seamline, D-257) is assembled with QNAP's QDK
 (https://github.com/qnap-dev/QDK, GNU GPL). QDK is not part of this repository; the package it
 builds contains QDK's installer script (`qinstall.sh`, GPL) next to Cleis Server, as a separate
-program. `packaging/qnap/` (configuration, start script) is Cleis' own.
+program. Its `packaging/qnap/` (configuration, start script) is Seamline's own.

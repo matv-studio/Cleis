@@ -84,7 +84,7 @@ impl FilesPlan {
 pub fn piece_name(id: &str, sealed: &[u8]) -> String {
     format!(
         "{id}.{}",
-        &cleis_crypto::hex(&cleis_crypto::sha256(sealed))[..16]
+        &seamline_crypto::hex(&seamline_crypto::sha256(sealed))[..16]
     )
 }
 
@@ -617,7 +617,7 @@ impl Vault {
 mod tests {
     use crate::{LockedVault, Vault};
     use cleis_core::{Contact, Entry};
-    use cleis_crypto::KdfParams;
+    use seamline_crypto::KdfParams;
 
     const PW: &str = "correct horse battery";
 
@@ -923,7 +923,7 @@ mod tests {
 mod folder_tests {
     use crate::{EncryptionMode, SpaceKind, Vault};
     use cleis_core::Entry;
-    use cleis_crypto::KdfParams;
+    use seamline_crypto::KdfParams;
 
     #[test]
     fn deleted_folder_moves_items_and_stays_deleted() {

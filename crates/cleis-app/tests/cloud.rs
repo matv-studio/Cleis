@@ -2460,7 +2460,7 @@ fn a_place_holding_another_vault(cx: &mut TestAppContext) {
     cleis_store::Vault::create(
         &path,
         cleis_app::demo::PASSWORD,
-        cleis_crypto::KdfParams::insecure_for_tests(),
+        seamline_crypto::KdfParams::insecure_for_tests(),
     )
     .unwrap();
     let (h, app) = open(cx, &path);
@@ -2498,7 +2498,7 @@ fn a_place_holding_another_vault(cx: &mut TestAppContext) {
         let v = cleis_store::Vault::create(
             &path2,
             cleis_app::demo::PASSWORD,
-            cleis_crypto::KdfParams::insecure_for_tests(),
+            seamline_crypto::KdfParams::insecure_for_tests(),
         )
         .unwrap();
         v.put_entry(&cleis_core::Entry::new(v.home_space(), "Made here"))
@@ -3303,7 +3303,7 @@ fn another_vault_without_a_password(cx: &mut TestAppContext) {
         let v = cleis_store::Vault::create(
             &path,
             cleis_app::demo::PASSWORD,
-            cleis_crypto::KdfParams::insecure_for_tests(),
+            seamline_crypto::KdfParams::insecure_for_tests(),
         )
         .unwrap();
         v.put_entry(&cleis_core::Entry::new(v.home_space(), "Made here"))

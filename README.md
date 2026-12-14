@@ -110,7 +110,7 @@ Download the latest version from
 | Windows (x64) | `Cleis-…-windows-x64-setup.exe` (no administrator rights needed) |
 | macOS 11 or later, Apple silicon | `Cleis-…-macos-apple-silicon.dmg` |
 | macOS 10.15 or later, Intel | `Cleis-…-macos-intel.dmg` |
-| Cleis server (Linux, NAS, Docker) | `Cleis-Server-….zip`, see [`deploy/`](deploy/README.md) |
+| Organization server (Linux, NAS, Docker) | Seamline: [matv-studio/Seamline](https://github.com/matv-studio/Seamline/releases/latest) |
 
 Later versions are offered from inside the app.
 
@@ -121,18 +121,16 @@ Cleis needs the stable Rust toolchain (see `rust-toolchain.toml`).
 ```sh
 cargo test --workspace
 cargo run -p cleis-app -- --demo --unlocked            # the app, with fictitious data
-cargo run -p cleis-server -- init --data /tmp/cleis --org "Example Studio"
-cargo run -p cleis-server -- run --data /tmp/cleis --listen 127.0.0.1:8443
 ```
+
+The organization server, the cryptography, the HTTPS client and the shared formats live in
+[Seamline](https://github.com/matv-studio/Seamline) (since 0.4.7), a dependency by tag.
 
 | Crate | What it does |
 | --- | --- |
 | `cleis-app` | The desktop app (Windows, macOS; Linux for development) |
-| `cleis-server` | The organization server (Linux, Windows, macOS, Docker) |
 | `cleis-core` | The model: items, contacts, calendar, pages, formulas, imports |
-| `cleis-crypto` | Key derivation, encryption, signatures, fingerprints |
 | `cleis-store` | The vault file (SQLite, every record sealed) and its sync |
-| `cleis-net` | The HTTPS client with pinned certificates |
 | `cleis-autofill` | Global shortcuts, the window in front, typing and the clipboard |
 
 ## Project

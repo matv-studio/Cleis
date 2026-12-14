@@ -23,7 +23,7 @@ pub fn count(s: &Session, e: &cleis_core::Entry) -> Option<u64> {
         return None;
     }
     let (h, n) = s.leaks.seen.get(&e.id)?;
-    (*h == cleis_crypto::sha256(e.password.as_bytes())).then_some(*n)
+    (*h == seamline_crypto::sha256(e.password.as_bytes())).then_some(*n)
 }
 
 /// Whether an item may be asked: the check on, an item of an organization that allows it.
@@ -73,7 +73,7 @@ impl CleisApp {
         }
         let mut asks: Vec<(EntryId, [u8; 32], String, String)> = vec![];
         for e in s.entries.iter().filter(|e| may_ask(s, e)) {
-            let h = cleis_crypto::sha256(e.password.as_bytes());
+            let h = seamline_crypto::sha256(e.password.as_bytes());
             if !all && s.leaks.seen.get(&e.id).is_some_and(|(x, _)| *x == h) {
                 continue;
             }
@@ -125,10 +125,9 @@ impl CleisApp {
                 && !s.leaks.running
                 && s.entries.iter().any(|e| {
                     may_ask(s, e)
-                        && s.leaks
-                            .seen
-                            .get(&e.id)
-                            .is_none_or(|(h, _)| *h != cleis_crypto::sha256(e.password.as_bytes()))
+                        && s.leaks.seen.get(&e.id).is_none_or(|(h, _)| {
+                            *h != seamline_crypto::sha256(e.password.as_bytes())
+                        })
                 })
         });
         if due {

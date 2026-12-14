@@ -3535,8 +3535,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   2. Cleis et Reelin en dépendent par une étiquette du nouveau dépôt (dépendance git), mise à
      jour volontairement ; le serveur garde une version d'API (`/v1`) et ses migrations.
   3. La mise à jour du serveur depuis l'appli lit les versions du nouveau dépôt.
-  - En suspens : le nom ; ce que garde `cleis-core` (modèle propre à Cleis) ; où vit la
-    facturation partagée (formats `b…`) ; le compte des versions.
+  - Fait le 14/12/2026 (choix de 17:05 : tout d'un coup, historique filtré, noms
+    `seamline-*`) : dépôt `matv-studio/Seamline` (public), crates `seamline-crypto`,
+    `seamline-proto` (`org`, `journal`, `ids`, `totp`, `RECORD_KINDS` ; réexportés par
+    `cleis-core`, chemins `cleis_core::org::…` gardés), `seamline-net`, `seamline-server`, paquet
+    QNAP, Docker ; décisions S-01 à S-04 dans Seamline. Cleis dépend de l'étiquette `v0.5.0`.
+    Les builds de Cleis ne construisent plus de serveur : `tools/seamline.py fetch` prend dans
+    l'archive de la version de Seamline les serveurs livrés (NAS, ordinateur ; noms
+    `seamline-server-*`, `SeamlineServer_*.qpkg`, `seamline-server.exe`) ; plus d'archive serveur
+    dans une version de Cleis. L'appli propose au serveur la version de Seamline avec laquelle
+    elle est construite (`seamline_server::VERSION`) ; un serveur d'avant 0.5.0 (Cleis Server)
+    cherche ses mises à jour chez Cleis : il passe à Seamline une fois à la main (« available »,
+    info-bulle, sans bouton Update).
+  - En suspens : formats de Cleis partagés avec Reelin (contacts, facturation) restés dans
+    `cleis-core` ; Reelin passe à Seamline de son côté.
 
 - **D-258 (14/12/2026, 14:24) — Calendriers ajoutés par un membre : jamais publiés comme les
   siens.** Dans l'équipe, les jours « Anouk OFF », « Krystel Off »… paraissaient dans le

@@ -8,7 +8,7 @@
 //! The keys are random, so they seal directly (AES-256-GCM, as everywhere else): no derivation.
 
 use crate::{AccountSecrets, LockedVault, Result, StoreError, Vault, meta_get, meta_set, now_ms};
-use cleis_crypto::{SymmetricKey, open, random_bytes, seal};
+use seamline_crypto::{SymmetricKey, open, random_bytes, seal};
 use zeroize::Zeroizing;
 
 const RECOVERY_AAD: &[u8] = b"cleis/account/recovery";
@@ -186,7 +186,7 @@ impl LockedVault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cleis_crypto::KdfParams;
+    use seamline_crypto::KdfParams;
 
     #[test]
     fn recovery_text_round_trip() {

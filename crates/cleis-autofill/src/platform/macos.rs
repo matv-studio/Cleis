@@ -318,7 +318,7 @@ pub fn hello_sign(name: &str, challenge: &[u8]) -> Result<Vec<u8>, String> {
     ) {
         Ok(v) => zeroize::Zeroizing::new(v),
         Err(e) if e.code() == ITEM_NOT_FOUND => {
-            let fresh: [u8; 32] = cleis_crypto::random_bytes().map_err(|e| e.to_string())?;
+            let fresh: [u8; 32] = seamline_crypto::random_bytes().map_err(|e| e.to_string())?;
             let mut o = PasswordOptions::new_generic_password(KEYCHAIN_SERVICE, &account);
             o.set_label("Cleis");
             o.set_description("Opens Cleis on this Mac with Touch ID");
@@ -331,7 +331,7 @@ pub fn hello_sign(name: &str, challenge: &[u8]) -> Result<Vec<u8>, String> {
         .as_slice()
         .try_into()
         .map_err(|_| "Keychain secret unreadable".to_string())?;
-    let key = cleis_crypto::derive_device_key(&secret, challenge).map_err(|e| e.to_string())?;
+    let key = seamline_crypto::derive_device_key(&secret, challenge).map_err(|e| e.to_string())?;
     Ok(key.to_vec())
 }
 
@@ -350,7 +350,7 @@ fn keychain_error(e: security_framework::base::Error) -> String {
 }
 
 /// The Keychain's key; made and kept the first time when `create`.
-fn device_key(create: bool) -> Result<cleis_crypto::SymmetricKey, String> {
+fn device_key(create: bool) -> Result<seamline_crypto::SymmetricKey, String> {
     use security_framework::passwords::{
         PasswordOptions, generic_password, set_generic_password_options,
     };
@@ -360,10 +360,10 @@ fn device_key(create: bool) -> Result<cleis_crypto::SymmetricKey, String> {
     )) {
         Ok(v) => {
             let v = zeroize::Zeroizing::new(v);
-            cleis_crypto::SymmetricKey::from_slice(&v).map_err(|e| e.to_string())
+            seamline_crypto::SymmetricKey::from_slice(&v).map_err(|e| e.to_string())
         }
         Err(e) if e.code() == ITEM_NOT_FOUND && create => {
-            let key = cleis_crypto::SymmetricKey::generate().map_err(|e| e.to_string())?;
+            let key = seamline_crypto::SymmetricKey::generate().map_err(|e| e.to_string())?;
             let mut o = PasswordOptions::new_generic_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
             o.set_label("Cleis");
             o.set_description("Opens Cleis on this Mac without the master password");

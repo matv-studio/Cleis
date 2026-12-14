@@ -1398,11 +1398,13 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .when(ok, |d| d.cursor_pointer())
             .when(!ok, |d| {
                 d.opacity(0.45).tooltip(tip(match m {
-                    Method::Sms => "Set [sms] (an SMS gateway) in the server's cleis-server.toml",
-                    Method::Google => {
-                        "Add a google [[oidc]] provider in the server's cleis-server.toml"
+                    Method::Sms => {
+                        "Set [sms] (an SMS gateway) in the server's seamline-server.toml"
                     }
-                    _ => "Add a microsoft [[oidc]] provider in the server's cleis-server.toml",
+                    Method::Google => {
+                        "Add a google [[oidc]] provider in the server's seamline-server.toml"
+                    }
+                    _ => "Add a microsoft [[oidc]] provider in the server's seamline-server.toml",
                 }))
             })
             .child(crate::ui::tick_box(t, on && ok))
@@ -2213,7 +2215,7 @@ fn server_keys(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Di
     if !o.can(Perm::Keys) || o.m.in_folder() {
         return None;
     }
-    let fp = cleis_crypto::fingerprint_of_hash(&st.org.cert);
+    let fp = seamline_crypto::fingerprint_of_hash(&st.org.cert);
     let fp_copy = fp.clone();
     let keys = section(t)
         .child(titled(t, tr("Server keys"), None))
@@ -2392,7 +2394,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             o.m.pins.first().map_or(String::new(), |p| {
                                 data_encoding::HEXLOWER
                                     .decode(p.as_bytes())
-                                    .map(|b| cleis_crypto::fingerprint_of_hash(&b))
+                                    .map(|b| seamline_crypto::fingerprint_of_hash(&b))
                                     .unwrap_or_default()
                             }),
                         )),
@@ -2829,8 +2831,8 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .test_support();
     if j.elsewhere {
         let cmds = [
-            crate::trf!("cleis-server init --org \"{}\"", org),
-            "cleis-server install".to_owned(),
+            crate::trf!("seamline-server init --org \"{}\"", org),
+            "seamline-server install".to_owned(),
         ];
         let mut d = div().flex().flex_col().gap(px(8.));
         for (n, c) in cmds.into_iter().enumerate() {
@@ -2868,7 +2870,7 @@ fn nas_fields(j: &JoinForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let found = n.found.as_ref().map(|f| {
         use crate::nas::System as S;
         let (what, does) = match f.system {
-            S::Qnap => ("QNAP", tr("Cleis Server package, in App Center")),
+            S::Qnap => ("QNAP", tr("Seamline Server package, in App Center")),
             S::Systemd => ("Linux · systemd", tr("A service started with the machine")),
             S::Plain => ("Linux", tr("Started now, not with the machine")),
             S::Mac => (
@@ -6176,7 +6178,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                         arch: "x86_64",
                         root: false,
                         host_key: "SHA256:example".into(),
-                        data: "/share/CACHEDEV1_DATA/.cleis-server".into(),
+                        data: "/share/CACHEDEV1_DATA/.seamline-server".into(),
                     });
                     // Mockup 61a: the disks read with it.
                     n.disks = super::data_place::fake_disks();
@@ -7816,7 +7818,7 @@ pub fn profile_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     };
     // 09/12/2026: no role beside a person; the e-mail the others see.
     let role = me.email.clone();
-    let fp = cleis_crypto::fingerprint(&me.verify_key);
+    let fp = seamline_crypto::fingerprint(&me.verify_key);
     let fp_copy = fp.clone();
     let mut identity = section(t)
         .child(titled(

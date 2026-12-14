@@ -12,22 +12,19 @@ publish = false
 [workspace.dependencies]
 # Pages edited by several people at once (D-137, D-151): CRDT, MIT.
 loro = "1.19"
-cleis-crypto = { path = "crates/cleis-crypto" }
 cleis-core = { path = "crates/cleis-core" }
 cleis-store = { path = "crates/cleis-store" }
 cleis-autofill = { path = "crates/cleis-autofill" }
-cleis-net = { path = "crates/cleis-net" }
-aes-gcm = "0.11"
-argon2 = "0.6"
-x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
-ed25519-dalek = { version = "3", features = ["zeroize"] }
+# D-257 (14/12/2026): the server, the cryptography, the client and the shared formats live in
+# Seamline, the server of the organization's apps; one of its tags, changed on purpose.
+seamline-crypto = { git = "https://github.com/matv-studio/Seamline", tag = "v0.5.0" }
+seamline-proto = { git = "https://github.com/matv-studio/Seamline", tag = "v0.5.0" }
+seamline-net = { git = "https://github.com/matv-studio/Seamline", tag = "v0.5.0" }
+seamline-server = { git = "https://github.com/matv-studio/Seamline", tag = "v0.5.0" }
 sha2 = "0.11"
 sha1 = "0.11"
 hmac = "0.13"
-hkdf = "0.13"
-getrandom = "0.4"
 zeroize = { version = "1.9", features = ["derive"] }
-subtle = "2.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
@@ -43,7 +40,6 @@ url = "2.5"
 rlibphonenumber = "2.2"
 psl = "2.1"
 strsim = "0.11"
-unicode-normalization = "0.1"
 
 [workspace.lints.rust]
 # `deny`, not `forbid`: only the platform layer of cleis-autofill may opt in, module by module

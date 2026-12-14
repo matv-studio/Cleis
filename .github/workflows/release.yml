@@ -6,12 +6,12 @@ name: Build
 # - A `v*` tag (tag.yml dispatches this workflow on it only when asked, D-188: versions are built
 #   on the user's PC and iMac by tools/local/): every build, attached to a DRAFT release
 #   that a person reviews and publishes.
-# Order (D-107): servers (Linux, QNAP) > Windows > macOS Apple silicon > macOS Intel. The repository
-# is public: standard GitHub-hosted runners, macOS included, cost no minutes.
+# Order (D-107): Windows > macOS Apple silicon > macOS Intel. The repository is public: standard
+# GitHub-hosted runners, macOS included, cost no minutes.
 # A version holds few files (D-108): the Windows setup (+ its .sha256, read by the updater of
-# installed copies), a disk image per Mac (Cleis.app, ad-hoc signed, not notarized: D-109), one
-# server archive (Linux, Windows, QNAP, guide) and SHA256SUMS. The servers a NAS needs are inside the
-# Windows setup and Cleis.app (`Contents/Resources/server`).
+# installed copies), a disk image per Mac (Cleis.app, ad-hoc signed, not notarized: D-109) and
+# SHA256SUMS. D-257: the servers (this computer's, a NAS's) come from the Seamline version named in
+# Cargo.toml (tools/seamline.py); its archive is Seamline's, no longer Cleis's.
 
 on:
   push:
@@ -36,8 +36,7 @@ env:
 
 jobs:
   windows:
-    # D-78: the installer carries Cleis Server for a NAS (QNAP packages, Linux servers).
-    needs: server-qnap
+    # D-78, D-257: the installer carries Seamline Server for a NAS (QNAP packages, Linux servers).
     if: inputs.only == '' || inputs.only == 'all'
     runs-on: windows-latest
     steps:
@@ -47,22 +46,17 @@ jobs:
       # Audit X-7: CI already tests every push; a tag (a version) is tested again here.
       - name: Tests
         if: startsWith(github.ref, 'refs/tags/')
-        run: cargo test --workspace
+        run: |
+          cargo build -p seamline-server
+          cargo test --workspace
       - name: Release build
-        run: cargo build --release -p cleis-app -p cleis-server --locked
+        run: cargo build --release -p cleis-app --locked
         env:
           # D-104: Google's desktop client secret (not confidential for an installed app, kept out
           # of git all the same); without it, Google sign-in shows "Not available in this build".
           CLEIS_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: server-bin-*
-          path: dist/files/server
-          merge-multiple: true
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: cleis-server-qnap
-          path: dist/files/server
+      - name: Seamline servers
+        run: python tools/seamline.py fetch seamline
       - name: Package (installer)
         shell: pwsh
         run: |
@@ -75,12 +69,13 @@ jobs:
           $files = "dist/files"
           New-Item -ItemType Directory -Path $files -Force | Out-Null
           Copy-Item target/release/cleis.exe "$files/Cleis.exe"
-          Copy-Item target/release/cleis-server.exe "$files/cleis-server.exe"
+          Copy-Item seamline/windows-x64/seamline-server.exe "$files/seamline-server.exe"
+          Copy-Item -Recurse seamline/server "$files/server"
           Copy-Item README.md, THIRD_PARTY.md "$files/"
           # Audit X-1: the licence texts of every crate built in, and the typeface's.
-          python tools/licenses.py -o "$files/THIRD_PARTY_LICENSES.txt" cleis-app cleis-server
+          python tools/licenses.py -o "$files/THIRD_PARTY_LICENSES.txt" cleis-app
           Copy-Item crates/cleis-app/assets/fonts/OFL.txt "$files/OFL.txt"
-          Copy-Item deploy/README.md "$files/SERVER.md"
+          Copy-Item seamline/SERVER.md "$files/SERVER.md"
           # D-75: NSIS (not on the windows-2025 image: installed from Chocolatey); per-user
           # installer, no administrator.
           # Chocolatey's feed fails at times while saying it succeeded (30/11/2026): each way is
@@ -117,127 +112,6 @@ jobs:
             dist/${{ env.NAME }}.exe
             dist/${{ env.NAME }}.exe.sha256
           retention-days: 30
-      # The Windows server alone, for the server archive (installed without the app).
-      - name: Windows server for the archive
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path dist/win-server -Force | Out-Null
-          Copy-Item target/release/cleis-server.exe dist/win-server/cleis-server.exe
-          python tools/licenses.py -o dist/win-server/THIRD_PARTY_LICENSES.txt cleis-server
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: server-win-x64
-          path: dist/win-server/
-          retention-days: 30
-
-  # Static (musl) server for any Linux: QNAP QTS, Synology DSM and old distributions have older
-  # C libraries than the build machine (D-78). ARM built on GitHub's ARM runner.
-  server-linux:
-    strategy:
-      matrix:
-        include:
-          - { arch: x64, qnap: x86_64, runner: ubuntu-latest, target: x86_64-unknown-linux-musl }
-          - { arch: arm64, qnap: arm_64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release -p cleis-server --locked --target ${{ matrix.target }}
-      - run: |
-          mkdir -p bin
-          cp target/${{ matrix.target }}/release/cleis-server "bin/cleis-server-${{ matrix.qnap }}"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: server-bin-${{ matrix.qnap }}
-          path: bin/cleis-server-${{ matrix.qnap }}
-          retention-days: 30
-      # Licences of the crates built into the server (one list: the same crates on both Linux).
-      - if: matrix.arch == 'x64'
-        run: python3 tools/licenses.py -o THIRD_PARTY_LICENSES.txt cleis-server
-      - if: matrix.arch == 'x64'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: server-licenses
-          path: THIRD_PARTY_LICENSES.txt
-          retention-days: 30
-
-  # Cleis Server in QNAP's App Center (D-78): a QPKG per architecture, built with QNAP's QDK.
-  server-qnap:
-    needs: server-linux
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: server-bin-*
-          path: bin
-          merge-multiple: true
-      - name: QDK (QNAP's package builder)
-        run: |
-          curl -fsSL -o qdk.deb https://github.com/qnap-dev/QDK/releases/download/v2.5.3/qdk_2.5.3_amd64.deb
-          sudo apt-get install -y ./qdk.deb
-      - run: |
-          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          export PATH="$PATH:/usr/share/QDK/bin"
-          packaging/qnap/build.sh "$ver" x86_64=bin/cleis-server-x86_64 arm_64=bin/cleis-server-arm_64
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: cleis-server-qnap
-          path: dist/*.qpkg
-          retention-days: 30
-
-  # D-108: the one server download of a version (installing without the app): Linux, Windows
-  # (after its build), QNAP, guide.
-  server-archive:
-    if: ${{ !cancelled() && needs.server-qnap.result == 'success' && needs.windows.result == 'success' }}
-    needs: [server-qnap, windows]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: server-bin-*
-          path: bin
-          merge-multiple: true
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: cleis-server-qnap
-          path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: server-licenses
-          path: licenses
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: server-win-x64
-          path: win
-      - name: Server archive
-        run: |
-          sha=$(echo "${{ github.sha }}" | cut -c1-7)
-          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          name="Cleis-Server-$ver-$sha"
-          d="out/$name"
-          mkdir -p "$d/linux-x64" "$d/linux-arm64" "$d/windows-x64" "$d/qnap"
-          install -m 755 bin/cleis-server-x86_64 "$d/linux-x64/cleis-server"
-          install -m 755 bin/cleis-server-arm_64 "$d/linux-arm64/cleis-server"
-          install -m 755 win/cleis-server.exe "$d/windows-x64/cleis-server.exe"
-          cp win/THIRD_PARTY_LICENSES.txt "$d/windows-x64/"
-          cp dist/*.qpkg "$d/qnap/"
-          cp deploy/README.md "$d/README.md"
-          cp -r deploy "$d/deploy"
-          cp THIRD_PARTY.md licenses/THIRD_PARTY_LICENSES.txt "$d/"
-          (cd out && zip -qry "$name.zip" "$name")
-          echo "NAME=$name" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ${{ env.NAME }}
-          path: out/${{ env.NAME }}.zip
-          retention-days: 30
-
   # D-107: after Windows, Apple silicon then Intel (one at a time). macos-15-intel is GitHub's last
   # Intel image (until August 2027); after it, Intel is to be cross-built on the Apple silicon runner.
   # D-109: a Cleis.app (Info.plist, icon, the NAS servers in its resources), ad-hoc signed (no
@@ -245,11 +119,11 @@ jobs:
   macos:
     # After Windows, or alone when only one Mac is asked (input `only`).
     if: >-
-      ${{ !cancelled() && needs.server-qnap.result == 'success'
+      ${{ !cancelled()
       && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
       && (startsWith(github.ref, 'refs/tags/v') || inputs.macos
           || startsWith(inputs.only, 'mac-')) }}
-    needs: [server-qnap, windows]
+    needs: [windows]
     strategy:
       max-parallel: 1
       matrix:
@@ -269,21 +143,14 @@ jobs:
         with:
           key: ${{ matrix.arch }}
       - name: Build
-        run: cargo build --release -p cleis-app -p cleis-server --locked
+        run: cargo build --release -p cleis-app --locked
         env:
           # D-104: Google's desktop client secret (not confidential for an installed app, kept out
           # of git all the same); without it, Google sign-in shows "Not available in this build".
           CLEIS_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-      # D-108: the servers a NAS needs, inside the app (as in the Windows setup).
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: server-bin-*
-          path: server
-          merge-multiple: true
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: cleis-server-qnap
-          path: server
+      # D-108, D-257: the servers a NAS needs, inside the app (as in the Windows setup).
+      - name: Seamline servers
+        run: python3 tools/seamline.py fetch seamline
       - name: Cleis.app
         run: |
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -291,8 +158,9 @@ jobs:
             echo "::error::Tag ${{ github.ref_name }} does not match the workspace version $ver"
             exit 1
           fi
-          for b in cleis cleis-server; do
-            got=$(lipo -archs "target/release/$b")
+          dir=macos-${{ matrix.arch }}
+          for b in target/release/cleis "seamline/$dir/seamline-server"; do
+            got=$(lipo -archs "$b")
             if [ "$got" != "${{ matrix.lipo }}" ]; then
               echo "::error::$b is $got, expected ${{ matrix.lipo }}"
               exit 1
@@ -301,18 +169,18 @@ jobs:
           app=stage/Cleis.app
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/server"
           cp target/release/cleis "$app/Contents/MacOS/Cleis"
-          cp target/release/cleis-server "$app/Contents/MacOS/cleis-server"
+          install -m 755 "seamline/$dir/seamline-server" "$app/Contents/MacOS/seamline-server"
           sed -e "s/@VERSION@/$ver/g" -e "s/@MINIMUM@/${{ matrix.minimum }}/g" \
             packaging/macos/Info.plist > "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
           printf 'APPL????' > "$app/Contents/PkgInfo"
           cp packaging/macos/Cleis.icns "$app/Contents/Resources/"
-          for f in server/*; do install -m 755 "$f" "$app/Contents/Resources/server/"; done
+          for f in seamline/server/*; do install -m 755 "$f" "$app/Contents/Resources/server/"; done
           cp README.md THIRD_PARTY.md crates/cleis-app/assets/fonts/OFL.txt "$app/Contents/Resources/"
-          cp deploy/README.md "$app/Contents/Resources/SERVER.md"
-          python3 tools/licenses.py -o "$app/Contents/Resources/THIRD_PARTY_LICENSES.txt" cleis-app cleis-server
+          cp seamline/SERVER.md "$app/Contents/Resources/SERVER.md"
+          python3 tools/licenses.py -o "$app/Contents/Resources/THIRD_PARTY_LICENSES.txt" cleis-app
           # Ad-hoc signature, inside out: the helper, then the bundle (its program and resources).
-          codesign --force --sign - --timestamp=none "$app/Contents/MacOS/cleis-server"
+          codesign --force --sign - --timestamp=none "$app/Contents/MacOS/seamline-server"
           codesign --force --sign - --timestamp=none "$app"
           codesign --verify --strict --verbose=2 "$app"
           echo "VER=$ver" >> "$GITHUB_ENV"
@@ -349,7 +217,7 @@ jobs:
           mnt=$(mktemp -d)
           hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "dist/$name.dmg"
           codesign --verify --strict --verbose=2 "$mnt/Cleis.app"
-          test -x "$mnt/Cleis.app/Contents/Resources/server/cleis-server-x86_64"
+          test -x "$mnt/Cleis.app/Contents/Resources/server/seamline-server-x86_64"
           test -f "$mnt/Privacy & Security.webloc" && test -f "$mnt/.DS_Store"
           test -L "$mnt/Applications"
           for i in 1 2 3 4 5; do hdiutil detach "$mnt" && break; sleep $((i * 3)); done
@@ -362,7 +230,7 @@ jobs:
 
   draft-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [server-linux, server-qnap, windows, server-archive, macos]
+    needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -371,7 +239,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           sparse-checkout: docs/notes
-      # D-108: the installers and the server archive only (the bare servers are inside them).
+      # D-108: the installers only (the servers are inside them, D-257).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: Cleis-*

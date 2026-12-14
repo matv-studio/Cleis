@@ -6,11 +6,11 @@ use cleis_core::column::ColumnDef;
 use cleis_core::settings::Preferences;
 use cleis_core::text::matches;
 use cleis_core::{Contact, Entry, EntryId};
-use cleis_crypto::KdfParams;
 use cleis_store::{LockedVault, SpaceInfo, Vault};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, ClipboardItem, Context, Entity, SharedString, Subscription, Task, Window};
+use seamline_crypto::KdfParams;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -1433,7 +1433,7 @@ impl CleisApp {
         } else {
             // Windows Hello or nothing (D-76): a password nobody knows, removed once the
             // recovery key and this computer's key exist.
-            cleis_crypto::hex(&cleis_crypto::random_bytes::<32>().unwrap_or([7; 32]))
+            seamline_crypto::hex(&seamline_crypto::random_bytes::<32>().unwrap_or([7; 32]))
         };
         let confirm = w.confirm.read(cx).value().to_string();
         if with_password && pw.chars().count() < 10 {
@@ -1593,7 +1593,7 @@ impl CleisApp {
             let res = match (res, join) {
                 (Ok(v), Some((address, code, name, email))) => {
                     let public = v.account_public().0;
-                    let signing = cleis_crypto::SigningKeyPair::from_secret_bytes(
+                    let signing = seamline_crypto::SigningKeyPair::from_secret_bytes(
                         *v.signing_key().secret_bytes(),
                     );
                     let joined = cx
@@ -1687,7 +1687,7 @@ impl CleisApp {
                     let mut v = LockedVault::open(&path).and_then(|l| l.unlock(&pw))?;
                     // Audit S-12: weak key derivation settings are raised to the defaults.
                     if !demo && v.kdf().is_ok_and(|k| !k.meets_floor()) {
-                        let _ = v.upgrade_kdf(&pw, cleis_crypto::KdfParams::default());
+                        let _ = v.upgrade_kdf(&pw, seamline_crypto::KdfParams::default());
                     }
                     Ok::<_, cleis_store::StoreError>(v)
                 })

@@ -345,7 +345,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
     for (e, is) in here.iter().copied() {
         let reused = is.iter().any(|i| matches!(i, Issue::Reused { .. }));
         if reused {
-            let h = cleis_crypto::sha256(e.password.as_bytes());
+            let h = seamline_crypto::sha256(e.password.as_bytes());
             if let Some(&k) = by_pw.get(&h) {
                 lines[k].items.push((e, is));
                 continue;

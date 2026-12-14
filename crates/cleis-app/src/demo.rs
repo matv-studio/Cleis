@@ -5,8 +5,8 @@ use cleis_core::contact::{Address, Labeled, PartialDate};
 use cleis_core::entry::Subscription;
 use cleis_core::totp::Totp;
 use cleis_core::{Contact, Entry, Money, Period};
-use cleis_crypto::KdfParams;
 use cleis_store::{EncryptionMode, SpaceKind, Vault};
+use seamline_crypto::KdfParams;
 use std::path::Path;
 
 pub const PASSWORD: &str = "demo-password";
@@ -332,7 +332,7 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
         let codes = |n: usize, seed: &str| -> Vec<String> {
             (0..n)
                 .map(|k| {
-                    let h = cleis_crypto::fingerprint(format!("{seed}{k}").as_bytes());
+                    let h = seamline_crypto::fingerprint(format!("{seed}{k}").as_bytes());
                     let a: String = h
                         .rsplit(':')
                         .next()
@@ -1151,9 +1151,9 @@ pub fn org(s: &mut crate::app::Session) {
     use cleis_core::org::*;
     use cleis_core::{MemberId, SpaceId};
     let now = cleis_core::now();
-    let org_kp = cleis_crypto::KeyPair::generate().expect("random");
-    let super_kp = cleis_crypto::KeyPair::generate().expect("random");
-    let cert = cleis_crypto::sha256(b"Example Studio demo certificate");
+    let org_kp = seamline_crypto::KeyPair::generate().expect("random");
+    let super_kp = seamline_crypto::KeyPair::generate().expect("random");
+    let cert = seamline_crypto::sha256(b"Example Studio demo certificate");
     let spaces: Vec<(SpaceId, String, bool)> = s
         .spaces
         .iter()
@@ -1168,7 +1168,7 @@ pub fn org(s: &mut crate::app::Session) {
             .unwrap_or_default()
     };
     let key = || {
-        cleis_crypto::KeyPair::generate()
+        seamline_crypto::KeyPair::generate()
             .expect("random")
             .public()
             .0
@@ -1324,7 +1324,7 @@ pub fn org(s: &mut crate::app::Session) {
                         } else {
                             &org_kp
                         };
-                        cleis_crypto::seal_to(&k.public(), DETAIL_CONTEXT, &d).ok()
+                        seamline_crypto::seal_to(&k.public(), DETAIL_CONTEXT, &d).ok()
                     }),
                 note: String::new(),
             }
@@ -1536,7 +1536,7 @@ pub fn org(s: &mut crate::app::Session) {
             org: st.org.id,
             name: "Example Studio".into(),
             address: "vault.example-studio.lan:8443".into(),
-            pins: vec![cleis_crypto::hex(&cert)],
+            pins: vec![seamline_crypto::hex(&cert)],
             member: lea,
             addresses: vec![],
             mine: vec![],
@@ -5135,7 +5135,7 @@ pub fn leaks(s: &mut crate::app::Session) {
         };
         s.leaks
             .seen
-            .insert(e.id, (cleis_crypto::sha256(e.password.as_bytes()), n));
+            .insert(e.id, (seamline_crypto::sha256(e.password.as_bytes()), n));
     }
     s.leaks.at = Some(cleis_core::now() - 120);
 }

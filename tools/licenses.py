@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Licence texts of every crate built into the given packages (audit X-1).
 
-Usage: python3 tools/licenses.py [-o FILE] [--target TRIPLE] cleis-app cleis-server
+Usage: python3 tools/licenses.py [-o FILE] [--target TRIPLE] cleis-app
 Reads `cargo metadata` (normal dependencies of the target, this machine's platform by default:
 --target for a cross build, e.g. Apple silicon built on an Intel Mac, D-188) and copies each crate's
 LICENSE*, LICENCE*, COPYING* and NOTICE* files; a crate without one is listed with its SPDX
@@ -21,7 +21,7 @@ target = None
 if args[:1] == ["--target"]:
     target = args[1]
     args = args[2:]
-roots = set(args) or {"cleis-app", "cleis-server"}
+roots = set(args) or {"cleis-app"}
 host = target or next(
     l.split(": ", 1)[1]
     for l in subprocess.run(

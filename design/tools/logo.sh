@@ -14,12 +14,7 @@ python3 -c "
 from PIL import Image
 im = Image.open('$tmp/32.png').convert('RGBA')
 open('$root/crates/cleis-app/assets/tray-32.rgba', 'wb').write(im.tobytes())"
-# QNAP App Center icons (D-78): 64 px, 80 px and a grey 64 px for "disabled", as GIF.
-rsvg-convert -w 64 -h 64 "$root/design/logo/cleis-light.svg" -o "$tmp/q64.png"
-rsvg-convert -w 80 -h 80 "$root/design/logo/cleis-light.svg" -o "$tmp/q80.png"
-convert "$tmp/q64.png" "$root/packaging/qnap/icons/CleisServer.gif"
-convert "$tmp/q80.png" "$root/packaging/qnap/icons/CleisServer_80.gif"
-convert "$tmp/q64.png" -colorspace Gray "$root/packaging/qnap/icons/CleisServer_gray.gif"
+# QNAP App Center icons: in Seamline since D-257 (packaging/qnap/icons there).
 # macOS (D-109): Cleis.icns, on Apple's 1024 px grid (the squircle, its shadow included, 832 px).
 rsvg-convert -w 832 -h 832 "$root/design/logo/cleis-light.svg" -o "$tmp/mac.png"
 python3 -c "

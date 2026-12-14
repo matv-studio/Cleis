@@ -1,4 +1,4 @@
-//! Organization scenario against a real `cleis-server` on 127.0.0.1, two windows: Lea (first
+//! Organization scenario against a real `seamline-server` on 127.0.0.1, two windows: Lea (first
 //! admin) and Hugo (invited member).
 //!
 //! Lea creates her vault with the server's first invitation code, makes a space, invites Hugo;
@@ -54,15 +54,15 @@ fn act(
 
 /// A server in its own thread and runtime.
 fn server(dir: PathBuf) -> (String, String) {
-    let code = cleis_server::App::init(&dir, "Example Studio", &[]).unwrap();
-    let app = cleis_server::App::open(&dir).unwrap();
+    let code = seamline_server::App::init(&dir, "Example Studio", &[]).unwrap();
+    let app = seamline_server::App::open(&dir).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(l.local_addr().unwrap().to_string()).unwrap();
-            cleis_server::serve(app, l, std::future::pending())
+            seamline_server::serve(app, l, std::future::pending())
                 .await
                 .unwrap();
         });
@@ -465,7 +465,7 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
             .find(|e| e.action == cleis_core::org::Action::Copied)
             .expect("copy written");
         let k = o.org_key.as_ref().unwrap();
-        let d = cleis_crypto::open_from(
+        let d = seamline_crypto::open_from(
             k,
             cleis_core::org::DETAIL_CONTEXT,
             copy.detail.as_ref().unwrap(),
@@ -637,7 +637,7 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     });
 }
 
-/// Settings › Organization › Create on this computer: Cleis starts `cleis-server` beside it and
+/// Settings › Organization › Create on this computer: Cleis starts `seamline-server` beside it and
 /// joins as the first administrator (D-63). Skipped when the server is not built beside the tests.
 #[gpui_kit::test]
 fn organization_hosted_here(cx: &mut TestAppContext) {
@@ -645,9 +645,9 @@ fn organization_hosted_here(cx: &mut TestAppContext) {
         // Audit X-3: where everything must run (Linux CI), a missing server is a failure.
         assert!(
             std::env::var_os("CLEIS_REQUIRE_ALL").is_none(),
-            "not run: cleis-server is not built"
+            "not run: seamline-server is not built"
         );
-        eprintln!("skipped: cleis-server is not built");
+        eprintln!("skipped: seamline-server is not built");
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -713,13 +713,13 @@ fn organization_hosted_here(cx: &mut TestAppContext) {
 fn sms_second_step(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let sdir = dir.path().join("server");
-    let code = cleis_server::App::init(&sdir, "Example Studio", &[]).unwrap();
+    let code = seamline_server::App::init(&sdir, "Example Studio", &[]).unwrap();
     std::fs::write(
-        sdir.join("cleis-server.toml"),
+        sdir.join("seamline-server.toml"),
         "[sms]\nurl = \"https://sms.example-gateway.com/send\"\nbody = \"{to} {code}\"\n",
     )
     .unwrap();
-    let srv = cleis_server::App::open(&sdir).unwrap();
+    let srv = seamline_server::App::open(&sdir).unwrap();
     srv.capture_codes();
     let (tx, rx) = std::sync::mpsc::channel();
     let app2 = srv.clone();
@@ -728,7 +728,7 @@ fn sms_second_step(cx: &mut TestAppContext) {
         rt.block_on(async move {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(l.local_addr().unwrap().to_string()).unwrap();
-            cleis_server::serve(app2, l, std::future::pending())
+            seamline_server::serve(app2, l, std::future::pending())
                 .await
                 .unwrap();
         });
@@ -2276,9 +2276,9 @@ fn organization_moves_here(cx: &mut TestAppContext) {
     if cleis_app::host::server_exe().is_none() {
         assert!(
             std::env::var_os("CLEIS_REQUIRE_ALL").is_none(),
-            "not run: cleis-server is not built"
+            "not run: seamline-server is not built"
         );
-        eprintln!("skipped: cleis-server is not built");
+        eprintln!("skipped: seamline-server is not built");
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -2346,7 +2346,7 @@ fn organization_moves_here(cx: &mut TestAppContext) {
         );
     });
     // The old place turns the app away and says where it went.
-    let old = cleis_net::Client::new(&addr, cleis_net::Trust::FirstSight);
+    let old = seamline_net::Client::new(&addr, seamline_net::Trust::FirstSight);
     let r = old.send("GET", "/v1/moved", None).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
     assert_eq!(v["to"], address.as_str());
@@ -2436,7 +2436,8 @@ fn server_sign_in_set_from_settings(cx: &mut TestAppContext) {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let file = std::fs::read_to_string(dir.path().join("srv").join("cleis-server.toml")).unwrap();
+    let file =
+        std::fs::read_to_string(dir.path().join("srv").join("seamline-server.toml")).unwrap();
     assert!(file.contains("1111-client-example"), "{file}");
     assert!(
         file.contains("login.microsoftonline.com/0000-tenant-example/v2.0"),
@@ -2499,7 +2500,7 @@ fn calendar_published_as_a_link(cx: &mut TestAppContext) {
     assert_eq!(org, key, "served by this organization");
     assert!(window_has(cx, h, "set-publish-link"));
     let get = |token: &str| {
-        cleis_net::Client::new(&m.address, m.trust())
+        seamline_net::Client::new(&m.address, m.trust())
             .send("GET", &format!("/cal/{token}.ics"), None)
             .unwrap()
     };
@@ -2611,7 +2612,7 @@ fn member_adds_another_computer(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn server_update_asked_from_settings(cx: &mut TestAppContext) {
     // Never GitHub from a test: a place that answers nothing.
-    cleis_server::selfupdate::set_api(Some("http://127.0.0.1:9/repos/none".into()));
+    seamline_server::selfupdate::set_api(Some("http://127.0.0.1:9/repos/none".into()));
     let dir = tempfile::tempdir().unwrap();
     let (addr, code) = server(dir.path().join("srv"));
     let (h, app) = open(cx, &dir.path().join("lea.cleis"));
@@ -2640,9 +2641,9 @@ fn server_update_asked_from_settings(cx: &mut TestAppContext) {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    assert_eq!(version(cx).as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(version(cx).as_deref(), Some(seamline_server::VERSION));
     assert!(!window_has(cx, h, "server-update"), "nothing newer known");
-    cleis_app::update::set_latest(Some("9.9.9".into()));
+    cleis_app::screens::sending::set_server_latest(Some("9.9.9".into()));
     act(cx, h, |_, _| {});
     act(cx, h, |w, cx| w.click("server-update", cx));
     act(cx, h, |w, cx| w.click("server-update-go", cx));
@@ -2662,9 +2663,9 @@ fn server_update_asked_from_settings(cx: &mut TestAppContext) {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    cleis_app::update::set_latest(None);
+    cleis_app::screens::sending::set_server_latest(None);
     assert!(failed(cx), "said not updated");
-    assert_eq!(version(cx).as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(version(cx).as_deref(), Some(seamline_server::VERSION));
     // Mockups 67b-67d: the panel shows the server's own log, Close hides it, a click on the
     // version's state shows it again.
     act(cx, h, |_, _| {});
@@ -3012,7 +3013,8 @@ fn work_account_and_shared_mailbox(cx: &mut TestAppContext) {
             .count()
             == 2
     });
-    let file = std::fs::read_to_string(dir.path().join("srv").join("cleis-server.toml")).unwrap();
+    let file =
+        std::fs::read_to_string(dir.path().join("srv").join("seamline-server.toml")).unwrap();
     assert!(
         file.contains("login.microsoftonline.com/tenant-0001/v2.0"),
         "{file}"

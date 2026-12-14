@@ -6,8 +6,8 @@
 use crate::{Result, SpaceInfo, StoreError, Vault, aad, now_ms};
 use cleis_core::SpaceId;
 use cleis_core::org::Row;
-use cleis_crypto::{KeyPair, PublicKey, SymmetricKey, open, seal, unwrap_key, wrap_key};
 use rusqlite::{OptionalExtension, params};
+use seamline_crypto::{KeyPair, PublicKey, SymmetricKey, open, seal, unwrap_key, wrap_key};
 use std::collections::BTreeSet;
 
 /// Seals a space's name and settings (the `sealed` field of a space, here and on the server).
@@ -415,7 +415,7 @@ impl Vault {
 mod tests {
     use crate::{EncryptionMode, LockedVault, SpaceInfo, SpaceKind, Vault};
     use cleis_core::{Entry, SpaceId};
-    use cleis_crypto::KdfParams;
+    use seamline_crypto::KdfParams;
 
     #[test]
     fn org_rows_round_trip_and_rekey() {
@@ -476,7 +476,7 @@ mod tests {
         assert!(b.spaces().unwrap().iter().any(|s| s.name == "General"));
         // A wrong key is refused.
         let w2 = super::wrap_for(
-            &cleis_crypto::SymmetricKey::generate().unwrap(),
+            &seamline_crypto::SymmetricKey::generate().unwrap(),
             info.id,
             &b.account_public(),
         )

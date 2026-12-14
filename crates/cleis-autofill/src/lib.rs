@@ -108,20 +108,20 @@ pub mod unlock {
 
     /// `KEYCHAIN_MAGIC` then AES-256-GCM of `secret` (cleis-crypto's format, version byte first).
     pub fn keychain_seal(
-        key: &cleis_crypto::SymmetricKey,
+        key: &seamline_crypto::SymmetricKey,
         secret: &[u8],
     ) -> Result<Vec<u8>, String> {
-        let sealed = cleis_crypto::seal(key, KEYCHAIN_AAD, secret).map_err(|e| e.to_string())?;
+        let sealed = seamline_crypto::seal(key, KEYCHAIN_AAD, secret).map_err(|e| e.to_string())?;
         Ok([KEYCHAIN_MAGIC.as_slice(), &sealed].concat())
     }
 
     /// The secret of `keychain_seal`, or `None` if `stored` was not sealed this way.
     pub fn keychain_open(
-        key: &cleis_crypto::SymmetricKey,
+        key: &seamline_crypto::SymmetricKey,
         stored: &[u8],
     ) -> Option<Result<Vec<u8>, String>> {
         let sealed = stored.strip_prefix(KEYCHAIN_MAGIC.as_slice())?;
-        Some(cleis_crypto::open(key, KEYCHAIN_AAD, sealed).map_err(|e| e.to_string()))
+        Some(seamline_crypto::open(key, KEYCHAIN_AAD, sealed).map_err(|e| e.to_string()))
     }
 
     #[cfg(test)]
@@ -130,7 +130,7 @@ pub mod unlock {
 
         #[test]
         fn keychain_seal_round_trip_and_refusals() {
-            let key = cleis_crypto::SymmetricKey::from_bytes([7; 32]);
+            let key = seamline_crypto::SymmetricKey::from_bytes([7; 32]);
             let sealed = keychain_seal(&key, b"device secret").unwrap();
             assert!(sealed.starts_with(KEYCHAIN_MAGIC));
             assert!(!sealed.windows(13).any(|w| w == b"device secret"));
@@ -139,7 +139,7 @@ pub mod unlock {
                 b"device secret"
             );
             // Another Mac's key (or another account's) opens nothing.
-            let other = cleis_crypto::SymmetricKey::from_bytes([8; 32]);
+            let other = seamline_crypto::SymmetricKey::from_bytes([8; 32]);
             assert!(keychain_open(&other, &sealed).unwrap().is_err());
             // Altered: refused.
             let mut bad = sealed.clone();

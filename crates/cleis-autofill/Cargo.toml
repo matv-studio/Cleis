@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 cleis-core.workspace = true
-cleis-crypto.workspace = true
+seamline-crypto.workspace = true
 global-hotkey = "0.10"
 enigo = "0.6"
 arboard = { version = "3", default-features = false }

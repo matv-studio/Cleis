@@ -1161,7 +1161,7 @@ pub fn kit_of(s: &Session, vault: &Path, recovery: Option<String>) -> crate::kit
                 if let Ok(h) = data_encoding::HEXLOWER.decode(cert.as_bytes()) {
                     p.fields.push((
                         tr("Server key").to_owned(),
-                        cleis_crypto::fingerprint_of_hash(&h),
+                        seamline_crypto::fingerprint_of_hash(&h),
                     ));
                 }
                 if !secret.token.is_empty() {

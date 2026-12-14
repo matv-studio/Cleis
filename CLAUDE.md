@@ -29,10 +29,10 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    `--tab settings --page calendar`, `--cal detail|detail-task|detail-outlook|detail-google|cleis-open|picked` ; Library : `--tab library
    [--lib projects|person|board|calendar|project|workflow|grading|social|new|options|context|
    emoji|insert|trash|templates|rich|textbar|grid-menu|edit|mention|select|files|viewer|viewer-sheet|
-   viewer-doc|protection|uploading|media|media-sub|media-folder|select-rows|context-page|comments-block]`, `--tab settings --page files`). Serveur : `cargo run -p cleis-server -- init --data DIR
-   --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` (code du premier admin affiché) ;
-   `install [--print]`, `backup`, `restore`, `invite`, `status` ; configuration `cleis-server.toml`,
-   Docker et guide dans `deploy/`. Captures de l'appli : `design/tools/appshots.sh` (`UI_LANG=fr` :
+   viewer-doc|protection|uploading|media|media-sub|media-folder|select-rows|context-page|comments-block]`, `--tab settings --page files`). Serveur : dans le dépôt Seamline (D-257,
+   `matv-studio/Seamline`, cloné à côté : `../seamline`) : `cargo run -p seamline-server -- init
+   --data DIR --org NOM` puis `run --data DIR --listen 127.0.0.1:8443` ; Docker et guide dans
+   son `deploy/`. Captures de l'appli : `design/tools/appshots.sh` (`UI_LANG=fr` :
    en français), thème sombre seulement
    (demande du 25/11/2026 ; `THEMES="dark light"` pour les deux) (Linux : Xvfb, ImageMagick,
    `mesa-vulkan-drivers` pour le rendu logiciel llvmpipe ; paquets de compilation GPUI listés dans la CI).
@@ -43,15 +43,9 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    de principe ou une nouvelle logique de boutons ou d'animations, pas à chaque lot (demande du 27/11).
 
 ## Serveur du NAS : mise à jour à la main (demande du 09/12/2026)
-Quand l'utilisateur demande la commande d'installation d'une nouvelle version du serveur, donner
-exactement ceci (seul le numéro de version change) :
-- Paquet copié par l'utilisateur dans `\\192.168.5.38\home\Cleis-BACKUP` (= `/share/homes/Montage/Cleis-BACKUP`
-  sur le NAS QNAP TS-863U-RP, x86-64 ; compte SSH `Montage`, pas `admin` : `sudo` obligatoire).
-- Commande, en SSH sur le NAS :
-  `sudo sh /share/homes/Montage/Cleis-BACKUP/CleisServer_X.Y.Z_x86_64.qpkg; sudo /etc/init.d/CleisServer.sh start`
-- Le paquet est dans `C:\MATV_LOCAL\_Interne\_ci\cleis\vX.Y.Z\server\` après `release.ps1`. Sans `sudo` :
-  « Permission denied » puis « Installation Abort » (rien n'est changé). Données gardées
-  (`/share/CACHEDEV1_DATA/.cleis-server`).
+Le serveur est Seamline depuis le 14/12/2026 (D-257) : la commande d'installation d'une version
+est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
+`/etc/init.d/SeamlineServer.sh start` ; le premier remplace `CleisServer` et garde ses données).
 
 ## Règles propres à l'app
 - **Version visée** (demandes du 11/12/2026, 15:07 et 16:04) : tout ce que l'utilisateur demande va
@@ -87,15 +81,20 @@ exactement ceci (seul le numéro de version change) :
   jamais lu par Claude).
 - Langue : anglais pour l'interface et le code (interface traduite par `i18n/fr.json`) ; notes de
   version en anglais seulement (D-86).
-- Chiffrement : aucune primitive écrite à la main ; tout passe par `cleis-crypto`, qui fixe les formats
-  (octet de version en tête). Toute nouvelle combinaison reçoit un test avec un vecteur officiel.
+- Chiffrement : aucune primitive écrite à la main ; tout passe par `seamline-crypto` (Seamline),
+  qui fixe les formats (octet de version en tête). Toute nouvelle combinaison reçoit un test avec
+  un vecteur officiel.
+- Seamline (D-257) : serveur, chiffrement, client réseau et formats partagés (`org`, `journal`,
+  `ids`, `totp`, `RECORD_KINDS`, réexportés par `cleis-core`) viennent de
+  `matv-studio/Seamline` par une étiquette (`Cargo.toml` de l'espace de travail, `tag =
+  "vX.Y.Z"`), changée volontairement ; un changement du serveur se fait dans Seamline, puis une
+  version de Seamline publiée, puis l'étiquette ici. Les builds prennent les serveurs livrés
+  (NAS, ordinateur) dans l'archive de cette version : `tools/seamline.py fetch DEST`.
 - Code repris ou adapté d'un projet tiers : mention dans le fichier et dans `THIRD_PARTY.md`.
 - Données d'essai fictives uniquement (domaines `example-*.com`, numéros en `99 00`).
 - Pas de dépense (adhésion Apple, minutes CI macOS automatiques…) sans accord.
 
 ## Carte du code
-- `crates/cleis-crypto` — Argon2id, AES-256-GCM, X25519 (enveloppe de clés), Ed25519, empreintes,
-  RS256 (jetons Google / Microsoft, `ring`).
 - `crates/cleis-core` — modèle sans E/S : `billing` (facturation, D-245 : catalogue, coûts,
   devis, factures, achats, marges, numérotation, Factur-X CII), `entry`, `contact`, `column` (`FieldDef` d'un contact, D-252), `formula`, `money`, `totp`,
   `ics` (lecture et écriture iCalendar, événements Graph, D-163), `outside` (agendas Outlook et Google, liens .ics, D-163, D-165), `import_contacts` (CSV de contacts : Outlook EN/FR, Google, Thunderbird, LinkedIn, champs
@@ -114,12 +113,6 @@ exactement ceci (seul le numéro de version change) :
   et de son), `video.rs` (craft-media, craft-video), `sound.rs` (anneau, rééchantillonnage, cpal),
   `convert.rs` (YUV → BGRA), `subtitles.rs` ; `probe`, `peaks`, `picture_at` ; fichiers d'essai
   `tests/data/` (repris par la démo).
-- `crates/cleis-net` — client HTTPS du serveur (rustls, certificat épinglé, HTTP/1.1 minimal).
-- `crates/cleis-server` — serveur d'organisation (D-59, D-63) : `local.rs` (l'API rejouée dans
-  l'appli pour un dossier partagé : horloge et hasard de l'opération, D-78), `api.rs` (requêtes), `db.rs`
-  (schéma, journal chaîné), `tls.rs` (certificat), `config.rs` (`cleis-server.toml`), `delivery.rs`
-  (codes par SMS ; e-mail retiré, D-195), `oidc.rs` (jetons d'identité), `main.rs`
-  (ligne de commande, services systemd / launchd / Windows) ; `tests/flow.rs`.
 - `crates/cleis-app` — appli GPUI : `theme.rs` (jetons de la charte), `ui.rs` (composants), `app.rs`
   (états premier lancement / verrouillé / ouvert), `autofill.rs` (raccourcis, remplissages en attente,
   liens appris), `editor.rs` / `contact_editor.rs` (cases des inspecteurs), `sync.rs` (place,
@@ -169,7 +162,7 @@ exactement ceci (seul le numéro de version change) :
 - Argon2 non optimisé est très lent : `opt-level = 3` pour argon2/blake2/aes/sha2 en profil dev.
 - Disque du conteneur : `target/` dépasse 20 Go en debug complet. Exporter `CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
-- `cleis-crypto` n'emploie `ring` (RS256) qu'avec la fonction `rs256` (serveur) : sans elle,
+- `seamline-crypto` n'emploie `ring` (RS256) qu'avec la fonction `rs256` (serveur) : sans elle,
   la vérification croisée de `cleis-autofill` reste possible (ring demande les en-têtes MSVC).
 - Vérifier la compilation Windows/macOS de `cleis-autofill` sans machine :
   `cargo clippy -p cleis-autofill --target x86_64-pc-windows-msvc` (et `aarch64-apple-darwin`) ;
@@ -202,7 +195,10 @@ exactement ceci (seul le numéro de version change) :
   `CLEIS_REQUIRE_ALL=1`, comme sur la CI Linux, un essai sauté échoue).
 - Menus : tout menu flottant doit être dans `deferred(...)` : la couche « clic ailleurs »
   (`ctx::outside`) est sous les menus différés et au-dessus du reste.
-- Licences des archives : `python3 tools/licenses.py -o FICHIER cleis-app cleis-server`.
+- Licences des archives : `python3 tools/licenses.py -o FICHIER cleis-app` (le serveur livré
+  porte les siennes, `THIRD_PARTY_LICENSES.txt` de l'archive de Seamline).
+- Essais qui lancent le vrai serveur (serveur hébergé, `tests/org.rs`) : `cargo build -p
+  seamline-server` d'abord (binaire d'une dépendance, bâti dans `target/debug`).
 - Disque plein : `target/debug/build/<crate>-<hash>/out` est lu à la compilation (ne jamais
   l'effacer, ni par `find … -mindepth 2`, cassé le 30/11/2026) ; libérer de la place en ôtant les
   exécutables d'essai anciens de `target/debug/deps` (`find target/debug/deps -maxdepth 1 -type f
@@ -211,10 +207,6 @@ exactement ceci (seul le numéro de version change) :
   local : `makensis -DVERSION=x -DSRC=dossier -DOUT=setup.exe packaging/windows/cleis.nsi`.
 - Création d'un coffre (essais) : la clé de récupération s'affiche ensuite dans un dialogue qui
   couvre le centre : `w.click("recovery-key-done")` avant de cliquer ailleurs.
-- Paquet QNAP (D-78) : `packaging/qnap/` construit par la CI avec le QDK de QNAP (licence GPL,
-  hors dépôt) ; un .qpkg termine par le code 10 qu'il soit installé ou non : vérifier
-  `/etc/init.d/CleisServer.sh`. Serveur Linux statique (musl) : `musl-tools` +
-  `--target x86_64-unknown-linux-musl`.
 - Dossier partagé (D-78) : une opération est rejouée à sa date ; deux opérations à la même seconde
   se départagent par la clé du signataire : l'appli date les siennes après la dernière appliquée.
   Le registre des copies ouvertes est global au processus : sa clé est le dossier de la copie.
@@ -431,7 +423,7 @@ exactement ceci (seul le numéro de version change) :
   `w.hover(row_id)` avant le clic). Health et Activity : `ui::tool_frame`.
 - Organisation déplacée (D-185) : l'ancien serveur garde `meta moved_to` (`App::moved`) et répond
   `410 moved` à tout sauf `/v1/hello` et `/v1/moved` ; l'appli suit par `Outcome::Moved`. Une
-  copie remise par `cleis-server restore` efface `moved_to`. Wizard : `move_continue`,
+  copie remise par `seamline-server restore` efface `moved_to`. Wizard : `move_continue`,
   `move_copy`, `move_switch` (`screens/org_move.rs`).
 - Kit d'urgence (D-186) : `kit::Kit` rempli par `sync::kit_of` ; la clé de récupération n'y
   est que passée par la boîte qui vient de la montrer (`save_emergency_kit(Some(clé))`).

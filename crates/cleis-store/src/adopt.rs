@@ -5,8 +5,8 @@
 
 use crate::{Result, Vault, aad, now_ms};
 use cleis_core::SpaceId;
-use cleis_crypto::{open, seal};
 use rusqlite::params;
+use seamline_crypto::{open, seal};
 use std::collections::HashMap;
 use zeroize::Zeroizing;
 
@@ -252,7 +252,7 @@ impl Vault {
 mod tests {
     use crate::Vault;
     use cleis_core::{Contact, Entry};
-    use cleis_crypto::KdfParams;
+    use seamline_crypto::KdfParams;
 
     #[test]
     fn two_vaults_brought_together() {

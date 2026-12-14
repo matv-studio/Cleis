@@ -20,11 +20,11 @@ use cleis_core::work::{Group, Mirror, Reply};
 use cleis_core::{
     Contact, ContactId, Entry, EntryId, Event, EventId, GroupId, SpaceId, Task, TaskId,
 };
-use cleis_crypto::{
+use rusqlite::{Connection, OptionalExtension, params};
+use seamline_crypto::{
     CryptoError, KdfParams, KeyPair, SigningKeyPair, SymmetricKey, derive_master_key, open,
     random_bytes, seal, unwrap_key, wrap_key,
 };
-use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -591,7 +591,7 @@ impl Vault {
         &self.signing
     }
 
-    pub fn account_public(&self) -> cleis_crypto::PublicKey {
+    pub fn account_public(&self) -> seamline_crypto::PublicKey {
         self.account.public()
     }
 

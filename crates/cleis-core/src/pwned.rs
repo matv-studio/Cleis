@@ -9,7 +9,7 @@ pub const RANGE: &str = "https://api.pwnedpasswords.com/range/";
 /// A password's SHA-1 in upper-case hexadecimal, split as the range search wants it: the
 /// 5 characters sent, the 35 kept.
 pub fn split(password: &str) -> (String, String) {
-    let hex = cleis_crypto::hex(&cleis_crypto::sha1(password.as_bytes())).to_uppercase();
+    let hex = seamline_crypto::hex(&seamline_crypto::sha1(password.as_bytes())).to_uppercase();
     let (a, b) = hex.split_at(5);
     (a.to_owned(), b.to_owned())
 }

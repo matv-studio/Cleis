@@ -1,12 +1,12 @@
-﻿# Cleis: a version built on the user's machines (D-188), run on the PC:
-#   Linux servers + QNAP (WSL), then the Windows installer (PC) and both Mac disk images (iMac, at
-#   the same time since 10/12/2026; iMac over SSH: host `imac` in ~/.ssh/config), server archive
-#   with the Windows and macOS servers (WSL), SHA256SUMS, then the DRAFT release (gh, published by a
-#   person). The tag must exist already (tag.yml, author Claude).
+﻿# Cleis: a version built on the user's machines (D-188), run on the PC: the Windows installer
+#   (PC) and both Mac disk images (iMac, at the same time; iMac over SSH: host `imac` in
+#   ~/.ssh/config), SHA256SUMS, then the DRAFT release (gh, published by a person). The tag must
+#   exist already (tag.yml, author Claude). D-257: the servers come from the Seamline version
+#   named in Cargo.toml (tools/seamline.py), published first; Cleis no longer builds them.
 # Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft] [-Mac imac-wifi]
 #   -Tests: run the Windows and Mac tests first (check.ps1); -NoDraft: build only;
 #   -Mac: the iMac's host in ~/.ssh/config (`imac`: the direct cable; `imac-wifi`: its Wi-Fi).
-# Output: C:\MATV_LOCAL\_Interne\_ci\cleis\<version>\ (server\, dist\).
+# Output: C:\MATV_LOCAL\_Interne\_ci\cleis\<version>\dist\
 param([Parameter(Mandatory)] [string] $Version, [switch] $NoDraft, [switch] $Tests, [string] $Mac = 'imac')
 # Native tools (ssh, scp, wsl, gh) are judged by their exit codes, not by what they write on stderr.
 $ErrorActionPreference = 'Continue'
@@ -26,36 +26,23 @@ $sha = (& $gh api "repos/matv-studio/Cleis/commits/$Version" --jq .sha).Trim(); 
 $short = $sha.Substring(0, 7)
 Step "$Version = $short"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
-New-Item -ItemType Directory -Force "$out\server", "$out\dist" | Out-Null
+New-Item -ItemType Directory -Force "$out\dist" | Out-Null
 
 if ($Tests) { & "$here\check.ps1" -Sha $sha -Mac $Mac; Check 'tests' }
 
-Step 'Linux (WSL)'
-$wslOut = '/mnt/' + $out.Substring(0, 1).ToLower() + ($out.Substring(2) -replace '\\', '/')
-# WSL starts one VM per Windows logon session: while a VM of another session (an SSH session that
-# ran wsl.exe) still holds the distribution's disk, ours fails (ERROR_SHARING_VIOLATION). That VM
-# stops by itself once idle: wait for it (up to 10 minutes) rather than fail.
-$env:WSL_UTF8 = '1'
-function Wait-Wsl {
-  for ($i = 0; $i -lt 20; $i++) {
-    $probe = (& wsl.exe -d $wslDistro -u root -- true 2>&1 | Out-String)
-    if ($LASTEXITCODE -eq 0) { Write-Output "WSL ready (probe $i)"; return }
-    if ($probe -notmatch 'SHARING_VIOLATION') { Write-Output $probe; return }
-    if ($i -eq 0) { Write-Output 'WSL disk held by another session; waiting' }
-    Start-Sleep 30
-  }
-}
-Wait-Wsl
-# linux-build.sh from this script's own copy (not the tagged commit's): fixes to the scripts apply
-# to a version already tagged.
-# (copied aside: the Windows step checks the depot out at the tag, scripts included).
-Copy-Item "$here\linux-build.sh" "$ci\linux-build.sh" -Force
-$wslHere = '/mnt/' + $ci.Substring(0, 1).ToLower() + ($ci.Substring(2) -replace '\\', '/')
-wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' $sha '$wslOut'"
-Check 'Linux build'
+# D-257: the servers of the Seamline version named in Cargo.toml, downloaded once (a draft too)
+# and given to both builds (SEAMLINE_FROM, read by tools/seamline.py).
+Step 'Seamline servers'
+$cargo = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((& $gh api "repos/matv-studio/Cleis/contents/Cargo.toml?ref=$Version" --jq .content)))
+$seamVer = [regex]::Match($cargo, 'seamline-server = \{[^}]*tag = "v([0-9.]+)"').Groups[1].Value
+if (-not $seamVer) { throw 'no Seamline tag in Cargo.toml' }
+$seamDir = "$out\seamline"
+& $gh release download "v$seamVer" --repo matv-studio/Seamline --pattern 'Seamline-Server-*.zip' --pattern SHA256SUMS -D $seamDir --clobber
+Check "Seamline v$seamVer"
+$env:SEAMLINE_FROM = $seamDir
 
-# 10/12/2026 (asked by the user): the Macs build on the iMac while Windows builds on the PC (both
-# wait for the Linux servers only). The two Macs stay one after the other: one checkout, one target.
+# 10/12/2026 (asked by the user): the Macs build on the iMac while Windows builds on the PC. The
+# two Macs stay one after the other: one checkout, one target.
 $macJob = Start-Job -ArgumentList $Mac, $Version, $out, $here, $imacRepo, $sha -ScriptBlock {
   param($Mac, $Version, $out, $here, $imacRepo, $sha)
   $ErrorActionPreference = 'Continue'
@@ -67,18 +54,18 @@ $macJob = Start-Job -ArgumentList $Mac, $Version, $out, $here, $imacRepo, $sha -
   $live = 'Documents/MATV_LOCAL/Cleis/mac-live.sh'; $liveLog = '~/Documents/MATV_LOCAL/Cleis/build-live.log'
   scp -q "$here\mac-live.sh" "${Mac}:$live"; Check 'mac-live.sh to the iMac'
   ssh $Mac "bash ~/$live open $liveLog 'Cleis $Version' 2"
+  ssh $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/seamline"; Check 'iMac reachable'
+  scp -q "$out\seamline\*" "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/seamline/"; Check 'Seamline to the iMac'
   foreach ($label in 'apple-silicon', 'intel') {
     "== $(Get-Date -Format HH:mm:ss) Mac $label (iMac)"
-    ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "mkdir -p ~/Documents/MATV_LOCAL/Cleis/$Version/server"; Check 'iMac reachable'
-    scp -q "$out\server\cleis-server-x86_64" "$out\server\cleis-server-arm_64" (Get-ChildItem "$out\server\*.qpkg").FullName "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/server/"; Check 'servers to the iMac'
-    ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && bash ~/$live run $liveLog 'Mac $label' tools/local/mac-package.sh $label ../$Version/server ../$Version/dist" *>&1 | Out-File -Append -Encoding utf8 "$out\mac.log"
+    ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/$imacRepo && git fetch --quiet --force --tags origin && git checkout --quiet --force $sha && SEAMLINE_FROM=~/Documents/MATV_LOCAL/Cleis/$Version/seamline bash ~/$live run $liveLog 'Mac $label' tools/local/mac-package.sh $label ../$Version/dist" *>&1 | Out-File -Append -Encoding utf8 "$out\mac.log"
     Check "Mac $label"
   }
   ssh $Mac "bash ~/$live finish $liveLog 0"
   'MAC-OK'
 }
 Step 'Windows (the Macs build at the same time on the iMac)'
-& "$here\win-build.ps1" -Sha $sha -Mode release -Servers "$out\server" -Out "$out\dist" -WinServer "$out\win-server"
+& "$here\win-build.ps1" -Sha $sha -Mode release -Out "$out\dist"
 if ($LASTEXITCODE -ne 0) { Stop-Job $macJob; throw "failed: Windows build (exit $LASTEXITCODE)" }
 
 Step 'Waiting for the Macs'
@@ -86,23 +73,9 @@ $macDone = @(Receive-Job $macJob -Wait -AutoRemoveJob 2>&1)
 $macDone
 if ($macDone -notcontains 'MAC-OK') { throw 'failed: Mac builds (see mac.log)' }
 scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/dist/*-$short-*.dmg" "$out\dist\"; Check 'disk images from the iMac'
-# 04/12/2026 (mockup 60b): the macOS servers, for the server archive (made after the Macs).
-New-Item -ItemType Directory -Force "$out\mac-server\macos-x64", "$out\mac-server\macos-arm64" | Out-Null
-foreach ($m in 'macos-x64', 'macos-arm64') {
-  scp -q "${Mac}:Documents/MATV_LOCAL/Cleis/$Version/$m/cleis-server" "$out\mac-server\$m\cleis-server"; Check "macOS server $m"
-}
-
-Step 'Server archive (WSL)'
-# 03/12/2026: the disk was held again here, after the Windows build (another session's VM).
-Wait-Wsl
-wsl.exe -d $wslDistro --cd ~ -u root -- bash -lc "bash '$wslHere/linux-build.sh' archive $sha '$wslOut' '$wslOut/win-server' '$wslOut/mac-server'"
-Check 'server archive'
-
-
 Step 'SHA256SUMS'
 $expected = "Cleis-$($Version.Substring(1))-$short-macos-apple-silicon.dmg", "Cleis-$($Version.Substring(1))-$short-macos-intel.dmg",
-  "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe", "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe.sha256",
-  "Cleis-Server-$($Version.Substring(1))-$short.zip"
+  "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe", "Cleis-$($Version.Substring(1))-$short-windows-x64-setup.exe.sha256"
 foreach ($f in $expected) { if (-not (Test-Path "$out\dist\$f")) { throw "missing: $f" } }
 $extra = Get-ChildItem "$out\dist" -File | Where-Object { $expected -notcontains $_.Name }
 if ($extra) { throw "unexpected: $($extra.Name -join ', ')" }

@@ -85,7 +85,7 @@ pub fn event_id(calendar: &str, id: &str) -> EventId {
 pub fn fingerprint(e: &Event) -> String {
     // 07/12/2026: "private" counts too, added only when set (the fingerprints of the events
     // already sent stay the same).
-    let h = cleis_crypto::sha256(
+    let h = seamline_crypto::sha256(
         format!(
             "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{:?}\u{1}{:?}{}",
             e.title,
@@ -1735,7 +1735,7 @@ pub fn publish(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
         // DTSTAMP changes every time: compare without it.
         let body: String = t.lines().filter(|l| !l.starts_with("DTSTAMP")).collect();
         data_encoding::HEXLOWER
-            .encode(&cleis_crypto::sha256(format!("{}{body}", p.token).as_bytes())[..8])
+            .encode(&seamline_crypto::sha256(format!("{}{body}", p.token).as_bytes())[..8])
     });
     if s.agenda.published == stamp && stamp.is_some() {
         return;

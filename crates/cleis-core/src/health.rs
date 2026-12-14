@@ -108,7 +108,7 @@ pub fn scan_with<'a>(
     let mut by_hash: HashMap<[u8; 32], usize> = HashMap::new();
     for e in entries.iter().filter(|e| e.uses_password()) {
         *by_hash
-            .entry(cleis_crypto::sha256(e.password.as_bytes()))
+            .entry(seamline_crypto::sha256(e.password.as_bytes()))
             .or_default() += 1;
     }
     let mut findings = vec![];
@@ -126,7 +126,7 @@ pub fn scan_with<'a>(
                 issues.push(Issue::Weak);
                 s.weak += 1;
             }
-            let n = by_hash[&cleis_crypto::sha256(e.password.as_bytes())];
+            let n = by_hash[&seamline_crypto::sha256(e.password.as_bytes())];
             if n > 1 {
                 issues.push(Issue::Reused { count: n });
                 s.reused += 1;
@@ -168,10 +168,10 @@ pub fn using_password<'a>(entries: &'a [Entry], pw: &str) -> Vec<&'a Entry> {
     if pw.is_empty() {
         return vec![];
     }
-    let h = cleis_crypto::sha256(pw.as_bytes());
+    let h = seamline_crypto::sha256(pw.as_bytes());
     entries
         .iter()
-        .filter(|e| !e.password.is_empty() && cleis_crypto::sha256(e.password.as_bytes()) == h)
+        .filter(|e| !e.password.is_empty() && seamline_crypto::sha256(e.password.as_bytes()) == h)
         .collect()
 }
 
