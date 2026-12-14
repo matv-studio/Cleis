@@ -1,6 +1,6 @@
 # Cleis — état
 
-## 14/12/2026 — 0.4.7 en cours (D-252 à D-268)
+## 14/12/2026 — 0.4.7 étiquetée (D-252 à D-268)
 0.4.6 publiée ; serveur du NAS déjà en 0.4.6 (`/v1/hello`). Aucun build lancé (demande du 13/12 :
 pas de build avant d'être demandé).
 - Fait (demande de 12:00) : import des mots de passe en XML et HTML (D-253) ; HTML vivant dans
@@ -21,10 +21,12 @@ pas de build avant d'être demandé).
   notification qui ouvre son sujet (D-263) ; liste des projets sans None, décocher, plus
   probables d'abord (D-265) ; numéro d'un nouveau projet laissé vide (D-266) ; copie depuis Quick Access sans ramener Cleis (D-267) ;
   ouverture avec la session réparée (D-268).
-- Serveur commun (D-257) : Seamline créé (17:05) et Cleis branché dessus (étiquette v0.5.0).
-  Ordre d'une version : Seamline v0.5.0 (étiquette, build, publiée par l'utilisateur), puis
-  Cleis 0.4.7 (ses builds prennent les serveurs dans l'archive de Seamline). Sur le NAS : installer
-  `SeamlineServer_0.5.0_x86_64.qpkg` à la main (remplace `CleisServer`, garde ses données).
+- Serveur commun (D-257) : Seamline v0.5.0 en brouillon (build GitHub ; le serveur macOS
+  Apple silicon, dont la machine GitHub n'est pas venue, construit sur l'iMac et ajouté à
+  l'archive par le PC). Cleis 0.4.7 sur l'étiquette v0.5.0, étiquetée sur `f6f6896`, construite
+  par `release.ps1` (essais Windows et Mac passés ; câble de l'iMac tombé, Mac par le Wi-Fi) :
+  brouillons Cleis v0.4.7 et Seamline v0.5.0 prêts. L'utilisateur publie Seamline puis Cleis,
+  puis installe `SeamlineServer_0.5.0_x86_64.qpkg` sur le NAS à la main.
 
 ## 13/12/2026 nuit — contenu de la 0.4.6 (D-251)
 **0.4.6 en brouillon** (étiquette sur `f617059`, CI verte, `check.ps1` Windows et Mac OK,

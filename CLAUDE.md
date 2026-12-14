@@ -60,7 +60,7 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Version (D-77, D-106, **D-188**) : construite sur les machines de l'utilisateur, pas sur GitHub.
   Méthode commune : doc projet `claude/build-ci-versions.md` (PC, iMac, accès SSH de Claude, outils
   sous `MATV_LOCAL/_Outils`). Scripts du dépôt `tools/local/` (`check.ps1`, `release.ps1`,
-  `win-build.ps1`, `linux-build.sh` dans WSL, `mac-package.sh` sur l'iMac, `detach.ps1` : hors de la
+  `win-build.ps1`, `mac-package.sh` sur l'iMac, `detach.ps1` : hors de la
   session SSH), lancés par Claude depuis sa machine virtuelle sur le PC : `ssh -i ~/.ssh/claude_ed25519
   matv@192.168.5.32` (clé : `C:\MATV_LOCAL\_Interne\_ci\ssh\`, à copier dans `~/.ssh`, `chmod 600`).
   Session dans le cloud : par `device_bash` (machine virtuelle du PC, clé déjà dans `~/.ssh`), qui
@@ -73,8 +73,10 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   temps depuis le 10/12/2026 ; `check.ps1` aussi, lancé pendant la CI : demande de l'utilisateur,
   tout ce qui peut tourner en parallèle y tourne) (journal ; `-Watch` ouvre sur le
   bureau du PC une fenêtre qui suit le journal, `watch.ps1` ; le Mac ouvre la sienne dans Terminal,
-  `mac-live.sh` ; pourcentage et compte de cargo) : Linux + QNAP (WSL), Windows, deux Mac,
-  `SHA256SUMS`, brouillon par le `gh` du PC (compte matv-studio, accepté). L'utilisateur publie.
+  `mac-live.sh` ; pourcentage et compte de cargo) : serveurs de la version de Seamline visée
+  téléchargés par le `gh` du PC (brouillon compris, `SEAMLINE_FROM`), Windows, deux Mac,
+  `SHA256SUMS`, brouillon par le `gh` du PC (compte matv-studio, accepté). Seamline se construit
+  avant (son `CLAUDE.md`). L'utilisateur publie.
   Secours GitHub : `tag.yml` avec `-F 'inputs[build]=true'`, ou `release.yml` en dispatch
   (`inputs[macos]`, `inputs[only]`). Fichiers d'une version : D-108. Notes à corriger après coup :
   `notes.yml`. Secret Google des builds locaux : `_Outils/secrets/cleis.env` (posé par l'utilisateur,
@@ -452,8 +454,6 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   choisie ; une section aux lignes de hauteur fixe donne sa hauteur par `ui::fold_height_hint`.
 - Tri par en-tête (D-191) : `ctx::sorted_vault(prefs)` donne la colonne et le sens montrés ;
   une colonne nouvelle se trie par `SortKey::of` (cas à part dans `entry_key`, `contact_key`).
-- Archive serveur (D-191) : faite après le build Windows (`windows-x64/`), job `server-archive`
-  sur GitHub, `linux-build.sh archive` en local.
 - Mise à jour sur Mac (D-189) : `update::replace_app` (image disque, `ditto`, script d'échange) ;
   `verify(paquet, sommes, nom)` lit la ligne du fichier dans `SHA256SUMS`.
 - Mises à jour en direct (D-192) : le serveur lève `App::changes` après chaque POST d'écriture
