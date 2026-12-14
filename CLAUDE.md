@@ -20,7 +20,7 @@ d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/C
    profile|devices|spaces|server-here|shortcuts] [--menu filter|columns|new-column|open-code|invite|invite-code|
    new-role|new-space|rekey|server-code|super-admin|rename-space|delete-space|new-folder|folder-menu|
    delete-folder|create-elsewhere|create-folder|server-sms|server-identity|place-github|place-sftp|
-   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|data-place|addresses|addresses-menu|parts|parts-locked|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-fields|contact-field|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
+   ctx-entry|ctx-space|ctx-contact|ctx-member|ctx-list|ctx-sidebar|customize|calendar|wheel|contact-photo|org-pin|policy-pin|recovery-key|confirm-remove|health-vault|rename-folder|pin-setup|erase-account|github|ctx-password|policy-access|org-password|delete-org|contacts-org|health-change|github-create|github-install|profile-menu|profile-edit|website|space-members|ctx-trash|recovery|create-server|create-server-here|pick-microsoft|pick-google|cloud-microsoft|cloud-google|onedrive|gdrive|kind-menu|birthday-cal|ctx-space-icon|search-text|price-period|sync-places|add-place|backups|filter-show|leave-refused|onedrive-folders|sign-in|sign-new|sign-edit|health-find|health-none|data-place|addresses|addresses-menu|parts|parts-locked|org-backup-list|ax-attention|inspector-min|add-field|license-keys|plans|plan-rename|groups|groups-open|contact-fields|contact-field|contact-trades|contact-trade-menu|health-ignored|health-ignore-menu|contact-trash|contact-customize|contact-import|contact-import-review|contact-import-file|ctx-contacts-sidebar|move-where|move-copy|move-switch|move-notice]
    [--no-org] [--two-orgs [--vault-tab personal]] [--org-welcome] [--import FICHIER [--review]]
    [--quick-access] [--restore] [--welcome-local|--welcome-signin] [--unlock-with hello|nothing|pin]
    [--theme light] [--lang fr] [--update 0.2.1 [--menu update]]` (`--tab activity` aussi ; Calendar :
@@ -795,3 +795,22 @@ exactement ceci (seul le numéro de version change) :
   nommé dans le journal : `selfupdate::named_in_zip`.
 - Calendriers Microsoft (D-256) : `outlook::ms_calendars` (`/me/calendars` + `/me/calendarGroups`,
   pages suivies, ids dédoublonnés) ; faux Graph : groupes `g-mine`, `g-people`.
+- Calendrier ajouté par un membre (D-258) : `canShare` faux hors calendrier par défaut → `owner`
+  vide (`Some("")`) : jamais publié comme le sien ; le faux Graph de `tests/cloud.rs` rend
+  `canShare` faux pour le groupe « People's calendars ».
+- Métiers des contacts (D-260) : `Contact::trades` ; dans l'appli, une clé `trade:<nom>` passe
+  par le code des étiquettes (`contact_labels::{trade_key, has, tags_mut, name_of}`) : filtre
+  `ContactFilter::Label("trade:…")`, couleurs dans `contact_label_colors`, menu du clic droit.
+  Boîte de la fiche : `contacts::tag_box(…, trade)` (`add-trade`, `trade-input`), sidebar
+  `cf-label-trade:<nom>`. Colonne `trades` cachée par défaut.
+- Fiche d'un contact (D-260) : E-mail et Phone ont toujours une boîte (`Field::Email(0)` sur une
+  liste vide, ajoutée par `set_row` à la saisie) ; les lignes vides sont retirées à l'ouverture
+  (`drop_empty_rows`, sauf la ligne qu'on vient d'ajouter : `focus_next`) ; Birthday montré
+  par `contacts::birthday_shown` (`added_birthday`). Tab : `contact_tab` (capture de
+  `IndentInline` / `OutdentInline` sur l'inspecteur). Métiers et étiquettes sous Notes : un
+  essai qui clique `add-label` fait défiler `contact-body` d'abord.
+- Health, ignorer (D-259) : `Preferences::health_ignored` (`HealthIgnored::covers(kind,
+  password_changed)`), `ignore_health` / `unignore_health` ; section `health-ignored`
+  dépliée si `folded_sections` contient `health-ignored-open`. Démo `--menu health-ignored`,
+  `health-ignore-menu` ; essai `health_problem_ignored_and_back`.
+

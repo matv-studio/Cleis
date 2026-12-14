@@ -34,3 +34,8 @@ Rules:
   the custom fields the contact fills, written with it). `ctype` records are no longer
   written nor read (Cleis reads them once to keep their fields; the server still accepts the
   kind for older apps).
+- 0.4.7 (14/12/2026, D-260): `Contact::trades` added (a list of words, what the person
+  does, apart from `labels`; absent when empty). The organization's colours of a trade are
+  kept in the same `clabel` record as the labels', under the key `trade:<name>`.
+- 0.4.7 (14/12/2026, D-259): `Preferences::health_ignored` added (by item id:
+  `{ "kinds": [ "weak" | "reused" | "old" | "leaked" | "all" ], "password_at": n }`).

@@ -11,9 +11,10 @@ pas de build avant d'être demandé).
   (le nom passe derrière) ; taille du texte du menu de page sur la ligne « Text size », boutons
   plus petits ; Health : titre « One password » retiré (« N items »).
 - À vérifier sur Windows / Mac : vue web d'une page, liste des projets, ligne Text size.
-- Maquettes à valider (canevas, lot 79) : 79a métiers des contacts (comme les étiquettes, à
-  part), 79b « – » d'un champ pour une personne, 79c interrupteur « Sync my Private Data » d'un
-  compte, 79d Health « Not a problem ».
+- 14:24 : maquettes 79a, 79b, 79d validées avec remarques et codées (D-259, D-260) ;
+  calendriers ajoutés par un membre plus publiés comme les siens (D-258). Canevas rangé : page
+  « Validées » (lots 75, 76, 77, 79a/b/d), « 78 Téléphone · à valider », « 79c · à valider »
+  (interrupteur « Sync my Private Data », sans réponse).
 - Serveur commun (D-257) : plan écrit, nom à choisir. Propositions : Nexus, Relais, Atrium,
   Socle, Agora, Hub MATV (`matv-hub`), Halle. Dépôt à créer par l'utilisateur sur matv-studio.
 

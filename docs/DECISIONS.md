@@ -3538,6 +3538,44 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : le nom ; ce que garde `cleis-core` (modèle propre à Cleis) ; où vit la
     facturation partagée (formats `b…`) ; le compte des versions.
 
+- **D-258 (14/12/2026, 14:24) — Calendriers ajoutés par un membre : jamais publiés comme les
+  siens.** Dans l'équipe, les jours « Anouk OFF », « Krystel Off »… paraissaient dans le
+  calendrier de Stéphane : Graph donne pour propriétaire d'un calendrier celui qui l'a créé
+  *ou ajouté*, donc un calendrier de collègue ou de groupe ajouté (Teams, Outlook) portait
+  l'adresse de Stéphane, et Cleis le prenait pour le sien (D-249 ne regardait que `owner`).
+  Seul le créateur d'un calendrier peut le partager : `canShare` faux, hors calendrier par
+  défaut, en fait un calendrier d'autrui (propriétaire inconnu, `owner` vide), jamais publié aux
+  membres. Effet chez les autres quand le Cleis de la personne qui l'avait ajouté est passé en
+  0.4.7 et a relu ses calendriers (sa copie publiée est alors refaite sans eux).
+  - En suspens : un calendrier créé par la personne et que la politique de l'organisation
+    interdit de partager (`canShare` faux aussi) serait écarté ; à revoir si cela arrive.
+
+- **D-259 (14/12/2026, maquette 79d validée à 14:24) — Health : ignorer un problème.** Bouton
+  (œil barré, info-bulle « Ignore Weak », le problème de la ligne) à côté de Change, et menu ⋯ :
+  « Ignore Weak », « Ignore all », « Open the item ». Une ligne ignorée quitte la liste et les
+  compteurs et va dans la section « Ignored » sous la liste, repliée ; un clic la déplie
+  (lignes pâles, « Stop ignoring »), l'état reste (`folded_sections`). Gardé dans les
+  préférences du coffre (`Preferences::health_ignored`, fusionné par élément entre
+  ordinateurs) avec la date du mot de passe : un mot de passe changé depuis refait le problème.
+  Pour un mot de passe partagé, la ligne ignore le problème de tous ses éléments.
+
+- **D-260 (14/12/2026, maquettes 79a et 79b validées à 14:24) — Contacts : métiers, champs.**
+  - Métiers (« Trades ») : à part des étiquettes, même fonctionnement (plusieurs par personne,
+    section de la barre latérale, groupe du Filter, boîte de la fiche, renommer, couleur,
+    supprimer, sélectionner, couleurs d'une organisation partagées). Gardés dans
+    `Contact::trades` ; côté appli, une clé `trade:<nom>` les fait passer par le code des
+    étiquettes (`contact_labels::{TRADE, has, tags_mut, name_of}`), couleurs comprises.
+    Import : colonne « Trade », « Métier », « Skills » ; fusion de doublons : réunis.
+    Colonne « Trades » de la liste cachée par défaut (Columns) : une colonne visible de plus
+    élargissait la liste des coffres déjà réglés.
+  - Champs : E-mail et Phone toujours là (une boîte vide ajoute la première ligne) ; tout autre
+    champ vide disparaît, contacts existants compris (lignes vides retirées à l'ouverture
+    d'un contact) ; Address, Website, Birthday s'ajoutent par « Add a field ». Pas d'Entrée :
+    une boîte est gardée quand on la quitte ; Tab / Maj+Tab passent d'une boîte à l'autre (le
+    nom d'un nouveau champ, puis sa valeur). « – » retire un champ de la personne ; le
+    supprimer pour tous se fait dans Columns. Métiers et étiquettes en bas de la fiche, sous un
+    trait.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.
