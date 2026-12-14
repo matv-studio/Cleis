@@ -3599,7 +3599,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   poste et société) et le titre d'un événement ou d'une tâche ont un trait pointillé dessous au
   repos ; sous le pointeur, leur boîte en couleur d'accent (1 px) ; en saisie, l'anneau
   d'accent du champ (`ui::in_place`). Plus de texte nu qui ne montre pas qu'on peut écrire ; une même taille pour ces titres (15 px, `TEXT_LG`, demi-gras),
-  le formulaire passe de 20 px à 15 px. Un champ obligatoire vide : contour et triangle orange
+  le titre du formulaire garde ses 20 px (demande de 17:03). Un champ obligatoire vide : contour et triangle orange
   (`ui::needed`, `ui::needed_icon`, info-bulle « Needed: … ») — nom d'un élément, d'un contact,
   titre d'une page ; dans le formulaire, seulement après Create / Save sans titre (pas sur un
   formulaire qu'on vient d'ouvrir), le clavier va au titre. Titre de page : triangle seul, pas

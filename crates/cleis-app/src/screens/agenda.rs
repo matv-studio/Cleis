@@ -6942,32 +6942,28 @@ pub fn form_dialog(
                         .test_support(),
                 ),
         )
-        // Mockups 80b (A), 80c (D-264): the title in a box, the size of the other names
-        // (an item's, a contact's); Create tried without it: the orange triangle.
+        // Mockups 80b (B), 80c (D-264): the title typed in place, at its own size (20 px,
+        // 14/12 17:03); Create tried without it: the orange triangle.
         .child({
             let missing = f.error.as_deref() == Some(tr(NO_TITLE))
                 && f.title.read(cx).value().trim().is_empty();
+            let needed = crate::ui::needed_icon("form-title-needed", t, "Needed: a title");
+            let title = Input::new(&f.title)
+                .id("form-title")
+                .text_size(TEXT_XL)
+                .line_height(px(26.))
+                .when(missing, |i| i.suffix(needed));
             div()
                 .px(px(14.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .text_size(TEXT_LG)
-                .line_height(px(20.))
-                .font_weight(W_MEDIUM)
+                .text_size(TEXT_XL)
+                .line_height(px(26.))
+                .font_weight(W_STRONG)
                 .child(crate::ui::needed(
                     t,
                     missing,
-crate::ui::in_place(
-"form-title",
-t,
-                    Input::new(&f.title)
-                        .id("form-title")
-                        .text_size(TEXT_LG)
-                        .line_height(px(20.))
-                        .when(missing, |i| {
-                            i.suffix(crate::ui::needed_icon("form-title-needed", t, "Needed: a title"))
-                        }),
-),
+                    crate::ui::in_place("form-title", t, title),
                 ))
         })
         .child(
