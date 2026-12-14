@@ -195,7 +195,7 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                             .rounded(RADIUS_MD)
                             .flex()
                             .items_center()
-                            .bg(t.bg)
+                            .bg(t.surface)
                             .text_size(TEXT_LG)
                             .line_height(px(20.))
                             .font_weight(W_MEDIUM)
@@ -212,7 +212,11 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                             .id("edit-name-tip")
                             .relative()
                             .w_full()
-                            .child(crate::ui::needed(t, unnamed, boxed(t, ed, Field::Name, b)))
+                            .child(crate::ui::needed(
+                                t,
+                                unnamed,
+                                boxed(t, ed, Field::Name, crate::ui::in_place("edit-name", t, b)),
+                            ))
                             .children(shown)
                             .when(full.chars().count() > 22, |d| {
                                 d.tooltip(crate::ui::tip(full))

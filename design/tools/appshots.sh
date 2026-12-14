@@ -298,6 +298,7 @@ for theme in ${THEMES:-dark}; do
   for f in media media-wide media-sub media-folder media-thumbs media-cards bookmark-menu bookmark-text viewer-doc viewer-word viewer-deck viewer-deck-edit viewer-present viewer-video viewer-video-menu viewer-video-ctx viewer-video-bare viewer-audio media-mini viewer-strip-off viewer-strip-peek; do
     shot "lib-$f-$theme" --demo --unlocked --tab library --lib $f --theme $theme
   done
+  shot "task-project-on-$theme" --demo --unlocked --tab calendar --menu task-project-on --theme $theme
   shot "cal-event-form-$theme" --demo --unlocked --tab calendar --menu event-form --theme $theme
   shot "cal-task-form-$theme" --demo --unlocked --tab calendar --menu task-form --theme $theme
   shot "cal-task-project-$theme" --demo --unlocked --tab calendar --menu task-project --theme $theme

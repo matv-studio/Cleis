@@ -6020,7 +6020,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         "event-form" | "task-form" | "task-range" | "mine-alone" | "task-project"
-        | "task-subtasks" => {
+        | "task-project-on" | "task-subtasks" => {
             use crate::screens::agenda::FormKind;
             if m == "mine-alone" {
                 // Mockup 65b: My calendar shown alone.
@@ -6077,6 +6077,21 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 && let Some(f) = app.session().and_then(|s| s.agenda.form.as_mut())
             {
                 f.menu = Some(crate::screens::agenda::FormMenu::Project);
+            }
+            // 14/12/2026: a project chosen, first in the list, its × under the pointer.
+            if m == "task-project-on" {
+                app.load_library();
+            }
+            if m == "task-project-on"
+                && let Some(s) = app.session()
+            {
+                let first = crate::screens::page_blocks::projects(s, "")
+                    .get(2)
+                    .map(|p| p.0);
+                if let Some(f) = s.agenda.form.as_mut() {
+                    f.page = first;
+                    f.menu = Some(crate::screens::agenda::FormMenu::Project);
+                }
             }
             // Mockup 72a: subtasks typed in the form, the next one in its box.
             if m == "task-subtasks"

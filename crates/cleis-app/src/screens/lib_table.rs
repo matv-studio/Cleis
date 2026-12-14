@@ -5105,7 +5105,7 @@ pub fn ensure_inputs(_app: &mut CleisApp, _window: &mut Window, _cx: &mut Contex
 // ---------- actions ----------
 
 impl CleisApp {
-    /// A new row in a table, with values; its "No." follows the last one.
+    /// A new row in a table, with values; its "No." left empty (D-266).
     pub fn new_row(
         &mut self,
         table: PageId,
@@ -5123,18 +5123,8 @@ impl CleisApp {
             .and_then(|r| s.library.nodes.get(r))
             .map(|n| n.meta.order);
         let _ = doc.set_order(cleis_core::library::order_between(last, None));
-        if tn.fields.iter().any(|f| f.id == "no") {
-            let max = rows
-                .iter()
-                .filter_map(|r| match s.library.nodes.get(r)?.cells.get("no") {
-                    Some(Cell::Number(n)) => Some(*n),
-                    _ => None,
-                })
-                .fold(None::<f64>, |a, b| Some(a.map_or(b, |a| a.max(b))));
-            if let Some(m) = max {
-                let _ = doc.set_cell("no", Some(&Cell::Number(m + 1.)));
-            }
-        }
+        // 14/12/2026 (user's request): a new project's number ("no", the file number) is left
+        // empty, never the last one + 1; an ID field below still numbers itself.
         // An ID field (D-168): the next number, never one given before.
         for f in tn
             .fields

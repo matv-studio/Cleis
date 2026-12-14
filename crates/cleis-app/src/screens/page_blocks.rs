@@ -700,6 +700,50 @@ pub fn projects(s: &Session, query: &str) -> Vec<(PageId, String, String, String
     v
 }
 
+/// The projects for a search, the likeliest first (14/12/2026, user's request): its number
+/// typed whole, its name typed whole, a name that starts with the search, a word of it that
+/// does, then the rest; within each, the project already chosen, then the latest changed.
+pub fn projects_ranked(
+    s: &Session,
+    query: &str,
+    chosen: Option<PageId>,
+) -> Vec<(PageId, String, String, String)> {
+    let q = cleis_core::text::fold(query.trim());
+    let mut v = projects(s, query);
+    let rank = |id: &PageId, name: &str, no: &str| -> u8 {
+        if q.is_empty() {
+            return 0;
+        }
+        let n = cleis_core::text::fold(name);
+        if no == q {
+            0
+        } else if n == q {
+            1
+        } else if n.starts_with(&q) {
+            2
+        } else if n
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.starts_with(&q))
+        {
+            3
+        } else if no.starts_with(&q) {
+            4
+        } else {
+            let _ = id;
+            5
+        }
+    };
+    let updated = |id: &PageId| s.library.nodes.get(id).map(|n| n.meta.updated).unwrap_or(0);
+    v.sort_by_key(|(id, name, _, no)| {
+        (
+            rank(id, name, no),
+            chosen != Some(*id),
+            std::cmp::Reverse(updated(id)),
+        )
+    });
+    v
+}
+
 /// A project's number (its table's number field: `no`, a "Numéro de dossier" or "Project
 /// number", 13/12/2026), empty when it has none.
 pub fn number_of(lib: &super::library::LibraryUi, n: &Node) -> String {

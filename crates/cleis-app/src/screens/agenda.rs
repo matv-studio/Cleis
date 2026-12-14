@@ -6299,43 +6299,84 @@ pub fn form_dialog(
                     t,
                     cx,
                 )));
-                let none_act: crate::ui::NavAct = std::rc::Rc::new(|this, _, cx| {
-                    if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                        f.page = None;
-                        f.menu = None;
-                    }
-                    cx.notify();
+                let found = super::page_blocks::projects_ranked(s, &q, f.page);
+                let typed = q.trim().to_owned();
+                let exact_found = found.iter().any(|(_, n, _, _)| {
+                    cleis_core::text::fold(n) == cleis_core::text::fold(&typed)
                 });
-                let sel = s.nav.line(Some(k), none_act);
-                k += 1;
-                list = list.child(
-                    menu_item(
-                        "project-none",
-                        t,
-                        f.page.is_none().then_some("check"),
-                        tr("None"),
-                        false,
-                    )
-                    .when(sel, |d| d.bg(t.surface_hover))
-                    .when(f.page.is_some(), |d| d.pl(px(30.)))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                for (i, (pid, name, _table, no)) in found.into_iter().take(40).enumerate() {
+                    let on = f.page == Some(pid);
+                    // 14/12/2026 (user's request): the project chosen, clicked again, is taken
+                    // off (no "None" line any more); under the pointer its tick turns to ×.
+                    let pick = move |this: &mut CleisApp| {
                         if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                            f.page = None;
+                            f.page = if f.page == Some(pid) { None } else { Some(pid) };
                             f.menu = None;
                         }
-                        cx.notify();
-                    }))
-                    .test_support(),
-                );
-                let found = super::page_blocks::projects(s, &q);
-                // 01/12/2026: a name of one's own: a new project, a row of the project table.
-                let typed = q.trim().to_owned();
-                if !typed.is_empty()
-                    && !found.iter().any(|(_, n, _, _)| {
-                        cleis_core::text::fold(n) == cleis_core::text::fold(&typed)
-                    })
-                    && project_table(s).is_some()
-                {
+                    };
+                    let sel = s.nav.line(
+                        Some(k),
+                        std::rc::Rc::new(move |this, _, cx| {
+                            pick(this);
+                            cx.notify();
+                        }),
+                    );
+                    k += 1;
+                    list = list.child(
+                        // 14/12/2026 (user's remark): the name, cut before the number; the number
+                        // alone at the right edge (no table name).
+                        menu_item(format!("project-{i}"), t, None, "", false)
+                            .group("project-on")
+                            .when(sel, |d| d.bg(t.surface_hover))
+                            .when(!on, |d| d.pl(px(30.)))
+                            .when(on, |d| {
+                                d.child(
+                                    div()
+                                        .relative()
+                                        .size(px(14.))
+                                        .flex_none()
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .inset_0()
+                                                .child(icon("check", 14., t.text))
+                                                .group_hover("project-on", |s| s.invisible()),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("project-off")
+                                                .absolute()
+                                                .inset_0()
+                                                .invisible()
+                                                .group_hover("project-on", |s| s.visible())
+                                                .child(icon("x", 14., t.text_muted))
+                                                .tooltip(crate::ui::tip(tr("Remove the project")))
+                                                .test_support(),
+                                        ),
+                                )
+                            })
+                            // The empty label's gap taken back: aligned with the other lines.
+                            .child(div().ml(px(-8.)).flex_1().min_w_0().truncate().child(name))
+                            .when(!no.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .pl(px(12.))
+                                        .text_size(TEXT_SM)
+                                        .text_color(t.text_muted)
+                                        .child(no),
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                pick(this);
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    );
+                }
+                // 01/12/2026: a name of one's own: a new project, a row of the project table; last
+                // (14/12/2026), after the projects found.
+                if !typed.is_empty() && !exact_found && project_table(s).is_some() {
                     let name = typed.clone();
                     list = list.child(
                         menu_item(
@@ -6363,48 +6404,6 @@ pub fn form_dialog(
                             cx.listener(move |this, _, _, cx| this.form_new_project(&name, cx)),
                         )
                         .test_support(),
-                    );
-                }
-                for (i, (pid, name, _table, no)) in found.into_iter().take(40).enumerate() {
-                    let on = f.page == Some(pid);
-                    let sel = s.nav.line(
-                        Some(k),
-                        std::rc::Rc::new(move |this, _, cx| {
-                            if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut()) {
-                                f.page = Some(pid);
-                                f.menu = None;
-                            }
-                            cx.notify();
-                        }),
-                    );
-                    k += 1;
-                    list = list.child(
-                        // 14/12/2026 (user's remark): the name, cut before the number; the number
-                        // alone at the right edge (no table name).
-                        menu_item(format!("project-{i}"), t, on.then_some("check"), "", false)
-                            .when(sel, |d| d.bg(t.surface_hover))
-                            .when(!on, |d| d.pl(px(30.)))
-                            // The empty label's gap taken back: aligned with the other lines.
-                            .child(div().ml(px(-8.)).flex_1().min_w_0().truncate().child(name))
-                            .when(!no.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .pl(px(12.))
-                                        .text_size(TEXT_SM)
-                                        .text_color(t.text_muted)
-                                        .child(no),
-                                )
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(f) = this.session().and_then(|s| s.agenda.form.as_mut())
-                                {
-                                    f.page = Some(pid);
-                                    f.menu = None;
-                                }
-                                cx.notify();
-                            }))
-                            .test_support(),
                     );
                 }
                 let _ = k;
@@ -6958,6 +6957,9 @@ pub fn form_dialog(
                 .child(crate::ui::needed(
                     t,
                     missing,
+crate::ui::in_place(
+"form-title",
+t,
                     Input::new(&f.title)
                         .id("form-title")
                         .text_size(TEXT_LG)
@@ -6965,6 +6967,7 @@ pub fn form_dialog(
                         .when(missing, |i| {
                             i.suffix(crate::ui::needed_icon("form-title-needed", t, "Needed: a title"))
                         }),
+),
                 ))
         })
         .child(
@@ -7314,7 +7317,10 @@ impl CleisApp {
                             && s.agenda.form.as_ref().and_then(|f| f.menu)
                                 == Some(FormMenu::Project)
                         {
-                            let first = super::page_blocks::projects(s, &q).first().map(|x| x.0);
+                            let chosen = s.agenda.form.as_ref().and_then(|f| f.page);
+                            let first = super::page_blocks::projects_ranked(s, &q, chosen)
+                                .first()
+                                .map(|x| x.0);
                             if let Some(f) = s.agenda.form.as_mut() {
                                 if first.is_some() {
                                     f.page = first;

@@ -3053,6 +3053,41 @@ pub fn side_bg<E: ParentElement + Styled>(
     }
 }
 
+/// Mockup 80b, option B (D-264, choice of 14/12 16:37): a name or a title typed in place.
+/// At rest a dashed line under it; under the pointer its box in the accent (1 px); while
+/// typing the field's own accent ring (drawn over the line). `input` keeps its appearance:
+/// its border and its background are made clear here.
+pub fn in_place(id: &str, t: &Tokens, input: impl Styled + IntoElement) -> Div {
+    let group: SharedString = format!("in-place-{id}").into();
+    let clear = Hsla::transparent_black();
+    div()
+        .relative()
+        .w_full()
+        .group(group.clone())
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(1.))
+                .border_b_1()
+                .border_dashed()
+                .border_color(t.line_strong),
+        )
+        .child(input.border_color(clear).bg(clear))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(RADIUS_MD)
+                .border_1()
+                .border_color(t.focus)
+                .invisible()
+                .group_hover(group, |s| s.visible()),
+        )
+}
+
 /// Mockup 80c (D-264): a field that must be filled left empty: an orange border around it
 /// (`on`), its triangle given by [`needed_icon`].
 pub fn needed(t: &Tokens, on: bool, el: impl IntoElement) -> Div {

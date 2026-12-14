@@ -2461,18 +2461,22 @@ fn inspector(
                         .child(crate::ui::needed(
                             t,
                             unnamed,
-                            Input::new(&st)
-                                .id("contact-name")
-                                .text_size(TEXT_LG)
-                                .line_height(px(20.))
-                                .font_weight(W_MEDIUM)
-                                .when(unnamed, |i| {
-                                    i.suffix(crate::ui::needed_icon(
-                                        "contact-name-needed",
-                                        t,
-                                        "Needed: a name for the contact",
-                                    ))
-                                }),
+                            crate::ui::in_place(
+                                "contact-name",
+                                t,
+                                Input::new(&st)
+                                    .id("contact-name")
+                                    .text_size(TEXT_LG)
+                                    .line_height(px(20.))
+                                    .font_weight(W_MEDIUM)
+                                    .when(unnamed, |i| {
+                                        i.suffix(crate::ui::needed_icon(
+                                            "contact-name-needed",
+                                            t,
+                                            "Needed: a name for the contact",
+                                        ))
+                                    }),
+                            ),
                         )),
                 )
             }),
@@ -2533,20 +2537,22 @@ fn inspector(
                 .gap(px(4.))
                 .child(name_row)
                 .when_some(input(Field::JobTitle), |d, st| {
-                    d.child(
-                        div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
-                            .child(Input::new(&st).id("contact-title").small()),
-                    )
+                    d.child(div().text_size(TEXT_SM).text_color(t.text_muted).child(
+                        crate::ui::in_place(
+                            "contact-title",
+                            t,
+                            Input::new(&st).id("contact-title").small(),
+                        ),
+                    ))
                 })
                 .when_some(input(Field::Company), |d, st| {
-                    d.child(
-                        div()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
-                            .child(Input::new(&st).id("contact-company").small()),
-                    )
+                    d.child(div().text_size(TEXT_SM).text_color(t.text_muted).child(
+                        crate::ui::in_place(
+                            "contact-company",
+                            t,
+                            Input::new(&st).id("contact-company").small(),
+                        ),
+                    ))
                 }),
         );
     let email = c.primary_email();

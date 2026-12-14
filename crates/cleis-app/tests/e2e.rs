@@ -7164,6 +7164,18 @@ fn projects_by_hash_and_in_the_task_form(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.input("Brief the team", cx));
     act(cx, h, |w, cx| w.click("form-project", cx));
     act(cx, h, |w, cx| w.input("rebr", cx));
+    assert!(!window_has(cx, h, "project-none"), "no None line");
+    act(cx, h, |w, cx| w.click("project-0", cx));
+    // The project chosen, clicked again in the menu, is taken off; chosen again.
+    act(cx, h, |w, cx| w.click("form-project", cx));
+    assert!(window_has(cx, h, "project-off"), "its × under the pointer");
+    act(cx, h, |w, cx| w.click("project-0", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.agenda.form.as_ref().unwrap().page, None);
+    });
+    act(cx, h, |w, cx| w.click("form-project", cx));
+    act(cx, h, |w, cx| w.input("rebr", cx));
     act(cx, h, |w, cx| w.click("project-0", cx));
     act(cx, h, |w, cx| w.click("form-save", cx));
     app.read_with(cx, |a, _| {
@@ -11190,6 +11202,9 @@ fn work_form_tab_and_own_project(cx: &mut TestAppContext) {
         );
         let table = s.library.nodes.get(&page).unwrap().meta.parent.unwrap();
         assert_eq!(cleis_app::screens::agenda::project_table(s), Some(table));
+        // D-266: its file number left empty.
+        let n = s.library.nodes.get(&page).unwrap();
+        assert!(!n.cells.contains_key("no"), "no number given");
     });
 }
 
