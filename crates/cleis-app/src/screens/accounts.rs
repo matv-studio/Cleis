@@ -214,21 +214,68 @@ pub fn set_mode(p: &mut CalendarPrefs, pv: Provider, acc: &str, m: Mode) {
     }
 }
 
-/// The calendar of an account Cleis events are written to, with Write tasks kept.
+/// Turns an account to "Read and write" with its tasks written (15/12/2026: the default, so that
+/// what is made in Cleis reaches the account without settings to find first) — unless another
+/// account's calendar takes the tasks already (one calendar takes them).
+pub fn write_fully(p: &mut CalendarPrefs, pv: Provider, acc: &str) {
+    set_mode(p, pv, acc, Mode::Write);
+    let elsewhere = p
+        .outside
+        .iter()
+        .any(|c| c.tasks && !(c.provider() == Some(pv) && c.account() == Some(acc)));
+    if elsewhere {
+        return;
+    }
+    for c in p
+        .outside
+        .iter_mut()
+        .filter(|c| c.provider() == Some(pv) && c.account() == Some(acc) && c.mine)
+    {
+        c.tasks = true;
+    }
+}
+
+/// Once (`CalendarPrefs::write_on`): every account connected and read only is turned to
+/// "Read and write", its tasks written; an account the person turned Off stays off.
+pub fn write_by_default(s: &mut Session) {
+    if s.prefs.calendar.write_on {
+        return;
+    }
+    let mut accounts: Vec<(Provider, String)> = vec![];
+    for c in &s.prefs.calendar.outside {
+        if let (Some(pv), Some(a)) = (c.provider(), c.account())
+            && !accounts.iter().any(|(p, x)| *p == pv && x == a)
+        {
+            accounts.push((pv, a.to_owned()));
+        }
+    }
+    let p = &mut s.prefs.calendar;
+    for (pv, a) in accounts {
+        if mode(p, pv, &a) == Mode::Read {
+            write_fully(p, pv, &a);
+        }
+    }
+    p.write_on = true;
+    let _ = s.vault.set_preferences(&mut s.prefs);
+}
+
+/// The calendar of an account Cleis events are written to, with Write tasks kept. Tasks go to
+/// one calendar (`outlook::tasks_calendar`): turned on here, they leave the other accounts.
 fn set_target(p: &mut CalendarPrefs, pv: Provider, acc: &str, key: &str, tasks: Option<bool>) {
     let was = p
         .outside
         .iter()
         .any(|c| c.provider() == Some(pv) && c.account() == Some(acc) && c.mine && c.tasks);
+    let moved = tasks == Some(true);
     let tasks = tasks.unwrap_or(was);
-    for c in p
-        .outside
-        .iter_mut()
-        .filter(|c| c.provider() == Some(pv) && c.account() == Some(acc))
-    {
-        let here = c.key == key;
-        c.mine = here;
-        c.tasks = here && tasks;
+    for c in p.outside.iter_mut() {
+        if c.provider() == Some(pv) && c.account() == Some(acc) {
+            let here = c.key == key;
+            c.mine = here;
+            c.tasks = here && tasks;
+        } else if moved {
+            c.tasks = false;
+        }
     }
 }
 
@@ -949,5 +996,47 @@ mod tests {
         set_mode(&mut p, pv, acc, Mode::Read);
         assert_eq!(mode(&p, pv, acc), Mode::Read);
         assert!(p.outside.iter().all(|c| c.used && !c.mine));
+    }
+
+    /// 15/12/2026: an account is written to with its tasks by default; tasks go to one
+    /// calendar, so a second account leaves them where they are until its switch moves them.
+    #[test]
+    fn written_with_tasks_by_default() {
+        let other: OutsideCal = serde_json::from_value(serde_json::json!({
+            "key": "ms:sam@example-studio.com:home",
+            "source": {
+                "from": "outlook", "account": "sam@example-studio.com", "calendar": "home",
+                "can_edit": true, "default": true,
+            },
+            "name": "home",
+            "colour": "green",
+        }))
+        .unwrap();
+        let mut p = CalendarPrefs {
+            outside: vec![cal("work", true, true, None), other],
+            ..Default::default()
+        };
+        let (pv, lea, sam) = (
+            Provider::Microsoft,
+            "lea@example-studio.com",
+            "sam@example-studio.com",
+        );
+        write_fully(&mut p, pv, lea);
+        assert_eq!(mode(&p, pv, lea), Mode::Write);
+        assert!(p.outside[0].mine && p.outside[0].tasks);
+        write_fully(&mut p, pv, sam);
+        assert_eq!(mode(&p, pv, sam), Mode::Write);
+        assert!(
+            p.outside[1].mine && !p.outside[1].tasks,
+            "tasks stay with Lea"
+        );
+        set_target(
+            &mut p,
+            pv,
+            sam,
+            "ms:sam@example-studio.com:home",
+            Some(true),
+        );
+        assert!(!p.outside[0].tasks && p.outside[1].tasks, "moved to Sam");
     }
 }

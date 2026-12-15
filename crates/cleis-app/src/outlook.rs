@@ -891,12 +891,8 @@ pub fn adopt(
                 app.calendar_prefs_with(
                     move |cp| {
                         cp.outside.extend(list);
-                        crate::screens::accounts::set_mode(
-                            cp,
-                            p,
-                            &acc_key,
-                            crate::screens::accounts::Mode::Write,
-                        );
+                        // 15/12/2026: its tasks written too.
+                        crate::screens::accounts::write_fully(cp, p, &acc_key);
                         for c in cp.outside.iter_mut().filter(|c| {
                             c.provider() == Some(p) && c.account() == Some(acc_key.as_str())
                         }) {

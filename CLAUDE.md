@@ -716,13 +716,17 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   l'appli range chaque fichier (`store_file`, `PageDoc::new_file`) puis `set_target` du bloc.
   Essai `notion_pictures_and_files_imported` (titre unique : la démo a déjà « Workflows »).
   Tables : `import_linked` (membres, contacts : `contact_in`, `Links`) ; aucun contact créé.
-- Compte professionnel, boîte partagée (D-244) : `SendingUi::work` (connexion `work_sign_in`,
-  calendriers `work_calendars`, `save_signin`) ; `Mailbox::base()` (`/me` ou `/users/<boîte>`),
-  `scopes_of`, `calendar_key` ; événements de la boîte : `OutsideRef::lane` (`is_mailbox_calendar`),
-  hors des vues sauf Team (`mailbox_lanes`), appliqués par `mailbox::apply_calendars`. Essai
-  `work_account_and_shared_mailbox` (tests/org.rs, `fake_graph` : jamais de `run_until_parked`
-  entre `signin-work` et la réponse du navigateur). Démo `--menu signin-work|signin-work-signed`
-  (Server), `mailbox-shared` (`--page org-calendar`, `--cal team`).
+- Compte professionnel, boîte partagée (D-244, D-283) : `SendingUi::work` (connexion
+  `work_sign_in`, `save_signin`) ; `Mailbox::base()` (`/me` ou `/users/<boîte>`), `scopes_of` ;
+  plus de calendriers de boîte (D-283) : `is_mailbox_calendar` ne sert qu'à effacer les anciens
+  (`drop_mailbox_events`). Un seul Cleis synchronise (`mailbox_due` : `last_by`, relève après
+  trois tours). Essai `work_account_and_shared_mailbox` (tests/org.rs, `fake_graph` : jamais de
+  `run_until_parked` entre `signin-work` et la réponse du navigateur). Démo `--menu
+  signin-work|signin-work-signed` (Server), `mailbox-shared` (`--page org-contacts`).
+- Comptes de calendrier écrits par défaut (D-283) : `accounts::write_fully` (adoption d'un
+  compte), `write_by_default` une fois (`CalendarPrefs::write_on`) ; Write tasks d'un compte les
+  retire des autres (`set_target`). Sauvegarde auto qui échoue : `Session::backup_failed`
+  (une heure), jamais un message à chaque tour du minuteur.
 - Billing (D-245) : un enregistrement passe par `crate::billing::save` / `save_all` + `also`
   (Ctrl+Z de l'onglet, `Billing::undo`), jamais `put_bill` seul ; un changement appelle ensuite
   `billing_saved` (publie `bshared`, `again` : jamais `org_sync` direct, deux synchros à la fois

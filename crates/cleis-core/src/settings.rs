@@ -570,6 +570,10 @@ pub struct CalendarPrefs {
     pub new_org: Option<String>,
     /// The colour last chosen in the Event / Task form, given to the next new one (10/12/2026).
     pub last_colour: crate::work::Colour,
+    /// 15/12/2026 (request of 17:12): the accounts connected before were turned to "Read and
+    /// write" (My calendar copied to them, tasks written) once; set when done.
+    #[serde(default)]
+    pub write_on: bool,
 }
 
 impl Default for CalendarPrefs {
@@ -605,6 +609,7 @@ impl Default for CalendarPrefs {
             last_new: "event".into(),
             new_org: None,
             last_colour: Default::default(),
+            write_on: false,
         }
     }
 }

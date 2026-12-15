@@ -700,8 +700,8 @@ pub fn cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<gpui_ki
 }
 
 /// The provider's dialog (mockup 73d): a work account's sign-in through Cleis' registration,
-/// Advanced (its details), then for Microsoft the shared mailbox — Calendars → Team Planning,
-/// Contacts → Organization contacts.
+/// Advanced (its details), then for Microsoft the shared mailbox — Contacts → Organization
+/// contacts (its calendars dropped 15/12/2026, D-283).
 pub fn dialog(o: &crate::org::OrgSession, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
     let ui = o.ui.sending.as_ref()?;
     let which = ui.dialog?;

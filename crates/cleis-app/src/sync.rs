@@ -998,6 +998,7 @@ impl CleisApp {
             .and_then(|()| s.vault.copy_to(&file).map_err(|e| e.to_string()));
         match r {
             Ok(()) => {
+                s.backup_failed = None;
                 s.sync.last_backup = Some(now);
                 let keep = s.sync.keep.max(1) as usize;
                 for (old, _, _) in backups(&vault_path).into_iter().skip(keep) {
@@ -1007,7 +1008,15 @@ impl CleisApp {
                     s.toast = Some(tr("Backed up").into());
                 }
             }
-            Err(e) => s.toast = Some(crate::trf!("Not backed up: {}", e).into()),
+            Err(e) => {
+                // Said once for the automatic one; tried again an hour later.
+                if !quiet || s.backup_failed.is_none() {
+                    s.toast = Some(crate::trf!("Not backed up: {}", e).into());
+                }
+                if quiet {
+                    s.backup_failed = Some(now);
+                }
+            }
         }
         self.save_sync();
         cx.notify();
@@ -1021,6 +1030,8 @@ impl CleisApp {
         !self.demo
             && !self.no_shortcuts
             && s.gate.is_none()
+            && s.backup_failed
+                .is_none_or(|t| cleis_core::now() - t >= 3_600)
             && s.sync
                 .last_backup
                 .is_none_or(|t| cleis_core::now() - t >= 86_400)

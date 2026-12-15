@@ -315,6 +315,9 @@ pub struct Session {
     /// Members of the old Admin role already asked to become Super Admin this session
     /// (`org::promote_old_admins`).
     pub promoted: std::collections::HashSet<cleis_core::MemberId>,
+    /// The daily backup's last failed try: tried again an hour later, said once (15/12/2026:
+    /// a vault SQLite could not copy was tried, and its toast shown, every second).
+    pub backup_failed: Option<i64>,
     /// The everyone's spaces (contacts folders, calendar) given to a member this session.
     pub given_everyone: std::collections::HashSet<(cleis_core::MemberId, cleis_core::SpaceId)>,
     /// Indices into `entries`, filtered and sorted by name.
@@ -1964,6 +1967,7 @@ impl CleisApp {
             reveal: false,
             toast: None,
             promoted: Default::default(),
+            backup_failed: None,
             given_everyone: Default::default(),
             visible: vec![],
             selected_contact: None,
@@ -2055,6 +2059,7 @@ impl CleisApp {
         // the organizations' label colours, the fields contacts carry.
         crate::screens::contact_fields::retire_types(&mut s);
         crate::screens::contact_fields::load_shared(&mut s);
+        crate::screens::accounts::write_by_default(&mut s);
         match s.prefs.start_in.as_str() {
             "contacts" if s.prefs.tabs.contacts => s.tab = Tab::Contacts,
             // Mockup 49e: one Vault tab, My vault's section (all its folders).

@@ -2081,11 +2081,25 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             cx,
         )
     });
+    // 15/12/2026: an account read and written writes its tasks by default; its switch turns
+    // them off and on again.
+    let written = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.prefs.calendar.outside.iter().any(|c| c.mine && c.tasks)
+        })
+    };
     let tasks = format!("set-acc-tasks-{card}");
     reveal(cx, h, &tasks);
+    if written(cx) {
+        act(cx, h, |w, cx| w.click(tasks.clone(), cx));
+        assert!(!written(cx), "the switch turns them off");
+    }
     act(cx, h, |w, cx| w.click(tasks.clone(), cx));
-    app.update(cx, cleis_app::outlook::read_outlook);
-    until(cx, "the task written as an event", |_| {
+    assert!(written(cx));
+    until(cx, "the task written as an event", |cx| {
+        app.update(cx, cleis_app::outlook::read_outlook);
+        cx.run_until_parked();
         in_outlook("Send the invoices")
     });
     app.update(cx, cleis_app::outlook::read_outlook);

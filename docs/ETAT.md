@@ -25,6 +25,15 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
   (`android-build.ps1`) et essayé sur l'émulateur du PC (déverrouillage, Vault, élément,
   copie) ; pas encore sur un vrai téléphone. Suite : autres onglets, Réglages › Swipe
   actions, iOS (Xcode), maquette 78 en parcours d'utilisateur.
+- App téléphone en pause (demande de 16:55).
+- Demandes de 17:01 (D-283) : calendriers de boîte partagée retirés ; un seul admin synchronise
+  la boîte (refus « Rétabli ») ; contacts de la boîte de nouveau écrits ; mot de passe de la
+  session Windows sans nom d'utilisateur ; serveur Windows par SSH reconnu par `%OS%` et
+  installé par `setup.cmd` ; sauvegarde qui échoue relancée une heure après, un seul message ;
+  comptes de calendrier écrits par défaut, tâches comprises. Reste : coffre abîmé chez Steph
+  (commandes données), Quick Access sur l'écran de la page (Mac), Settings en roue dentée
+  (maquette d'abord), contacts d'organisation chez les autres membres à revérifier sur la vraie
+  boîte.
 - Essai instable relevé le 15/12 : `subpages_and_folders_shown_in_their_page` (« Ctrl+Z: its
   link goes ») a échoué une fois sur la CI Linux (`1b782c0`), passé à la relance ; la frappe
   groupée à 900 ms (D-155) dépend sans doute du temps réel.

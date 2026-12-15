@@ -3803,6 +3803,29 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   l'utilisateur ne le demande pas ; magasins (99 USD / 25 USD) : non engagés.
   En suspens : plateforme Android ; Xcode sur l'iMac (App Store, licence, identifiant Apple :
   l'utilisateur) ; réarranger la maquette 78 en parcours d'utilisateur (12:52).
+- **D-283 (15/12/2026, demandes de 17:01 et réponses de 17:12) — Boîte partagée sans calendriers,
+  un seul admin la synchronise ; correctifs Windows ; sauvegarde qui échoue ; écriture par défaut.**
+  (1) Les calendriers d'une boîte partagée (D-244 : `calendars_on`, `MailCal`, voies de Team) sont
+  retirés : Graph ne les sert pas pour une boîte partagée, et leur lecture passait avant les
+  contacts, si bien que son erreur arrêtait aussi les contacts. Les événements `mbox:` déjà
+  gardés sont effacés à la synchronisation suivante (`mailbox::drop_mailbox_events`).
+  (2) Un seul Cleis synchronise la boîte : le dernier qui l'a fait (`last_by`), un autre seulement
+  après trois tours manqués (`mailbox_due`). Avant, chaque admin écrivait l'enregistrement `mbox`
+  et le serveur refusait les copies des autres (« refusée par votre rôle : Rétabli »).
+  (3) Mot de passe de la session Windows (D-233) : `CREDUIWIN_ENUMERATE_CURRENT_USER` seul (la
+  tuile du compte ouvert) ; `CREDUIWIN_GENERIC` montrait une boîte nom d'utilisateur.
+  (4) Serveur sur un PC Windows par SSH (D-78) : Windows reconnu d'abord (`cmd /c echo %OS%`,
+  le shell par défaut d'OpenSSH pour Windows est cmd), installation par un `setup.cmd` déposé en
+  SFTP dans `%ProgramData%\SeamlineServer` puis lancé.
+  (5) Sauvegarde automatique qui échoue (« database disk image is malformed ») : le minuteur
+  la relançait chaque seconde ; une heure d'attente après un échec (`Session::backup_failed`),
+  un seul message.
+  (6) Comptes de calendrier : lus et écrits par défaut, avec les tâches (`write_fully`, une fois
+  pour les comptes déjà connectés : `CalendarPrefs::write_on`) ; les tâches vont à un seul
+  calendrier, l'interrupteur Write tasks d'un compte les y déplace.
+  En suspens : coffre abîmé du MacBook Pro de Steph (vérification `PRAGMA integrity_check` à
+  faire chez lui) ; Quick Access sur l'écran de la page de connexion (Mac, deux écrans) ;
+  Settings en roue dentée en haut à droite (maquette d'abord).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
