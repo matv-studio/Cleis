@@ -193,3 +193,90 @@ fn place_sheet_and_lock(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-lock", cx));
     assert!(app.read_with(cx, |a, _| matches!(a.phase, Phase::Unlock(_))));
 }
+
+fn entry(cx: &mut TestAppContext, app: &Entity<MobileApp>, name: &str) -> cleis_core::Entry {
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.entries.iter().find(|e| e.name == name).unwrap().clone(),
+        Phase::Unlock(_) => panic!(),
+    })
+}
+
+fn swiped(cx: &mut TestAppContext, app: &Entity<MobileApp>) -> Option<f32> {
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.swipe.map(|w| w.dx),
+        Phase::Unlock(_) => panic!(),
+    })
+}
+
+/// A row dragged sideways from its middle by `by` pixels.
+fn swipe(cx: &mut TestAppContext, h: WindowHandle<Root>, id: &str, by: f32) {
+    let id = id.to_owned();
+    act(cx, h, move |w, cx| {
+        // From the side it leaves, so that a long drag stays in the window.
+        let b = w.find(id).bounds();
+        let y = b.center().y;
+        let x = if by > 0. {
+            b.left() + px(30.)
+        } else {
+            b.right() - px(30.)
+        };
+        w.drag(gpui_kit::point(x, y), gpui_kit::point(x + px(by), y), cx);
+    });
+}
+
+/// 78g / 78n: swiping a row left uncovers Password and Code, a tap copies; a full swipe right
+/// makes a favorite (kept in the vault); a short drag falls back.
+#[gpui_kit::test]
+fn rows_swiped_to_their_actions(cx: &mut TestAppContext) {
+    let (dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    let github = entry(cx, &app, "GitHub");
+    let row = format!("m-item-{}", github.id);
+
+    swipe(cx, h, &row, -100.);
+    assert_eq!(swiped(cx, &app), Some(-140.), "rests on its two actions");
+    assert!(has(cx, h, &format!("m-swipe-code-{}", github.id)));
+    act(cx, h, |w, cx| {
+        w.click(format!("m-swipe-password-{}", github.id), cx)
+    });
+    let clip = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default();
+    assert_eq!(clip, github.password);
+    assert!(has(cx, h, "m-toast"));
+    assert_eq!(swiped(cx, &app), None, "the row closed");
+
+    swipe(cx, h, &row, 20.);
+    assert_eq!(swiped(cx, &app), None, "a short drag falls back");
+    assert!(
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.open.is_none(),
+            Phase::Unlock(_) => false,
+        }),
+        "a drag does not open the item"
+    );
+
+    let figma = entry(cx, &app, "Figma");
+    assert!(!figma.favorite);
+    swipe(cx, h, &format!("m-item-{}", figma.id), 260.);
+    assert!(entry(cx, &app, "Figma").favorite, "full swipe: favorite");
+    assert_eq!(swiped(cx, &app), None);
+    let path = dir.path().join("demo.cleis");
+    let kept = cleis_store::LockedVault::open(&path)
+        .unwrap()
+        .unlock(cleis_mobile::demo::PASSWORD)
+        .unwrap()
+        .entries()
+        .unwrap();
+    assert!(kept.iter().any(|e| e.name == "Figma" && e.favorite), "kept");
+
+    // A row left open: a tap closes it rather than opening the item.
+    swipe(cx, h, &row, -100.);
+    act(cx, h, |w, cx| w.click(row.clone(), cx));
+    assert_eq!(swiped(cx, &app), None);
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.open.is_none(),
+        Phase::Unlock(_) => false,
+    }));
+}

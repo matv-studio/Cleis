@@ -86,6 +86,71 @@ pub struct Unlock {
     pub busy: bool,
 }
 
+/// A row being swiped, or left open on its actions (78g).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swipe {
+    pub id: EntryId,
+    /// Pointer x where the press started, while the finger is down.
+    pub from: Option<f32>,
+    /// Offset of the row when the press started.
+    pub base: f32,
+    /// Offset of the row: negative shows the actions on the right (swiped left).
+    pub dx: f32,
+    pub moved: bool,
+}
+
+/// What a swipe can do on an item of the Vault (78n defaults: ← password, code · → favorite).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwipeAction {
+    Password,
+    Code,
+    Favorite,
+}
+
+impl SwipeAction {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Password => "Password",
+            Self::Code => "Code",
+            Self::Favorite => "Favorite",
+        }
+    }
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Password => "copy",
+            Self::Code => "clock",
+            Self::Favorite => "star",
+        }
+    }
+    fn colour(self) -> u32 {
+        match self {
+            Self::Password => SWIPE_PASSWORD,
+            Self::Code => SWIPE_CODE,
+            Self::Favorite => SWIPE_FAVORITE,
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::Password => "password",
+            Self::Code => "code",
+            Self::Favorite => "favorite",
+        }
+    }
+}
+
+/// The actions under a row: those shown when it is swiped left (on the right), then right. An
+/// item without the action (no password, no 2FA) shows the next one (78n).
+pub fn swipe_actions(e: &Entry) -> (Vec<SwipeAction>, Vec<SwipeAction>) {
+    let mut left = Vec::new();
+    if !e.password.is_empty() {
+        left.push(SwipeAction::Password);
+    }
+    if e.totp.is_some() {
+        left.push(SwipeAction::Code);
+    }
+    (left, vec![SwipeAction::Favorite])
+}
+
 pub struct Session {
     pub vault: Vault,
     pub entries: Vec<Entry>,
@@ -101,6 +166,7 @@ pub struct Session {
     pub open: Option<EntryId>,
     pub revealed: bool,
     pub toast: Option<SharedString>,
+    pub swipe: Option<Swipe>,
 }
 
 pub enum Phase {
@@ -213,6 +279,7 @@ impl MobileApp {
             open: None,
             revealed: false,
             toast: None,
+            swipe: None,
         }));
         cx.notify();
     }
@@ -253,6 +320,139 @@ impl MobileApp {
             });
         })
         .detach();
+    }
+
+    /// A press on a row: the start of a swipe (or of a tap). Another row left open closes.
+    pub fn swipe_start(&mut self, id: EntryId, x: f32, cx: &mut Context<Self>) {
+        self.set(cx, |s| {
+            let base = s.swipe.filter(|w| w.id == id).map_or(0., |w| w.dx);
+            s.swipe = Some(Swipe {
+                id,
+                from: Some(x),
+                base,
+                dx: base,
+                moved: false,
+            });
+        });
+    }
+
+    /// The finger moved: the row follows, as far as it has actions on that side.
+    pub fn swipe_move(&mut self, x: f32, width: f32, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(w) = s.swipe else { return };
+        let Some(from) = w.from else { return };
+        let Some(e) = s.entries.iter().find(|e| e.id == w.id) else {
+            return;
+        };
+        let (left, right) = swipe_actions(e);
+        let mut dx = w.base + x - from;
+        let moved = w.moved || (x - from).abs() > 6.;
+        dx = dx.clamp(
+            if left.is_empty() { 0. } else { -width },
+            if right.is_empty() { 0. } else { width },
+        );
+        s.swipe = Some(Swipe { dx, moved, ..w });
+        cx.notify();
+    }
+
+    /// The finger lifted: a tap opens the item (or closes a row left open); a swipe rests on
+    /// its actions, or does the first one when it went most of the way (full swipe).
+    pub fn swipe_end(&mut self, width: f32, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(w) = s.swipe else { return };
+        if w.from.is_none() {
+            return;
+        }
+        let Some(e) = s.entries.iter().find(|e| e.id == w.id).cloned() else {
+            s.swipe = None;
+            return;
+        };
+        if !w.moved {
+            if w.base != 0. {
+                s.swipe = None;
+            } else {
+                s.swipe = None;
+                s.open = Some(w.id);
+                s.revealed = false;
+            }
+            cx.notify();
+            return;
+        }
+        let (left, right) = swipe_actions(&e);
+        let full = width * 0.6;
+        let open_l = SWIPE_W * left.len() as f32;
+        let open_r = SWIPE_W * right.len() as f32;
+        let (rest, act) = if w.dx <= -full {
+            (0., left.first().copied())
+        } else if w.dx >= full {
+            (0., right.first().copied())
+        } else if w.dx < -open_l / 2. {
+            (-open_l, None)
+        } else if w.dx > open_r / 2. {
+            (open_r, None)
+        } else {
+            (0., None)
+        };
+        s.swipe = (rest != 0.).then_some(Swipe {
+            from: None,
+            base: rest,
+            dx: rest,
+            moved: false,
+            ..w
+        });
+        cx.notify();
+        if let Some(a) = act {
+            self.swipe_do(w.id, a, cx);
+        }
+    }
+
+    /// A swipe action done (its button tapped, or a full swipe); the row closes.
+    pub fn swipe_do(&mut self, id: EntryId, action: SwipeAction, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        s.swipe = None;
+        let Some(i) = s.entries.iter().position(|e| e.id == id) else {
+            return;
+        };
+        match action {
+            SwipeAction::Password => {
+                let pass = s.entries[i].password.clone();
+                self.copy(pass, "Password", cx);
+            }
+            SwipeAction::Code => {
+                if let Some(code) = s.entries[i]
+                    .totp
+                    .as_ref()
+                    .map(|t| t.code_at(cleis_core::now()))
+                {
+                    self.copy(code, "2FA code", cx);
+                }
+            }
+            SwipeAction::Favorite => {
+                let e = &mut s.entries[i];
+                e.favorite = !e.favorite;
+                e.touch(None);
+                let saved = s.vault.put_entry(e);
+                s.toast = Some(match (saved, e.favorite) {
+                    (Err(_), _) => "Not saved".into(),
+                    (Ok(()), true) => "Added to favorites".into(),
+                    (Ok(()), false) => "Removed from favorites".into(),
+                });
+                cx.notify();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(2200))
+                        .await;
+                    this.update(cx, |this, cx| {
+                        if let Some(s) = this.session() {
+                            s.toast = None;
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
     }
 
     fn set(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Session)) {
@@ -308,7 +508,22 @@ impl Render for MobileApp {
             .font_family(FONT)
             .text_size(TEXT_MD)
             .text_color(t.text)
-            .relative();
+            .relative()
+            .on_mouse_move(
+                cx.listener(|this, ev: &gpui_kit::MouseMoveEvent, window, cx| {
+                    if ev.pressed_button == Some(gpui_kit::MouseButton::Left) {
+                        let w = f32::from(window.viewport_size().width);
+                        this.swipe_move(f32::from(ev.position.x), w, cx);
+                    }
+                }),
+            )
+            .on_mouse_up(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    let w = f32::from(window.viewport_size().width);
+                    this.swipe_end(w, cx);
+                }),
+            );
         match &self.phase {
             Phase::Unlock(u) => root.child(unlock_screen(u, &t, cx)),
             Phase::Main(s) => root.child(main_screen(s, &t, window, cx)),
@@ -416,7 +631,8 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
         })
 }
 
-fn vault_screen(s: &Session, t: &Tokens, _window: &mut Window, cx: &mut Context<MobileApp>) -> Div {
+fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<MobileApp>) -> Div {
+    let width = f32::from(window.viewport_size().width);
     let query = s.search.read(cx).value().to_string();
     let items = shown(s, &query);
     let total = s.entries.len();
@@ -443,59 +659,114 @@ fn vault_screen(s: &Session, t: &Tokens, _window: &mut Window, cx: &mut Context<
             .next()
             .map(|c| c.to_uppercase().collect())
             .unwrap_or_default();
+        let dx = s.swipe.filter(|w| w.id == id).map_or(0., |w| w.dx);
+        let full = width * 0.6;
+        let (left_acts, right_acts) = swipe_actions(&e);
+        let front = div()
+            .id(SharedString::from(format!("m-item-{id}")))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(dx))
+            .w_full()
+            .bg(t.bg)
+            .px(px(16.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .cursor_pointer()
+            .active(|d| d.bg(t.hover))
+            .child(
+                div()
+                    .size(px(36.))
+                    .flex_none()
+                    .rounded(px(9.))
+                    .bg(t.raised)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(letter),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .child(e.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(TEXT_SM)
+                            .text_color(t.faint)
+                            .child(e.username.clone()),
+                    ),
+            )
+            .when(e.favorite, |d| d.child(icon("star", 14., t.faint)))
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                    this.swipe_start(id, f32::from(ev.position.x), cx)
+                }),
+            )
+            .test_support();
+        // The side being uncovered: its actions share the room the row left, the first takes
+        // it all past a full swipe.
+        let (acts, right_side) = if dx < 0. {
+            (left_acts, true)
+        } else {
+            (right_acts, false)
+        };
+        let past = dx.abs() >= full;
+        let mut under = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .w(px(dx.abs()))
+            .flex()
+            .overflow_hidden()
+            .map(|d| if right_side { d.right_0() } else { d.left_0() });
+        for (n, a) in acts.into_iter().enumerate() {
+            if past && n > 0 {
+                continue;
+            }
+            under = under.child(
+                div()
+                    .id(SharedString::from(format!("m-swipe-{}-{id}", a.key())))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .bg(gpui_kit::rgb(a.colour()))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(3.))
+                    .text_size(px(10.5))
+                    .text_color(gpui_kit::white())
+                    .child(icon(a.icon(), 17., gpui_kit::white()))
+                    .child(a.label())
+                    .on_click(cx.listener(move |this, _, _, cx| this.swipe_do(id, a, cx)))
+                    .test_support(),
+            );
+        }
         list = list.child(
             div()
-                .id(SharedString::from(format!("m-item-{id}")))
+                .id(SharedString::from(format!("m-row-{id}")))
+                .relative()
                 .h(ROW)
                 .flex_none()
-                .px(px(16.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
+                .overflow_hidden()
                 .border_b_1()
                 .border_color(t.line)
-                .cursor_pointer()
-                .active(|d| d.bg(t.hover))
-                .child(
-                    div()
-                        .size(px(36.))
-                        .flex_none()
-                        .rounded(px(9.))
-                        .bg(t.raised)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child(letter),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .truncate()
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .child(e.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(TEXT_SM)
-                                .text_color(t.faint)
-                                .child(e.username.clone()),
-                        ),
-                )
-                .when(e.favorite, |d| d.child(icon("star", 14., t.faint)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set(cx, |s| {
-                        s.open = Some(id);
-                        s.revealed = false;
-                    })
-                }))
-                .test_support(),
+                .when(dx != 0., |d| d.child(under))
+                .child(front),
         );
     }
     div()

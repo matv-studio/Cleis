@@ -34,8 +34,11 @@ fn main() {
         }
     };
     let unlocked = flag("--unlocked");
-    // Captures: `--open <item name>`, `--sheet place|filters`, `--tab more`.
+    // Captures: `--open <item name>`, `--sheet place|filters`, `--tab more`,
+    // `--swipe <item name>:<offset>` (a row left swiped: -140 on its actions, 120 past a full
+    // swipe right).
     let open_item = value("--open");
+    let swipe = value("--swipe");
     let sheet = value("--sheet");
     let tab = value("--tab");
     gpui_kit::platform::application()
@@ -67,6 +70,19 @@ fn main() {
                                 Some("filters") => Some(Sheet::Filters),
                                 _ => None,
                             };
+                            if let Some((name, dx)) =
+                                swipe.as_deref().and_then(|v| v.rsplit_once(':'))
+                                && let (Some(e), Ok(dx)) =
+                                    (s.entries.iter().find(|e| e.name == name), dx.parse::<f32>())
+                            {
+                                s.swipe = Some(cleis_mobile::app::Swipe {
+                                    id: e.id,
+                                    from: None,
+                                    base: dx,
+                                    dx,
+                                    moved: false,
+                                });
+                            }
                             if tab.as_deref() == Some("more") {
                                 s.tab = Tab::More;
                             }

@@ -63,6 +63,13 @@ impl Tokens {
 }
 
 /// `#rrggbb` to a colour.
+/// Swipe actions' colours (mockups 78g, 78n): copy the password, copy the 2FA code, favorite.
+pub const SWIPE_PASSWORD: u32 = 0x494a87;
+pub const SWIPE_CODE: u32 = 0x977327;
+pub const SWIPE_FAVORITE: u32 = 0x3a8a5a;
+/// Width of one swipe action.
+pub const SWIPE_W: f32 = 70.;
+
 pub fn parse_hex(s: &str) -> Option<Hsla> {
     let h = s.trim().strip_prefix('#')?;
     if h.len() != 6 {

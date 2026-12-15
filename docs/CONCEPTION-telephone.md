@@ -148,7 +148,11 @@ sur téléphone).
 - Essais : `cargo test -p cleis-mobile` (déverrouillage, recherche et filtres, élément copié,
   feuille Place et verrouillage). Captures : `design/tools/mobileshots.sh` →
   `target/mobile-captures/`.
-- Fait : déverrouillage, Vault, élément, feuilles Place et Filters, More › Lock Cleis.
-- À faire : balayages (78g, 78n) ; Contacts, Calendar, Library ; espaces d'organisation ;
+- Fait : déverrouillage, Vault, élément, feuilles Place et Filters, More › Lock Cleis ;
+  balayages du Vault (78g, défauts de 78n : ← Password, Code · → Favorite ; repos sur les
+  actions passé la moitié, balayage complet à 60 % de la largeur ; un appui ferme une ligne
+  ouverte ; `Session::swipe`, `swipe_actions`, ids `m-row-<id>`, `m-swipe-<action>-<id>` ;
+  capture `--swipe <nom>:<décalage>`).
+- À faire : Réglages › Swipe actions (78n, actions gardées dans `Preferences`) ; Contacts, Calendar, Library ; espaces d'organisation ;
   plateforme Android (port de gpui-mobile) et APK sur le PC (`setup-android.ps1` fait) ; iOS
   quand Xcode sera sur l'iMac (`setup-ios.sh --check`).

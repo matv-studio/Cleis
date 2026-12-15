@@ -34,5 +34,7 @@ shot item --unlocked --open GitHub
 shot filters --unlocked --sheet filters
 shot place --unlocked --sheet place
 shot more --unlocked --tab more
+shot swipe-left --unlocked --swipe GitHub:-140
+shot swipe-full --unlocked --swipe Figma:260
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi
