@@ -22,7 +22,8 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
 - App téléphone commencée en GPUI (D-282, `crates/cleis-mobile`, `docs/CONCEPTION-telephone.md`
   § 6) : déverrouillage, Vault, élément, feuilles Place / Filters, Lock, balayages (78g).
   Plateforme Android portée (`crates/cleis-android`), APK construit sur le PC
-  (`android-build.ps1`), à essayer sur un appareil. Suite : autres onglets, Réglages › Swipe
+  (`android-build.ps1`) et essayé sur l'émulateur du PC (déverrouillage, Vault, élément,
+  copie) ; pas encore sur un vrai téléphone. Suite : autres onglets, Réglages › Swipe
   actions, iOS (Xcode), maquette 78 en parcours d'utilisateur.
 - Essai instable relevé le 15/12 : `subpages_and_folders_shown_in_their_page` (« Ctrl+Z: its
   link goes ») a échoué une fois sur la CI Linux (`1b782c0`), passé à la relance ; la frappe

@@ -153,9 +153,19 @@ sur téléphone).
   actions passé la moitié, balayage complet à 60 % de la largeur ; un appui ferme une ligne
   ouverte ; `Session::swipe`, `swipe_actions`, ids `m-row-<id>`, `m-swipe-<action>-<id>` ;
   capture `--swipe <nom>:<décalage>`).
-- APK de débogage construit sur le PC le 15/12 (`1b782c0`, 152 Mo non réduit,
-  `C:\MATV_LOCAL\_Interne\Cleis\ci\android\1b782c0\`) ; pas encore lancé sur un appareil
-  (aucun téléphone branché, pas d'émulateur installé).
+- Essayé le 15/12 sur l'émulateur du PC (Android 16, `medium_phone`, image Google Play
+  x86_64) : déverrouillage au clavier virtuel, Vault, élément, copie du mot de passe (presse-papiers
+  du système, marqué sensible), barres du système respectées. Pas encore sur un vrai téléphone.
+  Ajouts à la plateforme pour cela : texte tapé vers la boîte de GPUI, clavier virtuel montré
+  et caché, zone sûre lue par JNI (`getRootWindowInsets`), presse-papiers par JNI.
+- Essai : `android-build.ps1 -Sha <sha> -Release -Abis x86_64` (un APK de débogage plante
+  dans le pilote Vulkan de l'émulateur : wgpu y allume `debug_utils`), émulateur lancé par la
+  tâche planifiée « Cleis emulator » (fenêtre sur le bureau du PC), puis
+  `C:\MATV_LOCAL\_Interne\Cleis\ci\android\try.ps1 -Apk <apk>` (installe, lance, tape le mot
+  de passe de démo, captures `try1..4.png`).
+- Reste sur Android : remonter l'écran au-dessus du clavier (zone IME), effacement du
+  presse-papiers quand l'appli est en arrière-plan (Android 10+ ne laisse plus relire), coffre
+  pris d'une place au premier lancement, icône de l'appli, gestes de retour (`BackGesture`).
 - À faire : Réglages › Swipe actions (78n, actions gardées dans `Preferences`) ; Contacts, Calendar, Library ; espaces d'organisation ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier

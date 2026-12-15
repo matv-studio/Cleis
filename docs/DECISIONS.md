@@ -3790,7 +3790,9 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   `gpui_wgpu` (son moteur de rendu, son atlas et son texte à elle sont laissés) ; entrée
   `android_main` (`src/android.rs`), `NativeActivity` sans Java (`packaging/android/
   AndroidManifest.xml`, `app.matv.cleis`), paquet par `tools/local/android-build.ps1` sur le PC
-  (aapt2, zipalign, apksigner, clé de débogage locale). En attendant, `src/main.rs` lance les écrans dans
+  (aapt2, zipalign, apksigner, clé de débogage locale). Essayé le 15/12 sur l'émulateur du PC
+  (Android 16) ; ajouts : texte tapé et clavier virtuel, zone sûre par JNI (bord à bord depuis
+  Android 15), presse-papiers du système par JNI, copie marquée sensible. En attendant, `src/main.rs` lance les écrans dans
   une fenêtre d'ordinateur (390×844) : essais e2e et captures (`design/tools/mobileshots.sh`).
   Premier lot : déverrouillage (Argon2 en fond), Vault (recherche, nombre « X of N items »),
   élément (copier, révéler, code 2FA ; presse-papiers vidé après 30 s), feuilles Place et Filters

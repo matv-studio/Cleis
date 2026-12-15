@@ -871,4 +871,7 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `include_bytes!` (pas de copie) ; `theme::apply` après `gpui_kit::init` (sinon les boîtes de
   saisie gardent le fond clair de gpui-component). `src/ios.rs` ne se compile qu'avec Xcode.
   Android ici : `cargo clippy -p cleis-android --target aarch64-linux-android` (sans NDK) ;
-  `cleis-mobile` pour Android demande le NDK (SQLite en C) : seulement sur le PC.
+  `cleis-mobile` pour Android demande le NDK (SQLite en C) : seulement sur le PC. Émulateur :
+  APK `-Release` (le débogage plante dans le pilote Vulkan de l'émulateur, `debug_utils` de
+  wgpu), tâche planifiée « Cleis emulator », `ci\android\try.ps1 -Apk <apk>` ; Gboard ouvre
+  parfois ses tutoriels par-dessus l'appli (les fermer avant de conclure à un défaut).
