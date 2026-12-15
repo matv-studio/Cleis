@@ -3765,5 +3765,9 @@
   "No one": "Personne",
   "Save (Enter)": "Enregistrer (Entrée)",
   "Show them in Contacts": "Les montrer dans Contacts",
-  "Companies": "Entreprises"
+  "Companies": "Entreprises",
+  "{}:{} refuses the connection: no SSH server is running there. On Windows: Settings › System › Optional features › add OpenSSH Server, then start the OpenSSH SSH Server service (sshd) and set it to Automatic": "{}:{} refuse la connexion : aucun serveur SSH n’y tourne. Sous Windows : Paramètres › Système › Fonctionnalités facultatives › ajouter Serveur OpenSSH, puis démarrer le service OpenSSH SSH Server (sshd) et le mettre en Automatique",
+  "{}:{} does not answer: the computer is off, the address is wrong, or a firewall blocks the port": "{}:{} ne répond pas : l’ordinateur est éteint, l’adresse est fausse ou un pare-feu bloque le port",
+  "{}: not reachable from this network": "{} : injoignable depuis ce réseau",
+  "{}: unknown address": "{} : adresse inconnue"
 }

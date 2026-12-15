@@ -3823,6 +3823,14 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   (6) Comptes de calendrier : lus et écrits par défaut, avec les tâches (`write_fully`, une fois
   pour les comptes déjà connectés : `CalendarPrefs::write_on`) ; les tâches vont à un seul
   calendrier, l'interrupteur Write tasks d'un compte les y déplace.
+  (7) SSH injoignable (demande de 17:46) : connexion TCP faite d'abord (`nas::reach`) ; refusée,
+  le message dit qu'aucun serveur SSH ne tourne et, pour Windows, où ajouter OpenSSH Server et
+  démarrer le service `sshd` ; sans réponse : machine éteinte, adresse fausse ou pare-feu.
+  (8) Verrouillage de l'organisation (demande de 17:46) : coupé par un admin, les autres Cleis
+  s'ouvrent à l'état suivant (mise à jour en direct, D-192) ; allumé, ils se ferment aussitôt au
+  lieu d'attendre leur prochaine session, sauf celui de l'admin qui l'allume
+  (`org_set_policy` lui donne `pin_until`) ; onglets verrouillés changés pendant que c'est fermé :
+  listes relues.
   En suspens : coffre abîmé du MacBook Pro de Steph (vérification `PRAGMA integrity_check` à
   faire chez lui) ; Quick Access sur l'écran de la page de connexion (Mac, deux écrans) ;
   Settings en roue dentée en haut à droite (maquette d'abord).

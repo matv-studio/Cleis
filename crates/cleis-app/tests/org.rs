@@ -1386,6 +1386,68 @@ fn organization_pin(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert!(sees_figma(cx));
+
+    // 15/12/2026: Lea turns the lock off: Hugo's organization opens at his next sync, nothing
+    // asked; turned on again, it closes there at once (not at his next session), not on Lea's.
+    let hugo_sees_on = |cx: &mut TestAppContext, on: bool| {
+        for _ in 0..100 {
+            sync(cx, &lea);
+            // As `org_sync_due`: no sync while the organization's card is asked.
+            for _ in 0..4 {
+                hugo.update(cx, |a, cx| {
+                    if a.session()
+                        .and_then(|s| s.org.as_ref())
+                        .is_some_and(|o| o.pin.is_none())
+                    {
+                        a.org_sync(None, cx);
+                    }
+                });
+                cx.run_until_parked();
+            }
+            let seen = session(cx, &hugo, |s| {
+                s.org
+                    .as_ref()
+                    .unwrap()
+                    .state
+                    .as_ref()
+                    .unwrap()
+                    .policy
+                    .access
+                    .on
+            });
+            if seen == on {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("Hugo never saw the lock {}", if on { "on" } else { "off" });
+    };
+    act(cx, lh, |w, cx| w.click("pol-access", cx));
+    hugo_sees_on(cx, false);
+    assert!(session(cx, &hugo, |s| s
+        .org
+        .as_ref()
+        .unwrap()
+        .pin
+        .is_none()));
+    assert!(sees_figma(cx));
+    hugo.update(cx, |a, cx| {
+        if let Some(s) = a.session() {
+            s.last_activity = std::time::Instant::now() - std::time::Duration::from_secs(3600);
+        }
+        a.org_idle_check(cx);
+    });
+    assert!(sees_figma(cx), "off: no idle lock either");
+    act(cx, lh, |w, cx| w.click("pol-access", cx));
+    hugo_sees_on(cx, true);
+    assert!(session(cx, &hugo, |s| s
+        .org
+        .as_ref()
+        .unwrap()
+        .pin
+        .is_some()));
+    assert!(!sees_figma(cx));
+    assert!(session(cx, &lea, |s| s.org.as_ref().unwrap().pin.is_none()));
 }
 
 /// Scenario (mockup 36i, D-78): no server. Lea creates the organization in a shared folder,

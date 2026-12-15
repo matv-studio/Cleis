@@ -299,17 +299,47 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The TCP connection to the SSH port, with an error that says what to do (15/12/2026): a
+/// refused connection means no SSH server listens there — on Windows, OpenSSH Server is an
+/// optional feature, and its `sshd` service starts by hand until it is set to Automatic.
+async fn reach(host: &str, port: u16) -> Result<tokio::net::TcpStream, String> {
+    let tcp = tokio::net::TcpStream::connect((host, port));
+    match tokio::time::timeout(Duration::from_secs(10), tcp).await {
+        Ok(Ok(s)) => {
+            let _ = s.set_nodelay(true);
+            Ok(s)
+        }
+        Ok(Err(e)) => Err(reach_error(host, port, &e)),
+        Err(_) => Err(format!(
+            "{host}:{port} does not answer: the computer is off, the address is wrong, or a firewall blocks the port"
+        )),
+    }
+}
+
+fn reach_error(host: &str, port: u16, e: &std::io::Error) -> String {
+    use std::io::ErrorKind::*;
+    match e.kind() {
+        ConnectionRefused | ConnectionReset => format!(
+            "{host}:{port} refuses the connection: no SSH server is running there. On Windows: Settings › System › Optional features › add OpenSSH Server, then start the OpenSSH SSH Server service (sshd) and set it to Automatic"
+        ),
+        HostUnreachable | NetworkUnreachable => {
+            format!("{host}: not reachable from this network")
+        }
+        _ if e.to_string().contains("lookup") || e.to_string().contains("resolve") => {
+            format!("{host}: unknown address")
+        }
+        _ => format!("{host}:{port}: {e}"),
+    }
+}
+
 async fn connect(nas: &Nas) -> Result<(client::Handle<Keep>, String), String> {
     let seen = Arc::new(Mutex::new(String::new()));
     let config = Arc::new(client::Config {
         inactivity_timeout: Some(Duration::from_secs(120)),
         ..Default::default()
     });
-    let connect = client::connect(
-        config,
-        (nas.host.as_str(), nas.port),
-        Keep { seen: seen.clone() },
-    );
+    let socket = reach(&nas.host, nas.port).await?;
+    let connect = client::connect_stream(config, socket, Keep { seen: seen.clone() });
     let mut session = match tokio::time::timeout(Duration::from_secs(20), connect).await {
         Err(_) => return Err(format!("{}: no answer", nas.host)),
         Ok(Err(e)) => return Err(format!("{}: {e}", nas.host)),
@@ -963,6 +993,19 @@ mod tests {
         );
         assert!(extract(&zip, "linux-arm64/seamline-server").is_err());
         assert!(extract(b"not a zip", "linux-x64/seamline-server").is_err());
+    }
+
+    #[test]
+    fn refused_port_says_ssh_is_missing() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let e = runtime()
+            .unwrap()
+            .block_on(reach("127.0.0.1", port))
+            .unwrap_err();
+        assert!(e.contains("no SSH server is running there"), "{e}");
+        assert!(e.contains("OpenSSH Server"), "{e}");
     }
 
     #[test]

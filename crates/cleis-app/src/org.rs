@@ -1780,6 +1780,9 @@ impl CleisApp {
                 // Something to check: a password or PIN once set, or Windows Hello.
                 let asks = rule.on && (rule.with == AccessWith::Hello || secret_known);
                 let here = folder || rule.with == AccessWith::Hello;
+                // 15/12/2026: what it was before this state, to follow an admin's change at once.
+                let was_on = o.local.access_with.is_some();
+                let parts_before = o.local.lock_parts;
                 o.local.pin_hours = asks.then_some(rule.again_hours);
                 o.local.pin_len = (asks && rule.with == AccessWith::Pin).then_some(rule.length);
                 o.local.access_with = asks.then_some(rule.with);
@@ -1811,6 +1814,11 @@ impl CleisApp {
                         o.pin = Some(prompt_for(&o.local, folder));
                     }
                     false
+                } else if !was_on && o.pin.is_none() && o.local.pin_until.is_none() {
+                    // 15/12/2026: just turned on by an admin: asked now on the other computers,
+                    // not after "Ask again after" (the admin who set it has `pin_until`).
+                    o.pin = Some(prompt_for(&o.local, folder));
+                    false
                 } else {
                     // The server checked it: given (or not asked) until "Ask again after".
                     let was = o.pin.take().is_some();
@@ -1820,6 +1828,8 @@ impl CleisApp {
                     }
                     was
                 };
+                // Other tabs locked while it is closed: the lists are drawn again from the vault.
+                let was_asked = was_asked || o.pin.is_some() && parts_before != o.local.lock_parts;
                 let key = o.m.key();
                 let _ = s.vault.set_org_setting(
                     &remembered_setting(&s.sync.device, &key),
@@ -3072,8 +3082,19 @@ impl CleisApp {
         else {
             return;
         };
+        let was_on = st.policy.access.on;
         f(&mut st.policy);
         let p = st.policy.clone();
+        // 15/12/2026: the others are asked as soon as it is turned on; not the admin who did it,
+        // until "Ask again after".
+        if !was_on && p.access.on {
+            let path = self.path.clone();
+            if let Some(o) = self.session().and_then(|s| s.org.as_mut()) {
+                o.local.pin_until =
+                    Some(cleis_core::now() + i64::from(p.access.again_hours.max(1)) * 3600);
+                save_local_bare(&path, &o.m.key(), &o.local);
+            }
+        }
         self.org_request::<_, Policy>("/v1/policy", p, |_, _, _| {}, cx);
         cx.notify();
     }
