@@ -12,7 +12,13 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
 - Fait aussi : D-280 (82b, contact / entreprise / nom tapé), D-281 (82c, projets par numéro),
   Ctrl+Z : tâche créée depuis un bloc Tasks (remembered avant), lien appris retiré.
 - Commit « Version 0.4.8 » poussé (notes `docs/notes/v0.4.8.md`) ; reste `check.ps1`, puis
-  l'étiquette quand l'utilisateur valide. Hors 0.4.8 si
+  l'étiquette quand l'utilisateur valide.
+- Outils du téléphone (demande de 12:57) : `tools/local/setup-android.ps1` (PC : JDK 17, Android
+  CLI de Google, plateforme 36, build tools 36.0.0, NDK r28c, cibles Rust, cargo-ndk ;
+  `-WhatIf`) et `tools/local/setup-ios.sh` (iMac : vérifie Xcode, sa licence, le SDK iOS et
+  l'identité de signature ; ajoute les cibles Rust ; `--check`). Pas encore lancés.
+- PC → iMac : le câble direct (`imac`, 10.10.10.2) ne répond plus le 15/12 ; `check.ps1 -Mac
+  imac-wifi` passe par le Wi-Fi. Hors 0.4.8 si
   l'utilisateur ne le demande pas : suite de la passe de style écran par écran (D-279), 82b dans
   Billing et le formulaire de tâche. Ensuite (demande de 12:57) : scripts
   d'installation des outils Android (PC) et iOS (iMac).

@@ -35,5 +35,7 @@ try {
 Write-Output "== $(Get-Date -Format HH:mm:ss) waiting for the Mac tests"
 $macDone = @(Receive-Job $macJob -Wait -AutoRemoveJob 2>&1)
 if ($macDone -notcontains 'MAC-OK') { $ok = $false; Write-Output 'Mac: FAILED'; $macDone } else { Write-Output 'Mac: ok' }
-Get-ChildItem $logs | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 4 }
+# Not run.log: detach.ps1 writes this script's output there, read back it would grow without end
+# (15/12/2026).
+Get-ChildItem $logs -Exclude run.log | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 4 }
 if (-not $ok) { exit 1 }
