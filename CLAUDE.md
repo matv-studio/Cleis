@@ -794,7 +794,9 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   par le code des étiquettes (`contact_labels::{trade_key, has, tags_mut, name_of}`) : filtre
   `ContactFilter::Label("trade:…")`, couleurs dans `contact_label_colors`, menu du clic droit.
   Boîte de la fiche : `contacts::tag_box(…, trade)` (`add-trade`, `trade-input`), sidebar
-  `cf-label-trade:<nom>`. Colonne `trades` cachée par défaut.
+  `cf-label-trade:<nom>`. Colonne `trades` montrée par défaut (D-269) ; une colonne de base nouvelle
+  rejoint un coffre existant par `column::with_new_contact_builtins` ; essais : `contact_click`
+  (clic près du bord gauche d'une ligne).
 - Fiche d'un contact (D-260) : E-mail et Phone ont toujours une boîte (`Field::Email(0)` sur une
   liste vide, ajoutée par `set_row` à la saisie) ; les lignes vides sont retirées à l'ouverture
   (`drop_empty_rows`, sauf la ligne qu'on vient d'ajouter : `focus_next`) ; Birthday montré

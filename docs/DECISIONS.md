@@ -3642,6 +3642,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   installé (`Cleis.exe`, `Cleis.app/Contents/MacOS/Cleis`) s'inscrit désormais
   (`tray::installed_program`) ; la version installée réécrit la bonne entrée à son ouverture.
 
+- **D-269 (15/12/2026, demande de 10:53, pour la 0.4.8) — Colonne Trades montrée par défaut.**
+  Trades est visible et suit Labels (`default_contact_columns`). Un coffre qui a enregistré ses
+  propres colonnes reçoit à la lecture les colonnes de base qui lui manquent
+  (`column::with_new_contact_builtins`, appelée par `Vault::contact_columns`), placée après
+  la colonne qui la précède parmi celles de base, avec sa visibilité par défaut : la 0.4.7 ne
+  donnait pas du tout la colonne Trades aux coffres existants. Les essais cliquent une ligne de
+  contact près de son bord gauche (`contact_click`) : la table, plus large que la fenêtre
+  d'essai, passe sous l'inspecteur ouvert.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -1109,7 +1109,7 @@ fn contacts_edit_merge_delete(cx: &mut TestAppContext) {
         (c, d, s.contacts.len())
     });
     let row: &'static str = format!("c-{camille}").leak();
-    act(cx, h, |w, cx| w.click(row, cx));
+    act(cx, h, |w, cx| contact_click(w, row, cx));
     act(cx, h, |w, cx| {
         w.click("edit-email-0", cx);
         w.press("ctrl-a", cx);
@@ -1210,10 +1210,10 @@ fn contacts_edit_merge_delete(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(open(cx), Some(camille));
-    act(cx, h, |w, cx| w.click(row, cx));
+    act(cx, h, |w, cx| contact_click(w, row, cx));
     assert_eq!(open(cx), None, "a click on the open contact closes it");
     assert!(!window_has(cx, h, "contact-more"));
-    act(cx, h, |w, cx| w.click(row, cx));
+    act(cx, h, |w, cx| contact_click(w, row, cx));
     assert_eq!(open(cx), Some(camille));
     act(cx, h, |w, cx| w.click("contact-more", cx));
     // To the trash at once (30/11/2026), as in the Vault.
@@ -2971,6 +2971,16 @@ fn void_menus_and_sort(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(s.customize && s.ctx.is_none());
     });
+}
+
+/// D-269: a click on a contact's row near its left end: with Trades shown the table is wider
+/// than the test window and the middle of a row lies under an open inspector.
+fn contact_click(w: &mut gpui_kit::Window, id: impl Into<String>, cx: &mut gpui_kit::App) {
+    w.click_at(
+        gpui_kit::SharedString::from(id.into()),
+        gpui_kit::point(px(48.), px(14.)),
+        cx,
+    );
 }
 
 /// A right-click far down an element, below its rows.
@@ -4937,7 +4947,7 @@ fn search_star_period_birthday_icon(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         s.contacts.iter().find(|c| c.given == "Camille").unwrap().id
     });
-    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{camille}"), cx));
     act(cx, h, |w, cx| w.click("cal-open-birthday", cx));
     let month = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -8661,7 +8671,7 @@ fn contact_fields_chosen_per_person(cx: &mut TestAppContext) {
             )
         })
     };
-    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{camille}"), cx));
     down(cx);
     act(cx, h, |w, cx| w.click("ct-add-field", cx));
     act(cx, h, |w, cx| w.click("ct-kind-Text", cx));
@@ -8703,7 +8713,7 @@ fn contact_fields_chosen_per_person(cx: &mut TestAppContext) {
         );
     });
     // Another person: not shown until added to them, from the same menu.
-    act(cx, h, |w, cx| w.click(format!("c-{other}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{other}"), cx));
     // The inspector of the contact left fades out first.
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(600));
@@ -8718,8 +8728,8 @@ fn contact_fields_chosen_per_person(cx: &mut TestAppContext) {
         "added to them"
     );
     // Left empty: gone once another contact is opened.
-    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
-    act(cx, h, |w, cx| w.click(format!("c-{other}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{other}"), cx));
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(600));
     cx.run_until_parked();
@@ -8907,7 +8917,7 @@ fn contact_default_boxes_tab_and_trades(cx: &mut TestAppContext) {
         );
         id
     });
-    act(cx, h, |w, cx| w.click(format!("c-{who}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{who}"), cx));
     assert!(window_has(cx, h, "edit-email-0"), "E-mail always");
     assert!(window_has(cx, h, "edit-phone-0"), "Phone always");
     assert!(!window_has(cx, h, "edit-address-0"), "no empty Address");
@@ -17139,7 +17149,7 @@ fn contact_field_deleted_and_label_colour_shared(cx: &mut TestAppContext) {
         );
         (id, camille)
     });
-    act(cx, h, |w, cx| w.click(format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{camille}"), cx));
     act(cx, h, |w, cx| {
         w.scroll(
             "contact-body",
@@ -17777,7 +17787,7 @@ fn folding_a_folder_closes_its_open_item(cx: &mut TestAppContext) {
         let c = cleis_app::screens::contacts::listed(s)[0];
         (c.id, c.space)
     });
-    act(cx, h, |w, cx| w.click(format!("c-{cid}"), cx));
+    act(cx, h, |w, cx| contact_click(w, format!("c-{cid}"), cx));
     assert_eq!(selected(cx).1, Some(cid));
     act(cx, h, |w, cx| w.click(format!("fline-{cspace}"), cx));
     assert_eq!(selected(cx).1, None);

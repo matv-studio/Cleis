@@ -267,16 +267,43 @@ pub fn default_contact_columns() -> Vec<ColumnDef> {
         col(t, "email", "Email", ColumnKind::Email, true, 2),
         col(t, "phone", "Phone", ColumnKind::Phone, true, 3),
         col(t, "labels", "Labels", ColumnKind::Text, true, 4),
-        col(t, "job_title", "Job title", ColumnKind::Text, false, 5),
-        col(t, "city", "City", ColumnKind::Text, false, 6),
-        col(t, "birthday", "Birthday", ColumnKind::Date, false, 7),
-        col(t, "website", "Website", ColumnKind::Url, false, 8),
-        col(t, "notes", "Notes", ColumnKind::Text, false, 9),
-        col(t, "folder", "Folder", ColumnKind::Text, false, 10),
-        // D-252 (mockup 79a): what each person does, apart from the labels; shown from
-        // Columns (the list of a vault already set keeps its width).
-        col(t, "trades", "Trades", ColumnKind::Text, false, 11),
+        // D-252 (mockup 79a): what each person does, apart from the labels; shown by default
+        // since 15/12/2026 (D-269).
+        col(t, "trades", "Trades", ColumnKind::Text, true, 5),
+        col(t, "job_title", "Job title", ColumnKind::Text, false, 6),
+        col(t, "city", "City", ColumnKind::Text, false, 7),
+        col(t, "birthday", "Birthday", ColumnKind::Date, false, 8),
+        col(t, "website", "Website", ColumnKind::Url, false, 9),
+        col(t, "notes", "Notes", ColumnKind::Text, false, 10),
+        col(t, "folder", "Folder", ColumnKind::Text, false, 11),
     ]
+}
+
+/// D-269: built-in contact columns added since a vault saved its own (Trades), each placed
+/// after the column that comes before it among the defaults, with its default visibility.
+pub fn with_new_contact_builtins(mut saved: Vec<ColumnDef>) -> Vec<ColumnDef> {
+    let defaults = default_contact_columns();
+    for (i, d) in defaults.iter().enumerate() {
+        if saved.iter().any(|c| c.id == d.id && c.table == d.table) {
+            continue;
+        }
+        let after = defaults[..i]
+            .iter()
+            .rev()
+            .find_map(|p| saved.iter().find(|c| c.id == p.id && c.table == p.table))
+            .map(|c| c.order);
+        let at = after.map_or(0, |o| o + 1);
+        for c in saved
+            .iter_mut()
+            .filter(|c| c.table == d.table && c.order >= at)
+        {
+            c.order += 1;
+        }
+        let mut d = d.clone();
+        d.order = at;
+        saved.push(d);
+    }
+    saved
 }
 
 /// Kinds offered when creating a column (screen 02), in menu order.
@@ -799,7 +826,22 @@ mod tests {
         assert!(!names(other).contains(&"Licenses".to_string()));
         assert_eq!(
             visible_columns(&default_contact_columns(), Table::Contacts, None).len(),
-            5
+            6
         );
+    }
+
+    #[test]
+    fn trades_join_a_saved_contact_list_after_labels() {
+        let mut saved = default_contact_columns();
+        saved.retain(|c| c.id.0 != "trades");
+        let got = with_new_contact_builtins(saved);
+        let mut shown: Vec<_> = got.iter().filter(|c| c.visible).collect();
+        shown.sort_by_key(|c| c.order);
+        let ids: Vec<_> = shown.iter().map(|c| c.id.0.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["name", "company", "email", "phone", "labels", "trades"]
+        );
+        assert_eq!(with_new_contact_builtins(got.clone()).len(), got.len());
     }
 }

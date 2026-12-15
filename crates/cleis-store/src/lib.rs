@@ -1087,9 +1087,11 @@ impl Vault {
         self.set_setting("vault_columns", &c)
     }
     pub fn contact_columns(&self) -> Result<Vec<ColumnDef>> {
-        Ok(self
-            .setting("contact_columns")?
-            .unwrap_or_else(default_contact_columns))
+        // D-269: built-in columns added by a newer version (Trades) join the saved ones.
+        Ok(match self.setting::<Vec<ColumnDef>>("contact_columns")? {
+            Some(saved) => cleis_core::column::with_new_contact_builtins(saved),
+            None => default_contact_columns(),
+        })
     }
     pub fn set_contact_columns(&self, c: &[ColumnDef]) -> Result<()> {
         self.set_setting("contact_columns", &c)
