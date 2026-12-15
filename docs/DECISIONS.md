@@ -3779,6 +3779,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ligne où elle a été créée : un numéro changé emmène les tâches de sa ligne et laisse celles de
   l'autre (pas de question posée). Lien avec Reelin par Seamline : prévu (S-05), pas codé.
 
+- **D-282 (15/12/2026, choix de l'utilisateur à 14:34 : « GPUI sur mobile » ; maquettes 78
+  validées avec les remarques de 12:52) — App téléphone en GPUI, crate `cleis-mobile`.** Un seul
+  code d'interface en Rust avec l'ordinateur, sur la même pile (gpui-kit =0.11.0, gpui-pre
+  0.3.14) ; écrans natifs (SwiftUI, Compose) écartés. iOS : `gpui-pre-ios` 0.3.14 (gpui_ios de
+  Zed, UIKit / Metal), entrée `cleis_ios_main` (`src/ios.rs`, `staticlib`). Android : aucune
+  plateforme pour gpui-pre ; à porter depuis le module android de gpui-mobile (sur gpui-pre-wgpu),
+  mention dans `THIRD_PARTY.md` le moment venu. En attendant, `src/main.rs` lance les écrans dans
+  une fenêtre d'ordinateur (390×844) : essais e2e et captures (`design/tools/mobileshots.sh`).
+  Premier lot : déverrouillage (Argon2 en fond), Vault (recherche, nombre « X of N items »),
+  élément (copier, révéler, code 2FA ; presse-papiers vidé après 30 s), feuilles Place et Filters
+  qui montent du bas, More › Lock Cleis ; Contacts, Calendar, Library vides. Remarque de 12:52 :
+  sur un écran sans les deux boutons fins (un élément ouvert), la bande se replie en s'animant.
+  Thème : jetons sombres de la charte, repris par gpui-component (`theme::apply`). Les icônes et
+  les polices viennent de `cleis-app` (pas de copie). Pas dans les versions livrées tant que
+  l'utilisateur ne le demande pas ; magasins (99 USD / 25 USD) : non engagés.
+  En suspens : plateforme Android ; Xcode sur l'iMac (App Store, licence, identifiant Apple :
+  l'utilisateur) ; réarranger la maquette 78 en parcours d'utilisateur (12:52).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

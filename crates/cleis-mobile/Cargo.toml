@@ -1,0 +1,37 @@
+[package]
+name = "cleis-mobile"
+description = "Cleis on a phone and a tablet (GPUI, D-282): its screens, run on a desktop window while developed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# rlib only, so the workspace's tests and CI don't link a whole GPUI library twice more. The
+# phone builds ask for theirs: `cargo rustc --crate-type staticlib` (iOS, linked by the Xcode
+# project), `--crate-type cdylib` (Android, loaded by its activity).
+crate-type = ["rlib"]
+
+[[bin]]
+name = "cleis-mobile"
+path = "src/main.rs"
+
+[dependencies]
+cleis-core.workspace = true
+cleis-store.workspace = true
+seamline-crypto.workspace = true
+anyhow = "1"
+# Pinned exactly as in cleis-app: GPUI is pre-1.0 and gpui-kit fixes the gpui-pre snapshot (D-33).
+gpui-kit = { version = "=0.11.0" }
+
+# iOS: Zed's UIKit platform of the same gpui-pre snapshot (D-282).
+[target.'cfg(target_os = "ios")'.dependencies]
+gpui_ios = { version = "=0.3.14", package = "gpui-pre-ios" }
+
+[dev-dependencies]
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -11,12 +11,17 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
   barre qui monte), D-279 (formes des maquettes 81, première passe).
 - Fait aussi : D-280 (82b, contact / entreprise / nom tapé), D-281 (82c, projets par numéro),
   Ctrl+Z : tâche créée depuis un bloc Tasks (remembered avant), lien appris retiré.
-- Commit « Version 0.4.8 » poussé (notes `docs/notes/v0.4.8.md`) ; reste `check.ps1`, puis
-  l'étiquette quand l'utilisateur valide.
+- 0.4.8 : `check.ps1` vert (Windows, Mac), étiquette v0.4.8 sur `b73396a`, `release.ps1` fini
+  (Windows + deux Mac, `SHA256SUMS`, brouillon « Cleis v0.4.8 ») : l'utilisateur publie.
 - Outils du téléphone (demande de 12:57) : `tools/local/setup-android.ps1` (PC : JDK 17, Android
   CLI de Google, plateforme 36, build tools 36.0.0, NDK r28c, cibles Rust, cargo-ndk ;
   `-WhatIf`) et `tools/local/setup-ios.sh` (iMac : vérifie Xcode, sa licence, le SDK iOS et
-  l'identité de signature ; ajoute les cibles Rust ; `--check`). Pas encore lancés.
+  l'identité de signature ; ajoute les cibles Rust ; `--check`). Lancés le 15/12 : PC prêt
+  (platform-tools, android-36, build tools 36.0.0, NDK 28.2.13676358, cargo-ndk) ; iMac : cibles
+  Rust seulement, Xcode absent (App Store, licence, identifiant Apple : l'utilisateur).
+- App téléphone commencée en GPUI (D-282, `crates/cleis-mobile`, `docs/CONCEPTION-telephone.md`
+  § 6) : déverrouillage, Vault, élément, feuilles Place / Filters, Lock. Suite : balayages,
+  autres onglets, plateforme Android, maquette 78 en parcours d'utilisateur.
 - PC → iMac : le câble direct (`imac`, 10.10.10.2) ne répond plus le 15/12 ; `check.ps1 -Mac
   imac-wifi` passe par le Wi-Fi. Hors 0.4.8 si
   l'utilisateur ne le demande pas : suite de la passe de style écran par écran (D-279), 82b dans

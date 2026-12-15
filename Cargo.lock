@@ -1548,6 +1548,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cleis-mobile"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "cleis-core",
+ "cleis-store",
+ "gpui-kit",
+ "gpui-pre-ios",
+ "seamline-crypto",
+ "tempfile",
+]
+
+[[package]]
 name = "cleis-store"
 version = "0.4.8"
 dependencies = [

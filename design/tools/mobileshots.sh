@@ -1,0 +1,38 @@
+#!/bin/bash
+# Captures the phone's screens (D-282): the desktop runner `cleis-mobile` in a 390 × 844
+# window under a virtual X display (same method as appshots.sh). Output: target/mobile-captures/.
+# ONLY="vault item" takes only those.
+set -e
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cargo build -q -p cleis-mobile --manifest-path "$root/Cargo.toml"
+out="$root/target/mobile-captures"; mkdir -p "$out"
+failed=()
+shot() { # name, args...
+  local name=$1; shift
+  if [ -n "$ONLY" ] && [[ " $ONLY " != *" $name "* ]]; then return; fi
+  if ! xvfb-run -a -s "-screen 0 390x844x24" bash -c "
+      '$root/target/debug/cleis-mobile' $* >/dev/null 2>&1 & pid=\$!
+      drawn=0
+      for i in \$(seq 1 60); do
+        sleep 0.5
+        kill -0 \$pid 2>/dev/null || exit 3
+        import -window root /tmp/mobileshot-probe.png 2>/dev/null || continue
+        sd=\$(convert /tmp/mobileshot-probe.png -format '%[fx:standard_deviation>0.02]' info: 2>/dev/null)
+        if [ \"\$sd\" = 1 ]; then drawn=\$((drawn+1)); else drawn=0; fi
+        [ \$drawn -ge 3 ] && break
+      done
+      [ \$drawn -ge 3 ] || { kill \$pid; exit 4; }
+      sleep 1
+      import -window root '$out/$name.png'
+      kill \$pid"; then
+    failed+=("$name")
+  fi
+}
+shot unlock
+shot vault --unlocked
+shot item --unlocked --open GitHub
+shot filters --unlocked --sheet filters
+shot place --unlocked --sheet place
+shot more --unlocked --tab more
+echo "captures in $out"
+if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

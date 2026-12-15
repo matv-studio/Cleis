@@ -1,0 +1,11 @@
+//! Cleis on a phone and a tablet (D-282). The screens are GPUI views, as on the desktop; while
+//! they are developed they run in a desktop window of a phone's size (`cleis-mobile`), and on a
+//! phone through GPUI's platform for it (iOS: `gpui-pre-ios`; Android: to come).
+
+pub mod app;
+pub mod assets;
+pub mod demo;
+pub mod theme;
+
+#[cfg(target_os = "ios")]
+mod ios;

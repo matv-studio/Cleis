@@ -120,6 +120,8 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   et de son), `video.rs` (craft-media, craft-video), `sound.rs` (anneau, rééchantillonnage, cpal),
   `convert.rs` (YUV → BGRA), `subtitles.rs` ; `probe`, `peaks`, `picture_at` ; fichiers d'essai
   `tests/data/` (repris par la démo).
+- `crates/cleis-mobile` — app téléphone en GPUI (D-282, `docs/CONCEPTION-telephone.md` § 6) :
+  `app.rs`, `theme.rs`, `ios.rs` ; `cargo run -p cleis-mobile -- --unlocked` (fenêtre 390×844).
 - `crates/cleis-app` — appli GPUI : `theme.rs` (jetons de la charte), `ui.rs` (composants), `app.rs`
   (états premier lancement / verrouillé / ouvert), `autofill.rs` (raccourcis, remplissages en attente,
   liens appris), `editor.rs` / `contact_editor.rs` (cases des inspecteurs), `sync.rs` (place,
@@ -863,3 +865,6 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   (puce, glissable), `un<label|trade>-<nom>` (croix, survol de la puce avant), `<mot>-more`,
   `<mot>-title` (dépli et cible du glisser) ; démo `--menu contact-trades` (trop de métiers).
   Marque de couleur : `ui::colour_mark` (jamais un rond pour une couleur).
+- App téléphone (D-282) : les icônes et Geist viennent de `cleis-app` par `#[path]` /
+  `include_bytes!` (pas de copie) ; `theme::apply` après `gpui_kit::init` (sinon les boîtes de
+  saisie gardent le fond clair de gpui-component). `src/ios.rs` ne se compile qu'avec Xcode.

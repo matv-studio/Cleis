@@ -1,0 +1,81 @@
+//! The phone's screens in a desktop window of a phone's size, to develop and capture them
+//! (D-282). `--demo` makes a fictitious vault in a temporary folder (its password:
+//! `cleis_mobile::demo::PASSWORD`); `--unlocked` opens it at once; `--size 390x844`.
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn main() {}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn main() {
+    use cleis_mobile::app::MobileApp;
+    use gpui_kit::{AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+
+    let args: Vec<String> = std::env::args().collect();
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    let value = |f: &str| {
+        args.iter()
+            .position(|a| a == f)
+            .and_then(|i| args.get(i + 1).cloned())
+    };
+    let (w, h) = value("--size")
+        .and_then(|v| {
+            let (w, h) = v.split_once('x')?;
+            Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
+        })
+        .unwrap_or((390., 844.));
+    let path = match value("--vault") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let dir = std::env::temp_dir().join(format!("cleis-mobile-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("temporary folder");
+            let p = dir.join("demo.cleis");
+            cleis_mobile::demo::create(&p).expect("demo vault");
+            p
+        }
+    };
+    let unlocked = flag("--unlocked");
+    // Captures: `--open <item name>`, `--sheet place|filters`, `--tab more`.
+    let open_item = value("--open");
+    let sheet = value("--sheet");
+    let tab = value("--tab");
+    gpui_kit::platform::application()
+        .with_assets(cleis_mobile::assets::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            cleis_mobile::assets::load_fonts(cx);
+            let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            };
+            let path = path.clone();
+            gpui_kit::open_window(opts, cx, move |window, cx| {
+                cx.new(|cx| {
+                    let mut app = MobileApp::new(path.clone(), window, cx);
+                    if unlocked
+                        && let Ok(v) = cleis_store::LockedVault::open(&path)
+                            .and_then(|l| l.unlock(cleis_mobile::demo::PASSWORD))
+                    {
+                        app.enter(v, window, cx);
+                        if let Some(s) = app.session() {
+                            use cleis_mobile::app::{Sheet, Tab};
+                            s.open = open_item.as_ref().and_then(|n| {
+                                s.entries.iter().find(|e| &e.name == n).map(|e| e.id)
+                            });
+                            s.sheet = match sheet.as_deref() {
+                                Some("place") => Some(Sheet::Place),
+                                Some("filters") => Some(Sheet::Filters),
+                                _ => None,
+                            };
+                            if tab.as_deref() == Some("more") {
+                                s.tab = Tab::More;
+                            }
+                        }
+                    }
+                    app
+                })
+            })
+            .expect("window");
+            cx.activate(true);
+        });
+}

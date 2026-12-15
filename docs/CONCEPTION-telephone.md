@@ -5,8 +5,8 @@ demandes de l'utilisateur sont notées telles quelles (date, heure), puis ce qu'
 impliquent. Maquettes : canevas « Cleis — maquettes », page « 78 Téléphone » (lot 78) ;
 scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas dans le dépôt).
 
-État : **maquettes en cours de validation, rien n'est codé.** Version visée : non fixée par
-l'utilisateur (une app téléphone n'est pas dans la 0.4.x tant qu'il ne le demande pas).
+État : **maquettes 78 validées (15/12), développement commencé en GPUI** (D-282, crate
+`crates/cleis-mobile`). Pas dans les versions livrées tant que l'utilisateur ne le demande pas.
 
 ## 1. Demandes de l'utilisateur
 
@@ -17,6 +17,8 @@ l'utilisateur (une app téléphone n'est pas dans la 0.4.x tant qu'il ne le dema
 | 13/12/2026 21:22 | « J'aime pas les filtres dans les bulles » ; bouton filtre et dossiers / espaces en bas, le clic ouvre un menu de sélection qui se déroule depuis le bas | 78a, c, e, f, g, i, j, l refaits |
 | 13/12/2026 21:22 | « j'aime bcp 78g, le swipe pour afficher les actions rapides. Il faudra pouvoir les personnaliser dans les settings » ; tenir un doc de dev de ce qui se dit | 78n ; ce document |
 | 13/12/2026 21:31 | Filtres et dossiers « en dessous de Vault, Contacts, Calendrier, Library, More dans l'espace en dessous », bouton plus fin que normal | Boutons fins sous les onglets (§ 3.2) |
+| 15/12/2026 12:52 | Sur un écran sans les deux boutons fins, la bande des filtres / espaces se replie en s'animant ; réarranger la maquette en parcours d'utilisateur | Codé (bande `m-thin-in` / `m-thin-out`) ; parcours : à faire |
+| 15/12/2026 14:34 | « commence le dev du mobile » ; construction : « GPUI sur mobile » ; maquettes : « Je les valides, n'oublie pas les retours que je t'ai fais dessus aujourd'hui » | D-282, § 6 |
 
 ## 2. Validé par l'utilisateur
 
@@ -25,7 +27,9 @@ l'utilisateur (une app téléphone n'est pas dans la 0.4.x tant qu'il ne le dema
 - **Pas de puces (« bulles ») pour les filtres**, ni ligne de résumé en haut : refusé le 13/12
   21:22.
 - **Place et filtres sous la barre d'onglets**, dans la bande du bas, en boutons fins (13/12
-  21:31).
+  21:31) ; la bande se replie, animée, là où ils n'ont pas lieu d'être (15/12 12:52).
+- **Maquettes 78 validées** (15/12 14:34).
+- **Construction : GPUI sur mobile** (15/12 14:34, D-282) ; cœur Rust partagé.
 
 ## 3. Ce que montrent les maquettes (proposé, sauf § 2)
 
@@ -112,7 +116,7 @@ l'utilisateur (une app téléphone n'est pas dans la 0.4.x tant qu'il ne le dema
 
 ## 4. À décider par l'utilisateur (78m)
 
-1. **Comment construire l'app.** Cœur Rust partagé dans les deux cas (`cleis-core`,
+1. ~~**Comment construire l'app.**~~ GPUI (D-282). Cœur Rust partagé dans les deux cas (`cleis-core`,
    `cleis-store`, `cleis-crypto`, `cleis-net`).
    - Écrans natifs (SwiftUI, Jetpack Compose) : contrôles des systèmes ; deux codes d'interface.
    - Écrans GPUI par gpui-mobile : un seul code avec l'ordinateur ; crate très jeune, iOS de
@@ -134,3 +138,17 @@ sur téléphone).
   ne vont pas dans `Preferences` (réglages propres à l'appareil).
 - iOS : extension AutoFill credential provider, extension Call Directory, widget ; Android :
   Autofill service, identification de l'appelant, `FLAG_SECURE` sur les écrans de secrets.
+
+## 6. Code (D-282)
+
+- Crate `crates/cleis-mobile` : `app.rs` (écrans), `theme.rs` (jetons, `apply` pour
+  gpui-component), `assets.rs` (icônes et Geist de `cleis-app`), `demo.rs` (coffre fictif),
+  `ios.rs` (`cleis_ios_main`), `main.rs` (fenêtre d'ordinateur 390×844 : `--vault`,
+  `--unlocked`, `--open <nom>`, `--sheet place|filters`, `--tab more`).
+- Essais : `cargo test -p cleis-mobile` (déverrouillage, recherche et filtres, élément copié,
+  feuille Place et verrouillage). Captures : `design/tools/mobileshots.sh` →
+  `target/mobile-captures/`.
+- Fait : déverrouillage, Vault, élément, feuilles Place et Filters, More › Lock Cleis.
+- À faire : balayages (78g, 78n) ; Contacts, Calendar, Library ; espaces d'organisation ;
+  plateforme Android (port de gpui-mobile) et APK sur le PC (`setup-android.ps1` fait) ; iOS
+  quand Xcode sera sur l'iMac (`setup-ios.sh --check`).
