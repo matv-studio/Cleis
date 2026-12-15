@@ -727,6 +727,8 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   compte), `write_by_default` une fois (`CalendarPrefs::write_on`) ; Write tasks d'un compte les
   retire des autres (`set_target`). Sauvegarde auto qui échoue : `Session::backup_failed`
   (une heure), jamais un message à chaque tour du minuteur.
+- Settings (D-284) : plus un onglet, la roue `settings_gear` (main.rs, id `tab-Settings`) et
+  `toggle_settings` (retour par `before_settings`) ; pages sans sous-sections : `lists_subs`.
 - Billing (D-245) : un enregistrement passe par `crate::billing::save` / `save_all` + `also`
   (Ctrl+Z de l'onglet, `Billing::undo`), jamais `put_bill` seul ; un changement appelle ensuite
   `billing_saved` (publie `bshared`, `again` : jamais `org_sync` direct, deux synchros à la fois

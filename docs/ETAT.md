@@ -32,7 +32,7 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
   installé par `setup.cmd` ; sauvegarde qui échoue relancée une heure après, un seul message ;
   comptes de calendrier écrits par défaut, tâches comprises. Reste : coffre abîmé chez Steph
   (commandes données), Quick Access sur l'écran de la page (Mac), Settings en roue dentée
-  (maquette d'abord), contacts d'organisation chez les autres membres à revérifier sur la vraie
+  (fait, D-284), contacts d'organisation chez les autres membres à revérifier sur la vraie
   boîte.
 - Essai instable relevé le 15/12 : `subpages_and_folders_shown_in_their_page` (« Ctrl+Z: its
   link goes ») a échoué une fois sur la CI Linux (`1b782c0`), passé à la relance ; la frappe

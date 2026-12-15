@@ -3841,7 +3841,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   principal.
   En suspens : coffre abîmé du MacBook Pro de Steph (vérification `PRAGMA integrity_check` à
   faire chez lui) ; Quick Access sur deux écrans à essayer sur le MacBook Pro ;
-  Settings en roue dentée en haut à droite (maquette d'abord).
+  Settings en roue dentée : D-284.
+
+- **D-284 (15/12/2026, maquette 83a-A validée à 18:46) — Settings en roue dentée en haut à droite.**
+  Settings sort des onglets : roue à gauche de la photo de profil (id `tab-Settings` gardé),
+  allumée tant que les réglages sont ouverts, aucun onglet n'est alors actif ; un clic ou Ctrl+,
+  (nouveau raccourci `settings` d'`APP_KEYS`, modifiable dans Shortcuts) ouvre les réglages ou
+  revient à l'onglet d'avant (`Session::before_settings`). Option B (roue tout à droite) écartée.
+  Demande de 18:40 : Calendar, Library et Mailbox ne listent plus de sous-sections dans la
+  navigation des réglages (`settings::lists_subs`).
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

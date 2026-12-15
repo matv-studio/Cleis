@@ -462,6 +462,8 @@ pub struct Session {
     /// Where the last tab clicked was, relative to the one shown before (-1 left, +1 right): the
     /// page slides from that side (26/11/2026).
     pub tab_dir: f32,
+    /// Mockup 83a-A: the tab shown before Settings, for the gear to go back to.
+    pub before_settings: Option<(Tab, Scope)>,
     /// How this computer opens the vault (D-76).
     pub opening: crate::opening::Mode,
     /// Chosen while the vault had no master password: applied once it is set.
@@ -2040,6 +2042,7 @@ impl CleisApp {
             calendar: None,
             wheel: None,
             tab_dir: 0.,
+            before_settings: None,
             opening: crate::opening::mode(&self.path),
             after_password: None,
             ctx: None,

@@ -384,6 +384,9 @@ pub fn render(
                         Some(crate::app::Tab::Library) => this.library_new(window, cx),
                         _ => {}
                     }
+                } else if pressed(k, &p.app_key("settings")) {
+                    cx.stop_propagation();
+                    this.toggle_settings(cx);
                 } else if p.search_all && pressed(k, &p.app_key("everywhere")) {
                     // Mockup 71f: one search over every tab.
                     cx.stop_propagation();
@@ -653,12 +656,7 @@ fn topbar(
         };
         tabs.sort_by_key(|(_, _, id, _)| rank(id));
     }
-    tabs.push((
-        Tab::Settings,
-        None,
-        "tab-Settings".into(),
-        tr("Settings").into(),
-    ));
+    // Mockup 83a-A (15/12/2026): Settings is the gear at the top right, not a tab.
     let order: Vec<String> = tabs.iter().map(|(_, _, id, _)| id.clone()).collect();
     let mut nav = div().relative().flex().items_end().h(TOPBAR_H);
     // The active tab is drawn again in a layer above the others (27/11/2026): its outline curves
@@ -939,6 +937,7 @@ fn topbar(
                     s.prefs.tabs.calendar || super::agenda_org::renewal_due(s),
                     |d| d.child(super::agenda_org::bell(s, t, cx)),
                 )
+                .child(settings_gear(s, t, cx))
                 .child(super::profile::top_right(s, t, cx))
                 .when(s.tab == Tab::Calendar, |d| {
                     d.child(super::agenda::new_button(s, t, cx))
@@ -2887,6 +2886,22 @@ impl CleisApp {
 
 impl CleisApp {
     /// Shows a tab; a vault tab also sets what the vault shows and the organization shown.
+    /// Mockup 83a-A: the gear (and its shortcut) opens Settings, or goes back to the tab shown
+    /// before them.
+    pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.tab == Tab::Settings {
+            let (tab, scope) = s
+                .before_settings
+                .take()
+                .unwrap_or((Tab::Vault, s.scope.clone()));
+            self.open_tab(tab, Some(scope), cx);
+        } else {
+            s.before_settings = Some((s.tab, s.scope.clone()));
+            self.open_tab(Tab::Settings, None, cx);
+        }
+    }
+
     pub fn open_tab(&mut self, tab: Tab, scope: Option<crate::app::Scope>, cx: &mut Context<Self>) {
         use crate::app::Scope;
         self.flush_edits(cx);
@@ -3939,4 +3954,25 @@ pub fn top_name(s: &Session) -> String {
             }
         }
     }
+}
+
+/// Mockup 83a-A (15/12/2026): Settings as a gear left of the profile picture, lit while they
+/// are open. Its id stays `tab-Settings`.
+fn settings_gear(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let on = s.tab == Tab::Settings;
+    let keys = s.prefs.app_key("settings");
+    let name = if keys.is_empty() {
+        tr("Settings").to_owned()
+    } else {
+        format!("{} ({keys})", tr("Settings"))
+    };
+    crate::ui::icon_button("tab-Settings", t, "gear", false)
+        .no_drag()
+        .occlude()
+        .when(on, |d| {
+            d.bg(t.accent_soft).border_1().border_color(t.primary)
+        })
+        .tooltip(tip(name))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx)))
+        .test_support()
 }

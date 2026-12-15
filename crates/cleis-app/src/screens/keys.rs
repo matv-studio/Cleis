@@ -376,7 +376,11 @@ pub fn page(s: &Session, af: &AutofillState, t: &Tokens, cx: &mut Context<CleisA
         }
         sec
     };
-    let in_cleis = group("In Cleis", &["lock", "new", "search", "everywhere"], cx);
+    let in_cleis = group(
+        "In Cleis",
+        &["lock", "new", "search", "everywhere", "settings"],
+        cx,
+    );
     let item = group(
         "Selected item",
         &["copy_user", "copy_pass", "copy_totp", "duplicate", "trash"],

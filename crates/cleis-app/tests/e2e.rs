@@ -19449,3 +19449,35 @@ fn projects_sharing_a_file_number(cx: &mut TestAppContext) {
     });
     assert_eq!(open, Some(copy), "a click opens the other row");
 }
+
+/// Mockup 83a-A (15/12/2026): Settings is a gear at the top right, not a tab; the gear or
+/// Ctrl+, opens them and goes back to the tab shown before. Calendar, Library and Mailbox list
+/// no sub-sections in the settings' navigation (request of 18:40).
+#[gpui_kit::test]
+fn settings_open_from_the_gear(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let tab = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.tab,
+            _ => panic!(),
+        })
+    };
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    assert_eq!(tab(cx), cleis_app::app::Tab::Settings);
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    assert_eq!(
+        tab(cx),
+        cleis_app::app::Tab::Contacts,
+        "back to the tab shown before"
+    );
+    act(cx, h, |w, cx| w.press("ctrl-,", cx));
+    assert_eq!(tab(cx), cleis_app::app::Tab::Settings);
+    act(cx, h, |w, cx| w.click("set-Calendar", cx));
+    assert!(
+        !window_has(cx, h, "sub-Accounts"),
+        "no sub-sections under Calendar"
+    );
+    act(cx, h, |w, cx| w.press("ctrl-,", cx));
+    assert_eq!(tab(cx), cleis_app::app::Tab::Contacts);
+}

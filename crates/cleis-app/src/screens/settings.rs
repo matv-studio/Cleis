@@ -91,6 +91,11 @@ pub(crate) fn groups(s: &Session) -> Vec<Group> {
     out
 }
 
+/// Request of 15/12/2026, 18:40: these pages show no sub-sections under their name.
+fn lists_subs(name: &str) -> bool {
+    !matches!(shown_name(name), "Calendar" | "Library" | "Mailbox")
+}
+
 /// What a page is called in the navigation (its id stays).
 pub(crate) fn shown_name(name: &str) -> &str {
     match name {
@@ -278,7 +283,7 @@ pub fn page(
                     }))
                     .test_support(),
             );
-            if active && subs.len() > 1 {
+            if active && subs.len() > 1 && lists_subs(name) {
                 SUBS_SEEN.with(|m| m.borrow_mut().insert(name, subs.clone()));
                 // Its rows and their room (`sub_list`): 4 px above, 8 below.
                 let n = subs.len() as f32;

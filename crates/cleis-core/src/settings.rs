@@ -137,11 +137,13 @@ impl SidebarShortcuts {
 /// Shortcuts inside Cleis (mockup 38, 27/11/2026): `(id, label, default)`. Changed ones are
 /// kept in `Preferences::app_keys`; written like the global ones (`Ctrl+Shift+C`, `Ctrl` is ⌘ on
 /// macOS), a bare key allowed only for `Del`, `Backspace` and F1-F24.
-pub const APP_KEYS: [(&str, &str, &str); 9] = [
+pub const APP_KEYS: [(&str, &str, &str); 10] = [
     ("lock", "Lock", "Ctrl+L"),
     ("new", "New item", "Ctrl+N"),
     ("search", "Search", "Ctrl+F"),
     ("everywhere", "Search everywhere", "Ctrl+K"),
+    // Mockup 83a-A (15/12/2026): Settings left the tabs for a gear at the top right.
+    ("settings", "Settings", "Ctrl+,"),
     ("copy_user", "Copy username", "Ctrl+C"),
     ("copy_pass", "Copy password", "Ctrl+Shift+C"),
     ("copy_totp", "Copy 2FA code", "Ctrl+Alt+C"),
