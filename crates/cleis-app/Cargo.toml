@@ -19,6 +19,7 @@ cleis-core.workspace = true
 seamline-crypto.workspace = true
 cleis-store.workspace = true
 cleis-autofill.workspace = true
+cleis-places.workspace = true
 cleis-media = { path = "../cleis-media" }
 cleis-webview = { path = "../cleis-webview" }
 seamline-net.workspace = true

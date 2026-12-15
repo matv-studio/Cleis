@@ -6407,7 +6407,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 crate::cloud::Cloud::Google
             };
             if let Some(s) = app.session() {
-                s.account_pick = Some(c.provider());
+                s.account_pick = Some(crate::cloud::CloudProvider::provider(c));
             }
             // 01/12/2026: the dialog before the browser, its boxes to tick.
             app.cloud = Some(super::cloud::CloudSignIn::ready(c, 1, false, false));

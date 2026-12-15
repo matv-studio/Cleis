@@ -540,7 +540,9 @@ pub fn render(
     let signing_with = if app.github.is_some() {
         Some(Provider::GitHub)
     } else {
-        app.cloud.as_ref().map(|c| c.cloud.provider())
+        app.cloud
+            .as_ref()
+            .map(|c| crate::cloud::CloudProvider::provider(c.cloud))
     };
     let busy = w.busy;
     let step2 = chosen.is_some();

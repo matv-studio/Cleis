@@ -15,6 +15,7 @@ loro = "1.19"
 cleis-core = { path = "crates/cleis-core" }
 cleis-store = { path = "crates/cleis-store" }
 cleis-autofill = { path = "crates/cleis-autofill" }
+cleis-places = { path = "crates/cleis-places" }
 # D-257 (14/12/2026): the server, the cryptography, the client and the shared formats live in
 # Seamline, the server of the organization's apps; one of its tags, changed on purpose.
 seamline-crypto = { git = "https://github.com/matv-studio/Seamline", tag = "v0.5.0" }

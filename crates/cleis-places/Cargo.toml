@@ -1,0 +1,19 @@
+[package]
+name = "cleis-places"
+description = "Places that keep a Cleis vault (D-104): sign-in with Microsoft or Google by the browser (PKCE, loopback), OneDrive and Google Drive files; shared by the desktop and the phone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+seamline-crypto.workspace = true
+cleis-core.workspace = true
+data-encoding.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[lints]
+workspace = true

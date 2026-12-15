@@ -1512,6 +1512,7 @@ dependencies = [
  "cleis-autofill",
  "cleis-core",
  "cleis-media",
+ "cleis-places",
  "cleis-store",
  "cleis-webview",
  "data-encoding",
@@ -1621,12 +1622,28 @@ dependencies = [
  "chrono",
  "cleis-android",
  "cleis-core",
+ "cleis-places",
  "cleis-store",
+ "data-encoding",
  "gpui-kit",
  "gpui-pre-ios",
  "log",
  "seamline-crypto",
+ "serde",
+ "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "cleis-places"
+version = "0.4.9"
+dependencies = [
+ "cleis-core",
+ "data-encoding",
+ "seamline-crypto",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

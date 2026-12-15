@@ -72,15 +72,7 @@ pub enum RemotePlace {
     },
 }
 
-/// A folder of OneDrive or Google Drive chosen for the vault (D-110).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DriveFolder {
-    /// OneDrive: the path from the drive's top (`Documents/Admin`); Google Drive: the folder's
-    /// id.
-    pub id: String,
-    /// As shown (`Documents / Admin`).
-    pub name: String,
-}
+pub use cleis_places::{DriveFolder, RemoteError, Version};
 
 fn graph_api() -> String {
     "https://graph.microsoft.com/v1.0".into()
@@ -226,34 +218,6 @@ pub fn renewed(place: &RemotePlace, secret: &Secret) -> Option<Result<Secret, St
         }),
     )
 }
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum RemoteError {
-    /// The file changed since it was read: read, merge and send again.
-    Conflict,
-    /// SFTP: the server presented another key than the one kept.
-    HostKey(String),
-    Other(String),
-}
-
-impl std::fmt::Display for RemoteError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RemoteError::Conflict => f.write_str("the file changed meanwhile"),
-            RemoteError::HostKey(k) => write!(f, "the server's key changed ({k})"),
-            RemoteError::Other(e) => f.write_str(e),
-        }
-    }
-}
-
-impl From<String> for RemoteError {
-    fn from(e: String) -> Self {
-        RemoteError::Other(e)
-    }
-}
-
-/// Version of the file read (GitHub: its blob sha), passed back when sending.
-pub type Version = Option<String>;
 
 /// Reads the place's file into `to` (removed when the place has none yet).
 pub fn download(place: &RemotePlace, secret: &Secret, to: &Path) -> Result<Version, RemoteError> {
