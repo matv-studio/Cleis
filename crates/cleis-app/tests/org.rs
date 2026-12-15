@@ -2868,12 +2868,11 @@ fn fake_graph() -> (String, std::sync::Arc<FakeGraph>) {
     (base, st)
 }
 
-/// Scenario (mockups 73d-73f): the Super Admin sets Microsoft from Settings › Server with a
-/// work account — one sign-in, nothing typed: the tenant and the domain come from it. The
-/// shared mailbox team@ is entered, its calendars read; Save writes the server's file and keeps
-/// the mailbox. The sync puts its events in the organization's calendar: lines of the Team
-/// view, a private one "Busy" without its title. An event changed in Cleis goes back to the
-/// mailbox; a calendar unticked in Settings › Calendar takes its events away.
+/// Scenario (mockup 73d): the Super Admin sets Microsoft from Settings › Server with a work
+/// account — one sign-in, nothing typed: the tenant and the domain come from it. The shared
+/// mailbox team@ is entered; Save writes the server's file and keeps the mailbox, whose
+/// contacts are synced. Its calendars are no longer read (request of 15/12/2026): none is
+/// asked of Graph, and an event read from them before is taken out at the sync.
 #[gpui_kit::test]
 fn work_account_and_shared_mailbox(cx: &mut TestAppContext) {
     let (base, graph) = fake_graph();
@@ -2988,30 +2987,45 @@ fn work_account_and_shared_mailbox(cx: &mut TestAppContext) {
             .is_some_and(|u| u.work.is_some())
     });
     assert!(window_has(cx, h, "signin-account"));
-    // The shared mailbox: its calendars read.
+    // The shared mailbox: entered, nothing read of it before Save.
     act(cx, h, |w, cx| w.click("signin-shared", cx));
     act(cx, h, |w, cx| w.input("team@example-studio.com", cx));
     act(cx, h, |w, cx| w.press("enter", cx));
-    until(cx, "calendars read", &|s| {
-        s.org
-            .as_ref()
-            .and_then(|o| o.ui.sending.as_ref())
-            .and_then(|u| u.cals.as_ref())
-            .is_some_and(|c| c.len() == 2)
+    assert!(
+        !window_has(cx, h, "signin-cal-on"),
+        "no calendars to choose"
+    );
+    // An event read from the mailbox's calendars by an earlier version.
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        // Kept in the vault's own space: where it is matters not, its calendar key does.
+        let space = s.vault.spaces().unwrap()[0].id;
+        let mut e = cleis_core::work::Event {
+            id: cleis_core::EventId::new(),
+            space,
+            title: "Old mailbox event".into(),
+            day: today,
+            end_day: today,
+            ..Default::default()
+        };
+        e.outside = Some(cleis_core::outside::OutsideRef {
+            calendar: "mbox:team@example-studio.com:c1".into(),
+            id: "old".into(),
+            ..Default::default()
+        });
+        s.vault.put_event(&e).unwrap();
+        s.agenda.events.push(e);
     });
-    assert!(window_has(cx, h, "signin-cal-1"));
     act(cx, h, |w, cx| w.click("microsoft-save", cx));
     until(cx, "mailbox synced", &|s| {
-        s.agenda
-            .events
-            .iter()
-            .filter(|e| {
-                e.outside
-                    .as_ref()
-                    .is_some_and(|r| r.calendar.starts_with("mbox:"))
-            })
-            .count()
-            == 2
+        !s.mailbox.busy
+            && s.vault
+                .mailboxes()
+                .unwrap()
+                .pop()
+                .is_some_and(|m| m.last_at > 0)
     });
     let file =
         std::fs::read_to_string(dir.path().join("srv").join("seamline-server.toml")).unwrap();
@@ -3025,107 +3039,33 @@ fn work_account_and_shared_mailbox(cx: &mut TestAppContext) {
         let m = s.vault.mailboxes().unwrap().pop().unwrap();
         assert_eq!(m.shared, "team@example-studio.com");
         assert_eq!(m.tenant, "tenant-0001");
-        let busy = s
-            .agenda
-            .events
-            .iter()
-            .find(|e| e.outside.as_ref().is_some_and(|r| r.id == "e2"))
-            .unwrap();
+        assert_eq!(m.last_error, None);
         assert!(
-            busy.private && busy.title.is_empty(),
-            "a private title is never kept"
+            !s.agenda.events.iter().any(|e| e
+                .outside
+                .as_ref()
+                .is_some_and(|r| cleis_core::mailbox::is_mailbox_calendar(&r.calendar))),
+            "the mailbox's old events taken out"
         );
-        let org = s.org.as_ref().unwrap().m.key();
-        let cal = cleis_app::screens::agenda_org::calendar_of(s, &org).unwrap();
         assert!(
-            s.agenda
-                .events
-                .iter()
-                .filter(|e| e
-                    .outside
-                    .as_ref()
-                    .is_some_and(|r| r.calendar.starts_with("mbox:")))
-                .all(|e| e.space == cal)
+            !s.vault.events().unwrap().iter().any(|e| e
+                .outside
+                .as_ref()
+                .is_some_and(|r| cleis_core::mailbox::is_mailbox_calendar(&r.calendar))),
+            "and erased"
         );
     });
+    let paths = graph.paths.lock().unwrap().clone();
     assert!(
-        graph
-            .paths
-            .lock()
-            .unwrap()
+        paths
             .iter()
             .any(|p| p.contains("/users/team@example-studio.com/contact")),
-        "the shared mailbox's contacts, not the account's: {:?}",
-        graph.paths.lock().unwrap()
+        "the shared mailbox's contacts, not the account's: {paths:?}"
     );
-    // The Team view: a line per calendar.
-    app.update(cx, |a, cx| {
-        if let Phase::Main(s) = &mut a.phase {
-            s.tab = Tab::Calendar;
-            s.prefs.calendar.view = "team".into();
-        }
-        cx.notify();
-    });
-    act(cx, h, |_, _| {});
-    assert!(window_has(cx, h, "team-mail-0") && window_has(cx, h, "team-mail-1"));
-    // Changed in Cleis (Read and write): sent to the mailbox at the next sync.
-    app.update(cx, |a, _| {
-        let Phase::Main(s) = &mut a.phase else {
-            panic!()
-        };
-        let e = s
-            .agenda
-            .events
-            .iter_mut()
-            .find(|e| e.outside.as_ref().is_some_and(|r| r.id == "e1"))
-            .unwrap();
-        e.title = "Weekly meeting (moved)".into();
-        s.vault.put_event(e).unwrap();
-    });
-    app.update(cx, |a, cx| a.mailbox_sync(cx));
-    until(cx, "sent", &|s| !s.mailbox.busy);
-    for _ in 0..50 {
-        if !graph.patched.lock().unwrap().is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        act(cx, h, |_, _| {});
-    }
     assert!(
-        graph
-            .patched
-            .lock()
-            .unwrap()
+        !paths
             .iter()
-            .any(|(id, v)| id == "e1" && v["subject"] == "Weekly meeting (moved)"),
-        "{:?}",
-        graph.patched.lock().unwrap()
+            .any(|p| p.contains("/users/team@example-studio.com/calendar")),
+        "its calendars are not read: {paths:?}"
     );
-    // Settings › Calendar (mockup 73e): Shoots unticked, its events taken away.
-    app.update(cx, |a, cx| {
-        if let Phase::Main(s) = &mut a.phase {
-            s.tab = Tab::Settings;
-            s.settings_page = cleis_app::screens::outside::ORG_CALENDAR;
-        }
-        cx.notify();
-    });
-    act(cx, h, |_, _| {});
-    assert!(window_has(cx, h, "mbox-cal-on"));
-    act(cx, h, |w, cx| w.click("mbox-cal-1", cx));
-    until(cx, "Shoots taken away", &|s| {
-        !s.mailbox.busy
-            && !s
-                .agenda
-                .events
-                .iter()
-                .any(|e| e.outside.as_ref().is_some_and(|r| r.id == "e2"))
-    });
-    session(cx, &app, |s| {
-        assert!(
-            s.agenda
-                .events
-                .iter()
-                .any(|e| e.outside.as_ref().is_some_and(|r| r.id == "e1"))
-        );
-    });
 }

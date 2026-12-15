@@ -512,11 +512,14 @@ pub fn hello_sign(name: &str, challenge: &[u8]) -> Result<Vec<u8>, String> {
 /// Windows Hello not set up (09/12/2026, as macOS asks the Mac's password without Touch ID):
 /// Windows' own credential prompt, for the account signed in, then its password checked by a
 /// logon that is closed at once. Blocks until the prompt closes.
+///
+/// 15/12/2026: without `CREDUIWIN_GENERIC` the prompt shows the signed-in account's tile and
+/// asks its password only (with it, a user name box came up empty and had to be typed).
 pub fn account_password_check(caption: &str, message: &str) -> Result<(), String> {
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE};
     use windows::Win32::Security::Credentials::{
         CRED_PACK_PROTECTED_CREDENTIALS, CREDUI_INFOW, CREDUIWIN_ENUMERATE_CURRENT_USER,
-        CREDUIWIN_GENERIC, CredUIPromptForWindowsCredentialsW, CredUnPackAuthenticationBufferW,
+        CredUIPromptForWindowsCredentialsW, CredUnPackAuthenticationBufferW,
     };
     use windows::Win32::Security::{
         LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, LogonUserW,
@@ -549,7 +552,7 @@ pub fn account_password_check(caption: &str, message: &str) -> Result<(), String
                 &mut out,
                 &mut out_len,
                 None,
-                CREDUIWIN_ENUMERATE_CURRENT_USER | CREDUIWIN_GENERIC,
+                CREDUIWIN_ENUMERATE_CURRENT_USER,
             )
         };
         if r == ERROR_CANCELLED.0 {

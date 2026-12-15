@@ -431,13 +431,15 @@ const PROBE: &str = "uname -m; id -u; \
 pub fn probe(nas: &Nas) -> Result<Found, String> {
     runtime()?.block_on(async {
         let (s, host_key) = connect(nas).await?;
-        // A Windows machine's shell has no `uname` (mockup 60b).
-        let os = exec(&s, "uname -s", None).await?;
-        if os.status != 0 || os.stdout.trim().is_empty() {
-            let arch = exec(&s, "echo %PROCESSOR_ARCHITECTURE%", None).await?;
+        // Windows first (mockup 60b), through `cmd` whatever the SSH shell is (cmd, PowerShell):
+        // `uname` alone misled when Git for Windows put one on the PATH, and `%VAR%` is read by
+        // cmd only (15/12/2026).
+        let win = exec(&s, "cmd /c echo %OS%", None).await?;
+        if win.status == 0 && win.stdout.trim() == "Windows_NT" {
+            let arch = exec(&s, "cmd /c echo %PROCESSOR_ARCHITECTURE%", None).await?;
             return match arch.stdout.trim() {
                 "AMD64" => {
-                    let pd = exec(&s, "echo %ProgramData%", None).await?;
+                    let pd = exec(&s, "cmd /c echo %ProgramData%", None).await?;
                     Ok(Found {
                         system: System::Windows,
                         arch: "x86_64",
@@ -451,6 +453,7 @@ pub fn probe(nas: &Nas) -> Result<Found, String> {
                 )),
             };
         }
+        let os = exec(&s, "uname -s", None).await?;
         let out = exec(&s, PROBE, None).await?;
         let (mut system, arch, root) = read_probe(&out.stdout)?;
         if os.stdout.trim() == "Darwin" {
@@ -658,9 +661,25 @@ fn install_windows(
         if mk.status != 0 {
             return Err(mk.stderr.trim().to_owned());
         }
-        let root = exec(&s, "echo %ProgramData%", None).await?;
+        let root = exec(&s, "cmd /c echo %ProgramData%", None).await?;
         let pd = root.stdout.trim().replace('\\', "/");
         let dir = format!("/{pd}/SeamlineServer");
+        let data = data
+            .map(|d| d.replace('/', r"\"))
+            .unwrap_or_else(|| format!(r"{base}\data"));
+        let setup = match copy {
+            Some(_) => format!(r#"restore --data "{data}" "{base}\server.db.copy""#),
+            None => format!(
+                r#"init --data "{data}" --org {} --host {}"#,
+                cmd_quote(org),
+                cmd_quote(&nas.host)
+            ),
+        };
+        // 15/12/2026: the steps in a batch file run by `cmd`, so that an SSH shell set to
+        // PowerShell doesn't read the parentheses and `&` of a cmd line itself.
+        let script = format!(
+            "@echo off\r\nif exist \"{data}\\server.db\" (echo An organization already lives on this machine 1>&2 & exit /b 3)\r\n\"{base}\\seamline-server.exe\" {setup} || exit /b 1\r\n\"{base}\\seamline-server.exe\" install --data \"{data}\" || exit /b 1\r\n"
+        );
         {
             let ch = s.channel_open_session().await.map_err(|e| e.to_string())?;
             ch.request_subsystem(true, "sftp")
@@ -684,24 +703,18 @@ fn install_windows(
                 f.write_all(db).await.map_err(|e| e.to_string())?;
                 f.shutdown().await.map_err(|e| e.to_string())?;
             }
+            let mut f = sftp
+                .create(format!("{dir}/setup.cmd"))
+                .await
+                .map_err(|e| format!("setup.cmd: {e}"))?;
+            f.write_all(script.as_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
+            f.shutdown().await.map_err(|e| e.to_string())?;
             let _ = sftp.close().await;
         }
         step("Creating the organization");
-        let data = data
-            .map(|d| d.replace('/', r"\"))
-            .unwrap_or_else(|| format!(r"{base}\data"));
-        let setup = match copy {
-            Some(_) => format!(r#"restore --data "{data}" "{base}\server.db.copy""#),
-            None => format!(
-                r#"init --data "{data}" --org {} --host {}"#,
-                cmd_quote(org),
-                cmd_quote(&nas.host)
-            ),
-        };
-        let script = format!(
-            r#"cmd /c if exist "{data}\server.db" (echo An organization already lives on this machine 1>&2 & exit 3) else ("{base}\seamline-server.exe" {setup} && "{base}\seamline-server.exe" install --data "{data}")"#
-        );
-        let out = exec(&s, &script, None).await?;
+        let out = exec(&s, &format!(r"cmd /c {base}\setup.cmd"), None).await?;
         if out.status != 0 {
             let why = out
                 .stderr
