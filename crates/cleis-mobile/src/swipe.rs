@@ -6,7 +6,7 @@
 use crate::app::{MobileApp, Session, Tab, icon};
 use crate::theme::*;
 use cleis_core::settings::SwipePrefs;
-use cleis_core::{Contact, ContactId, Entry, EntryId};
+use cleis_core::{Contact, ContactId, Entry, EntryId, TaskId};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, SharedString, TestSupportExt, div, px};
 use std::time::Duration;
@@ -16,6 +16,8 @@ use std::time::Duration;
 pub enum RowId {
     Entry(EntryId),
     Contact(ContactId),
+    /// A task of the Calendar's day or of My tasks (78n: "My tasks").
+    Task(TaskId),
 }
 
 impl RowId {
@@ -24,6 +26,7 @@ impl RowId {
         match self {
             RowId::Entry(id) => id.to_string(),
             RowId::Contact(id) => id.to_string(),
+            RowId::Task(id) => id.to_string(),
         }
     }
 }
@@ -191,6 +194,12 @@ pub fn row_actions(s: &Session, row: RowId) -> (Vec<&'static Act>, Vec<&'static 
                 |v: Vec<&'static Act>| v.into_iter().filter(|a| contact_can(c, a.key)).collect();
             (keep(l), keep(r))
         }
+        RowId::Task(_) => {
+            let (l, r) = chosen(&s.prefs.swipe, "tasks");
+            // "Move to a date" waits for the phone's date picker.
+            let keep = |v: Vec<&'static Act>| v.into_iter().filter(|a| a.key != "date").collect();
+            (keep(l), keep(r))
+        }
     }
 }
 
@@ -258,6 +267,9 @@ impl MobileApp {
                         s.revealed = false;
                     }
                     RowId::Contact(id) => s.contact_open = Some(id),
+                    RowId::Task(id) => {
+                        s.cal.open = Some(crate::calendar::Opened::Task(id));
+                    }
                 }
             }
             cx.notify();
@@ -341,6 +353,11 @@ impl MobileApp {
                     None => {}
                 }
             }
+            RowId::Task(id) => match key {
+                "done" => self.task_done(id, cx),
+                "tomorrow" => self.task_tomorrow(id, cx),
+                _ => {}
+            },
         }
         cx.notify();
     }
@@ -365,6 +382,7 @@ impl MobileApp {
                 c.updated = cleis_core::now();
                 (s.vault.put_contact(c), c.favorite)
             }
+            RowId::Task(_) => return,
         };
         s.toast = Some(match (saved, on) {
             (Err(_), _) => "Not saved".into(),

@@ -4,6 +4,7 @@
 
 pub mod app;
 pub mod assets;
+pub mod calendar;
 pub mod contacts;
 pub mod demo;
 pub mod settings;

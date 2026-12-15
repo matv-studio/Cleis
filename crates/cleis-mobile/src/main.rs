@@ -38,7 +38,12 @@ fn main() {
     // `--contact <name>` (a contact open in Contacts), `--page swipe|swipe-<tab>` (More ›
     // Swipe actions), `--sheet pick` (its sheet of actions),
     // `--swipe <item name>:<offset>` (a row left swiped: -140 on its actions, 120 past a full
-    // swipe right).
+    // swipe right). Calendar: `--tab calendar`, `--cal week|month|tasks|tasks-all`,
+    // `--event <title>`, `--task <title>`, `--swipe-task <title>:<offset>`.
+    let cal = value("--cal");
+    let event = value("--event");
+    let task = value("--task");
+    let swipe_task = value("--swipe-task");
     let open_item = value("--open");
     let swipe = value("--swipe");
     let sheet = value("--sheet");
@@ -108,7 +113,50 @@ fn main() {
                             match tab.as_deref() {
                                 Some("more") => s.tab = Tab::More,
                                 Some("contacts") => s.tab = Tab::Contacts,
+                                Some("calendar") => s.tab = Tab::Calendar,
                                 _ => {}
+                            }
+                            {
+                                use cleis_mobile::calendar::{CalView, Opened, TaskSpan};
+                                if cal.is_some() || event.is_some() || task.is_some() {
+                                    s.tab = Tab::Calendar;
+                                }
+                                match cal.as_deref() {
+                                    Some("week") => s.cal.view = CalView::Week,
+                                    Some("month") => s.cal.view = CalView::Month,
+                                    Some("tasks") => s.cal.my_tasks = Some(TaskSpan::Today),
+                                    Some("tasks-all") => s.cal.my_tasks = Some(TaskSpan::All),
+                                    _ => {}
+                                }
+                                if let Some(e) = event
+                                    .as_ref()
+                                    .and_then(|n| s.events.iter().find(|e| &e.title == n))
+                                {
+                                    s.cal.open = Some(Opened::Event(e.id, e.day));
+                                }
+                                if let Some(x) = task
+                                    .as_ref()
+                                    .and_then(|n| s.tasks.iter().find(|x| &x.title == n))
+                                {
+                                    s.cal.open = Some(Opened::Task(x.id));
+                                }
+                                if let Some((name, dx)) =
+                                    swipe_task.as_deref().and_then(|v| v.rsplit_once(':'))
+                                    && let (Some(x), Ok(dx)) = (
+                                        s.tasks.iter().find(|x| x.title == name),
+                                        dx.parse::<f32>(),
+                                    )
+                                {
+                                    s.tab = Tab::Calendar;
+                                    s.swipe = Some(cleis_mobile::swipe::Swipe {
+                                        id: cleis_mobile::swipe::RowId::Task(x.id),
+                                        from: None,
+                                        base: dx,
+                                        dx,
+                                        moved: false,
+                                        past: false,
+                                    });
+                                }
                             }
                             match page.as_deref() {
                                 Some("swipe") => {

@@ -461,3 +461,160 @@ fn swipe_actions_chosen_in_settings(cx: &mut TestAppContext) {
     });
     assert_eq!(left(cx), ["password", "code"]);
 }
+
+fn session<R>(
+    cx: &mut TestAppContext,
+    app: &Entity<MobileApp>,
+    f: impl FnOnce(&cleis_mobile::app::Session) -> R,
+) -> R {
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => f(s),
+        Phase::Unlock(_) => panic!("locked"),
+    })
+}
+
+/// 78c, 78j: the day's events and tasks under the week; another day tapped; the next week by a
+/// sideways swipe; Week and Month; an event (join the call, its place in the maps); a task
+/// ticked; My tasks by when, a task moved to tomorrow by a swipe; a calendar hidden from the
+/// place button, tasks from Filters.
+#[gpui_kit::test]
+fn calendar_days_events_and_tasks(cx: &mut TestAppContext) {
+    use cleis_mobile::calendar::{CalView, Opened, TaskSpan, calendars, day_events, day_tasks};
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| w.click("m-tab-Calendar", cx));
+    let today = session(cx, &app, |s| s.today);
+    let titles = |cx: &mut TestAppContext, day: i64| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => {
+                let cals = calendars(s, &a.tokens);
+                day_events(s, &cals, day)
+                    .iter()
+                    .map(|e| e.title.clone())
+                    .collect::<Vec<_>>()
+            }
+            Phase::Unlock(_) => vec![],
+        })
+    };
+    assert_eq!(
+        titles(cx, today),
+        [
+            "Shoot day: Spring campaign",
+            "Call with Example Print",
+            "Colour grading review"
+        ]
+    );
+    assert!(has(cx, h, "m-place"), "calendars and filters on the tab");
+    assert_eq!(session(cx, &app, |s| day_tasks(s, today).len()), 3);
+    // Tomorrow tapped in the week: the stand-up (every weekday).
+    act(cx, h, |w, cx| w.click(format!("m-day-{}", today + 1), cx));
+    assert_eq!(session(cx, &app, |s| s.cal.day), today + 1);
+    // The next week, by a swipe over the week.
+    act(cx, h, |w, cx| {
+        let b = w.find("m-week").bounds();
+        let y = b.center().y;
+        w.drag(
+            gpui_kit::point(b.right() - px(20.), y),
+            gpui_kit::point(b.left() + px(40.), y),
+            cx,
+        );
+    });
+    assert_eq!(session(cx, &app, |s| s.cal.day), today + 8);
+    act(cx, h, |w, cx| w.click(format!("m-day-{}", today + 8), cx));
+    assert!(titles(cx, today + 8).contains(&"Delivery: Example Films teaser".to_owned()));
+    // Week and Month.
+    act(cx, h, |w, cx| w.click("m-cal-view-week", cx));
+    assert_eq!(session(cx, &app, |s| s.cal.view), CalView::Week);
+    assert!(has(cx, h, "m-week-area"));
+    act(cx, h, |w, cx| w.click("m-cal-view-month", cx));
+    assert!(has(cx, h, &format!("m-mday-{today}")));
+    act(cx, h, |w, cx| w.click(format!("m-mday-{today}"), cx));
+    assert_eq!(session(cx, &app, |s| s.cal.day), today);
+    // An event: the call joined; the shoot's place opened in the maps.
+    let (call, shoot) = session(cx, &app, |s| {
+        let id = |t: &str| s.events.iter().find(|e| e.title == t).unwrap().id;
+        (
+            id("Call with Example Print"),
+            id("Shoot day: Spring campaign"),
+        )
+    });
+    act(cx, h, |w, cx| w.click(format!("m-event-{call}"), cx));
+    assert!(has(cx, h, "m-event-title"));
+    assert!(!has(cx, h, "m-place"), "no thin buttons on an event");
+    act(cx, h, |w, cx| w.click("m-ev-join", cx));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://teams.example-studio.com/l/meetup-join/demo")
+    );
+    act(cx, h, |w, cx| w.click("m-event-back", cx));
+    act(cx, h, |w, cx| w.click(format!("m-event-{shoot}"), cx));
+    act(cx, h, |w, cx| w.click("m-ev-place", cx));
+    assert_eq!(cx.opened_url().as_deref(), Some("geo:0,0?q=Studio+2"));
+    act(cx, h, |w, cx| w.click("m-event-back", cx));
+    // A task ticked from the day, kept in the vault.
+    act(cx, h, |w, cx| w.click("m-cal-view-day", cx));
+    let venue = session(cx, &app, |s| {
+        s.tasks
+            .iter()
+            .find(|x| x.title == "Book the venue")
+            .unwrap()
+            .id
+    });
+    act(cx, h, |w, cx| w.click(format!("m-tick-{venue}"), cx));
+    let done = session(cx, &app, |s| {
+        s.vault
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|x| x.id == venue)
+            .unwrap()
+            .done
+    });
+    assert!(done.is_some(), "ticked and saved");
+    assert_eq!(
+        session(cx, &app, |s| s.cal.open),
+        None,
+        "the box only ticks"
+    );
+    act(cx, h, |w, cx| w.click(format!("m-tick-{venue}"), cx));
+    // My tasks: overdue, today, no date; a task moved to tomorrow by a full swipe left.
+    act(cx, h, |w, cx| w.click("m-my-tasks", cx));
+    assert_eq!(session(cx, &app, |s| s.cal.my_tasks), Some(TaskSpan::Today));
+    assert!(has(cx, h, "m-tgroup-overdue"));
+    assert!(has(cx, h, "m-tgroup-none"));
+    swipe(cx, h, &format!("m-task-{venue}"), -340.);
+    let day = session(cx, &app, |s| {
+        s.vault
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|x| x.id == venue)
+            .unwrap()
+            .day
+    });
+    assert_eq!(day, Some(today + 1), "moved to tomorrow");
+    act(cx, h, |w, cx| w.click("m-tasks-span-week", cx));
+    assert!(has(cx, h, &format!("m-tgroup-day-{}", today + 1)));
+    // A task opened: a subtask ticked.
+    act(cx, h, |w, cx| w.click(format!("m-task-{venue}"), cx));
+    assert_eq!(session(cx, &app, |s| s.cal.open), Some(Opened::Task(venue)));
+    act(cx, h, |w, cx| w.click("m-task-back", cx));
+    act(cx, h, |w, cx| w.click("m-tasks-back", cx));
+    // Example Studio hidden: the call is gone; tasks hidden from Filters.
+    act(cx, h, |w, cx| {
+        w.click("m-place", cx);
+        w.click("m-calp-ms:studio@example-studio.com:studio", cx);
+        w.click("m-scrim", cx);
+    });
+    assert_eq!(
+        titles(cx, today),
+        ["Shoot day: Spring campaign", "Colour grading review"]
+    );
+    act(cx, h, |w, cx| {
+        w.click("m-filters", cx);
+        w.click("m-calf-tasks", cx);
+        w.click("m-scrim", cx);
+    });
+    assert_eq!(session(cx, &app, |s| day_tasks(s, today).len()), 0);
+    assert_eq!(session(cx, &app, |s| s.cal.filters()), 1);
+}

@@ -43,5 +43,14 @@ shot contact-swipe --unlocked --swipe "'Clara Fontaine':-140"
 shot swipe-settings --unlocked --page swipe
 shot swipe-vault --unlocked --page swipe-vault
 shot swipe-pick --unlocked --page swipe-vault --sheet pick
+shot cal-day --unlocked --tab calendar
+shot cal-week --unlocked --cal week
+shot cal-month --unlocked --cal month
+shot cal-event --unlocked --event "'Call with Example Print'"
+shot cal-task --unlocked --task "'Homepage wireframes'"
+shot cal-tasks --unlocked --cal tasks
+shot cal-tasks-swipe --unlocked --cal tasks --swipe-task "'Book the venue':-70"
+shot cal-place --unlocked --tab calendar --sheet place
+shot cal-filters --unlocked --tab calendar --sheet filters
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

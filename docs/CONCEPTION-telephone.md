@@ -20,7 +20,7 @@ scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas d
 | 15/12/2026 12:52 | Sur un écran sans les deux boutons fins, la bande des filtres / espaces se replie en s'animant ; réarranger la maquette en parcours d'utilisateur | Codé (bande `m-thin-in` / `m-thin-out`) ; parcours : à faire |
 | 15/12/2026 14:34 | « commence le dev du mobile » ; construction : « GPUI sur mobile » ; maquettes : « Je les valides, n'oublie pas les retours que je t'ai fais dessus aujourd'hui » | D-282, § 6 |
 | 15/12/2026 16:55 | « met en pause la construction du tel stp » | En pause après l'essai sur l'émulateur (`90658de`) ; émulateur éteint ; reprise à la demande |
-| 15/12/2026 19:55 | « en attendant continue le téléphone » (pendant le build 0.4.9) | Contacts (78c) et More › Swipe actions (78n), § 6 |
+| 15/12/2026 19:55 | « en attendant continue le téléphone » (pendant le build 0.4.9) | Contacts (78c), More › Swipe actions (78n), Calendar (78c, 78j), § 6 |
 
 ## 2. Validé par l'utilisateur
 
@@ -183,7 +183,29 @@ sur téléphone).
   `performHapticFeedback` (`intent::haptic`). L'ordre se change par ▲ au lieu de la poignée
   de la maquette (glisser à faire). My tasks et Library : actions réglables, onglets pas encore
   faits.
-- À faire : Calendar, Library ; espaces d'organisation ;
+- Essayé le 15/12 au soir sur l'émulateur : liste et fiche d'un contact, Call ouvre le
+  composeur avec le numéro. Retour dans Cleis après une autre appli (corrigé dans
+  `cleis-android`) : la fenêtre reste ouverte à `TerminateWindow` (surface seulement
+  déconfigurée, `unconfigure_surface`), `InitWindow` suivant lui rend une surface
+  (`replace_surface`, l'atlas des glyphes et des icônes est gardé) ; les fonctions de rappel
+  (visibilité, taille, activité, apparence) partent hors du verrou de la fenêtre (verrou non
+  réentrant : l'appli restait figée). Un glisser de côté (plus horizontal que vertical, au-delà
+  de 8 px) arrive comme appui + mouvements, pour les balayages des lignes ; un glisser vertical
+  reste un défilement.
+- Calendar (78c, 78j, 15/12 soir) : `calendar.rs` ; Day (la semaine en haut, les événements
+  du jour avec leur heure, puis ses tâches), Week (les jours en liste), Month (points de
+  couleur par calendrier, le jour touché listé dessous), un seul choix en haut ; un balayage de
+  côté sur la semaine ou le mois passe à la suivante ou la précédente (`CalUi::drag`,
+  `cal_drag_end`). Calendriers : My calendar (sauf `no_local`) et ceux des comptes et liens
+  utilisés (`OutsideCal::used`), cochés dans la feuille de la place (plusieurs) ; Filters :
+  Tasks, Weekends (réglages du téléphone, pas ceux de l'ordinateur). Un événement : son
+  calendrier, quand, rejoindre l'appel (`outside.join`), lieu ouvert dans les plans, personnes
+  (contacts), rappel, répétition, notes. Une tâche : cochée d'un appui, sous-tâches cochées.
+  My tasks (bouton en haut à droite du calendrier : la maquette ne dit pas où il s'ouvre ; à
+  confirmer) : Today / Week / All, groupes Overdue, jours, No date ; balayages des tâches
+  (78n : Done, Tomorrow ; « Move to a date » attend un sélecteur de date). Team attend les
+  organisations sur le téléphone ; Going / Maybe / No et Edit (formulaire de 78c) : à faire.
+- À faire : formulaire New event / Edit, Library ; espaces d'organisation ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier
   lancement fait le coffre de démo tant que le téléphone ne sait pas prendre un coffre ; iOS

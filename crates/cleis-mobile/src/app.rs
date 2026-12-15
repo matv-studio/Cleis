@@ -4,6 +4,7 @@
 //! window while it is developed and tested, and on a phone through GPUI's platform there.
 
 use crate::theme::*;
+use cleis_core::work::{Event, Task};
 use cleis_core::{Contact, ContactId, Entry, EntryId, SpaceId};
 use cleis_store::{LockedVault, Vault};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -133,6 +134,11 @@ pub struct Session {
     pub contact_open: Option<ContactId>,
     /// A page opened from More (Settings › Swipe actions, 78n).
     pub page: Option<crate::settings::Page>,
+    /// The Calendar tab (78c, 78j): the vault's events and tasks, today, what is shown.
+    pub events: Vec<Event>,
+    pub tasks: Vec<Task>,
+    pub today: i64,
+    pub cal: crate::calendar::CalUi,
 }
 
 pub enum Phase {
@@ -230,6 +236,10 @@ impl MobileApp {
         let mut contacts = vault.contacts().unwrap_or_default();
         contacts.sort_by_key(|c| cleis_core::text::fold(&c.display_name()));
         let prefs = vault.preferences().unwrap_or_default();
+        let events = vault.events().unwrap_or_default();
+        let tasks = vault.tasks().unwrap_or_default();
+        let today = crate::calendar::local_today();
+        let cal = crate::calendar::CalUi::new(today, &prefs);
         let accent = prefs.accent.clone();
         self.tokens = Tokens::dark(accent.as_deref());
         apply(&self.tokens, cx);
@@ -264,6 +274,10 @@ impl MobileApp {
             contact_search,
             contact_open: None,
             page: None,
+            events,
+            tasks,
+            today,
+            cal,
         }));
         cx.notify();
     }
@@ -328,12 +342,38 @@ impl MobileApp {
         .detach();
     }
 
+    /// A short message over the tabs, gone after two seconds.
+    pub fn say(&mut self, msg: &str, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.toast = Some(msg.to_owned().into());
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(2200))
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    s.toast = None;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(crate) fn set(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Session)) {
         if let Some(s) = self.session() {
             f(s);
         }
         cx.notify();
     }
+}
+
+/// `1 calendar`, `3 calendars`.
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// The items shown: the place, the filters, the search.
@@ -409,9 +449,10 @@ impl Render for MobileApp {
             )
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
+                cx.listener(|this, ev: &gpui_kit::MouseUpEvent, window, cx| {
                     let w = f32::from(window.viewport_size().width);
                     this.swipe_end(w, cx);
+                    this.cal_drag_end(f32::from(ev.position.x), cx);
                 }),
             );
         match &self.phase {
@@ -487,6 +528,7 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
     let thin = match s.tab {
         Tab::Vault => item_open.is_none(),
         Tab::Contacts => contact_open.is_none(),
+        Tab::Calendar => s.cal.open.is_none() && s.cal.my_tasks.is_none(),
         _ => false,
     };
     let body: AnyElement = match (s.tab, item_open) {
@@ -496,6 +538,7 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
             Some(c) => crate::contacts::contact_screen(s, c, t, cx).into_any_element(),
             None => crate::contacts::contacts_screen(s, t, window, cx).into_any_element(),
         },
+        (Tab::Calendar, _) => crate::calendar::calendar_screen(s, t, window, cx),
         (Tab::More, _) => match s.page {
             Some(crate::settings::Page::Swipe) => {
                 crate::settings::swipe_screen(s, t, cx).into_any_element()
@@ -965,6 +1008,7 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
         (s.place, &s.spaces, "All items")
     };
     let place_name = match place {
+        _ if s.tab == Tab::Calendar => crate::calendar::place_label(s, t),
         None => all.to_owned(),
         Some(p) => spaces
             .iter()
@@ -972,10 +1016,15 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
             .map(|(_, n)| n.clone())
             .unwrap_or_default(),
     };
-    let n = if s.tab == Tab::Contacts {
-        s.contact_filters.count()
+    let n = match s.tab {
+        Tab::Contacts => s.contact_filters.count(),
+        Tab::Calendar => s.cal.filters(),
+        _ => s.filters.count(),
+    };
+    let place_icon = if s.tab == Tab::Calendar {
+        "calendar"
     } else {
-        s.filters.count()
+        "folder"
     };
     let thin_bar = div()
         .h(THIN_BAR)
@@ -1000,7 +1049,7 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
                 .gap(px(6.))
                 .text_size(TEXT_SM)
                 .cursor_pointer()
-                .child(icon("folder", 12., t.muted))
+                .child(icon(place_icon, 12., t.muted))
                 .child(div().flex_1().min_w_0().truncate().child(place_name))
                 .child(icon("chevronU", 10., t.faint))
                 .on_click(
@@ -1081,7 +1130,10 @@ fn sheet_layer(
     cx: &mut Context<MobileApp>,
 ) -> impl IntoElement {
     let contacts = s.tab == Tab::Contacts;
+    let calendar = s.tab == Tab::Calendar;
     let body: AnyElement = match sheet {
+        Sheet::Place if calendar => crate::calendar::place_sheet(s, t, cx).into_any_element(),
+        Sheet::Filters if calendar => crate::calendar::filters_sheet(s, t, cx).into_any_element(),
         Sheet::Place if contacts => crate::contacts::place_sheet(s, t, cx).into_any_element(),
         Sheet::Filters if contacts => crate::contacts::filters_sheet(s, t, cx).into_any_element(),
         Sheet::Place => place_sheet(s, t, cx).into_any_element(),

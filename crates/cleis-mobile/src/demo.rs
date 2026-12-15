@@ -106,6 +106,7 @@ pub fn create(path: &Path) -> Result<()> {
         v.put_entry(&e)?;
     }
     contacts(&v)?;
+    calendar(&v)?;
     Ok(())
 }
 
@@ -234,5 +235,132 @@ fn contacts(v: &Vault) -> Result<()> {
     bank.emails
         .push(Labeled::new("Accounts", "accounts@example-bank.com".into()));
     v.put_contact(&bank)?;
+    Ok(())
+}
+
+/// The events and tasks of mockups 78c and 78j, around today; an Outlook calendar "Example
+/// Studio" (its events read from the account on the computer).
+fn calendar(v: &Vault) -> Result<()> {
+    use cleis_core::outside::{OutsideCal, OutsideRef, Source};
+    use cleis_core::work::{Colour, Event, Person, Repeat, Subtask, Task};
+    let today = crate::calendar::local_today();
+    let home = v.home_space();
+    let acc = "studio@example-studio.com";
+    let key = format!("ms:{acc}:studio");
+    let mut prefs = v.preferences()?;
+    prefs.calendar.outside = vec![OutsideCal {
+        key: key.clone(),
+        source: Source::Outlook {
+            account: acc.into(),
+            calendar: "studio".into(),
+            can_edit: true,
+            default: true,
+            work: true,
+            owner: None,
+        },
+        name: "Example Studio".into(),
+        colour: Colour::Teal,
+        own: None,
+        shown: true,
+        used: true,
+        every: 5,
+        read: None,
+        error: None,
+        rename: None,
+        org: None,
+        tasks: false,
+        mine: false,
+        share: None,
+        keep: true,
+    }];
+    v.set_preferences(&mut prefs)?;
+    let contact = |given: &str| -> Option<Person> {
+        v.contacts()
+            .ok()?
+            .into_iter()
+            .find(|c| c.given == given)
+            .map(|c| Person::Contact(c.id))
+    };
+    let outside = |id: &str, join: Option<&str>| OutsideRef {
+        calendar: key.clone(),
+        id: id.into(),
+        join: join.map(str::to_owned),
+        ..OutsideRef::default()
+    };
+    let event = |title: &str, day: i64, start: Option<u16>, end: Option<u16>| Event {
+        space: home,
+        title: title.into(),
+        day,
+        end_day: day,
+        start,
+        end,
+        ..Event::default()
+    };
+    let mut shoot = event("Shoot day: Spring campaign", today, Some(540), Some(1080));
+    shoot.place = "Studio 2".into();
+    shoot.people = [contact("Anouk"), contact("Gilles")]
+        .into_iter()
+        .flatten()
+        .collect();
+    shoot.reminder = Some(30);
+    let mut call = event("Call with Example Print", today, Some(690), Some(720));
+    call.outside = Some(outside(
+        "evt-call",
+        Some("https://teams.example-studio.com/l/meetup-join/demo"),
+    ));
+    call.people = [contact("Clara"), contact("Léa"), contact("Hugo")]
+        .into_iter()
+        .flatten()
+        .collect();
+    call.reminder = Some(15);
+    call.notes = "Agenda: the six services, the case studies.".into();
+    let mut grading = event("Colour grading review", today, Some(840), Some(960));
+    grading.colour = Colour::Purple;
+    grading.place = "Grading suite".into();
+    let mut standup = event("Team stand-up", today + 1, Some(570), Some(585));
+    standup.repeat = Repeat::Weekdays;
+    standup.outside = Some(outside("evt-standup", None));
+    let mut fair = event("Example Print fair", today + 3, None, None);
+    fair.end_day = today + 4;
+    fair.colour = Colour::Orange;
+    let delivery = event(
+        "Delivery: Example Films teaser",
+        today + 8,
+        Some(600),
+        Some(630),
+    );
+    let mut lunch = event("Lunch with Nadia", today - 2, Some(750), Some(840));
+    lunch.people = contact("Nadia").into_iter().collect();
+    for e in [shoot, call, grading, standup, fair, delivery, lunch] {
+        v.put_event(&e)?;
+    }
+    let task = |title: &str, day: Option<i64>, duration: Option<u32>| Task {
+        space: home,
+        title: title.into(),
+        day,
+        duration,
+        ..Task::default()
+    };
+    let mut wire = task("Homepage wireframes", Some(today), Some(120));
+    wire.subtasks = ["Home", "Services", "Case studies", "Contact"]
+        .iter()
+        .enumerate()
+        .map(|(n, t)| Subtask {
+            title: (*t).into(),
+            done: n < 2,
+        })
+        .collect();
+    let mut guide = task("Brand guidelines", Some(today), None);
+    guide.done = Some(cleis_core::now());
+    for t in [
+        task("Send the revised quote", Some(today - 3), Some(30)),
+        wire,
+        task("Book the venue", Some(today), None),
+        guide,
+        task("Send the posters to print", Some(today + 1), Some(45)),
+        task("Order business cards", None, None),
+    ] {
+        v.put_task(&t)?;
+    }
     Ok(())
 }

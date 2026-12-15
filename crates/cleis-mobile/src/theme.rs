@@ -70,6 +70,8 @@ pub const SWIPE_FAVORITE: u32 = 0x3a8a5a;
 pub const SWIPE_USERNAME: u32 = 0x4f6d7a;
 pub const SWIPE_WEBSITE: u32 = 0x2f7a8a;
 pub const SWIPE_TRASH: u32 = 0xa8453c;
+/// A link to open (join a call), as the mockups draw it (78j).
+pub const LINK: u32 = 0x7fb0ff;
 /// Width of one swipe action.
 pub const SWIPE_W: f32 = 70.;
 
