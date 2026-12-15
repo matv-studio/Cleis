@@ -226,6 +226,51 @@ pub fn window_title(pid: i32) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGPoint {
+    x: f64,
+    y: f64,
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGGetDisplaysWithPoint(
+        point: CGPoint,
+        max_displays: u32,
+        displays: *mut u32,
+        matching: *mut u32,
+    ) -> i32;
+}
+
+/// The screen (`CGDirectDisplayID`, GPUI's display id on a Mac) under the middle of `pid`'s
+/// window in front (15/12/2026): Quick Access opens there, as on Windows, not where Cleis is.
+/// Accessibility gives the window's place in the same global coordinates as Core Graphics.
+pub fn window_display(pid: i32) -> Option<u32> {
+    let win = Elem::app(pid)?.element("AXFocusedWindow")?;
+    let mut at = [0f64; 2];
+    let mut size = [0f64; 2];
+    let pos = win.attr("AXPosition")?;
+    let len = win.attr("AXSize")?;
+    // SAFETY: `kAXValueCGPointType` (1) and `kAXValueCGSizeType` (2) write two doubles each.
+    let ok = unsafe {
+        AXValueGetValue(pos.as_CFTypeRef(), 1, at.as_mut_ptr() as *mut c_void)
+            && AXValueGetValue(len.as_CFTypeRef(), 2, size.as_mut_ptr() as *mut c_void)
+    };
+    if !ok {
+        return None;
+    }
+    let middle = CGPoint {
+        x: at[0] + size[0] / 2.0,
+        y: at[1] + size[1] / 2.0,
+    };
+    let mut id = 0u32;
+    let mut count = 0u32;
+    // SAFETY: room for one display id and its count.
+    let err = unsafe { CGGetDisplaysWithPoint(middle, 1, &mut id, &mut count) };
+    (err == 0 && count == 1).then_some(id)
+}
+
 /// Chromium browsers build their web pages' tree only when asked.
 const CHROMIUM: [&str; 6] = [
     "com.google.chrome",

@@ -45,7 +45,7 @@ pub fn foreground() -> Option<Foreground> {
     let title = ax::window_title(pid).unwrap_or_else(|| app_name.clone());
     Some(Foreground {
         window: WindowRef(pid as u64),
-        monitor: None,
+        monitor: ax::window_display(pid).map(u64::from),
         context: Context {
             program,
             title,

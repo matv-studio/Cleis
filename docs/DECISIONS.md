@@ -3835,8 +3835,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   rate les demandes d'écriture trop grandes (russh-sftp envoie jusqu'à 255 Kio ; bogue OpenSSH
   3109) ; tout envoi SFTP passe par des demandes de 32 Kio (`nas::put`, places SFTP), le fichier
   est nommé dans l'erreur.
+  (10) Quick Access et la petite fenêtre de remplissage sur un Mac à deux écrans : ouvertes sur
+  l'écran de la fenêtre en front (`macos_ax::window_display` : milieu de `AXFocusedWindow`,
+  `CGGetDisplaysWithPoint`), comme sous Windows ; avant, `monitor` vide les mettait sur l'écran
+  principal.
   En suspens : coffre abîmé du MacBook Pro de Steph (vérification `PRAGMA integrity_check` à
-  faire chez lui) ; Quick Access sur l'écran de la page de connexion (Mac, deux écrans) ;
+  faire chez lui) ; Quick Access sur deux écrans à essayer sur le MacBook Pro ;
   Settings en roue dentée en haut à droite (maquette d'abord).
 
 ## En suspens
