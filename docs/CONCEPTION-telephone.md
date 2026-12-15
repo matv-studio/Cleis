@@ -154,5 +154,7 @@ sur téléphone).
   ouverte ; `Session::swipe`, `swipe_actions`, ids `m-row-<id>`, `m-swipe-<action>-<id>` ;
   capture `--swipe <nom>:<décalage>`).
 - À faire : Réglages › Swipe actions (78n, actions gardées dans `Preferences`) ; Contacts, Calendar, Library ; espaces d'organisation ;
-  plateforme Android (port de gpui-mobile) et APK sur le PC (`setup-android.ps1` fait) ; iOS
+  APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
+  puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier
+  lancement fait le coffre de démo tant que le téléphone ne sait pas prendre un coffre ; iOS
   quand Xcode sera sur l'iMac (`setup-ios.sh --check`).

@@ -3784,8 +3784,13 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   code d'interface en Rust avec l'ordinateur, sur la même pile (gpui-kit =0.11.0, gpui-pre
   0.3.14) ; écrans natifs (SwiftUI, Compose) écartés. iOS : `gpui-pre-ios` 0.3.14 (gpui_ios de
   Zed, UIKit / Metal), entrée `cleis_ios_main` (`src/ios.rs`, `staticlib`). Android : aucune
-  plateforme pour gpui-pre ; à porter depuis le module android de gpui-mobile (sur gpui-pre-wgpu),
-  mention dans `THIRD_PARTY.md` le moment venu. En attendant, `src/main.rs` lance les écrans dans
+  plateforme pour gpui-pre ; celle de gpui-mobile 0.1.0 (prise sous Apache-2.0, offerte en
+  GPL / AGPL / Apache) est reprise dans `crates/cleis-android` et portée sur gpui-pre 0.3.14 et
+  gpui-pre-wgpu (Vulkan) : trait `Platform` à jour, contexte GPU partagé (`GpuContext`), rendu par
+  `gpui_wgpu` (son moteur de rendu, son atlas et son texte à elle sont laissés) ; entrée
+  `android_main` (`src/android.rs`), `NativeActivity` sans Java (`packaging/android/
+  AndroidManifest.xml`, `app.matv.cleis`), paquet par `tools/local/android-build.ps1` sur le PC
+  (aapt2, zipalign, apksigner, clé de débogage locale). En attendant, `src/main.rs` lance les écrans dans
   une fenêtre d'ordinateur (390×844) : essais e2e et captures (`design/tools/mobileshots.sh`).
   Premier lot : déverrouillage (Argon2 en fond), Vault (recherche, nombre « X of N items »),
   élément (copier, révéler, code 2FA ; presse-papiers vidé après 30 s), feuilles Place et Filters

@@ -1,0 +1,30 @@
+[package]
+name = "cleis-android"
+description = "GPUI's platform on Android for Cleis's phone app (D-282), adapted from gpui-mobile (Apache-2.0)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+publish.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+anyhow = "1"
+log = "0.4"
+parking_lot = "0.12"
+smallvec = { version = "1.6", features = ["union", "const_new"] }
+raw-window-handle = "0.6"
+futures = "0.3"
+gpui = { version = "=0.3.14", package = "gpui-pre" }
+gpui_wgpu = { version = "=0.3.14", package = "gpui-pre-wgpu" }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
+ndk = "0.9"
+ndk-context = "0.1"
+ndk-sys = "0.6"
+android-activity = { version = "0.6", features = ["native-activity"] }
+android_logger = "0.13"
+pollster = "0.4"
+uuid = { version = "1", features = ["v5"] }
+rustc-hash = "2"
+
+[lints]
+workspace = true

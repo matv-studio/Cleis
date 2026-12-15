@@ -121,7 +121,9 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `convert.rs` (YUV → BGRA), `subtitles.rs` ; `probe`, `peaks`, `picture_at` ; fichiers d'essai
   `tests/data/` (repris par la démo).
 - `crates/cleis-mobile` — app téléphone en GPUI (D-282, `docs/CONCEPTION-telephone.md` § 6) :
-  `app.rs`, `theme.rs`, `ios.rs` ; `cargo run -p cleis-mobile -- --unlocked` (fenêtre 390×844).
+  `app.rs`, `theme.rs`, `ios.rs`, `android.rs` ; `cargo run -p cleis-mobile -- --unlocked`
+  (fenêtre 390×844). `crates/cleis-android` — plateforme GPUI sur Android (reprise de
+  gpui-mobile, Apache-2.0) ; APK : `tools/local/android-build.ps1 -Sha <sha>` sur le PC.
 - `crates/cleis-app` — appli GPUI : `theme.rs` (jetons de la charte), `ui.rs` (composants), `app.rs`
   (états premier lancement / verrouillé / ouvert), `autofill.rs` (raccourcis, remplissages en attente,
   liens appris), `editor.rs` / `contact_editor.rs` (cases des inspecteurs), `sync.rs` (place,
@@ -868,3 +870,5 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - App téléphone (D-282) : les icônes et Geist viennent de `cleis-app` par `#[path]` /
   `include_bytes!` (pas de copie) ; `theme::apply` après `gpui_kit::init` (sinon les boîtes de
   saisie gardent le fond clair de gpui-component). `src/ios.rs` ne se compile qu'avec Xcode.
+  Android ici : `cargo clippy -p cleis-android --target aarch64-linux-android` (sans NDK) ;
+  `cleis-mobile` pour Android demande le NDK (SQLite en C) : seulement sur le PC.

@@ -27,6 +27,8 @@ archive carries `THIRD_PARTY_LICENSES.txt` (the licence files of each crate buil
 | sRGB-v2-magic.icc (Compact-ICC-Profiles, Clinton Ingram, through `krilla`) | output intent of the Factur-X PDF/A-3 invoices (`crates/cleis-app/assets/icc`) | CC0 1.0 |
 | Unicode CLDR annotations (English, French) | words to find an emoji, generated into `crates/cleis-app/src/emoji_words.rs` by `design/tools/emoji_words.py` | Unicode License v3 |
 | GPUI (`gpui-pre`, Zed Industries), gpui-kit / gpui-component / gpui-base (Longbridge) | desktop interface | Apache-2.0 |
+| gpui-mobile 0.1.0 (Balamurali Pandranki), its Android module | adapted into `crates/cleis-android`: GPUI's platform on Android for the phone app (D-282), ported to `gpui-pre` 0.3.14; licence text in `crates/cleis-android/LICENSE-APACHE` | taken under Apache-2.0 (offered as GPL-3.0-or-later OR AGPL-3.0-or-later OR Apache-2.0) |
+| `android-activity`, `ndk`, `ndk-sys`, `ndk-context`, `android_logger` (rust-mobile) | the phone app's activity on Android | MIT OR Apache-2.0 |
 | AccessKit (through GPUI) | accessibility (UI Automation, NSAccessibility) | MIT OR Apache-2.0 |
 | `directories` | standard data folder | MIT OR Apache-2.0 |
 | Lucide (`settings` icon path, `design/maquettes/js/icons.js`, `crates/cleis-app/assets/icons/gear.svg`) | preferences cog icon | ISC |
