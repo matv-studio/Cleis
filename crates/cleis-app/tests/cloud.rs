@@ -1035,7 +1035,10 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
     app.update(cx, |a, _| a.cloud_hosts = hosts.clone());
     cx.run_until_parked();
     unlock(cx, h);
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, h, |w, cx| w.click("set-Account", cx));
     // D-173: a file of the Library (one piece), kept beside the vault at the place.
     let file = cleis_core::PageId::new();
@@ -1245,7 +1248,10 @@ fn google_drive_new_vault_renewal_and_revoke(cx: &mut TestAppContext) {
     assert!(st.gdrive.lock().unwrap()["vault.cleis"].0 >= before);
 
     // Revoke access: confirmed, Google's grant taken away, this computer signed out.
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, h, |w, cx| w.click("set-Account", cx));
     act(cx, h, |w, cx| w.click("acc-revoke", cx));
     act(cx, h, |w, cx| w.click("confirm-ok", cx));
@@ -1333,7 +1339,10 @@ fn onedrive_conflict_merges(cx: &mut TestAppContext) {
 }
 
 fn settings_sync(cx: &mut TestAppContext, h: WindowHandle<Root>) {
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, h, |w, cx| w.click("set-Sync & backups", cx));
 }
 
@@ -1717,7 +1726,10 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     unlock(cx, h);
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     app.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase {
             s.settings_page = "Accounts";
@@ -1821,7 +1833,10 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         assert_eq!(c.colour, cleis_core::work::Colour::Purple);
         assert!(s.ctx.is_none(), "closed by the pick");
     });
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let a_ = s
@@ -2245,7 +2260,10 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     unlock(cx, h);
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     app.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase {
             s.settings_page = "Accounts";

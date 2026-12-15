@@ -236,7 +236,10 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     });
 
     // Invitation from Settings › Members.
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
     act(cx, lh, |w, cx| {
@@ -348,7 +351,10 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
         )
     });
     let hugo_member = session(cx, &hugo, |s| s.org.as_ref().unwrap().m.member);
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click(format!("spaces-{hugo_member}"), cx));
     act(cx, lh, |w, cx| {
@@ -499,7 +505,10 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
     let lea_id = session(cx, &lea, |s| s.org.as_ref().unwrap().m.member);
     let hugo_id0 = session(cx, &hugo, |s| s.org.as_ref().unwrap().m.member);
     let _ = lea_id;
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     reveal(cx, lh, &format!("more-{hugo_id0}"));
     act(cx, lh, |w, cx| w.click(format!("more-{hugo_id0}"), cx));
@@ -604,7 +613,10 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
 
     // Lea removes Hugo: his app forgets the space; the space is marked for re-encryption.
     let hugo_id = session(cx, &hugo, |s| s.org.as_ref().unwrap().m.member);
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     reveal(cx, lh, &format!("more-{hugo_id}"));
     act(cx, lh, |w, cx| w.click(format!("more-{hugo_id}"), cx));
@@ -664,7 +676,10 @@ fn organization_hosted_here(cx: &mut TestAppContext) {
         w.click("create", cx);
     });
     act(cx, h, |w, cx| w.click("recovery-key-done", cx));
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, h, |w, cx| w.click("set-Organization", cx));
     act(cx, h, |w, cx| {
         // D-78: the server on this computer, not on a NAS.
@@ -747,7 +762,10 @@ fn sms_second_step(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     // The organization's Profile page (D-176, out of Account).
     act(cx, h, |w, cx| w.click("set-Server", cx));
     act(cx, h, |w, cx| w.click("second-step-set", cx));
@@ -847,7 +865,10 @@ fn refused_changes_and_moves(cx: &mut TestAppContext) {
         assert_eq!(c.space, sp);
         sp
     });
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
     act(cx, lh, |w, cx| {
@@ -1085,7 +1106,10 @@ fn refused_changes_and_moves(cx: &mut TestAppContext) {
         "Name,Department,Login,Password\nExample Payroll,Finance,pay@example-studio.com,Pay-2026\n",
     )
     .unwrap();
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| {
         w.click("set-Organization import & export", cx)
     });
@@ -1142,7 +1166,10 @@ fn organization_pin(cx: &mut TestAppContext) {
             .unwrap();
     });
     sync(cx, &lea);
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
     act(cx, lh, |w, cx| {
@@ -1468,7 +1495,10 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
         w.click("create", cx);
     });
     act(cx, lh, |w, cx| w.click("recovery-key-done", cx));
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Organization", cx));
     act(cx, lh, |w, cx| w.click("create-folder", cx));
     // The folder dialog of the system is not driven here: the folder is set as it would be.
@@ -1560,7 +1590,10 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
         }
     });
     sync(cx, &lea);
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
     act(cx, lh, |w, cx| {
@@ -1593,7 +1626,10 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
         w.click("create", cx);
     });
     act(cx, hh, |w, cx| w.click("recovery-key-done", cx));
-    act(cx, hh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, hh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, hh, |w, cx| w.click("set-Organization", cx));
     let folder_text = shared.display().to_string();
     act(cx, hh, |w, cx| {
@@ -2027,7 +2063,10 @@ fn calendar_shared_with_member(cx: &mut TestAppContext) {
         )
     });
     // Hugo invited: the calendar goes with the invitation.
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
     act(cx, lh, |w, cx| {
@@ -2287,7 +2326,10 @@ fn contact_field_travels_to_a_member(cx: &mut TestAppContext) {
     });
     sync(cx, &lea);
     // Hugo invited and joining.
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
     act(cx, lh, |w, cx| {
@@ -2352,7 +2394,10 @@ fn organization_moves_here(cx: &mut TestAppContext) {
     first_launch(cx, h, &addr, &code, Some("Lea Martin"));
     sync(cx, &app);
     // An invitation given before the move (10/12/2026).
-    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, h, |w, cx| w.click("set-Members", cx));
     act(cx, h, |w, cx| w.click("invite", cx));
     act(cx, h, |w, cx| {
@@ -2593,7 +2638,10 @@ fn member_adds_another_computer(cx: &mut TestAppContext) {
         .unwrap();
     sync(cx, &lea);
     // Invite: Design ticked by default, a code without expiry.
-    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
     assert!(session(cx, &lea, |s| {

@@ -1,6 +1,7 @@
 ﻿# Cleis: tests of a commit on the user's machines (D-188), run on the PC: Windows (cargo test
 # --workspace on the PC) and, at the same time, Mac Intel on the iMac (host `imac` in ~/.ssh/config): every crate
-# but the app's window tests (tests/e2e.rs, tests/org.rs, tests/cloud.rs), which have never had
+# but the window tests of the app and of the phone app (tests/e2e.rs, tests/org.rs, tests/cloud.rs;
+# cleis-mobile's tests/e2e.rs since 15/12/2026), which have never had
 # a macOS baseline and fail over SSH (keychain locked, typed password refused: D-188, open item).
 # Usage: check.ps1 -Sha <commit> [-Mac imac-wifi]     Logs: C:\MATV_LOCAL\_Interne\Cleis\ci\checks\<short sha>\
 #   -Mac: the iMac's host in ~/.ssh/config (`imac`: the direct cable; `imac-wifi`: its Wi-Fi).
@@ -21,7 +22,7 @@ $macJob = Start-Job -ArgumentList $Mac, $Sha, $here, $logs, $live, $liveLog -Scr
   $ErrorActionPreference = 'Continue'
   scp -q "$here\mac-live.sh" "${Mac}:$live"
   ssh $Mac "bash ~/$live open $liveLog 'Cleis tests $($Sha.Substring(0, 7))' 1"
-  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --force --tags origin && git checkout --quiet --force $Sha && bash ~/$live run $liveLog 'Mac tests' bash -c 'caffeinate -i cargo test --workspace --exclude cleis-app --locked --no-fail-fast && caffeinate -i cargo test -p cleis-app --lib --locked' && bash ~/$live finish $liveLog 0" *>&1 | Out-File -Encoding utf8 "$logs\mac.log"
+  ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 $Mac "cd ~/Documents/MATV_LOCAL/Cleis/cleis && git fetch --quiet --force --tags origin && git checkout --quiet --force $Sha && bash ~/$live run $liveLog 'Mac tests' bash -c 'caffeinate -i cargo test --workspace --exclude cleis-app --exclude cleis-mobile --locked --no-fail-fast && caffeinate -i cargo test -p cleis-app -p cleis-mobile --lib --locked' && bash ~/$live finish $liveLog 0" *>&1 | Out-File -Encoding utf8 "$logs\mac.log"
   if ($LASTEXITCODE -eq 0) { 'MAC-OK' }
 }
 try {
