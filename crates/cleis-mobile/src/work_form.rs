@@ -214,10 +214,13 @@ impl MobileApp {
                 f.day = Some(s.today);
             }
             if f.day == Some(s.today) {
-                // The next whole hour, as the computer does.
-                let next = (now_minutes() / 60 + 1).min(23) * 60;
-                f.start = next;
-                f.end = (next + 60).min(23 * 60 + 59);
+                // The next whole hour, as the computer does (late in the evening, the day's
+                // default stays: an hour that would end after midnight is not offered).
+                let next = (now_minutes() / 60 + 1) * 60;
+                if next + 60 < 24 * 60 {
+                    f.start = next;
+                    f.end = next + 60;
+                }
             }
         }
         title.update(cx, |i, cx| i.set_value(title_text, window, cx));
