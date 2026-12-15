@@ -373,6 +373,33 @@ impl AndroidWindow {
 
         // Reuse existing gpu_context if available, otherwise use the provided one.
         let transparent = state.transparent;
+        // Back from the background (D-282, 15/12/2026): the renderer kept its atlas, only the
+        // surface is new; a new renderer would start with an empty atlas while GPUI still
+        // points at the tiles of the old one (text and icons gone).
+        if state.renderer.is_some() {
+            let instance = state
+                .gpu_context
+                .borrow()
+                .as_ref()
+                .map(|c| c.instance.clone());
+            if let (Some(instance), Some(renderer)) = (instance, state.renderer.as_mut()) {
+                let raw = unsafe { RawWindow::of(native_window) };
+                renderer.replace_surface(
+                    &raw,
+                    surface_config(width, height, transparent),
+                    &instance,
+                )?;
+                state.is_active = true;
+                drop(state);
+                self.fire_visibility(gpui::WindowVisibility::Visible);
+                log::info!(
+                    "AndroidWindow::init_window — surface replaced, {}×{}",
+                    width,
+                    height
+                );
+                return Ok(());
+            }
+        }
         let renderer = if state.gpu_context.borrow().is_some() {
             unsafe {
                 Self::create_renderer(
@@ -407,10 +434,10 @@ impl AndroidWindow {
     pub fn term_window(&self) {
         let mut state = self.state.lock();
 
-        // Drop the renderer first — it holds the wgpu surface.
-        if let Some(mut renderer) = state.renderer.take() {
-            renderer.destroy();
-            log::info!("AndroidWindow::term_window — renderer destroyed");
+        // The surface goes; the renderer, its device and its atlas stay for `init_window`.
+        if let Some(renderer) = state.renderer.as_mut() {
+            renderer.unconfigure_surface();
+            log::info!("AndroidWindow::term_window — surface released");
         }
         // Keep gpu_context alive for re-init.
 
@@ -872,57 +899,69 @@ impl AndroidWindow {
         height: i32,
         transparent: bool,
     ) -> Result<WgpuRenderer> {
-        // Construct a raw-window-handle wrapper that implements
-        // HasWindowHandle + HasDisplayHandle for gpui_wgpu::WgpuRenderer::new.
-        #[derive(Debug, Clone)]
-        struct RawWindow {
-            window: RawWindowHandle,
-            display: RawDisplayHandle,
-        }
+        let raw = unsafe { RawWindow::of(native_window) };
+        // gpui_wgpu::WgpuRenderer::new takes &W where W: HasWindowHandle + HasDisplayHandle.
+        // The 4th argument is an optional CompositorGpuHint used by desktop compositors
+        // to prefer a specific GPU — not applicable on Android, so we pass None.
+        WgpuRenderer::new(
+            gpu_context.clone(),
+            &raw,
+            surface_config(width, height, transparent),
+            None,
+        )
+    }
+}
 
-        // SAFETY: the handles point to the `ANativeWindow`, which this window holds a
-        // reference on until `term_window`; wgpu only needs them to create its surface.
-        unsafe impl Send for RawWindow {}
-        unsafe impl Sync for RawWindow {}
+/// The `ANativeWindow` as raw-window-handle gives it to wgpu.
+#[derive(Debug, Clone)]
+struct RawWindow {
+    window: RawWindowHandle,
+    display: RawDisplayHandle,
+}
 
-        impl HasWindowHandle for RawWindow {
-            fn window_handle(
-                &self,
-            ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError>
-            {
-                Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.window) })
-            }
-        }
+// SAFETY: the handles point to the `ANativeWindow`, which the window holds a reference on until
+// `term_window`; wgpu only needs them to create its surface.
+unsafe impl Send for RawWindow {}
+unsafe impl Sync for RawWindow {}
 
-        impl HasDisplayHandle for RawWindow {
-            fn display_handle(
-                &self,
-            ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError>
-            {
-                Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(self.display) })
-            }
-        }
-
-        let raw = RawWindow {
+impl RawWindow {
+    /// # Safety
+    ///
+    /// `native_window` must be a valid non-null `ANativeWindow *`.
+    unsafe fn of(native_window: *mut ANativeWindow) -> Self {
+        Self {
             window: RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(
                 std::ptr::NonNull::new(native_window as *mut std::ffi::c_void)
                     .expect("native_window is non-null"),
             )),
             display: RawDisplayHandle::Android(AndroidDisplayHandle::new()),
-        };
+        }
+    }
+}
 
-        let config = WgpuSurfaceConfig {
-            size: gpui::size(gpui::DevicePixels(width), gpui::DevicePixels(height)),
-            transparent,
-            // Mailbox keeps `get_current_texture` from blocking around the activity's pause
-            // and resume; Fifo when the surface doesn't offer it.
-            preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
-        };
+impl HasWindowHandle for RawWindow {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.window) })
+    }
+}
 
-        // gpui_wgpu::WgpuRenderer::new takes &W where W: HasWindowHandle + HasDisplayHandle.
-        // The 4th argument is an optional CompositorGpuHint used by desktop compositors
-        // to prefer a specific GPU — not applicable on Android, so we pass None.
-        WgpuRenderer::new(gpu_context.clone(), &raw, config, None)
+impl HasDisplayHandle for RawWindow {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(self.display) })
+    }
+}
+
+fn surface_config(width: i32, height: i32, transparent: bool) -> WgpuSurfaceConfig {
+    WgpuSurfaceConfig {
+        size: gpui::size(gpui::DevicePixels(width), gpui::DevicePixels(height)),
+        transparent,
+        // Mailbox keeps `get_current_texture` from blocking around the activity's pause and
+        // resume; Fifo when the surface doesn't offer it.
+        preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
     }
 }
 
