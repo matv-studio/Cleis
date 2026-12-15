@@ -43,9 +43,10 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 # The library: cleis-mobile is an rlib for the desktop; the phone asks for a cdylib.
 $profile = if ($Release) { 'release' } else { 'debug' }
-$profileArgs = if ($Release) { @('--release') } else { @() }
+# An `if` that yields one string unrolls the array: built by hand, passed without splatting.
+$profileArgs = @(); if ($Release) { $profileArgs = @('--release') }
 Run "cargo ndk rustc (arm64-v8a, $profile)" {
-  cargo ndk -t arm64-v8a --platform 28 rustc -p cleis-mobile --lib --crate-type cdylib --locked @profileArgs 2>&1 | ForEach-Object { "$_" }
+  cargo ndk -t arm64-v8a --platform 28 rustc -p cleis-mobile --lib --crate-type cdylib --locked $profileArgs 2>&1 | ForEach-Object { "$_" }
 }
 $so = "$depot\target\aarch64-linux-android\$profile\libcleis_mobile.so"
 if (-not (Test-Path $so)) { throw "no $so" }
@@ -60,8 +61,8 @@ $code = [int]((git rev-list --count HEAD | Out-String).Trim())
 $manifest = $manifest.Replace('@VERSION_CODE@', "$code").Replace('@VERSION_NAME@', "$ver-$short")
 [IO.File]::WriteAllText("$stage\AndroidManifest.xml", $manifest)
 $jar = "$sdk\platforms\android-36\android.jar"
-$debugArgs = if ($Release) { @() } else { @('--debug-mode') }
-Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidManifest.xml" -I $jar @debugArgs }
+$debugArgs = @(); if (-not $Release) { $debugArgs = @('--debug-mode') }
+Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidManifest.xml" -I $jar $debugArgs }
 Run 'add the library' {
   Push-Location $stage
   try { jar uf base.apk lib/arm64-v8a/libcleis_mobile.so } finally { Pop-Location }
