@@ -746,6 +746,70 @@ pub fn projects_ranked(
 
 /// A project's number (its table's number field: `no`, a "Numéro de dossier" or "Project
 /// number", 13/12/2026), empty when it has none.
+/// Bumped at each change of a page (`Node::refresh`): caches of the whole Library follow it.
+pub static LIB_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Mockup 82c: the rows sharing a file number, by row, for (generation, number of pages).
+type SameIndex = (
+    (u64, usize),
+    std::collections::HashMap<PageId, std::rc::Rc<Vec<PageId>>>,
+);
+
+thread_local! {
+    static SAME: std::cell::RefCell<Option<SameIndex>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Mockup 82c: the rows of project tables of the same place (an organization, or the vault)
+/// that have the file number of `row`, itself first; alone, only itself.
+pub fn same_project(s: &Session, row: PageId) -> Vec<PageId> {
+    let key = (
+        LIB_GEN.load(std::sync::atomic::Ordering::Relaxed),
+        s.library.nodes.len(),
+    );
+    let found = SAME.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.as_ref().is_none_or(|(k, _)| *k != key) {
+            let mut groups: std::collections::HashMap<(String, String), Vec<PageId>> =
+                std::collections::HashMap::new();
+            for (id, n) in &s.library.nodes {
+                if n.meta.trashed.is_some() || n.meta.template {
+                    continue;
+                }
+                let Some(table) = n.meta.parent.and_then(|p| s.library.nodes.get(&p)) else {
+                    continue;
+                };
+                if !table.meta.projects || table.meta.trashed.is_some() {
+                    continue;
+                }
+                let no = cleis_core::library::number_in(&table.fields, &n.cells);
+                if no.is_empty() {
+                    continue;
+                }
+                let place = s.org_of(n.space).map(|o| o.m.key()).unwrap_or_default();
+                groups.entry((place, no)).or_default().push(*id);
+            }
+            let mut by = std::collections::HashMap::new();
+            for (_, mut ids) in groups {
+                if ids.len() < 2 {
+                    continue;
+                }
+                ids.sort();
+                let ids = std::rc::Rc::new(ids);
+                for id in ids.iter() {
+                    by.insert(*id, ids.clone());
+                }
+            }
+            *c = Some((key, by));
+        }
+        c.as_ref().and_then(|(_, by)| by.get(&row).cloned())
+    });
+    let mut v = vec![row];
+    if let Some(ids) = found {
+        v.extend(ids.iter().copied().filter(|x| *x != row));
+    }
+    v
+}
+
 pub fn number_of(lib: &super::library::LibraryUi, n: &Node) -> String {
     let Some(table) = n.meta.parent.and_then(|p| lib.nodes.get(&p)) else {
         return String::new();
@@ -4909,12 +4973,15 @@ impl CleisApp {
             ..Default::default()
         };
         let id = k.id;
+        // Remembered before it exists: Ctrl+Z in the calendar erases it (it was after, so
+        // Ctrl+Z put it back as it was, 15/12/2026).
+        self.remember(vec![], vec![id]);
+        let s = self.session()?;
         if let Err(e) = s.vault.put_task(&k) {
             s.toast = Some(crate::trf!("Not saved: {}", e).into());
             return None;
         }
         s.agenda.tasks.push(k);
-        self.remember(vec![], vec![id]);
         cx.notify();
         Some(id)
     }

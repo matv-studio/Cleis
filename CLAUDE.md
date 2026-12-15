@@ -846,10 +846,19 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   notes et du lieu dans `AgendaUi::detail_boxes` (`ensure_detail_boxes`, `commit_detail_text`).
   Ids `line-<when|people|project|repeat|calendar>`, `line-done`, `detail-title`,
   `detail-notes-box`, `detail-place` ; démo `--cal detail-task-<when|people|project|repeat>`.
-  Lieu : `outside::place_of` / `set_place` (jamais `e.place` seul).
+  Lieu : `outside::place_of` / `set_place` (jamais `e.place` seul). Condensée par défaut :
+  `AgendaUi::card_editing` (crayon `detail-edit`, ✓ `detail-edit-done`) ; essais : cliquer
+  `detail-edit` avant les lignes.
 - Lignes cochées (D-278) : `tick_sweep` (glisser), `ticked_rows_key` (Ctrl+C / Ctrl+V /
   Ctrl+D, appelé par `library_key`), Échap dans `close_top` ; essais : la case est prise au
   `mouse_down` (`w.drag_to(case, ligne)`).
+- Champ Contact (D-280) : entreprise = `Cell::Text` reconnu par `lib_table::company_named`
+  (`companies` pour la liste) ; ids `lib-company-<ligne>-<champ>`, `lib-company-card`,
+  `lib-company-contact-<id>`, `lib-cell-contacts`, `lib-pick-company-<nom plié>` ; démo `--lib
+  contact-field|contact-company`.
+- Projets par numéro (D-281) : `page_blocks::same_project(s, ligne)` (elle d'abord) ; toute liste
+  de tâches d'une ligne passe par lui ; ids `lib-same-<ligne>`, `lib-same-to-<autre>` ; démo
+  `--lib same-number`.
 - Métiers et étiquettes d'une fiche (D-276) : `contacts::tag_box` ; ids `<label|trade>-<nom>`
   (puce, glissable), `un<label|trade>-<nom>` (croix, survol de la puce avant), `<mot>-more`,
   `<mot>-title` (dépli et cible du glisser) ; démo `--menu contact-trades` (trop de métiers).

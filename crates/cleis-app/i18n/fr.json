@@ -3762,5 +3762,10 @@
   "{} row copied": "{} ligne copiée",
   "{} rows copied": "{} lignes copiées",
   "{} row pasted": "{} ligne collée",
-  "{} rows pasted": "{} lignes collées"
+  "{} rows pasted": "{} lignes collées",
+  "Contacts…": "Contacts…",
+  "No one": "Personne",
+  "Save (Enter)": "Enregistrer (Entrée)",
+  "Show them in Contacts": "Les montrer dans Contacts",
+  "Companies": "Entreprises"
 }

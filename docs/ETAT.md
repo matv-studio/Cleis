@@ -9,9 +9,11 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
   ligne, métiers et étiquettes d'un contact, marques de couleur), D-277 (carte du calendrier
   modifiée sur place, 81c-A), D-278 (lignes cochées : glisser, Échap, Ctrl+C / Ctrl+V / Ctrl+D,
   barre qui monte), D-279 (formes des maquettes 81, première passe).
-- Reste pour la 0.4.8 : 82b (contact ou entreprise dans un tableau), 82c (projets partagés par
-  numéro de dossier), Ctrl+Z manquants (audit `audit_probes`), suite de la passe de style, notes
-  de version, commit « Version », `check.ps1`. Ensuite (demande de 12:57) : scripts
+- Fait aussi : D-280 (82b, contact / entreprise / nom tapé), D-281 (82c, projets par numéro),
+  Ctrl+Z : tâche créée depuis un bloc Tasks (remembered avant), lien appris retiré.
+- Reste pour la 0.4.8 : notes de version, commit « Version », `check.ps1`. Hors 0.4.8 si
+  l'utilisateur ne le demande pas : suite de la passe de style écran par écran (D-279), 82b dans
+  Billing et le formulaire de tâche. Ensuite (demande de 12:57) : scripts
   d'installation des outils Android (PC) et iOS (iMac).
 
 ## 14/12/2026 — 0.4.7 étiquetée (D-252 à D-268)

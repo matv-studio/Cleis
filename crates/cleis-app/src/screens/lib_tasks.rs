@@ -132,6 +132,12 @@ pub fn task_pages(s: &Session, page: PageId) -> BTreeSet<PageId> {
             }
         }
     }
+    // Mockup 82c: a project's tasks are those of every row with its number.
+    let mut more = vec![];
+    for p in &out {
+        more.extend(super::page_blocks::same_project(s, *p).into_iter().skip(1));
+    }
+    out.extend(more);
     out
 }
 

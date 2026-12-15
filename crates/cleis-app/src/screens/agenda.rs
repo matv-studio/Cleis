@@ -79,6 +79,8 @@ pub struct AgendaUi {
     pub detail_boxes: Option<DetailBoxes>,
     /// Mockup 81c-A: the calendar line's menu open.
     pub cal_line_menu: bool,
+    /// Remark of 13:54: the card unfolded to edit (its pen); condensed otherwise.
+    pub card_editing: Option<Detail>,
     /// Mockup 81c-A: the mouse went down in the card (read by the page's listener).
     pub down_in_detail: bool,
     pub loaded: bool,
@@ -4957,11 +4959,13 @@ fn task_detail(
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
     // Mockup 81c-A: the card shown on the right edits in place (not the one of My Tasks).
-    let boxes = s
-        .agenda
-        .detail_boxes
-        .as_ref()
-        .filter(|b| in_panel && b.of == Detail::Task(task.id));
+    let boxes = s.agenda.detail_boxes.as_ref().filter(|b| {
+        in_panel
+            && b.of == Detail::Task(task.id)
+            && s.agenda.card_editing == Some(Detail::Task(task.id))
+    });
+    // Remark of 13:54: the card condensed as before; its pen (top right) opens the lines.
+    let edit_button = in_panel.then(|| edit_toggle(s, Detail::Task(task.id), t, cx));
     let id = task.id;
     let done = task.done.is_some();
     let mut meta = vec![];
@@ -5085,6 +5089,7 @@ fn task_detail(
                             )
                         }),
                 )
+                .children(edit_button)
                 .child(
                     icon_button("detail-close", t, "x", true)
                         .tooltip(tip(tr("Close")))
@@ -5235,19 +5240,20 @@ fn task_props(
         let project = task
             .page
             .filter(|p| s.library.nodes.contains_key(p))
-            .map(|p| super::library::title_of(&s.library, p));
+            .map(|p| (super::library::title_of(&s.library, p), p));
         d = d.child(line_row(
             s,
             t,
             Line::Project,
             tr("Project"),
             match project {
-                Some(name) => div()
+                Some((name, p)) => div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
                     .child(icon("file", 13., t.text_muted))
-                    .child(name),
+                    .child(name)
+                    .children(project_no(s, p, t)),
                 None => div().text_color(t.text_faint).child(tr("None")),
             },
             window,
@@ -5311,6 +5317,8 @@ fn task_props(
                 .hover(|d| d.underline())
                 .child(icon("file", 13., t.accent_text))
                 .child(title)
+                // Remark of 13:54: its file number too.
+                .children(project_no(s, page, t))
                 .on_click(cx.listener(move |this, _, window, cx| this.open_page(page, window, cx)))
                 .test_support(),
         ));
@@ -5512,6 +5520,46 @@ fn named_face(t: &Tokens, n: &str) -> Div {
         .child(n.to_owned())
 }
 
+/// A project's file number beside its name (remark of 13:54), when it has one.
+fn project_no(s: &Session, page: cleis_core::PageId, t: &Tokens) -> Option<Div> {
+    let n = s.library.nodes.get(&page)?;
+    let no = super::page_blocks::number_of(&s.library, n);
+    (!no.is_empty()).then(|| div().text_color(t.text_faint).child(no))
+}
+
+/// Remark of 15/12/2026, 13:54: the pen at the card's top right unfolds its lines to edit
+/// (mockup 81c-A); ✓ saves what is open and folds it back to the condensed card.
+fn edit_toggle(s: &Session, d: Detail, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    let on = s.agenda.card_editing == Some(d);
+    icon_button(
+        if on {
+            "detail-edit-done"
+        } else {
+            "detail-edit"
+        },
+        t,
+        if on { "check" } else { "pen" },
+        true,
+    )
+    .when(on, |b| b.bg(t.accent_soft))
+    .tooltip(tip(tr(if on { "Done" } else { "Edit" })))
+    .on_click(cx.listener(move |this, _, window, cx| {
+        cx.stop_propagation();
+        if on {
+            this.commit_line(Some(window), cx);
+            this.commit_detail_text(cx);
+            if let Some(s) = this.session() {
+                s.agenda.card_editing = None;
+            }
+        } else if let Some(s) = this.session() {
+            s.agenda.card_editing = Some(d);
+        }
+        cx.notify();
+    }))
+    .test_support()
+    .into_any_element()
+}
+
 /// Mockup 81c-A: the card's title typed in place (the dashed line of 80b).
 fn detail_title(t: &Tokens, title: &Entity<InputState>) -> Div {
     div()
@@ -5673,11 +5721,10 @@ fn event_detail(
     let id = e.id;
     // Mockup 81c-A: edited in place, unless its account's calendar cannot be written to.
     let writable = !super::outside::cal_of(s, e).is_some_and(|c| !c.writable());
-    let boxes = s
-        .agenda
-        .detail_boxes
-        .as_ref()
-        .filter(|b| writable && b.of == Detail::Event(id));
+    let boxes = s.agenda.detail_boxes.as_ref().filter(|b| {
+        writable && b.of == Detail::Event(id) && s.agenda.card_editing == Some(Detail::Event(id))
+    });
+    let edit_button = writable.then(|| edit_toggle(s, Detail::Event(id), t, cx));
     let mut when = if e.end_day > e.day {
         format!("{} → {}", short_date(e.day), short_date(e.end_day))
     } else {
@@ -5780,6 +5827,7 @@ fn event_detail(
                             )
                         }),
                 )
+                .children(edit_button)
                 .child(
                     icon_button("detail-close", t, "x", true)
                         .tooltip(tip(tr("Close")))
@@ -5821,6 +5869,7 @@ fn event_detail(
                                 .hover(|d| d.underline())
                                 .child(icon("file", 13., t.accent_text))
                                 .child(super::library::title_of(&s.library, page))
+                                .children(project_no(s, page, t))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_page(page, window, cx)
                                 }))
@@ -8223,6 +8272,7 @@ impl CleisApp {
         }
         let Some(s) = self.session() else { return };
         s.agenda.cal_line_menu = false;
+        s.agenda.card_editing = Some(d);
         if line == Line::Calendar {
             s.agenda.cal_line_menu = true;
             cx.notify();
@@ -8340,8 +8390,12 @@ impl CleisApp {
             .filter(|_| s.tab == crate::app::Tab::Calendar)
         else {
             s.agenda.detail_boxes = None;
+            s.agenda.card_editing = None;
             return;
         };
+        if s.agenda.card_editing.is_some_and(|c| c != d) {
+            s.agenda.card_editing = None;
+        }
         let now = match d {
             Detail::Event(id) => s.agenda.events.iter().find(|e| e.id == id).map(|e| {
                 (

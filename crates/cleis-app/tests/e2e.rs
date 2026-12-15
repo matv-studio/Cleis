@@ -19144,6 +19144,10 @@ fn calendar_card_edited_in_place(cx: &mut TestAppContext) {
         a.show_work(None, Some(task), cx);
     });
     cx.run_until_parked();
+    // Remark of 13:54: condensed first; its pen unfolds the lines.
+    assert!(!window_has(cx, h, "detail-title"), "condensed at first");
+    act(cx, h, |w, cx| w.click("detail-edit", cx));
+    cx.run_until_parked();
     assert!(
         window_has(cx, h, "detail-title"),
         "the title typed in place"
@@ -19202,6 +19206,10 @@ fn calendar_card_edited_in_place(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("detail-title", cx));
     cx.run_until_parked();
     assert_eq!(of(cx).3, "Three sizes");
+    // ✓ folds it back to the condensed card.
+    act(cx, h, |w, cx| w.click("detail-edit-done", cx));
+    cx.run_until_parked();
+    assert!(!window_has(cx, h, "detail-title"), "condensed again");
 
     // An event of My calendar: its place typed in place.
     let ev = app.read_with(cx, |a, _| {
@@ -19222,6 +19230,8 @@ fn calendar_card_edited_in_place(cx: &mut TestAppContext) {
         a.show_work(Some(ev.0), None, cx);
     });
     cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("detail-edit", cx));
+    cx.run_until_parked();
     assert!(window_has(cx, h, "line-calendar"), "an event's own lines");
     act(cx, h, |w, cx| w.click("detail-place", cx));
     act(cx, h, |w, cx| {
@@ -19240,4 +19250,202 @@ fn calendar_card_edited_in_place(cx: &mut TestAppContext) {
             .clone()
     });
     assert_eq!(place, "Room 99");
+}
+
+/// Mockup 82b (15/12/2026, 11:40): a contact field holds a person, a company of the contacts
+/// or a name typed. The name typed edits in place (Contacts… opens the list), the list shows
+/// the companies, a company lists its contacts.
+#[gpui_kit::test]
+fn contact_field_typed_value_and_companies(cx: &mut TestAppContext) {
+    use cleis_core::library::{Cell, FieldKind};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let (table, field, rows, company) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let (id, n) = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.trashed.is_none() && n.fields.iter().any(|f| f.kind == FieldKind::Contact)
+            })
+            .unwrap();
+        let f = n
+            .fields
+            .iter()
+            .find(|f| f.kind == FieldKind::Contact)
+            .unwrap();
+        let rows = cleis_app::screens::lib_table::view_rows(
+            s,
+            *id,
+            n,
+            cleis_app::screens::lib_table::current_view(s, *id, n),
+        );
+        let co = cleis_app::screens::lib_table::companies(s)
+            .into_iter()
+            .max_by_key(|(_, n)| *n)
+            .unwrap()
+            .0;
+        (*id, f.id.clone(), rows, co)
+    });
+    app.update(cx, |a, cx| {
+        a.set_cell(
+            rows[0],
+            &field,
+            Some(Cell::Text("Pierre Lanier - 1977".into())),
+            cx,
+        );
+        a.set_cell(rows[1], &field, Some(Cell::Text(company.clone())), cx);
+    });
+    open_lib_page(cx, h, &app, table);
+    let value = |cx: &mut TestAppContext, r| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&r].cells.get(&field).cloned()
+        })
+    };
+    // The name typed: edited where it is.
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-cell-{}-{field}", rows[0]), cx)
+    });
+    assert!(window_has(cx, h, "lib-cell-input"), "a box, not the list");
+    assert!(
+        window_has(cx, h, "lib-cell-contacts"),
+        "Contacts… in the box"
+    );
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("Pierre Lanier - 1978", cx);
+        w.press("enter", cx);
+    });
+    assert_eq!(
+        value(cx, rows[0]),
+        Some(Cell::Text("Pierre Lanier - 1978".into()))
+    );
+    // Contacts… opens the list, its companies first.
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-cell-{}-{field}", rows[0]), cx)
+    });
+    act(cx, h, |w, cx| w.click("lib-cell-contacts", cx));
+    let fold = cleis_core::text::fold(&company);
+    assert!(
+        window_has(cx, h, &format!("lib-pick-company-{fold}")),
+        "the companies in the list"
+    );
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-pick-company-{fold}"), cx)
+    });
+    assert_eq!(value(cx, rows[0]), Some(Cell::Text(company.clone())));
+    // A company: its contacts under it; Change… opens the list.
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-company-{}-{field}", rows[1]), cx)
+    });
+    assert!(window_has(cx, h, "lib-company-card"), "its contacts");
+    let one = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.contacts
+            .iter()
+            .find(|c| cleis_core::text::fold(c.company.trim()) == fold)
+            .unwrap()
+            .id
+    });
+    assert!(window_has(cx, h, &format!("lib-company-contact-{one}")));
+    act(cx, h, |w, cx| {
+        w.click(format!("lib-company-contact-{one}"), cx)
+    });
+    let shown = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (s.tab, s.selected_contact)
+    });
+    assert_eq!(
+        shown,
+        (Tab::Contacts, Some(one)),
+        "a click opens the contact"
+    );
+}
+
+/// Mockup 82c (validated 15/12/2026, 12:52): rows of project tables with the same file
+/// number are one project: the link logo beside each, a click lists the others, a click on one
+/// opens it; their tasks are the project's.
+#[gpui_kit::test]
+fn projects_sharing_a_file_number(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let projects = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.kind == cleis_core::library::NodeKind::Table && n.meta.projects)
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    open_lib_page(cx, h, &app, projects);
+    let rows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let n = &s.library.nodes[&projects];
+            cleis_app::screens::lib_table::view_rows(
+                s,
+                projects,
+                n,
+                cleis_app::screens::lib_table::current_view(s, projects, n),
+            )
+        })
+    };
+    let first = rows(cx)[0];
+    let alone = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::page_blocks::same_project(s, first).len()
+    });
+    assert_eq!(alone, 1, "alone before");
+    // A copy keeps its number: the same project.
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{first}"), cx));
+    act(cx, h, |w, cx| w.click("lib-ticked-dup", cx));
+    let copy = rows(cx).into_iter().find(|r| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            *r != first && cleis_app::screens::page_blocks::same_project(s, first).contains(r)
+        })
+    });
+    let copy = copy.expect("the copy shares the number");
+    assert!(
+        window_has(cx, h, &format!("lib-same-{first}")),
+        "the link logo"
+    );
+    act(cx, h, |w, cx| w.click(format!("lib-same-{first}"), cx));
+    assert!(
+        window_has(cx, h, &format!("lib-same-to-{copy}")),
+        "the other row listed"
+    );
+    // A task of the copy is the project's: the first row's page lists it.
+    let task = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let k = cleis_core::Task {
+            space: s.vault.home_space(),
+            title: "Grading".into(),
+            page: Some(copy),
+            ..Default::default()
+        };
+        s.vault.put_task(&k).unwrap();
+        s.agenda.tasks.push(k.clone());
+        cx.notify();
+        k.id
+    });
+    let listed = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::lib_tasks::task_pages(s, first).contains(&copy)
+    });
+    assert!(
+        listed,
+        "the first row's tasks take in the copy's ({task:?})"
+    );
+    act(cx, h, |w, cx| w.click(format!("lib-same-to-{copy}"), cx));
+    let open = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open
+    });
+    assert_eq!(open, Some(copy), "a click opens the other row");
 }

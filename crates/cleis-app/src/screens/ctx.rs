@@ -1761,6 +1761,8 @@ pub fn menu_open(s: &Session) -> bool {
     let lt = &s.library.table;
     s.library.tasks.menu.is_some()
         || lt.pick.is_some()
+        || lt.company.is_some()
+        || lt.same_open.is_some()
         || lt.field_menu.is_some()
         || lt.filter_menu.is_some()
         || lt.view_menu.is_some()
@@ -3648,6 +3650,8 @@ impl CleisApp {
         {
             let lt = &mut s.library.table;
             lt.pick = None;
+            lt.company = None;
+            lt.same_open = None;
             lt.field_menu = None;
             lt.filter_menu = None;
             // Its Views submenu closes with it (09/12/2026).
@@ -3977,6 +3981,8 @@ impl CleisApp {
         let lt = &mut s.library.table;
         let lib_popup = s.library.tasks.menu.is_some()
             || lt.pick.is_some()
+            || lt.company.is_some()
+            || lt.same_open.is_some()
             || lt.field_menu.is_some()
             || lt.filter_menu.is_some()
             || lt.view_menu.is_some()
@@ -4026,6 +4032,8 @@ impl CleisApp {
             s.library.tasks.menu = None;
             let lt = &mut s.library.table;
             lt.pick = None;
+            lt.company = None;
+            lt.same_open = None;
             lt.field_menu = None;
             lt.filter_menu = None;
             // Its Views submenu closes with it (09/12/2026).

@@ -958,6 +958,8 @@ impl Cell {
                 crate::text::fold(v).as_str(),
                 "yes" | "oui" | "true" | "vrai" | "1" | "x"
             )),
+            // Mockup 82b: a name typed in a contact field (a brand, a company…).
+            FieldKind::Contact => Cell::Text(v.to_owned()),
             _ => return Err(BadCell),
         }))
     }

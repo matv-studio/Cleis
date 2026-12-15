@@ -76,6 +76,10 @@ pub struct TableUi {
     pub tick_drag: Option<(PageId, bool, PageId)>,
     /// Rows copied (Ctrl+C on ticked rows): pasted into another table by Ctrl+V.
     pub row_clip: Vec<PageId>,
+    /// Mockup 82b: the company of a contact field clicked (row, field, name): its contacts.
+    pub company: Option<(PageId, String, String)>,
+    /// Mockup 82c: the row whose link to the same project elsewhere is open.
+    pub same_open: Option<PageId>,
     /// What a right-click in a table aimed at (mockups 68c to 68e): the menu is the ctx's.
     pub ctx: Option<TableCtx>,
     /// The sideways scroll of each table's tabs (the wheel moves them too).
@@ -2382,13 +2386,49 @@ pub fn cell_view(
                     this.cell_tab(table, r, &tab_from, true, window, cx);
                 },
             ))
-            .child(Input::new(input).id("lib-cell-input").appearance(false))
+            .child(
+                Input::new(input)
+                    .id("lib-cell-input")
+                    .appearance(false)
+                    // Mockup 82b: a name typed in a contact field: the list a click away.
+                    .when(f.kind == FieldKind::Contact, |i| {
+                        let fid = fid.clone();
+                        i.suffix(
+                            div()
+                                .id("lib-cell-contacts")
+                                .px(px(6.))
+                                .py(px(1.))
+                                .rounded(RADIUS_SM)
+                                .bg(t.accent_soft)
+                                .text_color(t.accent_text)
+                                .text_size(TEXT_XS)
+                                .cursor_pointer()
+                                .child(tr("Contacts…"))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        if let Some(s) = this.session() {
+                                            s.library.table.cell = None;
+                                        }
+                                        this.open_pick(r, &fid, window, cx)
+                                    }),
+                                )
+                                .test_support(),
+                        )
+                    }),
+            )
             .into_any_element();
     }
     let picking = ui
         .pick
         .as_ref()
         .is_some_and(|p| p.row == r && p.field == f.id);
+    let company_open = ui
+        .company
+        .as_ref()
+        .filter(|(cr, cf, _)| *cr == r && *cf == f.id)
+        .map(|(_, _, name)| name.clone());
     let value = rn.cells.get(&f.id);
     let content: AnyElement = match &f.kind {
         // A value like the others (30/11/2026): its text, typed in place; its page only when
@@ -2410,13 +2450,20 @@ pub fn cell_view(
                 })
                 .child(
                     div()
-                        .flex_1()
+                        .flex_shrink(1.)
                         .min_w_0()
                         .font_weight(W_STRONG)
                         .when(!wrap, |d| d.truncate())
                         .when(wrap, |d| d.line_height(px(18.)).line_clamp(WRAP_LINES))
                         .child(title_of(&s.library, r)),
                 )
+                // Mockup 82c (remark of 12:52: the logo alone): the same project in other
+                // tables (the same file number); a click lists them.
+                .when_some(same_link(s, r, t, cx), |d, l| {
+                    // Kept clear of Open, shown at the cell's right on hover.
+                    d.child(l).when(!big, |d| d.pr(px(58.)))
+                })
+                .child(div().flex_1())
                 .when(!big, |d| {
                     d.child(
                         div()
@@ -2483,6 +2530,8 @@ pub fn cell_view(
             }
             _ => div().into_any_element(),
         },
+        // Mockup 82b: a person (its icon), a company of the contacts (its icon, tinted; a click
+        // lists its contacts), or a name typed (dashed; a click edits it in place).
         FieldKind::Contact => match value {
             Some(Cell::Contact(c)) => {
                 let name = s
@@ -2491,12 +2540,51 @@ pub fn cell_view(
                     .find(|x| x.id == *c)
                     .map(|x| x.display_name())
                     .unwrap_or_else(|| tr("Contact removed").into());
-                chip(t, Tone::Neutral, name, false).into_any_element()
+                chip(t, Tone::Neutral, name, false)
+                    .child(icon("user", 11., t.text_muted))
+                    .flex_row_reverse()
+                    .into_any_element()
             }
-            // A client who is not a contact (a brand…): its name as typed (D-154).
-            Some(Cell::Text(name)) if !name.is_empty() => {
-                chip(t, Tone::Neutral, name.clone(), false).into_any_element()
-            }
+            Some(Cell::Text(name)) if !name.is_empty() => match company_named(s, name) {
+                Some(co) => div()
+                    .id(SharedString::from(format!("lib-company-{r}-{}", f.id)))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(20.))
+                    .px(px(8.))
+                    .rounded(RADIUS_SM)
+                    .bg(t.accent_soft)
+                    .text_color(t.accent_text)
+                    .text_size(TEXT_XS)
+                    .font_weight(W_MEDIUM)
+                    .cursor_pointer()
+                    .child(icon("briefcase", 11., t.accent_text))
+                    .child(co)
+                    .on_click({
+                        let fid = f.id.clone();
+                        let name = name.clone();
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.open_company(r, &fid, &name, cx)
+                        })
+                    })
+                    .test_support()
+                    .into_any_element(),
+                None => div()
+                    .flex()
+                    .items_center()
+                    .h(px(20.))
+                    .px(px(8.))
+                    .rounded(RADIUS_SM)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(t.line_strong)
+                    .text_color(t.text_muted)
+                    .text_size(TEXT_XS)
+                    .child(name.clone())
+                    .into_any_element(),
+            },
             _ => div().into_any_element(),
         },
         FieldKind::Checkbox => {
@@ -2512,11 +2600,13 @@ pub fn cell_view(
             _ => div().into_any_element(),
         },
         FieldKind::Tasks => {
+            // Mockup 82c: the tasks of the rows that share its number count too.
+            let same = super::page_blocks::same_project(s, r);
             let (done, all) = s
                 .agenda
                 .tasks
                 .iter()
-                .filter(|k| k.page == Some(r))
+                .filter(|k| k.page.is_some_and(|p| same.contains(&p)))
                 .fold((0, 0), |(d, a), k| {
                     (d + usize::from(k.done.is_some()), a + 1)
                 });
@@ -2723,6 +2813,10 @@ pub fn cell_view(
                 | FieldKind::Created
                 | FieldKind::Edited
                 | FieldKind::AutoId { .. } => this.open_page(r, window, cx),
+                // Mockup 82b: a name typed (not a contact, not a company) edits in place.
+                FieldKind::Contact if this.session().is_some_and(|s| typed_contact(s, r, &fid)) => {
+                    this.edit_cell(r, &fid, window, cx)
+                }
                 FieldKind::Choice { .. }
                 | FieldKind::Multi { .. }
                 | FieldKind::Relation { .. }
@@ -2735,6 +2829,12 @@ pub fn cell_view(
         .when(picking && !big, |d| {
             d.child(popup_below_left(
                 picker(s, table, f, r, rn, space, t, cx),
+                px(ROW - 6.),
+            ))
+        })
+        .when_some(company_open, |d, name| {
+            d.child(popup_below_left(
+                crate::ui::drop_in(company_card(s, r, &f.id, &name, t, cx)),
                 px(ROW - 6.),
             ))
         })
@@ -3297,12 +3397,70 @@ fn picker(
             let mut k = 0;
             // Not in the contacts: the name typed is the value (a brand, a company…).
             let typed = p.query.read(cx).value().trim().to_owned();
+            // Mockup 82b: the companies of the contacts (their Company field) first.
+            let companies: Vec<(String, usize)> = companies(s)
+                .into_iter()
+                .filter(|(c, _)| q.is_empty() || cleis_core::text::fold(c).contains(&q))
+                .take(20)
+                .collect();
+            let head = |label: &'static str, name: &str| {
+                div()
+                    .h(px(24.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(icon(name, 11., t.text_faint))
+                    .child(tr(label))
+            };
+            if !companies.is_empty() {
+                list = list.child(head("Companies", "briefcase"));
+            }
+            for (co, n) in companies {
+                let fid = fid.clone();
+                let name = co.clone();
+                let act: NavAct = std::rc::Rc::new(move |this, _, cx| {
+                    this.set_cell(r, &fid, Some(Cell::Text(name.clone())), cx);
+                    this.close_pick(cx);
+                });
+                let sel = s.nav.line(Some(k), act.clone());
+                k += 1;
+                list = list.child(
+                    menu_item(
+                        format!("lib-pick-company-{}", cleis_core::text::fold(&co)),
+                        t,
+                        Some("briefcase"),
+                        co,
+                        false,
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .child(crate::i18n::plural(n, "{} contact", "{} contacts")),
+                    )
+                    .when(sel, |d| d.bg(t.surface_hover))
+                    .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
+                    .test_support(),
+                );
+            }
+            let mut people_head = false;
             // D-184: a contact found comes first (Enter takes it), the name typed after.
             let mut shown = 0;
             for c in &s.contacts {
                 let name = c.display_name();
-                if !q.is_empty() && !cleis_core::text::fold(&name).contains(&q) {
+                if !q.is_empty()
+                    && !cleis_core::text::fold(&name).contains(&q)
+                    && !cleis_core::text::fold(&c.company).contains(&q)
+                {
                     continue;
+                }
+                if !people_head {
+                    people_head = true;
+                    list = list.child(head("People", "users"));
                 }
                 shown += 1;
                 if shown > 40 {
@@ -3316,6 +3474,7 @@ fn picker(
                 });
                 let sel = s.nav.line(Some(k), act.clone());
                 k += 1;
+                let company = c.company.clone();
                 list = list.child(
                     menu_item(
                         format!("lib-pick-contact-{cid}"),
@@ -3324,6 +3483,15 @@ fn picker(
                         name,
                         false,
                     )
+                    .when(!company.is_empty(), |d| {
+                        d.child(div().flex_1()).child(
+                            div()
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_faint)
+                                .truncate()
+                                .child(company),
+                        )
+                    })
                     .when(sel, |d| d.bg(t.surface_hover))
                     .on_click(cx.listener(move |this, _, w, cx| act(this, w, cx)))
                     .test_support(),
@@ -4584,6 +4752,33 @@ impl CleisApp {
         });
         if let Some(s) = self.session() {
             s.toast = Some(crate::i18n::plural(n, "{} row pasted", "{} rows pasted").into());
+        }
+        cx.notify();
+    }
+
+    /// Mockup 82b: a company in a contact field clicked: its contacts under it (again: closed).
+    pub fn open_company(&mut self, r: PageId, field: &str, name: &str, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let ui = &mut s.library.table;
+        ui.company = match &ui.company {
+            Some((cr, cf, _)) if *cr == r && cf == field => None,
+            _ => Some((r, field.to_owned(), name.to_owned())),
+        };
+        ui.pick = None;
+        cx.notify();
+    }
+
+    /// Mockup 82b: the Contacts tab, searched for the company's name.
+    pub fn company_in_contacts(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab(crate::app::Tab::Contacts, None, cx);
+        if let Some(s) = self.session() {
+            s.library.table.company = None;
+            s.contacts_ui.filter = super::contacts::ContactFilter::All;
+            s.contacts_ui.query = name.to_owned();
+            if let Some(st) = s.contacts_ui.search.clone() {
+                let v = name.to_owned();
+                st.update(cx, |st, cx| st.set_value(v, window, cx));
+            }
         }
         cx.notify();
     }
@@ -6525,4 +6720,211 @@ fn paste_target(s: &Session) -> Option<PageId> {
         .filter(|(_, n)| n.meta.parent == Some(open))
         .map(|(id, _)| *id)
         .find(|p| is_table(*p))
+}
+
+/// Mockup 82c: the link of a project that other tables have too (its file number): the logo,
+/// its tooltip naming them; a click lists the rows, a click on one opens it.
+fn same_link(s: &Session, r: PageId, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let same = super::page_blocks::same_project(s, r);
+    if same.len() < 2 {
+        return None;
+    }
+    let others: Vec<(PageId, String, String)> = same[1..]
+        .iter()
+        .filter_map(|o| {
+            let n = s.library.nodes.get(o)?;
+            let table = n.meta.parent?;
+            Some((*o, title_of(&s.library, *o), title_of(&s.library, table)))
+        })
+        .collect();
+    let names = others
+        .iter()
+        .map(|(_, _, tb)| tb.clone())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let open = s.library.table.same_open == Some(r);
+    let mut el = div().relative().flex_none().child(
+        div()
+            .id(SharedString::from(format!("lib-same-{r}")))
+            .size(px(20.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(crate::ui::RADIUS_ROW)
+            .cursor_pointer()
+            .when(open, |d| d.bg(t.accent_soft))
+            .hover(|d| d.bg(t.surface_hover))
+            .child(icon("link", 12., t.accent_text))
+            .when(!open, |d| d.tooltip(tip(crate::trf!("Also in {}", names))))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if let Some(s) = this.session() {
+                    let ui = &mut s.library.table;
+                    ui.same_open = if ui.same_open == Some(r) {
+                        None
+                    } else {
+                        Some(r)
+                    };
+                }
+                cx.notify();
+            }))
+            .test_support(),
+    );
+    if open {
+        let mut m = menu_box(t).relative().w(px(280.));
+        for (o, title, table) in others {
+            m = m.child(
+                menu_item(format!("lib-same-to-{o}"), t, Some("table"), table, false)
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .text_color(t.text_faint)
+                            .truncate()
+                            .child(title),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        if let Some(s) = this.session() {
+                            s.library.table.same_open = None;
+                        }
+                        this.open_page(o, window, cx)
+                    }))
+                    .test_support(),
+            );
+        }
+        el = el.child(popup_below_left(crate::ui::drop_in(m), px(20.)));
+    }
+    Some(el.into_any_element())
+}
+
+/// Mockup 82b: a company's contacts, under its value: a click opens one; Show them in
+/// Contacts; Change… opens the list.
+fn company_card(
+    s: &Session,
+    r: PageId,
+    field: &str,
+    name: &str,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Stateful<Div> {
+    let f = cleis_core::text::fold(name);
+    let people: Vec<_> = s
+        .contacts
+        .iter()
+        .filter(|c| cleis_core::text::fold(c.company.trim()) == f)
+        .collect();
+    let mut list = div()
+        .id("lib-company-list")
+        .flex()
+        .flex_col()
+        .max_h(px(260.))
+        .overflow_y_scroll();
+    for c in &people {
+        let id = c.id;
+        list = list.child(
+            menu_item(
+                format!("lib-company-contact-{id}"),
+                t,
+                None,
+                c.display_name(),
+                false,
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(c.job_title.clone()),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(s) = this.session() {
+                    s.library.table.company = None;
+                }
+                this.show_contact(id, window, cx)
+            }))
+            .test_support(),
+        );
+    }
+    let (fid, co) = (field.to_owned(), name.to_owned());
+    menu_box(t)
+        .relative()
+        .w(px(300.))
+        .id("lib-company-box")
+        .child(
+            div()
+                .id("lib-company-card")
+                .h(px(34.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(icon("briefcase", 14., t.accent_text))
+                .child(div().font_weight(W_STRONG).child(name.to_owned()))
+                .child(div().flex_1())
+                .child(div().text_size(TEXT_XS).text_color(t.text_faint).child(
+                    crate::i18n::plural(people.len(), "{} contact", "{} contacts"),
+                ))
+                .test_support(),
+        )
+        .child(div().h(px(1.)).my(px(2.)).bg(t.line))
+        .child(list)
+        .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+        .child(
+            menu_item(
+                "lib-company-show",
+                t,
+                Some("filter"),
+                tr("Show them in Contacts"),
+                false,
+            )
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.company_in_contacts(&co, window, cx)),
+            )
+            .test_support(),
+        )
+        .child(
+            menu_item("lib-company-change", t, Some("pen"), tr("Change…"), false)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(s) = this.session() {
+                        s.library.table.company = None;
+                    }
+                    this.open_pick(r, &fid, window, cx)
+                }))
+                .test_support(),
+        )
+        .on_click(|_, _, cx| cx.stop_propagation())
+}
+
+/// Mockup 82b: the companies of the contacts (their Company field, the same name once, case
+/// and accents aside), with how many contacts each has, by name.
+pub fn companies(s: &Session) -> Vec<(String, usize)> {
+    let mut seen: BTreeMap<String, (String, usize)> = BTreeMap::new();
+    for c in &s.contacts {
+        let name = c.company.trim();
+        if name.is_empty() {
+            continue;
+        }
+        seen.entry(cleis_core::text::fold(name))
+            .or_insert_with(|| (name.to_owned(), 0))
+            .1 += 1;
+    }
+    seen.into_values().collect()
+}
+
+/// Mockup 82b: the company a value names (as written in the contacts), if any.
+pub fn company_named(s: &Session, name: &str) -> Option<String> {
+    let f = cleis_core::text::fold(name.trim());
+    s.contacts
+        .iter()
+        .find(|c| !c.company.trim().is_empty() && cleis_core::text::fold(c.company.trim()) == f)
+        .map(|c| c.company.trim().to_owned())
+}
+
+/// Mockup 82b: the contact field of row `r` holds a name typed (not a contact, not a company).
+fn typed_contact(s: &Session, r: PageId, field: &str) -> bool {
+    match s.library.nodes.get(&r).and_then(|n| n.cells.get(field)) {
+        Some(Cell::Text(t)) => !t.trim().is_empty() && company_named(s, t).is_none(),
+        _ => false,
+    }
 }

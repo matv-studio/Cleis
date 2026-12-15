@@ -3363,6 +3363,47 @@ pub fn library_shot(
                                 gpui_kit::px(0.),
                             ));
                         }
+                        // Mockup 82b: a company and a name typed as clients; the company's
+                        // contacts open.
+                        "contact-field" | "contact-company" => {
+                            let rows = super_rows(s, p);
+                            let co = crate::screens::lib_table::companies(s)
+                                .into_iter()
+                                .max_by_key(|(_, n)| *n)
+                                .map(|(c, _)| c);
+                            if let (Some(a), Some(b), Some(co)) = (rows.first(), rows.get(1), co) {
+                                let (a, b) = (*a, *b);
+                                app.set_cell(
+                                    a,
+                                    "client",
+                                    Some(cleis_core::library::Cell::Text(co.clone())),
+                                    cx,
+                                );
+                                app.set_cell(
+                                    b,
+                                    "client",
+                                    Some(cleis_core::library::Cell::Text(
+                                        "Pierre Lanier - 1977".into(),
+                                    )),
+                                    cx,
+                                );
+                                if other == "contact-company" {
+                                    app.open_company(a, "client", &co, cx);
+                                }
+                            }
+                        }
+                        // Mockup 82c: a copy of the first row (its number kept), the link open.
+                        "same-number" => {
+                            let first = super_rows(s, p).first().copied();
+                            if let Some(r) = first {
+                                s.library.table.ticked =
+                                    Some((p, std::collections::BTreeSet::from([r]), Some(r)));
+                                app.duplicate_ticked(p, cx);
+                                if let Some(s) = app.session() {
+                                    s.library.table.same_open = Some(r);
+                                }
+                            }
+                        }
                         "social-columns" => s.library.table.settings = Some(p),
                         // Mockups 68f, 68g: the filter's next days and months; the text's menu.
                         "social-filter" => s.library.table.filter_menu = Some(p),

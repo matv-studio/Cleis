@@ -3733,7 +3733,11 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   `outside.place` et envoyé (Graph `location`, Google `location`) ; l'empreinte ne le compte
   que s'il est tapé (les empreintes déjà envoyées ne changent pas). Un événement d'un calendrier
   en lecture seule reste comme avant (rien à modifier). La carte de My Tasks (panneau de
-  droite, tâche ouverte dans la liste) n'est pas concernée.
+  droite, tâche ouverte dans la liste) n'est pas concernée. Remarque de 13:54 : la carte reste
+  condensée comme avant (avec le numéro de dossier du projet, `project_no`) ; le crayon en haut
+  à droite (`detail-edit`) la déroule en mode édition (`AgendaUi::card_editing`), ✓
+  (`detail-edit-done`) enregistre ce qui est ouvert et la replie ; une autre carte ouverte la
+  replie aussi.
 
 - **D-278 (15/12/2026, demande de 12:52) — Lignes cochées d'un tableau.** Bouton appuyé sur la
   case d'une ligne puis glissé : toutes les lignes entre la première et celle sous le pointeur
@@ -3751,6 +3755,29 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ouverte d'un lecteur, emplacement choisi…) en accent pâle (`accent_soft`) au lieu du gris ;
   lignes de propriété grises au survol et cerclées d'accent ouvertes (carte du calendrier,
   D-277). Reste à passer écran par écran ce qui garde un gris fait à la main.
+
+- **D-280 (15/12/2026, maquette 82b validée à 12:52) — Contact, entreprise ou nom tapé dans un
+  champ Contact.** Une valeur du champ est une personne (lien au contact, icône), une entreprise
+  (un nom trouvé dans le champ Company d'au moins un contact, puce d'accent) ou un nom tapé
+  (pointillés). Le nom tapé s'édite sur place (`edit_cell`, `Cell::parse` accepte maintenant le
+  texte pour un champ Contact) ; « Contacts… » dans la boîte ouvre la liste. La liste montre
+  d'abord les entreprises (`lib_table::companies`, nombre de contacts), puis les personnes avec
+  leur entreprise. Un clic sur une entreprise montre ses contacts (`company_card` : un clic ouvre
+  le contact, « Show them in Contacts » cherche son nom dans Contacts, « Change… » rouvre la
+  liste). L'entreprise est gardée comme texte (`Cell::Text`) et reconnue au dessin
+  (`company_named`), sans nouvelle sorte de valeur (format partagé inchangé) : elle ne suit donc
+  pas un renommage de l'entreprise dans les contacts (la valeur repasse alors en nom tapé).
+  Pas encore porté au client de Billing ni aux personnes du formulaire de tâche.
+
+- **D-281 (15/12/2026, maquette 82c validée à 12:52 avec remarques) — Projets qui partagent un
+  numéro de dossier.** Deux lignes de tableaux de projets du même endroit (même organisation, ou
+  le coffre) au même numéro (`number_in`) sont un seul projet (`page_blocks::same_project`,
+  index recalculé à chaque changement de page par `LIB_GEN`, bumpé dans `Node::refresh`). Leurs
+  tâches sont communes : bloc Tasks, colonne Tasks, `task_pages`. À côté du titre, le logo de
+  lien seul (pas de nombre, remarque de 12:52), info-bulle « Also in … » ; un clic liste les
+  autres lignes avec leur tableau, un clic sur une ligne l'ouvre. Une tâche reste rattachée à la
+  ligne où elle a été créée : un numéro changé emmène les tâches de sa ligne et laisse celles de
+  l'autre (pas de question posée). Lien avec Reelin par Seamline : prévu (S-05), pas codé.
 
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).

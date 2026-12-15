@@ -54,6 +54,8 @@ impl Node {
     }
     /// Reads the document again (after a change, a merge, an undo).
     pub fn refresh(&mut self) {
+        // Mockup 82c: what is worked out from every page (projects sharing a number) is redone.
+        super::page_blocks::LIB_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.meta = self.doc.meta_info();
         self.blocks = self.doc.blocks();
         if self.meta.kind == NodeKind::Table {
