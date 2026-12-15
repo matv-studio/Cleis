@@ -6,7 +6,7 @@
 #   an interactive scheduled task "Cleis build window" (the SSH session has no desktop).
 param([Parameter(Mandatory)] [string] $Log, [Parameter(Mandatory)] [string] $Script, [string] $Arguments = '', [string] $Watch = '')
 $cmd = "cmd /v:on /c powershell -NoProfile -ExecutionPolicy Bypass -File `"$Script`" $Arguments > `"$Log`" 2>&1 & echo fin !ERRORLEVEL! >> `"$Log`""
-$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = 'C:\MATV_LOCAL\_Interne\_ci' }
+$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = 'C:\MATV_LOCAL\_Interne\_Tools\_ci' }
 "process $($r.ProcessId) (return $($r.ReturnValue)) -> $Log"
 if ($Watch) {
   # watch.ps1 copied aside: the build checks the depot out at the tag, scripts included.

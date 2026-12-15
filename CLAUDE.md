@@ -62,7 +62,7 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   sous `MATV_LOCAL/_Outils`). Scripts du dépôt `tools/local/` (`check.ps1`, `release.ps1`,
   `win-build.ps1`, `mac-package.sh` sur l'iMac, `detach.ps1` : hors de la
   session SSH), lancés par Claude depuis sa machine virtuelle sur le PC : `ssh -i ~/.ssh/claude_ed25519
-  matv@192.168.5.32` (clé : `C:\MATV_LOCAL\_Interne\_ci\ssh\`, à copier dans `~/.ssh`, `chmod 600`).
+  matv@192.168.5.32` (clé : `C:\MATV_LOCAL\_Interne\_Tools\_ci\ssh\`, à copier dans `~/.ssh`, `chmod 600`).
   Session dans le cloud : par `device_bash` (machine virtuelle du PC, clé déjà dans `~/.ssh`), qui
   joint aussi l'iMac en direct (`montagealunitesimac20219@192.168.5.41`).
   Ordre : notes **en anglais seulement** (D-86) dans `docs/notes/vX.Y.Z.md`, commit « Version », CI
@@ -81,7 +81,7 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   (`depot\`, `versions\vX.Y.Z\` avec `dist\` et `release.log`, `checks\<sha>\`, `scripts\`, `_obso\`) ;
   le journal d'un `detach.ps1` va dans ce dossier (`versions\vX.Y.Z\release.log`,
   `checks\<sha>\run.log`) ; `tools/local/tidy.ps1 [-App Cleis|Seamline] [-WhatIf]` range ce qui traîne
-  (déplace seulement), copie dans `_ci\tidy.ps1`.
+  (déplace seulement), copie dans `_Tools\_ci\tidy.ps1` (outils communs du PC : `C:\MATV_LOCAL\_Interne\_Tools\_ci`, `ssh\`, scripts réseau et WSL ; l'ancien `_Interne\_ci` n'existe plus).
   Secours GitHub : `tag.yml` avec `-F 'inputs[build]=true'`, ou `release.yml` en dispatch
   (`inputs[macos]`, `inputs[only]`). Fichiers d'une version : D-108. Notes à corriger après coup :
   `notes.yml`. Secret Google des builds locaux : `_Outils/secrets/cleis.env` (posé par l'utilisateur,

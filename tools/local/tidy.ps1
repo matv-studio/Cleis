@@ -5,7 +5,7 @@
 #   checks\<sha>\     a commit's tests (check.ps1): run.log, windows.log, mac.log, build.log
 #   scripts\          the viewer (watch.ps1) and the scripts written for a run
 #   _obso\            what was left aside (old tries, expired builds, anything not recognised)
-# Shared machine tools stay in C:\MATV_LOCAL\_Interne\_ci (ssh\, detach, network scripts).
+# Shared machine tools live in C:\MATV_LOCAL\_Interne\_Tools\_ci (ssh\, network and WSL scripts).
 # Moves only, never deletes. Runs again at any time: it tidies the old place (_ci\<app>) and the
 # strays left in the new one.
 # Usage: tidy.ps1 [-App Cleis|Seamline|All] [-WhatIf]
