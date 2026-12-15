@@ -11,7 +11,7 @@
 param([string] $Sdk = 'C:\MATV_LOCAL\_Outils\android-sdk', [switch] $WhatIf)
 $ErrorActionPreference = 'Stop'
 $Ndk = '28.2.13676358'
-$Packages = @('platform-tools', 'platforms/android-36', 'build-tools@36.0.0', "ndk@$Ndk")
+$Packages = @('platform-tools', 'platforms/android-36', 'build-tools/36.0.0', "ndk/$Ndk")
 $Targets = @('aarch64-linux-android', 'armv7-linux-androideabi', 'x86_64-linux-android')
 
 function Step($what, [scriptblock] $do) {
