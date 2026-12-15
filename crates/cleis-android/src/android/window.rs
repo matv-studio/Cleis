@@ -1409,6 +1409,10 @@ impl PlatformWindow for AndroidPlatformWindow {
                 Pending { start_x: f32, start_y: f32 },
                 /// Finger has moved beyond the threshold — we are scrolling.
                 Scrolling { prev_x: f32, prev_y: f32 },
+                /// Cleis (D-282, 15/12/2026): a sideways drag is a drag, not a scroll — the
+                /// press was given at its start, the moves follow, the lift ends it (a row's
+                /// swipe actions, 78g).
+                Dragging,
             }
 
             let state = Mutex::new(TouchState::Idle);
@@ -1474,7 +1478,33 @@ impl PlatformWindow for AndroidPlatformWindow {
                                 let dy = logical_y - start_y;
                                 let distance = (dx * dx + dy * dy).sqrt();
 
-                                if distance > SCROLL_SLOP {
+                                if distance > SCROLL_SLOP && dx.abs() > dy.abs() * 1.5 {
+                                    *ts = TouchState::Dragging;
+                                    ms.has_pending_scroll = false;
+                                    drop(ms);
+                                    let start = gpui::point(gpui::px(start_x), gpui::px(start_y));
+                                    let mut guard = cb.lock();
+                                    let _ = guard(gpui::PlatformInput::MouseDown(
+                                        gpui::MouseDownEvent {
+                                            button: gpui::MouseButton::Left,
+                                            position: start,
+                                            modifiers,
+                                            click_count: 1,
+                                            first_mouse: false,
+                                        },
+                                    ));
+                                    let _ = guard(gpui::PlatformInput::MouseMove(
+                                        gpui::MouseMoveEvent {
+                                            position: gpui::point(
+                                                gpui::px(logical_x),
+                                                gpui::px(logical_y),
+                                            ),
+                                            modifiers,
+                                            pressed_button: Some(gpui::MouseButton::Left),
+                                        },
+                                    ));
+                                    return;
+                                } else if distance > SCROLL_SLOP {
                                     // Promote to scrolling — accumulate the
                                     // first scroll delta from the start pos.
                                     *ts = TouchState::Scrolling {
@@ -1509,6 +1539,7 @@ impl PlatformWindow for AndroidPlatformWindow {
                                 }
                                 ms.has_pending_scroll = true;
                             }
+                            TouchState::Dragging => {}
                             TouchState::Idle => {
                                 // Spurious move without a preceding down — ignore.
                             }
@@ -1601,6 +1632,15 @@ impl PlatformWindow for AndroidPlatformWindow {
                                 }));
                                 // MouseUp for interactive screens (Animations
                                 // drag-to-throw, Shaders touch release).
+                                let _ = guard(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                                    button: gpui::MouseButton::Left,
+                                    position,
+                                    modifiers,
+                                    click_count: 1,
+                                }));
+                            }
+                            TouchState::Dragging => {
+                                let mut guard = cb.lock();
                                 let _ = guard(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
                                     button: gpui::MouseButton::Left,
                                     position,
