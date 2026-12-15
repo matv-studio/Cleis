@@ -265,11 +265,11 @@ pub fn area<E: InteractiveElement + ParentElement + IntoElement>(
         )
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|this, _, _, cx| end(this, cx)),
+            cx.listener(|this, _, window, cx| end_in(this, window, cx)),
         )
         .on_mouse_up_out(
             MouseButton::Left,
-            cx.listener(|this, _, _, cx| end(this, cx)),
+            cx.listener(|this, _, window, cx| end_in(this, window, cx)),
         );
     if let Some(r) = shown {
         el = el.child(r);
@@ -286,6 +286,21 @@ fn near_edge(window: &gpui_kit::Window, p: gpui_kit::Point<gpui_kit::Pixels>) ->
         || f32::from(p.y) < e
         || f32::from(size.width - p.x) < e
         || f32::from(size.height - p.y) < e
+}
+
+/// The mouse let go over the window: a rectangle drawn gives the keyboard to the window, so that
+/// Ctrl+C, Delete… reach what it picked (request of 15/12/2026, 11:40: blocks picked in the
+/// Library were not copied, the box left had the keyboard).
+fn end_in(this: &mut CleisApp, window: &mut gpui_kit::Window, cx: &mut Context<CleisApp>) {
+    let drawn = this
+        .session()
+        .and_then(|s| s.marquee.as_ref())
+        .is_some_and(|m| m.moved);
+    end(this, cx);
+    if drawn && let Some(s) = this.session() {
+        let f = s.main_focus.clone();
+        window.focus(&f, cx);
+    }
 }
 
 /// The mouse let go. The click that follows a rectangle (on the empty spot) is not a click:

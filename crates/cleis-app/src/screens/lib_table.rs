@@ -2777,7 +2777,7 @@ pub fn choice_chip(t: &Tokens, o: &Choice) -> Div {
         .gap(px(6.))
         .text_size(TEXT_SM)
         .when(matches!(tone, Tone::Warn), |d| d.text_color(t.warning_text))
-        .child(div().size(px(6.)).rounded_full().bg(dot))
+        .child(crate::ui::colour_mark(dot))
         .child(o.label.clone())
 }
 
@@ -5219,18 +5219,7 @@ impl CleisApp {
         let Some(f) = tn.fields.iter().find(|f| f.id == field).cloned() else {
             return;
         };
-        let text = match f.kind {
-            FieldKind::Title => rn.meta.title.clone(),
-            FieldKind::Money { .. } => match rn.cells.get(field) {
-                Some(Cell::Money(m)) => format!("{:.2}", m.cents as f64 / 100.),
-                _ => String::new(),
-            },
-            _ => rn
-                .cells
-                .get(field)
-                .map(|c| c.display(&f.kind))
-                .unwrap_or_default(),
-        };
+        let text = cell_text(s, row, field).unwrap_or_default();
         let st = cx.new(|cx| InputState::new(window, cx));
         st.update(cx, |i, cx| {
             i.set_value(text.clone(), window, cx);
@@ -6312,4 +6301,24 @@ impl CleisApp {
             self.lib_change(table, |d| d.put_field(&f), cx);
         }
     }
+}
+
+/// The text a value's box opens with (`edit_cell`); Ctrl+Z in a box still holding it is the
+/// table's Ctrl+Z (request of 15/12/2026, 11:40: a row just added was not taken back).
+pub fn cell_text(s: &Session, row: PageId, field: &str) -> Option<String> {
+    let rn = s.library.nodes.get(&row)?;
+    let tn = rn.meta.parent.and_then(|p| s.library.nodes.get(&p))?;
+    let f = tn.fields.iter().find(|f| f.id == field)?;
+    Some(match f.kind {
+        FieldKind::Title => rn.meta.title.clone(),
+        FieldKind::Money { .. } => match rn.cells.get(field) {
+            Some(Cell::Money(m)) => format!("{:.2}", m.cents as f64 / 100.),
+            _ => String::new(),
+        },
+        _ => rn
+            .cells
+            .get(field)
+            .map(|c| c.display(&f.kind))
+            .unwrap_or_default(),
+    })
 }

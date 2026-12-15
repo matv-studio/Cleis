@@ -710,6 +710,18 @@ pub mod subs {
     }
 }
 
+/// A colour mark (request of 15/12/2026, 12:02, mockup 82a): a rounded bar, 12 × 7, in place of
+/// the dots that showed a label's, a trade's, a calendar's or a choice's colour. States (online,
+/// unread, a tone) keep their round dot.
+pub fn colour_mark(c: Hsla) -> Div {
+    div()
+        .w(px(12.))
+        .h(px(7.))
+        .flex_none()
+        .rounded(px(2.5))
+        .bg(c)
+}
+
 /// `.row`: label on the left, controls on the right, divider above (except the first).
 pub fn row(t: &Tokens, first: bool) -> Div {
     div()

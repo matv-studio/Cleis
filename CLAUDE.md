@@ -839,3 +839,7 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Listes des étiquettes et métiers (D-273) : dans `contacts::tag_box` ; ids `make-label` /
   `make-trade`, `pick-label-<nom>`, `more-label-<nom>` (survol de la ligne avant le clic) ;
   Entrée par `KeyNav::is_for` sinon le nom tapé ; démo `--menu contact-trade-menu`.
+- Métiers et étiquettes d'une fiche (D-276) : `contacts::tag_box` ; ids `<label|trade>-<nom>`
+  (puce, glissable), `un<label|trade>-<nom>` (croix, survol de la puce avant), `<mot>-more`,
+  `<mot>-title` (dépli et cible du glisser) ; démo `--menu contact-trades` (trop de métiers).
+  Marque de couleur : `ui::colour_mark` (jamais un rond pour une couleur).

@@ -6257,18 +6257,25 @@ fn library_pages_and_tables(cx: &mut TestAppContext) {
         assert_eq!(o.tone.as_deref(), Some("danger"));
     });
     act(cx, h, |w, cx| w.click("lib-table-settings", cx));
-    // A row: its title typed, a status picked, a due date, an amount.
-    act(cx, h, |w, cx| w.click("lib-row-new", cx));
-    act(cx, h, |w, cx| {
-        w.input("Site redesign", cx);
-        w.press("enter", cx);
-    });
     let rows = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {
             let Phase::Main(s) = &a.phase else { panic!() };
             cleis_app::screens::library::rows_of(&s.library, table)
         })
     };
+    // Request of 15/12/2026, 11:40: a row added, Ctrl+Z at once in its title's box takes it
+    // back.
+    let before = rows(cx).len();
+    act(cx, h, |w, cx| w.click("lib-row-new", cx));
+    assert_eq!(rows(cx).len(), before + 1);
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(rows(cx).len(), before, "Ctrl+Z took the new row back");
+    // A row: its title typed, a status picked, a due date, an amount.
+    act(cx, h, |w, cx| w.click("lib-row-new", cx));
+    act(cx, h, |w, cx| {
+        w.input("Site redesign", cx);
+        w.press("enter", cx);
+    });
     let row = rows(cx)[0];
     let today = cleis_app::screens::agenda::today();
     act(cx, h, |w, cx| w.click(format!("lib-cell-{row}-status"), cx));
@@ -13342,6 +13349,58 @@ fn overdue_tasks_of_two_working_days_then_see_all(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, &format!("task-{old}")), "folded again");
 }
 
+/// Mockup 82a: a label dragged onto Trades becomes a trade on every contact; × over a chip
+/// takes it off this contact.
+#[gpui_kit::test]
+fn label_dragged_to_trades_on_every_contact(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    let (camille, label) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let c = s
+            .contacts
+            .iter()
+            .find(|c| c.given == "Camille" && !c.labels.is_empty())
+            .unwrap();
+        (c.id, c.labels.iter().next().unwrap().clone())
+    });
+    let with_label = |cx: &mut TestAppContext, trade: bool| {
+        let label = label.clone();
+        app.read_with(cx, move |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.contacts
+                .iter()
+                .filter(|c| {
+                    if trade {
+                        c.trades.contains(&label)
+                    } else {
+                        c.labels.contains(&label)
+                    }
+                })
+                .count()
+        })
+    };
+    let before = with_label(cx, false);
+    assert!(before > 0);
+    act(cx, h, |w, cx| contact_click(w, format!("c-{camille}"), cx));
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "contact-body",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-3000.))),
+            cx,
+        )
+    });
+    act(cx, h, |w, cx| {
+        w.drag_to(format!("label-{label}"), "trade-title", cx)
+    });
+    assert_eq!(with_label(cx, false), 0, "no contact keeps the label");
+    assert_eq!(with_label(cx, true), before, "every one has the trade");
+    // × over the chip: this contact only.
+    act(cx, h, |w, cx| w.hover(format!("trade-{label}"), cx));
+    act(cx, h, |w, cx| w.click(format!("untrade-{label}"), cx));
+    assert_eq!(with_label(cx, true), before - 1);
+}
+
 /// Request of 15/12/2026, 11:21: the settings that open the vault or its places lock with the
 /// tabs, and open with them.
 #[gpui_kit::test]
@@ -18328,6 +18387,29 @@ fn rectangle_keeps_its_corner_while_the_page_scrolls(cx: &mut TestAppContext) {
         "the first corner stayed on line 1"
     );
     assert!(now.len() > 4, "more lines below: {}", now.len());
+    // Request of 15/12/2026, 11:40: let go, the blocks picked are copied by Ctrl+C to the
+    // system's clipboard (the keyboard came back to the window).
+    let up = at + gpui_kit::point(gpui_kit::px(2.), gpui_kit::px(0.));
+    act(cx, h, move |w, cx| {
+        w.dispatch_event(
+            gpui_kit::MouseUpEvent {
+                position: up,
+                button: MouseButton::Left,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+    });
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new()));
+    act(cx, h, |w, cx| w.press("ctrl-c", cx));
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default();
+    assert!(!copied.trim().is_empty(), "the blocks' text copied");
 }
 
 /// 13/12/2026 (user's request): a picture cut then pasted comes back as a picture, not as a

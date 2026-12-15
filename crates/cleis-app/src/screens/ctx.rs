@@ -466,7 +466,7 @@ fn work_menu(
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .when_some(dot, |d, c| d.child(div().size(px(9.)).rounded_full().bg(c)))
+                            .when_some(dot, |d, c| d.child(crate::ui::colour_mark(c)))
                             .child(label),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {

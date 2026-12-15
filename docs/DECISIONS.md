@@ -3693,6 +3693,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   les autres, puis « Show the last two working days » les replie (`AgendaUi::all_late`, compte
   `late_hidden`).
 
+- **D-275 (15/12/2026, demande de 11:40) — Carte survolée, copie des blocs, Ctrl+Z d'une
+  ligne.** Une carte du calendrier sous le pointeur prend sa couleur : bord à 50 % et fond un peu
+  plus teinté (`card_hover`), moins que la carte ouverte à droite. Un rectangle de sélection
+  fini rend le clavier à la fenêtre (`marquee::end_in`) : Ctrl+C copie alors les blocs choisis
+  dans le presse-papier du système (Markdown), comme Suppr ou Ctrl+D. Ctrl+Z dans la boîte d'une
+  valeur ouverte et pas encore changée (le titre d'une ligne qui vient d'être ajoutée) est le
+  Ctrl+Z du tableau : la boîte se ferme, la ligne repart (`lib_table::cell_text`).
+
+- **D-276 (15/12/2026, maquette 82a validée à 12:13, remarque de 12:15) — Métiers et
+  étiquettes d'un contact ; marques de couleur.** En bas de la fiche, Trades puis Labels : deux
+  lignes au plus (largeur estimée des puces, 5,8 px par lettre), le reste derrière « +N » ; un
+  clic sur le titre (ou sur +N) déroule tout, un autre replie (`ContactsUi::tags_open`) ; le
+  nombre et la flèche ne se montrent que s'il y a quelque chose à replier. La croix ne prend plus
+  de place à côté de chaque puce : un rond de 16 px sur son coin, au survol. Une puce glissée
+  sur l'autre boîte change ce nom d'étiquette en métier (ou l'inverse) sur tous les contacts
+  qui l'ont, couleur comprise (`DraggedTag`, `rename_contact_label`, un Ctrl+Z) : une retouche
+  rapide des étiquettes, qui prépare les contacts synchronisés d'une entreprise (leurs
+  catégories arrivent en étiquettes). Les points de couleur (étiquettes, métiers, calendriers,
+  comptes, choix d'un tableau) deviennent des barres arrondies 12 × 7 (`ui::colour_mark`) ; les
+  points d'état (en ligne, non lu, ton) et les pastilles des palettes restent ronds.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

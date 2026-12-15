@@ -64,6 +64,8 @@ pub enum ContactMenu {
 #[derive(Default)]
 pub struct ContactsUi {
     pub filter: ContactFilter,
+    /// Mockup 82a: the Trades and Labels boxes unfolded (all their chips, not two lines).
+    pub tags_open: (bool, bool),
     /// The label whose menu is open (mockup 71c).
     pub label_aim: Option<String>,
     /// The field asked about before it is deleted (10/12/2026).
@@ -247,9 +249,7 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
             .cursor_pointer()
             .hover(|d| d.bg(t.surface_hover))
             .child(crate::ui::tick_box(t, on))
-            .when_some(dot, |d, c| {
-                d.child(div().size(px(8.)).flex_none().rounded_full().bg(c))
-            })
+            .when_some(dot, |d, c| d.child(crate::ui::colour_mark(c)))
             .child(div().flex_1().truncate().child(label))
             .child(
                 div()
@@ -1099,7 +1099,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                         .w(px(16.))
                         .flex()
                         .justify_center()
-                        .child(div().size(px(8.)).rounded_full().bg(dot)),
+                        .child(crate::ui::colour_mark(dot)),
                 )
                 .child(
                     div()
@@ -3011,44 +3011,121 @@ fn tag_box(
     } else {
         c.labels.iter().cloned().collect()
     };
-    let mut labels = div().flex().flex_wrap().items_center().gap(px(4.));
-    for l in keys {
+    // Mockup 82a (validated 15/12/2026, 12:13): two lines at most, "+N" for the rest, the title
+    // unfolds them all; × over a chip's corner under the pointer; a chip dragged onto the other
+    // box moves that name there on every contact.
+    let unfolded = if trade {
+        ui.tags_open.0
+    } else {
+        ui.tags_open.1
+    };
+    let avail = f32::from(crate::ui::panel_width(s, "contacts-inspector", INSPECTOR_W)) - 44.;
+    let width = |l: &str| name_of(l).chars().count() as f32 * 5.8 + 16.;
+    let (mut line, mut x, mut fit) = (1, 0f32, 0usize);
+    for l in &keys {
+        let w = width(l);
+        if x > 0. && x + w > avail {
+            line += 1;
+            x = 0.;
+        }
+        // The second line keeps room for "+N" and "+".
+        if line > 2 || (line == 2 && x + w > avail - 70.) {
+            break;
+        }
+        x += w + 6.;
+        fit += 1;
+    }
+    let folded = !unfolded && fit < keys.len();
+    let shown = if folded { fit } else { keys.len() };
+    let total = keys.len();
+    let mut labels = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(6.))
+        .p(px(2.))
+        .m(px(-2.));
+    for l in keys.into_iter().take(shown) {
         let l2 = l.clone();
+        let grp = SharedString::from(format!("{word}-chip-{}", name_of(&l)));
         labels = labels.child(
             div()
                 .id(SharedString::from(format!("{word}-{}", name_of(&l))))
-                .group("lbl")
-                .flex()
-                .items_center()
-                .gap(px(2.))
+                .group(grp.clone())
+                .relative()
+                .cursor_grab()
                 .child(super::contact_labels::chip(s, t, &l))
                 .child(
-                    icon_button(
-                        SharedString::from(format!("un{word}-{}", name_of(&l))),
-                        t,
-                        "x",
-                        true,
-                    )
-                    .invisible()
-                    .group_hover("lbl", |s| s.visible())
-                    .tooltip(tip(tr(if trade {
-                        "Remove trade"
-                    } else {
-                        "Remove label"
-                    })))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let l = l2.clone();
-                        this.update_contact(
-                            id,
-                            move |c| {
-                                super::contact_labels::tags_mut(c, &l).remove(name_of(&l));
-                                None
-                            },
-                            cx,
-                        )
-                    }))
-                    .test_support(),
-                ),
+                    div()
+                        .id(SharedString::from(format!("un{word}-{}", name_of(&l))))
+                        .absolute()
+                        .top(px(-6.))
+                        .right(px(-6.))
+                        .size(px(16.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(t.surface_active)
+                        .border_1()
+                        .border_color(t.surface)
+                        .cursor_pointer()
+                        .invisible()
+                        .group_hover(grp, |s| s.visible())
+                        .child(icon("x", 9., t.text))
+                        .tooltip(tip(tr(if trade {
+                            "Remove trade"
+                        } else {
+                            "Remove label"
+                        })))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            let l = l2.clone();
+                            this.update_contact(
+                                id,
+                                move |c| {
+                                    super::contact_labels::tags_mut(c, &l).remove(name_of(&l));
+                                    None
+                                },
+                                cx,
+                            )
+                        }))
+                        .test_support(),
+                )
+                .on_drag(
+                    super::dnd::DraggedTag { key: l.clone() },
+                    super::dnd::tag_ghost,
+                )
+                .test_support(),
+        );
+    }
+    if folded {
+        labels = labels.child(
+            div()
+                .id(SharedString::from(format!("{word}-more")))
+                .h(px(20.))
+                .px(px(7.))
+                .flex()
+                .items_center()
+                .rounded(RADIUS_SM)
+                .border_1()
+                .border_dashed()
+                .border_color(t.line_strong)
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .cursor_pointer()
+                .child(format!("+{}", total - shown))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        if trade {
+                            s.contacts_ui.tags_open.0 = true;
+                        } else {
+                            s.contacts_ui.tags_open.1 = true;
+                        }
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
         );
     }
     let open = ui.menu == Some(kind);
@@ -3158,7 +3235,7 @@ fn tag_box(
             menu_item(format!("pick-{word}-{l}"), t, None, "", false)
                 .group(group.clone())
                 .when(sel, |d| d.bg(t.surface_hover))
-                .child(div().size(px(8.)).rounded_full().flex_none().bg(dot))
+                .child(crate::ui::colour_mark(dot))
                 .child(div().flex_1().min_w_0().truncate().child(l.clone()))
                 .when(on, |d| d.child(icon("check", 13., t.accent_text)))
                 .child(
@@ -3236,7 +3313,66 @@ fn tag_box(
                 ))
             }),
     );
-    field(t, tr(if trade { "Trades" } else { "Labels" }), labels)
+    // The title: unfolds and folds when something is folded (or unfolded).
+    let foldable = folded || unfolded && fit < total;
+    let title = div()
+        .id(SharedString::from(format!("{word}-title")))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .text_size(TEXT_XS)
+        .text_color(t.text_muted)
+        .font_weight(W_MEDIUM)
+        .child(tr(if trade { "Trades" } else { "Labels" }))
+        .when(foldable, |d| {
+            d.cursor_pointer()
+                .child(div().text_color(t.text_faint).child(total.to_string()))
+                .child(icon(
+                    if unfolded { "chevron" } else { "chevronR" },
+                    10.,
+                    t.text_faint,
+                ))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        if trade {
+                            s.contacts_ui.tags_open.0 = !s.contacts_ui.tags_open.0;
+                        } else {
+                            s.contacts_ui.tags_open.1 = !s.contacts_ui.tags_open.1;
+                        }
+                    }
+                    cx.notify();
+                }))
+        })
+        .test_support();
+    let accent = t.accent_text;
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .rounded(RADIUS_MD)
+        .child(title)
+        .child(labels)
+        // A chip of the other box dropped here: that name moves on every contact (12:15).
+        .drag_over::<super::dnd::DraggedTag>(move |d, tag, _, _| {
+            if super::contact_labels::is_trade(&tag.key) != trade {
+                d.bg(accent.opacity(0.10))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(accent)
+            } else {
+                d
+            }
+        })
+        .on_drop(
+            cx.listener(move |this, tag: &super::dnd::DraggedTag, _, cx| {
+                if super::contact_labels::is_trade(&tag.key) == trade {
+                    return;
+                }
+                let name = name_of(&tag.key).to_owned();
+                let new = if trade { trade_key(&name) } else { name };
+                this.rename_contact_label(&tag.key, &new, cx);
+            }),
+        )
 }
 
 /// D-252: Birthday shows when filled, or added to this contact from "Add a field".

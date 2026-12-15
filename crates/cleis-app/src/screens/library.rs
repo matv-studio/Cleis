@@ -984,6 +984,29 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         // name not changed: the box closes and the making is taken back (the box kept it).
         .capture_action(
             cx.listener(|this, _: &gpui_kit::component::input::Undo, window, cx| {
+                // A value's box opened and not typed in (a row just added): the table's Ctrl+Z.
+                let cell = this.session().and_then(|s| {
+                    let (row, field, input, _) = s.library.table.cell.as_ref()?;
+                    Some((*row, field.clone(), input.clone()))
+                });
+                if let Some((row, field, input)) = cell
+                    && gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+                {
+                    let now = input.read(cx).value().to_string();
+                    let was = this
+                        .session()
+                        .and_then(|s| super::lib_table::cell_text(s, row, &field));
+                    if was.as_deref() == Some(now.as_str()) {
+                        cx.stop_propagation();
+                        if let Some(s) = this.session() {
+                            s.library.table.cell = None;
+                            let f = s.main_focus.clone();
+                            window.focus(&f, cx);
+                        }
+                        this.lib_undo(false, cx);
+                    }
+                    return;
+                }
                 let Some((what, input)) = this
                     .session()
                     .and_then(|s| s.library.table.rename.as_ref())

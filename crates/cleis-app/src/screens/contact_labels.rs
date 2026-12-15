@@ -143,7 +143,7 @@ pub fn rename_row(input: &gpui_kit::Entity<InputState>, t: &Tokens, dot: Hsla) -
                 .w(px(16.))
                 .flex()
                 .justify_center()
-                .child(div().size(px(8.)).rounded_full().bg(dot)),
+                .child(crate::ui::colour_mark(dot)),
         )
         .child(
             div().flex_1().min_w_0().child(

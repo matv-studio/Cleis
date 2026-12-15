@@ -544,6 +544,15 @@ pub(super) fn card_body(t: &Tokens, c: Option<Hsla>) -> Hsla {
     }
 }
 
+/// A card under the pointer: a little more of its colour (request of 15/12/2026, 11:40).
+pub(super) fn card_hover(t: &Tokens, c: Option<Hsla>) -> Hsla {
+    let base = mix(t.bg.into(), t.surface.into(), 0.5);
+    match c {
+        Some(h) => mix(base, h.into(), 0.9).into(),
+        None => mix(base, t.surface_hover.into(), 0.5).into(),
+    }
+}
+
 /// The colour of every "From Cleis" line (D-133: one colour, that of the layers).
 fn from_cleis(t: &Tokens) -> Hsla {
     fit_contrast(gpui_kit::rgb(0xd39a5b), t.bg.into(), 3.).into()
@@ -3041,8 +3050,29 @@ fn card_sized(
             .test_support()
     };
     let card_target = super::ctx::CtxTarget::Work(event, task);
+    // Request of 15/12/2026, 11:40: under the pointer the card takes its colour, lighter than
+    // when it is open on the right.
+    let (edge, body) = if in_several {
+        (Some(t.accent_text), None)
+    } else if picked {
+        (Some(bar.unwrap_or(t.text)), None)
+    } else {
+        (
+            Some(
+                bar.unwrap_or(t.line_strong)
+                    .opacity(if bar.is_some() { 0.5 } else { 1. }),
+            ),
+            Some(card_hover(t, bar)),
+        )
+    };
     d.cursor_pointer()
-        .hover(|d| d.border_color(t.line_strong))
+        .hover(move |d| {
+            let d = d.border_color(edge.unwrap_or(t.line_strong));
+            match body {
+                Some(b) => d.bg(b),
+                None => d,
+            }
+        })
         .on_drag(drag(Edge::Move), card_ghost)
         .on_mouse_down(
             gpui_kit::MouseButton::Right,

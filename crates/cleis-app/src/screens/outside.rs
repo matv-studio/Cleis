@@ -121,12 +121,13 @@ pub(crate) fn read_text(c: &OutsideCal) -> String {
     }
 }
 
-/// A dot in a calendar's colour; a ring for the default (no colour).
+/// A calendar's colour mark (82a: a rounded bar); an outline for the default (no colour).
 fn dot(t: &crate::theme::Tokens, c: Option<Hsla>) -> Div {
-    let d = div().size(px(10.)).flex_none().rounded_full();
     match c {
-        Some(c) => d.bg(c),
-        None => d.border_1().border_color(t.text_muted),
+        Some(c) => crate::ui::colour_mark(c),
+        None => crate::ui::colour_mark(gpui_kit::transparent_black())
+            .border_1()
+            .border_color(t.text_muted),
     }
 }
 
@@ -1099,7 +1100,7 @@ fn colour_button(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<Cleis
                 .cursor_pointer()
                 .hover(|d| d.bg(t.surface_hover))
                 .when(open, |d| d.bg(t.surface_active))
-                .child(dot(t, cal_hue(t, c)).size(px(12.)))
+                .child(dot(t, cal_hue(t, c)))
                 .tooltip(tip(tr("Colour")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();

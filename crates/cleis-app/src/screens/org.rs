@@ -7042,6 +7042,20 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                     if Some(c.id) == shown {
                         c.trades
                             .extend(["Editor".to_owned(), "Colorist".to_owned()]);
+                        // Mockup 82a: more than two lines of trades, folded behind "+N".
+                        if m == "contact-trades" {
+                            c.trades.extend(
+                                [
+                                    "Camera operator",
+                                    "Graphic designer",
+                                    "Photographer",
+                                    "Motion designer",
+                                    "Producer",
+                                    "Sound engineer",
+                                ]
+                                .map(str::to_owned),
+                            );
+                        }
                     } else if k == 1 && m == "contact-trade-menu" {
                         // Mockup 81b: more trades than the list's eight rows.
                         c.trades.extend(

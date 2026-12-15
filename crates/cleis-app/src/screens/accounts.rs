@@ -891,7 +891,7 @@ fn card_view(
 fn dot_of(s: &Session, t: &Tokens, c: &OutsideCal) -> Div {
     let hue = super::outside::cal_hue(t, c).unwrap_or(t.text_muted);
     let _ = s;
-    div().size(px(10.)).flex_none().rounded_full().bg(hue)
+    crate::ui::colour_mark(hue)
 }
 
 #[cfg(test)]
