@@ -2,13 +2,15 @@
 //! `example-*.com`, as everywhere in Cleis).
 
 use anyhow::Result;
-use cleis_core::Entry;
+use cleis_core::contact::{Address, ContactKind, Labeled};
+use cleis_core::{Contact, Entry};
 use cleis_store::Vault;
 use std::path::Path;
 
 pub const PASSWORD: &str = "correct horse battery staple";
 
-/// Creates the demo vault at `path`: a dozen items, some favourites, two with a 2FA key.
+/// Creates the demo vault at `path`: a dozen items, some favourites, two with a 2FA key; eight
+/// contacts, one linked to an item (78c).
 pub fn create(path: &Path) -> Result<()> {
     let v = Vault::create(
         path,
@@ -103,5 +105,134 @@ pub fn create(path: &Path) -> Result<()> {
         }
         v.put_entry(&e)?;
     }
+    contacts(&v)?;
+    Ok(())
+}
+
+/// The contacts of mockup 78c and a few more (numbers in `99 00`, domains `example-*.com`).
+fn contacts(v: &Vault) -> Result<()> {
+    let space = v
+        .spaces()?
+        .into_iter()
+        .find(|s| s.for_contacts)
+        .map(|s| s.id)
+        .unwrap_or_else(|| v.home_space());
+    let dropbox = v
+        .entries()?
+        .into_iter()
+        .find(|e| e.name == "Dropbox")
+        .map(|e| e.id);
+    // Given, family, company, job, phone, e-mail, label, favourite.
+    type Person<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a str,
+        bool,
+    );
+    let people: [Person; 7] = [
+        (
+            "Anouk",
+            "Bellamy",
+            "Example Films",
+            "Producer",
+            "+33 6 99 00 41 07",
+            "anouk@example-films.com",
+            "Client",
+            true,
+        ),
+        (
+            "Arno",
+            "Elden",
+            "Example Light",
+            "Gaffer",
+            "+33 6 99 00 58 21",
+            "",
+            "Supplier",
+            false,
+        ),
+        (
+            "Clara",
+            "Fontaine",
+            "Example Print",
+            "Account manager",
+            "+33 6 99 00 12 34",
+            "clara@example-print.com",
+            "Supplier",
+            true,
+        ),
+        (
+            "Gilles",
+            "Marchand",
+            "",
+            "Colorist",
+            "+33 6 99 00 77 10",
+            "gilles@example-mail.com",
+            "",
+            false,
+        ),
+        (
+            "Hugo",
+            "Laurent",
+            "Example Studio",
+            "Editor",
+            "+33 6 99 00 30 62",
+            "hugo@example-studio.com",
+            "",
+            false,
+        ),
+        (
+            "Léa",
+            "Martin",
+            "Example Studio",
+            "Producer",
+            "+33 6 99 00 28 45",
+            "lea@example-studio.com",
+            "",
+            false,
+        ),
+        (
+            "Nadia",
+            "Petit",
+            "Example Agency",
+            "Art director",
+            "",
+            "nadia@example-agency.com",
+            "Client",
+            false,
+        ),
+    ];
+    for (given, family, company, job, phone, mail, label, fav) in people {
+        let mut c = Contact::person(space, given, family);
+        c.company = company.into();
+        c.job_title = job.into();
+        if !phone.is_empty() {
+            c.phones.push(Labeled::new("Mobile", phone.into()));
+        }
+        if !mail.is_empty() {
+            c.emails.push(Labeled::new("Work", mail.into()));
+        }
+        if !label.is_empty() {
+            c.labels.insert(label.into());
+        }
+        c.favorite = fav;
+        if given == "Clara" {
+            c.addresses.push(Labeled::new(
+                "Work",
+                Address::parse_line("12 Example Street, 69002 Lyon"),
+            ));
+            c.linked_entries.extend(dropbox);
+        }
+        v.put_contact(&c)?;
+    }
+    let mut bank = Contact::new(space);
+    bank.kind = ContactKind::Organization;
+    bank.company = "Example Bank".into();
+    bank.emails
+        .push(Labeled::new("Accounts", "accounts@example-bank.com".into()));
+    v.put_contact(&bank)?;
     Ok(())
 }

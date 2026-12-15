@@ -280,3 +280,184 @@ fn rows_swiped_to_their_actions(cx: &mut TestAppContext) {
         Phase::Unlock(_) => false,
     }));
 }
+
+/// 78c: the Contacts list by letter, searched by company or number, a filter by label; a
+/// contact opens with call, message, mail and map (what it lacks is dimmed and does nothing),
+/// and its linked item opens in the Vault.
+#[gpui_kit::test]
+fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
+    let shown = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, cx| match &a.phase {
+            Phase::Main(s) => cleis_mobile::contacts::shown_contacts(
+                s,
+                s.contact_search.read(cx).value().as_ref(),
+            )
+            .into_iter()
+            .map(|c| c.display_name())
+            .collect::<Vec<_>>(),
+            Phase::Unlock(_) => vec![],
+        })
+    };
+    assert_eq!(shown(cx).len(), 8);
+    assert_eq!(shown(cx)[0], "Anouk Bellamy", "by name");
+    assert!(has(cx, h, "m-place"), "the thin buttons on the list");
+    // By company, then by number.
+    act(cx, h, |w, cx| {
+        w.click("m-contact-search", cx);
+        w.input("print", cx);
+    });
+    assert_eq!(shown(cx), ["Clara Fontaine"]);
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("0058", cx);
+    });
+    assert_eq!(shown(cx), ["Arno Elden"]);
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.press("backspace", cx);
+    });
+    // One label from the filters' sheet.
+    act(cx, h, |w, cx| w.click("m-filters", cx));
+    assert!(has(cx, h, "m-sheet-filters"));
+    act(cx, h, |w, cx| w.click("m-clabel-Client", cx));
+    assert_eq!(shown(cx), ["Anouk Bellamy", "Nadia Petit"]);
+    act(cx, h, |w, cx| {
+        w.click("m-cfilters-clear", cx);
+        w.click("m-scrim", cx);
+    });
+    // Clara: call, map; the linked item.
+    let clara = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.contacts.iter().find(|c| c.given == "Clara").unwrap().id,
+        Phase::Unlock(_) => unreachable!(),
+    });
+    act(cx, h, |w, cx| w.click(format!("m-contact-{clara}"), cx));
+    assert!(has(cx, h, "m-contact-name"));
+    assert!(!has(cx, h, "m-place"), "no thin buttons on a contact");
+    act(cx, h, |w, cx| w.click("m-act-call", cx));
+    assert_eq!(cx.opened_url().as_deref(), Some("tel:+33699001234"));
+    act(cx, h, |w, cx| w.click("m-act-map", cx));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("geo:0,0?q=12+Example+Street%2C+69002+Lyon")
+    );
+    let dropbox = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.entries.iter().find(|e| e.name == "Dropbox").unwrap().id,
+        Phase::Unlock(_) => unreachable!(),
+    });
+    act(cx, h, |w, cx| w.click(format!("m-clink-{dropbox}"), cx));
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => {
+            assert_eq!(s.tab, Tab::Vault);
+            assert_eq!(s.open, Some(dropbox));
+        }
+        Phase::Unlock(_) => unreachable!(),
+    });
+    // Back in Contacts, Clara is still open; the bank has no number: call does nothing.
+    act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
+    act(cx, h, |w, cx| w.click("m-contact-back", cx));
+    let bank = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => {
+            s.contacts
+                .iter()
+                .find(|c| c.company == "Example Bank")
+                .unwrap()
+                .id
+        }
+        Phase::Unlock(_) => unreachable!(),
+    });
+    act(cx, h, |w, cx| w.click(format!("m-contact-{bank}"), cx));
+    act(cx, h, |w, cx| w.click("m-act-call", cx));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("geo:0,0?q=12+Example+Street%2C+69002+Lyon"),
+        "nothing opened"
+    );
+    act(cx, h, |w, cx| w.click("m-act-mail", cx));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("mailto:accounts@example-bank.com")
+    );
+}
+
+/// 78n: More › Swipe actions; the Vault's left side changed (Copy username added first, Code
+/// taken off), kept in the vault's preferences and used by the rows; a contact row swiped left
+/// calls; with full swipe off, a long swipe rests on the actions; Reset brings the defaults.
+#[gpui_kit::test]
+fn swipe_actions_chosen_in_settings(cx: &mut TestAppContext) {
+    let (dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| {
+        w.click("m-tab-More", cx);
+        w.click("m-more-swipe", cx);
+    });
+    assert!(has(cx, h, "m-swipe-tab-vault"));
+    act(cx, h, |w, cx| w.click("m-swipe-tab-vault", cx));
+    assert!(has(cx, h, "m-swipe-preview"));
+    assert!(has(cx, h, "m-act-line-password") && has(cx, h, "m-act-line-code"));
+    // Copy username added, moved first; Code removed.
+    act(cx, h, |w, cx| w.click("m-act-add", cx));
+    assert!(has(cx, h, "m-sheet-pick"));
+    act(cx, h, |w, cx| w.click("m-pick-username", cx));
+    act(cx, h, |w, cx| w.click("m-act-up-username", cx));
+    act(cx, h, |w, cx| w.click("m-act-up-username", cx));
+    act(cx, h, |w, cx| w.click("m-act-remove-code", cx));
+    let left = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.prefs.swipe.vault.left.clone(),
+            Phase::Unlock(_) => vec![],
+        })
+    };
+    assert_eq!(left(cx), ["username", "password"]);
+    assert!(!has(cx, h, "m-act-add") || left(cx).len() < 3);
+    // Kept in the vault: read again from the file.
+    let saved = cleis_store::LockedVault::open(&dir.path().join("demo.cleis"))
+        .and_then(|l| l.unlock(cleis_mobile::demo::PASSWORD))
+        .unwrap()
+        .preferences()
+        .unwrap();
+    assert_eq!(saved.swipe.vault.left, ["username", "password"]);
+    // The Vault's rows follow: GitHub swiped left shows Username then Password, no Code.
+    act(cx, h, |w, cx| w.click("m-tab-Vault", cx));
+    let github = entry(cx, &app, "GitHub");
+    swipe(cx, h, &format!("m-item-{}", github.id), -100.);
+    assert!(has(cx, h, &format!("m-swipe-username-{}", github.id)));
+    assert!(!has(cx, h, &format!("m-swipe-code-{}", github.id)));
+    act(cx, h, |w, cx| {
+        w.click(format!("m-swipe-username-{}", github.id), cx)
+    });
+    let clip = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(clip.as_deref(), Some("lea@example-studio.com"));
+    // A contact: swiped left, Call.
+    act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
+    let clara = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.contacts.iter().find(|c| c.given == "Clara").unwrap().id,
+        Phase::Unlock(_) => unreachable!(),
+    });
+    swipe(cx, h, &format!("m-contact-{clara}"), -100.);
+    act(cx, h, |w, cx| w.click(format!("m-swipe-call-{clara}"), cx));
+    assert_eq!(cx.opened_url().as_deref(), Some("tel:+33699001234"));
+    // Full swipe off: a long swipe rests on the actions instead.
+    // More keeps the page last open (the Vault's actions): back to the tabs' list.
+    act(cx, h, |w, cx| w.click("m-tab-More", cx));
+    assert!(has(cx, h, "m-swipe-reset"));
+    act(cx, h, |w, cx| {
+        w.click("m-page-back", cx);
+        w.click("m-swipe-full", cx);
+    });
+    act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
+    swipe(cx, h, &format!("m-contact-{clara}"), 300.);
+    assert_eq!(swiped(cx, &app), Some(70.), "rests on Favorite");
+    act(cx, h, |w, cx| {
+        w.click(format!("m-swipe-favorite-{clara}"), cx)
+    });
+    // Reset: the Vault's defaults back.
+    act(cx, h, |w, cx| {
+        w.click("m-tab-More", cx);
+        w.click("m-swipe-tab-vault", cx);
+        w.click("m-swipe-reset", cx);
+    });
+    assert_eq!(left(cx), ["password", "code"]);
+}

@@ -34,13 +34,17 @@ fn main() {
         }
     };
     let unlocked = flag("--unlocked");
-    // Captures: `--open <item name>`, `--sheet place|filters`, `--tab more`,
+    // Captures: `--open <item name>`, `--sheet place|filters`, `--tab more|contacts`,
+    // `--contact <name>` (a contact open in Contacts), `--page swipe|swipe-<tab>` (More ›
+    // Swipe actions), `--sheet pick` (its sheet of actions),
     // `--swipe <item name>:<offset>` (a row left swiped: -140 on its actions, 120 past a full
     // swipe right).
     let open_item = value("--open");
     let swipe = value("--swipe");
     let sheet = value("--sheet");
     let tab = value("--tab");
+    let contact = value("--contact");
+    let page = value("--page");
     gpui_kit::platform::application()
         .with_assets(cleis_mobile::assets::Assets)
         .run(move |cx| {
@@ -68,23 +72,69 @@ fn main() {
                             s.sheet = match sheet.as_deref() {
                                 Some("place") => Some(Sheet::Place),
                                 Some("filters") => Some(Sheet::Filters),
+                                Some("pick") => Some(Sheet::SwipePick(Some(1))),
                                 _ => None,
                             };
+                            // A contact's row swiped (Contacts), else an item's.
                             if let Some((name, dx)) =
                                 swipe.as_deref().and_then(|v| v.rsplit_once(':'))
-                                && let (Some(e), Ok(dx)) =
-                                    (s.entries.iter().find(|e| e.name == name), dx.parse::<f32>())
+                                && let Some(c) =
+                                    s.contacts.iter().find(|c| c.display_name() == name)
+                                && let Ok(dx) = dx.parse::<f32>()
                             {
-                                s.swipe = Some(cleis_mobile::app::Swipe {
-                                    id: e.id,
+                                s.tab = Tab::Contacts;
+                                s.swipe = Some(cleis_mobile::swipe::Swipe {
+                                    id: cleis_mobile::swipe::RowId::Contact(c.id),
                                     from: None,
                                     base: dx,
                                     dx,
                                     moved: false,
+                                    past: false,
+                                });
+                            } else if let Some((name, dx)) =
+                                swipe.as_deref().and_then(|v| v.rsplit_once(':'))
+                                && let (Some(e), Ok(dx)) =
+                                    (s.entries.iter().find(|e| e.name == name), dx.parse::<f32>())
+                            {
+                                s.swipe = Some(cleis_mobile::swipe::Swipe {
+                                    id: cleis_mobile::swipe::RowId::Entry(e.id),
+                                    from: None,
+                                    base: dx,
+                                    dx,
+                                    moved: false,
+                                    past: false,
                                 });
                             }
-                            if tab.as_deref() == Some("more") {
-                                s.tab = Tab::More;
+                            match tab.as_deref() {
+                                Some("more") => s.tab = Tab::More,
+                                Some("contacts") => s.tab = Tab::Contacts,
+                                _ => {}
+                            }
+                            match page.as_deref() {
+                                Some("swipe") => {
+                                    s.tab = Tab::More;
+                                    s.page = Some(cleis_mobile::settings::Page::Swipe);
+                                }
+                                Some(p) if p.starts_with("swipe-") => {
+                                    s.tab = Tab::More;
+                                    let tab = cleis_mobile::swipe::TABS
+                                        .iter()
+                                        .find(|(k, _)| p == format!("swipe-{k}"))
+                                        .map_or("vault", |(k, _)| *k);
+                                    s.page = Some(cleis_mobile::settings::Page::SwipeTab {
+                                        tab,
+                                        right: false,
+                                    });
+                                }
+                                _ => {}
+                            }
+                            if let Some(n) = &contact {
+                                s.tab = Tab::Contacts;
+                                s.contact_open = s
+                                    .contacts
+                                    .iter()
+                                    .find(|c| &c.display_name() == n)
+                                    .map(|c| c.id);
                             }
                         }
                     }

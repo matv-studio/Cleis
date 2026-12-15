@@ -430,6 +430,10 @@ pub struct Preferences {
     pub search_all: bool,
     /// Its icon in the top bar, beside the bell (D-239; on by default).
     pub search_icon: bool,
+    /// Mockup 78n (validated 15/12/2026): the phone's swipe actions, per tab and side; the same
+    /// on the phone and the tablet.
+    #[serde(default)]
+    pub swipe: SwipePrefs,
     /// Mockup 73b: the hue of the greys (`#rrggbb`); `None`: grey. Each surface keeps its
     /// lightness.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -661,6 +665,77 @@ impl Preferences {
     }
 }
 
+/// A tab's swipe actions (mockup 78n): those uncovered by a swipe left (shown on the right),
+/// then right, each three at most, by key (`password`, `code`, `call`…), the first done by a
+/// full swipe. Keys stay in English; the phone shows their names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SwipeSides {
+    pub left: Vec<String>,
+    pub right: Vec<String>,
+}
+
+impl SwipeSides {
+    fn of(left: &[&str], right: &[&str]) -> Self {
+        Self {
+            left: left.iter().map(|s| (*s).to_owned()).collect(),
+            right: right.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+}
+
+/// Mockup 78n: the swipe actions of the phone's tabs; a full swipe does the first action, a
+/// light vibration marks the threshold.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SwipePrefs {
+    pub vault: SwipeSides,
+    pub contacts: SwipeSides,
+    pub tasks: SwipeSides,
+    pub library: SwipeSides,
+    pub full: bool,
+    pub vibrate: bool,
+}
+
+/// The most actions on one side of a row (mockup 78n).
+pub const SWIPE_MAX: usize = 3;
+
+impl Default for SwipePrefs {
+    /// 78n: Vault ← password, 2FA code · → favorite; Contacts ← call, message · → favorite;
+    /// My tasks ← tomorrow, a date · → done; Library ← favorite · → trash.
+    fn default() -> Self {
+        Self {
+            vault: SwipeSides::of(&["password", "code"], &["favorite"]),
+            contacts: SwipeSides::of(&["call", "message"], &["favorite"]),
+            tasks: SwipeSides::of(&["tomorrow", "date"], &["done"]),
+            library: SwipeSides::of(&["favorite"], &["trash"]),
+            full: true,
+            vibrate: true,
+        }
+    }
+}
+
+impl SwipePrefs {
+    /// A tab's sides by its key (`vault`, `contacts`, `tasks`, `library`).
+    pub fn tab(&self, tab: &str) -> &SwipeSides {
+        match tab {
+            "contacts" => &self.contacts,
+            "tasks" => &self.tasks,
+            "library" => &self.library,
+            _ => &self.vault,
+        }
+    }
+
+    pub fn tab_mut(&mut self, tab: &str) -> &mut SwipeSides {
+        match tab {
+            "contacts" => &mut self.contacts,
+            "tasks" => &mut self.tasks,
+            "library" => &mut self.library,
+            _ => &mut self.vault,
+        }
+    }
+}
+
 /// Groups of settings merged one setting at a time (10/12/2026: the Calendar's view changed on
 /// one computer took back the accounts or the sharing chosen on another, the whole group being
 /// dated at once): `calendar.share`, `calendar.outside`…
@@ -674,6 +749,9 @@ const GROUPS: &[&str] = &[
     "contact_label_colors",
     // D-259: an item's problems ignored on one computer, another's on another.
     "health_ignored",
+    // Mockup 78n: one tab's swipe actions changed on the phone keep another tab's from the
+    // tablet.
+    "swipe",
 ];
 
 /// The settings by name, as saved (stamps left out); those of a group as `group.name`.
@@ -770,6 +848,7 @@ impl Default for Preferences {
             group_names: true,
             search_all: true,
             search_icon: true,
+            swipe: SwipePrefs::default(),
             background: None,
             background_image: None,
             background_opacity: 100,
@@ -975,6 +1054,28 @@ mod tests {
         let mut old = base.clone();
         old.calendar.span = "day".into();
         assert_eq!(Preferences::merged(&old, &b).calendar.span, "month");
+    }
+
+    /// Mockup 78n: the Vault's swipe actions changed on the phone, the Contacts' on the tablet:
+    /// both kept; an older vault without them reads the defaults.
+    #[test]
+    fn swipe_actions_of_two_devices_merge() {
+        let base = Preferences::default();
+        assert_eq!(base.swipe.vault.left, ["password", "code"]);
+        let mut a = base.clone();
+        a.swipe.vault.left = vec!["username".into(), "password".into()];
+        a.stamp_from(&base, 100);
+        let mut b = base.clone();
+        b.swipe.contacts.right = vec!["mail".into()];
+        b.swipe.full = false;
+        b.stamp_from(&base, 200);
+        for m in [Preferences::merged(&a, &b), Preferences::merged(&b, &a)] {
+            assert_eq!(m.swipe.vault.left, ["username", "password"]);
+            assert_eq!(m.swipe.contacts.right, ["mail"]);
+            assert!(!m.swipe.full);
+        }
+        let old: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.swipe, SwipePrefs::default());
     }
 
     #[test]

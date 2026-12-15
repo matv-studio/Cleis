@@ -4,7 +4,10 @@
 
 pub mod app;
 pub mod assets;
+pub mod contacts;
 pub mod demo;
+pub mod settings;
+pub mod swipe;
 pub mod theme;
 
 #[cfg(target_os = "android")]

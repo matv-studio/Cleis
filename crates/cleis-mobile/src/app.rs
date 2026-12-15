@@ -4,7 +4,7 @@
 //! window while it is developed and tested, and on a phone through GPUI's platform there.
 
 use crate::theme::*;
-use cleis_core::{Entry, EntryId, SpaceId};
+use cleis_core::{Contact, ContactId, Entry, EntryId, SpaceId};
 use cleis_store::{LockedVault, Vault};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -63,6 +63,8 @@ impl Tab {
 pub enum Sheet {
     Place,
     Filters,
+    /// Settings › Swipe actions: an action for a slot of the side shown (`None`: added).
+    SwipePick(Option<usize>),
 }
 
 /// What the Vault shows, chosen in the filters' sheet.
@@ -80,75 +82,27 @@ impl Filters {
     }
 }
 
+/// What the Contacts show, chosen in their filters' sheet (78c).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContactFilters {
+    pub favorites: bool,
+    pub with_phone: bool,
+    /// One label (where you stand with them), or none.
+    pub label: Option<String>,
+}
+
+impl ContactFilters {
+    pub fn count(&self) -> usize {
+        usize::from(self.favorites)
+            + usize::from(self.with_phone)
+            + usize::from(self.label.is_some())
+    }
+}
+
 pub struct Unlock {
     pub password: Entity<InputState>,
     pub error: Option<SharedString>,
     pub busy: bool,
-}
-
-/// A row being swiped, or left open on its actions (78g).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Swipe {
-    pub id: EntryId,
-    /// Pointer x where the press started, while the finger is down.
-    pub from: Option<f32>,
-    /// Offset of the row when the press started.
-    pub base: f32,
-    /// Offset of the row: negative shows the actions on the right (swiped left).
-    pub dx: f32,
-    pub moved: bool,
-}
-
-/// What a swipe can do on an item of the Vault (78n defaults: ← password, code · → favorite).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SwipeAction {
-    Password,
-    Code,
-    Favorite,
-}
-
-impl SwipeAction {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Password => "Password",
-            Self::Code => "Code",
-            Self::Favorite => "Favorite",
-        }
-    }
-    fn icon(self) -> &'static str {
-        match self {
-            Self::Password => "copy",
-            Self::Code => "clock",
-            Self::Favorite => "star",
-        }
-    }
-    fn colour(self) -> u32 {
-        match self {
-            Self::Password => SWIPE_PASSWORD,
-            Self::Code => SWIPE_CODE,
-            Self::Favorite => SWIPE_FAVORITE,
-        }
-    }
-    fn key(self) -> &'static str {
-        match self {
-            Self::Password => "password",
-            Self::Code => "code",
-            Self::Favorite => "favorite",
-        }
-    }
-}
-
-/// The actions under a row: those shown when it is swiped left (on the right), then right. An
-/// item without the action (no password, no 2FA) shows the next one (78n).
-pub fn swipe_actions(e: &Entry) -> (Vec<SwipeAction>, Vec<SwipeAction>) {
-    let mut left = Vec::new();
-    if !e.password.is_empty() {
-        left.push(SwipeAction::Password);
-    }
-    if e.totp.is_some() {
-        left.push(SwipeAction::Code);
-    }
-    (left, vec![SwipeAction::Favorite])
 }
 
 pub struct Session {
@@ -166,7 +120,19 @@ pub struct Session {
     pub open: Option<EntryId>,
     pub revealed: bool,
     pub toast: Option<SharedString>,
-    pub swipe: Option<Swipe>,
+    pub swipe: Option<crate::swipe::Swipe>,
+    /// The vault's preferences (the swipe actions, 78n), synced (D-225).
+    pub prefs: cleis_core::settings::Preferences,
+    /// The Contacts tab (78c): the vault's contacts, their spaces, place, filters, search and
+    /// the contact open.
+    pub contacts: Vec<Contact>,
+    pub contact_spaces: Vec<(SpaceId, String)>,
+    pub contact_place: Option<SpaceId>,
+    pub contact_filters: ContactFilters,
+    pub contact_search: Entity<InputState>,
+    pub contact_open: Option<ContactId>,
+    /// A page opened from More (Settings › Swipe actions, 78n).
+    pub page: Option<crate::settings::Page>,
 }
 
 pub enum Phase {
@@ -250,23 +216,33 @@ impl MobileApp {
     pub fn enter(&mut self, vault: Vault, window: &mut Window, cx: &mut Context<Self>) {
         let mut entries = vault.entries().unwrap_or_default();
         entries.sort_by_key(|e| cleis_core::text::fold(&e.name));
-        let spaces = vault
-            .spaces()
-            .unwrap_or_default()
-            .into_iter()
+        let all_spaces = vault.spaces().unwrap_or_default();
+        let spaces = all_spaces
+            .iter()
             .filter(|s| !s.for_contacts && !s.calendar)
-            .map(|s| (s.id, s.name))
+            .map(|s| (s.id, s.name.clone()))
             .collect();
-        let accent = vault.preferences().ok().and_then(|p| p.accent);
+        let contact_spaces = all_spaces
+            .iter()
+            .filter(|s| s.for_contacts)
+            .map(|s| (s.id, s.name.clone()))
+            .collect();
+        let mut contacts = vault.contacts().unwrap_or_default();
+        contacts.sort_by_key(|c| cleis_core::text::fold(&c.display_name()));
+        let prefs = vault.preferences().unwrap_or_default();
+        let accent = prefs.accent.clone();
         self.tokens = Tokens::dark(accent.as_deref());
         apply(&self.tokens, cx);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let sub = cx.subscribe_in(&search, window, |_, _, ev, _, cx| {
-            if matches!(ev, InputEvent::Change) {
-                cx.notify();
-            }
-        });
-        self._subs.push(sub);
+        let contact_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        for input in [&search, &contact_search] {
+            let sub = cx.subscribe_in(input, window, |_, _, ev, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            self._subs.push(sub);
+        }
         self.phase = Phase::Main(Box::new(Session {
             vault,
             entries,
@@ -280,6 +256,14 @@ impl MobileApp {
             revealed: false,
             toast: None,
             swipe: None,
+            prefs,
+            contacts,
+            contact_spaces,
+            contact_place: None,
+            contact_filters: ContactFilters::default(),
+            contact_search,
+            contact_open: None,
+            page: None,
         }));
         cx.notify();
     }
@@ -322,140 +306,29 @@ impl MobileApp {
         .detach();
     }
 
-    /// A press on a row: the start of a swipe (or of a tap). Another row left open closes.
-    pub fn swipe_start(&mut self, id: EntryId, x: f32, cx: &mut Context<Self>) {
-        self.set(cx, |s| {
-            let base = s.swipe.filter(|w| w.id == id).map_or(0., |w| w.dx);
-            s.swipe = Some(Swipe {
-                id,
-                from: Some(x),
-                base,
-                dx: base,
-                moved: false,
-            });
-        });
-    }
-
-    /// The finger moved: the row follows, as far as it has actions on that side.
-    pub fn swipe_move(&mut self, x: f32, width: f32, cx: &mut Context<Self>) {
-        let Some(s) = self.session() else { return };
-        let Some(w) = s.swipe else { return };
-        let Some(from) = w.from else { return };
-        let Some(e) = s.entries.iter().find(|e| e.id == w.id) else {
-            return;
-        };
-        let (left, right) = swipe_actions(e);
-        let mut dx = w.base + x - from;
-        let moved = w.moved || (x - from).abs() > 6.;
-        dx = dx.clamp(
-            if left.is_empty() { 0. } else { -width },
-            if right.is_empty() { 0. } else { width },
-        );
-        s.swipe = Some(Swipe { dx, moved, ..w });
+    /// A plain value copied (a number, an e-mail): said briefly, left on the clipboard.
+    pub fn copy_plain(&mut self, text: String, what: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        if let Some(s) = self.session() {
+            s.toast = Some(format!("{what} copied").into());
+        }
         cx.notify();
-    }
-
-    /// The finger lifted: a tap opens the item (or closes a row left open); a swipe rests on
-    /// its actions, or does the first one when it went most of the way (full swipe).
-    pub fn swipe_end(&mut self, width: f32, cx: &mut Context<Self>) {
-        let Some(s) = self.session() else { return };
-        let Some(w) = s.swipe else { return };
-        if w.from.is_none() {
-            return;
-        }
-        let Some(e) = s.entries.iter().find(|e| e.id == w.id).cloned() else {
-            s.swipe = None;
-            return;
-        };
-        if !w.moved {
-            if w.base != 0. {
-                s.swipe = None;
-            } else {
-                s.swipe = None;
-                s.open = Some(w.id);
-                s.revealed = false;
-            }
-            cx.notify();
-            return;
-        }
-        let (left, right) = swipe_actions(&e);
-        let full = width * 0.6;
-        let open_l = SWIPE_W * left.len() as f32;
-        let open_r = SWIPE_W * right.len() as f32;
-        let (rest, act) = if w.dx <= -full {
-            (0., left.first().copied())
-        } else if w.dx >= full {
-            (0., right.first().copied())
-        } else if w.dx < -open_l / 2. {
-            (-open_l, None)
-        } else if w.dx > open_r / 2. {
-            (open_r, None)
-        } else {
-            (0., None)
-        };
-        s.swipe = (rest != 0.).then_some(Swipe {
-            from: None,
-            base: rest,
-            dx: rest,
-            moved: false,
-            ..w
-        });
-        cx.notify();
-        if let Some(a) = act {
-            self.swipe_do(w.id, a, cx);
-        }
-    }
-
-    /// A swipe action done (its button tapped, or a full swipe); the row closes.
-    pub fn swipe_do(&mut self, id: EntryId, action: SwipeAction, cx: &mut Context<Self>) {
-        let Some(s) = self.session() else { return };
-        s.swipe = None;
-        let Some(i) = s.entries.iter().position(|e| e.id == id) else {
-            return;
-        };
-        match action {
-            SwipeAction::Password => {
-                let pass = s.entries[i].password.clone();
-                self.copy(pass, "Password", cx);
-            }
-            SwipeAction::Code => {
-                if let Some(code) = s.entries[i]
-                    .totp
-                    .as_ref()
-                    .map(|t| t.code_at(cleis_core::now()))
-                {
-                    self.copy(code, "2FA code", cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(2200))
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    s.toast = None;
                 }
-            }
-            SwipeAction::Favorite => {
-                let e = &mut s.entries[i];
-                e.favorite = !e.favorite;
-                e.touch(None);
-                let saved = s.vault.put_entry(e);
-                s.toast = Some(match (saved, e.favorite) {
-                    (Err(_), _) => "Not saved".into(),
-                    (Ok(()), true) => "Added to favorites".into(),
-                    (Ok(()), false) => "Removed from favorites".into(),
-                });
                 cx.notify();
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(2200))
-                        .await;
-                    this.update(cx, |this, cx| {
-                        if let Some(s) = this.session() {
-                            s.toast = None;
-                        }
-                        cx.notify();
-                    })
-                    .ok();
-                })
-                .detach();
-            }
-        }
+            })
+            .ok();
+        })
+        .detach();
     }
 
-    fn set(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Session)) {
+    pub(crate) fn set(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Session)) {
         if let Some(s) = self.session() {
             f(s);
         }
@@ -488,7 +361,7 @@ pub fn shown(s: &Session, query: &str) -> Vec<Entry> {
     v
 }
 
-fn icon(name: &str, size: f32, color: gpui_kit::Hsla) -> impl IntoElement {
+pub(crate) fn icon(name: &str, size: f32, color: gpui_kit::Hsla) -> impl IntoElement {
     svg()
         .path(SharedString::from(format!("icons/{name}.svg")))
         .size(px(size))
@@ -606,13 +479,32 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
 
 fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<MobileApp>) -> Div {
     let item_open = s.open.and_then(|id| s.entries.iter().find(|e| e.id == id));
+    let contact_open = s
+        .contact_open
+        .and_then(|id| s.contacts.iter().find(|c| c.id == id));
     // The thin buttons belong to lists; an item has none, and the bar shrinks (remark of
     // 15/12/2026, 12:52).
-    let thin = item_open.is_none() && s.tab == Tab::Vault;
+    let thin = match s.tab {
+        Tab::Vault => item_open.is_none(),
+        Tab::Contacts => contact_open.is_none(),
+        _ => false,
+    };
     let body: AnyElement = match (s.tab, item_open) {
         (Tab::Vault, Some(e)) => item_screen(s, e, t, cx).into_any_element(),
         (Tab::Vault, None) => vault_screen(s, t, window, cx).into_any_element(),
-        (Tab::More, _) => more_screen(t, cx).into_any_element(),
+        (Tab::Contacts, _) => match contact_open {
+            Some(c) => crate::contacts::contact_screen(s, c, t, cx).into_any_element(),
+            None => crate::contacts::contacts_screen(s, t, window, cx).into_any_element(),
+        },
+        (Tab::More, _) => match s.page {
+            Some(crate::settings::Page::Swipe) => {
+                crate::settings::swipe_screen(s, t, cx).into_any_element()
+            }
+            Some(crate::settings::Page::SwipeTab { tab, right }) => {
+                crate::settings::swipe_tab_screen(s, tab, right, t, cx).into_any_element()
+            }
+            None => more_screen(t, cx).into_any_element(),
+        },
         (tab, _) => empty_tab(tab, t).into_any_element(),
     };
     div()
@@ -676,23 +568,12 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
             .next()
             .map(|c| c.to_uppercase().collect())
             .unwrap_or_default();
-        let dx = s.swipe.filter(|w| w.id == id).map_or(0., |w| w.dx);
-        let full = width * 0.6;
-        let (left_acts, right_acts) = swipe_actions(&e);
         let front = div()
             .id(SharedString::from(format!("m-item-{id}")))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(dx))
-            .w_full()
-            .bg(t.bg)
             .px(px(16.))
             .flex()
             .items_center()
             .gap(px(12.))
-            .cursor_pointer()
-            .active(|d| d.bg(t.hover))
             .child(
                 div()
                     .size(px(36.))
@@ -725,66 +606,15 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
                             .child(e.username.clone()),
                     ),
             )
-            .when(e.favorite, |d| d.child(icon("star", 14., t.faint)))
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
-                    this.swipe_start(id, f32::from(ev.position.x), cx)
-                }),
-            )
-            .test_support();
-        // The side being uncovered: its actions share the room the row left, the first takes
-        // it all past a full swipe.
-        let (acts, right_side) = if dx < 0. {
-            (left_acts, true)
-        } else {
-            (right_acts, false)
-        };
-        let past = dx.abs() >= full;
-        let mut under = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .w(px(dx.abs()))
-            .flex()
-            .overflow_hidden()
-            .map(|d| if right_side { d.right_0() } else { d.left_0() });
-        for (n, a) in acts.into_iter().enumerate() {
-            if past && n > 0 {
-                continue;
-            }
-            under = under.child(
-                div()
-                    .id(SharedString::from(format!("m-swipe-{}-{id}", a.key())))
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .bg(gpui_kit::rgb(a.colour()))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(3.))
-                    .text_size(px(10.5))
-                    .text_color(gpui_kit::white())
-                    .child(icon(a.icon(), 17., gpui_kit::white()))
-                    .child(a.label())
-                    .on_click(cx.listener(move |this, _, _, cx| this.swipe_do(id, a, cx)))
-                    .test_support(),
-            );
-        }
-        list = list.child(
-            div()
-                .id(SharedString::from(format!("m-row-{id}")))
-                .relative()
-                .h(ROW)
-                .flex_none()
-                .overflow_hidden()
-                .border_b_1()
-                .border_color(t.line)
-                .when(dx != 0., |d| d.child(under))
-                .child(front),
-        );
+            .when(e.favorite, |d| d.child(icon("star", 14., t.faint)));
+        list = list.child(crate::swipe::row(
+            s,
+            crate::swipe::RowId::Entry(id),
+            front,
+            width,
+            t,
+            cx,
+        ));
     }
     div()
         .flex_1()
@@ -861,7 +691,7 @@ fn nothing_found(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
         })
 }
 
-fn field_row(
+pub(crate) fn field_row(
     id: &str,
     label: &str,
     value: impl IntoElement,
@@ -895,7 +725,7 @@ fn field_row(
         .test_support()
 }
 
-fn round_button(id: String, name: &str, t: &Tokens) -> gpui_kit::Stateful<Div> {
+pub(crate) fn round_button(id: String, name: &str, t: &Tokens) -> gpui_kit::Stateful<Div> {
     div()
         .id(SharedString::from(id))
         .size(px(36.))
@@ -1060,6 +890,27 @@ fn more_screen(t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
         )
         .child(
             div()
+                .id("m-more-swipe")
+                .mx(px(14.))
+                .mb(px(10.))
+                .h(px(50.))
+                .px(px(14.))
+                .rounded(RADIUS)
+                .bg(t.surface)
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .cursor_pointer()
+                .child(icon("arrowR", 16., t.text))
+                .child(div().flex_1().child("Swipe actions"))
+                .child(icon("chevronR", 13., t.faint))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set(cx, |s| s.page = Some(crate::settings::Page::Swipe))
+                }))
+                .test_support(),
+        )
+        .child(
+            div()
                 .id("m-lock")
                 .mx(px(14.))
                 .h(px(50.))
@@ -1108,16 +959,24 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
                 .test_support(),
         );
     }
-    let place_name = match s.place {
-        None => "All items".to_owned(),
-        Some(p) => s
-            .spaces
+    let (place, spaces, all) = if s.tab == Tab::Contacts {
+        (s.contact_place, &s.contact_spaces, "All contacts")
+    } else {
+        (s.place, &s.spaces, "All items")
+    };
+    let place_name = match place {
+        None => all.to_owned(),
+        Some(p) => spaces
             .iter()
             .find(|(id, _)| *id == p)
             .map(|(_, n)| n.clone())
             .unwrap_or_default(),
     };
-    let n = s.filters.count();
+    let n = if s.tab == Tab::Contacts {
+        s.contact_filters.count()
+    } else {
+        s.filters.count()
+    };
     let thin_bar = div()
         .h(THIN_BAR)
         .px(px(22.))
@@ -1221,9 +1080,13 @@ fn sheet_layer(
     t: &Tokens,
     cx: &mut Context<MobileApp>,
 ) -> impl IntoElement {
+    let contacts = s.tab == Tab::Contacts;
     let body: AnyElement = match sheet {
+        Sheet::Place if contacts => crate::contacts::place_sheet(s, t, cx).into_any_element(),
+        Sheet::Filters if contacts => crate::contacts::filters_sheet(s, t, cx).into_any_element(),
         Sheet::Place => place_sheet(s, t, cx).into_any_element(),
         Sheet::Filters => filters_sheet(s, t, cx).into_any_element(),
+        Sheet::SwipePick(slot) => crate::settings::pick_sheet(s, slot, t, cx).into_any_element(),
     };
     div()
         .absolute()
@@ -1234,6 +1097,8 @@ fn sheet_layer(
                 .absolute()
                 .inset_0()
                 .bg(t.scrim)
+                // A tap on the veil closes the sheet only, never the row under it.
+                .occlude()
                 .on_click(cx.listener(|this, _, _, cx| this.set(cx, |s| s.sheet = None)))
                 .test_support(),
         )
@@ -1243,6 +1108,7 @@ fn sheet_layer(
                     .id(SharedString::from(match sheet {
                         Sheet::Place => "m-sheet-place",
                         Sheet::Filters => "m-sheet-filters",
+                        Sheet::SwipePick(_) => "m-sheet-pick",
                     }))
                     .occlude()
                     .rounded_t(px(22.))
@@ -1271,7 +1137,12 @@ fn sheet_layer(
         )
 }
 
-fn sheet_line(id: String, label: String, on: bool, t: &Tokens) -> gpui_kit::Stateful<Div> {
+pub(crate) fn sheet_line(
+    id: String,
+    label: String,
+    on: bool,
+    t: &Tokens,
+) -> gpui_kit::Stateful<Div> {
     div()
         .id(SharedString::from(id))
         .h(px(46.))
@@ -1288,7 +1159,7 @@ fn sheet_line(id: String, label: String, on: bool, t: &Tokens) -> gpui_kit::Stat
         .when(on, |d| d.child(icon("check", 15., t.text)))
 }
 
-fn sheet_title(title: &str, t: &Tokens) -> Div {
+pub(crate) fn sheet_title(title: &str, t: &Tokens) -> Div {
     div()
         .px(px(22.))
         .pb(px(8.))

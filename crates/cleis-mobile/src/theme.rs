@@ -67,6 +67,9 @@ impl Tokens {
 pub const SWIPE_PASSWORD: u32 = 0x494a87;
 pub const SWIPE_CODE: u32 = 0x977327;
 pub const SWIPE_FAVORITE: u32 = 0x3a8a5a;
+pub const SWIPE_USERNAME: u32 = 0x4f6d7a;
+pub const SWIPE_WEBSITE: u32 = 0x2f7a8a;
+pub const SWIPE_TRASH: u32 = 0xa8453c;
 /// Width of one swipe action.
 pub const SWIPE_W: f32 = 70.;
 

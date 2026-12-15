@@ -161,6 +161,7 @@ pub fn size<T>(width: T, height: T) -> Size<T> {
 pub mod clipboard;
 pub mod dispatcher;
 pub mod display;
+pub mod intent;
 pub mod jni_entry;
 pub mod keyboard;
 pub mod platform;

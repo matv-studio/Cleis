@@ -36,5 +36,12 @@ shot place --unlocked --sheet place
 shot more --unlocked --tab more
 shot swipe-left --unlocked --swipe GitHub:-140
 shot swipe-full --unlocked --swipe Figma:260
+shot contacts --unlocked --tab contacts
+shot contact --unlocked --contact "'Clara Fontaine'"
+shot contact-filters --unlocked --tab contacts --sheet filters
+shot contact-swipe --unlocked --swipe "'Clara Fontaine':-140"
+shot swipe-settings --unlocked --page swipe
+shot swipe-vault --unlocked --page swipe-vault
+shot swipe-pick --unlocked --page swipe-vault --sheet pick
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

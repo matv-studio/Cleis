@@ -10,18 +10,18 @@ use std::ffi::{CStr, c_void};
 
 use super::jni_entry::{activity_as_ptr, java_vm, jni_fns};
 
-type Obj = *mut c_void;
+pub(crate) type Obj = *mut c_void;
 
 /// The few JNI functions used here, taken from the `JNIEnv` function table by index
 /// (`JNINativeInterface`, jni.h).
-struct Jni {
-    env: Obj,
+pub(crate) struct Jni {
+    pub(crate) env: Obj,
     table: *const *const c_void,
 }
 
 impl Jni {
     /// The current thread's environment (attached on the way if needed).
-    fn get() -> Option<Self> {
+    pub(crate) fn get() -> Option<Self> {
         let vm = java_vm();
         if vm.is_null() {
             return None;
@@ -34,12 +34,12 @@ impl Jni {
         Some(Self { env, table })
     }
 
-    unsafe fn f<T: Copy>(&self, index: usize) -> T {
+    pub(crate) unsafe fn f<T: Copy>(&self, index: usize) -> T {
         unsafe { std::mem::transmute_copy(&*self.table.add(index)) }
     }
 
     /// Clears a pending Java exception; true when there was one.
-    fn failed(&self) -> bool {
+    pub(crate) fn failed(&self) -> bool {
         unsafe {
             let check: unsafe extern "C" fn(Obj) -> u8 = self.f(228);
             if check(self.env) != 0 {
@@ -51,7 +51,7 @@ impl Jni {
         false
     }
 
-    fn drop_ref(&self, obj: Obj) {
+    pub(crate) fn drop_ref(&self, obj: Obj) {
         if !obj.is_null() {
             unsafe {
                 let delete: unsafe extern "C" fn(Obj, Obj) = self.f(23);
@@ -60,7 +60,7 @@ impl Jni {
         }
     }
 
-    fn class(&self, name: &CStr) -> Obj {
+    pub(crate) fn class(&self, name: &CStr) -> Obj {
         let c = unsafe {
             let find: unsafe extern "C" fn(Obj, *const i8) -> Obj = self.f(6);
             find(self.env, name.as_ptr() as *const i8)
@@ -72,14 +72,14 @@ impl Jni {
         }
     }
 
-    fn class_of(&self, obj: Obj) -> Obj {
+    pub(crate) fn class_of(&self, obj: Obj) -> Obj {
         unsafe {
             let get: unsafe extern "C" fn(Obj, Obj) -> Obj = self.f(31);
             get(self.env, obj)
         }
     }
 
-    fn method(&self, cls: Obj, name: &CStr, sig: &CStr) -> Obj {
+    pub(crate) fn method(&self, cls: Obj, name: &CStr, sig: &CStr) -> Obj {
         let m = unsafe {
             let get: unsafe extern "C" fn(Obj, Obj, *const i8, *const i8) -> Obj = self.f(33);
             get(
@@ -96,7 +96,7 @@ impl Jni {
         }
     }
 
-    fn static_method(&self, cls: Obj, name: &CStr, sig: &CStr) -> Obj {
+    pub(crate) fn static_method(&self, cls: Obj, name: &CStr, sig: &CStr) -> Obj {
         let m = unsafe {
             let get: unsafe extern "C" fn(Obj, Obj, *const i8, *const i8) -> Obj = self.f(113);
             get(
@@ -114,7 +114,7 @@ impl Jni {
     }
 
     /// `obj.name(args)` returning an object (null on failure).
-    fn call_obj(&self, obj: Obj, name: &CStr, sig: &CStr, args: &[i64]) -> Obj {
+    pub(crate) fn call_obj(&self, obj: Obj, name: &CStr, sig: &CStr, args: &[i64]) -> Obj {
         let cls = self.class_of(obj);
         let m = self.method(cls, name, sig);
         self.drop_ref(cls);
@@ -133,7 +133,7 @@ impl Jni {
     }
 
     /// `obj.name(args)` returning nothing; false on failure.
-    fn call_void(&self, obj: Obj, name: &CStr, sig: &CStr, args: &[i64]) -> bool {
+    pub(crate) fn call_void(&self, obj: Obj, name: &CStr, sig: &CStr, args: &[i64]) -> bool {
         let cls = self.class_of(obj);
         let m = self.method(cls, name, sig);
         self.drop_ref(cls);
@@ -147,7 +147,23 @@ impl Jni {
         !self.failed()
     }
 
-    fn string(&self, text: &str) -> Obj {
+    /// `obj.name(args)` returning a boolean; false on failure.
+    pub(crate) fn call_bool(&self, obj: Obj, name: &CStr, sig: &CStr, args: &[i64]) -> bool {
+        let cls = self.class_of(obj);
+        let m = self.method(cls, name, sig);
+        self.drop_ref(cls);
+        if m.is_null() {
+            return false;
+        }
+        let out = unsafe {
+            // CallBooleanMethodA (JNINativeInterface 39).
+            let call: unsafe extern "C" fn(Obj, Obj, Obj, *const i64) -> u8 = self.f(39);
+            call(self.env, obj, m, args.as_ptr())
+        };
+        !self.failed() && out != 0
+    }
+
+    pub(crate) fn string(&self, text: &str) -> Obj {
         // Modified UTF-8 differs from UTF-8 only for NUL and characters past the BMP; a NUL
         // ends the text here, which is fine for what a clipboard carries from Cleis.
         let mut bytes: Vec<u8> = text.bytes().take_while(|b| *b != 0).collect();

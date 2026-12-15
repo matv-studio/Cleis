@@ -873,6 +873,12 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   (puce, glissable), `un<label|trade>-<nom>` (croix, survol de la puce avant), `<mot>-more`,
   `<mot>-title` (dépli et cible du glisser) ; démo `--menu contact-trades` (trop de métiers).
   Marque de couleur : `ui::colour_mark` (jamais un rond pour une couleur).
+- Téléphone, Contacts et balayages (78c, 78n) : une ligne qui se balaie passe par
+  `swipe::row(s, RowId, front, largeur, …)` (le `front` porte son id, `m-item-…` /
+  `m-contact-…`) ; un appui = `swipe_end` sans mouvement (ouvre l'élément ou le contact) ;
+  actions par `swipe::catalog(onglet)` et `Preferences::swipe`. Le voile d'une feuille porte
+  `.occlude()` (sinon l'appui ouvre la ligne dessous). Essais : `cx.opened_url()` pour un
+  appel ou une carte ; un `div` cherché par `has` porte `.test_support()`.
 - App téléphone (D-282) : les icônes et Geist viennent de `cleis-app` par `#[path]` /
   `include_bytes!` (pas de copie) ; `theme::apply` après `gpui_kit::init` (sinon les boîtes de
   saisie gardent le fond clair de gpui-component). `src/ios.rs` ne se compile qu'avec Xcode.

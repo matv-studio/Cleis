@@ -6,7 +6,7 @@ impliquent. Maquettes : canevas « Cleis — maquettes », page « 78 Téléphon
 scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas dans le dépôt).
 
 État : **maquettes 78 validées (15/12), développement commencé en GPUI** (D-282, crate
-`crates/cleis-mobile`), **en pause depuis le 15/12 16:55** (demande de l'utilisateur). Pas dans les versions livrées tant que l'utilisateur ne le demande pas.
+`crates/cleis-mobile`), en pause le 15/12 de 16:55 à 19:55, repris à la demande (« en attendant continue le téléphone »). Pas dans les versions livrées tant que l'utilisateur ne le demande pas.
 
 ## 1. Demandes de l'utilisateur
 
@@ -20,6 +20,7 @@ scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas d
 | 15/12/2026 12:52 | Sur un écran sans les deux boutons fins, la bande des filtres / espaces se replie en s'animant ; réarranger la maquette en parcours d'utilisateur | Codé (bande `m-thin-in` / `m-thin-out`) ; parcours : à faire |
 | 15/12/2026 14:34 | « commence le dev du mobile » ; construction : « GPUI sur mobile » ; maquettes : « Je les valides, n'oublie pas les retours que je t'ai fais dessus aujourd'hui » | D-282, § 6 |
 | 15/12/2026 16:55 | « met en pause la construction du tel stp » | En pause après l'essai sur l'émulateur (`90658de`) ; émulateur éteint ; reprise à la demande |
+| 15/12/2026 19:55 | « en attendant continue le téléphone » (pendant le build 0.4.9) | Contacts (78c) et More › Swipe actions (78n), § 6 |
 
 ## 2. Validé par l'utilisateur
 
@@ -167,7 +168,22 @@ sur téléphone).
 - Reste sur Android : remonter l'écran au-dessus du clavier (zone IME), effacement du
   presse-papiers quand l'appli est en arrière-plan (Android 10+ ne laisse plus relire), coffre
   pris d'une place au premier lancement, icône de l'appli, gestes de retour (`BackGesture`).
-- À faire : Réglages › Swipe actions (78n, actions gardées dans `Preferences`) ; Contacts, Calendar, Library ; espaces d'organisation ;
+- Contacts (78c, 15/12 soir) : `contacts.rs` ; liste par lettre (place et filtres dans les
+  boutons fins : espaces de contacts, Favorites, With a phone, une étiquette), recherche par
+  nom, société, e-mail ou numéro ; fiche avec Call, Message, Mail, Map (`contacts::link` :
+  `tel:`, `sms:`, `mailto:`, `geo:0,0?q=` ; grisé et inerte sans numéro, e-mail ou adresse),
+  numéros et e-mails copiés, adresse, anniversaire, éléments liés (ouverts dans le Vault).
+  Android : `open_url` par un intent (`cleis-android/src/android/intent.rs` : `ACTION_DIAL`
+  pour `tel:`, `ACTION_SENDTO` pour `sms:` / `mailto:`, `ACTION_VIEW` sinon).
+- Swipe actions (78n, 15/12 soir) : `swipe.rs` (lignes du Vault et des Contacts, `RowId`,
+  actions par onglet `catalog`, `row_actions` selon `Preferences::swipe`, synchronisé, groupe
+  `swipe` de la fusion) et `settings.rs` (More › Swipe actions : un onglet par ligne, Full swipe
+  et Vibrate ; un onglet : aperçu, Swipe left / right, trois actions au plus, ▲ pour monter,
+  ✕ pour retirer, feuille de choix avec l'endroit où l'action sert déjà, Reset). Vibration :
+  `performHapticFeedback` (`intent::haptic`). L'ordre se change par ▲ au lieu de la poignée
+  de la maquette (glisser à faire). My tasks et Library : actions réglables, onglets pas encore
+  faits.
+- À faire : Calendar, Library ; espaces d'organisation ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier
   lancement fait le coffre de démo tant que le téléphone ne sait pas prendre un coffre ; iOS
