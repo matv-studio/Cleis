@@ -1,6 +1,16 @@
 # Cleis — état
 
-## 15/12/2026 — 0.4.8 en préparation (D-269)
+## 15/12/2026 soir — 0.4.9 (D-283, D-284)
+0.4.8 publiée. 0.4.9 : demandes de 17:01 et de 17:46 (D-283 : boîte partagée sans calendriers,
+un seul admin la synchronise, mot de passe de session Windows, serveur Windows par SSH en
+morceaux SFTP de 32 Kio, verrouillage suivi aussitôt, sauvegarde qui échoue, comptes écrits par
+défaut, Quick Access sur l'écran de la fenêtre au Mac) et Settings en roue dentée (D-284,
+maquette 83a-A). `check.ps1` vert sur `74ae977` (un essai de fondu instable sous Windows,
+`unticked_calendar_fades_its_cards_only`, repassé 3/3), étiquette v0.4.9, brouillon « Cleis v0.4.9 » fait (Windows, deux Mac, `SHA256SUMS`) : l'utilisateur publie.
+Reste : coffre abîmé du MacBook Pro de Steph (dans un dossier synchronisé `DRIVE_FAMILLE`,
+commandes données), contacts d'organisation chez les autres membres à revérifier.
+
+## 15/12/2026 — 0.4.8 (D-269)
 0.4.7 et Seamline 0.5.0 publiées ; SeamlineServer installé sur le NAS, CleisServer retiré à la
 main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88de59f`).
 - Fait : colonne Trades montrée par défaut, ajoutée aussi aux coffres existants (D-269).
