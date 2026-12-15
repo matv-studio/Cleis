@@ -670,6 +670,18 @@ impl AndroidWindow {
         state.safe_area_insets.to_logical(state.scale_factor)
     }
 
+    /// Widens the safe area to the system bars' insets read by JNI (left, top, right, bottom,
+    /// physical px): edge to edge, the content rect alone gives nothing.
+    pub fn widen_safe_area(&self, (left, top, right, bottom): (i32, i32, i32, i32)) {
+        let mut state = self.state.lock();
+        let s = &mut state.safe_area_insets;
+        s.left = s.left.max(left as f32);
+        s.top = s.top.max(top as f32);
+        s.right = s.right.max(right as f32);
+        s.bottom = s.bottom.max(bottom as f32);
+        log::info!("safe area with the system bars: top={top} bottom={bottom} (physical px)");
+    }
+
     /// Update the safe area insets from the content rect provided by the system.
     ///
     /// `content_rect` is `(left, top, right, bottom)` in physical pixels — the

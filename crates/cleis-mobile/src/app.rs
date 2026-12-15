@@ -496,12 +496,29 @@ fn icon(name: &str, size: f32, color: gpui_kit::Hsla) -> impl IntoElement {
         .text_color(color)
 }
 
+/// What the system bars and the cutout cover (top, bottom), in logical pixels: the screens keep
+/// out of it. Nothing on the desktop window.
+pub fn safe_area() -> (f32, f32) {
+    #[cfg(target_os = "android")]
+    {
+        let (top, bottom, _, _) = cleis_android::android::jni_entry::safe_area();
+        (top, bottom)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        (0., 0.)
+    }
+}
+
 impl Render for MobileApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.tokens.clone();
+        let (top, bottom) = safe_area();
         let root = div()
             .id("m-root")
             .size_full()
+            .pt(px(top))
+            .pb(px(bottom))
             .flex()
             .flex_col()
             .bg(t.bg)

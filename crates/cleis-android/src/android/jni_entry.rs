@@ -326,6 +326,18 @@ pub fn platform() -> Option<&'static Arc<AndroidPlatform>> {
     PLATFORM.get().map(|p| &**p)
 }
 
+/// The primary window's safe area in logical pixels (top, bottom, left, right): what the
+/// system bars and the cutout cover. Zero before the window exists.
+pub fn safe_area() -> (f32, f32, f32, f32) {
+    platform()
+        .and_then(|p| p.primary_window())
+        .map(|w| {
+            let s = w.safe_area_insets_logical();
+            (s.top, s.bottom, s.left, s.right)
+        })
+        .unwrap_or_default()
+}
+
 /// Returns a [`SharedPlatform`] wrapping the global `Arc<AndroidPlatform>`.
 ///
 /// This is the value you hand to `Application::with_platform(...)`:
@@ -386,6 +398,144 @@ pub fn query_night_mode_via_jni() -> bool {
     }
 
     unsafe { query_night_mode_impl(env, activity_obj) }
+}
+
+/// The system bars' and the display cutout's insets (physical px: left, top, right, bottom),
+/// read from `getWindow().getDecorView().getRootWindowInsets()`. Since Android 15 an app is
+/// drawn edge to edge, so the content rect no longer leaves them out. `None` before the view
+/// is attached or below API 30.
+pub fn system_insets() -> Option<(i32, i32, i32, i32)> {
+    let vm = java_vm();
+    if vm.is_null() {
+        return None;
+    }
+    let env = unsafe { jni_fns::get_env_from_vm(vm) };
+    let activity_obj = activity_as_ptr();
+    if env.is_null() || activity_obj.is_null() {
+        return None;
+    }
+    unsafe { system_insets_impl(env, activity_obj) }
+}
+
+/// # Safety
+///
+/// `env` must be a valid `JNIEnv *` attached to this thread and `activity_obj` the Activity.
+unsafe fn system_insets_impl(
+    env: *mut c_void,
+    activity_obj: *mut c_void,
+) -> Option<(i32, i32, i32, i32)> {
+    unsafe {
+        let fn_table = *(env as *const *const *const c_void);
+        macro_rules! jni_fn {
+            ($idx:expr, $ty:ty) => {
+                std::mem::transmute::<*const c_void, $ty>(*fn_table.add($idx))
+            };
+        }
+        type GetObjectClassFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void;
+        type GetMethodIDFn =
+            unsafe extern "C" fn(*mut c_void, *mut c_void, *const i8, *const i8) -> *mut c_void;
+        type CallObjectMethodAFn =
+            unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *const i64) -> *mut c_void;
+        type GetFieldIDFn =
+            unsafe extern "C" fn(*mut c_void, *mut c_void, *const i8, *const i8) -> *mut c_void;
+        type GetIntFieldFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
+        type DeleteLocalRefFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
+        type ExceptionCheckFn = unsafe extern "C" fn(*mut c_void) -> u8;
+        type ExceptionClearFn = unsafe extern "C" fn(*mut c_void);
+        let get_object_class: GetObjectClassFn = jni_fn!(31, GetObjectClassFn);
+        let get_method_id: GetMethodIDFn = jni_fn!(33, GetMethodIDFn);
+        let call_object_method_a: CallObjectMethodAFn = jni_fn!(36, CallObjectMethodAFn);
+        let get_field_id: GetFieldIDFn = jni_fn!(94, GetFieldIDFn);
+        let get_int_field: GetIntFieldFn = jni_fn!(100, GetIntFieldFn);
+        let delete_local_ref: DeleteLocalRefFn = jni_fn!(23, DeleteLocalRefFn);
+        let exception_check: ExceptionCheckFn = jni_fn!(228, ExceptionCheckFn);
+        let exception_clear: ExceptionClearFn = jni_fn!(17, ExceptionClearFn);
+
+        // Calls `name` (signature `sig`) on `obj`, the object returned or null; the local refs
+        // made along the way are deleted, `obj` too when `drop_obj`.
+        let call = |obj: *mut c_void,
+                    name: &std::ffi::CStr,
+                    sig: &std::ffi::CStr,
+                    args: &[i64],
+                    drop_obj: bool| {
+            let cls = get_object_class(env, obj);
+            let mut out = std::ptr::null_mut();
+            if !cls.is_null() {
+                let m = get_method_id(
+                    env,
+                    cls,
+                    name.as_ptr() as *const i8,
+                    sig.as_ptr() as *const i8,
+                );
+                if !m.is_null() {
+                    out = call_object_method_a(env, obj, m, args.as_ptr());
+                }
+                delete_local_ref(env, cls);
+            }
+            if exception_check(env) != 0 {
+                exception_clear(env);
+                out = std::ptr::null_mut();
+            }
+            if drop_obj {
+                delete_local_ref(env, obj);
+            }
+            out
+        };
+
+        let window = call(
+            activity_obj,
+            c"getWindow",
+            c"()Landroid/view/Window;",
+            &[],
+            false,
+        );
+        if window.is_null() {
+            return None;
+        }
+        let decor = call(window, c"getDecorView", c"()Landroid/view/View;", &[], true);
+        if decor.is_null() {
+            return None;
+        }
+        let insets = call(
+            decor,
+            c"getRootWindowInsets",
+            c"()Landroid/view/WindowInsets;",
+            &[],
+            true,
+        );
+        if insets.is_null() {
+            return None;
+        }
+        // WindowInsets.Type: STATUS_BARS 1 | NAVIGATION_BARS 2 | CAPTION_BAR 4 | DISPLAY_CUTOUT 128.
+        let bars = call(
+            insets,
+            c"getInsets",
+            c"(I)Landroid/graphics/Insets;",
+            &[1 | 2 | 4 | 128],
+            true,
+        );
+        if bars.is_null() {
+            return None;
+        }
+        let cls = get_object_class(env, bars);
+        let mut side = [0i32; 4];
+        for (i, name) in [c"left", c"top", c"right", c"bottom"].iter().enumerate() {
+            let f = get_field_id(
+                env,
+                cls,
+                name.as_ptr() as *const i8,
+                c"I".as_ptr() as *const i8,
+            );
+            if f.is_null() {
+                exception_clear(env);
+                continue;
+            }
+            side[i] = get_int_field(env, bars, f);
+        }
+        delete_local_ref(env, cls);
+        delete_local_ref(env, bars);
+        Some((side[0], side[1], side[2], side[3]))
+    }
 }
 
 /// Internal implementation of night mode query.
@@ -939,6 +1089,9 @@ fn handle_main_event(app: &AndroidApp, event: MainEvent<'_>) {
                         win.update_safe_area_from_content_rect(
                             cr.left, cr.top, cr.right, cr.bottom,
                         );
+                        if let Some(bars) = system_insets() {
+                            win.widen_safe_area(bars);
+                        }
 
                         // NOTE: The callback is NOT invoked here — it
                         // runs in run_event_loop after poll_events returns
@@ -982,6 +1135,9 @@ fn handle_main_event(app: &AndroidApp, event: MainEvent<'_>) {
                     cr.bottom,
                 );
                 win.update_safe_area_from_content_rect(cr.left, cr.top, cr.right, cr.bottom);
+                if let Some(bars) = system_insets() {
+                    win.widen_safe_area(bars);
+                }
             }
         }
 
