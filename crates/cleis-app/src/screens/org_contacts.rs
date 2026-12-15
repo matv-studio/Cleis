@@ -98,7 +98,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(head(t, tr("Mailbox")))
+            .child(head(t, "Mailbox"))
             .child(card.when_some(ui.error.clone(), |d, e| d.child(error_line(t, &e))))
             .child(super::outside::subscriptions_card(s, t, cx));
     };
@@ -254,7 +254,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, tr("Mailbox")))
+        .child(head(t, "Mailbox"))
         .child(login.when_some(err, |d, e| d.child(error_line(t, &e))))
         .child(super::outside::subscriptions_card(s, t, cx))
         .child(card)

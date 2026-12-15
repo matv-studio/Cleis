@@ -118,8 +118,19 @@ pub fn page_key(s: &Session) -> String {
     )
 }
 
+/// Request of 15/12/2026, 11:21: with parts of Cleis locked, the settings that open the vault
+/// or its places lock with them; unlocking any of them (or a tab) opens them all.
+pub const LOCKED_WITH_PARTS: [&str; 3] = ["Account", super::accounts::PAGE, "Sync & backups"];
+
+/// Whether the settings page `page` (canonical) is locked now.
+pub fn page_locked(s: &Session, page: &str) -> bool {
+    s.parts_locked && s.prefs.lock_parts && LOCKED_WITH_PARTS.contains(&page)
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn page(
     s: &Session,
+    window: &gpui_kit::Window,
     af: &AutofillState,
     path: &std::path::Path,
     hosts: &crate::cloud::CloudHosts,
@@ -140,6 +151,18 @@ pub fn page(
     let current_page = canonical(s.settings_page, has_org);
     crate::ui::begin_page(Some(crate::i18n::tr_owned(shown_name(current_page))));
     let body = match current_page {
+        p if page_locked(s, p) => div().pt(px(48.)).flex().justify_center().child(
+            div()
+                .id("settings-locked")
+                .child(super::parts::card(
+                    s,
+                    shown_name(current_page),
+                    t,
+                    window,
+                    cx,
+                ))
+                .test_support(),
+        ),
         "Autofill" => autofill(s, s.ax_state, t, cx),
         "Calendar" => super::agenda::settings_page(s, t, cx),
         "Library files" => super::lib_files::settings_page(s, t, cx),
@@ -244,6 +267,9 @@ pub fn page(
                         if active { t.accent_text } else { t.text_muted },
                     ))
                     .child(crate::i18n::tr_owned(shown_name(name)))
+                    .when(shown && page_locked(s, name), |d| {
+                        d.child(div().ml_auto().child(icon("lock", 12., t.text_muted)))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(k) = &key {
                             this.activate_org(k);
@@ -719,7 +745,7 @@ fn preferences(
         .flex_col()
         .gap(px(16.))
         .child(
-            crate::ui::page_heading(tr("General")),
+            crate::ui::page_heading("General"),
         )
         // Mockup 49d: Appearance first (the folder lines, the language and the currency
         // there too), Startup second, Navigation third.
@@ -1020,7 +1046,7 @@ fn navigation_page(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<Cl
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(crate::ui::page_heading(tr("Navigation")))
+        .child(crate::ui::page_heading("Navigation"))
         .child(navigation_section(s, p, t, cx))
         // 01/12/2026: the sidebar's shortcuts in a card of their own.
         .child(

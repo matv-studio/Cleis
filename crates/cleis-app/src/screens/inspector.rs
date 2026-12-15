@@ -84,12 +84,6 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
     };
     let id = e.id;
     let now = cleis_core::now();
-    let space = s
-        .spaces
-        .iter()
-        .find(|sp| sp.id == e.space)
-        .map(|sp| crate::i18n::space(&sp.name))
-        .unwrap_or_default();
     let copy = |key: &str, value: String, what: &'static str, cx: &mut Context<CleisApp>| {
         icon_button(SharedString::from(format!("{key}-{id}")), t, "copy", true)
             .tooltip(tip(tr("Copy")))
@@ -137,28 +131,6 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
             .on_click(cx.listener(|this, _, _, cx| this.open_link_contact(cx)))
             .test_support(),
         )
-        .children(
-            s.spaces
-                .iter()
-                .filter(|sp| sp.id != e.space && !sp.for_contacts)
-                // Audit L-2: an organization's item does not leave the organization.
-                .filter(|sp| {
-                    let key = |id| s.org_of(id).map(|o| o.m.key());
-                    !s.is_org_space(e.space) || key(sp.id) == key(e.space)
-                })
-                .map(|sp| {
-                    let to = sp.id;
-                    menu_item(
-                        format!("menu-move-{}", sp.id),
-                        t,
-                        Some("folder"),
-                        crate::trf!("Move to {}", sp.name),
-                        false,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.move_entry(id, to, cx)))
-                    .test_support()
-                }),
-        )
         .child(div().h(px(1.)).my(px(4.)).bg(t.line))
         .child(
             menu_item("menu-trash", t, Some("trash"), tr("Move to trash"), true)
@@ -176,6 +148,9 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
             div()
                 .flex_1()
                 .min_w_0()
+                // Mockup 81a: the name's text and the folder line on one edge; the name's box
+                // (under the pointer, typing) reaches past it to the left.
+                .ml(px(4.))
                 .flex()
                 .flex_col()
                 // D-183: a name longer than the field is read whole in its tooltip (a box
@@ -211,7 +186,7 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         div()
                             .id("edit-name-tip")
                             .relative()
-                            .w_full()
+                            .ml(px(-12.))
                             .child(crate::ui::needed(
                                 t,
                                 unnamed,
@@ -223,13 +198,8 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                             }),
                     )
                 })
-                .child(
-                    div()
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_muted)
-                        .truncate()
-                        .child(space),
-                ),
+                // Mockup 81a: the folder, a button that opens the list of folders.
+                .child(super::folder_pick::line(s, e, t, cx)),
         )
         .child(
             icon_button(

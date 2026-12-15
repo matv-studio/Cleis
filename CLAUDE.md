@@ -821,3 +821,13 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   taille du parent ne passe plus quand l'apparence est gardée).
 - Notification cliquée (D-263) : `open_note(kind)` (`agenda_org.rs`) ; les boutons de la ligne
   arrêtent la propagation.
+- Sous-sections des réglages (D-270) : `page_heading("Titre anglais")` ; une tête après la
+  première est une sous-section de groupe (`subs::head_slot`), ses cartes ne sont pas listées.
+  Essais : `sub-<tête>` (`sub-Navigation`, `sub-Shortcuts`, `sub-Devices`). Icône :
+  `ui::sub_icon` (titres traduits relus par `i18n::english_of`).
+- Réglages verrouillés (D-271) : `settings::page_locked(s, page)` ; essai
+  `sensitive_settings_lock_with_the_tabs`.
+- Dossier d'un élément (D-272) : `screens/folder_pick.rs` (`line`, `toggle_folder_pick`,
+  `folder_pick_to`, `folder_pick_make`) ; ids `edit-folder`, `folder-search`,
+  `folder-to-<espace>`, `folder-make-<n>` ; démo `--menu folder-pick|folder-make` ; essai
+  `item_folder_chosen_and_made_from_the_inspector`.

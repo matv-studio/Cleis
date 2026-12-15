@@ -3651,6 +3651,32 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   contact près de son bord gauche (`contact_click`) : la table, plus large que la fenêtre
   d'essai, passe sous l'inspecteur ouvert.
 
+- **D-270 (15/12/2026, demande de 11:21) — Sous-sections des réglages par groupe.** Une page
+  faite de plusieurs parties (Security : compte puis Devices ; General : préférences, Navigation,
+  Shortcuts ; Organization : profil, Server, Sync & backups ; People : Members, Spaces ;
+  Security de l'organisation : politique, Encryption) liste chaque partie après la première
+  comme une seule sous-section, du nom de sa tête : ses cartes n'y sont plus listées. Une carte
+  de la première partie reste une sous-section. `page_heading` prend le titre anglais et, pour
+  une tête de partie, ouvre une place de groupe (`subs::head_slot`) ; les cartes qui suivent
+  sont regroupées (`subs` : `heads`, `grouped`). La partie « Keyboard shortcuts » s'appelle
+  Shortcuts. Chaque sous-section a son icône, titres traduits compris (`i18n::english_of`,
+  titres faits d'un nom : « Signed in to … », fournisseurs, « Locking … »).
+- **D-271 (15/12/2026, demande de 11:21) — Réglages verrouillés avec les onglets.** Cleis
+  verrouillé par parties (Tabs) verrouille aussi Settings › Security, Accounts et Sync &
+  backups (`settings::LOCKED_WITH_PARTS`, `page_locked`) : la page montre la carte de
+  déverrouillage des parties (`parts::card`, id `settings-locked`), la navigation un cadenas.
+  Ouvrir depuis l'une de ces cartes ou depuis un onglet ouvre le tout (même `parts_locked`).
+- **D-272 (15/12/2026, maquette 81a validée à 11:21) — Dossier d'un élément depuis
+  l'inspecteur.** La ligne sous le nom montre le dossier (organisation ou My vault › dossier ;
+  My vault seul pour son propre dossier) et ouvre une liste (`screens/folder_pick.rs`) : champ
+  de recherche, dossiers groupés par organisation et coffre (ceux où le membre peut écrire ;
+  l'élément d'une organisation y reste, audit L-2), le dossier actuel coché, nombre
+  d'éléments, ↑ ↓ et Entrée (`KeyNav`). Un nom absent propose « Create “…” in … » (My vault
+  pour un élément personnel ; l'organisation montrée pour qui peut ajouter un espace,
+  `org_new_space_quiet`) et y met l'élément. Les lignes « Move to … » du menu « … » sont
+  retirées. Le nom et la ligne du dossier commencent au même bord (la boîte du nom dépasse à
+  gauche).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

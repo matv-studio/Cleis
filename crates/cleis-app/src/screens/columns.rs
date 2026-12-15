@@ -204,7 +204,7 @@ pub fn menu(s: &Session, m: &ColumnsMenu, t: &Tokens, cx: &mut Context<CleisApp>
         .border_color(t.line_strong)
         .rounded(RADIUS_MD)
         .shadow_lg()
-        .child(head(t, tr("Shown")));
+        .child(head(t, "Shown"));
     // Dragged, shown or hidden, a column glides to its new line (D-183).
     let glide = |c: &ColumnDef, slot: usize, el: gpui_kit::AnyElement| {
         s.side_flip.item(
@@ -218,7 +218,7 @@ pub fn menu(s: &Session, m: &ColumnsMenu, t: &Tokens, cx: &mut Context<CleisApp>
     }
     list = list
         .child(div().h(px(1.)).my(px(4.)).bg(t.line))
-        .child(head(t, tr("Hidden")));
+        .child(head(t, "Hidden"));
     for (i, c) in cols.iter().filter(|c| !c.visible).enumerate() {
         list = list.child(glide(
             c,

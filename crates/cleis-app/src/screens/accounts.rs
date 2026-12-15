@@ -333,7 +333,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .items_center()
         .gap(px(12.))
         .min_h(px(32.))
-        .child(crate::ui::page_heading(tr("Accounts")).flex_1())
+        .child(crate::ui::page_heading("Accounts").flex_1())
         .child(hint(
             "accounts-info",
             t,

@@ -307,7 +307,7 @@ pub fn section(t: &Tokens) -> Div {
 /// A page's title in Settings (lot 74, D-249): pages merged into one (Security, People…) draw
 /// their own heads; the first takes the name shown in the navigation, the next ones become the
 /// page's parts (a smaller title).
-pub fn page_heading(text: impl Into<SharedString>) -> Div {
+pub fn page_heading(title: &str) -> Div {
     let (n, over) = MERGED.with(|m| {
         let mut m = m.borrow_mut();
         let n = m.1;
@@ -316,8 +316,21 @@ pub fn page_heading(text: impl Into<SharedString>) -> Div {
     });
     let text: SharedString = match (n, over) {
         (0, Some(o)) => o.into(),
-        _ => text.into(),
+        _ => crate::i18n::tr_owned(title).into(),
     };
+    // A part's head is the sub-section of its cards (request of 15/12/2026, 11:21).
+    if n > 0
+        && let Some(slot) = subs::head_slot(title)
+    {
+        return div()
+            .relative()
+            .pt(px(12.))
+            .text_size(TEXT_LG)
+            .line_height(px(24.))
+            .font_weight(W_STRONG)
+            .child(text)
+            .child(subs::mark(slot, gpui_kit::transparent_black()));
+    }
     if n == 0 {
         div()
             .text_size(TEXT_XL)
@@ -373,7 +386,28 @@ pub fn section_title(t: &Tokens, title: &str) -> Div {
 /// The icon of a settings sub-section, by its title (mockup 75a); a card of its own gets a
 /// plain dot of a square.
 pub fn sub_icon(title: &str) -> &'static str {
+    let title = crate::i18n::english_of(title);
+    // Titles made of a name (request of 15/12/2026, 11:40: no card without its icon).
+    if title.starts_with("Signed in to") {
+        return "user";
+    }
+    if title.starts_with("Locking ") {
+        return "lock";
+    }
     match title {
+        "Local" | "Microsoft" | "Google" | "GitHub" | "OneDrive" | "Google Drive" | "NAS"
+        | "SFTP" | "WebDAV" | "iCloud" | "Dropbox" => "user",
+        "Roles" => "users",
+        "Signing in to the server" | "Server keys" | "Backup key" | "Recovery key" => "key",
+        "Passwords" => "key",
+        "Activity log" | "Events" => "clock",
+        "Autofill and clipboard" => "clip",
+        "Mode per space" => "folder",
+        "Hidden" | "Shown" | "Views" => "eye",
+        "Vault items for this contact" => "link",
+        "Create an organization" => "plus",
+        "Account" | "General" => "gear",
+        "Calendar" => "calendar",
         "Accounts" => "link",
         "Addresses" | "Where is it?" => "map",
         "Appearance" => "palette",
@@ -427,6 +461,7 @@ pub fn sub_icon(title: &str) -> &'static str {
         "Import" => "upload",
         "Library" | "Library files" => "book",
         "Keyboard shortcuts" | "Shortcuts" => "keyboard",
+        "Navigation" => "panelLeft",
         _ => "dot",
     }
 }
@@ -450,6 +485,12 @@ pub mod subs {
         flash: Option<(String, Instant)>,
         /// The page whose cards these are.
         page: String,
+        /// Request of 15/12/2026, 11:21: a part's head (`page_heading` after the first) is one
+        /// sub-section, its cards are not listed: slots of heads, slots of grouped cards.
+        heads: Vec<bool>,
+        grouped: Vec<bool>,
+        /// A head was drawn: the next cards are its own.
+        in_group: bool,
     }
 
     thread_local! {
@@ -466,6 +507,9 @@ pub mod subs {
             let mut s = s.borrow_mut();
             s.collecting = true;
             s.slots.clear();
+            s.heads.clear();
+            s.grouped.clear();
+            s.in_group = false;
             if s.page != page {
                 s.page = page.to_owned();
                 s.tops.clear();
@@ -508,7 +552,24 @@ pub mod subs {
         S.with(|s| {
             let mut s = s.borrow_mut();
             s.collecting.then(|| {
+                let grouped = s.in_group;
                 s.slots.push(None);
+                s.heads.push(false);
+                s.grouped.push(grouped);
+                s.slots.len() - 1
+            })
+        })
+    }
+
+    /// A part's head `title`: one sub-section for the cards that follow it.
+    pub(super) fn head_slot(title: &str) -> Option<usize> {
+        S.with(|s| {
+            let mut s = s.borrow_mut();
+            s.collecting.then(|| {
+                s.in_group = true;
+                s.slots.push(Some(title.to_owned()));
+                s.heads.push(true);
+                s.grouped.push(false);
                 s.slots.len() - 1
             })
         })
@@ -527,6 +588,9 @@ pub mod subs {
 
     /// The key of slot `slot` (as `end` gives them).
     fn key_of(s: &State, slot: usize) -> Option<String> {
+        if s.grouped.get(slot).copied().unwrap_or(false) {
+            return None;
+        }
         let title = s.slots.get(slot)?.as_ref()?;
         let n = s.slots[..=slot]
             .iter()
@@ -562,6 +626,9 @@ pub mod subs {
             move |bounds, _, window, _| {
                 let a = S.with(|s| {
                     let s = s.borrow();
+                    if s.heads.get(slot).copied().unwrap_or(false) {
+                        return None;
+                    }
                     let (k, at) = s.flash.as_ref()?;
                     (key_of(&s, slot).as_ref() == Some(k)).then(|| alpha(at.elapsed()))
                 });

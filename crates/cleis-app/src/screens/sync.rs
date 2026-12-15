@@ -84,7 +84,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
         .items_center()
         .gap(px(12.))
         .min_h(px(32.))
-        .child(crate::ui::page_heading(tr("Sync & backups")).flex_1())
+        .child(crate::ui::page_heading("Sync & backups").flex_1())
         .when(c.place.is_some(), |d| {
             d.child(
                 button("sync-now", t, BtnKind::Primary, false)

@@ -153,6 +153,7 @@ pub fn render(
         Tab::Activity => super::org::activity(s, &t, cx).into_any_element(),
         Tab::Settings => super::settings::page(
             s,
+            window,
             &app.autofill,
             &app.path,
             &app.cloud_hosts,

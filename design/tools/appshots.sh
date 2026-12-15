@@ -101,6 +101,8 @@ for theme in ${THEMES:-dark}; do
   # subscriptions, items of the same name grouped, the grouping preference.
   shot "inspector-min-$theme" --demo --unlocked --menu inspector-min --theme $theme
   shot "add-field-$theme" --demo --unlocked --menu add-field --theme $theme
+  shot "folder-pick-$theme" --demo --unlocked --menu folder-pick --theme $theme
+  shot "folder-make-$theme" --demo --unlocked --menu folder-make --theme $theme
   shot "license-keys-$theme" --demo --unlocked --menu license-keys --theme $theme
   shot "plans-$theme" --demo --unlocked --menu plans --theme $theme
   shot "plan-rename-$theme" --demo --unlocked --menu plan-rename --theme $theme

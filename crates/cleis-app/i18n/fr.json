@@ -3749,5 +3749,12 @@
   "Needed: a title": "À remplir : un titre",
   "Needed: a title for the page": "À remplir : un titre pour la page",
   "Remove the project": "Retirer le projet",
-  "Seamline Server replaces Cleis Server: install it on the server by hand once": "Seamline Server remplace Cleis Server : à installer une fois à la main sur le serveur"
+  "Seamline Server replaces Cleis Server: install it on the server by hand once": "Seamline Server remplace Cleis Server : à installer une fois à la main sur le serveur",
+  "Find or create a folder": "Chercher ou créer un dossier",
+  "No folder named “{}”": "Aucun dossier nommé « {} »",
+  "Create “{}” in {}": "Créer « {} » dans {}",
+  "Find or create a label": "Chercher ou créer une étiquette",
+  "Find or create a trade": "Chercher ou créer un métier",
+  "Trade options": "Options du métier",
+  "Label options": "Options de l’étiquette"
 }

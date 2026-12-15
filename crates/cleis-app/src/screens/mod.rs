@@ -22,6 +22,7 @@ pub mod dnd;
 pub mod emoji;
 pub mod erase;
 pub mod fill_unlock;
+pub mod folder_pick;
 pub mod folders;
 pub mod github;
 pub mod health;

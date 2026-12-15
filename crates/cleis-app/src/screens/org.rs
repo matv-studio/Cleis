@@ -504,7 +504,7 @@ pub(crate) fn head(t: &Tokens, title: &str) -> Div {
         .flex()
         .items_center()
         .gap(px(12.))
-        .child(crate::ui::page_heading(crate::i18n::tr_owned(title)).flex_1())
+        .child(crate::ui::page_heading(title).flex_1())
         .text_color(t.text)
 }
 
@@ -581,7 +581,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         return div();
     };
     let Some(st) = o.state.as_ref() else {
-        return head(t, tr("Members")).child(chip(t, Tone::Neutral, tr("Not reached yet"), false));
+        return head(t, "Members").child(chip(t, Tone::Neutral, tr("Not reached yet"), false));
     };
     let q =
         o.ui.search
@@ -591,7 +591,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let ql = cleis_core::text::fold(q.trim());
     let mut page = div().flex().flex_col().gap(px(16.));
     page = page.child(
-        head(t, tr("Members"))
+        head(t, "Members")
             .when_some(o.ui.search.as_ref(), |d, i| {
                 d.child(
                     div()
@@ -1359,7 +1359,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         return div();
     };
     let Some(st) = o.state.as_ref() else {
-        return head(t, tr("Security policy"));
+        return head(t, "Security policy");
     };
     let p = &st.policy;
     let rules = o.can(Perm::Rules);
@@ -1923,7 +1923,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, tr("Security policy")))
+        .child(head(t, "Security policy"))
         .child(rules_lock("pol-lock-access", rules, access))
         .child(rules_lock("pol-lock-signing", rules, signing))
         .child(passwords)
@@ -1976,7 +1976,7 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         return div();
     };
     let Some(st) = o.state.as_ref() else {
-        return head(t, tr("Encryption"));
+        return head(t, "Encryption");
     };
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(4.));
     let mut table = div().flex().flex_col().child(
@@ -2188,7 +2188,7 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, tr("Encryption")))
+        .child(head(t, "Encryption"))
         .child(modes)
         .when(can_keys, |d| d.child(recovery))
         .when(!can_keys, |d| {
@@ -2289,7 +2289,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, tr("Server")))
+        .child(head(t, "Server"))
         .child(
             section(t)
                 .child(titled(t, &o.m.name, None))
@@ -2553,7 +2553,7 @@ pub fn join_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, tr("Organization")))
+        .child(head(t, "Organization"))
         .child(create_section(&s.join, t, cx))
         .child(
             section(t)
@@ -3196,7 +3196,7 @@ pub fn sync_page(
         .items_center()
         .gap(px(8.))
         .min_h(px(32.))
-        .child(crate::ui::page_heading(tr("Sync & backups")))
+        .child(crate::ui::page_heading("Sync & backups"))
         .child(
             chip(t, Tone::Neutral, o.m.name.clone(), false)
                 .child(icon("users", 12., t.text_muted))
@@ -7365,6 +7365,23 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         }
         // Mockups 52a–52c (D-119): Dropbox with only the essentials (`inspector-min`), its
         // "Add a field" menu (`add-field`); Adobe's license keys (`license-keys`).
+        // Mockup 81a: an item's folder list, open (`folder-pick`), a name typed (`folder-make`).
+        "folder-pick" | "folder-make" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Vault;
+                s.selected = s.entries.iter().find(|e| e.name == "Dropbox").map(|e| e.id);
+            }
+            app.ensure_editor(window, cx);
+            app.toggle_folder_pick(window, cx);
+            if m == "folder-make"
+                && let Some(st) = app
+                    .session()
+                    .and_then(|s| s.editor.as_ref())
+                    .and_then(|ed| ed.folder_search.clone())
+            {
+                st.update(cx, |i, cx| i.set_value("Compta", window, cx));
+            }
+        }
         "inspector-min" | "add-field" | "license-keys" => {
             let name = if m == "license-keys" {
                 "Adobe Creative Cloud"
@@ -7774,7 +7791,7 @@ pub fn profile(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, tr("Profile")))
+        .child(head(t, "Profile"))
         .children({
             // D-249: Identity beside the account key.
             let mut v = profile_sections(s, t, cx);
@@ -7796,7 +7813,7 @@ pub fn profile_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div 
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(head(t, tr("Profile")))
+        .child(head(t, "Profile"))
         .children({
             // D-249: Identity beside the account key.
             let mut v = profile_sections(s, t, cx);
@@ -8310,7 +8327,7 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         return div();
     };
     let Some(st) = o.state.as_ref() else {
-        return head(t, tr("Spaces"));
+        return head(t, "Spaces");
     };
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
     let mut table = div().flex().flex_col().child(
@@ -8489,7 +8506,7 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex_col()
         .gap(px(16.))
         .child(
-            head(t, tr("Spaces")).child(
+            head(t, "Spaces").child(
                 button("spaces-new", t, BtnKind::Primary, false)
                     .child(icon("plus", 16., t.primary_ink))
                     .child(tr("New space"))
