@@ -196,9 +196,7 @@ pub fn row_actions(s: &Session, row: RowId) -> (Vec<&'static Act>, Vec<&'static 
         }
         RowId::Task(_) => {
             let (l, r) = chosen(&s.prefs.swipe, "tasks");
-            // "Move to a date" waits for the phone's date picker.
-            let keep = |v: Vec<&'static Act>| v.into_iter().filter(|a| a.key != "date").collect();
-            (keep(l), keep(r))
+            (l, r)
         }
     }
 }
@@ -356,6 +354,12 @@ impl MobileApp {
             RowId::Task(id) => match key {
                 "done" => self.task_done(id, cx),
                 "tomorrow" => self.task_tomorrow(id, cx),
+                "date" => self.set(cx, |s| {
+                    s.cal.pick_month = None;
+                    s.sheet = Some(crate::app::Sheet::Pick(crate::work_form::Pick::TaskDate(
+                        id,
+                    )));
+                }),
                 _ => {}
             },
         }

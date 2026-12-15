@@ -7,6 +7,7 @@
 
 use crate::app::{MobileApp, Session, icon, round_button, sheet_line, sheet_title};
 use crate::theme::*;
+use crate::work_form::FormKind;
 use cleis_core::work::{self, Colour, Event, Repeat, Task};
 use cleis_core::{EventId, TaskId};
 use gpui_kit::prelude::*;
@@ -80,6 +81,8 @@ pub struct CalUi {
     pub my_tasks: Option<TaskSpan>,
     /// Pointer x where a press on the week or the month started (a swipe to the next one).
     pub drag: Option<f32>,
+    /// The month the date sheet shows when it moves a task (a day in it).
+    pub pick_month: Option<i64>,
 }
 
 impl CalUi {
@@ -100,6 +103,7 @@ impl CalUi {
             open: None,
             my_tasks: None,
             drag: None,
+            pick_month: None,
         }
     }
 
@@ -469,31 +473,60 @@ fn header(
                 .child(title.to_owned())
                 .test_support(),
         )
-        .when(s.cal.my_tasks.is_none(), |d| {
-            d.child(
-                div()
-                    .id("m-my-tasks")
-                    .h(px(34.))
-                    .px(px(12.))
-                    .rounded(px(17.))
-                    .bg(t.raised)
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(TEXT_SM)
-                    .cursor_pointer()
-                    .active(|d| d.bg(t.hover))
-                    .child(icon("checkbox", 14., t.text))
-                    .child("My tasks")
-                    .when(open > 0, |d| {
-                        d.child(div().text_color(t.faint).child(open.to_string()))
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.cal(cx, |c| c.my_tasks = Some(TaskSpan::Today))
-                    }))
-                    .test_support(),
-            )
-        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .when(s.cal.my_tasks.is_none(), |d| {
+                    d.child(
+                        div()
+                            .id("m-my-tasks")
+                            .h(px(34.))
+                            .px(px(12.))
+                            .rounded(px(17.))
+                            .bg(t.raised)
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(TEXT_SM)
+                            .cursor_pointer()
+                            .active(|d| d.bg(t.hover))
+                            .child(icon("checkbox", 14., t.text))
+                            .child("My tasks")
+                            .when(open > 0, |d| {
+                                d.child(div().text_color(t.faint).child(open.to_string()))
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cal(cx, |c| c.my_tasks = Some(TaskSpan::Today))
+                            }))
+                            .test_support(),
+                    )
+                })
+                .child(
+                    div()
+                        .id("m-cal-new")
+                        .size(px(34.))
+                        .rounded(px(17.))
+                        .bg(t.raised)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .active(|d| d.bg(t.hover))
+                        .child(icon("plus", 16., t.text))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let task = this.session().is_some_and(|s| s.cal.my_tasks.is_some());
+                            let kind = if task {
+                                FormKind::Task
+                            } else {
+                                FormKind::Event
+                            };
+                            this.open_form(kind, None, None, window, cx)
+                        }))
+                        .test_support(),
+                ),
+        )
 }
 
 /// One choice among a few, the one chosen on a raised pill (78j).
@@ -1087,21 +1120,50 @@ fn month_view(
 }
 
 /// The bar of a screen opened over the calendar: back, and what it goes back to.
-fn back_bar(id: &str, to: &str, t: &Tokens, cx: &mut Context<MobileApp>) -> impl IntoElement {
-    div().h(px(48.)).px(px(8.)).flex().items_center().child(
-        div()
-            .id(SharedString::from(id.to_owned()))
-            .h(px(36.))
-            .pr(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .cursor_pointer()
-            .child(round_button(format!("{id}-icon"), "chevronL", t))
-            .child(to.to_owned())
-            .on_click(cx.listener(|this, _, _, cx| this.cal(cx, |c| c.open = None)))
-            .test_support(),
-    )
+fn back_bar(
+    id: &str,
+    to: &str,
+    edit: Opened,
+    t: &Tokens,
+    cx: &mut Context<MobileApp>,
+) -> impl IntoElement {
+    div()
+        .h(px(48.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(
+            div()
+                .id(SharedString::from(id.to_owned()))
+                .h(px(36.))
+                .pr(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .cursor_pointer()
+                .child(round_button(format!("{id}-icon"), "chevronL", t))
+                .child(to.to_owned())
+                .on_click(cx.listener(|this, _, _, cx| this.cal(cx, |c| c.open = None)))
+                .test_support(),
+        )
+        .child(
+            div()
+                .id("m-edit")
+                .px(px(10.))
+                .h(px(36.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .child("Edit")
+                .on_click(cx.listener(move |this, _, window, cx| match edit {
+                    Opened::Event(id, _) => {
+                        this.open_form(FormKind::Event, Some(id), None, window, cx)
+                    }
+                    Opened::Task(id) => this.open_form(FormKind::Task, None, Some(id), window, cx),
+                }))
+                .test_support(),
+        )
 }
 
 /// An event (78j): its calendar, title and time; join the call, its place, people, reminder,
@@ -1184,7 +1246,6 @@ fn event_screen(
             .child(line("m-ev-repeat", "repeat", e.repeat.label().into(), false).test_support());
         rows += 1;
     }
-    let _ = day;
     div()
         .id("m-event-screen")
         .flex_1()
@@ -1193,7 +1254,13 @@ fn event_screen(
         .flex()
         .flex_col()
         .pb(px(18.))
-        .child(back_bar("m-event-back", "Calendar", t, cx))
+        .child(back_bar(
+            "m-event-back",
+            "Calendar",
+            Opened::Event(e.id, day),
+            t,
+            cx,
+        ))
         .child(
             div()
                 .px(px(18.))
@@ -1314,7 +1381,7 @@ fn task_screen(
         .flex()
         .flex_col()
         .pb(px(18.))
-        .child(back_bar("m-task-back", back_to, t, cx))
+        .child(back_bar("m-task-back", back_to, Opened::Task(id), t, cx))
         .child(
             div()
                 .px(px(14.))

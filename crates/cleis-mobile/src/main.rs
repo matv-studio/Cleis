@@ -44,6 +44,9 @@ fn main() {
     let event = value("--event");
     let task = value("--task");
     let swipe_task = value("--swipe-task");
+    // `--form event|task|edit` (a new event or task, the call edited), `--pick date|start|people`.
+    let form = value("--form");
+    let pick = value("--pick");
     let open_item = value("--open");
     let swipe = value("--swipe");
     let sheet = value("--sheet");
@@ -184,6 +187,32 @@ fn main() {
                                     .find(|c| &c.display_name() == n)
                                     .map(|c| c.id);
                             }
+                        }
+                    }
+                    if let Some(kind) = form.as_deref() {
+                        use cleis_mobile::work_form::FormKind;
+                        let call = app.session().and_then(|s| {
+                            s.tab = cleis_mobile::app::Tab::Calendar;
+                            s.events
+                                .iter()
+                                .find(|e| e.title == "Call with Example Print")
+                                .map(|e| e.id)
+                        });
+                        match kind {
+                            "task" => app.open_form(FormKind::Task, None, None, window, cx),
+                            "edit" => app.open_form(FormKind::Event, call, None, window, cx),
+                            _ => app.open_form(FormKind::Event, None, None, window, cx),
+                        }
+                        if let Some(s) = app.session() {
+                            use cleis_mobile::work_form::Pick;
+                            s.sheet = match pick.as_deref() {
+                                Some("date") => Some(cleis_mobile::app::Sheet::Pick(Pick::Date)),
+                                Some("start") => Some(cleis_mobile::app::Sheet::Pick(Pick::Start)),
+                                Some("people") => {
+                                    Some(cleis_mobile::app::Sheet::Pick(Pick::People))
+                                }
+                                _ => None,
+                            };
                         }
                     }
                     app

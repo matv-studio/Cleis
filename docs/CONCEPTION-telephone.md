@@ -204,8 +204,21 @@ sur téléphone).
   My tasks (bouton en haut à droite du calendrier : la maquette ne dit pas où il s'ouvre ; à
   confirmer) : Today / Week / All, groupes Overdue, jours, No date ; balayages des tâches
   (78n : Done, Tomorrow ; « Move to a date » attend un sélecteur de date). Team attend les
-  organisations sur le téléphone ; Going / Maybe / No et Edit (formulaire de 78c) : à faire.
-- À faire : formulaire New event / Edit, Library ; espaces d'organisation ;
+  organisations sur le téléphone ; Going / Maybe / No : à faire.
+- Formulaire (78c « New event », 15/12 soir) : `work_form.rs` ; + en haut du calendrier
+  (événement) ou de My tasks (tâche), Edit sur un événement ou une tâche. Titre ; jour et
+  heures (puces : feuille des heures et minutes, la fin suit le début) ou All day ; Calendar
+  (My calendar et les calendriers des comptes où l'on peut écrire : un nouvel événement d'un
+  compte part par l'ordinateur à sa prochaine synchronisation, `OutsideRef` sans id) ; People
+  (contacts, recherche, Done) ; Reminder ; Repeat ; Notes. Tâche : Day (ou No date), Time,
+  Duration. Delete en bas d'une modification (un événement qu'un compte connaît attend dans la
+  corbeille que l'ordinateur l'efface là-bas, D-166). La feuille du mois sert aussi à
+  « Move to a date » (balayage d'une tâche). Formulaire de tâche : pas de maquette à lui, même
+  colonne que celui de l'événement.
+- Essayé le 15/12 au soir sur l'émulateur (APK `8beb8f8`) : balayage complet d'un contact vers
+  la gauche (Call, composeur ouvert), Calendar (Day, semaine suivante et retour par
+  balayage, Month).
+- À faire : Library ; espaces d'organisation ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier
   lancement fait le coffre de démo tant que le téléphone ne sait pas prendre un coffre ; iOS

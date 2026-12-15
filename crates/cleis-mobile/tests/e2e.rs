@@ -618,3 +618,122 @@ fn calendar_days_events_and_tasks(cx: &mut TestAppContext) {
     assert_eq!(session(cx, &app, |s| day_tasks(s, today).len()), 0);
     assert_eq!(session(cx, &app, |s| s.cal.filters()), 1);
 }
+
+/// 78c "New event": a title, the hours from their sheet, a person; added to My calendar and
+/// saved; edited (the title), then deleted. A new task from My tasks; a task moved to a date
+/// by its swipe action (the date sheet).
+#[gpui_kit::test]
+fn events_and_tasks_made_edited_and_deleted(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| {
+        w.click("m-tab-Calendar", cx);
+        w.click("m-cal-new", cx);
+    });
+    assert!(has(cx, h, "m-form-name"));
+    assert!(!has(cx, h, "m-place"), "no thin buttons on the form");
+    // Nothing saved without a title.
+    act(cx, h, |w, cx| w.click("m-form-save", cx));
+    assert!(has(cx, h, "m-form-name"));
+    act(cx, h, |w, cx| {
+        w.click("m-form-title", cx);
+        w.input("Visit Example Print", cx);
+        w.click("m-form-start", cx);
+        w.click("m-pick-h-14", cx);
+        w.click("m-pick-m-15", cx);
+        w.click("m-pick-done", cx);
+        w.click("m-form-people", cx);
+    });
+    let clara = session(cx, &app, |s| {
+        s.contacts.iter().find(|c| c.given == "Clara").unwrap().id
+    });
+    act(cx, h, |w, cx| {
+        w.click(format!("m-pick-person-{clara}"), cx);
+        w.click("m-pick-people-done", cx);
+        w.click("m-form-save", cx);
+    });
+    let saved = session(cx, &app, |s| {
+        s.vault
+            .events()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.title == "Visit Example Print")
+    })
+    .expect("saved in the vault");
+    assert_eq!(saved.start, Some(14 * 60 + 15));
+    assert_eq!(saved.end, Some(15 * 60 + 15), "the end follows the start");
+    assert_eq!(saved.people, [cleis_core::work::Person::Contact(clara)]);
+    assert!(saved.outside.is_none(), "in My calendar");
+    assert!(session(cx, &app, |s| s.form.is_none()));
+    // Edited from its screen.
+    act(cx, h, |w, cx| {
+        w.click(format!("m-event-{}", saved.id), cx);
+        w.click("m-edit", cx);
+        w.click("m-form-title", cx);
+        w.press("ctrl-a", cx);
+        w.input("Visit Example Print, Lyon", cx);
+        w.click("m-form-save", cx);
+    });
+    let title = session(cx, &app, |s| {
+        s.vault
+            .events()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.id == saved.id)
+            .unwrap()
+            .title
+    });
+    assert_eq!(title, "Visit Example Print, Lyon");
+    // Deleted.
+    act(cx, h, |w, cx| {
+        w.click("m-edit", cx);
+        w.click("m-form-delete", cx);
+    });
+    assert!(session(cx, &app, |s| {
+        s.vault.events().unwrap().iter().all(|e| e.id != saved.id)
+    }));
+    assert_eq!(session(cx, &app, |s| s.cal.open), None);
+    // A new task from My tasks: today.
+    act(cx, h, |w, cx| {
+        w.click("m-my-tasks", cx);
+        w.click("m-cal-new", cx);
+        w.click("m-form-title", cx);
+        w.input("Call the printer", cx);
+        w.click("m-form-save", cx);
+    });
+    let (task, today) = session(cx, &app, |s| {
+        (
+            s.vault
+                .tasks()
+                .unwrap()
+                .into_iter()
+                .find(|x| x.title == "Call the printer")
+                .expect("saved"),
+            s.today,
+        )
+    });
+    assert_eq!(task.day, Some(today));
+    // Moved to a date: its swipe action opens the date sheet (left side: Tomorrow, Date…).
+    swipe(cx, h, &format!("m-task-{}", task.id), -150.);
+    act(cx, h, |w, cx| {
+        w.click(format!("m-swipe-date-{}", task.id), cx)
+    });
+    assert!(has(cx, h, "m-sheet-form"));
+    act(cx, h, |w, cx| {
+        w.click("m-pick-next", cx);
+    });
+    let (y, m, _) = cleis_core::work::ymd(today);
+    let n = y * 12 + i64::from(m);
+    let next = cleis_core::work::days(n.div_euclid(12), n.rem_euclid(12) as u32 + 1, 10);
+    act(cx, h, |w, cx| w.click(format!("m-pick-day-{next}"), cx));
+    let day = session(cx, &app, |s| {
+        s.vault
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|x| x.id == task.id)
+            .unwrap()
+            .day
+    });
+    assert_eq!(day, Some(next));
+}

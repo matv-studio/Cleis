@@ -10,6 +10,7 @@ pub mod demo;
 pub mod settings;
 pub mod swipe;
 pub mod theme;
+pub mod work_form;
 
 #[cfg(target_os = "android")]
 mod android;

@@ -30,6 +30,8 @@ pub struct Tokens {
     pub success: Hsla,
     pub accent: Hsla,
     pub accent_soft: Hsla,
+    /// The accent made readable as text on the dark ground (a dark accent lightened).
+    pub accent_text: Hsla,
     pub scrim: Hsla,
 }
 
@@ -57,6 +59,10 @@ impl Tokens {
             success: c(rgb(0x7fd6a3)),
             accent,
             accent_soft: accent.opacity(0.22),
+            accent_text: Hsla {
+                l: accent.l.max(0.72),
+                ..accent
+            },
             scrim: gpui_kit::hsla(0., 0., 0., 0.55),
         }
     }

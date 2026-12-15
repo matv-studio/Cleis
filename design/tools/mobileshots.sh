@@ -52,5 +52,11 @@ shot cal-tasks --unlocked --cal tasks
 shot cal-tasks-swipe --unlocked --cal tasks --swipe-task "'Book the venue':-70"
 shot cal-place --unlocked --tab calendar --sheet place
 shot cal-filters --unlocked --tab calendar --sheet filters
+shot form-new --unlocked --form event
+shot form-edit --unlocked --form edit
+shot form-task --unlocked --form task
+shot form-date --unlocked --form event --pick date
+shot form-start --unlocked --form edit --pick start
+shot form-people --unlocked --form edit --pick people
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

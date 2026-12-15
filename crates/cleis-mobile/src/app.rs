@@ -66,6 +66,8 @@ pub enum Sheet {
     Filters,
     /// Settings › Swipe actions: an action for a slot of the side shown (`None`: added).
     SwipePick(Option<usize>),
+    /// A choice of the event or task form (day, hours, calendar…), or a task's new date.
+    Pick(crate::work_form::Pick),
 }
 
 /// What the Vault shows, chosen in the filters' sheet.
@@ -139,6 +141,8 @@ pub struct Session {
     pub tasks: Vec<Task>,
     pub today: i64,
     pub cal: crate::calendar::CalUi,
+    /// The event or task form, open over the calendar (78c).
+    pub form: Option<crate::work_form::WorkForm>,
 }
 
 pub enum Phase {
@@ -150,7 +154,7 @@ pub struct MobileApp {
     pub path: PathBuf,
     pub phase: Phase,
     pub tokens: Tokens,
-    _subs: Vec<Subscription>,
+    pub(crate) _subs: Vec<Subscription>,
 }
 
 impl MobileApp {
@@ -278,6 +282,7 @@ impl MobileApp {
             tasks,
             today,
             cal,
+            form: None,
         }));
         cx.notify();
     }
@@ -528,7 +533,7 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
     let thin = match s.tab {
         Tab::Vault => item_open.is_none(),
         Tab::Contacts => contact_open.is_none(),
-        Tab::Calendar => s.cal.open.is_none() && s.cal.my_tasks.is_none(),
+        Tab::Calendar => s.cal.open.is_none() && s.cal.my_tasks.is_none() && s.form.is_none(),
         _ => false,
     };
     let body: AnyElement = match (s.tab, item_open) {
@@ -538,7 +543,10 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
             Some(c) => crate::contacts::contact_screen(s, c, t, cx).into_any_element(),
             None => crate::contacts::contacts_screen(s, t, window, cx).into_any_element(),
         },
-        (Tab::Calendar, _) => crate::calendar::calendar_screen(s, t, window, cx),
+        (Tab::Calendar, _) => match &s.form {
+            Some(f) => crate::work_form::form_screen(s, f, t, cx),
+            None => crate::calendar::calendar_screen(s, t, window, cx),
+        },
         (Tab::More, _) => match s.page {
             Some(crate::settings::Page::Swipe) => {
                 crate::settings::swipe_screen(s, t, cx).into_any_element()
@@ -1139,6 +1147,7 @@ fn sheet_layer(
         Sheet::Place => place_sheet(s, t, cx).into_any_element(),
         Sheet::Filters => filters_sheet(s, t, cx).into_any_element(),
         Sheet::SwipePick(slot) => crate::settings::pick_sheet(s, slot, t, cx).into_any_element(),
+        Sheet::Pick(p) => crate::work_form::pick_sheet(s, p, t, cx),
     };
     div()
         .absolute()
@@ -1161,6 +1170,7 @@ fn sheet_layer(
                         Sheet::Place => "m-sheet-place",
                         Sheet::Filters => "m-sheet-filters",
                         Sheet::SwipePick(_) => "m-sheet-pick",
+                        Sheet::Pick(_) => "m-sheet-form",
                     }))
                     .occlude()
                     .rounded_t(px(22.))

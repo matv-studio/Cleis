@@ -879,6 +879,11 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   actions par `swipe::catalog(onglet)` et `Preferences::swipe`. Le voile d'une feuille porte
   `.occlude()` (sinon l'appui ouvre la ligne dessous). Essais : `cx.opened_url()` pour un
   appel ou une carte ; un `div` cherché par `has` porte `.test_support()`.
+- Calendrier du téléphone (78c, 78j) : `calendar.rs` (`CalUi` dans `Session::cal`, un
+  calendrier = `MINE` ou la clé d'un `OutsideCal`), formulaire `work_form.rs`
+  (`Session::form`, ses choix par `Sheet::Pick`) ; une puce posée dans une ligne cliquable
+  arrête la propagation (sinon la ligne rouvre sa propre feuille). Une feuille qui couvre le
+  milieu de la fenêtre d'essai cache le voile : la fermer par son bouton Done.
 - App téléphone (D-282) : les icônes et Geist viennent de `cleis-app` par `#[path]` /
   `include_bytes!` (pas de copie) ; `theme::apply` après `gpui_kit::init` (sinon les boîtes de
   saisie gardent le fond clair de gpui-component). `src/ios.rs` ne se compile qu'avec Xcode.
