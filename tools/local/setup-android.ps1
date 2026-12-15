@@ -23,12 +23,24 @@ function Step($what, [scriptblock] $do) {
 
 function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 
-# 1. JDK 17 (Gradle runs on it).
-if (-not (Has 'java') -or -not ((& java -version 2>&1 | Out-String) -match 'version "17')) {
+# 1. A JDK 17 or later (Gradle runs on it). `java -version` writes on stderr: read through cmd.
+function JavaMajor {
+  if (-not (Has 'java')) { return 0 }
+  $v = (cmd /c 'java -version 2>&1' | Out-String)
+  if ($v -match 'version "(\d+)') { return [int]$Matches[1] } else { return 0 }
+}
+if ((JavaMajor) -lt 17) {
   Step 'JDK 17 (winget Microsoft.OpenJDK.17)' { winget install --id Microsoft.OpenJDK.17 -e --silent --accept-package-agreements --accept-source-agreements }
-} else { Write-Output '== JDK 17: already there' }
-$jdk = Get-ChildItem 'C:\Program Files\Microsoft' -Directory -Filter 'jdk-17*' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
-if ($jdk) { Step "JAVA_HOME = $($jdk.FullName)" { [Environment]::SetEnvironmentVariable('JAVA_HOME', $jdk.FullName, 'User') } }
+  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+} else { Write-Output "== JDK $(JavaMajor): already there" }
+if (-not [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User') -and (Has 'java')) {
+  # java.home as Java gives it (`java` on the PATH may be Oracle's javapath shim).
+  $props = cmd /c 'java -XshowSettings:properties -version 2>&1' | Out-String
+  if ($props -match 'java\.home = (.+)') {
+    $home_ = $Matches[1].Trim()
+    Step "JAVA_HOME = $home_" { [Environment]::SetEnvironmentVariable('JAVA_HOME', $home_, 'User') }
+  }
+}
 
 # 2. Google's Android CLI (`android`), for the user only.
 if (-not (Has 'android')) {
@@ -55,7 +67,7 @@ if (-not (Has 'cargo-ndk')) {
 # 5. What is there now.
 Write-Output '== Check'
 if (-not $WhatIf) {
-  & java -version 2>&1 | Select-Object -First 1
+  cmd /c 'java -version 2>&1' | Select-Object -First 1
   android --version
   android --sdk=$Sdk sdk list
   rustup target list --installed
