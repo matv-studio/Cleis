@@ -9056,6 +9056,38 @@ fn contact_default_boxes_tab_and_trades(cx: &mut TestAppContext) {
             Some("purple")
         );
     });
+    // Mockup 81b: the list shows every trade, the contact's ticked; a click takes one off;
+    // typing filters, Enter makes a name that is not there; "…" opens the trade's menu.
+    down(cx);
+    act(cx, h, |w, cx| w.click("add-trade", cx));
+    assert!(window_has(cx, h, "pick-trade-Colorist"));
+    act(cx, h, |w, cx| w.click("pick-trade-Colorist", cx));
+    let has = |cx: &mut TestAppContext, t: &str| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.contacts
+                .iter()
+                .find(|c| c.id == who)
+                .unwrap()
+                .trades
+                .contains(t)
+        })
+    };
+    assert!(!has(cx, "Colorist"), "taken off");
+    down(cx);
+    act(cx, h, |w, cx| w.click("add-trade", cx));
+    act(cx, h, |w, cx| w.input("Colo", cx));
+    assert!(window_has(cx, h, "make-trade"));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    assert!(has(cx, "Colo"), "made by Enter");
+    down(cx);
+    act(cx, h, |w, cx| w.click("add-trade", cx));
+    assert!(window_has(cx, h, "pick-trade-Colo"), "listed, ticked");
+    act(cx, h, |w, cx| w.hover("pick-trade-Colo", cx));
+    act(cx, h, |w, cx| w.click("more-trade-Colo", cx));
+    assert!(window_has(cx, h, "cx-label-rename"), "the trade's menu");
+    act(cx, h, |w, cx| w.click("cx-label-rename", cx));
+    assert!(window_has(cx, h, "cf-label-name"), "renamed in the list");
 }
 
 /// Rows ticked by their boxes (30/11/2026): one by one, with Shift, all; duplicated, deleted.

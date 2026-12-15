@@ -3677,6 +3677,16 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   retirées. Le nom et la ligne du dossier commencent au même bord (la boîte du nom dépasse à
   gauche).
 
+- **D-273 (15/12/2026, maquette 81b validée à 11:21) — Listes des étiquettes et des métiers.**
+  Labels + et Trades + ouvrent une liste de toutes les étiquettes (ou métiers), celles du
+  contact cochées ; un clic met ou retire (la liste se ferme, comme avant). Le champ du haut
+  filtre ; un nom absent donne une ligne « Create “…” » placée en premier, qu'Entrée prend
+  (`KeyNav` ; tapé puis Entrée avant que la liste soit redessinée : le nom lui-même,
+  `KeyNav::is_for`). Huit lignes, puis la liste défile. Au survol, « … » (22 px, fond gris) et le
+  clic droit ouvrent le menu de l'étiquette déjà présent dans la barre latérale (Rename,
+  couleur, Show only, Select its contacts, Delete) ; double-clic ou Rename renomme sur place
+  dans la liste (la barre latérale ne montre pas la boîte en même temps).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

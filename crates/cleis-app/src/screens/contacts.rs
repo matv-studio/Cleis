@@ -1057,7 +1057,12 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         for (l, n) in labels {
             let dot = super::contact_labels::dot(s, t, &l);
             // Mockup 71c: renamed in place.
-            if let Some((_, input, _)) = ui.label_rename.as_ref().filter(|(o, _, _)| *o == l) {
+            let picking = matches!(ui.menu, Some(ContactMenu::AddLabel | ContactMenu::AddTrade));
+            if let Some((_, input, _)) = ui
+                .label_rename
+                .as_ref()
+                .filter(|(o, _, _)| *o == l && !picking)
+            {
                 lsec = lsec.child(
                     div()
                         .capture_key_down(cx.listener(
@@ -3048,11 +3053,10 @@ fn tag_box(
     }
     let open = ui.menu == Some(kind);
     let input = if trade { &ed.trade } else { &ed.label };
-    let mut menu = menu_box(t).relative().w(px(220.)).child(
-        div()
-            .p(px(4.))
-            .child(Input::new(input).id(format!("{word}-input")).small()),
-    );
+    // Mockup 81b (validated 15/12/2026, 11:21): every label (or trade), the contact's ticked;
+    // the box filters and makes; eight rows, then the list scrolls; "…" (or a right-click) opens
+    // the label's own menu, F2 or a double-click renames it in place.
+    let q = input.read(cx).value().trim().to_owned();
     let mut all: Vec<String> = if trade {
         s.contacts
             .iter()
@@ -3063,22 +3067,146 @@ fn tag_box(
     };
     all.sort_by_key(|l| fold(l));
     all.dedup();
-    for l in all.into_iter().filter(|l| {
-        if trade {
-            !c.trades.contains(l)
-        } else {
-            !c.labels.contains(l)
-        }
-    }) {
+    let shown: Vec<String> = all
+        .into_iter()
+        .filter(|l| q.is_empty() || fold(l).contains(&fold(&q)))
+        .collect();
+    let exact = shown.iter().any(|l| fold(l) == fold(&q));
+    s.nav.begin(&format!("tags {word} {q}"));
+    let mut menu = menu_box(t).relative().w(px(240.)).child(
+        div().p(px(2.)).child(
+            Input::new(input)
+                .id(format!("{word}-input"))
+                .small()
+                .prefix(icon("search", 14., t.text_muted)),
+        ),
+    );
+    // A name that is not there: made first, so Enter makes it (81b).
+    let make = (!q.is_empty() && !exact).then(|| {
+        let k = if trade { trade_key(&q) } else { q.clone() };
+        let k2 = k.clone();
+        let sel = s.nav.line(
+            None,
+            std::rc::Rc::new(move |this, _, cx| this.add_tag(&k2, cx)),
+        );
+        menu_item(
+            format!("make-{word}"),
+            t,
+            Some("plus"),
+            crate::trf!("Create “{}”", q),
+            false,
+        )
+        .when(sel, |d| d.bg(t.surface_hover))
+        .on_click(cx.listener(move |this, _, _, cx| this.add_tag(&k, cx)))
+        .test_support()
+    });
+    let mut rows = div()
+        .id(SharedString::from(format!("{word}-list")))
+        .max_h(px(8. * 28.))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col();
+    for (i, l) in shown.into_iter().enumerate() {
         let k = if trade { trade_key(&l) } else { l.clone() };
         let dot = super::contact_labels::dot(s, t, &k);
-        menu = menu.child(
-            menu_item(format!("pick-{word}-{l}"), t, None, l.clone(), false)
-                .child(div().size(px(8.)).rounded_full().bg(dot))
-                .on_click(cx.listener(move |this, _, _, cx| this.add_tag(&k, cx)))
+        let on = if trade {
+            c.trades.contains(&l)
+        } else {
+            c.labels.contains(&l)
+        };
+        if let Some((_, rin, _)) = ui.label_rename.as_ref().filter(|(o, _, _)| *o == k) {
+            rows = rows.child(
+                div()
+                    .capture_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, cx| {
+                        if ev.keystroke.key == "escape" {
+                            cx.stop_propagation();
+                            this.cancel_label_rename(cx);
+                        }
+                    }))
+                    .child(super::contact_labels::rename_row(rin, t, dot)),
+            );
+            continue;
+        }
+        let toggle = {
+            let k = k.clone();
+            move |this: &mut CleisApp, cx: &mut Context<CleisApp>| {
+                if on {
+                    let k = k.clone();
+                    if let Some(s) = this.session() {
+                        s.contacts_ui.menu = None;
+                    }
+                    this.update_contact(
+                        id,
+                        move |c| {
+                            super::contact_labels::tags_mut(c, &k).remove(name_of(&k));
+                            None
+                        },
+                        cx,
+                    );
+                } else {
+                    this.add_tag(&k, cx);
+                }
+            }
+        };
+        let t2 = toggle.clone();
+        let sel = s
+            .nav
+            .line(Some(i), std::rc::Rc::new(move |this, _, cx| t2(this, cx)));
+        let group = SharedString::from(format!("{word}-row-{i}"));
+        let (k_more, k_ctx, k_ren) = (k.clone(), k.clone(), k.clone());
+        rows = rows.child(
+            menu_item(format!("pick-{word}-{l}"), t, None, "", false)
+                .group(group.clone())
+                .when(sel, |d| d.bg(t.surface_hover))
+                .child(div().size(px(8.)).rounded_full().flex_none().bg(dot))
+                .child(div().flex_1().min_w_0().truncate().child(l.clone()))
+                .when(on, |d| d.child(icon("check", 13., t.accent_text)))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("more-{word}-{l}")))
+                        .size(px(22.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(RADIUS_SM)
+                        .bg(t.surface_hover)
+                        .invisible()
+                        .group_hover(group, |d| d.visible())
+                        .child(icon("more", 13., t.text))
+                        .tooltip(tip(tr(if trade {
+                            "Trade options"
+                        } else {
+                            "Label options"
+                        })))
+                        .on_click(cx.listener(
+                            move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_label_menu(&k_more, ev.position(), window, cx);
+                            },
+                        ))
+                        .test_support(),
+                )
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Right,
+                    cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_label_menu(&k_ctx, ev.position, window, cx);
+                    }),
+                )
+                .on_click(
+                    cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                        if ev.click_count() >= 2 {
+                            this.start_label_rename(&k_ren, window, cx);
+                        } else {
+                            toggle(this, cx);
+                        }
+                    }),
+                )
                 .test_support(),
         );
     }
+    menu = menu.children(make).child(rows.track_scroll(&s.nav.scroll));
     labels = labels.child(
         div()
             .relative()
@@ -3103,7 +3231,7 @@ fn tag_box(
             // contact).
             .when(open, |d| {
                 d.child(crate::ui::popup_below_left(
-                    crate::ui::drop_in(menu),
+                    crate::ui::drop_in(crate::ui::key_nav(menu, cx)),
                     CONTROL_SM,
                 ))
             }),

@@ -2664,6 +2664,11 @@ impl KeyNav {
         self.acts.borrow().get(self.sel.get()).map(|x| x.1.clone())
     }
 
+    /// The lines last drawn were drawn for `key` (a search typed and Enter at once: not yet).
+    pub fn is_for(&self, key: &str) -> bool {
+        *self.query.borrow() == key && !self.acts.borrow().is_empty()
+    }
+
     /// A picker closed: the next one starts at its top.
     pub fn reset(&self) {
         self.sel.set(0);

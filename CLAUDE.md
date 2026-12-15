@@ -831,3 +831,6 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `folder_pick_to`, `folder_pick_make`) ; ids `edit-folder`, `folder-search`,
   `folder-to-<espace>`, `folder-make-<n>` ; démo `--menu folder-pick|folder-make` ; essai
   `item_folder_chosen_and_made_from_the_inspector`.
+- Listes des étiquettes et métiers (D-273) : dans `contacts::tag_box` ; ids `make-label` /
+  `make-trade`, `pick-label-<nom>`, `more-label-<nom>` (survol de la ligne avant le clic) ;
+  Entrée par `KeyNav::is_for` sinon le nom tapé ; démo `--menu contact-trade-menu`.

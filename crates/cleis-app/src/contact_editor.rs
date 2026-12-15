@@ -247,27 +247,40 @@ impl CleisApp {
                 this.on_contact_event(Field::Notes, ev, cx);
             }),
         );
-        let label = cx.new(|cx| InputState::new(window, cx).placeholder(tr("New label")));
-        subs.push(
-            cx.subscribe_in(&label, window, |this, input, ev: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
-                    let text = input.read(cx).value().to_string();
-                    this.add_label(&text, cx);
-                }
-            }),
-        );
+        // Mockup 81b: the box filters the list; Enter takes the line chosen (a name not there
+        // is made: its line comes first).
+        let label =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find or create a label")));
         let trade =
-            cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find or make a trade")));
-        subs.push(
-            cx.subscribe_in(&trade, window, |this, input, ev: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
-                    let text = input.read(cx).value().trim().to_owned();
-                    if !text.is_empty() {
-                        this.add_tag(&crate::screens::contact_labels::trade_key(&text), cx);
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find or create a trade")));
+        for (st, trade) in [(&label, false), (&trade, true)] {
+            subs.push(cx.subscribe_in(
+                st,
+                window,
+                move |this, input, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::PressEnter { .. } => {
+                        let q = input.read(cx).value().trim().to_owned();
+                        let word = if trade { "trade" } else { "label" };
+                        let drawn = this
+                            .session()
+                            .is_some_and(|s| s.nav.is_for(&format!("tags {word} {q}")));
+                        if drawn {
+                            this.nav_enter(window, cx);
+                        } else if !q.is_empty() {
+                            // Typed and Enter before the list was drawn again: the name itself.
+                            let k = if trade {
+                                crate::screens::contact_labels::trade_key(&q)
+                            } else {
+                                q
+                            };
+                            this.add_tag(&k, cx);
+                        }
                     }
-                }
-            }),
-        );
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                },
+            ));
+        }
         if let Phase::Main(s) = &mut self.phase {
             s.contacts_ui.editor = Some(ContactEditor {
                 contact: id,
