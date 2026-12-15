@@ -3831,6 +3831,10 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   lieu d'attendre leur prochaine session, sauf celui de l'admin qui l'allume
   (`org_set_policy` lui donne `pin_until`) ; onglets verrouillés changés pendant que c'est fermé :
   listes relues.
+  (9) Copie vers un PC Windows qui échoue sur « Failure » seul (18:01) : le sftp-server de Windows
+  rate les demandes d'écriture trop grandes (russh-sftp envoie jusqu'à 255 Kio ; bogue OpenSSH
+  3109) ; tout envoi SFTP passe par des demandes de 32 Kio (`nas::put`, places SFTP), le fichier
+  est nommé dans l'erreur.
   En suspens : coffre abîmé du MacBook Pro de Steph (vérification `PRAGMA integrity_check` à
   faire chez lui) ; Quick Access sur l'écran de la page de connexion (Mac, deux écrans) ;
   Settings en roue dentée en haut à droite (maquette d'abord).

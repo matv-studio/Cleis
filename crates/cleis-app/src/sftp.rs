@@ -163,7 +163,10 @@ pub fn upload(place: &RemotePlace, secret: &Secret, bytes: &[u8]) -> Result<(), 
             use tokio::io::AsyncWriteExt;
             let err = |e: &dyn std::fmt::Display| RemoteError::Other(format!("{part}: {e}"));
             let mut f = sftp.create(part.clone()).await.map_err(|e| err(&e))?;
-            f.write_all(bytes).await.map_err(|e| err(&e))?;
+            // 32 KiB requests: Windows' sftp-server fails larger ones (`nas::put`).
+            for piece in bytes.chunks(32 * 1024) {
+                f.write_all(piece).await.map_err(|e| err(&e))?;
+            }
             f.shutdown().await.map_err(|e| err(&e))?;
         }
         // SFTP v3 does not rename over an existing file.

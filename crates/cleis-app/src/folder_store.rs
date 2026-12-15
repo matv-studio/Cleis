@@ -313,9 +313,12 @@ impl Store for SftpStore {
                         .create(tmp.clone())
                         .await
                         .map_err(|e| format!("{tmp}: {e}"))?;
-                    f.write_all(bytes)
-                        .await
-                        .map_err(|e| format!("{tmp}: {e}"))?;
+                    // 32 KiB requests: Windows' sftp-server fails larger ones (`nas::put`).
+                    for piece in bytes.chunks(32 * 1024) {
+                        f.write_all(piece)
+                            .await
+                            .map_err(|e| format!("{tmp}: {e}"))?;
+                    }
                     f.shutdown().await.map_err(|e| format!("{tmp}: {e}"))?;
                 }
                 if s.try_exists(path.clone()).await.unwrap_or(false) {

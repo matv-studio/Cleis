@@ -332,6 +332,25 @@ fn reach_error(host: &str, port: u16, e: &std::io::Error) -> String {
     }
 }
 
+/// SFTP write requests of 32 KiB, as OpenSSH's own `sftp` sends (15/12/2026): the sftp-server
+/// of Windows answers a bare "Failure" to a larger request (russh-sftp sends up to 255 KiB;
+/// OpenSSH bug 3109). The file is named in the error.
+async fn put(sftp: &SftpSession, path: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let mut f = sftp
+        .create(path.to_owned())
+        .await
+        .map_err(|e| format!("{name}: {e}"))?;
+    for piece in bytes.chunks(PIECE) {
+        f.write_all(piece)
+            .await
+            .map_err(|e| format!("{name}: {e}"))?;
+    }
+    f.shutdown().await.map_err(|e| format!("{name}: {e}"))
+}
+
+const PIECE: usize = 32 * 1024;
+
 async fn connect(nas: &Nas) -> Result<(client::Handle<Keep>, String), String> {
     let seen = Arc::new(Mutex::new(String::new()));
     let config = Arc::new(client::Config {
@@ -562,22 +581,9 @@ pub fn install(
             let sftp = SftpSession::new(ch.into_stream())
                 .await
                 .map_err(|e| format!("SFTP: {e}"))?;
-            let mut f = sftp
-                .create(file.clone())
-                .await
-                .map_err(|e| format!("{file}: {e}"))?;
-            use tokio::io::AsyncWriteExt;
-            f.write_all(package)
-                .await
-                .map_err(|e| format!("{file}: {e}"))?;
-            f.shutdown().await.map_err(|e| format!("{file}: {e}"))?;
+            put(&sftp, &file, &file, package).await?;
             if let Some(db) = copy {
-                let mut f = sftp
-                    .create(format!("{tmp}/server.db.copy"))
-                    .await
-                    .map_err(|e| format!("server.db: {e}"))?;
-                f.write_all(db).await.map_err(|e| format!("server.db: {e}"))?;
-                f.shutdown().await.map_err(|e| format!("server.db: {e}"))?;
+                put(&sftp, &format!("{tmp}/server.db.copy"), "server.db", db).await?;
             }
             let _ = sftp.close().await;
         }
@@ -718,29 +724,12 @@ fn install_windows(
             let sftp = SftpSession::new(ch.into_stream())
                 .await
                 .map_err(|e| format!("SFTP: {e}"))?;
-            use tokio::io::AsyncWriteExt;
-            let mut f = sftp
-                .create(format!("{dir}/seamline-server.exe"))
-                .await
-                .map_err(|e| format!("seamline-server.exe: {e}"))?;
-            f.write_all(package).await.map_err(|e| e.to_string())?;
-            f.shutdown().await.map_err(|e| e.to_string())?;
+            let exe = "seamline-server.exe";
+            put(&sftp, &format!("{dir}/{exe}"), exe, package).await?;
             if let Some(db) = copy {
-                let mut f = sftp
-                    .create(format!("{dir}/server.db.copy"))
-                    .await
-                    .map_err(|e| format!("server.db: {e}"))?;
-                f.write_all(db).await.map_err(|e| e.to_string())?;
-                f.shutdown().await.map_err(|e| e.to_string())?;
+                put(&sftp, &format!("{dir}/server.db.copy"), "server.db", db).await?;
             }
-            let mut f = sftp
-                .create(format!("{dir}/setup.cmd"))
-                .await
-                .map_err(|e| format!("setup.cmd: {e}"))?;
-            f.write_all(script.as_bytes())
-                .await
-                .map_err(|e| e.to_string())?;
-            f.shutdown().await.map_err(|e| e.to_string())?;
+            put(&sftp, &format!("{dir}/setup.cmd"), "setup.cmd", script.as_bytes()).await?;
             let _ = sftp.close().await;
         }
         step("Creating the organization");
