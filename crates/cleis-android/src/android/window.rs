@@ -392,9 +392,8 @@ impl AndroidWindow {
         };
         state.renderer = Some(renderer);
         state.is_active = true;
-        if let Some(cb) = state.visibility_callback.as_mut() {
-            cb(gpui::WindowVisibility::Visible);
-        }
+        drop(state);
+        self.fire_visibility(gpui::WindowVisibility::Visible);
 
         log::info!("AndroidWindow::init_window — {}×{}", width, height);
         Ok(())
@@ -413,9 +412,6 @@ impl AndroidWindow {
             renderer.destroy();
             log::info!("AndroidWindow::term_window — renderer destroyed");
         }
-        if let Some(cb) = state.visibility_callback.as_mut() {
-            cb(gpui::WindowVisibility::Hidden);
-        }
         // Keep gpu_context alive for re-init.
 
         // Release our reference on the native window.
@@ -425,8 +421,24 @@ impl AndroidWindow {
         }
 
         state.is_active = false;
+        drop(state);
         // The window stays open (D-282, 15/12/2026): the activity only went to the back (a
         // call, another app); its next surface comes through `init_window`.
+        self.fire_visibility(gpui::WindowVisibility::Hidden);
+    }
+
+    /// The callbacks below are fired out of the lock (D-282, 15/12/2026): GPUI's handlers call
+    /// back into the window (`is_active`, `bounds`…), and the lock is not reentrant — Cleis
+    /// froze when it lost the focus to the dialer.
+    fn fire_visibility(&self, v: gpui::WindowVisibility) {
+        let cb = self.state.lock().visibility_callback.take();
+        if let Some(mut cb) = cb {
+            cb(v);
+            let mut state = self.state.lock();
+            if state.visibility_callback.is_none() {
+                state.visibility_callback = Some(cb);
+            }
+        }
     }
 
     /// Called when `APP_CMD_WINDOW_RESIZED` fires.
@@ -463,7 +475,9 @@ impl AndroidWindow {
         }
 
         let scale = state.scale_factor;
-        if let Some(cb) = state.resize_callback.as_mut() {
+        let cb = state.resize_callback.take();
+        drop(state);
+        if let Some(mut cb) = cb {
             cb(
                 Size {
                     width: DevicePixels(new_w),
@@ -471,6 +485,10 @@ impl AndroidWindow {
                 },
                 scale,
             );
+            let mut state = self.state.lock();
+            if state.resize_callback.is_none() {
+                state.resize_callback = Some(cb);
+            }
         }
     }
 
@@ -582,8 +600,14 @@ impl AndroidWindow {
             return;
         }
         state.appearance = appearance;
-        if let Some(cb) = state.appearance_callback.as_mut() {
+        let cb = state.appearance_callback.take();
+        drop(state);
+        if let Some(mut cb) = cb {
             cb(appearance);
+            let mut state = self.state.lock();
+            if state.appearance_callback.is_none() {
+                state.appearance_callback = Some(cb);
+            }
         }
     }
 
@@ -601,8 +625,14 @@ impl AndroidWindow {
             return;
         }
         state.is_active = active;
-        if let Some(cb) = state.active_status_callback.as_mut() {
+        let cb = state.active_status_callback.take();
+        drop(state);
+        if let Some(mut cb) = cb {
             cb(active);
+            let mut state = self.state.lock();
+            if state.active_status_callback.is_none() {
+                state.active_status_callback = Some(cb);
+            }
         }
     }
 
