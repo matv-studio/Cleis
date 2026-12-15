@@ -106,6 +106,37 @@ pub struct Unlock {
     pub password: Entity<InputState>,
     pub error: Option<SharedString>,
     pub busy: bool,
+    /// Where the vault just came from (the first launch, 78d).
+    pub note: Option<SharedString>,
+}
+
+impl Unlock {
+    /// The password's box (Enter unlocks), and where the vault came from.
+    pub(crate) fn new(
+        note: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<MobileApp>,
+    ) -> (Self, Subscription) {
+        let password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder("Password")
+        });
+        let sub = cx.subscribe_in(&password, window, |this, _, ev, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                this.unlock(window, cx);
+            }
+        });
+        (
+            Self {
+                password,
+                error: None,
+                busy: false,
+                note,
+            },
+            sub,
+        )
+    }
 }
 
 pub struct Session {
@@ -143,9 +174,15 @@ pub struct Session {
     pub cal: crate::calendar::CalUi,
     /// The event or task form, open over the calendar (78c).
     pub form: Option<crate::work_form::WorkForm>,
+    /// Where the vault is kept and synced (78d, 78k), a sync under way, a change not sent yet.
+    pub kept_at: Option<crate::places::Place>,
+    pub syncing: bool,
+    pub dirty: bool,
 }
 
 pub enum Phase {
+    /// The first launch: a vault opened from its place (78d).
+    Welcome(crate::places::Welcome),
     Unlock(Unlock),
     Main(Box<Session>),
 }
@@ -155,38 +192,37 @@ pub struct MobileApp {
     pub phase: Phase,
     pub tokens: Tokens,
     pub(crate) _subs: Vec<Subscription>,
+    /// Microsoft's and Google's addresses (a stand-in in the tests).
+    pub hosts: cleis_places::cloud::CloudHosts,
+    /// The sign-in of the place the vault just came from, kept in it once it is open.
+    pub pending_secret: Option<crate::places::Secret>,
 }
 
 impl MobileApp {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let password = cx.new(|cx| {
-            InputState::new(window, cx)
-                .masked(true)
-                .placeholder("Password")
-        });
-        let sub = cx.subscribe_in(&password, window, |this, _, ev, window, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. }) {
-                this.unlock(window, cx);
-            }
-        });
         let tokens = Tokens::dark(None);
         apply(&tokens, cx);
+        // The first launch (78d): no vault yet on this phone.
+        let (phase, subs) = if path.exists() {
+            let (u, sub) = Unlock::new(None, window, cx);
+            (Phase::Unlock(u), vec![sub])
+        } else {
+            (Phase::Welcome(crate::places::Welcome::default()), vec![])
+        };
         Self {
             path,
-            phase: Phase::Unlock(Unlock {
-                password,
-                error: None,
-                busy: false,
-            }),
+            phase,
             tokens,
-            _subs: vec![sub],
+            _subs: subs,
+            hosts: cleis_places::cloud::CloudHosts::default(),
+            pending_secret: None,
         }
     }
 
     pub fn session(&mut self) -> Option<&mut Session> {
         match &mut self.phase {
             Phase::Main(s) => Some(s),
-            Phase::Unlock(_) => None,
+            Phase::Unlock(_) | Phase::Welcome(_) => None,
         }
     }
 
@@ -283,7 +319,12 @@ impl MobileApp {
             today,
             cal,
             form: None,
+            kept_at: None,
+            syncing: false,
+            dirty: false,
         }));
+        self.place_opened(cx);
+        self.sync_ticker(cx);
         cx.notify();
     }
 
@@ -376,6 +417,44 @@ impl MobileApp {
     }
 }
 
+/// The vault read again after a sync brought changes from another device.
+pub fn reload(s: &mut Session) {
+    if let Ok(mut entries) = s.vault.entries() {
+        entries.sort_by_key(|e| cleis_core::text::fold(&e.name));
+        s.entries = entries;
+    }
+    if let Ok(mut contacts) = s.vault.contacts() {
+        contacts.sort_by_key(|c| cleis_core::text::fold(&c.display_name()));
+        s.contacts = contacts;
+    }
+    if let Ok(events) = s.vault.events() {
+        s.events = events;
+    }
+    if let Ok(tasks) = s.vault.tasks() {
+        s.tasks = tasks;
+    }
+    // D-225: the settings changed here and those changed elsewhere, both kept.
+    if let Ok(theirs) = s.vault.preferences() {
+        let merged = cleis_core::settings::Preferences::merged(&s.prefs, &theirs);
+        if merged != theirs {
+            let _ = s.vault.put_preferences(&merged);
+        }
+        s.prefs = merged;
+    }
+    if let Ok(all) = s.vault.spaces() {
+        s.spaces = all
+            .iter()
+            .filter(|x| !x.for_contacts && !x.calendar)
+            .map(|x| (x.id, x.name.clone()))
+            .collect();
+        s.contact_spaces = all
+            .iter()
+            .filter(|x| x.for_contacts)
+            .map(|x| (x.id, x.name.clone()))
+            .collect();
+    }
+}
+
 /// `1 calendar`, `3 calendars`.
 pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -461,6 +540,7 @@ impl Render for MobileApp {
                 }),
             );
         match &self.phase {
+            Phase::Welcome(w) => root.child(crate::places::welcome_screen(w, &t, cx)),
             Phase::Unlock(u) => root.child(unlock_screen(u, &t, cx)),
             Phase::Main(s) => root.child(main_screen(s, &t, window, cx)),
         }
@@ -495,6 +575,16 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child("Cleis"),
         )
+        .when_some(u.note.clone(), |d, n| {
+            d.child(
+                div()
+                    .id("m-unlock-note")
+                    .text_size(TEXT_SM)
+                    .text_color(t.muted)
+                    .child(n)
+                    .test_support(),
+            )
+        })
         .child(
             div()
                 .w_full()
@@ -554,7 +644,10 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
             Some(crate::settings::Page::SwipeTab { tab, right }) => {
                 crate::settings::swipe_tab_screen(s, tab, right, t, cx).into_any_element()
             }
-            None => more_screen(t, cx).into_any_element(),
+            Some(crate::settings::Page::Sync) => {
+                crate::places::sync_screen(s, t, cx).into_any_element()
+            }
+            None => more_screen(s, t, cx).into_any_element(),
         },
         (tab, _) => empty_tab(tab, t).into_any_element(),
     };
@@ -694,6 +787,31 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
                         .child(subtitle)
                         .test_support(),
                 ),
+        )
+        .when(
+            s.kept_at.as_ref().is_some_and(|p| p.last_error.is_some()) && !s.syncing,
+            |d| {
+                d.child(
+                    div()
+                        .id("m-offline")
+                        .mx(px(14.))
+                        .mt(px(8.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .rounded(RADIUS)
+                        .bg(gpui_kit::rgb(0x3a3220))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(TEXT_SM)
+                        .text_color(gpui_kit::rgb(0xf3c969))
+                        .cursor_pointer()
+                        .child(icon("cloud", 14., gpui_kit::rgb(0xf3c969).into()))
+                        .child("Not synced · changes kept on this phone")
+                        .on_click(cx.listener(|this, _, _, cx| this.sync_now(cx)))
+                        .test_support(),
+                )
+            },
         )
         .child(
             div().px(px(14.)).py(px(10.)).child(
@@ -925,7 +1043,7 @@ fn empty_tab(tab: Tab, t: &Tokens) -> Div {
         .child(div().text_color(t.faint).child(tab.label()))
 }
 
-fn more_screen(t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+fn more_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
     div()
         .flex_1()
         .flex()
@@ -938,6 +1056,39 @@ fn more_screen(t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 .text_size(TITLE)
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child("More"),
+        )
+        .child(
+            div()
+                .id("m-more-sync")
+                .mx(px(14.))
+                .mb(px(10.))
+                .h(px(50.))
+                .px(px(14.))
+                .rounded(RADIUS)
+                .bg(t.surface)
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .cursor_pointer()
+                .child(icon("sync", 16., t.text))
+                .child(div().flex_1().child("Sync"))
+                .child(
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(
+                            if s.kept_at.as_ref().is_some_and(|p| p.last_error.is_some()) {
+                                t.danger
+                            } else {
+                                t.faint
+                            },
+                        )
+                        .child(s.kept_at.as_ref().map_or("Off", |p| p.cloud.storage())),
+                )
+                .child(icon("chevronR", 13., t.faint))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set(cx, |s| s.page = Some(crate::settings::Page::Sync))
+                }))
+                .test_support(),
         )
         .child(
             div()

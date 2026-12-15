@@ -251,6 +251,7 @@ impl MobileApp {
         let notes = f.notes.read(cx).value().to_string();
         let home = s.vault.home_space();
         let now = cleis_core::now();
+        s.dirty = true;
         let saved = match f.kind {
             FormKind::Event => {
                 let mut e = f
@@ -329,6 +330,7 @@ impl MobileApp {
     pub fn delete_form(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let Some(f) = s.form.take() else { return };
+        s.dirty = true;
         let gone = if let Some(id) = f.event {
             let known = s
                 .events
@@ -364,6 +366,7 @@ impl MobileApp {
                 x.day = Some(day);
                 x.end_day = (span > 0).then_some(day + span);
                 x.updated = cleis_core::now();
+                s.dirty = true;
                 if s.vault.put_task(&x).is_ok() {
                     if let Some(y) = s.tasks.iter_mut().find(|y| y.id == id) {
                         *y = x;

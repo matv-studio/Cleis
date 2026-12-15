@@ -7,6 +7,9 @@
     android:versionCode="@VERSION_CODE@"
     android:versionName="@VERSION_NAME@">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <!-- A vault's place (OneDrive, Google Drive) and the sign-in's answer on this phone's
+         loopback address (78d). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="false" />
     <application
         android:label="Cleis"

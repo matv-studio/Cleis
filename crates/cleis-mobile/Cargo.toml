@@ -20,6 +20,9 @@ path = "src/main.rs"
 [dependencies]
 cleis-core.workspace = true
 cleis-store.workspace = true
+cleis-places.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 seamline-crypto.workspace = true
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -39,6 +42,7 @@ log = "0.4"
 [dev-dependencies]
 gpui-kit = { version = "=0.11.0", features = ["test-support"] }
 tempfile = "3"
+data-encoding.workspace = true
 
 [lints]
 workspace = true

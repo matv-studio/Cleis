@@ -21,6 +21,7 @@ scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas d
 | 15/12/2026 14:34 | « commence le dev du mobile » ; construction : « GPUI sur mobile » ; maquettes : « Je les valides, n'oublie pas les retours que je t'ai fais dessus aujourd'hui » | D-282, § 6 |
 | 15/12/2026 16:55 | « met en pause la construction du tel stp » | En pause après l'essai sur l'émulateur (`90658de`) ; émulateur éteint ; reprise à la demande |
 | 15/12/2026 19:55 | « en attendant continue le téléphone » (pendant le build 0.4.9) | Contacts (78c), More › Swipe actions (78n), Calendar (78c, 78j), § 6 |
+| 15/12/2026 22:35 | « Tu peux continuer je valide, et fais la syncro » (My tasks en haut à droite et formulaire de tâche validés) ; 23:56 : « Ok on fera la 0.5 plus tard, avance sur le tel » | Place d'abord (D-285), puis organisation, puis code scanné |
 
 ## 2. Validé par l'utilisateur
 
@@ -218,7 +219,19 @@ sur téléphone).
 - Essayé le 15/12 au soir sur l'émulateur (APK `8beb8f8`) : balayage complet d'un contact vers
   la gauche (Call, composeur ouvert), Calendar (Day, semaine suivante et retour par
   balayage, Month).
-- À faire : Library ; espaces d'organisation ;
+- Synchro (78d, 78k, D-285, 16/12) : `places.rs` ; premier lancement « Add this phone »
+  (Open a vault from OneDrive / Google Drive, Try with a demo vault) : connexion dans le
+  navigateur du téléphone (`cleis-places`, réponse sur 127.0.0.1), `vault.cleis` lu dans le
+  dossier de Cleis du compte, puis le mot de passe ; tours de synchro au déverrouillage, toutes
+  les 5 min et 20 s après un changement (`Session::dirty`) ; More › Sync ; bandeau « Not synced ·
+  changes kept on this phone » (tap : Sync now). Essai `vault_opened_from_onedrive_and_synced`
+  (faux OneDrive). APK : permission INTERNET ; secret Google pris par `android-build.ps1` comme
+  les builds de l'ordinateur. Pas encore : dossier choisi par l'ordinateur (D-110), coffre sans
+  mot de passe (D-96), conflit d'un même champ (78k « Changed twice »).
+- Demande du 15/12 22:35 « fais la syncro », réponse de 23:56 : les trois chemins (place,
+  organisation, code depuis l'ordinateur), la place d'abord ; le code scanné demande une
+  version 0.5 de l'ordinateur, plus tard.
+- À faire : organisation (serveur), code scanné depuis l'ordinateur, Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier
   lancement fait le coffre de démo tant que le téléphone ne sait pas prendre un coffre ; iOS

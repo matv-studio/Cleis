@@ -1,7 +1,7 @@
 //! Android entry point (D-282): `android-activity` loads the library from a `NativeActivity` and
 //! calls `android_main` on its own thread; the app runs there on GPUI's Android platform
-//! (`cleis-android`). The vault lives in the app's internal storage. Until the phone can fetch
-//! a vault from a place, a first start makes the fictitious demo vault there (password in
+//! (`cleis-android`). The vault lives in the app's internal storage; the first launch opens it
+//! from its place (OneDrive, Google Drive) or makes the fictitious demo vault (password in
 //! `demo::PASSWORD`).
 
 use crate::app::MobileApp;
@@ -18,12 +18,8 @@ fn android_main(app: AndroidApp) {
     let dir = app
         .internal_data_path()
         .unwrap_or_else(|| std::path::PathBuf::from("/data/local/tmp"));
+    // No vault yet: the first launch opens one from its place, or the demo (78d).
     let path = dir.join("vault.cleis");
-    if !path.exists()
-        && let Err(e) = crate::demo::create(&path)
-    {
-        log::error!("demo vault not made: {e:#}");
-    }
     jni_entry::init_platform(&app);
     let Some(platform) = jni_entry::shared_platform() else {
         log::error!("no platform");

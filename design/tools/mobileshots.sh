@@ -58,5 +58,9 @@ shot form-task --unlocked --form task
 shot form-date --unlocked --form event --pick date
 shot form-start --unlocked --form edit --pick start
 shot form-people --unlocked --form edit --pick people
+shot welcome --welcome
+shot welcome-waiting --welcome --waiting
+shot more-sync --unlocked --tab more
+shot sync --unlocked --page sync
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

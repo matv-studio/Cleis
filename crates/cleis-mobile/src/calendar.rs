@@ -342,6 +342,7 @@ impl MobileApp {
         let Some(s) = self.session() else { return };
         task.updated = cleis_core::now();
         let saved = s.vault.put_task(&task);
+        s.dirty = true;
         if saved.is_ok() {
             match s.tasks.iter_mut().find(|t| t.id == task.id) {
                 Some(t) => *t = task,

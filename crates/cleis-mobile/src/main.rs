@@ -25,6 +25,12 @@ fn main() {
         .unwrap_or((390., 844.));
     let path = match value("--vault") {
         Some(p) => std::path::PathBuf::from(p),
+        // The first launch (78d): no vault yet.
+        None if flag("--welcome") => {
+            let dir = std::env::temp_dir().join(format!("cleis-mobile-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("temporary folder");
+            dir.join("vault.cleis")
+        }
         None => {
             let dir = std::env::temp_dir().join(format!("cleis-mobile-{}", std::process::id()));
             std::fs::create_dir_all(&dir).expect("temporary folder");
@@ -53,6 +59,7 @@ fn main() {
     let tab = value("--tab");
     let contact = value("--contact");
     let page = value("--page");
+    let waiting = flag("--waiting");
     gpui_kit::platform::application()
         .with_assets(cleis_mobile::assets::Assets)
         .run(move |cx| {
@@ -67,6 +74,9 @@ fn main() {
             gpui_kit::open_window(opts, cx, move |window, cx| {
                 cx.new(|cx| {
                     let mut app = MobileApp::new(path.clone(), window, cx);
+                    if waiting && let cleis_mobile::app::Phase::Welcome(w) = &mut app.phase {
+                        w.waiting = Some(cleis_places::cloud::Cloud::Microsoft);
+                    }
                     if unlocked
                         && let Ok(v) = cleis_store::LockedVault::open(&path)
                             .and_then(|l| l.unlock(cleis_mobile::demo::PASSWORD))
@@ -165,6 +175,23 @@ fn main() {
                                 Some("swipe") => {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Swipe);
+                                }
+                                Some("sync") => {
+                                    s.tab = Tab::More;
+                                    s.page = Some(cleis_mobile::settings::Page::Sync);
+                                    s.kept_at = Some(cleis_mobile::places::Place {
+                                        cloud: cleis_places::cloud::Cloud::Microsoft,
+                                        api: String::new(),
+                                        account: "lea@example-studio.com".into(),
+                                        folder: None,
+                                        file: "vault.cleis".into(),
+                                        version: None,
+                                        device: "demo".into(),
+                                        last_sync: Some(cleis_core::now() - 240),
+                                        last_error: None,
+                                        left: vec![],
+                                        left_at: 0,
+                                    });
                                 }
                                 Some(p) if p.starts_with("swipe-") => {
                                     s.tab = Tab::More;

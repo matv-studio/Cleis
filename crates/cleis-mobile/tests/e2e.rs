@@ -66,7 +66,7 @@ fn unlock(cx: &mut TestAppContext, h: WindowHandle<Root>, app: &Entity<MobileApp
 fn count_text(cx: &mut TestAppContext, app: &Entity<MobileApp>) -> usize {
     app.read_with(cx, |a, cx| match &a.phase {
         Phase::Main(s) => cleis_mobile::app::shown(s, s.search.read(cx).value().as_ref()).len(),
-        Phase::Unlock(_) => 0,
+        Phase::Unlock(_) | Phase::Welcome(_) => 0,
     })
 }
 
@@ -92,6 +92,7 @@ fn unlock_then_list(cx: &mut TestAppContext) {
     }
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Unlock(u) => assert_eq!(u.error.as_deref(), Some("Wrong password")),
+        Phase::Welcome(_) => panic!("no vault"),
         Phase::Main(_) => panic!("opened with a wrong password"),
     });
     act(cx, h, |w, cx| {
@@ -150,7 +151,7 @@ fn item_opened_and_copied(cx: &mut TestAppContext) {
             .find(|e| e.name == "GitHub")
             .unwrap()
             .clone(),
-        Phase::Unlock(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-item-{}", github.id), cx));
     assert!(has(cx, h, "m-field-2fa"), "its 2FA code");
@@ -165,7 +166,7 @@ fn item_opened_and_copied(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-reveal", cx));
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => assert!(s.revealed),
-        Phase::Unlock(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
     });
     act(cx, h, |w, cx| w.click("m-back", cx));
     assert!(has(cx, h, "m-place"), "the thin buttons are back");
@@ -179,7 +180,7 @@ fn place_sheet_and_lock(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-place", cx));
     let sheet = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.sheet,
-        Phase::Unlock(_) => None,
+        Phase::Unlock(_) | Phase::Welcome(_) => None,
     });
     assert_eq!(sheet, Some(Sheet::Place));
     assert!(has(cx, h, "m-place-all"));
@@ -187,7 +188,7 @@ fn place_sheet_and_lock(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-tab-More", cx));
     let tab = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.tab,
-        Phase::Unlock(_) => Tab::Vault,
+        Phase::Unlock(_) | Phase::Welcome(_) => Tab::Vault,
     });
     assert_eq!(tab, Tab::More);
     act(cx, h, |w, cx| w.click("m-lock", cx));
@@ -197,14 +198,14 @@ fn place_sheet_and_lock(cx: &mut TestAppContext) {
 fn entry(cx: &mut TestAppContext, app: &Entity<MobileApp>, name: &str) -> cleis_core::Entry {
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.entries.iter().find(|e| e.name == name).unwrap().clone(),
-        Phase::Unlock(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
     })
 }
 
 fn swiped(cx: &mut TestAppContext, app: &Entity<MobileApp>) -> Option<f32> {
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.swipe.map(|w| w.dx),
-        Phase::Unlock(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
     })
 }
 
@@ -252,7 +253,7 @@ fn rows_swiped_to_their_actions(cx: &mut TestAppContext) {
     assert!(
         app.read_with(cx, |a, _| match &a.phase {
             Phase::Main(s) => s.open.is_none(),
-            Phase::Unlock(_) => false,
+            Phase::Unlock(_) | Phase::Welcome(_) => false,
         }),
         "a drag does not open the item"
     );
@@ -277,7 +278,7 @@ fn rows_swiped_to_their_actions(cx: &mut TestAppContext) {
     assert_eq!(swiped(cx, &app), None);
     assert!(app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.open.is_none(),
-        Phase::Unlock(_) => false,
+        Phase::Unlock(_) | Phase::Welcome(_) => false,
     }));
 }
 
@@ -298,7 +299,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
             .into_iter()
             .map(|c| c.display_name())
             .collect::<Vec<_>>(),
-            Phase::Unlock(_) => vec![],
+            Phase::Unlock(_) | Phase::Welcome(_) => vec![],
         })
     };
     assert_eq!(shown(cx).len(), 8);
@@ -331,7 +332,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
     // Clara: call, map; the linked item.
     let clara = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.contacts.iter().find(|c| c.given == "Clara").unwrap().id,
-        Phase::Unlock(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-contact-{clara}"), cx));
     assert!(has(cx, h, "m-contact-name"));
@@ -345,7 +346,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
     );
     let dropbox = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.entries.iter().find(|e| e.name == "Dropbox").unwrap().id,
-        Phase::Unlock(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-clink-{dropbox}"), cx));
     app.read_with(cx, |a, _| match &a.phase {
@@ -353,7 +354,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
             assert_eq!(s.tab, Tab::Vault);
             assert_eq!(s.open, Some(dropbox));
         }
-        Phase::Unlock(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
     });
     // Back in Contacts, Clara is still open; the bank has no number: call does nothing.
     act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
@@ -366,7 +367,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
                 .unwrap()
                 .id
         }
-        Phase::Unlock(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-contact-{bank}"), cx));
     act(cx, h, |w, cx| w.click("m-act-call", cx));
@@ -407,7 +408,7 @@ fn swipe_actions_chosen_in_settings(cx: &mut TestAppContext) {
     let left = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| match &a.phase {
             Phase::Main(s) => s.prefs.swipe.vault.left.clone(),
-            Phase::Unlock(_) => vec![],
+            Phase::Unlock(_) | Phase::Welcome(_) => vec![],
         })
     };
     assert_eq!(left(cx), ["username", "password"]);
@@ -434,7 +435,7 @@ fn swipe_actions_chosen_in_settings(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
     let clara = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.contacts.iter().find(|c| c.given == "Clara").unwrap().id,
-        Phase::Unlock(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
     });
     swipe(cx, h, &format!("m-contact-{clara}"), -100.);
     act(cx, h, |w, cx| w.click(format!("m-swipe-call-{clara}"), cx));
@@ -469,7 +470,7 @@ fn session<R>(
 ) -> R {
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => f(s),
-        Phase::Unlock(_) => panic!("locked"),
+        Phase::Unlock(_) | Phase::Welcome(_) => panic!("locked"),
     })
 }
 
@@ -493,7 +494,7 @@ fn calendar_days_events_and_tasks(cx: &mut TestAppContext) {
                     .map(|e| e.title.clone())
                     .collect::<Vec<_>>()
             }
-            Phase::Unlock(_) => vec![],
+            Phase::Unlock(_) | Phase::Welcome(_) => vec![],
         })
     };
     assert_eq!(
@@ -736,4 +737,240 @@ fn events_and_tasks_made_edited_and_deleted(cx: &mut TestAppContext) {
             .day
     });
     assert_eq!(day, Some(next));
+}
+
+/// A stand-in for Microsoft's sign-in and the OneDrive app folder: `/token`, the vault's item
+/// and its content (`If-Match` checked against the eTag).
+struct FakeDrive {
+    base: String,
+    file: std::sync::Arc<std::sync::Mutex<(Vec<u8>, u32)>>,
+}
+
+fn fake_drive(bytes: Vec<u8>) -> FakeDrive {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let file = std::sync::Arc::new(std::sync::Mutex::new((bytes, 1u32)));
+    let state = file.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() {
+                continue;
+            }
+            let mut length = 0usize;
+            let mut if_match = None;
+            let mut if_none = false;
+            loop {
+                let mut h = String::new();
+                if reader.read_line(&mut h).is_err() || h.trim().is_empty() {
+                    break;
+                }
+                let (k, v) = h.split_once(':').unwrap_or((&h, ""));
+                match k.trim().to_ascii_lowercase().as_str() {
+                    "content-length" => length = v.trim().parse().unwrap_or(0),
+                    "if-match" => if_match = Some(v.trim().to_owned()),
+                    "if-none-match" => if_none = true,
+                    _ => {}
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let mut parts = line.split_whitespace();
+            let method = parts.next().unwrap_or("").to_owned();
+            let target = parts.next().unwrap_or("").to_owned();
+            let mut f = state.lock().unwrap();
+            let etag = format!("\"v{}\"", f.1);
+            let (status, ctype, out): (u16, &str, Vec<u8>) = if method == "POST"
+                && target.ends_with("/token")
+            {
+                let claims =
+                    data_encoding::BASE64URL_NOPAD.encode(br#"{"email":"lea@example-studio.com"}"#);
+                let json = format!(
+                    r#"{{"access_token":"tok","refresh_token":"ref","expires_in":3600,"id_token":"e30.{claims}.sig"}}"#
+                );
+                (200, "application/json", json.into_bytes())
+            } else if method == "GET" && target.ends_with("approot:/vault.cleis") {
+                let json = format!(r#"{{"eTag":{}}}"#, serde_json::json!(etag));
+                (200, "application/json", json.into_bytes())
+            } else if method == "GET" && target.ends_with("approot:/vault.cleis:/content") {
+                (200, "application/octet-stream", f.0.clone())
+            } else if method == "PUT" && target.ends_with("approot:/vault.cleis:/content") {
+                if if_match.as_deref().is_some_and(|m| m != etag) || if_none {
+                    (412, "application/json", b"{}".to_vec())
+                } else {
+                    f.0 = body;
+                    f.1 += 1;
+                    (200, "application/json", b"{}".to_vec())
+                }
+            } else {
+                (404, "application/json", b"{}".to_vec())
+            };
+            let head = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                out.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&out);
+        }
+    });
+    FakeDrive { base, file }
+}
+
+/// The browser's answer to the sign-in page: the code sent to the phone's loopback address.
+fn browser_answers(url: &str) {
+    use std::io::{Read, Write};
+    let query = url.split_once('?').unwrap().1;
+    let param = |k: &str| {
+        query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix(&format!("{k}=")))
+            .unwrap()
+            .to_owned()
+    };
+    let redirect = param("redirect_uri")
+        .replace("%3A", ":")
+        .replace("%2F", "/");
+    let state = param("state");
+    let host = redirect
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_owned();
+    std::thread::spawn(move || {
+        let mut s = std::net::TcpStream::connect(&host).unwrap();
+        let _ = s.write_all(
+            format!("GET /?code=abc&state={state} HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes(),
+        );
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+    });
+}
+
+fn open_vault_bytes(bytes: &[u8]) -> cleis_store::Vault {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("copy.cleis");
+    std::fs::write(&p, bytes).unwrap();
+    let v = cleis_store::LockedVault::open(&p)
+        .and_then(|l| l.unlock(cleis_mobile::demo::PASSWORD))
+        .unwrap();
+    std::mem::forget(dir);
+    v
+}
+
+/// 78d, 78k: the first launch opens the vault the computers keep in OneDrive (sign-in in the
+/// browser, the file read from Cleis' folder), the password opens it; a change on the phone is
+/// sent to the place, one made on a computer comes back to the phone.
+#[gpui_kit::test]
+fn vault_opened_from_onedrive_and_synced(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let computer = dir.path().join("computer.cleis");
+    cleis_mobile::demo::create(&computer).unwrap();
+    let drive = fake_drive(std::fs::read(&computer).unwrap());
+    let phone = dir.path().join("phone").join("vault.cleis");
+    std::fs::create_dir_all(phone.parent().unwrap()).unwrap();
+    let (h, app) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: Point::default(),
+                size: size(px(390.), px(844.)),
+            })),
+            ..Default::default()
+        };
+        let path = phone.clone();
+        let (w, app) = gpui_kit::open_window(opts, cx, move |window, cx| {
+            cx.new(|cx| MobileApp::new(path.clone(), window, cx))
+        })
+        .expect("window");
+        (w.downcast::<Root>().expect("root"), app)
+    });
+    cx.run_until_parked();
+    assert!(has(cx, h, "m-welcome-title"), "the first launch");
+    let base = drive.base.clone();
+    app.update(cx, |a, _| {
+        a.hosts = cleis_places::cloud::CloudHosts::stand_in(&base)
+    });
+    // The browser answers before the phone waits for it (the test executor runs one thread).
+    cx.update_window(h.into(), |_, w, cx| w.click("m-open-onedrive", cx))
+        .unwrap();
+    let url = cx.opened_url().expect("the sign-in page");
+    assert!(url.starts_with(&format!("{base}/authorize")));
+    browser_answers(&url);
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if app.read_with(cx, |a, _| matches!(a.phase, Phase::Unlock(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(phone.exists(), "the vault read from the place");
+    let note = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Unlock(u) => u.note.as_ref().map(|n| n.to_string()),
+        _ => None,
+    });
+    assert_eq!(
+        note.as_deref(),
+        Some("From OneDrive · lea@example-studio.com")
+    );
+    unlock(cx, h, &app);
+    cx.run_until_parked();
+    let place = session(cx, &app, |s| s.kept_at.clone()).expect("synced with the place");
+    assert_eq!(place.last_error, None);
+    // A favorite made on the phone goes to the place (the first sync may have sent the phone's
+    // own settings already).
+    let before = drive.file.lock().unwrap().1;
+    let github = entry(cx, &app, "GitHub");
+    swipe(cx, h, &format!("m-item-{}", github.id), 340.);
+    assert!(session(cx, &app, |s| s.dirty));
+    app.update(cx, |a, cx| a.sync_place(cx));
+    cx.run_until_parked();
+    let sent = drive.file.lock().unwrap().clone();
+    assert_eq!(sent.1, before + 1, "written once");
+    let on_place = open_vault_bytes(&sent.0);
+    let fav = on_place
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == github.id)
+        .unwrap()
+        .favorite;
+    assert_eq!(fav, !github.favorite);
+    // A computer renames an item: the phone gets it at its next sync.
+    let mut renamed = on_place
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.name == "Notion")
+        .unwrap();
+    renamed.name = "Notion (team)".into();
+    renamed.touch(None);
+    on_place.put_entry(&renamed).unwrap();
+    let path = on_place.path().unwrap();
+    drop(on_place);
+    {
+        let mut f = drive.file.lock().unwrap();
+        f.0 = std::fs::read(path).unwrap();
+        f.1 += 1;
+    }
+    app.update(cx, |a, cx| a.sync_place(cx));
+    cx.run_until_parked();
+    assert!(
+        session(cx, &app, |s| s
+            .entries
+            .iter()
+            .any(|e| e.name == "Notion (team)")),
+        "received from the place"
+    );
+    // More › Sync says where and when.
+    act(cx, h, |w, cx| {
+        w.click("m-tab-More", cx);
+        w.click("m-more-sync", cx);
+    });
+    assert!(has(cx, h, "m-sync-when"));
+    act(cx, h, |w, cx| w.click("m-sync-stop", cx));
+    assert!(session(cx, &app, |s| s.kept_at.is_none()));
+    assert!(!cleis_mobile::places::config_path(&phone).exists());
 }

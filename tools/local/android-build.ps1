@@ -44,6 +44,13 @@ $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].
 $out = "$base\$short"
 New-Item -ItemType Directory -Force $out | Out-Null
 
+# Google's client secret, as the desktop builds take it (never in git, never read by Claude):
+# without it the phone cannot open a vault from Google Drive.
+$secrets = "$outils\secrets\cleis.env"
+if (Test-Path $secrets) {
+  foreach ($l in Get-Content $secrets) { if ($l -match '^([A-Z_]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+} else { Write-Output "WARNING: no $secrets (Google sign-in unavailable in this build)" }
+
 # The library: cleis-mobile is an rlib for the desktop; the phone asks for a cdylib.
 $profile = if ($Release) { 'release' } else { 'debug' }
 # An `if` that yields one string unrolls the array: built by hand, passed without splatting.

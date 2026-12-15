@@ -388,6 +388,7 @@ impl MobileApp {
             }
             RowId::Task(_) => return,
         };
+        s.dirty = true;
         s.toast = Some(match (saved, on) {
             (Err(_), _) => "Not saved".into(),
             (Ok(()), true) => "Added to favorites".into(),

@@ -3851,6 +3851,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Demande de 18:40 : Calendar, Library et Mailbox ne listent plus de sous-sections dans la
   navigation des réglages (`settings::lists_subs`).
 
+- **D-285 (16/12/2026, demande de 22:35 « fais la syncro », choix de 23:56 : les trois chemins, la
+  place d'abord) — Le téléphone ouvre et synchronise le coffre de sa place.** Le code des places
+  OneDrive / Google Drive et de la connexion par le navigateur (PKCE, adresse de bouclage) sort
+  de `cleis-app` dans le crate commun `cleis-places` (`cloud`, `pkce`, `DriveFolder`,
+  `RemoteError`, `Version`) ; l'ordinateur le reprend sans changer de comportement
+  (`cleis-app/src/cloud.rs` le réexporte, `CloudProvider::provider`, textes de l'onglet du
+  navigateur par `pkce::set_pages`). Le téléphone (maquettes 78d, 78k) : premier lancement
+  « Add this phone » (OneDrive, Google Drive, coffre de démo), fichier `vault.cleis` lu dans le
+  dossier de Cleis du compte, mot de passe ; place dans `<coffre>.place.json`, connexion scellée
+  dans le coffre (`place_secret:<appareil>`, comme l'ordinateur) ; un tour comme celui de
+  l'ordinateur (lecture, `sync_with_place`, envoi si le téléphone a du neuf, trois essais sur un
+  conflit d'eTag), au déverrouillage, toutes les 5 minutes et 20 s après un changement ; More ›
+  Sync (où, quand, Sync now, Stop syncing), bandeau « Not synced » sur le Vault. Pas de
+  nouvelle version de l'ordinateur pour ce chemin. Restent : dossier choisi (D-110) et clé
+  gardée dans le compte pour un coffre sans mot de passe (D-96), organisation (serveur),
+  ajout par un code scanné (demande une version 0.5 de l'ordinateur, réponse de 23:56 : « plus
+  tard »).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

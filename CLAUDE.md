@@ -110,6 +110,9 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   D-151 ; tableau simple `Grid`, D-153), `inline` (marques du texte d'un bloc ; `Rich` : texte en saisie et ses styles, D-153), `templates` (modèles de la Library), `web` (carte d'une page web : titre, description, site, D-171), `office` (Word, PowerPoint : parts OPC, XML, D-202), `health`, `dedupe`, `journal`, `generator`, `settings`, `text`, `autofill`
   (correspondance fenêtre ↔ éléments, séquences de remplissage), `edit` / `contact_edit` (saisie dans
   les inspecteurs), `open_code` (code à l'ouverture).
+- `crates/cleis-places` — places partagées par l'ordinateur et le téléphone (D-285) : `cloud`
+  (OneDrive, Google Drive, jetons), `pkce` (connexion par le navigateur, réponse sur
+  127.0.0.1) ; `cleis-app/src/cloud.rs` le réexporte.
 - `crates/cleis-autofill` — système : raccourcis globaux (`hotkeys.rs`), fenêtre au premier plan, adresse
   de l'onglet (UIA), remplissage (`run` + `Driver`) ; `unsafe` seulement dans
   `platform/{windows,macos,other}.rs`.
@@ -884,6 +887,10 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   (`Session::form`, ses choix par `Sheet::Pick`) ; une puce posée dans une ligne cliquable
   arrête la propagation (sinon la ligne rouvre sa propre feuille). Une feuille qui couvre le
   milieu de la fenêtre d'essai cache le voile : la fermer par son bouton Done.
+- Synchro du téléphone (D-285) : `places.rs` (`Session::kept_at`, `sync_place`, `<coffre>.place.json`) ;
+  essais : `app.hosts = CloudHosts::stand_in(adresse)` et `fake_drive` de `tests/e2e.rs` ;
+  la réponse du navigateur (`browser_answers`) part avant `run_until_parked`. Un nom de place
+  dans `Session` : `place` est déjà l'espace montré.
 - App téléphone (D-282) : les icônes et Geist viennent de `cleis-app` par `#[path]` /
   `include_bytes!` (pas de copie) ; `theme::apply` après `gpui_kit::init` (sinon les boîtes de
   saisie gardent le fond clair de gpui-component). `src/ios.rs` ne se compile qu'avec Xcode.

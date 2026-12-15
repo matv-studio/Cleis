@@ -18,6 +18,8 @@ pub enum Page {
     Swipe,
     /// One tab's actions, one side (`right`: those uncovered by a swipe right).
     SwipeTab { tab: &'static str, right: bool },
+    /// More › Sync: where the vault is kept (78d).
+    Sync,
 }
 
 impl MobileApp {
@@ -25,6 +27,7 @@ impl MobileApp {
     pub fn swipe_prefs(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut SwipePrefs)) {
         let Some(s) = self.session() else { return };
         f(&mut s.prefs.swipe);
+        s.dirty = true;
         if s.vault.set_preferences(&mut s.prefs).is_err() {
             s.toast = Some("Not saved".into());
         }
