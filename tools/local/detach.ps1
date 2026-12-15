@@ -10,7 +10,8 @@ $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ 
 "process $($r.ProcessId) (return $($r.ReturnValue)) -> $Log"
 if ($Watch) {
   # watch.ps1 copied aside: the build checks the depot out at the tag, scripts included.
-  $viewer = 'C:\MATV_LOCAL\_Interne\_ci\cleis\watch.ps1'
+  $viewer = 'C:\MATV_LOCAL\_Interne\Cleis\ci\scripts\watch.ps1'
+  New-Item -ItemType Directory -Force (Split-Path -Parent $viewer) | Out-Null
   Copy-Item (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'watch.ps1') $viewer -Force
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$viewer`" -Log `"$Log`" -Title `"$Watch`""
   $who = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive

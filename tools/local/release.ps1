@@ -6,13 +6,13 @@
 # Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft] [-Mac imac-wifi]
 #   -Tests: run the Windows and Mac tests first (check.ps1); -NoDraft: build only;
 #   -Mac: the iMac's host in ~/.ssh/config (`imac`: the direct cable; `imac-wifi`: its Wi-Fi).
-# Output: C:\MATV_LOCAL\_Interne\_ci\cleis\<version>\dist\
+# Output: C:\MATV_LOCAL\_Interne\Cleis\ci\versions\<version>\dist\ (tools/local/tidy.ps1)
 param([Parameter(Mandatory)] [string] $Version, [switch] $NoDraft, [switch] $Tests, [string] $Mac = 'imac')
 # Native tools (ssh, scp, wsl, gh) are judged by their exit codes, not by what they write on stderr.
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ci = 'C:\MATV_LOCAL\_Interne\_ci\cleis'
-$out = "$ci\$Version"
+$ci = 'C:\MATV_LOCAL\_Interne\Cleis\ci'
+$out = "$ci\versions\$Version"
 $gh = 'C:\Program Files\GitHub CLI\gh.exe'
 $imacRepo = 'Documents/MATV_LOCAL/Cleis/cleis'
 $wslDistro = 'Ubuntu-22.04'

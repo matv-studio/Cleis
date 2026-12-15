@@ -77,6 +77,11 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   téléchargés par le `gh` du PC (brouillon compris, `SEAMLINE_FROM`), Windows, deux Mac,
   `SHA256SUMS`, brouillon par le `gh` du PC (compte matv-studio, accepté). Seamline se construit
   avant (son `CLAUDE.md`). L'utilisateur publie.
+  Dossiers des builds sur le PC (demande du 15/12/2026) : par appli, `C:\MATV_LOCAL\_Interne\<App>\ci\`
+  (`depot\`, `versions\vX.Y.Z\` avec `dist\` et `release.log`, `checks\<sha>\`, `scripts\`, `_obso\`) ;
+  le journal d'un `detach.ps1` va dans ce dossier (`versions\vX.Y.Z\release.log`,
+  `checks\<sha>\run.log`) ; `tools/local/tidy.ps1 [-App Cleis|Seamline] [-WhatIf]` range ce qui traîne
+  (déplace seulement), copie dans `_ci\tidy.ps1`.
   Secours GitHub : `tag.yml` avec `-F 'inputs[build]=true'`, ou `release.yml` en dispatch
   (`inputs[macos]`, `inputs[only]`). Fichiers d'une version : D-108. Notes à corriger après coup :
   `notes.yml`. Secret Google des builds locaux : `_Outils/secrets/cleis.env` (posé par l'utilisateur,

@@ -2,13 +2,13 @@
 # --workspace on the PC) and, at the same time, Mac Intel on the iMac (host `imac` in ~/.ssh/config): every crate
 # but the app's window tests (tests/e2e.rs, tests/org.rs, tests/cloud.rs), which have never had
 # a macOS baseline and fail over SSH (keychain locked, typed password refused: D-188, open item).
-# Usage: check.ps1 -Sha <commit> [-Mac imac-wifi]     Logs: C:\MATV_LOCAL\_Interne\_ci\cleis\tests\<short sha>\
+# Usage: check.ps1 -Sha <commit> [-Mac imac-wifi]     Logs: C:\MATV_LOCAL\_Interne\Cleis\ci\checks\<short sha>\
 #   -Mac: the iMac's host in ~/.ssh/config (`imac`: the direct cable; `imac-wifi`: its Wi-Fi).
 param([Parameter(Mandatory)] [string] $Sha, [string] $Mac = 'imac')
 # Native tools (ssh, scp, wsl, gh) are judged by their exit codes, not by what they write on stderr.
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$logs = "C:\MATV_LOCAL\_Interne\_ci\cleis\tests\$($Sha.Substring(0, 7))"
+$logs = "C:\MATV_LOCAL\_Interne\Cleis\ci\checks\$($Sha.Substring(0, 7))"
 New-Item -ItemType Directory -Force $logs | Out-Null
 $ok = $true
 # cargo's count ("Building [...] N/M") in the logs, for the windows that follow them (07/12/2026).

@@ -4,7 +4,7 @@
 #   tests:   cargo test --workspace
 #   release: release build + NSIS installer + .sha256; the servers (this PC's and a NAS's) come
 #            from the Seamline version named in Cargo.toml (tools/seamline.py, D-257)
-# Repository copy and build cache: C:\MATV_LOCAL\_Interne\_ci\cleis\depot (never cleaned here).
+# Repository copy and build cache: C:\MATV_LOCAL\_Interne\Cleis\ci\depot (never cleaned here).
 # Google secret (never in git): C:\MATV_LOCAL\_Outils\secrets\cleis.env (CLEIS_GOOGLE_CLIENT_SECRET=...).
 param(
   [Parameter(Mandatory)] [string] $Sha,
@@ -17,7 +17,7 @@ $env:RUSTUP_HOME = "$outils\rustup"; $env:CARGO_HOME = "$outils\cargo"
 $py = Get-ChildItem "$env:SystemDrive\Users\matv\AppData\Local\Programs\Python" -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
 $env:Path = "$outils\cargo\bin;$outils\bin;$($py.FullName);C:\Program Files\Git\cmd;C:\Program Files\GitHub CLI;${env:ProgramFiles(x86)}\NSIS;$env:Path"
 $env:CARGO_TERM_COLOR = 'never'
-$depot = 'C:\MATV_LOCAL\_Interne\_ci\cleis\depot'
+$depot = 'C:\MATV_LOCAL\_Interne\Cleis\ci\depot'
 
 # Native tools write progress on stderr: under 'Stop', Windows PowerShell 5.1 would turn it into a
 # terminating error. Inside Run, failures are judged by the exit code only.
