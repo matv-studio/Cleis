@@ -20,8 +20,13 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
   (platform-tools, android-36, build tools 36.0.0, NDK 28.2.13676358, cargo-ndk) ; iMac : cibles
   Rust seulement, Xcode absent (App Store, licence, identifiant Apple : l'utilisateur).
 - App téléphone commencée en GPUI (D-282, `crates/cleis-mobile`, `docs/CONCEPTION-telephone.md`
-  § 6) : déverrouillage, Vault, élément, feuilles Place / Filters, Lock. Suite : balayages,
-  autres onglets, plateforme Android, maquette 78 en parcours d'utilisateur.
+  § 6) : déverrouillage, Vault, élément, feuilles Place / Filters, Lock, balayages (78g).
+  Plateforme Android portée (`crates/cleis-android`), APK construit sur le PC
+  (`android-build.ps1`), à essayer sur un appareil. Suite : autres onglets, Réglages › Swipe
+  actions, iOS (Xcode), maquette 78 en parcours d'utilisateur.
+- Essai instable relevé le 15/12 : `subpages_and_folders_shown_in_their_page` (« Ctrl+Z: its
+  link goes ») a échoué une fois sur la CI Linux (`1b782c0`), passé à la relance ; la frappe
+  groupée à 900 ms (D-155) dépend sans doute du temps réel.
 - PC → iMac : le câble direct (`imac`, 10.10.10.2) ne répond plus le 15/12 ; `check.ps1 -Mac
   imac-wifi` passe par le Wi-Fi. Hors 0.4.8 si
   l'utilisateur ne le demande pas : suite de la passe de style écran par écran (D-279), 82b dans

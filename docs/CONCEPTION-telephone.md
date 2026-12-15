@@ -153,6 +153,9 @@ sur téléphone).
   actions passé la moitié, balayage complet à 60 % de la largeur ; un appui ferme une ligne
   ouverte ; `Session::swipe`, `swipe_actions`, ids `m-row-<id>`, `m-swipe-<action>-<id>` ;
   capture `--swipe <nom>:<décalage>`).
+- APK de débogage construit sur le PC le 15/12 (`1b782c0`, 152 Mo non réduit,
+  `C:\MATV_LOCAL\_Interne\Cleis\ci\android\1b782c0\`) ; pas encore lancé sur un appareil
+  (aucun téléphone branché, pas d'émulateur installé).
 - À faire : Réglages › Swipe actions (78n, actions gardées dans `Preferences`) ; Contacts, Calendar, Library ; espaces d'organisation ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier

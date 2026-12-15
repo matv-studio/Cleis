@@ -2,13 +2,16 @@
 # setup-android.ps1 installs (NDK r28c, build tools 36.0.0, platform 36, cargo-ndk, a JDK).
 # No Gradle: the app is a NativeActivity with no Java code, so aapt2 links the manifest, the
 # library goes in under lib/arm64-v8a, then zipalign and apksigner (a debug key made here once).
-# Usage: android-build.ps1 -Sha <commit> [-Release]
+# Usage: android-build.ps1 -Sha <commit> [-Release] [-Abis arm64-v8a,x86_64]
+#   -Abis: the processors built for (arm64-v8a: phones; x86_64: the emulator on the PC).
 #   Output: C:\MATV_LOCAL\_Interne\Cleis\ci\android\<short sha>\cleis-mobile-debug.apk
 #   Install on a phone plugged in by USB (debugging on): adb install -r <apk>
 # The debug key: C:\MATV_LOCAL\_Interne\Cleis\ci\android\debug.keystore (never in git; a debug
 # key only installs for tests, the stores refuse it).
-param([Parameter(Mandatory)] [string] $Sha, [switch] $Release)
+param([Parameter(Mandatory)] [string] $Sha, [switch] $Release, [string[]] $Abis = @('arm64-v8a', 'x86_64'))
 $ErrorActionPreference = 'Stop'
+# Through -File, "a,b" arrives as one string.
+$Abis = @($Abis | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $outils = 'C:\MATV_LOCAL\_Outils'
 $env:RUSTUP_HOME = "$outils\rustup"; $env:CARGO_HOME = "$outils\cargo"
 $sdk = [Environment]::GetEnvironmentVariable('ANDROID_HOME', 'User')
@@ -45,17 +48,22 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $profile = if ($Release) { 'release' } else { 'debug' }
 # An `if` that yields one string unrolls the array: built by hand, passed without splatting.
 $profileArgs = @(); if ($Release) { $profileArgs = @('--release') }
-Run "cargo ndk rustc (arm64-v8a, $profile)" {
-  cargo ndk -t arm64-v8a --platform 28 rustc -p cleis-mobile --lib --crate-type cdylib --locked $profileArgs 2>&1 | ForEach-Object { "$_" }
+$triple = @{ 'arm64-v8a' = 'aarch64-linux-android'; 'x86_64' = 'x86_64-linux-android'; 'armeabi-v7a' = 'armv7-linux-androideabi' }
+foreach ($abi in $Abis) {
+  Run "cargo ndk rustc ($abi, $profile)" {
+    cargo ndk -t $abi --platform 28 rustc -p cleis-mobile --lib --crate-type cdylib --locked $profileArgs 2>&1 | ForEach-Object { "$_" }
+  }
+  $so = "$depot\target\$($triple[$abi])\$profile\libcleis_mobile.so"
+  if (-not (Test-Path $so)) { throw "no $so" }
 }
-$so = "$depot\target\aarch64-linux-android\$profile\libcleis_mobile.so"
-if (-not (Test-Path $so)) { throw "no $so" }
 
 # The package.
 $stage = "$out\stage"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-New-Item -ItemType Directory -Force "$stage\lib\arm64-v8a" | Out-Null
-Copy-Item $so "$stage\lib\arm64-v8a\libcleis_mobile.so"
+foreach ($abi in $Abis) {
+  New-Item -ItemType Directory -Force "$stage\lib\$abi" | Out-Null
+  Copy-Item "$depot\target\$($triple[$abi])\$profile\libcleis_mobile.so" "$stage\lib\$abi\libcleis_mobile.so"
+}
 $manifest = Get-Content "$depot\packaging\android\AndroidManifest.xml" -Raw
 $code = [int]((git rev-list --count HEAD | Out-String).Trim())
 $manifest = $manifest.Replace('@VERSION_CODE@', "$code").Replace('@VERSION_NAME@', "$ver-$short")
@@ -65,7 +73,7 @@ $debugArgs = @(); if (-not $Release) { $debugArgs = @('--debug-mode') }
 Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidManifest.xml" -I $jar $debugArgs }
 Run 'add the library' {
   Push-Location $stage
-  try { jar uf base.apk lib/arm64-v8a/libcleis_mobile.so } finally { Pop-Location }
+  try { jar uf base.apk lib } finally { Pop-Location }
 }
 Run 'zipalign' { zipalign -p -f 4 "$stage\base.apk" "$stage\aligned.apk" }
 $ks = "$base\debug.keystore"
