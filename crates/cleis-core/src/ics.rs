@@ -1233,7 +1233,12 @@ pub fn to_graph(e: &crate::work::Event, to_utc: ToUtc, teams: bool) -> serde_jso
         "reminderMinutesBeforeStart": e.reminder.unwrap_or(15),
         "sensitivity": if e.private { "private" } else { "normal" },
     });
-    if let Some(p) = e.outside.as_ref().and_then(|o| o.place.clone()) {
+    if let Some(p) = e
+        .outside
+        .as_ref()
+        .and_then(|o| o.place.clone())
+        .or_else(|| (!e.place.is_empty()).then(|| e.place.clone()))
+    {
         v["location"] = serde_json::json!({ "displayName": p });
     }
     if teams {
@@ -1407,7 +1412,12 @@ pub fn to_google(e: &crate::work::Event, to_utc: ToUtc, meet: bool) -> serde_jso
             None => serde_json::json!({ "useDefault": true }),
         },
     });
-    if let Some(p) = e.outside.as_ref().and_then(|o| o.place.clone()) {
+    if let Some(p) = e
+        .outside
+        .as_ref()
+        .and_then(|o| o.place.clone())
+        .or_else(|| (!e.place.is_empty()).then(|| e.place.clone()))
+    {
         v["location"] = serde_json::Value::String(p);
     }
     if meet {

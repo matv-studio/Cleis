@@ -241,6 +241,10 @@ pub struct Event {
     pub activity: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub uncounted: bool,
+    /// Mockup 81c-A: where it takes place, typed on its card (an event of an account keeps
+    /// its own in `outside.place`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub place: String,
     pub created: Timestamp,
     pub updated: Timestamp,
 }
@@ -271,6 +275,7 @@ impl Default for Event {
             copy: None,
             activity: None,
             uncounted: false,
+            place: String::new(),
             created: t,
             updated: t,
         }

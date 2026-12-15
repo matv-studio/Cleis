@@ -1062,7 +1062,7 @@ fn recovery_section(
                 .when(all > 0 && see, |d| {
                     d.child(
                         icon_button("recovery-show", t, "eye", true)
-                            .when(shown, |b| b.bg(t.surface_active))
+                            .when(shown, |b| b.bg(t.accent_soft))
                             .tooltip(tip(if shown {
                                 "Hide the codes"
                             } else {
@@ -1266,7 +1266,7 @@ fn license_section(
                     .when(n > 0 && see, |d| {
                         d.child(
                             icon_button("license-show", t, "eye", true)
-                                .when(shown, |b| b.bg(t.surface_active))
+                                .when(shown, |b| b.bg(t.accent_soft))
                                 .tooltip(tip(if shown {
                                     "Hide the keys"
                                 } else {

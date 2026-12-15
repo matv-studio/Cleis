@@ -3758,5 +3758,9 @@
   "Trade options": "Options du métier",
   "Label options": "Options de l’étiquette",
   "See all ({})": "Tout voir ({})",
-  "Show the last two working days": "Seulement les deux derniers jours ouvrés"
+  "Show the last two working days": "Seulement les deux derniers jours ouvrés",
+  "{} row copied": "{} ligne copiée",
+  "{} rows copied": "{} lignes copiées",
+  "{} row pasted": "{} ligne collée",
+  "{} rows pasted": "{} lignes collées"
 }

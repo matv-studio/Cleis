@@ -96,6 +96,17 @@ pub fn fingerprint(e: &Event) -> String {
             e.end,
             if e.private { "\u{1}private" } else { "" }
         )
+        // Mockup 81c-A: a place typed on its card, added only when set (as "private").
+        .chars()
+        .chain(
+            if e.place.is_empty() {
+                String::new()
+            } else {
+                format!("\u{1}place {}", e.place)
+            }
+            .chars(),
+        )
+        .collect::<String>()
         .as_bytes(),
     );
     data_encoding::HEXLOWER.encode(&h[..8])

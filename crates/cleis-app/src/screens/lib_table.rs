@@ -71,6 +71,11 @@ pub struct TableUi {
     /// Rows ticked by their box on the left (30/11/2026): their table, the rows, the last one
     /// clicked (Shift extends from it).
     pub ticked: Option<(PageId, BTreeSet<PageId>, Option<PageId>)>,
+    /// Request of 15/12/2026, 12:52: boxes swept with the button held tick (or untick, as the
+    /// first one did) every row passed over: the table and what they become.
+    pub tick_drag: Option<(PageId, bool, PageId)>,
+    /// Rows copied (Ctrl+C on ticked rows): pasted into another table by Ctrl+V.
+    pub row_clip: Vec<PageId>,
     /// What a right-click in a table aimed at (mockups 68c to 68e): the menu is the ctx's.
     pub ctx: Option<TableCtx>,
     /// The sideways scroll of each table's tabs (the wheel moves them too).
@@ -1053,7 +1058,7 @@ fn toolbar(
                     button("lib-table-settings", t, BtnKind::Ghost, true)
                         .child(icon("columns", 14., t.text_muted))
                         .child(tr("Columns"))
-                        .when(ui.settings == Some(id), |d| d.bg(t.surface_active))
+                        .when(ui.settings == Some(id), |d| d.bg(t.accent_soft))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.toggle_table_settings(id, cx)),
                         )
@@ -2200,6 +2205,7 @@ fn row(
     let selected = s.library.open == Some(r) || on;
     let group = SharedString::from(format!("lrow-{r}"));
     let order: Vec<PageId> = shown.to_vec();
+    let sweep_order = order.clone();
     // Mockup 68g: values wrapped on several lines make the row as tall as the longest.
     let wrap: Vec<String> = v.map(|v| v.wrap.clone()).unwrap_or_default();
     let wrapped = fields.iter().any(|f| wrap.contains(&f.id));
@@ -2232,11 +2238,40 @@ fn row(
                         })
                         .child(tick_box(t, on, false)),
                 )
-                .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.tick_row(table, r, ev.modifiers().shift, &order, cx)
-                }))
+                // Pressed: ticked (or unticked) at once; held and swept over other rows, they
+                // follow (12:52). Shift: every row since the last one.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        // The keys of the rows ticked (Esc, Ctrl+C, Ctrl+D) need the keyboard.
+                        if let Some(s) = this.session() {
+                            let f = s.main_focus.clone();
+                            window.focus(&f, cx);
+                        }
+                        this.tick_row(table, r, ev.modifiers.shift, &order, cx);
+                        if !ev.modifiers.shift
+                            && let Some(s) = this.session()
+                        {
+                            let on =
+                                ticked_in(&s.library.table, table).is_some_and(|x| x.contains(&r));
+                            s.library.table.tick_drag = Some((table, on, r));
+                        }
+                    }),
+                )
+                .on_click(|_, _, cx| cx.stop_propagation())
                 .test_support(),
+        )
+        .on_mouse_move(
+            cx.listener(move |this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
+                this.tick_sweep(
+                    table,
+                    r,
+                    ev.pressed_button == Some(MouseButton::Left),
+                    &sweep_order,
+                    cx,
+                )
+            }),
         )
         // The row under the pointer lightly, the value under it as strongly as before, its
         // edges brighter than the lines: lines and the value stay apart (D-155).
@@ -3049,7 +3084,7 @@ fn picker(
                         .gap(px(8.))
                         .rounded(RADIUS_SM)
                         .cursor_pointer()
-                        .when(on && !multi, |d| d.bg(t.surface_active))
+                        .when(on && !multi, |d| d.bg(t.accent_soft))
                         .when(sel, |d| d.bg(t.surface_hover))
                         .hover(|d| d.bg(t.surface_hover))
                         .when(multi, |d| d.child(crate::ui::tick_box(t, on)))
@@ -3076,21 +3111,22 @@ fn picker(
                             let m2 = menu.clone();
                             d.child(div().flex_1())
                                 .child(
-                                    div()
-                                        .id(SharedString::from(format!("lib-pick-more-{}", o.id)))
-                                        .invisible()
-                                        .group_hover(
-                                            SharedString::from(format!("lpick-{}", o.id)),
-                                            |d| d.visible(),
-                                        )
-                                        .child(icon("more", 14., t.text_muted))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, ev: &MouseDownEvent, w, cx| {
-                                                m2(this, ev.position, w, cx)
-                                            }),
-                                        )
-                                        .test_support(),
+                                    crate::ui::hover_more(
+                                        SharedString::from(format!("lib-pick-more-{}", o.id)),
+                                        t,
+                                    )
+                                    .invisible()
+                                    .group_hover(
+                                        SharedString::from(format!("lpick-{}", o.id)),
+                                        |d| d.visible(),
+                                    )
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, ev: &MouseDownEvent, w, cx| {
+                                            m2(this, ev.position, w, cx)
+                                        }),
+                                    )
+                                    .test_support(),
                                 )
                                 .on_mouse_down(
                                     MouseButton::Right,
@@ -3438,7 +3474,7 @@ fn field_menu(
             m =
                 m.child(
                     item(&format!("lib-field-sort-{asc}"), ico, label)
-                        .when(on, |d| d.bg(t.surface_active))
+                        .when(on, |d| d.bg(t.accent_soft))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.sort_view(table, &vid, &fid, asc, cx)
                         }))
@@ -3657,7 +3693,7 @@ fn field_editor(
             .gap(px(6.))
             .rounded(RADIUS_SM)
             .cursor_pointer()
-            .when(on, |d| d.bg(t.surface_active))
+            .when(on, |d| d.bg(t.accent_soft))
             .hover(|d| d.bg(t.surface_hover))
             .child(
                 div()
@@ -4401,6 +4437,153 @@ impl CleisApp {
         if let Some(s) = self.session() {
             s.library.table.ticked =
                 on.then(|| (table, rows.iter().copied().collect(), rows.last().copied()));
+        }
+        cx.notify();
+    }
+
+    /// The pointer over row `r`, the button held or not: a sweep started on a box ticks it as
+    /// the first one; let go, the sweep ends.
+    pub fn tick_sweep(
+        &mut self,
+        table: PageId,
+        r: PageId,
+        held: bool,
+        order: &[PageId],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let Some((t, on, from)) = s.library.table.tick_drag else {
+            return;
+        };
+        if !held || t != table {
+            s.library.table.tick_drag = None;
+            return;
+        }
+        // Every row from the first one to this one, the pointer moving fast or not.
+        let (Some(a), Some(b)) = (
+            order.iter().position(|x| *x == from),
+            order.iter().position(|x| *x == r),
+        ) else {
+            return;
+        };
+        if let Some((tt, set, last)) = s.library.table.ticked.as_mut()
+            && *tt == table
+        {
+            let mut changed = false;
+            for x in &order[a.min(b)..=a.max(b)] {
+                changed |= if on { set.insert(*x) } else { set.remove(x) };
+            }
+            if changed {
+                *last = Some(r);
+                cx.notify();
+            }
+        }
+    }
+
+    /// Keys on ticked rows (12:52): Esc unticks them, Ctrl+C copies them (Ctrl+V puts copies
+    /// into the table open, or the one shown), Ctrl+D duplicates them. False when nothing fits.
+    pub fn ticked_rows_key(&mut self, k: &gpui_kit::Keystroke, cx: &mut Context<Self>) -> bool {
+        let m = &k.modifiers;
+        let cmd = if cfg!(target_os = "macos") {
+            m.platform
+        } else {
+            m.control
+        };
+        let Some(s) = self.session() else {
+            return false;
+        };
+        let ticked = s
+            .library
+            .table
+            .ticked
+            .as_ref()
+            .map(|(t, set, _)| (*t, set.clone()));
+        match (k.key.as_str(), cmd, ticked) {
+            ("escape", false, Some(_)) => {
+                self.untick_rows(cx);
+                true
+            }
+            ("c", true, Some((table, set))) => {
+                let order = super::library::rows_of(&s.library, table);
+                let rows: Vec<PageId> = order.into_iter().filter(|r| set.contains(r)).collect();
+                // The system's clipboard gets their titles, a line each.
+                let text = rows
+                    .iter()
+                    .filter_map(|r| s.library.nodes.get(r).map(|n| n.meta.title.clone()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                s.library.table.row_clip = rows;
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                s.toast = Some(
+                    crate::i18n::plural(
+                        s.library.table.row_clip.len(),
+                        "{} row copied",
+                        "{} rows copied",
+                    )
+                    .into(),
+                );
+                cx.notify();
+                true
+            }
+            ("d", true, Some((table, _))) => {
+                self.duplicate_ticked(table, cx);
+                true
+            }
+            ("v", true, _) if !s.library.table.row_clip.is_empty() => {
+                let Some(target) = paste_target(s) else {
+                    return false;
+                };
+                self.paste_rows(target, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The rows copied, put as new rows at the end of `table` (one Ctrl+Z): their title and
+    /// values kept, those of fields the table does not have kept but not shown.
+    pub fn paste_rows(&mut self, table: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(space) = s.library.nodes.get(&table).map(|n| n.space) else {
+            return;
+        };
+        let rows = s.library.table.row_clip.clone();
+        let last = super::library::rows_of(&s.library, table)
+            .last()
+            .and_then(|r| s.library.nodes.get(r))
+            .map(|n| n.meta.order);
+        let mut made = vec![];
+        let mut order = last;
+        for r in rows {
+            let Some(n) = s.library.nodes.get(&r) else {
+                continue;
+            };
+            let title = n.meta.title.clone();
+            if let Ok(doc) = n.doc.copy_as(PageId::new(), &title, Some(table)) {
+                let o = cleis_core::library::order_between(order, None);
+                let _ = doc.set_order(o);
+                order = Some(o);
+                let _ = doc.set_trashed(Some(0));
+                made.push(doc);
+            }
+        }
+        let n = made.len();
+        let mut ids = vec![];
+        for d in made {
+            let id = d.id;
+            s.library
+                .nodes
+                .insert(id, super::library::Node::new(space, d));
+            super::library::save(s, id);
+            ids.push(id);
+        }
+        self.lib_batch(|this| {
+            for id in ids {
+                this.lib_edit(id, true, |d| d.set_trashed(None), cx);
+            }
+        });
+        if let Some(s) = self.session() {
+            s.toast = Some(crate::i18n::plural(n, "{} row pasted", "{} rows pasted").into());
         }
         cx.notify();
     }
@@ -6321,4 +6504,25 @@ pub fn cell_text(s: &Session, row: PageId, field: &str) -> Option<String> {
             .map(|c| c.display(&f.kind))
             .unwrap_or_default(),
     })
+}
+
+/// Where Ctrl+V puts rows copied: the table open, else the table holding the rows ticked, else
+/// the first table shown in the page open (an embedded one).
+fn paste_target(s: &Session) -> Option<PageId> {
+    let lib = &s.library;
+    let open = lib.open?;
+    let is_table = |p: PageId| lib.nodes.get(&p).is_some_and(|n| !n.fields.is_empty());
+    if is_table(open) {
+        return Some(open);
+    }
+    if let Some((t, _, _)) = &lib.table.ticked
+        && is_table(*t)
+    {
+        return Some(*t);
+    }
+    lib.nodes
+        .iter()
+        .filter(|(_, n)| n.meta.parent == Some(open))
+        .map(|(id, _)| *id)
+        .find(|p| is_table(*p))
 }

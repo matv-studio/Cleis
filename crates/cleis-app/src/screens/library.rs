@@ -5413,6 +5413,9 @@ impl CleisApp {
         if self.selected_blocks_key(k, window, cx) {
             return true;
         }
+        if self.ticked_rows_key(k, cx) {
+            return true;
+        }
         let Some(s) = self.session() else {
             return false;
         };

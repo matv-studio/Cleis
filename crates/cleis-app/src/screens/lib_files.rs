@@ -3225,7 +3225,7 @@ fn zoom_controls(zoom: f32, fitted: bool, t: &Tokens, cx: &mut Context<CleisApp>
         .gap(px(8.))
         .child(
             button("viewer-fit", t, BtnKind::Ghost, true)
-                .when(fitted, |d| d.bg(t.surface_active))
+                .when(fitted, |d| d.bg(t.accent_soft))
                 .child(tr("Fit"))
                 .tooltip(tip(tr("Fit to the view")))
                 .on_click(cx.listener(move |this, _, _, cx| set(this, None, cx)))
@@ -3343,7 +3343,7 @@ fn sheet_view(
                     .items_center()
                     .rounded(RADIUS_SM)
                     .cursor_pointer()
-                    .when(i == at, |d| d.bg(t.surface_active).font_weight(W_STRONG))
+                    .when(i == at, |d| d.bg(t.accent_soft).font_weight(W_STRONG))
                     .when(i != at, |d| {
                         d.text_color(t.text_muted).hover(|d| d.bg(t.surface_hover))
                     })

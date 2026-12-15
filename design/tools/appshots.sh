@@ -266,6 +266,8 @@ for theme in ${THEMES:-dark}; do
   shot "cal-week-$theme" --demo --unlocked --tab calendar --cal week --theme $theme
   shot "cal-detail-$theme" --demo --unlocked --tab calendar --cal detail --theme $theme
   shot "cal-detail-task-$theme" --demo --unlocked --tab calendar --cal detail-task --theme $theme
+  shot "cal-line-when-$theme" --demo --unlocked --tab calendar --cal detail-task-when --theme $theme
+  shot "cal-line-people-$theme" --demo --unlocked --tab calendar --cal detail-task-people --theme $theme
   shot "cal-detail-outlook-$theme" --demo --unlocked --tab calendar --cal detail-outlook --theme $theme
   shot "cal-picked-$theme" --demo --unlocked --tab calendar --cal picked --theme $theme
   shot "cal-cleis-open-$theme" --demo --unlocked --tab calendar --cal cleis-open --theme $theme

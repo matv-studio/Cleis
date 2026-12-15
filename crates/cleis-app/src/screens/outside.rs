@@ -48,6 +48,25 @@ fn every_label(m: u32) -> &'static str {
 }
 
 /// The outside calendar an event was read from.
+/// Where an event takes place (mockup 81c-A): typed on its card, or as its account gives it.
+pub fn place_of(e: &Event) -> Option<String> {
+    Some(e.place.clone())
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| e.outside.as_ref().and_then(|o| o.place.clone()))
+        .filter(|p| !p.trim().is_empty())
+}
+
+/// The place typed on an event's card; an event of an account sends it there too.
+pub fn set_place(e: &mut Event, place: &str) {
+    if place_of(e).as_deref().unwrap_or("") == place {
+        return;
+    }
+    e.place = place.to_owned();
+    if let Some(o) = e.outside.as_mut() {
+        o.place = (!place.is_empty()).then(|| place.to_owned());
+    }
+}
+
 pub fn cal_of<'a>(s: &'a Session, e: &Event) -> Option<&'a OutsideCal> {
     let r = e.outside.as_ref()?;
     s.prefs
@@ -1099,7 +1118,7 @@ fn colour_button(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<Cleis
                 .rounded(RADIUS_MD)
                 .cursor_pointer()
                 .hover(|d| d.bg(t.surface_hover))
-                .when(open, |d| d.bg(t.surface_active))
+                .when(open, |d| d.bg(t.accent_soft))
                 .child(dot(t, cal_hue(t, c)))
                 .tooltip(tip(tr("Colour")))
                 .on_click(cx.listener(move |this, _, _, cx| {

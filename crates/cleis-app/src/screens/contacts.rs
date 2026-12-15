@@ -2900,7 +2900,7 @@ fn kind_button(
                 .cursor_pointer()
                 .text_size(TEXT_SM)
                 .text_color(if open { t.text } else { t.text_muted })
-                .when(open, |d| d.bg(t.surface_active))
+                .when(open, |d| d.bg(t.accent_soft))
                 .hover(|s| s.bg(t.surface_hover))
                 .tooltip(tip(tr("Change type")))
                 .child(
@@ -3246,7 +3246,7 @@ fn tag_box(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(RADIUS_SM)
+                        .rounded(crate::ui::RADIUS_ROW)
                         .bg(t.surface_hover)
                         .invisible()
                         .group_hover(group, |d| d.visible())

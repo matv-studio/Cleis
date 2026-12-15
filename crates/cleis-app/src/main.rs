@@ -329,7 +329,8 @@ fn main() {
                                                 cleis_app::screens::agenda::Detail::Event(e.id)
                                             });
                                     }
-                                    "detail-task" => {
+                                    // Mockup 81c-A: `detail-task-<line>`, a line open.
+                                    c if c.starts_with("detail-task") => {
                                         s.agenda.detail = s
                                             .agenda
                                             .tasks
@@ -446,6 +447,18 @@ fn main() {
                                 }
                             }
                         }
+                    }
+                    // Mockup 81c-A: a line of the opened task card open.
+                    if let Some(line) = cal.as_deref().and_then(|c| c.strip_prefix("detail-task-"))
+                    {
+                        use cleis_app::screens::agenda::Line;
+                        let line = match line {
+                            "people" => Line::People,
+                            "project" => Line::Project,
+                            "repeat" => Line::Repeat,
+                            _ => Line::When,
+                        };
+                        app.open_line(line, window, cx);
                     }
                     if restore {
                         // Screen 22 for screenshots.

@@ -4,9 +4,15 @@
 0.4.7 et Seamline 0.5.0 publiées ; SeamlineServer installé sur le NAS, CleisServer retiré à la
 main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88de59f`).
 - Fait : colonne Trades montrée par défaut, ajoutée aussi aux coffres existants (D-269).
-- Maquettes à valider (canevas, page « 81 · à valider ») : 81a dossier d'un mot de passe depuis
-  l'inspecteur et nom aligné ; 81b listes des étiquettes et métiers qui défilent et s'éditent ;
-  81c édition depuis la carte ouverte du calendrier (A : sur place ; B : par le formulaire).
+- Fait : D-270 à D-276 (réglages groupés et verrouillés, dossier depuis l'inspecteur, listes
+  d'étiquettes, retards de deux jours ouvrés, survol des cartes, copie des blocs, Ctrl+Z d'une
+  ligne, métiers et étiquettes d'un contact, marques de couleur), D-277 (carte du calendrier
+  modifiée sur place, 81c-A), D-278 (lignes cochées : glisser, Échap, Ctrl+C / Ctrl+V / Ctrl+D,
+  barre qui monte), D-279 (formes des maquettes 81, première passe).
+- Reste pour la 0.4.8 : 82b (contact ou entreprise dans un tableau), 82c (projets partagés par
+  numéro de dossier), Ctrl+Z manquants (audit `audit_probes`), suite de la passe de style, notes
+  de version, commit « Version », `check.ps1`. Ensuite (demande de 12:57) : scripts
+  d'installation des outils Android (PC) et iOS (iMac).
 
 ## 14/12/2026 — 0.4.7 étiquetée (D-252 à D-268)
 0.4.6 publiée ; serveur du NAS déjà en 0.4.6 (`/v1/hello`). Aucun build lancé (demande du 13/12 :

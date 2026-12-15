@@ -9169,6 +9169,108 @@ fn table_rows_ticked_duplicated_deleted(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[0]), cx));
     act(cx, h, |w, cx| w.click("lib-ticked-delete", cx));
     assert_eq!(count(cx), before + 1);
+
+    // 15/12/2026, 12:52: a box held and swept down ticks every row passed over; Esc unticks.
+    let rows = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&projects];
+        cleis_app::screens::lib_table::view_rows(
+            s,
+            projects,
+            n,
+            cleis_app::screens::lib_table::current_view(s, projects, n),
+        )
+    });
+    act(cx, h, |w, cx| {
+        w.drag_to(
+            format!("lib-tick-{}", rows[0]),
+            format!("lib-row-{}", rows[2]),
+            cx,
+        )
+    });
+    assert_eq!(ticked(cx), 3, "swept: the three rows");
+    assert!(
+        window_has(cx, h, "lib-ticked"),
+        "the bar of the rows ticked"
+    );
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert_eq!(ticked(cx), 0, "Esc: none ticked");
+    // Ctrl+D duplicates the rows ticked.
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[0]), cx));
+    act(cx, h, |w, cx| w.press("ctrl-d", cx));
+    assert_eq!(count(cx), before + 2, "Ctrl+D: one copy");
+    // Ctrl+C copies the rows ticked (their titles on the clipboard); Ctrl+V in another table
+    // makes copies of them there.
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[1]), cx));
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{}", rows[2]), cx));
+    act(cx, h, |w, cx| w.press("ctrl-c", cx));
+    let (t1, t2) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (
+            s.library.nodes[&rows[1]].meta.title.clone(),
+            s.library.nodes[&rows[2]].meta.title.clone(),
+        )
+    });
+    let clip = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default();
+    assert!(
+        clip.contains(&t1) && clip.contains(&t2),
+        "the titles copied: {clip}"
+    );
+    let other = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(id, n)| {
+                **id != projects
+                    && n.meta.kind == cleis_core::library::NodeKind::Table
+                    && n.meta.trashed.is_none()
+                    && n.meta.parent.is_none_or(|p| {
+                        s.library
+                            .nodes
+                            .get(&p)
+                            .is_some_and(|p| p.meta.kind != cleis_core::library::NodeKind::Table)
+                    })
+            })
+            .map(|(id, _)| *id)
+            .unwrap()
+    });
+    open_lib_page(cx, h, &app, other);
+    let in_other = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .values()
+                .filter(|n| n.meta.parent == Some(other) && n.meta.trashed.is_none())
+                .map(|n| n.meta.title.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    let had = in_other(cx).len();
+    // A row of the table clicked by its box gives the keyboard to the page; Esc unticks it.
+    let first = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = &s.library.nodes[&other];
+        cleis_app::screens::lib_table::view_rows(
+            s,
+            other,
+            n,
+            cleis_app::screens::lib_table::current_view(s, other, n),
+        )[0]
+    });
+    act(cx, h, |w, cx| w.click(format!("lib-tick-{first}"), cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    act(cx, h, |w, cx| w.press("ctrl-v", cx));
+    let now = in_other(cx);
+    assert_eq!(now.len(), had + 2, "two rows pasted");
+    assert!(now.contains(&t1) && now.contains(&t2));
+    // One Ctrl+Z takes them out.
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(in_other(cx).len(), had, "Ctrl+Z: the rows pasted removed");
 }
 
 /// Mockup 66b: the hours of Week and Day. A double click in the hours makes an event of an
@@ -19011,4 +19113,131 @@ mod erased {
             serde_json::to_value(self).unwrap()
         }
     }
+}
+
+/// Mockup 81c-A (15/12/2026, 11:08): a task and an event edited from their opened card, in
+/// place: the title typed, Repeat picked (saved at once, one Ctrl+Z), When with a time, the
+/// notes typed, an event's place typed.
+#[gpui_kit::test]
+fn calendar_card_edited_in_place(cx: &mut TestAppContext) {
+    use cleis_core::work::Repeat;
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let (task, day) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let k = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| k.day.is_some() && k.repeat == Repeat::Never && k.time.is_none())
+            .unwrap();
+        (k.id, k.day.unwrap())
+    });
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.day = day;
+        s.prefs.calendar.span = "week".into();
+        s.prefs.calendar.weekends = true;
+        cx.notify();
+        a.show_work(None, Some(task), cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        window_has(cx, h, "detail-title"),
+        "the title typed in place"
+    );
+    let of = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let k = s.agenda.tasks.iter().find(|k| k.id == task).unwrap();
+            (k.title.clone(), k.repeat, k.time, k.notes.clone())
+        })
+    };
+    // The title.
+    act(cx, h, |w, cx| w.click("detail-title", cx));
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("Thumbnails for example-shop.com", cx);
+        w.press("enter", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(of(cx).0, "Thumbnails for example-shop.com");
+    // Repeat: its menu under the line, a choice saves it.
+    act(cx, h, |w, cx| w.click("line-repeat", cx));
+    assert!(
+        window_has(cx, h, "repeat-Weekly"),
+        "the form's menu under the line"
+    );
+    act(cx, h, |w, cx| w.click("repeat-Weekly", cx));
+    cx.run_until_parked();
+    act(cx, h, |_, _| {});
+    assert_eq!(of(cx).1, Repeat::Weekly, "saved at once");
+    assert!(
+        app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.agenda.form.is_none())
+        ),
+        "no form left open"
+    );
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    assert_eq!(of(cx).1, Repeat::Never, "one Ctrl+Z");
+    // When: the form's day and time under the line; ✓ saves.
+    act(cx, h, |w, cx| w.click("line-when", cx));
+    assert!(
+        window_has(cx, h, "form-time-set"),
+        "the form's time under the line"
+    );
+    act(cx, h, |w, cx| w.click("form-time-set", cx));
+    act(cx, h, |w, cx| w.click("line-done", cx));
+    assert_eq!(of(cx).2, Some(9 * 60));
+    // The notes, typed in place, saved when the box is left.
+    act(cx, h, |w, _| w.activate_window());
+    act(cx, h, |w, cx| w.click("detail-notes-box", cx));
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("Three sizes", cx);
+    });
+    act(cx, h, |w, cx| w.click("detail-title", cx));
+    cx.run_until_parked();
+    assert_eq!(of(cx).3, "Three sizes");
+
+    // An event of My calendar: its place typed in place.
+    let ev = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .find(|e| e.outside.is_none() && e.day == day)
+            .or_else(|| s.agenda.events.iter().find(|e| e.outside.is_none()))
+            .map(|e| (e.id, e.day))
+            .unwrap()
+    });
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.agenda.day = ev.1;
+        a.show_work(Some(ev.0), None, cx);
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "line-calendar"), "an event's own lines");
+    act(cx, h, |w, cx| w.click("detail-place", cx));
+    act(cx, h, |w, cx| {
+        w.input("Room 99", cx);
+        w.press("enter", cx);
+    });
+    cx.run_until_parked();
+    let place = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.agenda
+            .events
+            .iter()
+            .find(|e| e.id == ev.0)
+            .unwrap()
+            .place
+            .clone()
+    });
+    assert_eq!(place, "Room 99");
 }

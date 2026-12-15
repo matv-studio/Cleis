@@ -839,6 +839,17 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Listes des étiquettes et métiers (D-273) : dans `contacts::tag_box` ; ids `make-label` /
   `make-trade`, `pick-label-<nom>`, `more-label-<nom>` (survol de la ligne avant le clic) ;
   Entrée par `KeyNav::is_for` sinon le nom tapé ; démo `--menu contact-trade-menu`.
+- Carte du calendrier sur place (D-277) : `open_line(Line, …)` ouvre le formulaire sans le
+  dessiner (`WorkForm::inline`) ; `form_dialog(…, true)` rend le contrôle de la ligne
+  (`line_row`) ; `commit_line` enregistre par `save_form_in` ; `follow_line` (au dessin)
+  enregistre Repeat / Project au choix et la ligne d'une carte quittée ; boîtes du titre, des
+  notes et du lieu dans `AgendaUi::detail_boxes` (`ensure_detail_boxes`, `commit_detail_text`).
+  Ids `line-<when|people|project|repeat|calendar>`, `line-done`, `detail-title`,
+  `detail-notes-box`, `detail-place` ; démo `--cal detail-task-<when|people|project|repeat>`.
+  Lieu : `outside::place_of` / `set_place` (jamais `e.place` seul).
+- Lignes cochées (D-278) : `tick_sweep` (glisser), `ticked_rows_key` (Ctrl+C / Ctrl+V /
+  Ctrl+D, appelé par `library_key`), Échap dans `close_top` ; essais : la case est prise au
+  `mouse_down` (`w.drag_to(case, ligne)`).
 - Métiers et étiquettes d'une fiche (D-276) : `contacts::tag_box` ; ids `<label|trade>-<nom>`
   (puce, glissable), `un<label|trade>-<nom>` (croix, survol de la puce avant), `<mot>-more`,
   `<mot>-title` (dépli et cible du glisser) ; démo `--menu contact-trades` (trop de métiers).

@@ -118,6 +118,23 @@ pub fn icon_button(id: impl Into<ElementId>, t: &Tokens, name: &str, small: bool
         .child(icon(name, 16., t.text_muted))
 }
 
+/// Mockups 81: the "⋯" shown on a row under the pointer: 22 px, rounded, its own fill under
+/// the pointer.
+pub fn hover_more(id: impl Into<ElementId>, t: &Tokens) -> Stateful<Div> {
+    let (fill, text) = (t.surface_active, t.text);
+    div()
+        .id(id)
+        .size(px(22.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(RADIUS_ROW)
+        .cursor_pointer()
+        .hover(move |d| d.bg(fill).text_color(text))
+        .child(icon("more", 14., t.text_muted))
+}
+
 /// A button inside a table cell (copy, open the site; mockup 46d): on a highlighted row its hover
 /// has to read, so a darker fill and the icon brightened; no outline, no colour.
 pub fn cell_button(id: impl Into<SharedString>, t: &Tokens, name: &str) -> Stateful<Div> {
@@ -943,9 +960,14 @@ pub fn menu_box(t: &Tokens) -> Div {
         .bg(t.surface_raised)
         .border_1()
         .border_color(t.line_strong)
-        .rounded(RADIUS_MD)
+        // Mockups 81 (validated 15/12/2026, 11:21): floating lists rounder, their rows too.
+        .rounded(RADIUS_MENU)
         .shadow_lg()
 }
+
+/// Mockups 81: the corners of a floating list, and of its rows.
+pub const RADIUS_MENU: gpui_kit::Pixels = px(9.);
+pub const RADIUS_ROW: gpui_kit::Pixels = px(5.);
 
 /// `.menu-item`.
 pub fn menu_item(
@@ -964,7 +986,7 @@ pub fn menu_item(
         .flex()
         .items_center()
         .gap(px(8.))
-        .rounded(RADIUS_SM)
+        .rounded(RADIUS_ROW)
         .cursor_pointer()
         .text_color(fg)
         .hover(|d| d.bg(t.surface_hover))
@@ -3026,7 +3048,10 @@ fn pick_bar(
     actions: Vec<AnyElement>,
     clear: AnyElement,
 ) -> impl IntoElement {
-    div().child(drop_in(
+    // 15/12/2026, 12:52: the bar rises into place (16 px, a little short of its size first)
+    // each time a selection starts, instead of the 4 px drop of a menu.
+    use gpui_kit::AnimationExt;
+    div().child(
         div()
             .id(id)
             .occlude()
@@ -3052,8 +3077,14 @@ fn pick_bar(
             .children(actions)
             .child(div().w(px(1.)).h(px(20.)).bg(t.line))
             .child(clear)
-            .test_support(),
-    ))
+            .test_support()
+            .with_animation(
+                ElementId::Name(format!("{id}-rise").into()),
+                gpui_kit::Animation::new(std::time::Duration::from_millis(MENU_MS + 80))
+                    .with_easing(gpui_kit::ease_out_quint()),
+                |d, v| d.opacity(v).mb(px((v - 1.) * 16.)).mt(px((1. - v) * 16.)),
+            ),
+    )
 }
 
 thread_local! {

@@ -4041,6 +4041,10 @@ impl CleisApp {
             s.library.table.cell = None;
             s.library.table.rename = None;
             true
+        } else if s.tab == crate::app::Tab::Library && s.library.table.ticked.is_some() {
+            // 15/12/2026, 12:52: Esc lets the rows ticked go.
+            s.library.table.ticked = None;
+            true
         } else if s.agenda.new_menu
             || s.agenda.bell
             || s.agenda.picker.is_some()

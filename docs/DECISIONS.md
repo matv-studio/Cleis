@@ -3714,6 +3714,44 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   comptes, choix d'un tableau) deviennent des barres arrondies 12 × 7 (`ui::colour_mark`) ; les
   points d'état (en ligne, non lu, ton) et les pastilles des palettes restent ronds.
 
+- **D-277 (15/12/2026, maquette 81c option A choisie à 11:21) — Carte ouverte du calendrier
+  modifiée sur place.** Le titre et les notes se tapent dans la carte (trait pointillé de 80b,
+  enregistrés en quittant la boîte ou par Entrée pour le titre ; un titre vidé reprend
+  l'ancien). Chaque ligne (tâche : Assignees, When, Project, Repeat ; événement : When,
+  Calendar, People, Where, Repeat) est grise sous le pointeur avec un crayon, cerclée d'accent
+  ouverte, et montre dessous le contrôle même du formulaire : le formulaire est ouvert sans être
+  dessiné (`WorkForm::inline`, `form_dialog(…, inline: true)` ne rend que ce contrôle).
+  Repeat et Project s'enregistrent au choix ; When et People par ✓, Entrée ou un clic à côté de
+  la carte (`down_in_detail` lu par l'écouteur de la page) ; Échap annule. L'enregistrement est
+  celui du formulaire (`save_form_in`, sans fenêtre au clic à côté) : un Ctrl+Z, envoi au compte
+  comme depuis le formulaire, carte gardée (nouvel id si elle change d'endroit). Le calendrier
+  du jour ne s'ouvre pas tout seul sous When : posé sur une carte basse, il couvrait l'heure ;
+  il s'ouvre par son bouton, placé sous l'heure. Calendar reprend le choix du clic droit
+  (`move_targets`, `move_work_to`, qui garde maintenant la carte ouverte sur l'élément déplacé).
+  Where est nouveau : `Event::place` (champ ajouté, vide par défaut, non écrit s'il est vide),
+  `outside::place_of` / `set_place` ; pour un événement d'un compte, il est aussi écrit dans
+  `outside.place` et envoyé (Graph `location`, Google `location`) ; l'empreinte ne le compte
+  que s'il est tapé (les empreintes déjà envoyées ne changent pas). Un événement d'un calendrier
+  en lecture seule reste comme avant (rien à modifier). La carte de My Tasks (panneau de
+  droite, tâche ouverte dans la liste) n'est pas concernée.
+
+- **D-278 (15/12/2026, demande de 12:52) — Lignes cochées d'un tableau.** Bouton appuyé sur la
+  case d'une ligne puis glissé : toutes les lignes entre la première et celle sous le pointeur
+  prennent l'état de la première (cochées ou décochées, `TableUi::tick_drag`, `tick_sweep`).
+  La case donne le clavier à la page : Échap décoche tout (`close_top`), Ctrl+D duplique,
+  Ctrl+C copie (titres dans le presse-papier, lignes gardées dans `TableUi::row_clip`) et
+  Ctrl+V les recrée à la fin du tableau ouvert ou montré (`paste_rows`, valeurs gardées, un
+  Ctrl+Z). La barre des lignes cochées monte en place à son apparition (16 px, `pick_bar`), pour
+  toutes les barres de sélection (Vault, Contacts, Calendar, tableaux).
+
+- **D-279 (15/12/2026, maquettes 81 validées à 11:21) — Formes des maquettes 81 dans Cleis.**
+  Listes flottantes à coins de 9 px et lignes de 5 px (`menu_box`, `menu_item`, `RADIUS_MENU`,
+  `RADIUS_ROW`) ; « ⋯ » de survol de 22 px arrondi (`ui::hover_more` : dossiers, choix d'un
+  tableau, étiquettes) ; états choisis (filtre ouvert, ligne ouverte, choix d'un tableau, page
+  ouverte d'un lecteur, emplacement choisi…) en accent pâle (`accent_soft`) au lieu du gris ;
+  lignes de propriété grises au survol et cerclées d'accent ouvertes (carte du calendrier,
+  D-277). Reste à passer écran par écran ce qui garde un gris fait à la main.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -47,6 +47,7 @@ pub fn render(
     }
     app.ensure_library(window, cx);
     app.ensure_cal_search(window, cx);
+    app.ensure_detail_boxes(window, cx);
     app.ensure_other_vault(window, cx);
     let other_vault = super::other_vault::dialog(app, &t, cx);
     // Updates (D-74), read before the session is borrowed.
@@ -549,9 +550,10 @@ pub fn render(
         .when_some(other_vault, |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-other-vault", dlg))
         })
-        .when_some(super::agenda::form_dialog(s, &t, window, cx), |d, dlg| {
-            d.child(dlg)
-        })
+        .when_some(
+            super::agenda::form_dialog(s, &t, window, false, cx),
+            |d, dlg| d.child(dlg),
+        )
         .when_some(super::outside::subscribe_dialog(s, &t, cx), |d, dlg| {
             d.child(dlg)
         })
@@ -3607,7 +3609,7 @@ pub fn picked_bar(
             .relative()
             .child(
                 button(ids("move"), t, BtnKind::Ghost, true)
-                    .when(s.picked_move, |d| d.bg(t.surface_active))
+                    .when(s.picked_move, |d| d.bg(t.accent_soft))
                     .child(icon("folder", 13., t.text_muted))
                     .child(tr("Move to"))
                     .on_click(cx.listener(|this, _, _, cx| {
