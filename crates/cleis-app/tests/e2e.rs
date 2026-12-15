@@ -13299,6 +13299,49 @@ fn start_in_any_tab(cx: &mut TestAppContext) {
     assert_eq!(tab, Some(Tab::Calendar));
 }
 
+/// Request of 15/12/2026, 11:40: My Tasks shows the overdue tasks of the last two working days
+/// only; See all shows the others.
+#[gpui_kit::test]
+fn overdue_tasks_of_two_working_days_then_see_all(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let now = cleis_app::screens::agenda::today();
+    let (recent, old) = app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.tab = Tab::Calendar;
+        let base = s
+            .agenda
+            .tasks
+            .iter()
+            .find(|k| cleis_app::screens::agenda_org::my_task(s, k))
+            .cloned()
+            .expect("a task of mine");
+        let mut mk = |day: i64, title: &str| {
+            let mut k = base.clone();
+            k.id = cleis_core::TaskId::new();
+            k.title = title.into();
+            k.day = Some(day);
+            k.end_day = None;
+            k.done = None;
+            k.repeat = cleis_core::work::Repeat::Never;
+            s.agenda.tasks.push(k.clone());
+            k.id
+        };
+        let r = mk(cleis_core::work::working_days_back(now, 1), "Recent late");
+        let o = mk(now - 30, "Old late");
+        cx.notify();
+        (r, o)
+    });
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, &format!("task-{recent}")));
+    assert!(!window_has(cx, h, &format!("task-{old}")), "older: folded");
+    act(cx, h, |w, cx| w.click("late-see-all", cx));
+    assert!(window_has(cx, h, &format!("task-{old}")), "See all");
+    act(cx, h, |w, cx| w.click("late-see-all", cx));
+    assert!(!window_has(cx, h, &format!("task-{old}")), "folded again");
+}
+
 /// Request of 15/12/2026, 11:21: the settings that open the vault or its places lock with the
 /// tabs, and open with them.
 #[gpui_kit::test]

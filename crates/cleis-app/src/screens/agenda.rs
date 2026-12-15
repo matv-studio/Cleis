@@ -40,6 +40,11 @@ const NO_TITLE: &str = "Give it a title";
 /// What the Calendar tab keeps while it is open.
 #[derive(Default)]
 pub struct AgendaUi {
+    /// Request of 15/12/2026, 11:40: every overdue task shown, not only those of the last two
+    /// working days (See all).
+    pub all_late: bool,
+    /// How many overdue tasks the last drawing folded (See all's count).
+    pub late_hidden: std::cell::Cell<usize>,
     /// Mockup 80a (D-262): the day whose whole list is open over the view (its "+N").
     pub day_list: Option<i64>,
     /// Mockup 80a: how many cards each day's column of the week holds, measured at the last
@@ -4456,7 +4461,14 @@ fn task_groups(s: &Session) -> Vec<TaskGroup<'_>> {
             .filter(|t| t.overdue(now) && seen.insert(t.id))
             .collect();
         late.sort_by_key(|t| (t.day, t.time));
-        if !late.is_empty() {
+        // Request of 15/12/2026, 11:40: the last two working days' only, unless See all.
+        let before = late.len();
+        if !ui.all_late {
+            let from = work::working_days_back(now, 2);
+            late.retain(|t| t.last_day().is_some_and(|d| d >= from));
+        }
+        ui.late_hidden.set(before - late.len());
+        if !late.is_empty() || before > 0 {
             out.push(((tr("Overdue").to_owned(), None), late, None));
         }
     }
@@ -4535,6 +4547,7 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
         );
     }
     for ((name, date), tasks, day) in groups {
+        let late_group = day.is_none() && name == tr("Overdue");
         let others = day.map(|d| others_tasks(s, d)).unwrap_or_default();
         let total: u32 = tasks.iter().filter_map(|t| t.duration).sum();
         list = list.child(
@@ -4719,6 +4732,38 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.select_task(id, window, cx)),
                     )
+                    .test_support(),
+            );
+        }
+        // Request of 15/12/2026, 11:40: the older overdue tasks folded; See all shows them.
+        let hidden = s.agenda.late_hidden.get();
+        if late_group && (hidden > 0 || s.agenda.all_late) {
+            let all = s.agenda.all_late;
+            list = list.child(
+                div()
+                    .id("late-see-all")
+                    .h(px(34.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .px(px(14.))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .text_size(TEXT_SM)
+                    .text_color(t.accent_text)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(if all {
+                        tr("Show the last two working days").to_owned()
+                    } else {
+                        crate::trf!("See all ({})", hidden)
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.agenda.all_late = !s.agenda.all_late;
+                        }
+                        cx.notify();
+                    }))
                     .test_support(),
             );
         }

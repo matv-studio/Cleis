@@ -3687,6 +3687,12 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   couleur, Show only, Select its contacts, Delete) ; double-clic ou Rename renomme sur place
   dans la liste (la barre latérale ne montre pas la boîte en même temps).
 
+- **D-274 (15/12/2026, demande de 11:40) — Tâches en retard : deux jours ouvrés.** My Tasks ne
+  montre sous Overdue que les tâches dont le dernier jour tombe dans les deux derniers jours
+  ouvrés (week-ends non comptés, `work::working_days_back`) ; une ligne « See all (N) » montre
+  les autres, puis « Show the last two working days » les replie (`AgendaUi::all_late`, compte
+  `late_hidden`).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

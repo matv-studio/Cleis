@@ -413,6 +413,20 @@ pub fn weekday(days: i64) -> u32 {
     (days + 3).rem_euclid(7) as u32
 }
 
+/// The first of the `n` working days before `today` (weekends not counted): overdue tasks
+/// older than it are folded (request of 15/12/2026, 11:40).
+pub fn working_days_back(today: i64, n: u32) -> i64 {
+    let mut d = today;
+    let mut left = n;
+    while left > 0 {
+        d -= 1;
+        if weekday(d) < 5 {
+            left -= 1;
+        }
+    }
+    d
+}
+
 /// The Monday of the week holding `days`.
 pub fn week_start(days: i64) -> i64 {
     days - weekday(days) as i64
@@ -843,6 +857,18 @@ pub fn birthdays(contacts: &[crate::Contact], from: i64, to: i64) -> Vec<Mark> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn two_working_days_back_skip_the_weekend() {
+        let mon = days(2026, 12, 14);
+        assert_eq!(weekday(mon), 0);
+        // Monday: Friday and Thursday.
+        assert_eq!(working_days_back(mon, 2), days(2026, 12, 10));
+        // Wednesday: Tuesday and Monday.
+        assert_eq!(working_days_back(mon + 2, 2), mon);
+        // Sunday: Friday and Thursday.
+        assert_eq!(working_days_back(mon - 1, 2), days(2026, 12, 10));
+    }
+
     use super::*;
 
     #[test]
