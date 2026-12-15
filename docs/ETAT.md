@@ -11,7 +11,8 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
   barre qui monte), D-279 (formes des maquettes 81, première passe).
 - Fait aussi : D-280 (82b, contact / entreprise / nom tapé), D-281 (82c, projets par numéro),
   Ctrl+Z : tâche créée depuis un bloc Tasks (remembered avant), lien appris retiré.
-- Reste pour la 0.4.8 : notes de version, commit « Version », `check.ps1`. Hors 0.4.8 si
+- Commit « Version 0.4.8 » poussé (notes `docs/notes/v0.4.8.md`) ; reste `check.ps1`, puis
+  l'étiquette quand l'utilisateur valide. Hors 0.4.8 si
   l'utilisateur ne le demande pas : suite de la passe de style écran par écran (D-279), 82b dans
   Billing et le formulaire de tâche. Ensuite (demande de 12:57) : scripts
   d'installation des outils Android (PC) et iOS (iMac).
