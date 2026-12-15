@@ -6,7 +6,7 @@ impliquent. Maquettes : canevas « Cleis — maquettes », page « 78 Téléphon
 scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas dans le dépôt).
 
 État : **maquettes 78 validées (15/12), développement commencé en GPUI** (D-282, crate
-`crates/cleis-mobile`). Pas dans les versions livrées tant que l'utilisateur ne le demande pas.
+`crates/cleis-mobile`), **en pause depuis le 15/12 16:55** (demande de l'utilisateur). Pas dans les versions livrées tant que l'utilisateur ne le demande pas.
 
 ## 1. Demandes de l'utilisateur
 
@@ -19,6 +19,7 @@ scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas d
 | 13/12/2026 21:31 | Filtres et dossiers « en dessous de Vault, Contacts, Calendrier, Library, More dans l'espace en dessous », bouton plus fin que normal | Boutons fins sous les onglets (§ 3.2) |
 | 15/12/2026 12:52 | Sur un écran sans les deux boutons fins, la bande des filtres / espaces se replie en s'animant ; réarranger la maquette en parcours d'utilisateur | Codé (bande `m-thin-in` / `m-thin-out`) ; parcours : à faire |
 | 15/12/2026 14:34 | « commence le dev du mobile » ; construction : « GPUI sur mobile » ; maquettes : « Je les valides, n'oublie pas les retours que je t'ai fais dessus aujourd'hui » | D-282, § 6 |
+| 15/12/2026 16:55 | « met en pause la construction du tel stp » | En pause après l'essai sur l'émulateur (`90658de`) ; émulateur éteint ; reprise à la demande |
 
 ## 2. Validé par l'utilisateur
 
