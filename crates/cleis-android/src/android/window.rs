@@ -425,11 +425,8 @@ impl AndroidWindow {
         }
 
         state.is_active = false;
-
-        // Fire the close callback.
-        if let Some(cb) = state.close_callback.take() {
-            cb();
-        }
+        // The window stays open (D-282, 15/12/2026): the activity only went to the back (a
+        // call, another app); its next surface comes through `init_window`.
     }
 
     /// Called when `APP_CMD_WINDOW_RESIZED` fires.

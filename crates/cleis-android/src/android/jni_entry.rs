@@ -1066,6 +1066,25 @@ fn handle_main_event(app: &AndroidApp, event: MainEvent<'_>) {
                     .unwrap_or(1.0);
 
                 let win_ptr = raw_ptr as *mut crate::android::window::ANativeWindow;
+                // Back to the front: the window GPUI has takes the new surface.
+                if let Some(win) = platform.primary_window() {
+                    match unsafe { platform.reattach_window(&win, win_ptr) } {
+                        Ok(()) => {
+                            let cr = app.content_rect();
+                            win.update_safe_area_from_content_rect(
+                                cr.left, cr.top, cr.right, cr.bottom,
+                            );
+                            if let Some(bars) = system_insets() {
+                                win.widen_safe_area(bars);
+                            }
+                            win.handle_resize();
+                            win.request_frame();
+                            log::info!("InitWindow: surface given back to the window");
+                        }
+                        Err(e) => log::error!("failed to reattach the window: {e:#}"),
+                    }
+                    return;
+                }
                 match unsafe { platform.open_window(win_ptr, scale_factor, false) } {
                     Ok(win) => {
                         log::info!(
@@ -1109,11 +1128,11 @@ fn handle_main_event(app: &AndroidApp, event: MainEvent<'_>) {
         MainEvent::TerminateWindow { .. } => {
             log::info!("MainEvent::TerminateWindow");
 
+            // The surface goes, the window stays (the app may come back to the front).
             if let Some(platform) = PLATFORM.get()
                 && let Some(win) = platform.primary_window()
             {
                 win.term_window();
-                platform.close_window(win.id());
             }
         }
 

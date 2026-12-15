@@ -588,6 +588,22 @@ impl AndroidPlatform {
         Ok(window)
     }
 
+    /// The surface given back after the app came to the front again (`APP_CMD_INIT_WINDOW`
+    /// after a `TERM_WINDOW`): the window GPUI already has takes it (D-282, 15/12/2026; it used
+    /// to be closed and a new one left without a view, so Cleis froze after a call).
+    ///
+    /// # Safety
+    ///
+    /// `native_window` must be a valid non-null `ANativeWindow *`.
+    pub unsafe fn reattach_window(
+        &self,
+        win: &Arc<AndroidWindow>,
+        native_window: *mut crate::android::window::ANativeWindow,
+    ) -> Result<()> {
+        let gpu = self.state.lock().gpu_context.clone();
+        unsafe { win.init_window(native_window, &gpu) }
+    }
+
     /// Remove and return the window identified by `id`.
     pub fn close_window(&self, id: u64) -> Option<Arc<AndroidWindow>> {
         self.state.lock().windows.remove(id)
