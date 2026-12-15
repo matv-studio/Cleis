@@ -1464,6 +1464,12 @@ impl Platform for AndroidPlatform {
     }
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
+        // The system clipboard; the copy kept here when it can't be reached (headless).
+        if !self.is_headless()
+            && let Some(text) = super::clipboard::read()
+        {
+            return Some(ClipboardItem::new_string(text));
+        }
         self.state
             .lock()
             .clipboard
@@ -1472,10 +1478,11 @@ impl Platform for AndroidPlatform {
     }
 
     fn write_to_clipboard(&self, item: ClipboardItem) {
-        self.state
-            .lock()
-            .clipboard
-            .write(item.text().unwrap_or_default());
+        let text = item.text().unwrap_or_default();
+        if !self.is_headless() && !super::clipboard::write(&text) {
+            log::warn!("system clipboard not reached");
+        }
+        self.state.lock().clipboard.write(text);
     }
 
     fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {

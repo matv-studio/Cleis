@@ -11,6 +11,9 @@
 //! The whole crate is a platform layer (NDK, JNI, raw window handles): `unsafe` is allowed here,
 //! as in the platform modules of `cleis-autofill` (D-52).
 #![allow(unsafe_code)]
+// `c_char` is `u8` on arm64 and `i8` on x86_64: the casts of C strings for JNI are needed on one
+// and redundant on the other.
+#![allow(clippy::unnecessary_cast)]
 
 #[cfg(target_os = "android")]
 pub mod android;

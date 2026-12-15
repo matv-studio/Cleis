@@ -158,6 +158,7 @@ pub fn size<T>(width: T, height: T) -> Size<T> {
 
 // ── sub-modules ──────────────────────────────────────────────────────────────
 
+pub mod clipboard;
 pub mod dispatcher;
 pub mod display;
 pub mod jni_entry;
