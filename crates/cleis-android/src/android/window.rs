@@ -907,6 +907,29 @@ impl Drop for AndroidWindow {
 
 /// GPUI's input callback, made `Send` (it only runs on the main thread).
 type InputCallback = Box<dyn FnMut(gpui::PlatformInput) -> DispatchEventResult + Send>;
+/// The focused element's text input, shared by the window and its key bridge (main thread only).
+#[derive(Clone, Default)]
+struct InputHandlerCell(Rc<std::cell::RefCell<Option<PlatformInputHandler>>>);
+
+// SAFETY: the key callback that holds a copy runs on the main thread, like every callback of
+// the window (see `on_resize`); `AndroidWindow` only asks `Send` of it to be stored.
+unsafe impl Send for InputHandlerCell {}
+
+impl InputHandlerCell {
+    /// Types `text` into the focused input, if there is one. (A method, so that a closure
+    /// captures the whole cell, which is `Send`, not its `Rc`.)
+    fn type_text(&self, text: &str) {
+        let taken = self.0.borrow_mut().take();
+        if let Some(mut h) = taken {
+            h.replace_text_in_range(None, text);
+            let mut slot = self.0.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(h);
+            }
+        }
+    }
+}
+
 type GpuiResizeCallback = Box<dyn FnMut(gpui::Size<gpui::Pixels>, f32)>;
 type HitTestCallback = Box<dyn FnMut() -> Option<WindowControlArea>>;
 
@@ -918,7 +941,11 @@ type HitTestCallback = Box<dyn FnMut() -> Option<WindowControlArea>>;
 pub struct AndroidPlatformWindow {
     window: Arc<AndroidWindow>,
     display: Option<Rc<dyn PlatformDisplay>>,
-    input_handler: Option<PlatformInputHandler>,
+    /// GPUI's text input of the focused element, shared with the key bridge so that typed
+    /// characters reach it (as `replace_text_in_range`, like the desktop platforms).
+    input_handler: InputHandlerCell,
+    /// Whether the soft keyboard was asked for (shown while an element takes text).
+    keyboard_shown: std::cell::Cell<bool>,
     input_callback: Option<Box<dyn FnMut(gpui::PlatformInput) -> DispatchEventResult>>,
     active_status_callback: Option<Box<dyn FnMut(bool)>>,
     hover_status_callback: Option<Box<dyn FnMut(bool)>>,
@@ -947,7 +974,8 @@ impl AndroidPlatformWindow {
         Self {
             window,
             display,
-            input_handler: None,
+            input_handler: InputHandlerCell::default(),
+            keyboard_shown: std::cell::Cell::new(false),
             input_callback: None,
             active_status_callback: None,
             hover_status_callback: None,
@@ -1074,11 +1102,11 @@ impl PlatformWindow for AndroidPlatformWindow {
     }
 
     fn set_input_handler(&mut self, input_handler: PlatformInputHandler) {
-        self.input_handler = Some(input_handler);
+        *self.input_handler.0.borrow_mut() = Some(input_handler);
     }
 
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
-        self.input_handler.take()
+        self.input_handler.0.borrow_mut().take()
     }
 
     fn prompt(
@@ -1515,6 +1543,7 @@ impl PlatformWindow for AndroidPlatformWindow {
         // ── Key events → PlatformInput ───────────────────────────────────
         {
             let cb = Arc::clone(&input_cb);
+            let handler = self.input_handler.clone();
             self.window.on_key_event(move |key_event| {
                 use crate::android::keyboard::{
                     AKEY_EVENT_ACTION_DOWN, AKEY_EVENT_ACTION_UP, android_key_to_keystroke,
@@ -1541,8 +1570,26 @@ impl PlatformWindow for AndroidPlatformWindow {
                     return; // ACTION_MULTIPLE or unknown
                 };
 
-                let mut guard = cb.lock();
-                let _ = guard(event);
+                let typed = match &event {
+                    gpui::PlatformInput::KeyDown(e)
+                        if e.keystroke
+                            .modifiers
+                            .is_subset_of(&gpui::Modifiers::shift()) =>
+                    {
+                        e.keystroke.key_char.clone()
+                    }
+                    _ => None,
+                };
+                let result = {
+                    let mut guard = cb.lock();
+                    guard(event)
+                };
+                // Not taken by a binding: the character goes into the focused text input.
+                if result.propagate
+                    && let Some(text) = typed
+                {
+                    handler.type_text(&text);
+                }
             });
         }
     }
@@ -1643,6 +1690,20 @@ impl PlatformWindow for AndroidPlatformWindow {
         );
 
         self.window.draw(scene);
+
+        // GPUI hands the focused text input over while painting the frame: the soft keyboard
+        // follows it.
+        let wants = self.input_handler.0.borrow().is_some();
+        if wants != self.keyboard_shown.get()
+            && let Some(app) = crate::android::jni_entry::android_app()
+        {
+            if wants {
+                app.show_soft_input(true);
+            } else {
+                app.hide_soft_input(true);
+            }
+            self.keyboard_shown.set(wants);
+        }
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
