@@ -9,6 +9,8 @@ use android_activity::AndroidApp;
 use cleis_android::android::{init_logger, jni_entry};
 use gpui_kit::{AppContext, WindowOptions};
 
+// The one `unsafe` of the crate: the symbol the system looks the entry point up by.
+#[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     init_logger();

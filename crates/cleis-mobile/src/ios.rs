@@ -8,6 +8,8 @@ use gpui_kit::{AppContext, WindowOptions};
 /// # Safety
 /// Called once, from the main thread, by the app's `main` (UIKit's `UIApplicationMain` runs
 /// inside and never returns).
+// The one `unsafe` of the crate: the symbol the system looks the entry point up by.
+#[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn cleis_ios_main() {
     let home = std::env::var("HOME").unwrap_or_default();
