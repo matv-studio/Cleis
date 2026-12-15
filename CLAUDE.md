@@ -891,6 +891,9 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   essais : `app.hosts = CloudHosts::stand_in(adresse)` et `fake_drive` de `tests/e2e.rs` ;
   la réponse du navigateur (`browser_answers`) part avant `run_until_parked`. Un nom de place
   dans `Session` : `place` est déjà l'espace montré.
+- Organisations du téléphone (D-286) : `org.rs` (`Session::orgs`, `org_sync(i)`, `org_due`) ;
+  `/v1/state` se lit par GET (un POST répond 405) ; essai `tests/org.rs` de `cleis-mobile`
+  (cleis-app et seamline-server en dépendances d'essai, serveur dans le processus).
 - App téléphone (D-282) : les icônes et Geist viennent de `cleis-app` par `#[path]` /
   `include_bytes!` (pas de copie) ; `theme::apply` après `gpui_kit::init` (sinon les boîtes de
   saisie gardent le fond clair de gpui-component). `src/ios.rs` ne se compile qu'avec Xcode.

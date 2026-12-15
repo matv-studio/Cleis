@@ -3869,6 +3869,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ajout par un code scanné (demande une version 0.5 de l'ordinateur, réponse de 23:56 : « plus
   tard »).
 
+- **D-286 (16/12/2026, suite de D-285) — Le téléphone dans les organisations par le coffre.** Le
+  coffre ouvert depuis sa place porte ses adhésions (réglages `orgs` / `org`, scellés) : le
+  téléphone se connecte au serveur Seamline de chaque organisation avec les clés du coffre
+  (même clé de compte que les ordinateurs du membre, D-193), envoie les lignes changées de ses
+  espaces, prend les autres et l'état (`push`, `pull`, `state`, comme `org::sync_job` de
+  l'ordinateur) ; espaces et clés par `put_org_space`, lignes par `org_apply`. Code de
+  vérification et PIN ou mot de passe demandés dans une feuille ; connexion Google /
+  Microsoft d'une organisation et organisation en dossier partagé : sur un ordinateur. Calendrier
+  d'une organisation : ses événements de l'équipe et ceux où l'on est, ses tâches à soi. Plus
+  besoin de « Join an organization » pour un membre dont le coffre est déjà à une place ;
+  l'invitation depuis le téléphone reste à faire pour un coffre neuf.
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

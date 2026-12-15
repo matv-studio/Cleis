@@ -151,7 +151,7 @@ fn hue(t: &Tokens, c: Colour) -> Option<Hsla> {
 /// in Cleis, as the computer lists them.
 pub fn calendars(s: &Session, t: &Tokens) -> Vec<Cal> {
     let mut v = Vec::new();
-    if !s.prefs.calendar.no_local || s.events.iter().any(|e| cal_key(e) == MINE) {
+    if !s.prefs.calendar.no_local || s.events.iter().any(|e| cal_key(s, e) == MINE) {
         v.push(Cal {
             key: MINE.into(),
             name: "My calendar".into(),
@@ -170,18 +170,58 @@ pub fn calendars(s: &Session, t: &Tokens) -> Vec<Cal> {
                 .unwrap_or(t.muted),
         });
     }
+    // The organizations' calendars (D-149): the team's events and those one is in.
+    for (space, name, _) in &s.org_cals {
+        v.push(Cal {
+            key: org_key(*space),
+            name: name.clone(),
+            colour: gpui_kit::rgb(0x7fb0ff).into(),
+        });
+    }
     v
 }
 
-/// The calendar an event belongs to.
-pub fn cal_key(e: &Event) -> &str {
-    e.outside.as_ref().map_or(MINE, |o| o.calendar.as_str())
+fn org_key(space: cleis_core::SpaceId) -> String {
+    format!("org:{space}")
+}
+
+/// The calendar an event belongs to: an account's or a link's, an organization's, or mine.
+pub fn cal_key(s: &Session, e: &Event) -> String {
+    if let Some(o) = &e.outside {
+        return o.calendar.clone();
+    }
+    if s.org_cals.iter().any(|(sp, _, _)| *sp == e.space) {
+        return org_key(e.space);
+    }
+    MINE.into()
+}
+
+/// Whether an event of an organization's calendar is on this member's: the team's, or one
+/// they are in (always true elsewhere).
+fn for_me(s: &Session, e: &Event) -> bool {
+    match s.org_cals.iter().find(|(sp, _, _)| *sp == e.space) {
+        Some((_, _, me)) => e.team || e.involves(*me),
+        None => true,
+    }
+}
+
+/// Whether a task is this member's: an organization's assigned to them (or theirs with no
+/// one assigned), or any of the vault's own.
+pub fn my_task(s: &Session, t: &Task) -> bool {
+    match s.org_cals.iter().find(|(sp, _, _)| *sp == t.space) {
+        Some((_, _, me)) => {
+            t.assignees.contains(&work::Person::Member(*me))
+                || t.assignees.is_empty() && t.author == Some(*me)
+        }
+        None => true,
+    }
 }
 
 /// An event's colour: its own, else its calendar's.
-pub fn event_colour(cals: &[Cal], t: &Tokens, e: &Event) -> Hsla {
+pub fn event_colour(s: &Session, cals: &[Cal], t: &Tokens, e: &Event) -> Hsla {
+    let k = cal_key(s, e);
     hue(t, e.colour)
-        .or_else(|| cals.iter().find(|c| c.key == cal_key(e)).map(|c| c.colour))
+        .or_else(|| cals.iter().find(|c| c.key == k).map(|c| c.colour))
         .unwrap_or(t.accent)
 }
 
@@ -190,10 +230,10 @@ pub fn day_events<'a>(s: &'a Session, cals: &[Cal], day: i64) -> Vec<&'a Event> 
     let mut v: Vec<&Event> = s
         .events
         .iter()
-        .filter(|e| e.on(day))
+        .filter(|e| e.on(day) && for_me(s, e))
         .filter(|e| {
-            let k = cal_key(e);
-            !s.cal.hidden.contains(k) && cals.iter().any(|c| c.key == k)
+            let k = cal_key(s, e);
+            !s.cal.hidden.contains(&k) && cals.iter().any(|c| c.key == k)
         })
         .collect();
     v.sort_by_key(|e| (e.start.is_some(), e.start, e.title.clone()));
@@ -205,7 +245,11 @@ pub fn day_tasks(s: &Session, day: i64) -> Vec<&Task> {
     if !s.cal.tasks {
         return Vec::new();
     }
-    let mut v: Vec<&Task> = s.tasks.iter().filter(|t| t.on(day)).collect();
+    let mut v: Vec<&Task> = s
+        .tasks
+        .iter()
+        .filter(|t| t.on(day) && my_task(s, t))
+        .collect();
     v.sort_by_key(|t| (t.done.is_some(), t.time.is_none(), t.time, t.title.clone()));
     v
 }
@@ -749,7 +793,7 @@ fn event_card(
     t: &Tokens,
     cx: &mut Context<MobileApp>,
 ) -> impl IntoElement {
-    let colour = event_colour(cals, t, e);
+    let colour = event_colour(s, cals, t, e);
     let mut sub: Vec<String> = Vec::new();
     if let Some(p) = place_of(e) {
         sub.push(p);
@@ -761,7 +805,7 @@ fn event_card(
     if sub.is_empty() {
         sub.push(
             cals.iter()
-                .find(|c| c.key == cal_key(e))
+                .find(|c| c.key == cal_key(s, e))
                 .map(|c| c.name.clone())
                 .unwrap_or_default(),
         );
@@ -1034,7 +1078,7 @@ fn month_view(
             let today = day == s.today;
             let mut dots: Vec<Hsla> = day_events(s, cals, day)
                 .iter()
-                .map(|e| event_colour(cals, t, e))
+                .map(|e| event_colour(s, cals, t, e))
                 .collect();
             if !day_tasks(s, day).is_empty() {
                 dots.push(t.muted);
@@ -1177,8 +1221,8 @@ fn event_screen(
     cx: &mut Context<MobileApp>,
 ) -> impl IntoElement {
     let cals = calendars(s, t);
-    let cal = cals.iter().find(|c| c.key == cal_key(e));
-    let colour = event_colour(&cals, t, e);
+    let cal = cals.iter().find(|c| c.key == cal_key(s, e));
+    let colour = event_colour(s, &cals, t, e);
     let mut group = div()
         .mx(px(14.))
         .mt(px(14.))
@@ -1457,7 +1501,7 @@ pub fn task_groups<'a>(s: &'a Session, span: TaskSpan) -> Vec<(String, String, V
             groups.push((key, label, v));
         }
     };
-    let mut all: Vec<&Task> = s.tasks.iter().collect();
+    let mut all: Vec<&Task> = s.tasks.iter().filter(|t| my_task(s, t)).collect();
     all.sort_by_key(|t| (t.day, t.time.is_none(), t.time, t.title.clone()));
     push(
         "overdue".into(),

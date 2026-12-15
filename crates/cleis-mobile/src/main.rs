@@ -176,6 +176,17 @@ fn main() {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Swipe);
                                 }
+                                Some("org") => {
+                                    s.tab = Tab::More;
+                                    s.orgs =
+                                        vec![cleis_mobile::org::OrgLink::demo("Example Studio")];
+                                    s.page = Some(cleis_mobile::settings::Page::Org(0));
+                                }
+                                Some("more-org") => {
+                                    s.tab = Tab::More;
+                                    s.orgs =
+                                        vec![cleis_mobile::org::OrgLink::demo("Example Studio")];
+                                }
                                 Some("sync") => {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Sync);

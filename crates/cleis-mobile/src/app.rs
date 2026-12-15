@@ -68,6 +68,8 @@ pub enum Sheet {
     SwipePick(Option<usize>),
     /// A choice of the event or task form (day, hours, calendar…), or a task's new date.
     Pick(crate::work_form::Pick),
+    /// A verification code or the PIN an organization asks (its rank in `Session::orgs`).
+    OrgAsk(usize),
 }
 
 /// What the Vault shows, chosen in the filters' sheet.
@@ -178,6 +180,10 @@ pub struct Session {
     pub kept_at: Option<crate::places::Place>,
     pub syncing: bool,
     pub dirty: bool,
+    /// The organizations of the vault (78e, 78h), synced with their servers.
+    pub orgs: Vec<crate::org::OrgLink>,
+    /// Their calendars: (space, organization's name, this member).
+    pub org_cals: Vec<(SpaceId, String, cleis_core::MemberId)>,
 }
 
 pub enum Phase {
@@ -322,7 +328,13 @@ impl MobileApp {
             kept_at: None,
             syncing: false,
             dirty: false,
+            orgs: vec![],
+            org_cals: vec![],
         }));
+        if let Some(s) = self.session() {
+            reload(s);
+        }
+        self.load_orgs();
         self.place_opened(cx);
         self.sync_ticker(cx);
         cx.notify();
@@ -441,15 +453,28 @@ pub fn reload(s: &mut Session) {
         }
         s.prefs = merged;
     }
+    // The organizations' calendars, and the spaces never listed (theirs, the admins', Billing,
+    // another app's).
+    s.org_cals = crate::org::memberships(&s.vault)
+        .into_iter()
+        .flat_map(|m| {
+            let spaces = s.vault.org_spaces(&m.key()).unwrap_or_default();
+            spaces
+                .into_iter()
+                .map(move |(id, _)| (id, m.name.clone(), m.member))
+        })
+        .collect();
     if let Ok(all) = s.vault.spaces() {
+        let cals: Vec<SpaceId> = all.iter().filter(|x| x.calendar).map(|x| x.id).collect();
+        s.org_cals.retain(|(id, _, _)| cals.contains(id));
         s.spaces = all
             .iter()
-            .filter(|x| !x.for_contacts && !x.calendar)
+            .filter(|x| !x.for_contacts && !x.calendar && !x.admin && !x.billing && x.app.is_none())
             .map(|x| (x.id, x.name.clone()))
             .collect();
         s.contact_spaces = all
             .iter()
-            .filter(|x| x.for_contacts)
+            .filter(|x| x.for_contacts && !x.admin && x.app.is_none())
             .map(|x| (x.id, x.name.clone()))
             .collect();
     }
@@ -509,6 +534,9 @@ pub fn safe_area() -> (f32, f32) {
 
 impl Render for MobileApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(Sheet::OrgAsk(i)) = self.session().and_then(|s| s.sheet) {
+            self.ensure_org_field(i, window, cx);
+        }
         let t = self.tokens.clone();
         let (top, bottom) = safe_area();
         let root = div()
@@ -646,6 +674,9 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
             }
             Some(crate::settings::Page::Sync) => {
                 crate::places::sync_screen(s, t, cx).into_any_element()
+            }
+            Some(crate::settings::Page::Org(i)) => {
+                crate::org::org_screen(s, i, t, cx).into_any_element()
             }
             None => more_screen(s, t, cx).into_any_element(),
         },
@@ -1057,6 +1088,37 @@ fn more_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child("More"),
         )
+        .children(s.orgs.iter().enumerate().map(|(i, o)| {
+            div()
+                .id(SharedString::from(format!("m-more-org-{i}")))
+                .mx(px(14.))
+                .mb(px(10.))
+                .h(px(50.))
+                .px(px(14.))
+                .rounded(RADIUS)
+                .bg(t.surface)
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .cursor_pointer()
+                .child(icon("building", 16., t.text))
+                .child(div().flex_1().truncate().child(o.m.name.clone()))
+                .child(
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(if o.error.is_some() || o.ask.is_some() {
+                            t.danger
+                        } else {
+                            t.faint
+                        })
+                        .child(crate::org::line_label(o)),
+                )
+                .child(icon("chevronR", 13., t.faint))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set(cx, |s| s.page = Some(crate::settings::Page::Org(i)))
+                }))
+                .test_support()
+        }))
         .child(
             div()
                 .id("m-more-sync")
@@ -1299,6 +1361,7 @@ fn sheet_layer(
         Sheet::Filters => filters_sheet(s, t, cx).into_any_element(),
         Sheet::SwipePick(slot) => crate::settings::pick_sheet(s, slot, t, cx).into_any_element(),
         Sheet::Pick(p) => crate::work_form::pick_sheet(s, p, t, cx),
+        Sheet::OrgAsk(i) => crate::org::ask_sheet(s, i, t, cx).into_any_element(),
     };
     div()
         .absolute()
@@ -1322,6 +1385,7 @@ fn sheet_layer(
                         Sheet::Filters => "m-sheet-filters",
                         Sheet::SwipePick(_) => "m-sheet-pick",
                         Sheet::Pick(_) => "m-sheet-form",
+                        Sheet::OrgAsk(_) => "m-sheet-org",
                     }))
                     .occlude()
                     .rounded_t(px(22.))

@@ -20,6 +20,8 @@ pub enum Page {
     SwipeTab { tab: &'static str, right: bool },
     /// More › Sync: where the vault is kept (78d).
     Sync,
+    /// More › an organization (its rank in `Session::orgs`).
+    Org(usize),
 }
 
 impl MobileApp {

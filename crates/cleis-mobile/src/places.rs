@@ -290,6 +290,9 @@ impl MobileApp {
         if s.kept_at.is_some() {
             self.sync_place(cx);
         }
+        for i in self.org_due() {
+            self.org_sync(i, cx);
+        }
     }
 
     /// The periodic sync: every few minutes, or soon after a change on the phone.
@@ -314,6 +317,12 @@ impl MobileApp {
                 if go {
                     this.update(cx, |this, cx| this.sync_place(cx)).ok();
                 }
+                this.update(cx, |this, cx| {
+                    for i in this.org_due() {
+                        this.org_sync(i, cx);
+                    }
+                })
+                .ok();
             }
         })
         .detach();
@@ -366,6 +375,8 @@ impl MobileApp {
                 }
                 if received > 0 {
                     crate::app::reload(s);
+                    // Memberships may have come with the vault.
+                    this.load_orgs();
                 }
                 cx.notify();
             })

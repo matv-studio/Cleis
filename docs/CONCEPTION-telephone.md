@@ -231,7 +231,15 @@ sur téléphone).
 - Demande du 15/12 22:35 « fais la syncro », réponse de 23:56 : les trois chemins (place,
   organisation, code depuis l'ordinateur), la place d'abord ; le code scanné demande une
   version 0.5 de l'ordinateur, plus tard.
-- À faire : organisation (serveur), code scanné depuis l'ordinateur, Library ;
+- Organisations (78e, 78h, D-286, 16/12) : `org.rs` ; adhésions lues dans le coffre, connexion
+  au serveur avec les clés du coffre, envoi / réception / état toutes les minutes ou après un
+  changement ; More liste chaque organisation (Synced, Not synced, Code needed…) et sa page
+  (serveur, espaces, Sync now) ; code ou PIN dans une feuille (`Sheet::OrgAsk`). Espaces cachés
+  (administrateurs, Billing, autre appli) hors des listes ; calendrier de l'organisation dans
+  la feuille des calendriers. Essai `phone_syncs_with_the_organization` (tests/org.rs : un
+  ordinateur et un vrai serveur Seamline).
+- À faire : code scanné depuis l'ordinateur (version 0.5), Join an organization par une
+  invitation (coffre neuf), Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier
   lancement fait le coffre de démo tant que le téléphone ne sait pas prendre un coffre ; iOS

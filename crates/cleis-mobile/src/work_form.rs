@@ -192,7 +192,7 @@ impl MobileApp {
             f.all_day = e.start.is_none();
             f.start = e.start.unwrap_or(540);
             f.end = e.end.unwrap_or(f.start + 60);
-            f.cal = crate::calendar::cal_key(e).to_owned();
+            f.cal = crate::calendar::cal_key(s, e);
             f.people = e.people.clone();
             f.reminder = e.reminder;
             f.repeat = e.repeat;

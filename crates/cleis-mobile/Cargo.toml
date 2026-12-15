@@ -23,6 +23,9 @@ cleis-store.workspace = true
 cleis-places.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+seamline-net.workspace = true
+uuid.workspace = true
+data-encoding.workspace = true
 seamline-crypto.workspace = true
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -42,7 +45,10 @@ log = "0.4"
 [dev-dependencies]
 gpui-kit = { version = "=0.11.0", features = ["test-support"] }
 tempfile = "3"
-data-encoding.workspace = true
+# The organization's scenario: a computer (the desktop app) and a real server beside the phone.
+cleis-app = { path = "../cleis-app" }
+seamline-server.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }
 
 [lints]
 workspace = true

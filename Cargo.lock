@@ -1621,6 +1621,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "cleis-android",
+ "cleis-app",
  "cleis-core",
  "cleis-places",
  "cleis-store",
@@ -1629,9 +1630,13 @@ dependencies = [
  "gpui-pre-ios",
  "log",
  "seamline-crypto",
+ "seamline-net",
+ "seamline-server",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

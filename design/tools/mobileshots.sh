@@ -62,5 +62,7 @@ shot welcome --welcome
 shot welcome-waiting --welcome --waiting
 shot more-sync --unlocked --tab more
 shot sync --unlocked --page sync
+shot more-org --unlocked --page more-org
+shot org --unlocked --page org
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

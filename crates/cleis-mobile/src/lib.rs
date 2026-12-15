@@ -7,6 +7,7 @@ pub mod assets;
 pub mod calendar;
 pub mod contacts;
 pub mod demo;
+pub mod org;
 pub mod places;
 pub mod settings;
 pub mod swipe;
