@@ -1884,7 +1884,13 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     });
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        let keys: Vec<&str> = s.prefs.calendar.outside.iter().map(|c| c.key.as_str()).collect();
+        let keys: Vec<&str> = s
+            .prefs
+            .calendar
+            .outside
+            .iter()
+            .map(|c| c.key.as_str())
+            .collect();
         assert!(!keys.contains(&key_n.as_str()), "{keys:?}");
         assert!(!keys.contains(&"ms:lea@example-studio.com:cal-g"));
         let off = s
@@ -1894,7 +1900,11 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             .iter()
             .find(|c| c.key == key_off)
             .unwrap();
-        assert_eq!(off.owner(), Some(""), "an added calendar is not the account's");
+        assert_eq!(
+            off.owner(),
+            Some(""),
+            "an added calendar is not the account's"
+        );
         assert_eq!(
             cleis_app::screens::agenda_org::cal_share(s, &off.key),
             cleis_core::work::Share::Nobody
@@ -2215,7 +2225,9 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         }
         cleis_app::outlook::read_outlook(a, cx);
     });
-    until(cx, "the second copy deleted", |_| !in_outlook("Weekly sync"));
+    until(cx, "the second copy deleted", |_| {
+        !in_outlook("Weekly sync")
+    });
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.agenda.events.iter().any(|e| e.id == weekly.id));
@@ -2231,7 +2243,9 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     // 16/12/2026: an account turned Off and signed in again (the vault's sign-in that asked for
     // the calendars too) stays Off, nothing asked.
     reveal(cx, h, &seg);
-    act(cx, h, |w, cx| w.within(seg.clone()).click("set-acc-off", cx));
+    act(cx, h, |w, cx| {
+        w.within(seg.clone()).click("set-acc-off", cx)
+    });
     let mode = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {
             let Phase::Main(s) = &a.phase else { panic!() };
@@ -2248,7 +2262,11 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         if let Phase::Main(s) = &mut a.phase {
             s.agenda.use_for = None;
         }
-        let api = a.cloud_hosts.of(cleis_app::cloud::Cloud::Microsoft).api.clone();
+        let api = a
+            .cloud_hosts
+            .of(cleis_app::cloud::Cloud::Microsoft)
+            .api
+            .clone();
         let g = cleis_app::cloud::Grant {
             token,
             account: "lea@example-studio.com".into(),

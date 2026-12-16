@@ -12573,7 +12573,7 @@ fn others_events_kept_from_members(cx: &mut TestAppContext) {
 }
 
 /// Scenario (mockups 59c, 59d, 59e): + New makes what was made last; a click beside the form
-/// closes it and keeps what was typed for the next + New; the header chooses the
+/// saves it (16/12/2026); the header chooses the
 /// organization's calendar, remembered; Private makes others see a hatched "Busy".
 #[gpui_kit::test]
 fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
@@ -12592,9 +12592,14 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         w.click("form-title", cx);
         w.input("Kept draft", cx);
     });
-    // A click beside it: closed, kept.
+    // A click beside it: saved (16/12/2026, user's request; only Escape, × and Cancel give it
+    // up), the next + New empty.
     act(cx, h, |w, cx| w.click("cal-filter", cx));
     assert!(!window_has(cx, h, "work-form"));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.events.iter().any(|e| e.title == "Kept draft"));
+    });
     act(cx, h, |w, cx| w.click("new-work", cx));
     let title = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, cx| {
@@ -12605,7 +12610,11 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
                 .map(|f| f.title.read(cx).value().to_string())
         })
     };
-    assert_eq!(title(cx).as_deref(), Some("Kept draft"));
+    assert_eq!(title(cx).as_deref(), Some(""));
+    act(cx, h, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Private draft", cx);
+    });
     // D-203: no choice of calendar in the form, nor a larger form; written in the
     // organization shown (as Google does). Private.
     assert!(!window_has(cx, h, "form-cal-mine"));
@@ -12617,7 +12626,7 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         s.agenda
             .events
             .iter()
-            .find(|e| e.title == "Kept draft")
+            .find(|e| e.title == "Private draft")
             .cloned()
             .unwrap()
     });
@@ -12643,7 +12652,7 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         _ => vec![],
     });
     assert!(
-        shown.contains(&"Kept draft".to_owned()),
+        shown.contains(&"Private draft".to_owned()),
         "the organization's that I am in shows with My calendar too (07/12/2026)"
     );
     assert_eq!(cal_of_new(cx), None);
@@ -12657,7 +12666,7 @@ fn new_form_kept_calendar_switch_private(cx: &mut TestAppContext) {
         Phase::Main(s) => cleis_app::screens::agenda::shown_titles(s),
         _ => vec![],
     });
-    assert!(shown.contains(&"Kept draft".to_owned()));
+    assert!(shown.contains(&"Private draft".to_owned()));
     app.update(cx, |a, cx| {
         a.calendar_solo(cleis_app::screens::agenda::Solo::Team, cx)
     });
@@ -16707,6 +16716,59 @@ fn undo_cases_confirmed(cx: &mut TestAppContext) {
             .count();
         assert_eq!(n, n_events);
     });
+}
+
+/// 16/12/2026 (user's request): a click beside a new event saves it; Tab goes from Planning
+/// to Team and back; Today sits between the arrows.
+#[gpui_kit::test]
+fn click_beside_the_form_saves_and_tab_switches_views(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click("new-work-arrow", cx));
+    act(cx, h, |w, cx| w.click("new-event", cx));
+    assert!(window_has(cx, h, "work-form"));
+    act(cx, h, |w, cx| {
+        w.click("form-title", cx);
+        w.input("Saved by a click beside", cx);
+    });
+    act(cx, h, |w, cx| {
+        w.click_with_options(
+            "work-form-scrim",
+            gpui_kit::test::ClickOptions::new().with_offset(gpui_kit::point(px(8.), px(300.))),
+            cx,
+        )
+    });
+    assert!(!window_has(cx, h, "work-form"));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(
+            s.agenda
+                .events
+                .iter()
+                .any(|e| e.title == "Saved by a click beside")
+        );
+    });
+    let view = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.prefs.calendar.view.clone()
+        })
+    };
+    let before = view(cx);
+    act(cx, h, |w, cx| w.click("cal-today", cx));
+    let _ = cx.update_window(h.into(), |_, window, cx| {
+        let f = match &app.read(cx).phase {
+            Phase::Main(s) => Some(s.main_focus.clone()),
+            _ => None,
+        };
+        if let Some(f) = f {
+            window.focus(&f, cx);
+        }
+    });
+    act(cx, h, |w, cx| w.press("tab", cx));
+    assert_ne!(view(cx), before);
+    act(cx, h, |w, cx| w.press("tab", cx));
+    assert_eq!(view(cx), before);
 }
 
 /// Audit crawl of 10/12: a task ticked done in its card is taken back by Ctrl+Z.

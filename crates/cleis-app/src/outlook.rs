@@ -150,19 +150,19 @@ pub fn drop_written_twice(s: &mut Session) -> usize {
             && a.start == b.start
             && a.end == b.end
     };
-    let twice: Vec<Event> = s
-        .agenda
-        .events
-        .iter()
-        .filter(|e| sent_event(s, e) && e.copy.as_ref().is_some_and(|r| !r.id.is_empty()))
-        .filter(|e| {
-            let copy = e.copy.as_ref().map(|r| event_id(&r.calendar, &r.id));
-            s.agenda.events.iter().any(|o| {
-                o.outside.is_some() && Some(o.id) != copy && o.id != e.id && same(o, e)
+    let twice: Vec<Event> =
+        s.agenda
+            .events
+            .iter()
+            .filter(|e| sent_event(s, e) && e.copy.as_ref().is_some_and(|r| !r.id.is_empty()))
+            .filter(|e| {
+                let copy = e.copy.as_ref().map(|r| event_id(&r.calendar, &r.id));
+                s.agenda.events.iter().any(|o| {
+                    o.outside.is_some() && Some(o.id) != copy && o.id != e.id && same(o, e)
+                })
             })
-        })
-        .cloned()
-        .collect();
+            .cloned()
+            .collect();
     for e in &twice {
         event_copy_gone(s, e);
         let _ = s.vault.purge_event(e.id);
@@ -954,8 +954,9 @@ pub fn adopt(
                 let known = have
                     .iter()
                     .any(|c| c.provider() == Some(p) && c.account() == Some(account.as_str()));
-                let off = known && crate::screens::accounts::mode(&s.prefs.calendar, p, &account)
-                    == crate::screens::accounts::Mode::Off;
+                let off = known
+                    && crate::screens::accounts::mode(&s.prefs.calendar, p, &account)
+                        == crate::screens::accounts::Mode::Off;
                 let taken = have.iter().filter(|c| c.is_account()).count();
                 let mut list = vec![];
                 for (n, (key, name, source, default)) in cals.into_iter().enumerate() {

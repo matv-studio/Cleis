@@ -50,6 +50,9 @@ pub struct AgendaUi {
     /// Mockup 80a: how many cards each day's column of the week holds, measured at the last
     /// frame (`None`: not measured yet, every card shown).
     pub rooms: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<i64, usize>>>,
+    /// 16/12/2026: the same for the month's days (their cards measured, not guessed: a card of
+    /// two lines ran under the next week).
+    pub month_rooms: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<i64, usize>>>,
     pub events: Vec<Event>,
     pub tasks: Vec<Task>,
     /// The day the view is on (days since 1970).
@@ -2558,7 +2561,10 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     } else {
         2
     };
-    let icons_only = level >= 2;
+    // 16/12/2026 (user's request): Planning, Team and Time by their icons, the names in the
+    // tooltips.
+    let icons_only = true;
+    let _ = level;
     // The search takes what is left, 130 to 200 px.
     let search_w = if level == 0 {
         200.
@@ -2607,7 +2613,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             crate::ui::seg_option("view-team", t, view == "team")
                 .when(icons_only, |d| d.child(icon("users", 14., t.text_muted)))
                 .when(!icons_only, |d| d.child(tr("Team")))
-                .tooltip(tip(tr("A line per person, the hours planned")))
+                .tooltip(tip(tr("Team")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.calendar_prefs_with(|p| p.view = "team".into(), cx)
                 }))
@@ -2620,7 +2626,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             crate::ui::seg_option("view-time", t, view == "time")
                 .when(icons_only, |d| d.child(icon("clock", 14., t.text_muted)))
                 .when(!icons_only, |d| d.child(tr("Time")))
-                .tooltip(tip(tr("The time per person and per project")))
+                .tooltip(tip(tr("Time")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.calendar_prefs_with(|p| p.view = "time".into(), cx)
                 }))
@@ -2660,16 +2666,17 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         }))
                         .test_support(),
                 )
-                .child(
-                    button("cal-today", t, BtnKind::Default, false)
-                        .child(tr("Today"))
-                        .on_click(cx.listener(|this, _, _, cx| this.go_to(today(), cx)))
-                        .test_support(),
-                )
+                // 16/12/2026 (user's request): Today between the arrows.
                 .child(
                     icon_button("cal-prev", t, "chevronL", false)
                         .tooltip(tip(tr("Previous")))
                         .on_click(cx.listener(|this, _, _, cx| this.agenda_step(-1, cx)))
+                        .test_support(),
+                )
+                .child(
+                    button("cal-today", t, BtnKind::Default, false)
+                        .child(tr("Today"))
+                        .on_click(cx.listener(|this, _, _, cx| this.go_to(today(), cx)))
                         .test_support(),
                 )
                 .child(
@@ -2774,14 +2781,24 @@ fn plus_chip(
                 }))
                 .test_support(),
         )
-        .when(open, |d| d.child(day_list(s, t, day, cx)))
+        .when(open, |d| d.child(day_list(s, t, day, n, cx)))
 }
 
-/// Mockup 80a: the whole day over the view (date, count, every card, scrolling); a click
+/// Mockup 80a: the day's cards not shown, over the view (date, count, scrolling); a click
 /// outside or × closes it, the view stays.
-fn day_list(s: &Session, t: &Tokens, day: i64, cx: &mut Context<CleisApp>) -> impl IntoElement {
+fn day_list(
+    s: &Session,
+    t: &Tokens,
+    day: i64,
+    hidden: usize,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
     let sh = drawn(s);
-    let items: Vec<Item> = on_day(&sh, day).into_iter().collect();
+    // 16/12/2026: only the cards the day could not show (the last ones), not the whole day
+    // again.
+    let mut items: Vec<Item> = on_day(&sh, day).into_iter().filter(|i| !i.long()).collect();
+    let skip = items.len().saturating_sub(hidden);
+    items.drain(..skip);
     let (_, m, dd) = work::ymd(day);
     let wd = work::weekday(day) as usize;
     let mut list = div()
@@ -4347,8 +4364,19 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             // As many lines as the week's height holds once the day's number, From Cleis and
             // the cards over several days have theirs (D-183: read from the window's height,
             // not guessed: a tall week showed only "+4 more").
-            let room: usize = ((26. + extra) / 27.).floor().max(1.) as usize;
-            let shown_n = if total > room { room - 1 } else { room };
+            let guessed: usize = ((26. + extra) / 27.).floor().max(1.) as usize;
+            let room = s
+                .agenda
+                .month_rooms
+                .borrow()
+                .get(&day)
+                .copied()
+                .unwrap_or(guessed);
+            let shown_n = if total > room {
+                room.saturating_sub(1).max(1)
+            } else {
+                total
+            };
             // D-184: full cards when the day holds them all, thin ones otherwise.
             let tall =
                 singles.len() as f32 * (TALL_H + 3.) + day_marks.len() as f32 * 27. <= 26. + extra;
@@ -4358,11 +4386,11 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
                 )
                 .overflow_hidden()
+                .relative()
                 .px(px(4.))
                 .pb(px(4.))
                 .flex()
                 .flex_col()
-                .gap(px(3.))
                 .when(edge, |d| d.border_r_1().border_color(t.line))
                 .on_click(
                     cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
@@ -4373,10 +4401,58 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                         }
                     }),
                 );
+            // 16/12/2026: the cell's height (a canvas over it), then its lines' (measured at the
+            // last frame, as the week's): as many as it holds, the last place a "+N".
+            let col_h = std::rc::Rc::new(std::cell::Cell::new(0f32));
+            let col_h2 = col_h.clone();
+            cell = cell.child(
+                gpui_kit::canvas(
+                    move |b, _, _| col_h2.set(f32::from(b.size.height)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            );
+            let rooms = s.agenda.month_rooms.clone();
+            let lines = shown_n;
+            let mut list =
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .on_children_prepainted(move |b, window, _| {
+                        let heights: Vec<f32> = b
+                            .iter()
+                            .take(lines)
+                            .map(|x| f32::from(x.size.height))
+                            .collect();
+                        if heights.is_empty() || col_h.get() <= 0. {
+                            return;
+                        }
+                        let room = col_h.get() - 4.;
+                        let (mut used, mut fits) = (0f32, 0usize);
+                        for h in &heights {
+                            if used + h > room {
+                                break;
+                            }
+                            used += h + 3.;
+                            fits += 1;
+                        }
+                        if fits == heights.len() {
+                            let each = heights.iter().sum::<f32>() / heights.len() as f32 + 3.;
+                            fits += ((room - used + 3.) / each).floor().max(0.) as usize;
+                        }
+                        let fits = fits.max(1);
+                        let mut r = rooms.borrow_mut();
+                        if r.get(&day) != Some(&fits) {
+                            r.insert(day, fits);
+                            window.refresh();
+                        }
+                    });
             let mut n = 0;
             for mk in &day_marks {
                 if n < shown_n {
-                    cell = cell.child(mark_line(t, mk, true, cx));
+                    list = list.child(mark_line(t, mk, true, cx));
                 }
                 n += 1;
             }
@@ -4394,7 +4470,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     {
                         s.agenda.month_flip.leave(&key, at);
                     }
-                    cell = cell.child(s.agenda.month_flip.item(
+                    list = list.child(s.agenda.month_flip.item(
                         key,
                         format!("{day}-{rank}"),
                         card(s, t, it, day, !tall, cx),
@@ -4404,8 +4480,9 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
             }
             // Mockup 80a (D-262): "+N" opens the whole day over the month.
             if total > shown_n {
-                cell = cell.child(plus_chip(s, t, day, total - shown_n, cx));
+                list = list.child(plus_chip(s, t, day, total - shown_n, cx));
             }
+            cell = cell.child(list);
             cells = cells.child(cell.test_support());
         }
         // What a week holds before its first card: the day's number, From Cleis, the cards
@@ -7714,9 +7791,10 @@ pub fn form_dialog(
     Some(
         scrim(t)
             .id("work-form-scrim")
-            .on_click(cx.listener(|this, _, _, cx| {
-                // A click beside the form closes its open menu; otherwise the form itself
-                // (mockup 59e), a new one kept for the next + New (what was typed is not lost).
+            .on_click(cx.listener(|this, _, window, cx| {
+                // A click beside the form closes its open menu; otherwise the form is saved
+                // (16/12/2026, user's request: only Escape, × and Cancel give it up); one with
+                // no title yet is kept for the next + New, as before (mockup 59e).
                 let Some(s) = this.session() else { return };
                 let Some(f) = s.agenda.form.as_mut() else {
                     return;
@@ -7728,7 +7806,12 @@ pub fn form_dialog(
                     cx.notify();
                     return;
                 }
-                this.set_aside_form(cx);
+                let titled = !f.title.read(cx).value().trim().is_empty();
+                if titled {
+                    this.save_form(window, cx);
+                } else {
+                    this.set_aside_form(cx);
+                }
             }))
             .child(menu_in(
                 "work-form-in",
@@ -7755,6 +7838,7 @@ pub fn form_dialog(
                     ),
                 ),
             ))
+            .test_support()
             .into_any_element(),
     )
 }
@@ -9628,6 +9712,18 @@ impl CleisApp {
             })
         {
             self.commit_line(Some(window), cx);
+            return true;
+        }
+        // 16/12/2026 (user's request): Tab goes from Planning to Team and back.
+        if key == "tab"
+            && self.session().is_some_and(|s| {
+                s.tab == crate::app::Tab::Calendar && s.agenda.form.is_none() && !s.agenda.new_menu
+            })
+        {
+            self.calendar_prefs_with(
+                |p| p.view = if p.view == "team" { "grid" } else { "team" }.into(),
+                cx,
+            );
             return true;
         }
         let open = self

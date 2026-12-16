@@ -13,6 +13,18 @@ use gpui_kit::TestSupportExt;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Div, SharedString, Window, div, px, uniform_list};
 
+gpui_kit::actions!(cleis_tabs, [SwitchCalendarView]);
+
+/// Keys taken before gpui-component's (its Root takes Tab to move the focus): in the Calendar,
+/// Tab goes from Planning to Team and back (16/12/2026, user's request).
+pub fn bind_keys(cx: &mut gpui_kit::App) {
+    cx.bind_keys([gpui_kit::KeyBinding::new(
+        "tab",
+        SwitchCalendarView,
+        Some("CleisCalendar"),
+    )]);
+}
+
 pub fn render(
     app: &mut CleisApp,
     window: &mut Window,
@@ -182,6 +194,13 @@ pub fn render(
         .text_size(TEXT_MD)
         .text_color(t.text)
         .track_focus(&s.main_focus)
+        .when(tab == Tab::Calendar, |d| {
+            d.key_context("CleisCalendar").on_action(cx.listener(
+                |this, _: &SwitchCalendarView, window, cx| {
+                    this.agenda_key("tab", window, cx);
+                },
+            ))
+        })
         // Mockups 73b, 73g: the picture under the frame (title bar, tabs, edges), under the
         // frame's own colour at the backing's opacity.
         .children(crate::ui::backdrop("root", s, &t, t.chrome))

@@ -882,9 +882,8 @@ fn card_view(
         .iter()
         .copied()
         .filter(|c| {
-            c.owner().is_some_and(|o| {
-                !o.is_empty() && !team.iter().any(|m| m.eq_ignore_ascii_case(o))
-            })
+            c.owner()
+                .is_some_and(|o| !o.is_empty() && !team.iter().any(|m| m.eq_ignore_ascii_case(o)))
         })
         .collect();
     if now != Mode::Off && !shared.is_empty() {

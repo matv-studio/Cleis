@@ -1172,6 +1172,7 @@ impl CleisApp {
     ) -> Self {
         // Heights measured by another window (an earlier test on this thread) do not apply here.
         crate::ui::forget_fold_heights();
+        crate::screens::main::bind_keys(cx);
         crate::cloud::set_pages();
         // One tick per second keeps 2FA codes and their countdown current.
         let ticker = cx.spawn(async move |this, cx| {
