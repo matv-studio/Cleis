@@ -1499,6 +1499,7 @@ fn group_line(
     g.more_plans.clear();
     let n = members.len();
     let k = key.to_owned();
+    let ids: Vec<EntryId> = members.iter().map(|(_, id, _)| *id).collect();
     let gid = SharedString::from(format!("grp-{key}"));
     let hover_name = SharedString::from(format!("grp-h-{key}"));
     let mut row = div()
@@ -1522,6 +1523,15 @@ fn group_line(
             let opening = this
                 .session()
                 .is_some_and(|s| !s.prefs.open_groups.contains(&k));
+            // 16/12/2026 (user's request): folded while one of its items is open, the item's
+            // panel closes too.
+            if !opening
+                && this
+                    .session()
+                    .is_some_and(|s| s.selected.is_some_and(|x| ids.contains(&x)))
+            {
+                this.deselect(cx);
+            }
             this.mark_leaving(
                 format!("{}-grp-{k}", if opening { "unfold" } else { "fold" }),
                 cx,

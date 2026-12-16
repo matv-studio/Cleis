@@ -312,7 +312,17 @@ fn subscriptions_and_groups(cx: &mut TestAppContext) {
         })
     };
     assert!(open(cx), "remembered");
+    // One of its items open: folding the group closes its panel too (16/12/2026).
+    act(cx, h, |w, cx| w.click(format!("row-{twin}"), cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.selected == Some(twin),
+        _ => false,
+    }));
     act(cx, h, |w, cx| w.click(grp.clone(), cx));
+    assert!(app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.selected.is_none(),
+        _ => false,
+    }));
     // 16/12/2026: its items fade out first.
     assert!(!open(cx) && window_has(cx, h, &format!("row-{twin}")));
     cx.executor()

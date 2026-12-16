@@ -3185,10 +3185,12 @@ pub fn in_place(id: &str, t: &Tokens, input: impl Styled + IntoElement) -> Div {
         .relative()
         .w_full()
         .group(group.clone())
+        // 16/12/2026 (user's request): the dashes start under the text, not under the box's
+        // inner margin (the box is pulled left so that its text lines up).
         .child(
             div()
                 .absolute()
-                .left_0()
+                .left(px(12.))
                 .right_0()
                 .bottom_0()
                 .h(px(1.))
