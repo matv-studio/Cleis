@@ -22,6 +22,8 @@ pub enum Page {
     Sync,
     /// More › an organization (its rank in `Session::orgs`).
     Org(usize),
+    /// More › Health (78d).
+    Health,
 }
 
 impl MobileApp {

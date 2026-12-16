@@ -132,6 +132,25 @@ pub fn shown_contacts(s: &Session, query: &str) -> Vec<Contact> {
         .collect()
 }
 
+/// The contacts a search finds anywhere (the Vault's search, 78a), places and filters aside.
+pub fn shown_contacts_all(s: &Session, query: &str) -> Vec<Contact> {
+    let q = cleis_core::text::fold(query.trim());
+    if q.is_empty() {
+        return vec![];
+    }
+    s.contacts
+        .iter()
+        .filter(|c| {
+            cleis_core::text::fold(&c.display_name()).contains(&q)
+                || cleis_core::text::fold(&c.company).contains(&q)
+                || c.emails
+                    .iter()
+                    .any(|e| cleis_core::text::fold(&e.value).contains(&q))
+        })
+        .cloned()
+        .collect()
+}
+
 /// The line under a contact's name: its company and job, else its first e-mail or number.
 pub fn subtitle(c: &Contact) -> String {
     let work: Vec<&str> = [c.company.as_str(), c.job_title.as_str()]

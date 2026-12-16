@@ -96,6 +96,13 @@ pub fn create(path: &Path) -> Result<()> {
         let mut e = Entry::new(home, name);
         e.username = user.into();
         e.password = format!("Demo-{i:02}-example-pass");
+        // Something for Health to show (78d): one password on two items, a weak one, an old one.
+        match name {
+            "Slack" | "Notion" => e.password = "Shared-Studio-Pass-2025!".into(),
+            "Wi-Fi studio" => e.password = "studio2024".into(),
+            "Adobe" => e.password_changed = cleis_core::now() - 500 * 86_400,
+            _ => {}
+        }
         if !site.is_empty() {
             e.urls = vec![format!("https://{site}")];
         }

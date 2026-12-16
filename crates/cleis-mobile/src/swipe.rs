@@ -11,6 +11,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, SharedString, TestSupportExt, div, px};
 use std::time::Duration;
 
+/// How long a finger stays still on a row for its menu (78g).
+pub const HOLD: Duration = Duration::from_millis(500);
+
 /// The row being swiped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowId {
@@ -151,7 +154,7 @@ pub fn chosen(p: &SwipePrefs, tab: &str) -> (Vec<&'static Act>, Vec<&'static Act
     (pick(&sides.left), pick(&sides.right))
 }
 
-fn entry_can(e: &Entry, key: &str) -> bool {
+pub(crate) fn entry_can(e: &Entry, key: &str) -> bool {
     match key {
         "username" => !e.username.is_empty(),
         "password" => !e.password.is_empty(),
@@ -161,7 +164,7 @@ fn entry_can(e: &Entry, key: &str) -> bool {
     }
 }
 
-fn contact_can(c: &Contact, key: &str) -> bool {
+pub(crate) fn contact_can(c: &Contact, key: &str) -> bool {
     use crate::contacts::{Reach, link};
     match key {
         "call" => link(c, Reach::Call).is_some(),
@@ -210,8 +213,11 @@ fn buzz() {
 impl MobileApp {
     /// A press on a row: the start of a swipe (or of a tap). Another row left open closes.
     pub fn swipe_start(&mut self, id: RowId, x: f32, cx: &mut Context<Self>) {
+        let mut press = 0;
         self.set(cx, |s| {
             let base = s.swipe.filter(|w| w.id == id).map_or(0., |w| w.dx);
+            s.presses = s.presses.wrapping_add(1);
+            press = s.presses;
             s.swipe = Some(Swipe {
                 id,
                 from: Some(x),
@@ -221,6 +227,23 @@ impl MobileApp {
                 past: false,
             });
         });
+        // Held still for half a second: the menu of a long press (78g).
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOLD).await;
+            this.update(cx, |this, cx| {
+                let Some(s) = this.session() else { return };
+                let still = s.presses == press
+                    && s.swipe.is_some_and(|w| {
+                        w.id == id && w.from.is_some() && !w.moved && w.base == 0.
+                    });
+                if still {
+                    buzz();
+                    this.hold(id, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The finger moved: the row follows, as far as it has actions on that side.
@@ -322,7 +345,7 @@ impl MobileApp {
                     }
                     "website" => {
                         if let Some(u) = e.urls.first() {
-                            cx.open_url(u);
+                            cx.open_url(&crate::item::site_url(u));
                         }
                     }
                     "favorite" => self.favorite(row, cx),
@@ -439,6 +462,10 @@ pub fn row(
             cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
                 this.swipe_start(row, f32::from(ev.position.x), cx)
             }),
+        )
+        .on_mouse_down(
+            gpui_kit::MouseButton::Right,
+            cx.listener(move |this, _, _, cx| this.hold(row, cx)),
         )
         .test_support();
     let (acts, right_side) = if dx < 0. {

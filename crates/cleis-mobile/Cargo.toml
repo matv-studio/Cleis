@@ -27,6 +27,7 @@ seamline-net.workspace = true
 uuid.workspace = true
 data-encoding.workspace = true
 seamline-crypto.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Pinned exactly as in cleis-app: GPUI is pre-1.0 and gpui-kit fixes the gpui-pre snapshot (D-33).

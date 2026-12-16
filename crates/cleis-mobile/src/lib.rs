@@ -7,11 +7,15 @@ pub mod assets;
 pub mod calendar;
 pub mod contacts;
 pub mod demo;
+pub mod edit;
+pub mod health;
+pub mod item;
 pub mod org;
 pub mod places;
 pub mod settings;
 pub mod swipe;
 pub mod theme;
+pub mod ui;
 pub mod work_form;
 
 #[cfg(target_os = "android")]

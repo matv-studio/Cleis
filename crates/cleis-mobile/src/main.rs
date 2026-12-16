@@ -60,6 +60,13 @@ fn main() {
     let contact = value("--contact");
     let page = value("--page");
     let waiting = flag("--waiting");
+    // The Vault (78a, 78b, 78g): `--edit <item>` (its form), `--new-item`, `--hold <item>` (the
+    // menu of a long press), `--history <item>`; `--sheet generator|where|add-field|move`.
+    let edit_item = value("--edit");
+    let new_item = flag("--new-item");
+    let hold = value("--hold");
+    let history = value("--history");
+    let search = value("--search");
     gpui_kit::platform::application()
         .with_assets(cleis_mobile::assets::Assets)
         .run(move |cx| {
@@ -187,6 +194,10 @@ fn main() {
                                     s.orgs =
                                         vec![cleis_mobile::org::OrgLink::demo("Example Studio")];
                                 }
+                                Some("health") => {
+                                    s.tab = Tab::More;
+                                    s.page = Some(cleis_mobile::settings::Page::Health);
+                                }
                                 Some("sync") => {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Sync);
@@ -225,6 +236,40 @@ fn main() {
                                     .find(|c| &c.display_name() == n)
                                     .map(|c| c.id);
                             }
+                        }
+                    }
+                    let find = |app: &mut MobileApp, n: &str| {
+                        app.session()
+                            .and_then(|s| s.entries.iter().find(|e| e.name == n).map(|e| e.id))
+                    };
+                    if let Some(id) = edit_item.as_deref().and_then(|n| find(&mut app, n)) {
+                        app.open_edit(Some(id), window, cx);
+                    }
+                    if new_item {
+                        app.open_edit(None, window, cx);
+                    }
+                    if let Some(id) = hold.as_deref().and_then(|n| find(&mut app, n)) {
+                        app.hold(cleis_mobile::swipe::RowId::Entry(id), cx);
+                    }
+                    if let Some(id) = history.as_deref().and_then(|n| find(&mut app, n))
+                        && let Some(s) = app.session()
+                    {
+                        s.open = Some(id);
+                        s.history = true;
+                    }
+                    if let Some(q) = search.clone()
+                        && let Some(input) = app.session().map(|s| s.search.clone())
+                    {
+                        input.update(cx, |i, cx| i.set_value(q, window, cx));
+                    }
+                    if let Some(s) = app.session() {
+                        use cleis_mobile::app::Sheet;
+                        match sheet.as_deref() {
+                            Some("generator") => s.sheet = Some(Sheet::Generator),
+                            Some("where") => s.sheet = Some(Sheet::Where),
+                            Some("add-field") => s.sheet = Some(Sheet::AddField),
+                            Some("move") => s.sheet = s.open.map(Sheet::MoveTo),
+                            _ => {}
                         }
                     }
                     if let Some(kind) = form.as_deref() {

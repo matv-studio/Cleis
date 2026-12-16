@@ -974,3 +974,207 @@ fn vault_opened_from_onedrive_and_synced(cx: &mut TestAppContext) {
     assert!(session(cx, &app, |s| s.kept_at.is_none()));
     assert!(!cleis_mobile::places::config_path(&phone).exists());
 }
+
+fn session_of<T>(
+    cx: &mut TestAppContext,
+    app: &Entity<MobileApp>,
+    f: impl FnOnce(&cleis_mobile::app::Session) -> T,
+) -> T {
+    app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => f(s),
+        Phase::Unlock(_) | Phase::Welcome(_) => panic!("not open"),
+    })
+}
+
+/// 78g "Edit", 78b "New item": an item's username changed and saved in the vault; a new item
+/// made with a generated password; a 2FA key that cannot be read is said and nothing is
+/// written; "Add a field" adds a column of the vault, kept with the item.
+#[gpui_kit::test]
+fn items_edited_and_made(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    let github = entry(cx, &app, "GitHub");
+    act(cx, h, |w, cx| w.click(format!("m-item-{}", github.id), cx));
+    act(cx, h, |w, cx| w.click("m-edit-item", cx));
+    assert!(has(cx, h, "m-edit-title"));
+    assert!(!has(cx, h, "m-place"), "no thin buttons on a form");
+    act(cx, h, |w, cx| {
+        w.click("m-edit-user-box", cx);
+        w.input("x", cx);
+        w.click("m-edit-save", cx);
+    });
+    let saved = entry(cx, &app, "GitHub");
+    assert_eq!(saved.username, format!("{}x", github.username));
+    let stored = session_of(cx, &app, |s| {
+        s.vault
+            .entries()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.id == github.id)
+            .unwrap()
+    });
+    assert_eq!(stored.username, saved.username, "written in the vault");
+    assert!(has(cx, h, "m-item-name"), "back on the item");
+
+    // A new item, its password from the generator.
+    act(cx, h, |w, cx| w.click("m-back", cx));
+    act(cx, h, |w, cx| w.click("m-new-item", cx));
+    act(cx, h, |w, cx| {
+        w.click("m-edit-name-box", cx);
+        w.input("Example Print", cx);
+        w.click("m-edit-generate", cx);
+    });
+    assert!(has(cx, h, "m-sheet-generator"));
+    act(cx, h, |w, cx| w.click("m-gen-longer", cx));
+    let generated = session_of(cx, &app, |s| s.edit.as_ref().unwrap().generated.clone());
+    assert_eq!(generated.chars().count(), 21);
+    act(cx, h, |w, cx| w.click("m-gen-use", cx));
+    // A 2FA key that is not one: said, nothing written.
+    act(cx, h, |w, cx| w.click("m-edit-add-field", cx));
+    act(cx, h, |w, cx| w.click("m-add-totp", cx));
+    act(cx, h, |w, cx| {
+        w.click("m-edit-totp-box", cx);
+        w.input("not a key!", cx);
+        w.click("m-edit-save", cx);
+    });
+    assert!(has(cx, h, "m-edit-error"));
+    assert!(session_of(cx, &app, |s| !s
+        .entries
+        .iter()
+        .any(|e| e.name == "Example Print")));
+    act(cx, h, |w, cx| {
+        w.click("m-edit-totp-box", cx);
+        for _ in 0..10 {
+            w.press("backspace", cx);
+        }
+        w.input("JBSWY3DPEHPK3PXP", cx);
+    });
+    // A field of its own (a new column of the vault).
+    act(cx, h, |w, cx| w.click("m-edit-add-field", cx));
+    act(cx, h, |w, cx| {
+        w.click("m-add-new-name", cx);
+        w.input("Account number", cx);
+        w.click("m-add-new", cx);
+    });
+    let col = session_of(cx, &app, |s| s.edit.as_ref().unwrap().cols[0].0.id.clone());
+    act(cx, h, |w, cx| {
+        w.click(format!("m-edit-col-{}-box", col.0), cx);
+        w.input("990012", cx);
+        w.click("m-edit-save", cx);
+    });
+    let made = entry(cx, &app, "Example Print");
+    assert_eq!(made.password, generated);
+    assert!(made.totp.is_some());
+    assert_eq!(
+        made.fields.get(&col),
+        Some(&cleis_core::column::Value::Text("990012".into()))
+    );
+    assert!(has(cx, h, &format!("m-col-{}", col.0)), "shown on its page");
+}
+
+/// 78g "Long press": a row held still opens its menu; the password copied from it; the item
+/// moved to the trash (gone from the list, in the vault's trash); its history restores an
+/// earlier password.
+#[gpui_kit::test]
+fn long_press_menu_and_history(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestEventExt;
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    let figma = entry(cx, &app, "Figma");
+    let row = format!("m-item-{}", figma.id);
+    let r = row.clone();
+    act(cx, h, move |w, cx| {
+        let c = w.find(r).bounds().center();
+        w.pointer_down(c, gpui_kit::MouseButton::Left, cx);
+    });
+    cx.executor()
+        .advance_clock(cleis_mobile::swipe::HOLD + std::time::Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(has(cx, h, "m-hold-menu"), "the menu of a long press");
+    let r = row.clone();
+    act(cx, h, move |w, cx| {
+        let c = w.find(r).bounds().center();
+        w.pointer_up(c, gpui_kit::MouseButton::Left, cx);
+    });
+    assert!(
+        session_of(cx, &app, |s| s.open.is_none()),
+        "lifting does not open the item"
+    );
+    act(cx, h, |w, cx| w.click("m-hold-password", cx));
+    let clip = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default();
+    assert_eq!(clip, figma.password);
+
+    // History: a password changed, the earlier one restored.
+    act(cx, h, |w, cx| w.click(format!("m-item-{}", figma.id), cx));
+    act(cx, h, |w, cx| w.click("m-edit-item", cx));
+    act(cx, h, |w, cx| {
+        w.click("m-edit-pass-box", cx);
+        w.input("-2", cx);
+        w.click("m-edit-save", cx);
+    });
+    assert_eq!(
+        entry(cx, &app, "Figma").password,
+        format!("{}-2", figma.password)
+    );
+    act(cx, h, |w, cx| w.click("m-history", cx));
+    act(cx, h, |w, cx| w.click("m-restore-0", cx));
+    assert_eq!(entry(cx, &app, "Figma").password, figma.password);
+    act(cx, h, |w, cx| w.click("m-hist-back", cx));
+    act(cx, h, |w, cx| w.click("m-back", cx));
+
+    // To the trash, from the menu (the computer's right-click opens it too).
+    act(cx, h, |w, cx| w.right_click(row.clone(), cx));
+    act(cx, h, |w, cx| w.click("m-hold-trash", cx));
+    assert!(session_of(cx, &app, |s| !s
+        .entries
+        .iter()
+        .any(|e| e.id == figma.id)));
+    let trashed = session_of(cx, &app, |s| s.vault.trashed_entries().unwrap());
+    assert!(trashed.iter().any(|e| e.id == figma.id));
+}
+
+/// 78a "Search everywhere": the Vault's search finds contacts too; one opens in Contacts.
+/// 78d Health: the shared password on one line; an item opened from it in the Vault.
+#[gpui_kit::test]
+fn search_everywhere_and_health(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| {
+        w.click("m-search", cx);
+        w.input("clara", cx);
+    });
+    let clara = session_of(cx, &app, |s| {
+        s.contacts.iter().find(|c| c.given == "Clara").unwrap().id
+    });
+    act(cx, h, |w, cx| {
+        w.click(format!("m-found-contact-{clara}"), cx)
+    });
+    assert!(session_of(cx, &app, |s| s.tab == Tab::Contacts
+        && s.contact_open == Some(clara)));
+
+    act(cx, h, |w, cx| w.click("m-tab-More", cx));
+    act(cx, h, |w, cx| w.click("m-more-health", cx));
+    act(cx, h, |w, cx| w.click("m-health-reused", cx));
+    let slack = entry(cx, &app, "Slack");
+    let notion = entry(cx, &app, "Notion");
+    let first = [slack.id, notion.id]
+        .into_iter()
+        .find(|id| has(cx, h, &format!("m-health-item-{id}")))
+        .expect("the shared password listed");
+    let lines = [slack.id, notion.id]
+        .into_iter()
+        .filter(|id| has(cx, h, &format!("m-health-item-{id}")))
+        .count();
+    assert_eq!(lines, 1, "one line for the two items");
+    act(cx, h, |w, cx| w.click("m-health-weak", cx));
+    let wifi = entry(cx, &app, "Wi-Fi studio");
+    act(cx, h, |w, cx| {
+        w.click(format!("m-health-item-{}", wifi.id), cx)
+    });
+    assert!(session_of(cx, &app, |s| s.tab == Tab::Vault && s.open == Some(wifi.id)));
+    assert!(has(cx, h, "m-item-health"), "its weakness said on the item");
+    let _ = first;
+}

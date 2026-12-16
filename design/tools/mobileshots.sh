@@ -64,5 +64,16 @@ shot more-sync --unlocked --tab more
 shot sync --unlocked --page sync
 shot more-org --unlocked --page more-org
 shot org --unlocked --page org
+shot item-full --unlocked --open Figma
+shot item-edit --unlocked --edit Figma
+shot item-new --unlocked --new-item
+shot item-generator --unlocked --new-item --sheet generator
+shot item-where --unlocked --edit Figma --sheet where
+shot item-add-field --unlocked --edit Figma --sheet add-field
+shot item-hold --unlocked --hold Figma
+shot item-move --unlocked --open Figma --sheet move
+shot item-history --unlocked --history Figma
+shot search-all --unlocked --search cla
+shot health --unlocked --page health
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

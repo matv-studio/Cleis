@@ -70,6 +70,14 @@ pub enum Sheet {
     Pick(crate::work_form::Pick),
     /// A verification code or the PIN an organization asks (its rank in `Session::orgs`).
     OrgAsk(usize),
+    /// The menu of a long press on a row (78g), over a veil.
+    Hold(crate::swipe::RowId),
+    /// The spaces an item may move to.
+    MoveTo(EntryId),
+    /// The item form's generator, where the item goes, the fields it may add (78b, 78g).
+    Generator,
+    Where,
+    AddField,
 }
 
 /// What the Vault shows, chosen in the filters' sheet.
@@ -184,6 +192,18 @@ pub struct Session {
     pub orgs: Vec<crate::org::OrgLink>,
     /// Their calendars: (space, organization's name, this member).
     pub org_cals: Vec<(SpaceId, String, cleis_core::MemberId)>,
+    /// Each organization's spaces, with its name (where an item lives, 78a).
+    pub space_orgs: Vec<(SpaceId, String)>,
+    /// The vault's columns (its own ones are offered by "Add a field", 78g).
+    pub columns: Vec<cleis_core::column::ColumnDef>,
+    /// The item form, open over the Vault (78b, 78g), and the item's history shown.
+    pub edit: Option<crate::edit::ItemForm>,
+    pub history: bool,
+    /// What is known of leaks, and the Health tile chosen (78d).
+    pub leaks: crate::health::Leaks,
+    pub health_kind: Option<crate::health::Kind>,
+    /// Counts the presses on rows, so a long press is told from a later one (78g).
+    pub presses: u32,
 }
 
 pub enum Phase {
@@ -330,6 +350,13 @@ impl MobileApp {
             dirty: false,
             orgs: vec![],
             org_cals: vec![],
+            space_orgs: vec![],
+            columns: vec![],
+            edit: None,
+            history: false,
+            leaks: Default::default(),
+            health_kind: Default::default(),
+            presses: 0,
         }));
         if let Some(s) = self.session() {
             reload(s);
@@ -337,7 +364,38 @@ impl MobileApp {
         self.load_orgs();
         self.place_opened(cx);
         self.sync_ticker(cx);
+        self.second_ticker(cx);
+        self.check_leaks(cx);
         cx.notify();
+    }
+
+    /// Once a second, the screens that show time moving (an item's 2FA code and its ring).
+    fn second_ticker(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        let Phase::Main(s) = &this.phase else {
+                            return false;
+                        };
+                        let ticking = s.tab == Tab::Vault
+                            && s.edit.is_none()
+                            && s.open
+                                .and_then(|id| s.entries.iter().find(|e| e.id == id))
+                                .is_some_and(|e| e.totp.is_some());
+                        if ticking {
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     pub fn lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -464,6 +522,16 @@ pub fn reload(s: &mut Session) {
                 .map(move |(id, _)| (id, m.name.clone(), m.member))
         })
         .collect();
+    s.space_orgs = crate::org::memberships(&s.vault)
+        .into_iter()
+        .flat_map(|m| {
+            let spaces = s.vault.org_spaces(&m.key()).unwrap_or_default();
+            spaces.into_iter().map(move |(id, _)| (id, m.name.clone()))
+        })
+        .collect();
+    if let Ok(cols) = s.vault.vault_columns() {
+        s.columns = cols;
+    }
     if let Ok(all) = s.vault.spaces() {
         let cals: Vec<SpaceId> = all.iter().filter(|x| x.calendar).map(|x| x.id).collect();
         s.org_cals.retain(|(id, _, _)| cals.contains(id));
@@ -649,13 +717,20 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
     // The thin buttons belong to lists; an item has none, and the bar shrinks (remark of
     // 15/12/2026, 12:52).
     let thin = match s.tab {
-        Tab::Vault => item_open.is_none(),
+        Tab::Vault => item_open.is_none() && s.edit.is_none(),
         Tab::Contacts => contact_open.is_none(),
         Tab::Calendar => s.cal.open.is_none() && s.cal.my_tasks.is_none() && s.form.is_none(),
         _ => false,
     };
     let body: AnyElement = match (s.tab, item_open) {
-        (Tab::Vault, Some(e)) => item_screen(s, e, t, cx).into_any_element(),
+        (Tab::Vault, _) if s.edit.is_some() => match &s.edit {
+            Some(f) => crate::edit::edit_screen(s, f, t, cx).into_any_element(),
+            None => div().into_any_element(),
+        },
+        (Tab::Vault, Some(e)) if s.history => {
+            crate::item::history_screen(e, t, cx).into_any_element()
+        }
+        (Tab::Vault, Some(e)) => crate::item::item_screen(s, e, t, cx).into_any_element(),
         (Tab::Vault, None) => vault_screen(s, t, window, cx).into_any_element(),
         (Tab::Contacts, _) => match contact_open {
             Some(c) => crate::contacts::contact_screen(s, c, t, cx).into_any_element(),
@@ -678,6 +753,9 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
             Some(crate::settings::Page::Org(i)) => {
                 crate::org::org_screen(s, i, t, cx).into_any_element()
             }
+            Some(crate::settings::Page::Health) => {
+                crate::health::health_screen(s, t, cx).into_any_element()
+            }
             None => more_screen(s, t, cx).into_any_element(),
         },
         (tab, _) => empty_tab(tab, t).into_any_element(),
@@ -688,7 +766,10 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
         .flex_col()
         .child(div().flex_1().min_h_0().flex().flex_col().child(body))
         .child(bottom(s, thin, t, cx))
-        .when_some(s.sheet, |d, sheet| d.child(sheet_layer(s, sheet, t, cx)))
+        .when_some(s.sheet, |d, sheet| match sheet {
+            Sheet::Hold(row) => d.child(crate::item::hold_layer(s, row, t, cx)),
+            _ => d.child(sheet_layer(s, sheet, t, cx)),
+        })
         .when_some(s.toast.clone(), |d, msg| {
             d.child(
                 div()
@@ -732,7 +813,14 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
         .overflow_y_scroll()
         .flex()
         .flex_col();
-    if items.is_empty() {
+    // One search for items and contacts (78a "Search everywhere", 71f): the contacts found
+    // follow the items.
+    let contacts_found = if query.trim().is_empty() {
+        vec![]
+    } else {
+        crate::contacts::shown_contacts_all(s, &query)
+    };
+    if items.is_empty() && contacts_found.is_empty() {
         list = list.child(nothing_found(s, t, cx));
     }
     for e in items {
@@ -791,6 +879,46 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
             cx,
         ));
     }
+    if !contacts_found.is_empty() {
+        list = list.child(crate::ui::section("Contacts", t));
+        for c in contacts_found.into_iter().take(20) {
+            let id = c.id;
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("m-found-contact-{id}")))
+                    .h(ROW)
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .cursor_pointer()
+                    .active(|d| d.bg(t.hover))
+                    .child(crate::item::avatar(&c.display_name(), 36., t))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().truncate().child(c.display_name()))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(TEXT_SM)
+                                    .text_color(t.faint)
+                                    .child(crate::contacts::subtitle(&c)),
+                            ),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set(cx, |s| {
+                            s.tab = Tab::Contacts;
+                            s.contact_open = Some(id);
+                        })
+                    }))
+                    .test_support(),
+            );
+        }
+    }
     div()
         .flex_1()
         .min_h_0()
@@ -811,12 +939,25 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
                 )
                 .child(
                     div()
-                        .id("m-count")
-                        .pb(px(6.))
-                        .text_size(TEXT_SM)
-                        .text_color(t.faint)
-                        .child(subtitle)
-                        .test_support(),
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .id("m-count")
+                                .text_size(TEXT_SM)
+                                .text_color(t.faint)
+                                .child(subtitle)
+                                .test_support(),
+                        )
+                        .child(
+                            round_button("m-new-item".into(), "plus", t)
+                                .bg(t.surface)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_edit(None, window, cx)
+                                }))
+                                .test_support(),
+                        ),
                 ),
         )
         .when(
@@ -939,129 +1080,6 @@ pub(crate) fn round_button(id: String, name: &str, t: &Tokens) -> gpui_kit::Stat
         .child(icon(name, 17., t.text))
 }
 
-fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    let now = cleis_core::now();
-    let mut group = div()
-        .mx(px(14.))
-        .rounded(RADIUS)
-        .bg(t.surface)
-        .border_1()
-        .border_color(t.line)
-        .flex()
-        .flex_col();
-    if !e.username.is_empty() {
-        let user = e.username.clone();
-        group = group.child(field_row(
-            "m-field-user",
-            "Username",
-            e.username.clone(),
-            Some(
-                round_button("m-copy-user".into(), "copy", t)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.copy(user.clone(), "Username", cx)),
-                    )
-                    .test_support()
-                    .into_any_element(),
-            ),
-            t,
-        ));
-    }
-    if !e.password.is_empty() {
-        let pass = e.password.clone();
-        let shown_pw = if s.revealed {
-            e.password.clone()
-        } else {
-            "•".repeat(12)
-        };
-        group =
-            group.child(field_row(
-                "m-field-pass",
-                "Password",
-                div().font_family("Geist Mono").child(shown_pw),
-                Some(
-                    div()
-                        .flex()
-                        .child(
-                            round_button(
-                                "m-reveal".into(),
-                                if s.revealed { "eyeOff" } else { "eye" },
-                                t,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set(cx, |s| s.revealed = !s.revealed)
-                            }))
-                            .test_support(),
-                        )
-                        .child(
-                            round_button("m-copy-pass".into(), "copy", t)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.copy(pass.clone(), "Password", cx)
-                                }))
-                                .test_support(),
-                        )
-                        .into_any_element(),
-                ),
-                t,
-            ));
-    }
-    if let Some(totp) = &e.totp {
-        let code = totp.code_at(now);
-        let left = totp.remaining(now);
-        let copy_code = code.clone();
-        group = group.child(field_row(
-            "m-field-2fa",
-            &format!("2FA code · {left} s"),
-            div()
-                .font_family("Geist Mono")
-                .text_size(TEXT_LG)
-                .child(cleis_core::totp::Totp::display(&code)),
-            Some(
-                round_button("m-copy-2fa".into(), "copy", t)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.copy(copy_code.clone(), "2FA code", cx)
-                    }))
-                    .test_support()
-                    .into_any_element(),
-            ),
-            t,
-        ));
-    }
-    if let Some(url) = e.urls.first() {
-        group = group.child(field_row("m-field-site", "Website", url.clone(), None, t));
-    }
-    div()
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .child(
-            div().h(px(48.)).px(px(8.)).flex().items_center().child(
-                round_button("m-back".into(), "chevronL", t)
-                    .on_click(cx.listener(|this, _, _, cx| this.set(cx, |s| s.open = None)))
-                    .test_support(),
-            ),
-        )
-        .child(
-            div()
-                .px(px(18.))
-                .pb(px(14.))
-                .text_size(px(24.))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child(e.name.clone()),
-        )
-        .child(group)
-        .when(!e.notes.trim().is_empty(), |d| {
-            d.child(
-                div()
-                    .mx(px(18.))
-                    .mt(px(14.))
-                    .text_size(TEXT_SM)
-                    .text_color(t.muted)
-                    .child(e.notes.clone()),
-            )
-        })
-}
-
 fn empty_tab(tab: Tab, t: &Tokens) -> Div {
     div()
         .flex_1()
@@ -1119,6 +1137,28 @@ fn more_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 }))
                 .test_support()
         }))
+        .child(
+            div()
+                .id("m-more-health")
+                .mx(px(14.))
+                .mb(px(10.))
+                .h(px(50.))
+                .px(px(14.))
+                .rounded(RADIUS)
+                .bg(t.surface)
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .cursor_pointer()
+                .child(icon("shield", 16., t.text))
+                .child(div().flex_1().child("Health"))
+                .child(icon("chevronR", 13., t.faint))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set(cx, |s| s.page = Some(crate::settings::Page::Health));
+                    this.check_leaks(cx);
+                }))
+                .test_support(),
+        )
         .child(
             div()
                 .id("m-more-sync")
@@ -1362,6 +1402,20 @@ fn sheet_layer(
         Sheet::SwipePick(slot) => crate::settings::pick_sheet(s, slot, t, cx).into_any_element(),
         Sheet::Pick(p) => crate::work_form::pick_sheet(s, p, t, cx),
         Sheet::OrgAsk(i) => crate::org::ask_sheet(s, i, t, cx).into_any_element(),
+        Sheet::MoveTo(id) => crate::item::move_sheet(s, id, t, cx).into_any_element(),
+        Sheet::Generator => match &s.edit {
+            Some(f) => crate::edit::generator_sheet(f, t, cx).into_any_element(),
+            None => div().into_any_element(),
+        },
+        Sheet::Where => match &s.edit {
+            Some(f) => crate::edit::where_sheet(s, f, t, cx).into_any_element(),
+            None => div().into_any_element(),
+        },
+        Sheet::AddField => match &s.edit {
+            Some(f) => crate::edit::add_field_sheet(s, f, t, cx).into_any_element(),
+            None => div().into_any_element(),
+        },
+        Sheet::Hold(_) => div().into_any_element(),
     };
     div()
         .absolute()
@@ -1386,6 +1440,11 @@ fn sheet_layer(
                         Sheet::SwipePick(_) => "m-sheet-pick",
                         Sheet::Pick(_) => "m-sheet-form",
                         Sheet::OrgAsk(_) => "m-sheet-org",
+                        Sheet::MoveTo(_) => "m-sheet-move",
+                        Sheet::Generator => "m-sheet-generator",
+                        Sheet::Where => "m-sheet-where",
+                        Sheet::AddField => "m-sheet-add-field",
+                        Sheet::Hold(_) => "m-sheet-hold",
                     }))
                     .occlude()
                     .rounded_t(px(22.))

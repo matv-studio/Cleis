@@ -21,6 +21,7 @@ scripts `gen78.py` (78a-d) et `gen78b.py` (78e-n) de la machine de Claude (pas d
 | 15/12/2026 14:34 | « commence le dev du mobile » ; construction : « GPUI sur mobile » ; maquettes : « Je les valides, n'oublie pas les retours que je t'ai fais dessus aujourd'hui » | D-282, § 6 |
 | 15/12/2026 16:55 | « met en pause la construction du tel stp » | En pause après l'essai sur l'émulateur (`90658de`) ; émulateur éteint ; reprise à la demande |
 | 15/12/2026 19:55 | « en attendant continue le téléphone » (pendant le build 0.4.9) | Contacts (78c), More › Swipe actions (78n), Calendar (78c, 78j), § 6 |
+| 16/12/2026 00:59 | « ajoute tout pour le téléphone » | Tout ce qui reste des maquettes 78, par lots (§ 6) |
 | 15/12/2026 22:35 | « Tu peux continuer je valide, et fais la syncro » (My tasks en haut à droite et formulaire de tâche validés) ; 23:56 : « Ok on fera la 0.5 plus tard, avance sur le tel » | Place d'abord (D-285), puis organisation, puis code scanné |
 
 ## 2. Validé par l'utilisateur
@@ -238,6 +239,17 @@ sur téléphone).
   (administrateurs, Billing, autre appli) hors des listes ; calendrier de l'organisation dans
   la feuille des calendriers. Essai `phone_syncs_with_the_organization` (tests/org.rs : un
   ordinateur et un vrai serveur Seamline).
+- Vault complet (78a, 78b, 78g, 16/12) : `item.rs` (élément : favori, Edit, où il vit,
+  code 2FA et son anneau rafraîchis chaque seconde, site ouvert, abonnement, colonnes du coffre,
+  santé de l'élément ; appui long d'une demi-seconde = menu `Sheet::Hold`, le clic droit aussi ;
+  Move to… ; corbeille ; History : anciens mots de passe et Restore, dates) ; `edit.rs`
+  (modification et New item : Name, Username, Password et générateur dans une feuille, Website,
+  Where, 2FA key, Subscription, colonnes du coffre et « Add a field », Notes ; valeurs lues par
+  `cleis_core::edit`, refus dit sans rien écrire) ; recherche du Vault qui trouve aussi les
+  contacts (78a). Pas de « Words » au générateur (l'ordinateur n'a pas de phrases de passe).
+- Health (78d, 16/12) : `health.rs` ; quatre tuiles, la première non vide choisie d'office ;
+  mot de passe partagé sur une ligne ; fuites demandées à Have I Been Pwned (préfixe SHA-1)
+  quand l'ordinateur a allumé la vérification ; problèmes ignorés sur l'ordinateur ignorés ici.
 - À faire : code scanné depuis l'ordinateur (version 0.5), Join an organization par une
   invitation (coffre neuf), Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
