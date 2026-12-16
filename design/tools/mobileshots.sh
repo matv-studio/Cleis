@@ -10,7 +10,9 @@ failed=()
 shot() { # name, args...
   local name=$1; shift
   if [ -n "$ONLY" ] && [[ " $ONLY " != *" $name "* ]]; then return; fi
-  if ! xvfb-run -a -s "-screen 0 390x844x24" bash -c "
+  local screen=390x844
+  [[ "$*" =~ --size\ ([0-9]+x[0-9]+) ]] && screen=${BASH_REMATCH[1]}
+  if ! xvfb-run -a -s "-screen 0 ${screen}x24" bash -c "
       '$root/target/debug/cleis-mobile' $* >/dev/null 2>&1 & pid=\$!
       drawn=0
       for i in \$(seq 1 60); do
@@ -97,5 +99,6 @@ shot lib-folder --unlocked --lib Workflows
 shot welcome-join --welcome --join
 shot conflict-item --unlocked --conflict Figma
 shot conflict --unlocked --conflict Figma --conflict-open
+shot tablet --unlocked --size 1180x820 --open Figma
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

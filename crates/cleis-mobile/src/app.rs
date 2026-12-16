@@ -254,6 +254,12 @@ pub struct MobileApp {
     /// This phone's own settings (78k), and since when Cleis has been in the background.
     pub phone: crate::phone::PhoneSettings,
     pub away: Option<std::time::Instant>,
+    /// The safe area last drawn (the keyboard changes it).
+    pub area: (f32, f32),
+    /// The once-a-second ticker runs (started once, kept through locks).
+    ticker: bool,
+    /// Keeps the keyboard's keys when no field has them: Android's back (escape) goes back.
+    pub focus: gpui_kit::FocusHandle,
 }
 
 impl MobileApp {
@@ -286,6 +292,9 @@ impl MobileApp {
             pending_secret: None,
             phone,
             away: None,
+            area: (0., 0.),
+            ticker: false,
+            focus: cx.focus_handle(),
         };
         me.apply_look(window, cx);
         me
@@ -443,20 +452,29 @@ impl MobileApp {
         self.load_orgs();
         self.place_opened(cx);
         self.sync_ticker(cx);
-        self.second_ticker(cx);
+        if !self.ticker {
+            self.ticker = true;
+            self.second_ticker(cx);
+        }
         self.check_leaks(cx);
         cx.notify();
     }
 
-    /// Once a second, the screens that show time moving (an item's 2FA code and its ring).
+    /// Once a second, the screens that show time moving (an item's 2FA code and its ring), and
+    /// the keyboard shown or hidden (the screen kept above it).
     fn second_ticker(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let alive = this
                     .update(cx, |this, cx| {
+                        let area = safe_area();
+                        if area != this.area {
+                            this.area = area;
+                            cx.notify();
+                        }
                         let Phase::Main(s) = &this.phase else {
-                            return false;
+                            return true;
                         };
                         let ticking = s.tab == Tab::Vault
                             && s.edit.is_none()
@@ -566,6 +584,93 @@ impl MobileApp {
             .ok();
         })
         .detach();
+    }
+
+    /// Back (Android's gesture or button): the sheet open, else the screen over the list, else
+    /// the Vault. Whether it went somewhere.
+    pub fn go_back(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match &mut self.phase {
+            Phase::Welcome(w) => {
+                if w.join.take().is_some() {
+                    cx.notify();
+                    return true;
+                }
+                if w.browse.is_some() {
+                    self.browse_to(None, cx);
+                    return true;
+                }
+                return false;
+            }
+            Phase::Unlock(_) => return false,
+            Phase::Main(_) => {}
+        }
+        let Some(s) = self.session() else {
+            return false;
+        };
+        if s.sheet.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        match s.tab {
+            Tab::Vault => {
+                if s.edit.is_some() {
+                    self.close_edit(cx);
+                    return true;
+                }
+                if s.conflict_open {
+                    s.conflict_open = false;
+                } else if s.history {
+                    s.history = false;
+                } else if s.open.is_some() {
+                    s.open = None;
+                } else {
+                    return false;
+                }
+            }
+            Tab::Contacts => {
+                if s.contact_open.take().is_none() {
+                    s.tab = Tab::Vault;
+                }
+            }
+            Tab::Calendar => {
+                if s.form.is_some() {
+                    self.close_form(cx);
+                    return true;
+                }
+                if s.cal.open.take().is_none() && s.cal.my_tasks.take().is_none() {
+                    s.tab = Tab::Vault;
+                }
+            }
+            Tab::Library => {
+                if s.lib.editing.is_some() {
+                    self.commit_block(cx);
+                    return true;
+                }
+                if s.lib.path.is_empty() {
+                    s.tab = Tab::Vault;
+                } else {
+                    self.lib_back(cx);
+                    return true;
+                }
+            }
+            Tab::More => {
+                if s.join.take().is_some() {
+                } else {
+                    match s.page {
+                        Some(crate::settings::Page::Admin(i, _)) => {
+                            s.page = Some(crate::settings::Page::Org(i))
+                        }
+                        Some(crate::settings::Page::SwipeTab { .. }) => {
+                            s.page = Some(crate::settings::Page::Swipe)
+                        }
+                        Some(_) => s.page = None,
+                        None => s.tab = Tab::Vault,
+                    }
+                }
+            }
+        }
+        cx.notify();
+        true
     }
 
     pub(crate) fn set(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Session)) {
@@ -684,8 +789,10 @@ pub(crate) fn icon(name: &str, size: f32, color: gpui_kit::Hsla) -> impl IntoEle
 pub fn safe_area() -> (f32, f32) {
     #[cfg(target_os = "android")]
     {
+        // The keyboard shown: the screen stays above it (its bar and the field written).
         let (top, bottom, _, _) = cleis_android::android::jni_entry::safe_area();
-        (top, bottom)
+        let keyboard = cleis_android::android::jni_entry::keyboard_height();
+        (top, bottom.max(keyboard))
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -700,8 +807,20 @@ impl Render for MobileApp {
         }
         let t = self.tokens.clone();
         let (top, bottom) = safe_area();
+        if window.focused(cx).is_none() {
+            window.focus(&self.focus, cx);
+        }
         let root = div()
             .id("m-root")
+            .track_focus(&self.focus)
+            .capture_key_down(
+                cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                    // Android's back (its button or gesture) arrives as escape.
+                    if ev.keystroke.key == "escape" && this.go_back(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .size_full()
             .pt(px(top))
             .pb(px(bottom))
@@ -868,7 +987,15 @@ fn main_screen(
             .is_some_and(|n| n.meta.kind == cleis_core::library::NodeKind::Table),
         _ => false,
     };
+    // A tablet (78l): three columns as the computer: places, list, item.
+    let wide = f32::from(window.viewport_size().width) >= TABLET;
+    let tablet = wide
+        && matches!(s.tab, Tab::Vault | Tab::Contacts)
+        && s.edit.is_none()
+        && !s.history
+        && !s.conflict_open;
     let body: AnyElement = match (s.tab, item_open) {
+        _ if tablet => tablet_body(s, item_open, contact_open, t, window, cx).into_any_element(),
         (Tab::Vault, _) if s.edit.is_some() => match &s.edit {
             Some(f) => crate::edit::edit_screen(s, f, t, cx).into_any_element(),
             None => div().into_any_element(),
@@ -1727,6 +1854,90 @@ pub(crate) fn sheet_title(title: &str, t: &Tokens) -> Div {
         .text_color(t.faint)
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .child(title.to_owned())
+}
+
+/// From this width the phone's screens become the computer's three columns (78l).
+pub const TABLET: f32 = 700.;
+
+/// The tablet's Vault or Contacts (78l): the places on the left, the list, the item or contact.
+fn tablet_body(
+    s: &Session,
+    item: Option<&Entry>,
+    contact: Option<&Contact>,
+    t: &Tokens,
+    window: &mut Window,
+    cx: &mut Context<MobileApp>,
+) -> impl IntoElement {
+    let side = div()
+        .id("m-tablet-side")
+        .w(px(230.))
+        .flex_none()
+        .h_full()
+        .pt(px(14.))
+        .bg(t.surface)
+        .border_r_1()
+        .border_color(t.line)
+        .overflow_y_scroll()
+        .child(if s.tab == Tab::Contacts {
+            crate::contacts::place_sheet(s, t, cx)
+        } else {
+            place_sheet(s, t, cx)
+        })
+        .test_support();
+    let (list, detail): (AnyElement, AnyElement) = if s.tab == Tab::Contacts {
+        (
+            crate::contacts::contacts_screen(s, t, window, cx).into_any_element(),
+            match contact {
+                Some(c) => crate::contacts::contact_screen(s, c, t, cx).into_any_element(),
+                None => tablet_empty("Choose a contact", t).into_any_element(),
+            },
+        )
+    } else {
+        (
+            vault_screen(s, t, window, cx).into_any_element(),
+            match item {
+                Some(e) => crate::item::item_screen(s, e, t, cx).into_any_element(),
+                None => tablet_empty("Choose an item", t).into_any_element(),
+            },
+        )
+    };
+    div()
+        .id("m-tablet")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .child(side)
+        .child(
+            div()
+                .w(px(360.))
+                .flex_none()
+                .h_full()
+                .flex()
+                .flex_col()
+                .border_r_1()
+                .border_color(t.line)
+                .child(list),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .flex_col()
+                .child(detail),
+        )
+        .test_support()
+}
+
+fn tablet_empty(text: &str, t: &Tokens) -> Div {
+    div()
+        .flex_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(t.faint)
+        .child(text.to_owned())
 }
 
 fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {

@@ -313,7 +313,10 @@ fn phone_joins_by_invitation(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-admin-activity", cx));
     for _ in 0..50 {
         cx.run_until_parked();
-        if app.read_with(cx, |a, _| matches!(&a.phase, Phase::Main(s) if s.activity.is_some())) {
+        if app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.activity.is_some()),
+        ) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));

@@ -77,7 +77,9 @@ $manifest = $manifest.Replace('@VERSION_CODE@', "$code").Replace('@VERSION_NAME@
 [IO.File]::WriteAllText("$stage\AndroidManifest.xml", $manifest)
 $jar = "$sdk\platforms\android-36\android.jar"
 $debugArgs = @(); if (-not $Release) { $debugArgs = @('--debug-mode') }
-Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidManifest.xml" -I $jar $debugArgs }
+# The launcher's icon (packaging/android/res, made from the Windows icon).
+Run 'aapt2 compile' { aapt2 compile --dir "$depot\packaging\android\res" -o "$stage\res.zip" }
+Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidManifest.xml" -I $jar -R "$stage\res.zip" --auto-add-overlay $debugArgs }
 Run 'add the library' {
   Push-Location $stage
   try { jar uf base.apk lib } finally { Pop-Location }

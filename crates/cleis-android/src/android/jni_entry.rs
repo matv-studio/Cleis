@@ -405,6 +405,12 @@ pub fn query_night_mode_via_jni() -> bool {
 /// drawn edge to edge, so the content rect no longer leaves them out. `None` before the view
 /// is attached or below API 30.
 pub fn system_insets() -> Option<(i32, i32, i32, i32)> {
+    // WindowInsets.Type: STATUS_BARS 1 | NAVIGATION_BARS 2 | CAPTION_BAR 4 | DISPLAY_CUTOUT 128.
+    insets_of(1 | 2 | 4 | 128)
+}
+
+/// The insets of the `WindowInsets.Type` mask given (physical px: left, top, right, bottom).
+pub fn insets_of(types: i64) -> Option<(i32, i32, i32, i32)> {
     let vm = java_vm();
     if vm.is_null() {
         return None;
@@ -414,7 +420,17 @@ pub fn system_insets() -> Option<(i32, i32, i32, i32)> {
     if env.is_null() || activity_obj.is_null() {
         return None;
     }
-    unsafe { system_insets_impl(env, activity_obj) }
+    unsafe { system_insets_impl(env, activity_obj, types) }
+}
+
+/// What the on-screen keyboard covers at the bottom of the window, in logical pixels (0 when
+/// it is hidden): the app keeps its content above it (`WindowInsets.Type.ime()`, API 30).
+pub fn keyboard_height() -> f32 {
+    let scale = platform()
+        .and_then(|p| p.primary_window())
+        .map_or(1., |w| w.scale_factor())
+        .max(0.5);
+    insets_of(8).map_or(0., |(_, _, _, b)| b as f32 / scale)
 }
 
 /// # Safety
@@ -423,6 +439,7 @@ pub fn system_insets() -> Option<(i32, i32, i32, i32)> {
 unsafe fn system_insets_impl(
     env: *mut c_void,
     activity_obj: *mut c_void,
+    types: i64,
 ) -> Option<(i32, i32, i32, i32)> {
     unsafe {
         let fn_table = *(env as *const *const *const c_void);
@@ -506,12 +523,11 @@ unsafe fn system_insets_impl(
         if insets.is_null() {
             return None;
         }
-        // WindowInsets.Type: STATUS_BARS 1 | NAVIGATION_BARS 2 | CAPTION_BAR 4 | DISPLAY_CUTOUT 128.
         let bars = call(
             insets,
             c"getInsets",
             c"(I)Landroid/graphics/Insets;",
-            &[1 | 2 | 4 | 128],
+            &[types],
             true,
         );
         if bars.is_null() {

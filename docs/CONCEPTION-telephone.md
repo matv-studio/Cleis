@@ -167,9 +167,8 @@ sur téléphone).
   tâche planifiée « Cleis emulator » (fenêtre sur le bureau du PC), puis
   `C:\MATV_LOCAL\_Interne\Cleis\ci\android\try.ps1 -Apk <apk>` (installe, lance, tape le mot
   de passe de démo, captures `try1..4.png`).
-- Reste sur Android : remonter l'écran au-dessus du clavier (zone IME), effacement du
-  presse-papiers quand l'appli est en arrière-plan (Android 10+ ne laisse plus relire), coffre
-  pris d'une place au premier lancement, icône de l'appli, gestes de retour (`BackGesture`).
+- Reste sur Android : effacement du presse-papiers quand l'appli est en arrière-plan (Android
+  10+ ne laisse plus relire).
 - Contacts (78c, 15/12 soir) : `contacts.rs` ; liste par lettre (place et filtres dans les
   boutons fins : espaces de contacts, Favorites, With a phone, une étiquette), recherche par
   nom, société, e-mail ou numéro ; fiche avec Call, Message, Mail, Map (`contacts::link` :
@@ -284,6 +283,12 @@ sur téléphone).
   champ, « Changed on two devices »), `join.rs` (Join an organization, dossier choisi D-110,
   coffre sans mot de passe D-96 ; recovery key à l'ouverture), `admin.rs` (Members, Spaces,
   Activity, Requests, partage d'un élément) ; `MobileApp::org_call` pour une requête signée.
+- Android et tablette (16/12) : écran gardé au-dessus du clavier (`jni_entry::keyboard_height`,
+  `WindowInsets.Type.ime()`, relu chaque seconde) ; retour d'Android (arrive comme escape) :
+  feuille, puis écran ouvert, puis Vault (`MobileApp::go_back`, `capture_key_down` sur la
+  racine qui garde le focus) ; icône de l'appli (`packaging/android/res`, tirée de l'icône
+  Windows, compilée par `aapt2 compile`) ; tablette dès 700 px de large : places, liste,
+  élément côte à côte pour le Vault et les Contacts (78l).
 - À faire : code scanné depuis l'ordinateur (version 0.5), Join an organization par une
   invitation (coffre neuf), Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,

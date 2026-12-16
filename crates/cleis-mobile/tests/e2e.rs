@@ -1497,3 +1497,48 @@ fn library_read_and_written(cx: &mut TestAppContext) {
         .done
         .is_some()));
 }
+
+/// Android's back (its gesture arrives as escape): the item closes, then a tab goes back to
+/// the Vault. 78l: on a tablet the places, the list and the item side by side.
+#[gpui_kit::test]
+fn back_and_tablet(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    let github = entry(cx, &app, "GitHub");
+    act(cx, h, |w, cx| w.click(format!("m-item-{}", github.id), cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(
+        session_of(cx, &app, |s| s.open.is_none()),
+        "back to the list"
+    );
+    act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(session_of(cx, &app, |s| s.tab == Tab::Vault));
+
+    // A tablet.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tablet.cleis");
+    cleis_mobile::demo::create(&path).unwrap();
+    let (th, tapp) = cx.update(|cx| {
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: Point::default(),
+                size: size(px(1180.), px(820.)),
+            })),
+            ..Default::default()
+        };
+        let (w, app) = gpui_kit::open_window(opts, cx, move |window, cx| {
+            cx.new(|cx| MobileApp::new(path.clone(), window, cx))
+        })
+        .expect("window");
+        (w.downcast::<Root>().expect("root"), app)
+    });
+    cx.run_until_parked();
+    unlock(cx, th, &tapp);
+    assert!(has(cx, th, "m-tablet"));
+    assert!(has(cx, th, "m-tablet-side"));
+    let figma = entry(cx, &tapp, "Figma");
+    act(cx, th, |w, cx| w.click(format!("m-item-{}", figma.id), cx));
+    assert!(has(cx, th, "m-item-name"), "the item beside the list");
+    assert!(has(cx, th, "m-count"), "the list still shown");
+}
