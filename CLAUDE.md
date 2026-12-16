@@ -902,3 +902,14 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   APK `-Release` (le débogage plante dans le pilote Vulkan de l'émulateur, `debug_utils` de
   wgpu), tâche planifiée « Cleis emulator », `ci\android\try.ps1 -Apk <apk>` ; Gboard ouvre
   parfois ses tutoriels par-dessus l'appli (les fermer avant de conclure à un défaut).
+- Texte anglais affiché autrement que sa clé (16/12/2026, D-290) : `i18n/en.json` (Library →
+  Stack) ; jamais renommer la clé (ids, enregistrements, `fr.json` la gardent).
+- Tab dans le calendrier : gpui-component prend Tab (Root) ; la touche passe par l'action
+  `SwitchCalendarView` liée au contexte `CleisCalendar` (`screens/main.rs::bind_keys`, posé par
+  `CleisApp::new`).
+- Événement venu d'un compte puis gardé dans Cleis : `Event::kept`, jamais réécrit vers un
+  compte ; `outlook::drop_written_twice` reprend ceux écrits deux fois avant (D-289).
+- Appareil oublié (D-290) : `Device::forgotten`, `erase_if_forgotten` ; un essai qui le vérifie
+  met `a.demo = false` et `s.forgotten_checked = 0`.
+- Glissement d'un volet qui revient : `Moves::start(clé, [0., 0.])` au clic qui le rouvre, sinon il
+  repart de la largeur qu'il avait en partant.

@@ -3953,3 +3953,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     « Wrong password »). `check.ps1` ne lance donc sur le Mac que les autres crates et
     `cleis-app --lib`. À comprendre (harnais de test GPUI sur macOS ou vrai défaut) avant de les
     ajouter.
+- **D-290 (16/12/2026, demandes de 11:03 à 12:11) — Stack, appareils oubliés, couleurs fusionnées.**
+  Library s'affiche Stack (Carnet en français) : les clés, ids et enregistrements gardent
+  Library ; l'anglais affiché autrement que sa clé vient de `i18n/en.json` (lu aussi par le
+  téléphone). Forget d'un appareil (demandé d'abord) le garde marqué `Device::forgotten` : à sa
+  synchro suivante il revient au premier lancement et efface ses fichiers du coffre
+  (`erase_if_forgotten`, toutes les 5 s au dessin ; jamais en démo). Les couleurs d'étiquettes
+  d'une organisation (`clabel`) ne se remplacent plus en bloc : la copie écartée par une synchro
+  attend dans `merges` et se fusionne étiquette par étiquette (`take_label_merges`). Offline
+  access Off (les espaces n'ouvrent qu'une fois le serveur joint), Ask to unlock après 1 minute.
+  macOS : plus de ⌘, pour les réglages ; les deux raccourcis par défaut se lisent ⌥⇧Espace et ⌥A
+  (`hotkeys::on_this_computer`, les préférences partagées avec les PC gardent leur valeur).
+  En suspens (maquettes 84 à valider) : + New dans chaque onglet, Sync devices / Sync server,
+  vues du calendrier et mode fractionné, flèche au survol, clic droit sur les onglets,
+  Settings › Accounts refait, fin de My calendar et de Team planning (transfert).
+
