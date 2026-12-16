@@ -279,6 +279,21 @@ fn set_target(p: &mut CalendarPrefs, pv: Provider, acc: &str, key: &str, tasks: 
     }
 }
 
+/// Mockup 84f: `key` becomes the calendar new events and tasks go to (its account written to,
+/// there).
+pub fn make_default(p: &mut CalendarPrefs, key: &str) {
+    let Some((pv, acc)) = p
+        .outside
+        .iter()
+        .find(|c| c.key == key)
+        .and_then(|c| Some((c.provider()?, c.account()?.to_owned())))
+    else {
+        return;
+    };
+    set_target(p, pv, &acc, key, Some(true));
+    p.new_in = Some(key.to_owned());
+}
+
 /// D-249: the people whose own calendar a member shows in Team (published, not Nobody): their
 /// calendar shared with an account is not listed twice.
 pub(crate) fn in_team(s: &Session) -> Vec<String> {
@@ -727,222 +742,186 @@ fn card_view(
                 .test_support(),
         ),
     );
-    let own: Vec<&OutsideCal> = cals
-        .iter()
-        .copied()
-        .filter(|c| c.owner().is_none_or(str::is_empty))
-        .collect();
-    if now == Mode::Write {
-        let writable: Vec<&OutsideCal> = own
-            .iter()
-            .copied()
-            .filter(|c| c.writable() && c.owner().is_none())
-            .collect();
-        if let Some(target) = writable.iter().find(|c| c.mine).copied() {
-            let menu_key = acc.clone();
-            let open = s.agenda.out_menu == Some(OutMenu::Mine(menu_key.clone()));
-            let mut m = menu_box(t).relative().w(px(240.));
-            for (i, w) in writable.iter().enumerate() {
-                let here = w.key == target.key;
-                let (a, k) = (acc.clone(), w.key.clone());
-                m = m.child(
-                    menu_item(
-                        format!("set-acc-cal-{ai}-{i}"),
-                        t,
-                        here.then_some("check"),
-                        w.label().to_owned(),
-                        false,
-                    )
-                    .when(!here, |d| d.pl(px(30.)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let (a, k) = (a.clone(), k.clone());
-                        this.calendar_prefs_with(move |p| set_target(p, pv, &a, &k, None), cx);
-                        this.out_menu(None, cx);
-                        if !this.demo {
-                            crate::outlook::read_accounts(this, cx);
-                        }
-                    }))
-                    .test_support(),
-                );
-            }
-            sec = sec.child(
-                row(t, false)
-                    .pl(px(22.))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("set-acc-target-label-{ai}")))
-                            .flex_1()
-                            .text_color(t.text_muted)
-                            .child(tr("New events go to"))
-                            .tooltip(tip(tr(
-                                "The events made in Cleis; changed for one event at the foot of its form",
-                            ))),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .child(
-                                button(
-                                    SharedString::from(format!("set-acc-cal-{ai}")),
-                                    t,
-                                    BtnKind::Default,
-                                    false,
-                                )
-                                .child(dot_of(s, t, target))
-                                .child(target.label().to_owned())
-                                .child(icon("chevron", 12., t.text_muted))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.out_menu(Some(OutMenu::Mine(menu_key.clone())), cx)
-                                }))
-                                .test_support(),
-                            )
-                            .when(open, |d| {
-                                d.child(popup_below(menu_in("set-acc-cal-menu", m), CONTROL_MD))
-                            }),
-                    ),
-            );
-            let tasks = target.tasks;
-            let (a, k) = (acc.clone(), target.key.clone());
-            sec = sec.child(
-                row(t, false)
-                    .pl(px(22.))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("set-acc-tasks-label-{ai}")))
-                            .flex_1()
-                            .text_color(t.text_muted)
-                            .child(tr("Write tasks"))
-                            .tooltip(tip(tr(
-                                "My tasks with a day written there too, as events at their time (✓ when done); those already made included",
-                            ))),
-                    )
-                    .child(
-                        switch(SharedString::from(format!("set-acc-tasks-{ai}")), t, tasks)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let (a, k) = (a.clone(), k.clone());
-                                this.calendar_prefs_with(
-                                    move |p| set_target(p, pv, &a, &k, Some(!tasks)),
-                                    cx,
-                                );
-                                if !this.demo {
-                                    crate::outlook::read_accounts(this, cx);
-                                }
-                            }))
-                            .test_support(),
-                    ),
-            );
+    // Mockup 84f: its calendars, the one new events and tasks go to marked Default; no more
+    // "New events go to", Write tasks, Copy into Cleis calendar, nor the calendars other
+    // people share with it.
+    if now != Mode::Off {
+        for c in cals.iter().filter(|c| c.owner().is_none_or(str::is_empty)) {
+            sec = sec.child(cal_row(s, t, c, cx).pl(px(22.)));
         }
     }
-    // D-250, "Copy into Cleis calendar": its events stay in My calendar if it is disconnected.
-    if now != Mode::Off {
-        let keep = cals.iter().any(|c| c.keep);
+    let _ = team;
+    // Contacts: Off, Read, Read and write, into a personal folder (mockup 84f).
+    let book = crate::account_contacts::of(s, pv, &acc);
+    let cnow = crate::account_contacts::mode(s, pv, &acc);
+    let mut cseg = super::agenda::SegBox::new(&format!("acc-ct-{ai}"));
+    for (m, label, id) in [
+        (Mode::Off, "Off", "acc-ct-off"),
+        (Mode::Read, "Read", "acc-ct-ro"),
+        (Mode::Write, "Read and write", "acc-ct-rw"),
+    ] {
         let a = acc.clone();
+        cseg = cseg.opt(
+            super::agenda::seg_named(
+                SharedString::from(format!("{id}-{ai}")),
+                t,
+                tr(label).to_owned(),
+                cnow == m,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.set_account_contacts(pv, &a, m, cx)))
+            .test_support(),
+            cnow == m,
+        );
+    }
+    sec = sec.child(
+        use_row(
+            t,
+            format!("acc-ct-label-{ai}"),
+            "user",
+            "Contacts",
+            Some(
+                "Read: its contacts in Cleis, kept up to date. Read and write: Cleis' changes go back to it. Never in your organization's contacts",
+            ),
+        )
+        .when_some(book.as_ref().and_then(|b| b.last_error.clone()), |d, e| {
+            d.child(
+                div()
+                    .id(SharedString::from(format!("acc-ct-error-{ai}")))
+                    .child(icon("warn", 13., t.danger_text))
+                    .tooltip(tip(e))
+                    .test_support(),
+            )
+        })
+        .child(
+            div()
+                .id(SharedString::from(format!("acc-ct-seg-{ai}")))
+                .flex()
+                .child(cseg.build(t))
+                .test_support(),
+        ),
+    );
+    if let (Some(b), true) = (book.as_ref(), cnow != Mode::Off) {
+        let folders = crate::account_contacts::personal_folders(s);
+        let into = crate::account_contacts::into_of(b);
+        let into_name = folders
+            .iter()
+            .find(|sp| Some(sp.id) == into)
+            .map(|sp| crate::i18n::space(&sp.name))
+            .unwrap_or_else(|| tr("My contacts").to_owned());
+        let open = s.agenda.out_menu == Some(OutMenu::ContactsInto(acc.clone()));
+        let mut m = menu_box(t).relative().w(px(220.));
+        for (i, sp) in folders.iter().enumerate() {
+            let here = Some(sp.id) == into;
+            let (a, space) = (acc.clone(), sp.id);
+            m = m.child(
+                menu_item(
+                    format!("acc-ct-into-{ai}-{i}"),
+                    t,
+                    here.then_some("check"),
+                    crate::i18n::space(&sp.name),
+                    false,
+                )
+                .when(!here, |d| d.pl(px(30.)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.out_menu(None, cx);
+                    this.set_account_contacts_into(pv, &a, space, cx)
+                }))
+                .test_support(),
+            );
+        }
+        let key = acc.clone();
+        sec = sec.child(
+            row(t, false)
+                .pl(px(22.))
+                .child(div().flex_1().text_color(t.text_muted).child(tr("Into")))
+                .child(
+                    div()
+                        .relative()
+                        .child(
+                            button(
+                                SharedString::from(format!("acc-ct-into-{ai}")),
+                                t,
+                                BtnKind::Default,
+                                false,
+                            )
+                            .child(into_name)
+                            .child(icon("chevron", 12., t.text_muted))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.out_menu(Some(OutMenu::ContactsInto(key.clone())), cx)
+                            }))
+                            .test_support(),
+                        )
+                        .when(open, |d| {
+                            d.child(popup_below(menu_in("acc-ct-into-menu", m), CONTROL_MD))
+                        }),
+                ),
+        );
+        // Its other folders: all (each into a personal folder of its name), or none.
+        let all = crate::account_contacts::all_folders(b);
+        let names: Vec<String> = b.folders.iter().map(|f| f.remote_name.clone()).collect();
+        let open = s.agenda.out_menu == Some(OutMenu::ContactsFolders(acc.clone()));
+        let mut m = menu_box(t).relative().w(px(220.));
+        for (on, label, id) in [(true, "All", "all"), (false, "Contacts only", "own")] {
+            let here = on == all;
+            let a = acc.clone();
+            m = m.child(
+                menu_item(
+                    format!("acc-ct-folders-{id}-{ai}"),
+                    t,
+                    here.then_some("check"),
+                    tr(label),
+                    false,
+                )
+                .when(!here, |d| d.pl(px(30.)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.out_menu(None, cx);
+                    this.set_account_contacts_all(pv, &a, on, cx)
+                }))
+                .test_support(),
+            );
+        }
+        let key = acc.clone();
         sec = sec.child(
             row(t, false)
                 .pl(px(22.))
                 .child(
                     div()
-                        .id(SharedString::from(format!("acc-keep-label-{ai}")))
+                        .id(SharedString::from(format!("acc-ct-folders-label-{ai}")))
                         .flex_1()
                         .text_color(t.text_muted)
-                        .child(tr("Copy into Cleis calendar"))
+                        .child(tr("Its folders"))
                         .tooltip(tip(tr(
-                            "Its events are kept in your vault, so every computer of it shows them; they stay in My calendar if the account is disconnected",
-                        ))),
-                )
-                .child(
-                    switch(SharedString::from(format!("acc-keep-{ai}")), t, keep)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let a = a.clone();
-                            this.calendar_prefs_with(
-                                move |p| {
-                                    for c in p.outside.iter_mut().filter(|c| {
-                                        c.provider() == Some(pv) && c.account() == Some(a.as_str())
-                                    }) {
-                                        c.keep = !keep;
-                                    }
-                                },
-                                cx,
-                            );
-                        }))
+                            "All: each of its contact folders into a folder of the same name in My contacts",
+                        )))
                         .test_support(),
-                ),
-        );
-    }
-    // Its own calendars.
-    if now != Mode::Off {
-        for c in &own {
-            sec = sec.child(cal_row(s, t, c, cx).pl(px(22.)));
-        }
-    }
-    // D-249 (mockup 74e): the calendars other people share with this account; one of a member
-    // whose own calendar Team shows is not listed twice.
-    let shared: Vec<&OutsideCal> = cals
-        .iter()
-        .copied()
-        .filter(|c| {
-            c.owner()
-                .is_some_and(|o| !o.is_empty() && !team.iter().any(|m| m.eq_ignore_ascii_case(o)))
-        })
-        .collect();
-    if now != Mode::Off && !shared.is_empty() {
-        sec = sec.child(
-            use_row(
-                t,
-                format!("acc-people-{ai}"),
-                "users",
-                "Contacts' calendars",
-                Some(
-                    "Calendars other people share with this account in Outlook or Google; shown in the Calendar under it, never shared with your organization",
-                ),
-            )
-            .child(faint(
-                t,
-                crate::i18n::plural(shared.len(), "{} person", "{} people"),
-            )),
-        );
-        for c in shared {
-            let key = c.key.clone();
-            let on = c.shown;
-            sec = sec.child(
-                row(t, false)
-                    .pl(px(22.))
-                    .child(dot_of(s, t, c))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(c.label().to_owned()),
-                    )
-                    .child(faint(t, c.owner().unwrap_or_default().to_owned()))
-                    .child(
-                        switch(SharedString::from(format!("acc-person-{}", c.key)), t, on)
+                )
+                .when(all && names.len() > 1, |d| d.child(faint(t, names.join(" · "))))
+                .child(
+                    div()
+                        .relative()
+                        .child(
+                            button(
+                                SharedString::from(format!("acc-ct-folders-{ai}")),
+                                t,
+                                BtnKind::Default,
+                                false,
+                            )
+                            .child(tr(if all { "All" } else { "Contacts only" }))
+                            .child(icon("chevron", 12., t.text_muted))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                let key = key.clone();
-                                this.calendar_prefs_with(
-                                    move |p| {
-                                        if let Some(c) = p.outside.iter_mut().find(|c| c.key == key)
-                                        {
-                                            c.shown = !on;
-                                        }
-                                    },
-                                    cx,
-                                );
+                                cx.stop_propagation();
+                                this.out_menu(Some(OutMenu::ContactsFolders(key.clone())), cx)
                             }))
                             .test_support(),
-                    ),
-            );
-        }
+                        )
+                        .when(open, |d| {
+                            d.child(popup_below(menu_in("acc-ct-folders-menu", m), CONTROL_MD))
+                        }),
+                ),
+        );
     }
     sec
-}
-
-fn dot_of(s: &Session, t: &Tokens, c: &OutsideCal) -> Div {
-    let hue = super::outside::cal_hue(t, c).unwrap_or(t.text_muted);
-    let _ = s;
-    crate::ui::colour_mark(hue)
 }
 
 #[cfg(test)]

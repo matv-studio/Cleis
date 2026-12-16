@@ -924,37 +924,57 @@ pub(crate) fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<
         .pl(px(28.))
         .child(colour_button(s, t, c, cx))
         .child(name_cell(s, t, c, cx))
-        // Mockup 66e: my tasks written there too (off by default). 16:12: the boxes and the
-        // chips each in a column of their own, aligned from one calendar to the next.
-        .child(
+        // Mockup 84f: the calendar new events and tasks go to says Default; another that
+        // takes them offers it under the pointer (a click moves it); one that takes nothing
+        // (holidays, birthdays, a calendar shared with the account) says Read only.
+        .group(SharedString::from(format!("cal-row-{}", c.key)))
+        .child({
+            let takes = c.writable() && c.owner().is_none();
+            let is_default = crate::outlook::default_calendar(s).as_deref() == Some(c.key.as_str());
+            let g = SharedString::from(format!("cal-row-{}", c.key));
+            let dk = c.key.clone();
             div()
-                .w(px(76.))
+                .w(px(96.))
                 .flex_none()
                 .flex()
-                // Mockup 69e: the tasks are the account's choice now (its Tasks switch); the
-                // calendar that takes them says so.
-                .when(c.mine && c.tasks, |d| {
-                    d.child(
-                        div()
-                            .text_size(TEXT_XS)
-                            .text_color(t.text_muted)
-                            .child(tr("Tasks")),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .w(px(84.))
-                .flex_none()
-                .flex()
-                .justify_end()
-                .when(!c.writable(), |d| {
+                .when(!takes, |d| {
                     d.child(chip(t, Tone::Neutral, tr("Read only"), false))
                 })
-                .when(c.is_default(), |d| {
-                    d.child(chip(t, Tone::Set, tr("Default"), false))
-                }),
-        )
+                .when(takes && is_default, |d| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("set-default-{}", c.key)))
+                            .child(chip(t, Tone::Set, tr("Default"), false))
+                            .tooltip(tip(tr("New events and tasks go here")))
+                            .test_support(),
+                    )
+                })
+                .when(takes && !is_default && c.used, |d| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("set-default-{}", c.key)))
+                            .cursor_pointer()
+                            .invisible()
+                            .group_hover(g, |d| d.visible())
+                            .opacity(0.6)
+                            .hover(|d| d.opacity(1.))
+                            .child(chip(t, Tone::Neutral, tr("Default"), false))
+                            .tooltip(tip(tr("New events and tasks go here")))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                let k = dk.clone();
+                                this.calendar_prefs_with(
+                                    move |p| crate::screens::accounts::make_default(p, &k),
+                                    cx,
+                                );
+                                if !this.demo {
+                                    crate::outlook::read_accounts(this, cx);
+                                }
+                            }))
+                            .test_support(),
+                    )
+                })
+        })
         // Mockup 73a: what members see of it, beside its switch.
         .when(s.org.is_some(), |d| {
             let sk = c.key.clone();
@@ -1186,6 +1206,9 @@ pub enum OutMenu {
     FormCalendar,
     /// Settings: the calendar of an account My calendar is written to (mockup 69e).
     Mine(String),
+    /// Mockup 84f: an account's contacts, the folder they go into, and its folders.
+    ContactsInto(String),
+    ContactsFolders(String),
 }
 
 // ---------------------------------------------------------------- dialog

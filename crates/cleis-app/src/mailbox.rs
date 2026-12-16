@@ -52,6 +52,8 @@ pub struct MailboxUi {
     pub menu: Option<&'static str>,
     pub busy: bool,
     pub error: Option<String>,
+    /// Mockup 84f: the accounts whose contacts are being synced.
+    pub accounts_busy: std::collections::BTreeSet<String>,
 }
 
 /// The mailbox of the organization shown, if this vault opens it (an admin).
@@ -99,7 +101,7 @@ pub fn fresh_pub(m: &mut Mailbox, e: &Endpoints) -> Result<(), String> {
 }
 
 /// The token renewed when it is about to end.
-fn fresh(m: &mut Mailbox, e: &Endpoints) -> Result<(), String> {
+pub(crate) fn fresh(m: &mut Mailbox, e: &Endpoints) -> Result<(), String> {
     if m.refresh.is_empty() || m.expires - cleis_core::now() > 120 {
         return Ok(());
     }
@@ -321,7 +323,7 @@ fn delete(m: &Mailbox, remote: &str) -> Result<(), String> {
 
 /// What a sync brings back to the vault, for one folder.
 #[derive(Default)]
-struct LinkOut {
+pub(crate) struct LinkOut {
     links: BTreeMap<ContactId, Linked>,
     add: Vec<(String, String, Contact)>,
     /// (contact, its remote id, stamp, the mailbox's fields, set the Cleis version aside).
@@ -332,7 +334,7 @@ struct LinkOut {
 }
 
 /// The sync's network part (off the interface thread).
-fn run(
+pub(crate) fn run(
     mut m: Mailbox,
     locals: Vec<Vec<Contact>>,
     e: Endpoints,
@@ -759,78 +761,8 @@ impl CleisApp {
             }
         };
         let at = cleis_core::now();
-        let mut changed = false;
         let cals_changed = drop_mailbox_events(s);
-        let mut folders = m.folders.clone();
-        for (link, out) in folders.iter_mut().zip(outs) {
-            let mut links = out.links;
-            for (remote, stamp, mut c) in out.add {
-                c.id = ContactId::new();
-                c.space = link.space;
-                c.created = at;
-                c.updated = at;
-                if s.vault.put_contact(&c).is_ok() {
-                    links.insert(
-                        c.id,
-                        Linked {
-                            remote,
-                            stamp,
-                            local: at,
-                        },
-                    );
-                    changed = true;
-                }
-            }
-            let source = match m.service {
-                Service::Outlook => "Outlook",
-                Service::Google => "Google",
-            };
-            for (id, from) in out.kept {
-                let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
-                    continue;
-                };
-                c.set_aside(&from, source);
-                let mut l = links.get(&id).cloned().unwrap_or_default();
-                if s.vault.put_contact(&c).is_ok() {
-                    // The version set aside is not a change to send.
-                    l.local = c.updated;
-                    links.insert(id, l);
-                    changed = true;
-                }
-            }
-            for (id, remote, stamp, from, both) in out.take {
-                let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
-                    continue;
-                };
-                if both {
-                    let mine = c.clone();
-                    c.set_aside(&mine, "Cleis");
-                }
-                take_fields(&mut c, &from);
-                // D-242: Outlook's categories are the labels.
-                if m.service == Service::Outlook {
-                    c.labels.clone_from(&from.labels);
-                }
-                c.updated = at;
-                if s.vault.put_contact(&c).is_ok() {
-                    links.insert(
-                        id,
-                        Linked {
-                            remote,
-                            stamp,
-                            local: at,
-                        },
-                    );
-                    changed = true;
-                }
-            }
-            for id in out.trash {
-                if s.vault.delete_contact(id).is_ok() {
-                    changed = true;
-                }
-            }
-            link.links = links;
-        }
+        let (changed, folders) = apply_outs(s, &m, outs, at);
         // The folders as they are now (one unlinked meanwhile stays unlinked).
         now.folders = now
             .folders
@@ -860,4 +792,86 @@ impl CleisApp {
         }
         cx.notify();
     }
+}
+
+/// What a sync of `m` brought back, written to the vault (D-237; also an account's contacts,
+/// mockup 84f): gives whether anything changed and the folders with their links.
+pub(crate) fn apply_outs(
+    s: &mut Session,
+    m: &Mailbox,
+    outs: Vec<LinkOut>,
+    at: i64,
+) -> (bool, Vec<FolderLink>) {
+    let mut changed = false;
+    let mut folders = m.folders.clone();
+    for (link, out) in folders.iter_mut().zip(outs) {
+        let mut links = out.links;
+        for (remote, stamp, mut c) in out.add {
+            c.id = ContactId::new();
+            c.space = link.space;
+            c.created = at;
+            c.updated = at;
+            if s.vault.put_contact(&c).is_ok() {
+                links.insert(
+                    c.id,
+                    Linked {
+                        remote,
+                        stamp,
+                        local: at,
+                    },
+                );
+                changed = true;
+            }
+        }
+        let source = match m.service {
+            Service::Outlook => "Outlook",
+            Service::Google => "Google",
+        };
+        for (id, from) in out.kept {
+            let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
+                continue;
+            };
+            c.set_aside(&from, source);
+            let mut l = links.get(&id).cloned().unwrap_or_default();
+            if s.vault.put_contact(&c).is_ok() {
+                // The version set aside is not a change to send.
+                l.local = c.updated;
+                links.insert(id, l);
+                changed = true;
+            }
+        }
+        for (id, remote, stamp, from, both) in out.take {
+            let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
+                continue;
+            };
+            if both {
+                let mine = c.clone();
+                c.set_aside(&mine, "Cleis");
+            }
+            take_fields(&mut c, &from);
+            // D-242: Outlook's categories are the labels.
+            if m.service == Service::Outlook {
+                c.labels.clone_from(&from.labels);
+            }
+            c.updated = at;
+            if s.vault.put_contact(&c).is_ok() {
+                links.insert(
+                    id,
+                    Linked {
+                        remote,
+                        stamp,
+                        local: at,
+                    },
+                );
+                changed = true;
+            }
+        }
+        for id in out.trash {
+            if s.vault.delete_contact(id).is_ok() {
+                changed = true;
+            }
+        }
+        link.links = links;
+    }
+    (changed, folders)
 }

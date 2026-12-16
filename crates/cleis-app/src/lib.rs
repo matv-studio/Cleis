@@ -13,6 +13,7 @@ pub mod demo;
 pub mod editor;
 #[rustfmt::skip]
 mod emoji_words;
+pub mod account_contacts;
 pub mod folder_org;
 pub mod folder_store;
 pub mod folders;

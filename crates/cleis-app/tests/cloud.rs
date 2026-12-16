@@ -2072,21 +2072,25 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             cx,
         )
     });
-    // 15/12/2026: an account read and written writes its tasks by default; its switch turns
-    // them off and on again.
+    // Mockup 84f: tasks go where new events go, the calendar marked Default.
     let written = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {
             let Phase::Main(s) = &a.phase else { panic!() };
             s.prefs.calendar.outside.iter().any(|c| c.mine && c.tasks)
         })
     };
-    let tasks = format!("set-acc-tasks-{card}");
-    reveal(cx, h, &tasks);
-    if written(cx) {
-        act(cx, h, |w, cx| w.click(tasks.clone(), cx));
-        assert!(!written(cx), "the switch turns them off");
-    }
-    act(cx, h, |w, cx| w.click(tasks.clone(), cx));
+    let kd = key_a.clone();
+    app.update(cx, |a, cx| {
+        a.calendar_prefs_with(
+            move |p| cleis_app::screens::accounts::make_default(p, &kd),
+            cx,
+        )
+    });
+    let default_key = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => cleis_app::outlook::default_calendar(s),
+        _ => None,
+    });
+    assert_eq!(default_key.as_deref(), Some(key_a.as_str()));
     assert!(written(cx));
     until(cx, "the task written as an event", |cx| {
         app.update(cx, cleis_app::outlook::read_outlook);
@@ -2232,7 +2236,7 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.agenda.events.iter().any(|e| e.id == weekly.id));
     });
-    let seg = tasks.replace("set-acc-tasks-", "set-acc-seg-");
+    let seg = format!("set-acc-seg-{card}");
     reveal(cx, h, &seg);
     act(cx, h, |w, cx| w.within(seg.clone()).click("set-acc-ro", cx));
     app.update(cx, cleis_app::outlook::read_outlook);
@@ -3494,5 +3498,173 @@ fn another_vault_without_a_password(cx: &mut TestAppContext) {
             cx,
             |a, _| matches!(&a.phase, Phase::Main(s) if s.entries.len() == items + 1),
         )
+    });
+}
+
+/// Mockup 84f: an account's contacts Read into My contacts, then Read and write: a contact
+/// made in Cleis reaches the account; "All" brings its other folder into a personal folder of
+/// the same name. The organization's contacts are never touched.
+#[gpui_kit::test]
+fn account_contacts_read_and_written(cx: &mut TestAppContext) {
+    let (base, st) = fake_cloud();
+    *st.calendars.lock().unwrap() = vec![("cal-a".into(), "Calendar".into(), true)];
+    // A folder of its own: the fake serves the account's contacts as they change.
+    st.ofolders
+        .lock()
+        .unwrap()
+        .push(("f1".into(), "Suppliers".into()));
+    st.ocontacts.lock().unwrap().push((
+        String::new(),
+        serde_json::json!({
+            "id": "r1", "changeKey": "k1", "displayName": "Nora Fictive",
+            "givenName": "Nora", "surname": "Fictive",
+            "emailAddresses": [{"address": "nora@example-client.com"}],
+            "lastModifiedDateTime": "2026-12-09T10:00:00Z",
+        }),
+    ));
+    st.ocontacts.lock().unwrap().push((
+        "f1".into(),
+        serde_json::json!({
+            "id": "r2", "changeKey": "k1", "displayName": "Paul Example",
+            "givenName": "Paul", "surname": "Example",
+            "lastModifiedDateTime": "2026-12-09T10:00:00Z",
+        }),
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    app.update(cx, |a, _| {
+        a.cloud_hosts = cleis_app::cloud::CloudHosts::stand_in(&base)
+    });
+    cx.run_until_parked();
+    unlock(cx, h);
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = "Accounts";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("set-outlook-add", cx));
+    click_now(cx, h, "set-connect-microsoft");
+    outlook_browser(cx, &app);
+    let has = |cx: &mut TestAppContext, name: &str| {
+        let name = name.to_owned();
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .contacts
+                .iter()
+                .find(|c| c.display_name() == name)
+                .map(|c| c.space),
+            _ => None,
+        })
+    };
+    until(cx, "the calendar read", |cx| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => !s.prefs.calendar.outside.is_empty(),
+            _ => false,
+        })
+    });
+    if window_has(cx, h, "use-for") {
+        act(cx, h, |w, cx| w.click("use-for-done", cx));
+    }
+    let card = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        cleis_app::screens::accounts::cards(s)
+            .iter()
+            .position(|c| c.address == "lea@example-studio.com")
+            .unwrap()
+    });
+    let before = has(cx, "Nora Fictive");
+    // Read: its contacts into My contacts.
+    let ro = format!("acc-ct-ro-{card}");
+    reveal(cx, h, &ro);
+    act(cx, h, |w, cx| w.click(ro.clone(), cx));
+    until(cx, "its contact read", |cx| {
+        has(cx, "Nora Fictive").is_some()
+    });
+    let mine = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => cleis_app::screens::contacts::personal_default(s),
+        _ => None,
+    });
+    assert!(before.is_none());
+    assert_eq!(has(cx, "Nora Fictive"), mine, "into My contacts");
+    assert!(
+        has(cx, "Paul Example").is_none(),
+        "its other folder not yet"
+    );
+    // All its folders: Suppliers into a personal folder of that name.
+    let folders = format!("acc-ct-folders-{card}");
+    reveal(cx, h, &folders);
+    act(cx, h, |w, cx| {
+        w.click(folders.clone(), cx);
+        w.click(format!("acc-ct-folders-all-{card}"), cx)
+    });
+    until(cx, "its other folder read", |cx| {
+        has(cx, "Paul Example").is_some()
+    });
+    let named = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s
+            .spaces
+            .iter()
+            .find(|sp| {
+                Some(sp.id)
+                    == s.contacts
+                        .iter()
+                        .find(|c| c.display_name() == "Paul Example")
+                        .map(|c| c.space)
+            })
+            .map(|sp| sp.name.clone()),
+        _ => None,
+    });
+    assert_eq!(named.as_deref(), Some("Suppliers"));
+    // Read and write: a contact made in Cleis reaches the account.
+    let rw = format!("acc-ct-rw-{card}");
+    reveal(cx, h, &rw);
+    act(cx, h, |w, cx| w.click(rw.clone(), cx));
+    cx.run_until_parked();
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut c = cleis_core::Contact::new(mine.unwrap());
+        c.given = "Iris".into();
+        c.family = "Sample".into();
+        s.vault.put_contact(&c).unwrap();
+        let _ = cleis_app::sync::reload(s);
+        a.account_contacts_sync(
+            &cleis_app::account_contacts::id_of(
+                cleis_core::outside::Provider::Microsoft,
+                "lea@example-studio.com",
+            ),
+            cx,
+        );
+    });
+    until(cx, "the Cleis contact written", |_| {
+        st.ocontacts
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(f, v)| f.is_empty() && v["givenName"] == "Iris")
+    });
+    // Off: nothing more is read.
+    let off = format!("acc-ct-off-{card}");
+    reveal(cx, h, &off);
+    act(cx, h, |w, cx| w.click(off.clone(), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            cleis_app::account_contacts::mode(
+                s,
+                cleis_core::outside::Provider::Microsoft,
+                "lea@example-studio.com"
+            ),
+            cleis_app::screens::accounts::Mode::Off
+        );
     });
 }

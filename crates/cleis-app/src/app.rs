@@ -1194,6 +1194,10 @@ impl CleisApp {
                     if app.auto_backup_due() {
                         app.backup(true, cx);
                     }
+                    // Mockup 84f: the accounts' contacts, every few minutes.
+                    for id in app.account_contacts_due() {
+                        app.account_contacts_sync(&id, cx);
+                    }
                     // Every organization of the vault, each in turn (D-69).
                     for key in app.org_keys() {
                         app.in_org(&key, |app| {

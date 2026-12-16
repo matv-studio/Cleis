@@ -1,4 +1,9 @@
 {
+  "Its folders": "Ses dossiers",
+  "Contacts only": "Contacts seulement",
+  "New events and tasks go here": "Les nouveaux événements et tâches vont ici",
+  "Read: its contacts in Cleis, kept up to date. Read and write: Cleis' changes go back to it. Never in your organization's contacts": "Lecture : ses contacts dans Cleis, tenus à jour. Lecture et écriture : les changements faits dans Cleis y retournent. Jamais dans les contacts de votre organisation",
+  "All: each of its contact folders into a folder of the same name in My contacts": "Tous : chacun de ses dossiers de contacts dans un dossier du même nom de Mes contacts",
   "Split view": "Vue fractionnée",
   "By group": "Par groupe",
   "Time scale": "Échelle de temps",

@@ -124,6 +124,28 @@ pub fn tasks_calendar(s: &Session) -> Option<String> {
         .map(|c| c.key.clone())
 }
 
+/// Mockup 84f: the calendar new events and tasks go to: the one chosen (`new_in`) while it
+/// still takes them, else the first an account writes to; `None`: the Cleis calendar (while
+/// there is one).
+pub fn default_calendar(s: &Session) -> Option<String> {
+    let p = &s.prefs.calendar;
+    let takes = |c: &&OutsideCal| c.used && c.writable() && c.owner().is_none() && c.is_account();
+    if let Some(k) = &p.new_in
+        && p.outside.iter().filter(takes).any(|c| &c.key == k)
+    {
+        return Some(k.clone());
+    }
+    if !p.no_local {
+        return None;
+    }
+    p.outside
+        .iter()
+        .filter(takes)
+        .find(|c| c.mine)
+        .or_else(|| p.outside.iter().find(takes))
+        .map(|c| c.key.clone())
+}
+
 /// Mockup 69e: the calendar of `cals` (one account's) that My calendar is written to.
 pub fn mine_calendar(cals: &[&OutsideCal]) -> Option<String> {
     cals.iter()

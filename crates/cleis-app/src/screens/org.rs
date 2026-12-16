@@ -5968,6 +5968,13 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 ));
             }
         }
+        // Mockup 84f: an account's contacts read and written, all its folders.
+        "acc-contacts" => {
+            let acc = "camille.martin@example-studio.com";
+            let pv = cleis_core::outside::Provider::Microsoft;
+            app.set_account_contacts(pv, acc, crate::screens::accounts::Mode::Write, cx);
+            app.set_account_contacts_all(pv, acc, true, cx);
+        }
         // Mockup 84c: the span's menu, its Time scale list.
         "cal-span" | "cal-span-scale" => {
             if let Some(s) = app.session() {
