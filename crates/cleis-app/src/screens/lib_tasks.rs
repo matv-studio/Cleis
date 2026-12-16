@@ -703,125 +703,134 @@ fn task_row(
     let sub = sub.join(" · ");
     let who = whose(k).first().copied();
     let group = SharedString::from(format!("lib-task-g-{kid}"));
-    let mut out = vec![
-        div()
-            .id(SharedString::from(format!("lib-task-{kid}")))
-            .group(group.clone())
-            .min_h(px(47.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .px(px(14.))
-            .border_b_1()
-            .border_color(t.line)
-            .cursor_pointer()
-            .hover(|d| d.bg(t.surface_hover))
-            .child(super::agenda::task_check(
-                format!("lib-task-check-{kid}").into(),
-                t,
-                done,
-                20.,
-                kid,
-                cx,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .font_weight(W_MEDIUM)
-                            .truncate()
-                            .when(done, |d| d.line_through().text_color(t.text_muted))
-                            .child(k.title.clone()),
-                    )
-                    .when(!sub.is_empty() || late, |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .gap(px(6.))
-                                .text_size(TEXT_XS)
-                                .text_color(t.text_muted)
-                                .child(div().truncate().child(sub))
-                                .when(late, |d| {
-                                    d.child(
-                                        div()
-                                            .flex_none()
-                                            .text_color(t.danger_text)
-                                            .child(tr("Overdue")),
-                                    )
-                                }),
-                        )
-                    }),
-            )
-            // "↳ 2/3" unfolds the subtasks; without any, the same mark under the pointer adds one.
-            .child(
-                div()
-                    .id(SharedString::from(format!("lib-task-subs-{kid}")))
-                    .flex_none()
-                    .h(px(24.))
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .rounded(RADIUS_SM)
-                    .text_size(TEXT_SM)
-                    .text_color(t.text_muted)
-                    .hover(|d| d.bg(t.surface_active))
-                    .when(n == 0 && !open, |d| {
-                        d.invisible().group_hover(group.clone(), |d| d.visible())
-                    })
-                    .child(icon(
-                        if open { "chevron" } else { "chevronR" },
-                        11.,
-                        t.text_faint,
-                    ))
-                    .child(icon("subtask", 13., t.text_muted))
-                    .when(n > 0, |d| d.child(format!("{n_done}/{n}")))
-                    .tooltip(tip(if n == 0 {
-                        tr("Add a subtask")
-                    } else if open {
-                        tr("Hide the subtasks")
-                    } else {
-                        tr("Show the subtasks")
-                    }))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.lib_task_unfold(kid, n == 0, window, cx)
-                    }))
-                    .test_support(),
-            )
-            .when_some(who, |d, p| {
-                d.child(
+    let mut out =
+        vec![
+            div()
+                .id(SharedString::from(format!("lib-task-{kid}")))
+                .group(group.clone())
+                .min_h(px(47.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .px(px(14.))
+                .border_b_1()
+                .border_color(t.line)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(super::agenda::task_check(
+                    format!("lib-task-check-{kid}").into(),
+                    t,
+                    done,
+                    20.,
+                    kid,
+                    cx,
+                ))
+                .child(
                     div()
-                        .w(px(150.))
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .font_weight(W_MEDIUM)
+                                .truncate()
+                                .when(done, |d| d.line_through().text_color(t.text_muted))
+                                .child(k.title.clone()),
+                        )
+                        .when(!sub.is_empty() || late, |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .gap(px(6.))
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_muted)
+                                    .child(div().truncate().child(sub))
+                                    .when(late, |d| {
+                                        d.child(
+                                            div()
+                                                .flex_none()
+                                                .text_color(t.danger_text)
+                                                .child(tr("Overdue")),
+                                        )
+                                    }),
+                            )
+                        }),
+                )
+                // "↳ 2/3" unfolds the subtasks; without any, the same mark under the pointer adds one.
+                .child(
+                    div()
+                        .id(SharedString::from(format!("lib-task-subs-{kid}")))
                         .flex_none()
+                        .h(px(24.))
+                        .px(px(6.))
                         .flex()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(px(4.))
+                        .rounded(RADIUS_SM)
                         .text_size(TEXT_SM)
                         .text_color(t.text_muted)
-                        .child(super::agenda::tiny_face(s, t, &p))
-                        .child(div().truncate().child(super::agenda::person_name(s, &p))),
+                        .hover(|d| d.bg(t.surface_active))
+                        .when(n == 0 && !open, |d| {
+                            d.invisible().group_hover(group.clone(), |d| d.visible())
+                        })
+                        .child(icon(
+                            if open { "chevron" } else { "chevronR" },
+                            11.,
+                            t.text_faint,
+                        ))
+                        .child(icon("subtask", 13., t.text_muted))
+                        .when(n > 0, |d| d.child(format!("{n_done}/{n}")))
+                        .tooltip(tip(if n == 0 {
+                            tr("Add a subtask")
+                        } else if open {
+                            tr("Hide the subtasks")
+                        } else {
+                            tr("Show the subtasks")
+                        }))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.lib_task_unfold(kid, n == 0, window, cx)
+                        }))
+                        .test_support(),
                 )
-            })
-            .child(
-                div()
-                    .w(px(40.))
-                    .flex_none()
-                    .flex()
-                    .justify_end()
-                    .text_size(TEXT_SM)
-                    .text_color(t.text_muted)
-                    .child(k.duration.map(work::duration).unwrap_or_default()),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| this.edit_task(kid, window, cx)))
-            .test_support()
-            .into_any_element(),
-    ];
+                .when_some(who, |d, p| {
+                    d.child(
+                        div()
+                            .w(px(150.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(super::agenda::tiny_face(s, t, &p))
+                            .child(div().truncate().child(super::agenda::person_name(s, &p))),
+                    )
+                })
+                .child(
+                    div()
+                        .w(px(40.))
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(k.duration.map(work::duration).unwrap_or_default()),
+                )
+                // 16/12/2026 (user's request): a click unfolds its subtasks (the box of a first one
+                // when it has none); the right-click's Edit opens the form.
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.lib_task_unfold(kid, n == 0, window, cx)
+                }))
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Right,
+                    super::ctx::on_right(super::ctx::CtxTarget::Work(None, Some(kid)), cx),
+                )
+                .test_support()
+                .into_any_element(),
+        ];
     if !open {
         return out;
     }

@@ -16807,6 +16807,29 @@ fn click_beside_the_form_saves_and_tab_switches_views(cx: &mut TestAppContext) {
     assert_ne!(view(cx), before);
     act(cx, h, |w, cx| w.press("tab", cx));
     assert_eq!(view(cx), before);
+    // The wheel over the tabs: the next one, then back.
+    let tab = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.tab,
+            _ => panic!(),
+        })
+    };
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "tab-Calendar",
+            gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., 1.)),
+            cx,
+        )
+    });
+    assert_ne!(tab(cx), Tab::Calendar, "the one before");
+    act(cx, h, |w, cx| {
+        w.scroll(
+            "tab-Calendar",
+            gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -1.)),
+            cx,
+        )
+    });
+    assert_eq!(tab(cx), Tab::Calendar);
 }
 
 /// Audit crawl of 10/12: a task ticked done in its card is taken back by Ctrl+Z.
@@ -17022,8 +17045,9 @@ fn project_tasks_like_my_tasks(cx: &mut TestAppContext) {
     });
     open_lib_page(cx, h, &app, site);
     assert!(window_has(cx, h, &format!("lib-task-{task}")));
-    // Its subtasks unfolded, one ticked, one added.
-    act(cx, h, |w, cx| w.click(format!("lib-task-subs-{task}"), cx));
+    // Its subtasks unfolded by a click on the task (16/12/2026), one ticked, one added.
+    act(cx, h, |w, cx| w.click(format!("lib-task-{task}"), cx));
+    assert!(!window_has(cx, h, "work-form"), "no form");
     // 11/12/2026: by the day of the week, the subtasks may unfold at the window's foot.
     page_scroll(cx, h, -600.);
     act(cx, h, |w, cx| w.click(format!("lib-sub-{task}-2"), cx));
@@ -17038,6 +17062,11 @@ fn project_tasks_like_my_tasks(cx: &mut TestAppContext) {
         assert!(k.subtasks[2].done, "ticked in place");
         assert_eq!(k.subtasks.last().unwrap().title, "Testimonials");
     });
+    // The right-click's Edit opens the form.
+    act(cx, h, |w, cx| w.right_click(format!("lib-task-{task}"), cx));
+    act(cx, h, |w, cx| w.click("cx-work-open", cx));
+    assert!(window_has(cx, h, "work-form"));
+    act(cx, h, |w, cx| w.click("form-cancel", cx));
     // Filters: Done hides it, No date leaves out a task with a day.
     page_scroll(cx, h, 2000.);
     act(cx, h, |w, cx| w.click("lib-tasks-done", cx));

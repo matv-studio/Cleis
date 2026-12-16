@@ -678,6 +678,15 @@ fn topbar(
     }
     // Mockup 83a-A (15/12/2026): Settings is the gear at the top right, not a tab.
     let order: Vec<String> = tabs.iter().map(|(_, _, id, _)| id.clone()).collect();
+    // 16/12/2026 (user's request): the wheel over the tabs goes to the next or previous one.
+    let ring: Vec<(Tab, Option<Scope>)> =
+        tabs.iter().map(|(t, sc, _, _)| (*t, sc.clone())).collect();
+    let here = tabs
+        .iter()
+        .position(|(tab, scope, _, _)| {
+            s.tab == *tab && scope.as_ref().is_none_or(|sc| *sc == s.scope)
+        })
+        .unwrap_or(0);
     let mut nav = div().relative().flex().items_end().h(TOPBAR_H);
     // The active tab is drawn again in a layer above the others (27/11/2026): its outline curves
     // 8 px into its neighbours, and a neighbour's hover light (its whole clickable area) passes
@@ -782,6 +791,10 @@ fn topbar(
         } else {
             shape().text_color(clear).child(label.clone())
         });
+        let ring2 = ring.clone();
+        let el = el.on_scroll(cx.listener(move |this, ev: &gpui_kit::ScrollEvent, _, cx| {
+            this.wheel_tabs(&ring2, here, ev, cx)
+        }));
         nav = nav.child(el.child(label).test_support());
     }
     // The active tab's outline, from the tab left to the one shown (D-161). The tab and its
@@ -3995,4 +4008,41 @@ fn settings_gear(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
         .tooltip(tip(name))
         .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx)))
         .test_support()
+}
+
+impl CleisApp {
+    /// 16/12/2026 (user's request): the wheel over the tabs goes to the next or the previous
+    /// one; a trackpad's pixels add up to a step every 40.
+    fn wheel_tabs(
+        &mut self,
+        ring: &[(Tab, Option<crate::app::Scope>)],
+        here: usize,
+        ev: &gpui_kit::ScrollEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let step = match ev.delta {
+            gpui_kit::ScrollDelta::Lines(l) => -l.y.signum() as i32,
+            gpui_kit::ScrollDelta::Pixels(d) => {
+                let Some(s) = self.session() else { return };
+                s.tab_wheel += f32::from(d.y);
+                if s.tab_wheel.abs() < 40. {
+                    return;
+                }
+                let st = -s.tab_wheel.signum() as i32;
+                s.tab_wheel = 0.;
+                st
+            }
+        };
+        if step == 0 || ring.is_empty() {
+            return;
+        }
+        let to = (here as i32 + step).clamp(0, ring.len() as i32 - 1) as usize;
+        if to != here {
+            let (tab, scope) = ring[to].clone();
+            if let Some(s) = self.session() {
+                s.tab_dir = step as f32;
+            }
+            self.open_tab(tab, scope, cx);
+        }
+    }
 }

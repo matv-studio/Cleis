@@ -323,6 +323,8 @@ pub struct Session {
     /// 16/12/2026: when this computer last looked whether another device forgot it.
     pub forgotten_checked: i64,
     pub device_to_forget: Option<String>,
+    /// A trackpad's pixels over the tabs, added up to a step.
+    pub tab_wheel: f32,
     /// The everyone's spaces (contacts folders, calendar) given to a member this session.
     pub given_everyone: std::collections::HashSet<(cleis_core::MemberId, cleis_core::SpaceId)>,
     /// Indices into `entries`, filtered and sorted by name.
@@ -1962,6 +1964,7 @@ impl CleisApp {
             shared_labels: Vec::new(),
             forgotten_checked: 0,
             device_to_forget: None,
+            tab_wheel: 0.,
             contact_trash,
             undo_records: vec![],
             redo_records: vec![],
