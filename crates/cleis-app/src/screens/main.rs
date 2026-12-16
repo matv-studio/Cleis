@@ -687,7 +687,16 @@ fn topbar(
             s.tab == *tab && scope.as_ref().is_none_or(|sc| *sc == s.scope)
         })
         .unwrap_or(0);
-    let mut nav = div().relative().flex().items_end().h(TOPBAR_H);
+    // Mockup 84e: a right-click on the tabs shows or hides them.
+    let mut nav = div()
+        .relative()
+        .flex()
+        .items_end()
+        .h(TOPBAR_H)
+        .on_mouse_down(
+            gpui_kit::MouseButton::Right,
+            super::ctx::on_right(super::ctx::CtxTarget::Tabs, cx),
+        );
     // The active tab is drawn again in a layer above the others (27/11/2026): its outline curves
     // 8 px into its neighbours, and a neighbour's hover light (its whole clickable area) passes
     // under that curve, never over it. Same boxes in both layers, so they line up exactly.
@@ -792,9 +801,14 @@ fn topbar(
             shape().text_color(clear).child(label.clone())
         });
         let ring2 = ring.clone();
-        let el = el.on_scroll(cx.listener(move |this, ev: &gpui_kit::ScrollEvent, _, cx| {
-            this.wheel_tabs(&ring2, here, ev, cx)
-        }));
+        let el = el
+            .on_scroll(cx.listener(move |this, ev: &gpui_kit::ScrollEvent, _, cx| {
+                this.wheel_tabs(&ring2, here, ev, cx)
+            }))
+            .on_mouse_down(
+                gpui_kit::MouseButton::Right,
+                super::ctx::on_right(super::ctx::CtxTarget::Tabs, cx),
+            );
         nav = nav.child(el.child(label).test_support());
     }
     // The active tab's outline, from the tab left to the one shown (D-161). The tab and its

@@ -1678,9 +1678,6 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
             .into_any_element()
     } else if !s.agenda.query.trim().is_empty() {
         cal_results(s, t, cx).into_any_element()
-    } else if p.view == "time" && crate::billing::space(s).is_some() {
-        // Lot 70 (mockup 70f): each person's time per project.
-        super::bill_projects::time_view(s, &shown_days(s), t, cx).into_any_element()
     } else if team_view {
         // The month is too wide for a line per person: its weeks one by one.
         let days: Vec<i64> = if p.span == "day" {
@@ -2605,17 +2602,13 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     };
     // Grid or Team, in its own box right of the span (30/11/2026: always shown; without an
     // organization, Team shows me and the people shown).
-    let time_on = crate::billing::space(s).is_some();
+    // 16/12/2026 (user's request): no Time view any more (its figures are in Billing).
     let views = Some(crate::ui::slide_seg(
         "cal-view",
         t,
-        if view == "time" && time_on {
-            2
-        } else {
-            usize::from(view == "team")
-        },
+        usize::from(view == "team"),
         vec![
-            crate::ui::seg_option("view-grid", t, view != "team" && view != "time")
+            crate::ui::seg_option("view-grid", t, view != "team")
                 .when(icons_only, |d| {
                     d.child(icon("grid", 14., t.text_muted))
                         .tooltip(tip(tr("Planning")))
@@ -2638,18 +2631,6 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .into_any_element(),
         ]
         .into_iter()
-        .chain(time_on.then(|| {
-            // Lot 70 (mockup 70f): the hours per person and per project.
-            crate::ui::seg_option("view-time", t, view == "time")
-                .when(icons_only, |d| d.child(icon("clock", 14., t.text_muted)))
-                .when(!icons_only, |d| d.child(tr("Time")))
-                .tooltip(tip(tr("Time")))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.calendar_prefs_with(|p| p.view = "time".into(), cx)
-                }))
-                .test_support()
-                .into_any_element()
-        }))
         .collect(),
     ));
     // No date in the bar (29/11/2026): the columns and the small calendar give it.

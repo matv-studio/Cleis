@@ -16837,6 +16837,21 @@ fn click_beside_the_form_saves_and_tab_switches_views(cx: &mut TestAppContext) {
         )
     });
     assert_eq!(tab(cx), Tab::Calendar);
+    // Mockup 84e: a right-click on the tabs shows or hides them; the one shown stays.
+    let health = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.prefs.tabs.health,
+            _ => panic!(),
+        })
+    };
+    let before = health(cx);
+    act(cx, h, |w, cx| w.right_click("tab-Calendar", cx));
+    assert!(window_has(cx, h, "cx-tab-health"));
+    act(cx, h, |w, cx| w.click("cx-tab-health", cx));
+    assert_ne!(health(cx), before);
+    assert!(window_has(cx, h, "cx-tab-health"), "the menu stays open");
+    // The tab shown is greyed, not a button.
+    assert!(!window_has(cx, h, "cx-tab-calendar"));
 }
 
 /// Audit crawl of 10/12: a task ticked done in its card is taken back by Ctrl+Z.

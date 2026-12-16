@@ -5150,10 +5150,6 @@ pub fn billing_shot(
                 }
             }
         }
-        "cal-time" => {
-            s.tab = Tab::Calendar;
-            s.prefs.calendar.view = "time".into();
-        }
         _ => ui.view = View::Overview,
     }
     if what == "contact" {

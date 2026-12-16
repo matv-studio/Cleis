@@ -67,7 +67,7 @@ for theme in ${THEMES:-dark}; do
   shot "org-calendar-mailbox-$theme" --demo --unlocked --tab settings --page org-calendar --menu mailbox-shared --theme $theme
   shot "team-mailbox-$theme" --demo --unlocked --tab calendar --cal team --menu mailbox-shared --theme $theme
   # Lot 70: the Calendar's project time (D-251: Billing itself left Cleis for Reelin).
-  for b in cal-detail cal-time; do
+  for b in cal-detail; do
     shot "bill-$b-$theme" --demo --unlocked --tab billing --bill $b --theme $theme
   done
   shot "shared-new-$theme" --demo --unlocked --tab settings --page sync --menu shared-new --theme $theme

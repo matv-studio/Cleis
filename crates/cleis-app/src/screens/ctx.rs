@@ -49,6 +49,8 @@ pub enum CtxTarget {
     ContactTrash,
     /// The calendar's sidebar outside any row (mockup 66d): what can be added.
     CalSidebar,
+    /// Mockup 84e: the strip of the tabs, to show or hide them.
+    Tabs,
     /// My calendar's row (mockup 66d).
     CalMine,
     /// Mockup 74f: an account's calendar or a person's in the Calendar sidebar
@@ -1880,6 +1882,7 @@ pub fn render(
         CtxTarget::Lib(page, space) => lib_menu(s, page, space, m.sub, t, cx)?,
         CtxTarget::Block(page) => block_menu(s, page, m.sub, t, cx)?,
         CtxTarget::CalSidebar => cal_sidebar_menu(s, m.sub, t, cx),
+        CtxTarget::Tabs => (tabs_menu(s, t, cx), None),
         CtxTarget::CalMine => (cal_mine_menu(s, t, cx), None),
         CtxTarget::CalOutside => (super::outside::colour_menu(s, t, cx), None),
         CtxTarget::Table(table, at) => super::table_ctx::menu(s, table, at, m.sub, t, cx)?,
@@ -2445,6 +2448,87 @@ fn cal_sidebar_menu(
 }
 
 /// Mockup 66d: My calendar's own menu.
+/// Mockup 84e: every tab, ticked when shown; a click shows or hides it, the menu stays. The tab
+/// shown cannot be hidden.
+fn tabs_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    use crate::app::Tab;
+    let mut r = Rows::new(t);
+    r.head("Tabs", None);
+    let p = &s.prefs.tabs;
+    type TabRow = (
+        &'static str,
+        &'static str,
+        Tab,
+        bool,
+        fn(&mut cleis_core::settings::Preferences),
+    );
+    let rows: [TabRow; 5] = [
+        ("cx-tab-library", "Library", Tab::Library, p.library, |p| {
+            p.tabs.library = !p.tabs.library
+        }),
+        (
+            "cx-tab-calendar",
+            "Calendar",
+            Tab::Calendar,
+            p.calendar,
+            |p| p.tabs.calendar = !p.tabs.calendar,
+        ),
+        (
+            "cx-tab-contacts",
+            "Contacts",
+            Tab::Contacts,
+            p.contacts,
+            |p| p.tabs.contacts = !p.tabs.contacts,
+        ),
+        ("cx-tab-health", "Health", Tab::Health, p.health, |p| {
+            p.tabs.health = !p.tabs.health
+        }),
+        (
+            "cx-tab-activity",
+            "Activity",
+            Tab::Activity,
+            p.activity,
+            |p| p.tabs.activity = !p.tabs.activity,
+        ),
+    ];
+    r.row(
+        toggle_item("cx-tab-vault", t, "Vault", true)
+            .opacity(0.5)
+            .cursor_default(),
+    );
+    for (id, name, tab, on, f) in rows {
+        if tab == Tab::Activity && s.org.is_none() {
+            continue;
+        }
+        if s.tab == tab {
+            r.row(toggle_item(id, t, name, on).opacity(0.5).cursor_default());
+            continue;
+        }
+        r.row(toggle(
+            toggle_item(id, t, name, on),
+            cx,
+            move |this, _, cx| this.update_prefs(f, cx),
+        ));
+    }
+    r.sep();
+    r.row(toggle(
+        toggle_item(
+            "cx-tab-vaults",
+            t,
+            "Personal vault in its own tab",
+            s.prefs.vault_tabs,
+        ),
+        cx,
+        |this, _, cx| this.update_prefs(|p| p.vault_tabs = !p.vault_tabs, cx),
+    ));
+    r.row(act(
+        item("cx-tab-order", t, "reset", tr("Default order"), None, false),
+        cx,
+        |this, _, cx| this.update_prefs(|p| p.tab_order.clear(), cx),
+    ));
+    r.menu
+}
+
 fn cal_mine_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     use super::agenda::Solo;
     let mut r = Rows::new(t);
