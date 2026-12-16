@@ -4022,3 +4022,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   ouvre la saisie du code) ; Face ID / empreinte (BiometricPrompt, LocalAuthentication : non
   proposés tant que le code natif n'existe pas) ; le secret du PIN du téléphone n'est pas encore
   scellé par le système (Keystore / Keychain), seulement dans le stockage privé de l'appli.
+- **D-293 (16/12/2026, demandes de 17:01 à 17:42, maquette 86 validée à 17:22) — Barre latérale
+  du calendrier dans l'ordre choisi, synchro en couleur, Stack, 0.5.1.** Calendars réunit les
+  calendriers Cleis puis chaque compte et ses calendriers (`agenda_org::calendars_section`,
+  `outside::account_rows` ; le ⟳ des comptes passe dans sa tête) ; plus de tête Accounts.
+  Glisser une personne ou un groupe (poignée au survol, `dnd::DraggedSide`, `side_drop`) change
+  `people` / `groups`, donc l'ordre de Split view ; glisser une tête change
+  `CalendarPrefs::side_order` (`side_order`, `side_head`). « only » à gauche de la croix ;
+  retirer la personne montrée seule l'éteint. Le filtre porte une marque (`cal-filter-mark`)
+  quand Events ou Tasks est décoché (16/12 : l'utilisateur ne voyait plus ses événements,
+  Events décoché sans signe). Crayon de la barre latérale retiré (lecture / écriture seulement
+  dans Settings › Accounts, 17:18). Messages de synchro : `Session::toast_tone` (vert « Devices
+  synced », « Server synced » par `server_sync_wanted`, rouge l'erreur), les autres gris.
+  Stack : Private à part (28 px, trait, teinte), repli animé des sections et des pages
+  (`fold_section`, `toggle_node` marque `fold-tree-kids-…`). Flèche d'une ligne dépliable :
+  fond gris pâle au survol, plus de contour (`ui::fold_slot`). Croix d'étiquette dans la zone
+  de survol de la puce (marge négative). Split view : bande de 6 px entre deux volets
+  (`PANE_GAP`), molette de côté quand le volet sous le pointeur ne défile plus (poignées par
+  volet `MONTH_KEYS`, `HOURS_KEYS`). Barre de défilement : `track_active` = `track_hover`.
+  Time scale 60 par défaut (`time_scale`, l'ancien `scale` de la 0.5.0 n'est plus lu). Into et
+  Its folders retirés (menu en double). Publication aux membres : un événement d'un
+  calendrier absent de la liste ou éteint n'est plus publié (« Anouk OFF » sous Stéphane sur un
+  Mac neuf, 17:37).
+  En suspens : vérifier chez Stéphane, après la 0.5.1, que ces jours disparaissent ; sinon ce
+  sont des copies gardées dans Cleis (`Event::kept`) à effacer chez lui.

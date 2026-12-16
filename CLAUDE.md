@@ -933,4 +933,9 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   Essais : `app.pair_beacon_to` (ordinateur) / `app.pair_port` (téléphone) vers 127.0.0.1, les
   minuteurs d'interface avancés par `advance_clock` ; démo `--menu add-phone|add-phone-asking`,
   téléphone `--pair typing|asking|added`.
+- Barre latérale du calendrier (D-293) : `agenda_org::calendars_section` (Cleis + comptes),
+  `people_section`, `outside::subs_section`, dans l'ordre `agenda_org::side_order` ; un glisser
+  passe par `dnd::DraggedSide` et `side_drop`. Messages de synchro : `Session::toast_tone(texte,
+  ok)` (gardé tant que `toast` est ce texte) ; démo `--menu toast-synced|toast-failed`, `--cal
+  split-month`. Volets de Split view : poignées `MONTH_KEYS` / `HOURS_KEYS` par rang.
 

@@ -1,5 +1,13 @@
 # Cleis — état
 
+## 16/12/2026 soir — 0.5.1 (D-292, D-293)
+0.5.0 publiée. 0.5.1 : téléphone ajouté depuis l'ordinateur (85a), lot 86 (barre latérale du
+calendrier dans l'ordre choisi, Accounts dans Calendars, synchro en couleur, Stack, flèche,
+croix), corrections de 17:01 (Split view, barre de défilement, Time scale 60, Into / Its
+folders, crayon). Construction lancée sur accord de 17:42 (« construit la 0.5.1 »).
+Ensuite : le téléphone (caméra Android pour le QR, Face ID / empreinte, secret du PIN dans le
+Keystore, essai réel PC ↔ téléphone sur le Wi-Fi).
+
 ## 16/12/2026 — 0.5.0 (D-289 à D-292)
 Demandes de 11:03 à 15:22 et lot 84 (maquettes validées) codés : + New dans les onglets, clic
 droit sur les onglets, Sync devices | Sync server, flèche au survol, période en menu et Split
