@@ -1139,6 +1139,12 @@ pub struct Moves(std::cell::RefCell<std::collections::HashMap<String, Way>>);
 pub type Way = ([f32; 2], [f32; 2]);
 
 impl Moves {
+    /// `key` set off again from `from` (16/12/2026: a side window that comes back grows from
+    /// its edge, not from the width it had when it left).
+    pub fn start(&self, key: &str, from: [f32; 2]) {
+        self.0.borrow_mut().insert(key.to_owned(), (from, from));
+    }
+
     /// The way of `key`, now heading for `to`: (from, to).
     pub fn track(&self, key: &str, to: [f32; 2]) -> ([f32; 2], [f32; 2]) {
         let mut m = self.0.borrow_mut();

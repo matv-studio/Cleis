@@ -75,7 +75,7 @@ pub struct AgendaUi {
     pub detail: Option<Detail>,
     /// The day under the pointer (its head, its body): its "+" shows in its top right corner
     /// (30/11/2026).
-    pub hover_day: std::collections::BTreeSet<(i64, bool)>,
+    pub hover_day: std::collections::BTreeSet<(i64, u8)>,
     /// The box adding a subtask to it.
     pub subtask: Option<(Entity<InputState>, Subscription)>,
     /// Mockup 81c-A: the opened card's boxes (title, notes, place), made by `ensure_detail_boxes`.
@@ -1745,9 +1745,15 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                 Some(d) if card => d.into_any_element(),
                 _ => panel(s, t, window, cx).into_any_element(),
             };
+            // The contents at their width from the start, the window cut around them while it
+            // glides (16/12/2026: they were squeezed, as if coming in backwards).
             let el = crate::ui::move_to(
                 "cal-panel",
-                div().h_full().flex_none().overflow_hidden().child(inner),
+                div()
+                    .h_full()
+                    .flex_none()
+                    .overflow_hidden()
+                    .child(div().h_full().flex_none().w(px(w)).child(inner)),
                 way,
                 |d, w, _| d.w(px(w)),
             );
@@ -2715,6 +2721,10 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .on_click(cx.listener(|this, _, _, cx| {
                             if this.session().is_some_and(|s| s.prefs.calendar.panel) {
                                 this.mark_leaving("cal-panel", cx);
+                            } else if let Some(s) = this.session() {
+                                // 16/12/2026: it comes in from its edge (it grew back from the
+                                // width it had when it left: backwards).
+                                s.agenda.moves.start("cal-panel", [0., 0.]);
                             }
                             this.calendar_prefs(|p| p.panel = !p.panel, cx)
                         }))
@@ -3313,18 +3323,19 @@ fn lanes_area(
     let h = ls.len() as f32 * step + 4.;
     let mut cells = div().absolute().inset_0().flex();
     for (i, &day) in days.iter().enumerate() {
+        // 16/12/2026 (user's request): no line under the band, and the day's "+" shown over it
+        // too (its own id: two elements of one id with `on_hover` answer each other).
         cells = cells.child(
-            drop_cell(div().h_full(), t, day, cx)
-                .when(i + 1 < days.len(), |d| d.border_r_1().border_color(t.line)),
+            day_hover_at(
+                drop_cell_as(div().h_full(), format!("dlane-{day}"), t, day, cx),
+                day,
+                2,
+                cx,
+            )
+            .when(i + 1 < days.len(), |d| d.border_r_1().border_color(t.line)),
         );
     }
-    let mut area = div()
-        .relative()
-        .flex_none()
-        .h(px(h))
-        .border_b_1()
-        .border_color(t.line)
-        .child(cells);
+    let mut area = div().relative().flex_none().h(px(h)).child(cells);
     for (li, lane) in ls.into_iter().enumerate() {
         for (it, first, count) in lane {
             // A card's edge dragged or the card moved: it stretches or slides there.
@@ -3355,7 +3366,7 @@ fn day_plus(s: &Session, day: i64, t: &Tokens, cx: &mut Context<CleisApp>) -> im
     let shown = s
         .agenda
         .hover_day
-        .range((day, false)..=(day, true))
+        .range((day, 0)..=(day, 2))
         .next()
         .is_some();
     div()
@@ -3384,6 +3395,16 @@ fn day_hover(
     el: gpui_kit::Stateful<Div>,
     day: i64,
     head: bool,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Stateful<Div> {
+    day_hover_at(el, day, u8::from(head), cx)
+}
+
+/// `part`: 0 the body, 1 the head, 2 the band of the cards over several days.
+fn day_hover_at(
+    el: gpui_kit::Stateful<Div>,
+    day: i64,
+    head: u8,
     cx: &mut Context<CleisApp>,
 ) -> gpui_kit::Stateful<Div> {
     el.on_hover(cx.listener(move |this, over: &bool, _, cx| {
