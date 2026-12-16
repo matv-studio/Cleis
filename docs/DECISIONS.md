@@ -4061,6 +4061,10 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   saisie. Essais : `MobileApp::camera_stand_in`, `computer_qr_read_by_the_camera` ; démo
   `--pair camera`.
   Écartés : ML Kit / Google Code Scanner (services Google, Gradle et code Java dans l'APK).
-  En suspens : essai sur un vrai téléphone et sur l'émulateur (caméra virtuelle) ; Face ID /
+  Émulateur (16/12, 19:00, APK `3445134`) : la question CAMERA s'affiche, la permission
+  donnée la caméra s'ouvre (flux YUV 1280 × 720, livraison des images commencée), sans
+  plantage ; l'écran de l'appli reste noir sur cet émulateur, avec l'APK d'avant aussi
+  (`33d9c79`) : rendu de l'émulateur, pas la caméra.
+  En suspens : essai sur un vrai téléphone (image dans le cadre, QR lu) ; Face ID /
   empreinte (BiometricPrompt demande une classe Java de rappel : petit `classes.dex` à
   construire par `d8`, à décider) ; secret du PIN dans le Keystore (JNI seul possible).

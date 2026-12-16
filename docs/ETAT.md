@@ -7,7 +7,8 @@ croix), corrections de 17:01 (Split view, barre de défilement, Time scale 60, I
 folders, crayon). Construction lancée sur accord de 17:42 (« construit la 0.5.1 »).
 Pendant la construction : caméra du téléphone pour le QR (D-294 : Camera2 du NDK, `rqrr`,
 essai `computer_qr_read_by_the_camera`), non poussée pendant `release.ps1`.
-Ensuite : essai de la caméra sur l'émulateur et un vrai téléphone, Face ID / empreinte, secret
+Émulateur : permission et flux de la caméra vérifiés ; l'émulateur n'affiche plus l'appli (noir,
+même avec l'APK du matin), à regarder. Ensuite : essai de la caméra sur un vrai téléphone, Face ID / empreinte, secret
 du PIN dans le Keystore, essai réel PC ↔ téléphone sur le Wi-Fi.
 
 ## 16/12/2026 — 0.5.0 (D-289 à D-292)
