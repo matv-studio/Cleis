@@ -489,9 +489,9 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
                         .px(px(12.))
                         .py(px(8.))
                         .rounded(RADIUS)
-                        .bg(gpui_kit::rgb(0x3a1f1f))
+                        .bg(t.danger_bg)
                         .text_size(TEXT_SM)
-                        .text_color(gpui_kit::rgb(0xf08a80))
+                        .text_color(t.danger)
                         .child(e)
                         .test_support(),
                 )

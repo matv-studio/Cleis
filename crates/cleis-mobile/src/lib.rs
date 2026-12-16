@@ -11,6 +11,7 @@ pub mod edit;
 pub mod health;
 pub mod item;
 pub mod org;
+pub mod phone;
 pub mod places;
 pub mod settings;
 pub mod swipe;

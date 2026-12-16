@@ -75,5 +75,11 @@ shot item-move --unlocked --open Figma --sheet move
 shot item-history --unlocked --history Figma
 shot search-all --unlocked --search cla
 shot health --unlocked --page health
+shot security --unlocked --page security
+shot appearance --unlocked --page appearance --look light
+shot vault-light --unlocked --look light
+shot item-light --unlocked --open GitHub --look light
+shot contacts-light --unlocked --tab contacts --look light
+shot cal-light --unlocked --tab calendar --look light
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

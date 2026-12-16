@@ -429,20 +429,12 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
                             .px(px(14.))
                             .py(px(10.))
                             .rounded(RADIUS)
-                            .bg(if bad {
-                                gpui_kit::rgb(0x3a1f1f)
-                            } else {
-                                gpui_kit::rgb(0x3a3220)
-                            })
+                            .bg(if bad { t.danger_bg } else { t.warn_bg })
                             .flex()
                             .items_center()
                             .gap(px(8.))
                             .text_size(TEXT_SM)
-                            .text_color(if bad {
-                                gpui_kit::rgb(0xf08a80)
-                            } else {
-                                gpui_kit::rgb(0xf3c969)
-                            })
+                            .text_color(if bad { t.danger } else { t.warn_text })
                             .child(icon("drop", 14., t.danger))
                             .child(div().flex_1().child(text))
                             .test_support(),

@@ -1178,3 +1178,45 @@ fn search_everywhere_and_health(cx: &mut TestAppContext) {
     assert!(has(cx, h, "m-item-health"), "its weakness said on the item");
     let _ = first;
 }
+
+/// 78k Security, 78d Appearance: the phone's own settings, kept beside the vault (never in the
+/// synced preferences); the clipboard's delay said when a password is copied; the light theme;
+/// "Forget this phone" erases the vault and comes back to the first launch.
+#[gpui_kit::test]
+fn phone_settings_and_forget(cx: &mut TestAppContext) {
+    let (dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| w.click("m-tab-More", cx));
+    act(cx, h, |w, cx| w.click("m-more-security", cx));
+    act(cx, h, |w, cx| w.click("m-sec-clear", cx));
+    act(cx, h, |w, cx| w.click("m-clear-1", cx));
+    assert_eq!(app.read_with(cx, |a, _| a.phone.clear_after), Some(60));
+    let kept = std::fs::read_to_string(dir.path().join("demo.cleis.phone.json")).unwrap();
+    assert!(kept.contains("\"clear_after\": 60"));
+    act(cx, h, |w, cx| w.click("m-sec-lock", cx));
+    act(cx, h, |w, cx| w.click("m-lock-2", cx));
+    assert_eq!(app.read_with(cx, |a, _| a.phone.lock_after), Some(300));
+    act(cx, h, |w, cx| w.click("m-sec-secure", cx));
+    assert!(!app.read_with(cx, |a, _| a.phone.secure));
+
+    act(cx, h, |w, cx| w.click("m-sec-back", cx));
+    act(cx, h, |w, cx| w.click("m-more-appearance", cx));
+    act(cx, h, |w, cx| w.click("m-look-2", cx));
+    assert!(app.read_with(cx, |a, _| a.tokens.light));
+    act(cx, h, |w, cx| w.click("m-look-back", cx));
+
+    act(cx, h, |w, cx| w.click("m-tab-Vault", cx));
+    let github = entry(cx, &app, "GitHub");
+    act(cx, h, |w, cx| w.click(format!("m-item-{}", github.id), cx));
+    act(cx, h, |w, cx| w.click("m-copy-pass", cx));
+    let toast = session_of(cx, &app, |s| s.toast.clone().unwrap_or_default());
+    assert!(toast.contains("1 min"), "{toast}");
+
+    act(cx, h, |w, cx| w.click("m-tab-More", cx));
+    act(cx, h, |w, cx| w.click("m-more-security", cx));
+    act(cx, h, |w, cx| w.click("m-sec-forget", cx));
+    act(cx, h, |w, cx| w.click("m-forget-yes", cx));
+    assert!(app.read_with(cx, |a, _| matches!(a.phase, Phase::Welcome(_))));
+    assert!(!dir.path().join("demo.cleis").exists());
+    assert!(!dir.path().join("demo.cleis.phone.json").exists());
+}

@@ -67,6 +67,8 @@ fn main() {
     let hold = value("--hold");
     let history = value("--history");
     let search = value("--search");
+    // `--look light`: the light theme (More › Appearance).
+    let look = value("--look");
     gpui_kit::platform::application()
         .with_assets(cleis_mobile::assets::Assets)
         .run(move |cx| {
@@ -194,6 +196,14 @@ fn main() {
                                     s.orgs =
                                         vec![cleis_mobile::org::OrgLink::demo("Example Studio")];
                                 }
+                                Some("security") => {
+                                    s.tab = Tab::More;
+                                    s.page = Some(cleis_mobile::settings::Page::Security);
+                                }
+                                Some("appearance") => {
+                                    s.tab = Tab::More;
+                                    s.page = Some(cleis_mobile::settings::Page::Appearance);
+                                }
                                 Some("health") => {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Health);
@@ -256,6 +266,10 @@ fn main() {
                     {
                         s.open = Some(id);
                         s.history = true;
+                    }
+                    if look.as_deref() == Some("light") {
+                        app.phone.look = cleis_mobile::phone::Look::Light;
+                        app.apply_look(window, cx);
                     }
                     if let Some(q) = search.clone()
                         && let Some(input) = app.session().map(|s| s.search.clone())

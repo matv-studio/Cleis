@@ -17,9 +17,6 @@ use gpui_kit::{
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// How long a copied secret stays on the clipboard (mockup 78g: "cleared in 30 s").
-pub const CLEAR_AFTER: Duration = Duration::from_secs(30);
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Vault,
@@ -78,6 +75,8 @@ pub enum Sheet {
     Generator,
     Where,
     AddField,
+    /// A choice of the phone's own settings (78k).
+    Phone(crate::phone::Choose),
 }
 
 /// What the Vault shows, chosen in the filters' sheet.
@@ -222,27 +221,43 @@ pub struct MobileApp {
     pub hosts: cleis_places::cloud::CloudHosts,
     /// The sign-in of the place the vault just came from, kept in it once it is open.
     pub pending_secret: Option<crate::places::Secret>,
+    /// This phone's own settings (78k), and since when Cleis has been in the background.
+    pub phone: crate::phone::PhoneSettings,
+    pub away: Option<std::time::Instant>,
 }
 
 impl MobileApp {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let tokens = Tokens::dark(None);
-        apply(&tokens, cx);
+        let phone = crate::phone::load(&path);
+        crate::phone::apply_secure(phone.secure);
         // The first launch (78d): no vault yet on this phone.
-        let (phase, subs) = if path.exists() {
+        let (phase, mut subs) = if path.exists() {
             let (u, sub) = Unlock::new(None, window, cx);
             (Phase::Unlock(u), vec![sub])
         } else {
             (Phase::Welcome(crate::places::Welcome::default()), vec![])
         };
-        Self {
+        // Cleis leaving the screen locks it after the phone's delay (78k); the phone's theme
+        // followed when "As the phone" is chosen.
+        subs.push(
+            cx.observe_window_activation(window, |this, window, cx| this.activation(window, cx)),
+        );
+        subs.push(cx.observe_window_appearance(window, |this, window, cx| {
+            this.apply_look(window, cx);
+            cx.notify();
+        }));
+        let mut me = Self {
             path,
             phase,
-            tokens,
+            tokens: Tokens::dark(None),
             _subs: subs,
             hosts: cleis_places::cloud::CloudHosts::default(),
             pending_secret: None,
-        }
+            phone,
+            away: None,
+        };
+        me.apply_look(window, cx);
+        me
     }
 
     pub fn session(&mut self) -> Option<&mut Session> {
@@ -306,9 +321,6 @@ impl MobileApp {
         let tasks = vault.tasks().unwrap_or_default();
         let today = crate::calendar::local_today();
         let cal = crate::calendar::CalUi::new(today, &prefs);
-        let accent = prefs.accent.clone();
-        self.tokens = Tokens::dark(accent.as_deref());
-        apply(&self.tokens, cx);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let contact_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         for input in [&search, &contact_search] {
@@ -361,6 +373,11 @@ impl MobileApp {
         if let Some(s) = self.session() {
             reload(s);
         }
+        self.apply_look(window, cx);
+        if self.phone.added.is_none() {
+            self.phone.added = Some(cleis_core::now());
+            crate::phone::save(&self.path, &self.phone);
+        }
         self.load_orgs();
         self.place_opened(cx);
         self.sync_ticker(cx);
@@ -402,15 +419,24 @@ impl MobileApp {
         let me = Self::new(self.path.clone(), window, cx);
         self.phase = me.phase;
         self._subs = me._subs;
+        self.tokens = me.tokens;
         cx.notify();
     }
 
-    /// A secret copied, cleared from the clipboard after [`CLEAR_AFTER`] if it is still there.
+    /// A secret copied, cleared from the clipboard after the phone's delay (78k) if it is still
+    /// there.
     pub fn copy(&mut self, text: String, what: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        let clear = self.phone.clear_after.map(Duration::from_secs);
         if let Some(s) = self.session() {
-            s.toast =
-                Some(format!("{what} copied · cleared in {} s", CLEAR_AFTER.as_secs()).into());
+            s.toast = Some(match clear {
+                Some(d) => format!(
+                    "{what} copied · cleared in {}",
+                    crate::phone::clear_text(Some(d.as_secs()))
+                )
+                .into(),
+                None => format!("{what} copied").into(),
+            });
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -424,8 +450,9 @@ impl MobileApp {
                 cx.notify();
             })
             .ok();
+            let Some(clear) = clear else { return };
             cx.background_executor()
-                .timer(CLEAR_AFTER.saturating_sub(Duration::from_millis(2200)))
+                .timer(clear.saturating_sub(Duration::from_millis(2200)))
                 .await;
             cx.update(|cx| {
                 if cx.read_from_clipboard().and_then(|c| c.text()).as_deref() == Some(&text) {
@@ -638,7 +665,7 @@ impl Render for MobileApp {
         match &self.phase {
             Phase::Welcome(w) => root.child(crate::places::welcome_screen(w, &t, cx)),
             Phase::Unlock(u) => root.child(unlock_screen(u, &t, cx)),
-            Phase::Main(s) => root.child(main_screen(s, &t, window, cx)),
+            Phase::Main(s) => root.child(main_screen(s, &self.phone, &t, window, cx)),
         }
     }
 }
@@ -709,7 +736,13 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
         )
 }
 
-fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<MobileApp>) -> Div {
+fn main_screen(
+    s: &Session,
+    phone: &crate::phone::PhoneSettings,
+    t: &Tokens,
+    window: &mut Window,
+    cx: &mut Context<MobileApp>,
+) -> Div {
     let item_open = s.open.and_then(|id| s.entries.iter().find(|e| e.id == id));
     let contact_open = s
         .contact_open
@@ -756,7 +789,13 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
             Some(crate::settings::Page::Health) => {
                 crate::health::health_screen(s, t, cx).into_any_element()
             }
-            None => more_screen(s, t, cx).into_any_element(),
+            Some(crate::settings::Page::Security) => {
+                crate::phone::security_screen(phone, t, cx).into_any_element()
+            }
+            Some(crate::settings::Page::Appearance) => {
+                crate::phone::appearance_screen(phone, t, cx).into_any_element()
+            }
+            None => more_screen(s, phone, t, cx).into_any_element(),
         },
         (tab, _) => empty_tab(tab, t).into_any_element(),
     };
@@ -768,7 +807,7 @@ fn main_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Mo
         .child(bottom(s, thin, t, cx))
         .when_some(s.sheet, |d, sheet| match sheet {
             Sheet::Hold(row) => d.child(crate::item::hold_layer(s, row, t, cx)),
-            _ => d.child(sheet_layer(s, sheet, t, cx)),
+            _ => d.child(sheet_layer(s, phone, sheet, t, cx)),
         })
         .when_some(s.toast.clone(), |d, msg| {
             d.child(
@@ -971,14 +1010,14 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
                         .px(px(12.))
                         .py(px(8.))
                         .rounded(RADIUS)
-                        .bg(gpui_kit::rgb(0x3a3220))
+                        .bg(t.warn_bg)
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .text_size(TEXT_SM)
-                        .text_color(gpui_kit::rgb(0xf3c969))
+                        .text_color(t.warn_text)
                         .cursor_pointer()
-                        .child(icon("cloud", 14., gpui_kit::rgb(0xf3c969).into()))
+                        .child(icon("cloud", 14., t.warn_text))
                         .child("Not synced · changes kept on this phone")
                         .on_click(cx.listener(|this, _, _, cx| this.sync_now(cx)))
                         .test_support(),
@@ -1092,144 +1131,135 @@ fn empty_tab(tab: Tab, t: &Tokens) -> Div {
         .child(div().text_color(t.faint).child(tab.label()))
 }
 
-fn more_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+fn more_screen(
+    s: &Session,
+    phone: &crate::phone::PhoneSettings,
+    t: &Tokens,
+    cx: &mut Context<MobileApp>,
+) -> Div {
+    use crate::settings::Page;
+    use crate::ui;
+    let sync_value = s.kept_at.as_ref().map_or("Off".to_owned(), |p| {
+        if p.last_error.is_some() {
+            "Not synced".to_owned()
+        } else {
+            p.cloud.storage().to_owned()
+        }
+    });
+    let mut orgs = ui::group(t);
+    for (i, o) in s.orgs.iter().enumerate() {
+        orgs = orgs.child(
+            ui::line(
+                &format!("m-more-org-{i}"),
+                "building",
+                &o.m.name,
+                Some(crate::org::line_label(o).to_string()),
+                true,
+                t,
+            )
+            .on_click(go_page(Page::Org(i), cx))
+            .test_support(),
+        );
+    }
     div()
         .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
         .child(
             div()
                 .px(px(18.))
                 .pt(px(14.))
-                .pb(px(12.))
+                .pb(px(2.))
                 .text_size(TITLE)
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child("More"),
         )
-        .children(s.orgs.iter().enumerate().map(|(i, o)| {
+        .child(
             div()
-                .id(SharedString::from(format!("m-more-org-{i}")))
-                .mx(px(14.))
-                .mb(px(10.))
-                .h(px(50.))
-                .px(px(14.))
-                .rounded(RADIUS)
-                .bg(t.surface)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .cursor_pointer()
-                .child(icon("building", 16., t.text))
-                .child(div().flex_1().truncate().child(o.m.name.clone()))
+                .id("m-more-body")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .pb(px(14.))
                 .child(
-                    div()
-                        .text_size(TEXT_SM)
-                        .text_color(if o.error.is_some() || o.ask.is_some() {
-                            t.danger
-                        } else {
-                            t.faint
-                        })
-                        .child(crate::org::line_label(o)),
+                    ui::group(t).child(
+                        ui::line("m-more-health", "shield", "Health", None, true, t)
+                            .border_b_0()
+                            .on_click(go_page(Page::Health, cx))
+                            .test_support(),
+                    ),
                 )
-                .child(icon("chevronR", 13., t.faint))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set(cx, |s| s.page = Some(crate::settings::Page::Org(i)))
-                }))
-                .test_support()
-        }))
-        .child(
-            div()
-                .id("m-more-health")
-                .mx(px(14.))
-                .mb(px(10.))
-                .h(px(50.))
-                .px(px(14.))
-                .rounded(RADIUS)
-                .bg(t.surface)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .cursor_pointer()
-                .child(icon("shield", 16., t.text))
-                .child(div().flex_1().child("Health"))
-                .child(icon("chevronR", 13., t.faint))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set(cx, |s| s.page = Some(crate::settings::Page::Health));
-                    this.check_leaks(cx);
-                }))
-                .test_support(),
-        )
-        .child(
-            div()
-                .id("m-more-sync")
-                .mx(px(14.))
-                .mb(px(10.))
-                .h(px(50.))
-                .px(px(14.))
-                .rounded(RADIUS)
-                .bg(t.surface)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .cursor_pointer()
-                .child(icon("sync", 16., t.text))
-                .child(div().flex_1().child("Sync"))
                 .child(
-                    div()
-                        .text_size(TEXT_SM)
-                        .text_color(
-                            if s.kept_at.as_ref().is_some_and(|p| p.last_error.is_some()) {
-                                t.danger
-                            } else {
-                                t.faint
-                            },
+                    ui::group(t)
+                        .child(
+                            ui::line(
+                                "m-more-security",
+                                "lock",
+                                "Security",
+                                Some(crate::phone::lock_text(phone.lock_after)),
+                                true,
+                                t,
+                            )
+                            .on_click(go_page(Page::Security, cx))
+                            .test_support(),
                         )
-                        .child(s.kept_at.as_ref().map_or("Off", |p| p.cloud.storage())),
+                        .child(
+                            ui::line("m-more-sync", "sync", "Sync", Some(sync_value), true, t)
+                                .on_click(go_page(Page::Sync, cx))
+                                .test_support(),
+                        )
+                        .child(
+                            ui::line(
+                                "m-more-appearance",
+                                "palette",
+                                "Appearance",
+                                Some(phone.look.label().to_owned()),
+                                true,
+                                t,
+                            )
+                            .on_click(go_page(Page::Appearance, cx))
+                            .test_support(),
+                        )
+                        .child(
+                            ui::line("m-more-swipe", "arrowR", "Swipe actions", None, true, t)
+                                .border_b_0()
+                                .on_click(go_page(Page::Swipe, cx))
+                                .test_support(),
+                        ),
                 )
-                .child(icon("chevronR", 13., t.faint))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set(cx, |s| s.page = Some(crate::settings::Page::Sync))
-                }))
-                .test_support(),
+                .when(!s.orgs.is_empty(), |d| d.child(orgs))
+                .child(
+                    ui::group(t).child(
+                        div()
+                            .id("m-lock")
+                            .h(px(50.))
+                            .px(px(14.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .cursor_pointer()
+                            .text_color(t.danger)
+                            .child(icon("lock", 16., t.danger))
+                            .child("Lock Cleis")
+                            .on_click(cx.listener(|this, _, window, cx| this.lock(window, cx)))
+                            .test_support(),
+                    ),
+                ),
         )
-        .child(
-            div()
-                .id("m-more-swipe")
-                .mx(px(14.))
-                .mb(px(10.))
-                .h(px(50.))
-                .px(px(14.))
-                .rounded(RADIUS)
-                .bg(t.surface)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .cursor_pointer()
-                .child(icon("arrowR", 16., t.text))
-                .child(div().flex_1().child("Swipe actions"))
-                .child(icon("chevronR", 13., t.faint))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set(cx, |s| s.page = Some(crate::settings::Page::Swipe))
-                }))
-                .test_support(),
-        )
-        .child(
-            div()
-                .id("m-lock")
-                .mx(px(14.))
-                .h(px(50.))
-                .px(px(14.))
-                .rounded(RADIUS)
-                .bg(t.surface)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .cursor_pointer()
-                .child(icon("lock", 16., t.text))
-                .child("Lock Cleis")
-                .on_click(cx.listener(|this, _, window, cx| this.lock(window, cx)))
-                .test_support(),
-        )
+}
+
+/// A page of More opened (Health asks the leaks not known yet).
+fn go_page(
+    p: crate::settings::Page,
+    cx: &mut Context<MobileApp>,
+) -> impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static {
+    cx.listener(move |this, _, _, cx| {
+        this.set(cx, |s| s.page = Some(p));
+        if p == crate::settings::Page::Health {
+            this.check_leaks(cx);
+        }
+    })
 }
 
 /// The tab bar, then (on a list) the two thin buttons: the place and the filters (78f).
@@ -1256,6 +1286,22 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set(cx, |s| {
+                        // The tab shown tapped again: back to its first screen.
+                        if s.tab == tab && s.edit.is_none() && s.form.is_none() {
+                            match tab {
+                                Tab::Vault => {
+                                    s.open = None;
+                                    s.history = false;
+                                }
+                                Tab::Contacts => s.contact_open = None,
+                                Tab::Calendar => {
+                                    s.cal.open = None;
+                                    s.cal.my_tasks = None;
+                                }
+                                Tab::More => s.page = None,
+                                Tab::Library => {}
+                            }
+                        }
                         s.tab = tab;
                         s.sheet = None;
                     })
@@ -1386,6 +1432,7 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
 
 fn sheet_layer(
     s: &Session,
+    phone: &crate::phone::PhoneSettings,
     sheet: Sheet,
     t: &Tokens,
     cx: &mut Context<MobileApp>,
@@ -1416,6 +1463,7 @@ fn sheet_layer(
             None => div().into_any_element(),
         },
         Sheet::Hold(_) => div().into_any_element(),
+        Sheet::Phone(c) => crate::phone::choose_sheet(phone, c, t, cx).into_any_element(),
     };
     div()
         .absolute()
@@ -1445,6 +1493,7 @@ fn sheet_layer(
                         Sheet::Where => "m-sheet-where",
                         Sheet::AddField => "m-sheet-add-field",
                         Sheet::Hold(_) => "m-sheet-hold",
+                        Sheet::Phone(_) => "m-sheet-phone",
                     }))
                     .occlude()
                     .rounded_t(px(22.))

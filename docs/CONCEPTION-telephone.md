@@ -250,6 +250,16 @@ sur téléphone).
 - Health (78d, 16/12) : `health.rs` ; quatre tuiles, la première non vide choisie d'office ;
   mot de passe partagé sur une ligne ; fuites demandées à Have I Been Pwned (préfixe SHA-1)
   quand l'ordinateur a allumé la vérification ; problèmes ignorés sur l'ordinateur ignorés ici.
+- More (78d, 78k, 16/12) : groupes Health · Security, Sync, Appearance, Swipe actions ·
+  organisations · Lock Cleis ; toucher l'onglet montré ramène à son premier écran. Réglages
+  propres au téléphone dans `<coffre>.phone.json` (`phone.rs`, jamais dans `Preferences`) :
+  verrouillage après 0, 1, 5, 15 min en arrière-plan ou jamais (`observe_window_activation`),
+  presse-papiers vidé après 30 s, 1, 2 min ou jamais, masqué du sélecteur d'applis et des
+  captures (Android : `FLAG_SECURE` par `AndroidApp::set_window_flags`, un seul interrupteur
+  car le même drapeau fait les deux), thème Dark / Light / As the phone (`Tokens::light`),
+  Forget this phone (coffre et fichiers voisins effacés, premier lancement). « Open with » reste
+  le mot de passe : l'empreinte demande du code Java (BiometricPrompt), comme le remplissage
+  par le système, le widget et les noms sur les appels (lot natif).
 - À faire : code scanné depuis l'ordinateur (version 0.5), Join an organization par une
   invitation (coffre neuf), Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,

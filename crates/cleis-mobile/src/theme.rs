@@ -33,6 +33,11 @@ pub struct Tokens {
     /// The accent made readable as text on the dark ground (a dark accent lightened).
     pub accent_text: Hsla,
     pub scrim: Hsla,
+    /// A warning's ground and text (offline, a weak password), a danger's ground (a leak).
+    pub warn_bg: Hsla,
+    pub warn_text: Hsla,
+    pub danger_bg: Hsla,
+    pub light: bool,
 }
 
 fn c(v: Rgba) -> Hsla {
@@ -64,6 +69,42 @@ impl Tokens {
                 ..accent
             },
             scrim: gpui_kit::hsla(0., 0., 0., 0.55),
+            warn_bg: c(rgb(0x3a3220)),
+            warn_text: c(rgb(0xf3c969)),
+            danger_bg: c(rgb(0x3a1f1f)),
+            light: false,
+        }
+    }
+
+    /// The charter's light theme (as the computer's).
+    pub fn light(accent: Option<&str>) -> Self {
+        let accent = accent
+            .and_then(parse_hex)
+            .or_else(|| parse_hex(cleis_core::settings::DEFAULT_ACCENT))
+            .unwrap_or_else(|| c(rgb(0x494a6a)));
+        Self {
+            bg: c(rgb(0xf4f4f4)),
+            surface: c(rgb(0xffffff)),
+            raised: c(rgb(0xffffff)),
+            hover: c(rgb(0xececec)),
+            line: c(rgb(0xe6e6e6)),
+            line_strong: c(rgb(0xd4d4d4)),
+            text: c(rgb(0x1a1a1a)),
+            muted: c(rgb(0x626262)),
+            faint: c(rgb(0x767676)),
+            danger: c(rgb(0xb3261e)),
+            success: c(rgb(0x1b7a4b)),
+            accent,
+            accent_soft: accent.opacity(0.16),
+            accent_text: Hsla {
+                l: accent.l.min(0.38),
+                ..accent
+            },
+            scrim: gpui_kit::hsla(0., 0., 0., 0.32),
+            warn_bg: c(rgb(0xfbefd9)),
+            warn_text: c(rgb(0x8a5300)),
+            danger_bg: c(rgb(0xfdeceb)),
+            light: true,
         }
     }
 }
@@ -94,7 +135,15 @@ pub fn parse_hex(s: &str) -> Option<Hsla> {
 /// desktop app's `theme::apply` does.
 pub fn apply(t: &Tokens, cx: &mut gpui_kit::App) {
     use gpui_kit::component::theme::{Theme, ThemeMode};
-    Theme::change(ThemeMode::Dark, None, cx);
+    Theme::change(
+        if t.light {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        },
+        None,
+        cx,
+    );
     let th = Theme::global_mut(cx);
     th.font_family = FONT.into();
     th.font_size = TEXT_MD;

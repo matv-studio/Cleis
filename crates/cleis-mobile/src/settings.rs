@@ -17,13 +17,19 @@ pub enum Page {
     /// The tabs and their actions.
     Swipe,
     /// One tab's actions, one side (`right`: those uncovered by a swipe right).
-    SwipeTab { tab: &'static str, right: bool },
+    SwipeTab {
+        tab: &'static str,
+        right: bool,
+    },
     /// More › Sync: where the vault is kept (78d).
     Sync,
     /// More › an organization (its rank in `Session::orgs`).
     Org(usize),
     /// More › Health (78d).
     Health,
+    /// More › Security, Appearance (78k, 78d): this phone's own settings.
+    Security,
+    Appearance,
 }
 
 impl MobileApp {
