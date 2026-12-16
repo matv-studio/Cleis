@@ -1,13 +1,14 @@
 # Cleis — état
 
-## 16/12/2026 — 0.5.0 en préparation (D-289 à D-291)
-Demandes de 11:03 à 14:36 et lot 84 (maquettes validées) codés : + New dans les onglets, clic
+## 16/12/2026 — 0.5.0 (D-289 à D-292)
+Demandes de 11:03 à 15:22 et lot 84 (maquettes validées) codés : + New dans les onglets, clic
 droit sur les onglets, Sync devices | Sync server, flèche au survol, période en menu et Split
 view, Time scale, Settings › Accounts (Default, contacts des comptes), transfert de My calendar
 et de Team planning, calendriers Cleis, Settings › Calendar refait, recherche du calendrier
-retirée. Essais : e2e, cloud, org verts. Reste avant la version : notes, `check.ps1`, accord de
-l'utilisateur ; l'approbation d'un téléphone depuis l'ordinateur n'a pas de maquette (à
-demander).
+retirée, partage d'un calendrier de compte au clic droit, groupe replié qui ferme l'élément,
+trait des noms (D-292). Construction de la 0.5.0 lancée (accord de 13:03 et 15:38).
+Ensuite : le téléphone ajouté depuis l'ordinateur (maquette 85a validée à 15:35 ; QR corrigé),
+pour la version suivante.
 
 ## 15/12/2026 soir — 0.4.9 (D-283, D-284)
 0.4.8 publiée. 0.4.9 : demandes de 17:01 et de 17:46 (D-283 : boîte partagée sans calendriers,

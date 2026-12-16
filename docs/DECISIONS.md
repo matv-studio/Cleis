@@ -3996,3 +3996,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   En suspens : approbation d'un téléphone depuis l'ordinateur (code scanné, version 0.5 du
   téléphone) sans maquette côté ordinateur ; partage d'un calendrier de compte encore réglé
   dans Settings (pas de clic droit sur ses lignes).
+- **D-292 (16/12/2026, demande de 15:22, maquette 85a validée à 15:35) — Partage d'un calendrier
+  de compte au clic droit ; groupe replié ; trait des noms ; téléphone ajouté.**
+  Ce que les membres voient d'un calendrier de compte se règle par son clic droit (What members
+  see…, `cx-out-share`, ouvre le menu de partage), plus dans Settings › Calendar. Replier un
+  groupe « même nom » du Vault ou des Contacts ferme l'élément ouvert s'il est dans ce groupe
+  (`deselect`), puis replie. Le trait pointillé d'un nom tapé sur place (`ui::in_place`)
+  commence sous le texte (12 px), plus au bord de la boîte.
+  Téléphone (85a) : Settings › Devices › Add a phone montre un code de 16 caractères (et son QR)
+  valable 5 minutes pour un téléphone ; le téléphone trouve l'ordinateur sur le Wi-Fi, les deux
+  montrent trois mots, l'ordinateur approuve ; le coffre part chiffré pour une clé propre au
+  téléphone, avec la place où il est gardé. Codé après la 0.5.0 (demande de 15:38 : la version
+  d'abord), pour la version suivante.
