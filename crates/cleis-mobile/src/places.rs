@@ -131,7 +131,7 @@ pub fn save(vault: &Path, p: &Place) {
     }
 }
 
-fn write_atomic(to: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(to: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = beside(to, ".part");
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, to).map_err(|e| e.to_string())
@@ -172,6 +172,8 @@ pub struct Welcome {
     pub browse: Option<Box<Browse>>,
     /// "Join an organization" with an invitation (a new vault, 78d).
     pub join: Option<Box<crate::join::JoinForm>>,
+    /// "Add this phone" from a computer (85a): the code typed.
+    pub pair: Option<Box<crate::pairing::PairForm>>,
 }
 
 /// A OneDrive's folders browsed to find the vault a computer keeps in a folder of its own
@@ -680,7 +682,8 @@ impl MobileApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (u, sub) = Unlock::new(note.map(Into::into), window, cx);
+        let (mut u, sub) = Unlock::new(note.map(Into::into), window, cx);
+        u.set_pin(crate::pairing::pin_path(&self.path).exists(), window, cx);
         self.phase = Phase::Unlock(u);
         self._subs.push(sub);
         cx.notify();
@@ -778,6 +781,9 @@ pub fn welcome_screen(
     if let Some(b) = &w.browse {
         return crate::join::browse_screen(b, w.error.clone(), t, cx);
     }
+    if let Some(f) = &w.pair {
+        return crate::pairing::pair_screen(f, t, cx);
+    }
     use gpui_kit::{TestSupportExt, div, px};
     let button = |id: &'static str, label: String| {
         div()
@@ -810,8 +816,22 @@ pub fn welcome_screen(
                 .test_support(),
         )
         .child(div().text_color(t.muted).child(tr(
-            "Open the vault your computers sync. It stays sealed on this phone.",
+            "On the computer: Settings › Devices › Add a phone. Scan the code it shows.",
         )))
+        .child(crate::pairing::camera_box(t, cx))
+        .child(
+            div()
+                .id("m-pair-type")
+                .py(px(4.))
+                .flex()
+                .justify_center()
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .text_color(t.accent_text)
+                .cursor_pointer()
+                .child(tr("Type the code instead"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_pair(window, cx)))
+                .test_support(),
+        )
         .child(div().flex_1());
     if let Some(c) = w.waiting {
         d = d

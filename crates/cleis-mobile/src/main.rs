@@ -62,6 +62,8 @@ fn main() {
     let waiting = flag("--waiting");
     // `--join` (first launch: Join an organization), `--conflict <item>` (78k Changed twice).
     let join = flag("--join");
+    // `--pair typing|asking|added` (85a: this phone added from a computer).
+    let pair = value("--pair");
     let conflict = value("--conflict");
     let conflict_open = flag("--conflict-open");
     // The Vault (78a, 78b, 78g): `--edit <item>` (its form), `--new-item`, `--hold <item>` (the
@@ -99,6 +101,9 @@ fn main() {
                     }
                     if join {
                         app.open_join(window, cx);
+                    }
+                    if let Some(p) = pair.as_deref() {
+                        app.pair_demo(p, window, cx);
                     }
                     if unlocked
                         && let Ok(v) = cleis_store::LockedVault::open(&path)

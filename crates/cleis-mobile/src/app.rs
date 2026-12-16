@@ -129,6 +129,8 @@ pub struct Unlock {
     pub key: bool,
     /// The recovery key typed rather than the password.
     pub recovery: bool,
+    /// This phone's PIN asked rather than the password (85a).
+    pub pin: bool,
 }
 
 impl Unlock {
@@ -156,9 +158,21 @@ impl Unlock {
                 note,
                 key: false,
                 recovery: false,
+                pin: false,
             },
             sub,
         )
+    }
+
+    /// The PIN asked (or the password again).
+    pub fn set_pin(&mut self, pin: bool, window: &mut Window, cx: &mut Context<MobileApp>) {
+        self.pin = pin;
+        self.recovery = false;
+        self.password.update(cx, |i, cx| {
+            i.set_value("", window, cx);
+            i.set_masked(true, window, cx);
+            i.set_placeholder(if pin { tr("PIN") } else { tr("Password") }, window, cx);
+        });
     }
 }
 
@@ -240,6 +254,8 @@ pub enum Phase {
     /// The first launch: a vault opened from its place (78d).
     Welcome(crate::places::Welcome),
     Unlock(Unlock),
+    /// Just added from a computer (85a): how it opens, to choose.
+    Added(Box<crate::pairing::Added>),
     Main(Box<Session>),
 }
 
@@ -261,6 +277,10 @@ pub struct MobileApp {
     ticker: bool,
     /// Keeps the keyboard's keys when no field has them: Android's back (escape) goes back.
     pub focus: gpui_kit::FocusHandle,
+    /// Where the computers' beacons are listened for (Add this phone, 85a; another in the tests).
+    pub pair_port: u16,
+    /// The cost of this phone's PIN (cheap in the tests).
+    pub pin_kdf: seamline_crypto::KdfParams,
 }
 
 impl MobileApp {
@@ -272,6 +292,7 @@ impl MobileApp {
         let (phase, mut subs) = if path.exists() {
             let (mut u, sub) = Unlock::new(None, window, cx);
             u.key = crate::places::opens_with_key(&path);
+            u.set_pin(crate::pairing::pin_path(&path).exists(), window, cx);
             (Phase::Unlock(u), vec![sub])
         } else {
             (Phase::Welcome(crate::places::Welcome::default()), vec![])
@@ -297,6 +318,8 @@ impl MobileApp {
             area: (0., 0.),
             ticker: false,
             focus: cx.focus_handle(),
+            pair_port: cleis_places::pair::BEACON_PORT,
+            pin_kdf: seamline_crypto::KdfParams::default(),
         };
         me.apply_look(window, cx);
         me
@@ -305,7 +328,7 @@ impl MobileApp {
     pub fn session(&mut self) -> Option<&mut Session> {
         match &mut self.phase {
             Phase::Main(s) => Some(s),
-            Phase::Unlock(_) | Phase::Welcome(_) => None,
+            Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => None,
         }
     }
 
@@ -318,11 +341,21 @@ impl MobileApp {
             return;
         }
         let pw = u.password.read(cx).value().to_string();
-        let (key, recovery) = (u.key, u.recovery);
+        let (key, recovery, pin) = (u.key, u.recovery, u.pin && !u.key);
         u.busy = true;
         u.error = None;
         let path = self.path.clone();
         cx.notify();
+        if pin {
+            let task = cx.background_spawn(async move { crate::pairing::open_pin(&path, &pw) });
+            cx.spawn_in(window, async move |this, cx| {
+                let result = task.await;
+                this.update_in(cx, |this, window, cx| this.pin_tried(result, window, cx))
+                    .ok();
+            })
+            .detach();
+            return;
+        }
         let task = cx.background_spawn(async move {
             if key {
                 return crate::places::open_with_key(&path)
@@ -599,7 +632,7 @@ impl MobileApp {
     pub fn go_back(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
         match &mut self.phase {
             Phase::Welcome(w) => {
-                if w.join.take().is_some() {
+                if w.join.take().is_some() || w.pair.take().is_some() {
                     cx.notify();
                     return true;
                 }
@@ -609,7 +642,7 @@ impl MobileApp {
                 }
                 return false;
             }
-            Phase::Unlock(_) => return false,
+            Phase::Unlock(_) | Phase::Added(_) => return false,
             Phase::Main(_) => {}
         }
         let Some(s) = self.session() else {
@@ -853,6 +886,7 @@ impl Render for MobileApp {
         match &self.phase {
             Phase::Welcome(w) => root.child(crate::places::welcome_screen(w, &t, cx)),
             Phase::Unlock(u) => root.child(unlock_screen(u, &t, cx)),
+            Phase::Added(a) => root.child(crate::pairing::added_screen(a, &t, cx)),
             Phase::Main(s) => root.child(main_screen(s, &self.phone, &t, window, cx)),
         }
     }
@@ -931,7 +965,26 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 .on_click(cx.listener(|this, _, window, cx| this.unlock(window, cx)))
                 .test_support(),
         )
-        .when(!u.key, |d| {
+        .when(u.pin && !u.key, |d| {
+            d.child(
+                div()
+                    .id("m-use-password")
+                    .py(px(6.))
+                    .text_size(TEXT_SM)
+                    .text_color(t.faint)
+                    .cursor_pointer()
+                    .child(tr("Use the password"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Phase::Unlock(u) = &mut this.phase {
+                            u.error = None;
+                            u.set_pin(false, window, cx);
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+        })
+        .when(!u.key && !u.pin, |d| {
             d.child(
                 div()
                     .id("m-use-recovery")

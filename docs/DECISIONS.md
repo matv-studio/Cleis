@@ -4007,4 +4007,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   valable 5 minutes pour un téléphone ; le téléphone trouve l'ordinateur sur le Wi-Fi, les deux
   montrent trois mots, l'ordinateur approuve ; le coffre part chiffré pour une clé propre au
   téléphone, avec la place où il est gardé. Codé après la 0.5.0 (demande de 15:38 : la version
-  d'abord), pour la version suivante.
+  d'abord), pour la version suivante. Échange (`cleis_places::pair`) : code de 80 bits en base32
+  de Crockford ; balises UDP de l'ordinateur vers le port 47633 (identifiant tiré du code, qui
+  ne le révèle pas), le téléphone se connecte en TCP au port qu'elles annoncent (le QR donne
+  l'adresse directement) ; chaque message scellé (AES-GCM) par une clé tirée du code par
+  Argon2id (plancher OWASP) puis HKDF (`derive_master_key`) ; trois mots (liste de 256, non
+  traduits) tirés du hachage de l'échange ; le coffre (copie `copy_to`, ligne du téléphone
+  écrite avant) part par `seal_to` vers la clé X25519 du téléphone, avec la clé qui l'ouvre là
+  (`seal_for_device`) et la place OneDrive / Google Drive et sa connexion ; 20 codes faux et
+  l'ordinateur cesse d'écouter. Téléphone : PIN propre (`derive_pin_key`, fichier
+  `<coffre>.pin`, 5 essais puis le mot de passe) ou le mot de passe ; un coffre sans mot de
+  passe garde sa clé à côté (D-96).
+  En suspens : caméra du téléphone (lecture du QR : API Android par JNI à écrire ; le cadre
+  ouvre la saisie du code) ; Face ID / empreinte (BiometricPrompt, LocalAuthentication : non
+  proposés tant que le code natif n'existe pas) ; le secret du PIN du téléphone n'est pas encore
+  scellé par le système (Keystore / Keychain), seulement dans le stockage privé de l'appli.

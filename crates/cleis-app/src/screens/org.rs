@@ -5976,6 +5976,14 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.agenda.transfer.later = false;
             }
         }
+        // Mockup 85a: Add a phone, its code; a phone asking with its words.
+        "add-phone" | "add-phone-asking" => {
+            if let Some(s) = app.session() {
+                s.add_phone = Some(crate::screens::add_phone::AddPhone::demo(
+                    m == "add-phone-asking",
+                ));
+            }
+        }
         "acc-contacts" => {
             let acc = "camille.martin@example-studio.com";
             let pv = cleis_core::outside::Provider::Microsoft;

@@ -199,7 +199,15 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(icon("laptop", 16., t.text_muted))
+                        .child(icon(
+                            if super::add_phone::is_phone(&d.os) {
+                                "phone"
+                            } else {
+                                "laptop"
+                            },
+                            16.,
+                            t.text_muted,
+                        ))
                         .child(
                             div()
                                 .min_w_0()
@@ -230,7 +238,16 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         .w(px(DEV_ACTION))
                         .flex()
                         .justify_end()
+                        .gap(px(8.))
                         .when(current, |x| x.child(chip(t, Tone::Ok, tr("This device"), true)))
+                        .when(!current && now - d.first_seen < 86_400, |x| {
+                            x.child(
+                                div()
+                                    .id(SharedString::from(format!("device-new-{i}")))
+                                    .child(chip(t, Tone::Ok, tr("New"), false))
+                                    .test_support(),
+                            )
+                        })
                         .when(!current, |x| {
                             x.child(
                                 button(
@@ -258,7 +275,18 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
         .flex_col()
         .gap(px(16.))
         .child(
-            crate::ui::page_heading("Devices"),
+            div()
+                .flex()
+                .items_end()
+                .justify_between()
+                .child(crate::ui::page_heading("Devices"))
+                .child(
+                    button("add-phone-open", t, BtnKind::Primary, false)
+                        .child(icon("plus", 13., gpui_kit::white()))
+                        .child(tr("Add a phone"))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_add_phone(cx)))
+                        .test_support(),
+                ),
         )
         .child(
             section(t)

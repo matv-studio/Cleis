@@ -16,6 +16,7 @@ pub mod item;
 pub mod join;
 pub mod library;
 pub mod org;
+pub mod pairing;
 pub mod phone;
 pub mod places;
 pub mod settings;

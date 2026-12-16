@@ -143,7 +143,7 @@ impl MobileApp {
         match &mut self.phase {
             Phase::Welcome(w) => w.join = Some(Box::new(f)),
             Phase::Main(s) => s.join = Some(f),
-            Phase::Unlock(_) => return,
+            Phase::Unlock(_) | Phase::Added(_) => return,
         }
         focus.update(cx, |i, cx| i.focus(window, cx));
         cx.notify();
@@ -153,7 +153,7 @@ impl MobileApp {
         match &mut self.phase {
             Phase::Welcome(w) => w.join = None,
             Phase::Main(s) => s.join = None,
-            Phase::Unlock(_) => {}
+            Phase::Unlock(_) | Phase::Added(_) => {}
         }
         cx.notify();
     }
@@ -162,7 +162,7 @@ impl MobileApp {
         match &mut self.phase {
             Phase::Welcome(w) => w.join.as_deref_mut(),
             Phase::Main(s) => s.join.as_mut(),
-            Phase::Unlock(_) => None,
+            Phase::Unlock(_) | Phase::Added(_) => None,
         }
     }
 

@@ -323,6 +323,8 @@ pub struct Session {
     /// 16/12/2026: when this computer last looked whether another device forgot it.
     pub forgotten_checked: i64,
     pub device_to_forget: Option<String>,
+    /// Settings › Devices › Add a phone (D-292).
+    pub add_phone: Option<crate::screens::add_phone::AddPhone>,
     /// A trackpad's pixels over the tabs, added up to a step.
     pub tab_wheel: f32,
     /// The everyone's spaces (contacts folders, calendar) given to a member this session.
@@ -1089,6 +1091,8 @@ pub struct CleisApp {
     pub ics_stand_in: Option<String>,
     /// The tests' stand-in for every web page read (D-171: a bookmark's page).
     pub web_stand_in: Option<String>,
+    /// Where Add a phone's beacons go in the tests (the network's broadcast address otherwise).
+    pub pair_beacon_to: Option<std::net::SocketAddr>,
     /// The tests' and demo's stand-in for Have I Been Pwned: a password's SHA-1 (upper-case
     /// hexadecimal) and how often it was seen (mockup 77c).
     pub pwned_stand_in: Option<std::collections::BTreeMap<String, u64>>,
@@ -1269,6 +1273,7 @@ impl CleisApp {
             cloud_hosts: Default::default(),
             ics_stand_in: None,
             web_stand_in: None,
+            pair_beacon_to: None,
             mail_stand_in: None,
             pwned_stand_in: None,
             menus_closed_at: None,
@@ -1968,6 +1973,7 @@ impl CleisApp {
             shared_labels: Vec::new(),
             forgotten_checked: 0,
             device_to_forget: None,
+            add_phone: None,
             tab_wheel: 0.,
             contact_trash,
             undo_records: vec![],

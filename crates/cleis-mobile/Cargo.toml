@@ -22,6 +22,7 @@ cleis-core.workspace = true
 cleis-store.workspace = true
 cleis-places.workspace = true
 serde.workspace = true
+zeroize.workspace = true
 serde_json.workspace = true
 seamline-net.workspace = true
 uuid.workspace = true

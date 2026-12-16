@@ -19882,3 +19882,116 @@ fn my_calendar_moved_to_an_account(cx: &mut TestAppContext) {
     );
     assert!(!window_has(cx, h, "transfer"));
 }
+
+/// 85a (D-292): Settings › Devices › Add a phone. The code and its QR; a phone that knows it
+/// asks with three words (the same on the phone), Approve sends the vault sealed to the phone's
+/// key; the phone opens it with the key it received, and is listed, New.
+#[gpui_kit::test]
+fn phone_added_from_settings(cx: &mut TestAppContext) {
+    use cleis_places::pair;
+    let (_dir, h, app) = demo_open(cx);
+    let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    app.update(cx, |a, _| {
+        a.demo = false;
+        a.pair_beacon_to = Some(std::net::SocketAddr::from(([127, 0, 0, 1], port)));
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Account", cx));
+    act(cx, h, |w, cx| w.click("sub-Devices", cx));
+    act(cx, h, |w, cx| w.click("add-phone-open", cx));
+    assert!(window_has(cx, h, "add-phone-qr") && window_has(cx, h, "add-phone-waiting"));
+    let (code, payload) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let p = s.add_phone.as_ref().unwrap();
+        (p.code.clone(), p.payload.clone())
+    });
+    let code = pair::Code::parse(&code).expect("16 characters");
+    assert_eq!(
+        pair::parse_scanned(&payload).map(|x| x.1),
+        Some(code.clone())
+    );
+
+    // The phone: finds the computer by its beacon, shows its words, receives the vault.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let c = code.clone();
+    let phone = std::thread::spawn(move || {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let at = pair::find(&c, port, std::time::Duration::from_secs(20), &stop).unwrap();
+        let j = pair::join(
+            at,
+            &c,
+            &pair::Phone {
+                name: "Pixel 8".into(),
+                os: "Android".into(),
+                device: "phone-test".into(),
+            },
+        )
+        .unwrap();
+        tx.send(j.words).unwrap();
+        j.receive(&stop).unwrap()
+    });
+    let words = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the phone met the computer");
+    let mut asking = false;
+    for _ in 0..200 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+        if window_has(cx, h, "add-phone-asking") {
+            asking = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(asking, "Pixel 8 asks to join");
+    let shown = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        match &s.add_phone.as_ref().unwrap().stage {
+            cleis_app::screens::add_phone::Stage::Asking { words, .. } => *words,
+            _ => panic!(),
+        }
+    });
+    assert_eq!(shown, words, "the same words on both screens");
+    act(cx, h, |w, cx| w.click("add-phone-approve", cx));
+    let gift = phone.join().unwrap().expect("approved");
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if app.read_with(
+            cx,
+            |a, _| matches!(&a.phase, Phase::Main(s) if s.add_phone.is_none()),
+        ) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!window_has(cx, h, "add-phone-asking"));
+    // The phone opens the vault with its own key, and finds itself among the devices.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("phone.cleis");
+    std::fs::write(&p, &gift.vault).unwrap();
+    let v = cleis_store::LockedVault::open(&p)
+        .and_then(|l| l.unlock_device(&gift.key, &gift.sealed))
+        .expect("opened with the phone's key");
+    assert!(v.devices().unwrap().iter().any(|d| d.id == "phone-test"));
+    assert!(gift.password);
+    let row = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let me = cleis_app::screens::devices::this_device(&a.path);
+        let mut l: Vec<_> = s
+            .vault
+            .devices()
+            .unwrap()
+            .into_iter()
+            .filter(|d| !d.forgotten)
+            .collect();
+        l.sort_by_key(|d| (d.id != me, std::cmp::Reverse(d.last_seen)));
+        l.iter().position(|d| d.name == "Pixel 8").unwrap()
+    });
+    assert!(
+        window_has(cx, h, &format!("device-new-{row}")),
+        "listed, New"
+    );
+}

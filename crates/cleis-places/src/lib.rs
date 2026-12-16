@@ -1,10 +1,12 @@
 //! Places that keep a Cleis vault, shared by the desktop app and the phone (D-104, D-282): the
 //! sign-in with Microsoft or Google in the browser (`pkce`), and the vault's file in OneDrive or
-//! Google Drive (`cloud`). The vault stays sealed: only its file goes back and forth.
+//! Google Drive (`cloud`), and a phone added from a computer on the same network (`pair`). The
+//! vault stays sealed: only its file goes back and forth.
 
 #![forbid(unsafe_code)]
 
 pub mod cloud;
+pub mod pair;
 pub mod pkce;
 
 use serde::{Deserialize, Serialize};

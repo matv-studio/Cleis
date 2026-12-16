@@ -7,8 +7,11 @@ view, Time scale, Settings › Accounts (Default, contacts des comptes), transfe
 et de Team planning, calendriers Cleis, Settings › Calendar refait, recherche du calendrier
 retirée, partage d'un calendrier de compte au clic droit, groupe replié qui ferme l'élément,
 trait des noms (D-292). Construction de la 0.5.0 lancée (accord de 13:03 et 15:38).
-Ensuite : le téléphone ajouté depuis l'ordinateur (maquette 85a validée à 15:35 ; QR corrigé),
-pour la version suivante.
+Étiquette v0.5.0 sur `9d71965`, `release.ps1` fini (Windows, deux Mac, `SHA256SUMS`, version
+GitHub). Après la version : le téléphone ajouté depuis l'ordinateur (85a, D-292) codé, avec
+essais (`phone_added_from_settings`, `phone_added_from_a_computer`, `cleis_places::pair`).
+Reste : caméra du téléphone, Face ID / empreinte, secret du PIN dans le Keystore ; essai réel
+PC ↔ téléphone Android sur le Wi-Fi (pare-feu Windows à l'écoute TCP, balises UDP).
 
 ## 15/12/2026 soir — 0.4.9 (D-283, D-284)
 0.4.8 publiée. 0.4.9 : demandes de 17:01 et de 17:46 (D-283 : boîte partagée sans calendriers,

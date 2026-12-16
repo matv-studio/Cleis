@@ -66,7 +66,7 @@ fn unlock(cx: &mut TestAppContext, h: WindowHandle<Root>, app: &Entity<MobileApp
 fn count_text(cx: &mut TestAppContext, app: &Entity<MobileApp>) -> usize {
     app.read_with(cx, |a, cx| match &a.phase {
         Phase::Main(s) => cleis_mobile::app::shown(s, s.search.read(cx).value().as_ref()).len(),
-        Phase::Unlock(_) | Phase::Welcome(_) => 0,
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => 0,
     })
 }
 
@@ -92,7 +92,7 @@ fn unlock_then_list(cx: &mut TestAppContext) {
     }
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Unlock(u) => assert_eq!(u.error.as_deref(), Some("Wrong password")),
-        Phase::Welcome(_) => panic!("no vault"),
+        Phase::Welcome(_) | Phase::Added(_) => panic!("no vault"),
         Phase::Main(_) => panic!("opened with a wrong password"),
     });
     act(cx, h, |w, cx| {
@@ -151,7 +151,7 @@ fn item_opened_and_copied(cx: &mut TestAppContext) {
             .find(|e| e.name == "GitHub")
             .unwrap()
             .clone(),
-        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => panic!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-item-{}", github.id), cx));
     assert!(has(cx, h, "m-field-2fa"), "its 2FA code");
@@ -166,7 +166,7 @@ fn item_opened_and_copied(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-reveal", cx));
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => assert!(s.revealed),
-        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => panic!(),
     });
     act(cx, h, |w, cx| w.click("m-back", cx));
     assert!(has(cx, h, "m-place"), "the thin buttons are back");
@@ -180,7 +180,7 @@ fn place_sheet_and_lock(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-place", cx));
     let sheet = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.sheet,
-        Phase::Unlock(_) | Phase::Welcome(_) => None,
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => None,
     });
     assert_eq!(sheet, Some(Sheet::Place));
     assert!(has(cx, h, "m-place-all"));
@@ -188,7 +188,7 @@ fn place_sheet_and_lock(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-tab-More", cx));
     let tab = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.tab,
-        Phase::Unlock(_) | Phase::Welcome(_) => Tab::Vault,
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => Tab::Vault,
     });
     assert_eq!(tab, Tab::More);
     act(cx, h, |w, cx| w.click("m-lock", cx));
@@ -198,14 +198,14 @@ fn place_sheet_and_lock(cx: &mut TestAppContext) {
 fn entry(cx: &mut TestAppContext, app: &Entity<MobileApp>, name: &str) -> cleis_core::Entry {
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.entries.iter().find(|e| e.name == name).unwrap().clone(),
-        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => panic!(),
     })
 }
 
 fn swiped(cx: &mut TestAppContext, app: &Entity<MobileApp>) -> Option<f32> {
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.swipe.map(|w| w.dx),
-        Phase::Unlock(_) | Phase::Welcome(_) => panic!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => panic!(),
     })
 }
 
@@ -253,7 +253,7 @@ fn rows_swiped_to_their_actions(cx: &mut TestAppContext) {
     assert!(
         app.read_with(cx, |a, _| match &a.phase {
             Phase::Main(s) => s.open.is_none(),
-            Phase::Unlock(_) | Phase::Welcome(_) => false,
+            Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => false,
         }),
         "a drag does not open the item"
     );
@@ -278,7 +278,7 @@ fn rows_swiped_to_their_actions(cx: &mut TestAppContext) {
     assert_eq!(swiped(cx, &app), None);
     assert!(app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.open.is_none(),
-        Phase::Unlock(_) | Phase::Welcome(_) => false,
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => false,
     }));
 }
 
@@ -299,7 +299,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
             .into_iter()
             .map(|c| c.display_name())
             .collect::<Vec<_>>(),
-            Phase::Unlock(_) | Phase::Welcome(_) => vec![],
+            Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => vec![],
         })
     };
     assert_eq!(shown(cx).len(), 8);
@@ -332,7 +332,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
     // Clara: call, map; the linked item.
     let clara = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.contacts.iter().find(|c| c.given == "Clara").unwrap().id,
-        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => unreachable!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-contact-{clara}"), cx));
     assert!(has(cx, h, "m-contact-name"));
@@ -346,7 +346,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
     );
     let dropbox = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.entries.iter().find(|e| e.name == "Dropbox").unwrap().id,
-        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => unreachable!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-clink-{dropbox}"), cx));
     app.read_with(cx, |a, _| match &a.phase {
@@ -354,7 +354,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
             assert_eq!(s.tab, Tab::Vault);
             assert_eq!(s.open, Some(dropbox));
         }
-        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => unreachable!(),
     });
     // Back in Contacts, Clara is still open; the bank has no number: call does nothing.
     act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
@@ -367,7 +367,7 @@ fn contacts_listed_searched_and_reached(cx: &mut TestAppContext) {
                 .unwrap()
                 .id
         }
-        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => unreachable!(),
     });
     act(cx, h, |w, cx| w.click(format!("m-contact-{bank}"), cx));
     act(cx, h, |w, cx| w.click("m-act-call", cx));
@@ -408,7 +408,7 @@ fn swipe_actions_chosen_in_settings(cx: &mut TestAppContext) {
     let left = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| match &a.phase {
             Phase::Main(s) => s.prefs.swipe.vault.left.clone(),
-            Phase::Unlock(_) | Phase::Welcome(_) => vec![],
+            Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => vec![],
         })
     };
     assert_eq!(left(cx), ["username", "password"]);
@@ -435,7 +435,7 @@ fn swipe_actions_chosen_in_settings(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("m-tab-Contacts", cx));
     let clara = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.contacts.iter().find(|c| c.given == "Clara").unwrap().id,
-        Phase::Unlock(_) | Phase::Welcome(_) => unreachable!(),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => unreachable!(),
     });
     swipe(cx, h, &format!("m-contact-{clara}"), -100.);
     act(cx, h, |w, cx| w.click(format!("m-swipe-call-{clara}"), cx));
@@ -470,7 +470,7 @@ fn session<R>(
 ) -> R {
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => f(s),
-        Phase::Unlock(_) | Phase::Welcome(_) => panic!("locked"),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => panic!("locked"),
     })
 }
 
@@ -494,7 +494,7 @@ fn calendar_days_events_and_tasks(cx: &mut TestAppContext) {
                     .map(|e| e.title.clone())
                     .collect::<Vec<_>>()
             }
-            Phase::Unlock(_) | Phase::Welcome(_) => vec![],
+            Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => vec![],
         })
     };
     assert_eq!(
@@ -1038,7 +1038,7 @@ fn session_of<T>(
 ) -> T {
     app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => f(s),
-        Phase::Unlock(_) | Phase::Welcome(_) => panic!("not open"),
+        Phase::Unlock(_) | Phase::Welcome(_) | Phase::Added(_) => panic!("not open"),
     })
 }
 
@@ -1552,4 +1552,202 @@ fn back_and_tablet(cx: &mut TestAppContext) {
     act(cx, th, |w, cx| w.click(format!("m-item-{}", figma.id), cx));
     assert!(has(cx, th, "m-item-name"), "the item beside the list");
     assert!(has(cx, th, "m-count"), "the list still shown");
+}
+
+/// 85a (D-292): the phone added from a computer. The code typed, the computer found by its
+/// beacon, the same words on both sides, the vault received sealed to the phone's key with its
+/// place; a PIN chosen, then asked at the next opening (a wrong one counted).
+#[gpui_kit::test]
+fn phone_added_from_a_computer(cx: &mut TestAppContext) {
+    use cleis_places::pair;
+    let dir = tempfile::tempdir().unwrap();
+    let computer = dir.path().join("computer.cleis");
+    cleis_mobile::demo::create(&computer).unwrap();
+    let drive = fake_drive(std::fs::read(&computer).unwrap());
+    let phone = dir.path().join("phone").join("vault.cleis");
+    std::fs::create_dir_all(phone.parent().unwrap()).unwrap();
+    let (h, app) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: Point::default(),
+                size: size(px(390.), px(844.)),
+            })),
+            ..Default::default()
+        };
+        let path = phone.clone();
+        let (w, app) = gpui_kit::open_window(opts, cx, move |window, cx| {
+            cx.new(|cx| MobileApp::new(path.clone(), window, cx))
+        })
+        .expect("window");
+        (w.downcast::<Root>().expect("root"), app)
+    });
+    cx.run_until_parked();
+    let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    app.update(cx, |a, _| {
+        a.pair_port = port;
+        a.pin_kdf = seamline_crypto::KdfParams::insecure_for_tests();
+    });
+
+    // The computer: its code, its beacons, Approve once the test has seen the words.
+    let code = pair::Code::new().unwrap();
+    let (words_tx, words_rx) = std::sync::mpsc::channel();
+    let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+    let (c, base, vault_path) = (code.clone(), drive.base.clone(), computer.clone());
+    let computer_side = std::thread::spawn(move || {
+        let mut host =
+            pair::Host::open(c, Some(std::net::SocketAddr::from(([127, 0, 0, 1], port)))).unwrap();
+        let asking = loop {
+            host.beacon();
+            if let Some(a) = host.poll("Studio PC").unwrap() {
+                break a;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        words_tx.send((asking.phone.clone(), asking.words)).unwrap();
+        go_rx.recv().unwrap();
+        let v = cleis_store::LockedVault::open(&vault_path)
+            .and_then(|l| l.unlock(cleis_mobile::demo::PASSWORD))
+            .unwrap();
+        let key = [7u8; 32];
+        let gift = pair::Gift {
+            vault: std::fs::read(&vault_path).unwrap(),
+            key: zeroize::Zeroizing::new(key),
+            sealed: v.seal_for_device(&key).unwrap(),
+            password: true,
+            place: Some(pair::GiftPlace {
+                cloud: cleis_places::cloud::Cloud::Microsoft,
+                api: base,
+                account: "lea@example-studio.com".into(),
+                folder: None,
+                file: "vault.cleis".into(),
+            }),
+            secret: Some(pair::GiftSecret {
+                token: "tok".into(),
+                refresh: "ref".into(),
+                expires: cleis_core::now() + 3600,
+            }),
+        };
+        asking.approve(&gift).unwrap();
+    });
+
+    assert!(has(cx, h, "m-pair-camera"));
+    act(cx, h, |w, cx| w.click("m-pair-type", cx));
+    assert!(has(cx, h, "m-pair-title"));
+    act(cx, h, |w, cx| {
+        w.click("m-pair-code", cx);
+        w.input(&code.plain().to_lowercase(), cx);
+    });
+    let shown = app.read_with(cx, |a, cx| match &a.phase {
+        Phase::Welcome(w) => w.pair.as_ref().unwrap().input.read(cx).value().to_string(),
+        _ => panic!(),
+    });
+    assert_eq!(shown, code.text(), "typed as the computer shows it");
+    act(cx, h, |w, cx| w.click("m-pair-continue", cx));
+    let (who, words) = words_rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the computer found");
+    assert_eq!(who.os, "Android");
+    let mut seen = None;
+    for _ in 0..200 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(250));
+        cx.run_until_parked();
+        seen = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Welcome(w) => match &w.pair.as_ref().unwrap().stage {
+                cleis_mobile::pairing::PairStage::Asking { computer, words } => {
+                    Some((computer.clone(), *words))
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+        if seen.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        seen,
+        Some(("Studio PC".to_owned(), words)),
+        "the same words"
+    );
+    assert!(has(cx, h, "m-pair-words"));
+    go_tx.send(()).unwrap();
+    for _ in 0..300 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(250));
+        cx.run_until_parked();
+        if app.read_with(cx, |a, _| matches!(a.phase, Phase::Added(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    computer_side.join().unwrap();
+    assert!(has(cx, h, "m-added-title"), "Phone added");
+    assert!(has(cx, h, "m-added-password"));
+    act(cx, h, |w, cx| w.click("m-added-pin", cx));
+    act(cx, h, |w, cx| {
+        w.click("m-added-pin-box", cx);
+        w.input("12", cx);
+        w.click("m-added-pin-save", cx);
+    });
+    assert!(has(cx, h, "m-added-error"), "4 to 8 digits");
+    act(cx, h, |w, cx| {
+        w.click("m-added-pin-box", cx);
+        w.input("34", cx);
+        w.click("m-added-pin-save", cx);
+    });
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(cleis_mobile::pairing::pin_path(&phone).exists());
+    let place = session(cx, &app, |s| s.kept_at.clone()).expect("kept at OneDrive");
+    assert_eq!(place.account, "lea@example-studio.com");
+    assert_eq!(place.last_error, None, "synced with the place");
+
+    // The next opening asks for the PIN; a wrong one is counted.
+    act(cx, h, |w, cx| app.update(cx, |a, cx| a.lock(w, cx)));
+    assert!(app.read_with(cx, |a, _| matches!(&a.phase, Phase::Unlock(u) if u.pin)));
+    act(cx, h, |w, cx| {
+        w.click("m-password", cx);
+        w.input("0000", cx);
+        w.click("m-unlock", cx);
+    });
+    let mut err = None;
+    for _ in 0..200 {
+        cx.run_until_parked();
+        err = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Unlock(u) => u.error.as_ref().map(|e| e.to_string()),
+            _ => None,
+        });
+        if err.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(err.as_deref(), Some("Wrong PIN · 4 tries left"));
+    act(cx, h, |w, cx| {
+        w.click("m-password", cx);
+        w.input("1234", cx);
+        w.click("m-unlock", cx);
+    });
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_))),
+        "opened with the PIN"
+    );
 }

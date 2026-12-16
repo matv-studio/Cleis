@@ -585,6 +585,9 @@ pub fn render(
         .when_some(super::outside::subscribe_dialog(s, &t, cx), |d, dlg| {
             d.child(dlg)
         })
+        .when_some(super::add_phone::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-add-phone", dlg))
+        })
         .when_some(super::transfer::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-transfer", dlg))
         })

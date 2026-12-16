@@ -1,5 +1,6 @@
 pub mod account;
 pub mod accounts;
+pub mod add_phone;
 pub mod addresses;
 pub mod agenda;
 pub mod agenda_org;

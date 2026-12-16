@@ -926,3 +926,11 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Transfert (D-291) : le dialogue ne s'ouvre jamais en démo ni dans les essais
   (`transfer_settle_empty` met `later`) ; un essai l'ouvre par `transfer.settled = true`,
   `later = false` (`--menu transfer`).
+- Téléphone ajouté (D-292, 85a) : `cleis_places::pair` (`Host` côté ordinateur : `beacon`,
+  `poll` ; `find`, `join`, `Joining::receive` côté téléphone) ; ordinateur
+  `screens/add_phone.rs` (`Session::add_phone`, fil d'écoute, `approve_phone`), téléphone
+  `cleis-mobile/src/pairing.rs` (`Welcome::pair`, `Phase::Added`, PIN `<coffre>.pin`).
+  Essais : `app.pair_beacon_to` (ordinateur) / `app.pair_port` (téléphone) vers 127.0.0.1, les
+  minuteurs d'interface avancés par `advance_clock` ; démo `--menu add-phone|add-phone-asking`,
+  téléphone `--pair typing|asking|added`.
+

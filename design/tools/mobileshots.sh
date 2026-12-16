@@ -107,6 +107,10 @@ shot lib-edit --unlocked --lib "'Studio handbook'" --lib-edit
 shot lib-insert --unlocked --lib "'Studio handbook'" --lib-edit --sheet insert
 shot lib-folder --unlocked --lib Workflows
 shot welcome-join --welcome --join
+# 85a (D-292): this phone added from a computer.
+shot pair-typing --welcome --pair typing
+shot pair-asking --welcome --pair asking
+shot pair-added --welcome --pair added
 shot conflict-item --unlocked --conflict Figma
 shot conflict --unlocked --conflict Figma --conflict-open
 shot tablet --unlocked --size 1180x820 --open Figma
