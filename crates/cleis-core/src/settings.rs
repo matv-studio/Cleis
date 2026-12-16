@@ -557,6 +557,11 @@ pub struct CalendarPrefs {
     pub hours: bool,
     /// The tasks hidden from the days (the filter's Tasks unticked, 07/12/2026).
     pub no_tasks: bool,
+    /// Mockup 84c: Split view, each person's (`person`) or each group's (`group`) calendar in
+    /// a pane of its own, side by side; empty: one calendar.
+    pub split: String,
+    /// Mockup 84c: the hours' scale in minutes (15, 30 or 60; 0: 30).
+    pub scale: u16,
     /// The events hidden from the days (the filter's Events unticked, 07/12/2026).
     #[serde(default)]
     pub no_events: bool,
@@ -607,6 +612,8 @@ impl Default for CalendarPrefs {
             panel: true,
             hours: false,
             no_tasks: false,
+            split: String::new(),
+            scale: 30,
             no_events: false,
             no_local: false,
             outside: Vec::new(),

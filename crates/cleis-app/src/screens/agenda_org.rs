@@ -552,9 +552,17 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         ),
                 )
                 .children(solo_mark(s, &Solo::Person(id), t))
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.calendar_solo(Solo::Person(id), cx)),
-                )
+                // Mockup 84c: in Split view, its pane glides to the middle.
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this
+                        .session()
+                        .is_some_and(|s| s.prefs.calendar.split == "person")
+                    {
+                        this.split_focus(super::agenda::Pane::Person(id), cx)
+                    } else {
+                        this.calendar_solo(Solo::Person(id), cx)
+                    }
+                }))
                 .test_support(),
         );
     }
@@ -609,6 +617,13 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         ),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    // Mockup 84c: in Split view by group, a group shown glides to the middle.
+                    if this.session().is_some_and(|s| {
+                        s.prefs.calendar.split == "group"
+                            && s.prefs.calendar.groups_on.contains(&gid)
+                    }) {
+                        return this.split_focus(super::agenda::Pane::Group(gid), cx);
+                    }
                     this.calendar_prefs_with(
                         move |p| {
                             if !p.groups_on.remove(&gid) {

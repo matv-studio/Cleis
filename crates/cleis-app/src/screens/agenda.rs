@@ -181,6 +181,210 @@ pub struct AgendaUi {
     pub filter_over: [bool; 2],
     /// Mockup 66a: Connect a calendar's menu (Microsoft, Google, a link).
     pub connect_menu: bool,
+    /// Mockup 84c: the span's menu (Day, Week, Month, Split view, Time scale), and
+    /// its Time scale list.
+    pub span_menu: bool,
+    pub scale_menu: bool,
+    /// Mockup 84c: the pane being drawn in Split view (what `shown` keeps), its width as last
+    /// drawn, and the pane just brought to the middle (outlined a moment).
+    pub pane: std::cell::RefCell<Option<Pane>>,
+    pub pane_w: std::cell::Cell<f32>,
+    pub pane_flash: Option<(String, std::time::Instant)>,
+}
+
+/// Mockup 84c: one pane of Split view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pane {
+    /// My calendar: mine, my accounts'.
+    Me,
+    Person(cleis_core::MemberId),
+    Group(cleis_core::GroupId),
+}
+
+impl Pane {
+    pub fn key(&self) -> String {
+        match self {
+            Pane::Me => "me".into(),
+            Pane::Person(m) => format!("p-{m}"),
+            Pane::Group(g) => format!("g-{g}"),
+        }
+    }
+}
+
+/// Mockup 84c: the span's name and icon; its menu: the spans, Split view (by person, by
+/// group), the hours' scale.
+fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+    let p = &s.prefs.calendar;
+    let now = match span {
+        "day" => ("spanDay", "Day"),
+        "month" => ("spanMonth", "Month"),
+        _ => ("spanWeek", "Week"),
+    };
+    let open = s.agenda.span_menu;
+    let item = |id: &'static str, ico: Option<&'static str>, label: &'static str, on: bool| {
+        div()
+            .id(id)
+            .h(px(30.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_SM)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(match ico {
+                Some(i) => icon(i, 14., t.text_muted).into_any_element(),
+                None => div().w(px(14.)).flex_none().into_any_element(),
+            })
+            .child(div().flex_1().child(tr(label)))
+            .when(on, |d| d.child(icon("check", 13., t.text_muted)))
+    };
+    // 16/12/2026 (user's request): no Work week, the filter shows or hides the weekends.
+    let pick = |id: &'static str, ico: &'static str, label: &'static str, key: &'static str| {
+        item(id, Some(ico), label, span == key)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(s) = this.session() {
+                    s.agenda.span_menu = false;
+                    s.agenda.scale_menu = false;
+                }
+                this.calendar_prefs_with(move |p| p.span = key.into(), cx)
+            }))
+            .test_support()
+    };
+    let split = p.split.clone();
+    let by = |id: &'static str, label: &'static str, key: &'static str| {
+        item(id, None, label, split == key)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.calendar_prefs_with(move |p| p.split = key.into(), cx)
+            }))
+            .test_support()
+    };
+    let scale = match p.scale {
+        15 | 60 => p.scale,
+        _ => 30,
+    };
+    let scale_open = s.agenda.scale_menu;
+    let scales = menu_box(t)
+        .relative()
+        .w(px(130.))
+        .children([15u16, 30, 60].map(|m| {
+            let id: &'static str = match m {
+                15 => "cal-scale-15",
+                30 => "cal-scale-30",
+                _ => "cal-scale-60",
+            };
+            div()
+                .id(id)
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .child(div().flex_1().child(crate::trf!("{} min", m)))
+                .when(m == scale, |d| d.child(icon("check", 13., t.text_muted)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.agenda.span_menu = false;
+                        s.agenda.scale_menu = false;
+                        s.agenda.hours_placed.set(false);
+                    }
+                    this.calendar_prefs_with(move |p| p.scale = m, cx)
+                }))
+                .test_support()
+        }));
+    let has_people = s.org.is_some();
+    let menu = menu_box(t)
+        .relative()
+        .w(px(240.))
+        .child(pick("span-day", "spanDay", "Day", "day"))
+        .child(pick("span-week", "spanWeek", "Week", "week"))
+        .child(pick("span-month", "spanMonth", "Month", "month"))
+        .when(has_people, |d| {
+            d.child(div().my(px(4.)).h(px(1.)).bg(t.line))
+                .child(
+                    item("cal-split", Some("columns"), "Split view", false)
+                        .child(crate::ui::switch("cal-split-switch", t, !split.is_empty()))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.calendar_prefs_with(
+                                |p| {
+                                    p.split = if p.split.is_empty() {
+                                        "person".into()
+                                    } else {
+                                        String::new()
+                                    }
+                                },
+                                cx,
+                            )
+                        }))
+                        .test_support(),
+                )
+                .when(!split.is_empty(), |d| {
+                    d.child(by("cal-split-person", "By person", "person"))
+                        .child(by("cal-split-group", "By group", "group"))
+                })
+        })
+        .when(span != "month", |d| {
+            d.child(div().my(px(4.)).h(px(1.)).bg(t.line)).child(
+                div()
+                    .relative()
+                    .child(
+                        item("cal-scale", Some("timeScale"), "Time scale", false)
+                            .child(
+                                div()
+                                    .text_size(TEXT_SM)
+                                    .text_color(t.text_faint)
+                                    .child(crate::trf!("{} min", scale)),
+                            )
+                            .child(icon("chevronR", 12., t.text_faint))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(s) = this.session() {
+                                    s.agenda.scale_menu = !s.agenda.scale_menu;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
+                    .when(scale_open, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(236.))
+                                .child(crate::ui::menu_in("cal-scale-in", scales)),
+                        )
+                    }),
+            )
+        });
+    div()
+        .relative()
+        .child(
+            button("cal-span", t, BtnKind::Default, false)
+                .child(icon(now.0, 14., t.text_muted))
+                .child(tr(now.1))
+                .child(icon("chevron", 12., t.text_faint))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(s) = this.session() {
+                        let open = !s.agenda.span_menu;
+                        s.agenda.span_menu = open;
+                        s.agenda.scale_menu = false;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .when(open, |d| {
+            d.child(popup_below(
+                crate::ui::menu_in("cal-span-in", menu),
+                px(28.),
+            ))
+        })
+        .into_any_element()
 }
 
 /// Mockup 66b: the filter of the calendar's bar; its menu opens while the pointer is over it
@@ -285,8 +489,42 @@ impl CleisApp {
     }
 }
 
-/// Height of an hour in Week and Day (mockup 66b).
-pub const HOUR_H: f32 = 48.;
+thread_local! {
+    static HOUR: std::cell::Cell<f32> = const { std::cell::Cell::new(48.) };
+    /// Mockup 84c: the pane being drawn in Split view (its rank + 1, 0 without panes).
+    static PANE_AT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// The part of a day's hover set the pane being drawn uses (4 per pane).
+fn pane_part() -> u8 {
+    PANE_AT.with(|p| p.get()).saturating_mul(4)
+}
+
+/// Height of an hour in Week and Day (mockup 66b), from the hours' scale (mockup 84c): set at
+/// each drawing of the calendar.
+pub fn hour_h() -> f32 {
+    HOUR.with(|h| h.get())
+}
+
+/// Mockup 84c: 15 minutes, tall hours with a line each quarter; 60, short hours.
+fn set_scale(scale: u16) {
+    HOUR.with(|h| {
+        h.set(match scale {
+            15 => 96.,
+            60 => 40.,
+            _ => 48.,
+        })
+    });
+}
+
+/// The lines inside an hour, and the step of a click or a sweep in the hours (minutes).
+fn scale_parts(scale: u16) -> (u16, u16) {
+    match scale {
+        15 => (4, 15),
+        60 => (1, 30),
+        _ => (2, 15),
+    }
+}
 /// The hours' gutter, left of the days.
 pub const GUTTER: f32 = 48.;
 
@@ -349,8 +587,9 @@ fn hour_lanes<'a>(mut v: Vec<(Item<'a>, u16, u16)>) -> Vec<(Item<'a>, u16, u16, 
 
 /// The minute under a vertical position in a day's hours (to the quarter below).
 fn minute_at(top: f32, y: f32) -> u16 {
-    let m = ((y - top) / HOUR_H * 60.).clamp(0., 24. * 60. - 15.);
-    ((m as u16) / 15) * 15
+    let m = ((y - top) / hour_h() * 60.).clamp(0., 24. * 60. - 15.);
+    let step = if hour_h() <= 40. { 30 } else { 15 };
+    ((m as u16) / step) * step
 }
 
 /// The whole hours a sweep covers (08/12/2026: by the hour, not by the quarter): from the hour
@@ -989,7 +1228,254 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
         out.events.clear();
         out.mirrors.retain(|(i, _)| i.is_task());
     }
+    // Mockup 84c: the pane being drawn keeps its own.
+    if let Some(pane) = s.agenda.pane.borrow().as_ref() {
+        let (me, others) = pane_people(s, pane);
+        out.events.retain(|e| {
+            (me && (e.outside.is_some() || in_solo(s, e, &Solo::Mine)))
+                || (super::agenda_org::is_calendar(&s.agenda, e.space)
+                    && others.iter().any(|m| e.involves(*m)))
+        });
+        out.tasks.retain(|k| {
+            (me && super::agenda_org::my_task(s, k))
+                || (super::agenda_org::is_calendar(&s.agenda, k.space)
+                    && others.iter().any(|m| k.done_by(*m)))
+        });
+        out.mirrors.retain(|(_, who)| others.contains(who));
+    }
     out
+}
+
+/// Mockup 84c: whether a pane holds my calendar, and the colleagues it holds.
+fn pane_people(s: &Session, pane: &Pane) -> (bool, Vec<cleis_core::MemberId>) {
+    let mine = super::agenda_org::my_ids(s);
+    match pane {
+        Pane::Me => (true, vec![]),
+        Pane::Person(m) => (false, vec![*m]),
+        Pane::Group(g) => {
+            let members = s
+                .agenda
+                .groups
+                .iter()
+                .find(|x| x.id == *g)
+                .map(|x| x.members.clone())
+                .unwrap_or_default();
+            (
+                members.iter().any(|m| mine.contains(m)),
+                members.into_iter().filter(|m| !mine.contains(m)).collect(),
+            )
+        }
+    }
+}
+
+/// Mockup 84c: the panes of Split view, in order: me then the people ticked under People, or
+/// the groups ticked.
+pub fn split_panes(s: &Session) -> Vec<Pane> {
+    let p = &s.prefs.calendar;
+    match p.split.as_str() {
+        "person" => std::iter::once(Pane::Me)
+            .chain(
+                p.people
+                    .iter()
+                    .filter(|m| !p.hidden.contains(m))
+                    .filter(|m| super::agenda_org::member(s, **m).is_some())
+                    .map(|m| Pane::Person(*m)),
+            )
+            .collect(),
+        "group" => p
+            .groups
+            .iter()
+            .filter(|g| p.groups_on.contains(g))
+            .filter(|g| s.agenda.groups.iter().any(|x| x.id == **g))
+            .map(|g| Pane::Group(*g))
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// Mockup 84c: each person's or group's calendar in a pane of its own, side by side; the row
+/// scrolls sideways (Shift + wheel, a sideways move, the bar).
+fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let panes = split_panes(s);
+    let room = fit(s).room.max(400.);
+    let w = match panes.len() {
+        1 => room,
+        2 => room / 2.,
+        _ => (room * 0.54).max(480.),
+    };
+    // The month's days keep a readable width.
+    let days = if s.prefs.calendar.weekends { 7. } else { 5. };
+    let w = if s.prefs.calendar.span == "month" {
+        w.max(days * 96.)
+    } else {
+        w
+    };
+    s.agenda.pane_w.set(w);
+    let flash = s
+        .agenda
+        .pane_flash
+        .as_ref()
+        .filter(|(_, at)| at.elapsed().as_millis() < 1400)
+        .map(|(k, at)| (k.clone(), *at));
+    let mut row = div().flex_1().min_h_0().flex();
+    for (ix, pane) in panes.iter().enumerate() {
+        let key = pane.key();
+        s.agenda.pane.replace(Some(pane.clone()));
+        PANE_AT.with(|p| p.set(u8::try_from(ix + 1).unwrap_or(60).min(60)));
+        let body = if s.prefs.calendar.span == "month" {
+            month(s, t, cx).into_any_element()
+        } else {
+            week(s, t, cx).into_any_element()
+        };
+        s.agenda.pane.replace(None);
+        PANE_AT.with(|p| p.set(0));
+        let (face, name): (AnyElement, String) = match pane {
+            Pane::Me => {
+                let me = super::agenda_org::my_ids(s).first().copied();
+                let name = me
+                    .and_then(|m| super::agenda_org::member(s, m))
+                    .map(|m| m.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| s.prefs.profile.name.clone());
+                let name = if name.is_empty() {
+                    tr("Me").to_owned()
+                } else {
+                    name
+                };
+                (
+                    match me {
+                        Some(m) => face_sized(s, t, &Person::Member(m), 20.).into_any_element(),
+                        None => icon("user", 16., t.text_muted).into_any_element(),
+                    },
+                    name,
+                )
+            }
+            Pane::Person(m) => (
+                face_sized(s, t, &Person::Member(*m), 20.).into_any_element(),
+                super::agenda_org::member(s, *m)
+                    .map(|x| x.name.clone())
+                    .unwrap_or_default(),
+            ),
+            Pane::Group(g) => (
+                icon("users", 16., t.text_muted).into_any_element(),
+                s.agenda
+                    .groups
+                    .iter()
+                    .find(|x| x.id == *g)
+                    .map(|x| x.name.clone())
+                    .unwrap_or_default(),
+            ),
+        };
+        let lit = flash.as_ref().filter(|(k, _)| *k == key);
+        row = row.child(
+            div()
+                .id(SharedString::from(format!("pane-{key}")))
+                .relative()
+                .flex_none()
+                .overflow_hidden()
+                .w(px(w))
+                .h_full()
+                .flex()
+                .flex_col()
+                .border_r_1()
+                .border_color(t.line)
+                .child(
+                    div()
+                        .h(px(32.))
+                        .flex_none()
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .border_b_1()
+                        .border_color(t.line)
+                        .child(face)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(W_MEDIUM)
+                                .text_color(t.text)
+                                .child(name),
+                        ),
+                )
+                .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+                // Brought to the middle: outlined a moment.
+                .when_some(lit, |d, (_, at)| {
+                    use gpui_kit::AnimationExt;
+                    let n = at.elapsed().as_nanos() as u64 ^ cleis_core::now() as u64;
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .border_2()
+                            .border_color(t.focus)
+                            .with_animation(
+                                SharedString::from(format!("pane-lit-{key}-{n}")),
+                                gpui_kit::Animation::new(std::time::Duration::from_millis(1400)),
+                                |d, v| d.opacity(if v < 0.6 { 1. } else { (1. - v) / 0.4 }),
+                            ),
+                    )
+                })
+                .test_support(),
+        );
+    }
+    crate::ui::table_x(
+        "cal-split",
+        s.scrolls.handle("cal-split"),
+        w * panes.len() as f32,
+        t,
+        div().flex_1().min_h_0().flex().child(row),
+    )
+}
+
+impl CleisApp {
+    /// Mockup 84c: a name clicked under People (or a group) in Split view: its pane glides to
+    /// the middle, outlined a moment.
+    pub fn split_focus(&mut self, pane: Pane, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let panes = split_panes(s);
+        let Some(i) = panes.iter().position(|p| *p == pane) else {
+            return;
+        };
+        let w = s.agenda.pane_w.get().max(1.);
+        let room = fit(s).room.max(400.);
+        let total = w * panes.len() as f32;
+        let to = (i as f32 * w - (room - w) / 2.).clamp(0., (total - room).max(0.));
+        let h = s.scrolls.handle("cal-split");
+        let from = -f32::from(h.offset().x);
+        s.agenda.pane_flash = Some((pane.key(), std::time::Instant::now()));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            const STEPS: u32 = 18;
+            for n in 1..=STEPS {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let v = n as f32 / STEPS as f32;
+                let e = 1. - (1. - v).powi(4);
+                let mut o = h.offset();
+                o.x = px(-(from + (to - from) * e));
+                h.set_offset(o);
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+            // The outline gone, drawn once more without it.
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(1500))
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    s.agenda.pane_flash = None;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
 }
 
 /// The titles of the events the grid shows (the tests).
@@ -1665,6 +2151,7 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         s.agenda.team_flip.cold();
     }
     let p = &s.prefs.calendar;
+    set_scale(p.scale);
     let team_view = p.view == "team";
     let center: AnyElement = if no_calendar(s) {
         no_calendar_view(s, t, cx).into_any_element()
@@ -1689,6 +2176,8 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                 .collect()
         };
         super::agenda_org::team_view(s, &days, t, cx).into_any_element()
+    } else if !p.split.is_empty() && !split_panes(s).is_empty() {
+        split_view(s, t, cx).into_any_element()
     } else if p.span == "month" {
         month(s, t, cx).into_any_element()
     } else {
@@ -2521,29 +3010,8 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let view = p.view.clone();
     let span = span_of(s).to_owned();
-    // The highlight slides from the span left to the one chosen (D-161).
-    let spans = [
-        ("span-day", "Day", "day"),
-        ("span-week", "Week", "week"),
-        ("span-month", "Month", "month"),
-    ];
-    let span_box = crate::ui::slide_seg(
-        "cal-span",
-        t,
-        spans.iter().position(|(_, _, k)| *k == span).unwrap_or(1),
-        spans
-            .into_iter()
-            .map(|(id, label, key)| {
-                crate::ui::seg_option(id, t, span == key)
-                    .child(tr(label))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.calendar_prefs_with(move |p| p.span = key.into(), cx)
-                    }))
-                    .test_support()
-                    .into_any_element()
-            })
-            .collect(),
-    );
+    // Mockup 84c: the span in one button with its menu, as in Teams.
+    let span_box = span_button(s, &span, t, cx);
     // The room left between the sidebar and the panel: narrow, the bar folds step by step
     // (D-183: it took two lines in French, or as soon as a card was open): the search
     // narrows, Weekends keeps its switch only, Grid / Team their icons; two lines only
@@ -2554,14 +3022,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let has_search = s.agenda.search.is_some();
     // Mockup 66b: the filter in place of Weekends; the two side buttons kept (07/12/2026).
     // + New (mockup 84a) is in the bar too.
-    let fixed = 24.
-        + 36.
-        + 36.
-        + (txt("Today") + 32.)
-        + 72.
-        + seg(&["Day", "Week", "Month"])
-        + 8. * 8.
-        + 96.;
+    let fixed = 24. + 36. + 36. + (txt("Today") + 32.) + 72. + (txt("Month") + 44.) + 8. * 8. + 96.;
     let views_full = seg(&["Planning", "Team"]);
     let views_icons = 70.;
     let weekends_full = 36.;
@@ -2589,7 +3050,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     // (the filter, the spans, the views and the panel's button); else after the arrows.
     let right_w = 36.
         + 96.
-        + seg(&["Day", "Week", "Month"])
+        + (txt("Month") + 44.)
         + if icons_only { views_icons } else { views_full }
         + 36.
         + 3. * 8.;
@@ -3356,10 +3817,12 @@ fn lanes_area(
 /// The "+" of a day (30/11/2026): shown while the pointer is over the day, it opens the form for
 /// that day (Event, or Task from its top).
 fn day_plus(s: &Session, day: i64, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    // Mockup 84c: in Split view, only in the pane under the pointer.
+    let base = pane_part();
     let shown = s
         .agenda
         .hover_day
-        .range((day, 0)..=(day, 2))
+        .range((day, base)..=(day, base + 2))
         .next()
         .is_some();
     div()
@@ -3400,6 +3863,7 @@ fn day_hover_at(
     head: u8,
     cx: &mut Context<CleisApp>,
 ) -> gpui_kit::Stateful<Div> {
+    let head = head + pane_part();
     el.on_hover(cx.listener(move |this, over: &bool, _, cx| {
         let Some(s) = this.session() else { return };
         let changed = if *over {
@@ -3801,7 +4265,7 @@ fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> 
     if !s.agenda.hours_placed.get() {
         if f32::from(handle.max_offset().y) > 0. {
             s.agenda.hours_placed.set(true);
-            let at = (7.5 * HOUR_H).min(f32::from(handle.max_offset().y));
+            let at = (7.5 * hour_h()).min(f32::from(handle.max_offset().y));
             handle.set_offset(gpui_kit::point(px(0.), px(-at)));
         } else {
             cx.notify();
@@ -3811,14 +4275,14 @@ fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> 
         .w(px(GUTTER))
         .flex_none()
         .relative()
-        .h(px(24. * HOUR_H))
+        .h(px(24. * hour_h()))
         .border_r_1()
         .border_color(t.line);
     for h in 1..24 {
         labels = labels.child(
             div()
                 .absolute()
-                .top(px(h as f32 * HOUR_H - 7.))
+                .top(px(h as f32 * hour_h() - 7.))
                 .right(px(6.))
                 .text_size(TEXT_XS)
                 .text_color(t.text_faint)
@@ -3832,7 +4296,7 @@ fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> 
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&handle)
-            .child(div().h(px(24. * HOUR_H)).flex().child(labels).child(cols))
+            .child(div().h(px(24. * hour_h())).flex().child(labels).child(cols))
             .test_support(),
     )
 }
@@ -3873,10 +4337,25 @@ fn hour_column(
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(px(h as f32 * HOUR_H))
+                .top(px(h as f32 * hour_h()))
                 .h(px(1.))
                 .bg(t.line.opacity(0.6)),
         );
+    }
+    // Mockup 84c: the scale's lines inside each hour, fainter.
+    let (parts, _) = scale_parts(s.prefs.calendar.scale);
+    for h in 0..24 {
+        for q in 1..parts {
+            col = col.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px((h as f32 + q as f32 / parts as f32) * hour_h()))
+                    .h(px(1.))
+                    .bg(t.line.opacity(0.25)),
+            );
+        }
     }
     // The "+" of the hour under the pointer (08/12/2026, as the "+" of a day without the
     // hours): a new event or task over that hour. Under the cards.
@@ -3889,8 +4368,8 @@ fn hour_column(
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(px(h as f32 * HOUR_H))
-                .h(px(HOUR_H))
+                .top(px(h as f32 * hour_h()))
+                .h(px(hour_h()))
                 .child(
                     div()
                         .id(SharedString::from(format!("hour-add-{day}-{h}")))
@@ -3931,7 +4410,7 @@ fn hour_column(
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(px(m / 60. * HOUR_H))
+                .top(px(m / 60. * hour_h()))
                 .h(px(2.))
                 .bg(t.danger_text),
         );
@@ -3957,8 +4436,8 @@ fn hour_column(
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(h as f32 * HOUR_H + if h == 0 { 0. } else { 1. }))
-                    .h(px(HOUR_H - if h == 0 { 0. } else { 1. }))
+                    .top(px(h as f32 * hour_h() + if h == 0 { 0. } else { 1. }))
+                    .h(px(hour_h() - if h == 0 { 0. } else { 1. }))
                     .bg(t
                         .primary
                         .opacity(if t.surface.l < 0.5 { 0.4 } else { 0.16 }))
@@ -3971,8 +4450,8 @@ fn hour_column(
     // hover.
     let spans: Vec<(u16, u16, usize)> = placed.iter().map(|p| (p.1, p.2, p.3)).collect();
     for (it, a, b, c, n) in placed {
-        let top = a as f32 / 60. * HOUR_H;
-        let h = ((b - a) as f32 / 60. * HOUR_H - 2.).max(18.);
+        let top = a as f32 / 60. * hour_h();
+        let h = ((b - a) as f32 / 60. * hour_h() - 2.).max(18.);
         let next_busy = spans
             .iter()
             .filter(|(x, y, l)| *l > c && *x < b && *y > a)

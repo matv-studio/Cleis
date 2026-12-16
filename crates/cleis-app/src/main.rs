@@ -274,6 +274,15 @@ fn main() {
                                     "team" => s.prefs.calendar.view = "team".into(),
                                     // Mockup 66b: Week or Day with their hours.
                                     "week-hours" => s.prefs.calendar.hours = true,
+                                    // Mockup 84c: Split view by person, by group.
+                                    "split" => s.prefs.calendar.split = "person".into(),
+                                    "split-group" => {
+                                        s.prefs.calendar.split = "group".into();
+                                        let gs: Vec<_> =
+                                            s.agenda.groups.iter().map(|g| g.id).collect();
+                                        s.prefs.calendar.groups = gs.clone();
+                                        s.prefs.calendar.groups_on = gs.into_iter().collect();
+                                    }
                                     "day-hours" => {
                                         s.prefs.calendar.hours = true;
                                         s.prefs.calendar.span = "day".into();

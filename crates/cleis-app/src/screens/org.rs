@@ -5968,6 +5968,19 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 ));
             }
         }
+        // Mockup 84c: the span's menu, its Time scale list.
+        "cal-span" | "cal-span-scale" => {
+            if let Some(s) = app.session() {
+                s.agenda.span_menu = true;
+                s.agenda.scale_menu = m == "cal-span-scale";
+                s.prefs.calendar.split = "person".into();
+                if m == "cal-span" {
+                    s.prefs.calendar.span = "month".into();
+                } else {
+                    s.prefs.calendar.hours = true;
+                }
+            }
+        }
         // Mockup 66b: the filter's menu, and hours swept with their menu.
         "cal-filter" => {
             if let Some(s) = app.session() {

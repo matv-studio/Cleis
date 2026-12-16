@@ -320,6 +320,11 @@ for theme in ${THEMES:-dark}; do
   shot "cal-task-range-$theme" --demo --unlocked --tab calendar --menu task-range --theme $theme
   shot "cal-mine-alone-$theme" --demo --unlocked --tab calendar --menu mine-alone --theme $theme
   shot "cal-filter-$theme" --demo --unlocked --tab calendar --menu cal-filter --theme $theme
+  # Mockup 84c: the span's menu, Split view by person and by group, the hours' scale.
+  shot "cal-span-$theme" --demo --unlocked --tab calendar --menu cal-span --theme $theme
+  shot "cal-span-scale-$theme" --demo --unlocked --tab calendar --menu cal-span-scale --theme $theme
+  shot "cal-split-$theme" --demo --unlocked --tab calendar --cal split --theme $theme
+  shot "cal-split-group-$theme" --demo --unlocked --tab calendar --cal split-group --theme $theme
   shot "cal-hours-swept-$theme" --demo --unlocked --tab calendar --cal day-hours --menu hours-swept --theme $theme
   shot "cal-week-hours-$theme" --demo --unlocked --tab calendar --cal week-hours --theme $theme
   shot "cal-none-$theme" --demo --unlocked --no-org --tab calendar --menu cal-none --theme $theme

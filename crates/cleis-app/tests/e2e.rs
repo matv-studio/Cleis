@@ -6028,7 +6028,10 @@ fn calendar_events_and_tasks(cx: &mut TestAppContext) {
         assert_eq!(s.prefs.calendar.span, "week");
     });
     // The month, the weekends: kept in the preferences.
-    act(cx, h, |w, cx| w.click("span-month", cx));
+    act(cx, h, |w, cx| {
+        w.click("cal-span", cx);
+        w.click("span-month", cx)
+    });
     act(cx, h, |w, cx| {
         w.click("cal-filter", cx);
         w.click("cal-filter-weekends", cx)
@@ -15231,7 +15234,10 @@ fn calendar_back_and_forward(cx: &mut TestAppContext) {
     } else {
         "span-month"
     };
-    act(cx, h, |w, cx| w.click(other, cx));
+    act(cx, h, |w, cx| {
+        w.click("cal-span", cx);
+        w.click(other, cx)
+    });
     let second = state(cx).0;
     assert_ne!(second, first);
     act(cx, h, |w, cx| w.click("new-work-arrow", cx));
@@ -19642,4 +19648,104 @@ fn settings_open_from_the_gear(cx: &mut TestAppContext) {
     );
     act(cx, h, |w, cx| w.press("ctrl-,", cx));
     assert_eq!(tab(cx), cleis_app::app::Tab::Contacts);
+}
+
+/// Mockup 84c: the span in one button with its menu (Day, Work week, Week, Month); Split view
+/// by person (a pane each, a name under People brings its pane to the middle) and by group;
+/// the hours' scale.
+#[gpui_kit::test]
+fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        cleis_app::demo::agenda_shared(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let prefs = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.prefs.calendar.clone(),
+            _ => panic!(),
+        })
+    };
+    // Day, then Week (no Work week: the filter shows or hides the weekends).
+    act(cx, h, |w, cx| {
+        w.click("cal-span", cx);
+        w.click("span-day", cx)
+    });
+    assert_eq!(prefs(cx).span, "day");
+    assert!(!window_has(cx, h, "span-day"), "the menu closed");
+    act(cx, h, |w, cx| w.click("cal-span", cx));
+    assert!(!window_has(cx, h, "span-workweek"));
+    act(cx, h, |w, cx| w.click("span-week", cx));
+    assert_eq!(prefs(cx).span, "week");
+    // Split view by person: me, then each person ticked.
+    act(cx, h, |w, cx| {
+        w.click("cal-span", cx);
+        w.click("cal-split", cx)
+    });
+    assert_eq!(prefs(cx).split, "person");
+    assert!(window_has(cx, h, "cal-split-group"), "the menu stays open");
+    act(cx, h, |w, cx| w.press("escape", cx));
+    let people = prefs(cx).people;
+    assert!(window_has(cx, h, "pane-me"));
+    for m in &people {
+        assert!(window_has(cx, h, &format!("pane-p-{m}")));
+    }
+    // A name under People: its pane glides to the middle, outlined a moment.
+    let last = *people.last().unwrap();
+    act(cx, h, |w, cx| w.click(format!("person-{last}"), cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.agenda.pane_flash.as_ref().map(|(k, _)| k.clone()),
+            Some(format!("p-{last}"))
+        );
+        assert!(s.agenda.solo.is_none(), "not shown alone");
+        assert!(f32::from(s.scrolls.handle("cal-split").offset().x) < 0.);
+    });
+    // By group: a pane per group ticked.
+    let groups: Vec<_> = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.agenda.groups.iter().map(|g| g.id).collect(),
+        _ => panic!(),
+    });
+    app.update(cx, |a, cx| {
+        a.calendar_prefs_with(
+            move |p| {
+                p.groups = groups.clone();
+                p.groups_on = groups.into_iter().collect();
+            },
+            cx,
+        )
+    });
+    act(cx, h, |w, cx| {
+        w.click("cal-span", cx);
+        w.click("cal-split-group", cx)
+    });
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert_eq!(prefs(cx).split, "group");
+    let g0 = prefs(cx).groups[0];
+    assert!(window_has(cx, h, &format!("pane-g-{g0}")));
+    assert!(!window_has(cx, h, "pane-me"));
+    // The hours' scale: 15 minutes.
+    act(cx, h, |w, cx| {
+        w.click("cal-span", cx);
+        w.click("cal-scale", cx);
+        w.click("cal-scale-15", cx)
+    });
+    assert_eq!(prefs(cx).scale, 15);
+    assert_eq!(cleis_app::screens::agenda::hour_h(), 96.);
+    // Split view off: one calendar again.
+    act(cx, h, |w, cx| {
+        w.click("cal-span", cx);
+        w.click("cal-split", cx)
+    });
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert_eq!(prefs(cx).split, "");
+    assert!(!window_has(cx, h, &format!("pane-g-{g0}")));
 }

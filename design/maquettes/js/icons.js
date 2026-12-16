@@ -1,5 +1,10 @@
 // Icônes dessinées pour l'application : 16 × 16, trait 1,5, extrémités arrondies (charte §4).
 const P = {
+  // Mockup 84c: the calendar's spans and the hours' scale.
+  spanDay: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6h11"/>',
+  spanWeek: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11M10 2.5v11"/>',
+  spanMonth: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M6 6.5v7M10 6.5v7M2 10h12"/>',
+  timeScale: '<path d="M8 2v12M5.5 4.5 8 2l2.5 2.5M5.5 11.5 8 14l2.5-2.5"/>',
   dot: '<circle cx="8" cy="8" r="1.6"/>',
   drop: '<path d="M8 2.5c2.5 3 4 5 4 7a4 4 0 0 1-8 0c0-2 1.5-4 4-7Z"/>',
   sort: '<path d="M5 3v10M2.5 10.5 5 13l2.5-2.5M11 13V3M8.5 5.5 11 3l2.5 2.5"/>',

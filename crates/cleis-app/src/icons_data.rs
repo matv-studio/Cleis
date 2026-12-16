@@ -2,6 +2,22 @@
 //! by design/tools/icons.py. Do not edit by hand.
 
 pub const ICONS: &[(&str, &[u8])] = &[
+    (
+        "icons/spanDay.svg",
+        include_bytes!("../assets/icons/spanDay.svg"),
+    ),
+    (
+        "icons/spanWeek.svg",
+        include_bytes!("../assets/icons/spanWeek.svg"),
+    ),
+    (
+        "icons/spanMonth.svg",
+        include_bytes!("../assets/icons/spanMonth.svg"),
+    ),
+    (
+        "icons/timeScale.svg",
+        include_bytes!("../assets/icons/timeScale.svg"),
+    ),
     ("icons/dot.svg", include_bytes!("../assets/icons/dot.svg")),
     ("icons/drop.svg", include_bytes!("../assets/icons/drop.svg")),
     ("icons/sort.svg", include_bytes!("../assets/icons/sort.svg")),

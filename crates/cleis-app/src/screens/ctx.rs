@@ -1790,6 +1790,7 @@ pub fn menu_open(s: &Session) -> bool {
         || s.agenda.picker.is_some()
         || s.agenda.share_menu
         || s.agenda.connect_menu
+        || s.agenda.span_menu
         || s.agenda.out_menu.is_some()
         || s.filter_menu
         || s.picked_move
@@ -3770,6 +3771,8 @@ impl CleisApp {
         s.agenda.share_menu = false;
         s.agenda.share_for = None;
         s.agenda.connect_menu = false;
+        s.agenda.span_menu = false;
+        s.agenda.scale_menu = false;
         s.agenda.out_menu = None;
         s.agenda.proposal = None;
         let wheel = s.wheel.take().is_some();
@@ -4157,7 +4160,10 @@ impl CleisApp {
             || s.agenda.picker.is_some()
             || s.agenda.share_menu
             || s.agenda.connect_menu
+            || s.agenda.span_menu
         {
+            s.agenda.span_menu = false;
+            s.agenda.scale_menu = false;
             s.agenda.new_menu = false;
             s.agenda.bell = false;
             s.agenda.picker = None;
