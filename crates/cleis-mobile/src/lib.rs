@@ -10,6 +10,7 @@ pub mod demo;
 pub mod edit;
 pub mod health;
 pub mod item;
+pub mod library;
 pub mod org;
 pub mod phone;
 pub mod places;

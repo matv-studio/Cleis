@@ -114,6 +114,7 @@ pub fn create(path: &Path) -> Result<()> {
     }
     contacts(&v)?;
     calendar(&v)?;
+    library(&v)?;
     Ok(())
 }
 
@@ -472,4 +473,131 @@ pub fn invite(s: &mut crate::app::Session) {
     let _ = s.vault.put_event(&e);
     s.events.push(e.clone());
     s.cal.open = Some(crate::calendar::Opened::Event(e.id, e.day));
+}
+
+/// The Library of mockups 78d and 78i: a Projects table (three rows, their tasks), the Studio
+/// handbook, a folder, two private pages; Projects and the handbook as favorites.
+fn library(v: &Vault) -> Result<()> {
+    use cleis_core::PageId;
+    use cleis_core::library::{Block, BlockKind, Cell, FieldKind, NodeKind, PageDoc, Place};
+    use cleis_core::templates::{self, Template};
+    let home = v.home_space();
+    let tr = |s: &str| s.to_owned();
+    let save = |d: &PageDoc| v.put_page(d.id, home, cleis_core::now(), &d.to_bytes());
+    let today = crate::calendar::local_today();
+
+    let projects = templates::build(
+        Template::ProjectTable,
+        PageId::new(),
+        "Projects",
+        None,
+        None,
+        &tr,
+    );
+    let _ = projects.set_order(1.);
+    let fields = projects.fields();
+    let choice = |field: &str, label: &str| {
+        fields
+            .iter()
+            .find(|f| f.id == field)
+            .and_then(|f| match &f.kind {
+                FieldKind::Choice { options } => options
+                    .iter()
+                    .find(|o| o.label == label)
+                    .map(|o| Cell::Choice(o.id.clone())),
+                _ => None,
+            })
+    };
+    let print = v
+        .contacts()?
+        .into_iter()
+        .find(|c| c.company == "Example Print")
+        .map(|c| c.id);
+    let mut site = None;
+    for (n, (title, no, status, due)) in [
+        ("Site redesign", 5751., "In progress", 45),
+        ("Spring campaign", 5752., "To do", 60),
+        ("Hotel brochure", 5749., "Done", -14),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = templates::new_row(&projects, PageId::new(), title);
+        let _ = row.set_order(n as f64);
+        let _ = row.set_cell("no", Some(&Cell::Number(no)));
+        if let Some(c) = choice("status", status) {
+            let _ = row.set_cell("status", Some(&c));
+        }
+        let _ = row.set_cell("due", Some(&Cell::Date(today + due)));
+        if n == 0 {
+            if let Some(p) = print {
+                let _ = row.set_cell("client", Some(&Cell::Contact(p)));
+            }
+            let _ = row.insert(
+                Place::End,
+                &Block::new(
+                    BlockKind::Text,
+                    "A new site for Example Print: six services, case studies, a contact block.",
+                ),
+            );
+            site = Some(row.id);
+        }
+        save(&row)?;
+    }
+    save(&projects)?;
+    // The project's tasks.
+    if let Some(site) = site {
+        for mut t in v.tasks()? {
+            if ["Homepage wireframes", "Brand guidelines"].contains(&t.title.as_str()) {
+                t.page = Some(site);
+                v.put_task(&t)?;
+            }
+        }
+    }
+
+    let handbook = PageDoc::new(PageId::new(), NodeKind::Page, "Studio handbook", None);
+    let _ = handbook.set_order(2.);
+    let _ = handbook.set_icon(Some("emoji:📘"));
+    let mut proof = Block::new(BlockKind::Task, "Ask for a proof first");
+    proof.checked = true;
+    for b in [
+        Block::new(BlockKind::H2, "Rates"),
+        Block::new(
+            BlockKind::Text,
+            "Posters, flyers and books: priced by the **print run**, delivery included.",
+        ),
+        proof,
+        Block::new(BlockKind::Task, "Pantone on the order"),
+        Block::new(BlockKind::H2, "Shoots"),
+        Block::new(BlockKind::Bullet, "Call sheet the day before"),
+        Block::new(BlockKind::Bullet, "Two batteries per camera"),
+        Block::new(
+            BlockKind::Quote,
+            "Proofs are checked before each print run.",
+        ),
+    ] {
+        let _ = handbook.insert(Place::End, &b);
+    }
+    save(&handbook)?;
+
+    let folder = PageDoc::new(PageId::new(), NodeKind::Folder, "Workflows", None);
+    let _ = folder.set_order(3.);
+    save(&folder)?;
+    for (n, title) in ["Delivery checklist", "Colour grading"]
+        .into_iter()
+        .enumerate()
+    {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, title, Some(folder.id));
+        let _ = p.set_order(n as f64);
+        save(&p)?;
+    }
+    for (n, title) in ["Notes", "Reading list"].into_iter().enumerate() {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, title, None);
+        let _ = p.set_order(10. + n as f64);
+        save(&p)?;
+    }
+    let mut prefs = v.preferences()?;
+    prefs.library.favorites = vec![projects.id.to_string(), handbook.id.to_string()];
+    v.set_preferences(&mut prefs)?;
+    Ok(())
 }

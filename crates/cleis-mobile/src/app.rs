@@ -77,6 +77,9 @@ pub enum Sheet {
     AddField,
     /// A choice of the phone's own settings (78k).
     Phone(crate::phone::Choose),
+    /// The Library's "+" (78i "Insert"); a page with pages under it, to the trash.
+    Insert,
+    LibTrash(cleis_core::PageId),
 }
 
 /// What the Vault shows, chosen in the filters' sheet.
@@ -208,6 +211,8 @@ pub struct Session {
     pub replies: Vec<cleis_core::work::Reply>,
     pub groups: Vec<cleis_core::work::Group>,
     pub mirrors: Vec<cleis_core::work::Mirror>,
+    /// The Library tab (78d, 78i).
+    pub lib: crate::library::LibUi,
 }
 
 pub enum Phase {
@@ -328,7 +333,8 @@ impl MobileApp {
         let cal = crate::calendar::CalUi::new(today, &prefs);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let contact_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        for input in [&search, &contact_search] {
+        let lib_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search pages"));
+        for input in [&search, &contact_search, &lib_search] {
             let sub = cx.subscribe_in(input, window, |_, _, ev, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     cx.notify();
@@ -377,8 +383,10 @@ impl MobileApp {
             replies: vec![],
             groups: vec![],
             mirrors: vec![],
+            lib: Default::default(),
         }));
         if let Some(s) = self.session() {
+            s.lib.search = Some(lib_search);
             reload(s);
         }
         self.apply_look(window, cx);
@@ -567,6 +575,7 @@ pub fn reload(s: &mut Session) {
     if let Ok(cols) = s.vault.vault_columns() {
         s.columns = cols;
     }
+    crate::library::load(s);
     s.replies = s.vault.replies().unwrap_or_default();
     s.groups = s.vault.groups().unwrap_or_default();
     s.mirrors = s.vault.mirrors().unwrap_or_default();
@@ -764,6 +773,11 @@ fn main_screen(
         Tab::Vault => item_open.is_none() && s.edit.is_none(),
         Tab::Contacts => contact_open.is_none(),
         Tab::Calendar => s.cal.open.is_none() && s.cal.my_tasks.is_none() && s.form.is_none(),
+        Tab::Library => s
+            .lib
+            .shown()
+            .and_then(|id| s.lib.nodes.get(&id))
+            .is_some_and(|n| n.meta.kind == cleis_core::library::NodeKind::Table),
         _ => false,
     };
     let body: AnyElement = match (s.tab, item_open) {
@@ -808,7 +822,7 @@ fn main_screen(
             }
             None => more_screen(s, phone, t, cx).into_any_element(),
         },
-        (tab, _) => empty_tab(tab, t).into_any_element(),
+        (Tab::Library, _) => crate::library::library_screen(s, t, window, cx),
     };
     div()
         .size_full()
@@ -870,7 +884,12 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
     } else {
         crate::contacts::shown_contacts_all(s, &query)
     };
-    if items.is_empty() && contacts_found.is_empty() {
+    let pages_found = if query.trim().is_empty() {
+        vec![]
+    } else {
+        crate::library::found(s, &query)
+    };
+    if items.is_empty() && contacts_found.is_empty() && pages_found.is_empty() {
         list = list.child(nothing_found(s, t, cx));
     }
     for e in items {
@@ -928,6 +947,34 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
             t,
             cx,
         ));
+    }
+    if !pages_found.is_empty() {
+        list = list.child(crate::ui::section("Library", t));
+        for id in pages_found.into_iter().take(20) {
+            let Some(n) = s.lib.nodes.get(&id) else {
+                continue;
+            };
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("m-found-page-{id}")))
+                    .h(px(50.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .cursor_pointer()
+                    .active(|d| d.bg(t.hover))
+                    .child(icon("note", 16., t.muted))
+                    .child(div().flex_1().truncate().child(n.meta.title.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set(cx, |s| {
+                            s.tab = Tab::Library;
+                            s.lib.path = vec![id];
+                        })
+                    }))
+                    .test_support(),
+            );
+        }
     }
     if !contacts_found.is_empty() {
         list = list.child(crate::ui::section("Contacts", t));
@@ -1130,18 +1177,6 @@ pub(crate) fn round_button(id: String, name: &str, t: &Tokens) -> gpui_kit::Stat
         .child(icon(name, 17., t.text))
 }
 
-fn empty_tab(tab: Tab, t: &Tokens) -> Div {
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(10.))
-        .child(icon(tab.icon(), 30., t.faint))
-        .child(div().text_color(t.faint).child(tab.label()))
-}
-
 fn more_screen(
     s: &Session,
     phone: &crate::phone::PhoneSettings,
@@ -1310,7 +1345,7 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
                                     s.cal.my_tasks = None;
                                 }
                                 Tab::More => s.page = None,
-                                Tab::Library => {}
+                                Tab::Library => s.lib.path.clear(),
                             }
                         }
                         s.tab = tab;
@@ -1327,6 +1362,11 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
     };
     let place_name = match place {
         _ if s.tab == Tab::Calendar => crate::calendar::place_label(s, t),
+        _ if s.tab == Tab::Library => s
+            .lib
+            .shown()
+            .map(|id| crate::library::show_label(s, id))
+            .unwrap_or_default(),
         None => all.to_owned(),
         Some(p) => spaces
             .iter()
@@ -1337,12 +1377,16 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
     let n = match s.tab {
         Tab::Contacts => s.contact_filters.count(),
         Tab::Calendar => s.cal.filters(),
+        Tab::Library => s
+            .lib
+            .shown()
+            .map_or(0, |id| crate::library::filter_count(s, id)),
         _ => s.filters.count(),
     };
-    let place_icon = if s.tab == Tab::Calendar {
-        "calendar"
-    } else {
-        "folder"
+    let place_icon = match s.tab {
+        Tab::Calendar => "calendar",
+        Tab::Library => "cards",
+        _ => "folder",
     };
     let thin_bar = div()
         .h(THIN_BAR)
@@ -1450,7 +1494,14 @@ fn sheet_layer(
 ) -> impl IntoElement {
     let contacts = s.tab == Tab::Contacts;
     let calendar = s.tab == Tab::Calendar;
+    let table = (s.tab == Tab::Library).then(|| s.lib.shown()).flatten();
     let body: AnyElement = match sheet {
+        Sheet::Place if table.is_some() => {
+            crate::library::show_sheet(s, table.unwrap_or_default(), t, cx).into_any_element()
+        }
+        Sheet::Filters if table.is_some() => {
+            crate::library::filter_sheet(s, table.unwrap_or_default(), t, cx).into_any_element()
+        }
         Sheet::Place if calendar => crate::calendar::place_sheet(s, t, cx).into_any_element(),
         Sheet::Filters if calendar => crate::calendar::filters_sheet(s, t, cx).into_any_element(),
         Sheet::Place if contacts => crate::contacts::place_sheet(s, t, cx).into_any_element(),
@@ -1475,6 +1526,8 @@ fn sheet_layer(
         },
         Sheet::Hold(_) => div().into_any_element(),
         Sheet::Phone(c) => crate::phone::choose_sheet(phone, c, t, cx).into_any_element(),
+        Sheet::Insert => crate::library::insert_sheet(s, t, cx).into_any_element(),
+        Sheet::LibTrash(id) => crate::library::trash_sheet(s, id, t, cx).into_any_element(),
     };
     div()
         .absolute()
@@ -1505,6 +1558,8 @@ fn sheet_layer(
                         Sheet::AddField => "m-sheet-add-field",
                         Sheet::Hold(_) => "m-sheet-hold",
                         Sheet::Phone(_) => "m-sheet-phone",
+                        Sheet::Insert => "m-sheet-insert",
+                        Sheet::LibTrash(_) => "m-sheet-libtrash",
                     }))
                     .occlude()
                     .rounded_t(px(22.))

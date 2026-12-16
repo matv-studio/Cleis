@@ -721,6 +721,51 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                 );
             (c.display_name(), crate::contacts::subtitle(c))
         }
+        RowId::Page(id) => {
+            let Some(n) = s.lib.nodes.get(&id) else {
+                return div().into_any_element();
+            };
+            let fav = s.prefs.library.favorites.contains(&id.to_string());
+            menu = menu
+                .child(
+                    hold_line(
+                        "m-hold-favorite".into(),
+                        if fav {
+                            "Remove from favorites"
+                        } else {
+                            "Add to favorites"
+                        },
+                        "star",
+                        false,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.lib_favorite(id, cx)))
+                    .test_support(),
+                )
+                .when(n.meta.kind != cleis_core::library::NodeKind::Page, |m| {
+                    m.child(
+                        hold_line(
+                            "m-hold-new-page".into(),
+                            "New page inside",
+                            "plus",
+                            false,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.set(cx, |s| s.sheet = None);
+                            this.lib_new(Some(id), window, cx)
+                        }))
+                        .test_support(),
+                    )
+                })
+                .child(
+                    hold_line("m-hold-trash".into(), "Move to trash", "trash", true, t)
+                        .border_b_0()
+                        .on_click(cx.listener(move |this, _, _, cx| this.lib_trash_asked(id, cx)))
+                        .test_support(),
+                );
+            (n.meta.title.clone(), String::new())
+        }
         RowId::Task(id) => {
             let Some(task) = s.tasks.iter().find(|x| x.id == id) else {
                 return div().into_any_element();

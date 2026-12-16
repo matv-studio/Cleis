@@ -266,6 +266,20 @@ sur téléphone).
   comme la vue Team de l'ordinateur, 7 h par jour) ; place : l'équipe ou un groupe, Filters :
   les personnes ; un jour touché liste ses éléments. Invitation (`Event::invite`, membre invité,
   pas l'auteur) : Going / Maybe / No, enregistrement `reply` envoyé à la synchro suivante.
+- Library (78d, 78i, 16/12) : `library.rs` ; pages lues dans le coffre (documents Loro de
+  l'ordinateur), copies mises de côté par une synchro fusionnées (`take_merges`, au chargement
+  et après chaque synchro) ; arbre : Favorites (`prefs.library.favorites`), espaces des
+  organisations, Private ; dossier, table (Cards, Board par son statut, ou une de ses vues :
+  filtres et tri ; Filters : options du statut), ligne ouverte comme sa page (champs, texte,
+  tâches du calendrier liées) ; page : blocs dessinés (titres, listes, cases, repli, citation,
+  encadré, code, séparateur, lien, fichier, tableau simple, onglets et colonnes en suite,
+  bloc synchronisé, signet) ; un bloc touché passe dans une boîte (styles gardés par
+  `inline::Rich`), Entrée en fait un suivant, barre au-dessus du clavier (+, gras, liste, case,
+  titre, supprimer, fini), « + » en trois groupes (Basic, Tables, Links ; Media attend le
+  sélecteur de photos d'Android) ; nouvelle page, nouvelle ligne, titre écrit sur place ;
+  balayages (favori, corbeille demandée pour une page qui en contient) et appui long. La
+  recherche du Vault trouve aussi les pages. Pas sur le téléphone : vues Calendar / Timeline
+  d'une table, fichiers ouverts (lecteur), commentaires, historique des versions.
 - À faire : code scanné depuis l'ordinateur (version 0.5), Join an organization par une
   invitation (coffre neuf), Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,

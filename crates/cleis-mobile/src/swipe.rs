@@ -21,6 +21,8 @@ pub enum RowId {
     Contact(ContactId),
     /// A task of the Calendar's day or of My tasks (78n: "My tasks").
     Task(TaskId),
+    /// A page of the Library's tree (78n: "Library").
+    Page(cleis_core::PageId),
 }
 
 impl RowId {
@@ -30,6 +32,7 @@ impl RowId {
             RowId::Entry(id) => id.to_string(),
             RowId::Contact(id) => id.to_string(),
             RowId::Task(id) => id.to_string(),
+            RowId::Page(id) => id.to_string(),
         }
     }
 }
@@ -201,6 +204,7 @@ pub fn row_actions(s: &Session, row: RowId) -> (Vec<&'static Act>, Vec<&'static 
             let (l, r) = chosen(&s.prefs.swipe, "tasks");
             (l, r)
         }
+        RowId::Page(_) => chosen(&s.prefs.swipe, "library"),
     }
 }
 
@@ -291,6 +295,11 @@ impl MobileApp {
                     RowId::Task(id) => {
                         s.cal.open = Some(crate::calendar::Opened::Task(id));
                     }
+                    RowId::Page(id) => {
+                        cx.notify();
+                        self.lib_open(id, cx);
+                        return;
+                    }
                 }
             }
             cx.notify();
@@ -374,6 +383,11 @@ impl MobileApp {
                     None => {}
                 }
             }
+            RowId::Page(id) => match key {
+                "favorite" => self.lib_favorite(id, cx),
+                "trash" => self.lib_trash_asked(id, cx),
+                _ => {}
+            },
             RowId::Task(id) => match key {
                 "done" => self.task_done(id, cx),
                 "tomorrow" => self.task_tomorrow(id, cx),
@@ -409,7 +423,7 @@ impl MobileApp {
                 c.updated = cleis_core::now();
                 (s.vault.put_contact(c), c.favorite)
             }
-            RowId::Task(_) => return,
+            RowId::Task(_) | RowId::Page(_) => return,
         };
         s.dirty = true;
         s.toast = Some(match (saved, on) {

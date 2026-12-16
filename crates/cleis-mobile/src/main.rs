@@ -67,6 +67,11 @@ fn main() {
     let hold = value("--hold");
     let history = value("--history");
     let search = value("--search");
+    // The Library (78d, 78i): `--lib <page title>` (that page, a table or a row, open),
+    // `--lib-edit` (its first text block written), `--sheet insert`, `--lib-board`.
+    let lib_page = value("--lib");
+    let lib_edit = flag("--lib-edit");
+    let lib_board = flag("--lib-board");
     // `--look light`: the light theme (More › Appearance).
     let look = value("--look");
     gpui_kit::platform::application()
@@ -136,6 +141,7 @@ fn main() {
                                 Some("more") => s.tab = Tab::More,
                                 Some("contacts") => s.tab = Tab::Contacts,
                                 Some("calendar") => s.tab = Tab::Calendar,
+                                Some("library") => s.tab = Tab::Library,
                                 _ => {}
                             }
                             {
@@ -285,6 +291,37 @@ fn main() {
                         s.open = Some(id);
                         s.history = true;
                     }
+                    if let Some(title) = lib_page.as_deref() {
+                        let found = app.session().and_then(|s| {
+                            s.tab = cleis_mobile::app::Tab::Library;
+                            let id = s
+                                .lib
+                                .nodes
+                                .iter()
+                                .find(|(_, n)| n.meta.title == title)
+                                .map(|(id, _)| *id)?;
+                            let parent = s.lib.nodes[&id].meta.parent;
+                            if let Some(p) = parent {
+                                s.lib.path.push(p);
+                            }
+                            s.lib.path.push(id);
+                            if lib_board {
+                                s.lib
+                                    .show
+                                    .insert(id, cleis_mobile::library::TableShow::Board);
+                            }
+                            let first = s.lib.nodes[&id]
+                                .doc
+                                .blocks()
+                                .into_iter()
+                                .find(|b| b.kind == cleis_core::library::BlockKind::Text)
+                                .map(|b| b.id);
+                            Some((id, first))
+                        });
+                        if lib_edit && let Some((id, Some(b))) = found {
+                            app.edit_block(id, &b, window, cx);
+                        }
+                    }
                     if look.as_deref() == Some("light") {
                         app.phone.look = cleis_mobile::phone::Look::Light;
                         app.apply_look(window, cx);
@@ -301,6 +338,8 @@ fn main() {
                             Some("where") => s.sheet = Some(Sheet::Where),
                             Some("add-field") => s.sheet = Some(Sheet::AddField),
                             Some("move") => s.sheet = s.open.map(Sheet::MoveTo),
+                            Some("insert") => s.sheet = Some(Sheet::Insert),
+                            Some("lib-show") => s.sheet = Some(Sheet::Place),
                             _ => {}
                         }
                     }

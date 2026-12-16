@@ -1292,3 +1292,152 @@ fn team_and_answers(cx: &mut TestAppContext) {
             && r.answer == cleis_core::work::Answer::Yes)
     );
 }
+
+fn lib_page(cx: &mut TestAppContext, app: &Entity<MobileApp>, title: &str) -> cleis_core::PageId {
+    session_of(cx, app, |s| {
+        *s.lib
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == title)
+            .expect("the page")
+            .0
+    })
+}
+
+fn stored_blocks(
+    cx: &mut TestAppContext,
+    app: &Entity<MobileApp>,
+    id: cleis_core::PageId,
+) -> Vec<cleis_core::library::Block> {
+    session_of(cx, app, |s| {
+        let (_, _, bytes) = s
+            .vault
+            .pages()
+            .unwrap()
+            .into_iter()
+            .find(|(p, _, _)| *p == id)
+            .unwrap();
+        cleis_core::library::PageDoc::from_bytes(id, &bytes)
+            .unwrap()
+            .blocks()
+    })
+}
+
+/// 78d, 78i: the tree with its favorites; a page read and written (a block changed, Enter makes
+/// the next one, "+" adds a to-do, a to-do ticked), saved in the vault; a new page made with its
+/// title; a table as cards, as a board, filtered by its status; a row opened as its page with
+/// its fields and tasks.
+#[gpui_kit::test]
+fn library_read_and_written(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| w.click("m-tab-Library", cx));
+    let handbook = lib_page(cx, &app, "Studio handbook");
+    assert!(has(cx, h, &format!("m-lib-{handbook}")));
+    act(cx, h, |w, cx| w.click(format!("m-lib-{handbook}"), cx));
+    let blocks = stored_blocks(cx, &app, handbook);
+    let text = blocks
+        .iter()
+        .find(|b| b.kind == cleis_core::library::BlockKind::Text)
+        .unwrap()
+        .clone();
+    act(cx, h, |w, cx| w.click(format!("m-block-{}", text.id), cx));
+    assert!(has(cx, h, "m-block-box"));
+    act(cx, h, |w, cx| {
+        w.input(" Rush jobs cost more.", cx);
+        w.press("enter", cx);
+    });
+    act(cx, h, |w, cx| w.input("Payment in 30 days.", cx));
+    act(cx, h, |w, cx| w.click("m-bar-add", cx));
+    act(cx, h, |w, cx| w.click("m-ins-todo", cx));
+    act(cx, h, |w, cx| w.input("Check the bleed", cx));
+    act(cx, h, |w, cx| w.click("m-bar-done", cx));
+    let after = stored_blocks(cx, &app, handbook);
+    let changed = after.iter().find(|b| b.id == text.id).unwrap();
+    assert!(
+        changed.text.ends_with("Rush jobs cost more."),
+        "{}",
+        changed.text
+    );
+    assert!(
+        changed.text.contains("**print run**"),
+        "its bold kept: {}",
+        changed.text
+    );
+    let i = after.iter().position(|b| b.id == text.id).unwrap();
+    assert_eq!(after[i + 1].text, "Payment in 30 days.");
+    let todo = &after[i + 2];
+    assert_eq!(
+        (todo.kind, todo.text.as_str()),
+        (cleis_core::library::BlockKind::Task, "Check the bleed")
+    );
+    let todo_id = todo.id.clone();
+    act(cx, h, move |w, cx| {
+        w.click(format!("m-check-{todo_id}"), cx)
+    });
+    assert!(stored_blocks(cx, &app, handbook)[i + 2].checked);
+
+    // A new page from the tree.
+    act(cx, h, |w, cx| w.click("m-lib-back", cx));
+    act(cx, h, |w, cx| w.click("m-lib-new", cx));
+    act(cx, h, |w, cx| w.input("Shoot checklist", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let made = lib_page(cx, &app, "Shoot checklist");
+    assert!(session_of(cx, &app, |s| s
+        .vault
+        .pages()
+        .unwrap()
+        .iter()
+        .any(|(p, _, _)| *p == made)));
+
+    // The Projects table.
+    act(cx, h, |w, cx| w.click("m-lib-back", cx));
+    let projects = lib_page(cx, &app, "Projects");
+    act(cx, h, move |w, cx| w.click(format!("m-lib-{projects}"), cx));
+    let site = lib_page(cx, &app, "Site redesign");
+    let hotel = lib_page(cx, &app, "Hotel brochure");
+    assert!(has(cx, h, &format!("m-card-{hotel}")));
+    act(cx, h, |w, cx| w.click("m-filters", cx));
+    let done = session_of(cx, &app, |s| {
+        s.lib.nodes[&projects]
+            .doc
+            .fields()
+            .into_iter()
+            .find(|f| f.id == "status")
+            .and_then(|f| match f.kind {
+                cleis_core::library::FieldKind::Choice { options } => options
+                    .into_iter()
+                    .find(|o| o.label == "Done")
+                    .map(|o| o.id),
+                _ => None,
+            })
+            .unwrap()
+    });
+    act(cx, h, move |w, cx| w.click(format!("m-libf-{done}"), cx));
+    act(cx, h, |w, cx| w.click("m-scrim", cx));
+    assert!(!has(cx, h, &format!("m-card-{hotel}")), "Done left out");
+    act(cx, h, |w, cx| w.click("m-place", cx));
+    act(cx, h, |w, cx| w.click("m-show-board", cx));
+    assert!(has(cx, h, "m-lib-board"));
+    act(cx, h, |w, cx| w.click("m-place", cx));
+    act(cx, h, |w, cx| w.click("m-show-cards", cx));
+    act(cx, h, move |w, cx| w.click(format!("m-card-{site}"), cx));
+    assert!(has(cx, h, "m-field-status"), "its fields");
+    let wire = session_of(cx, &app, |s| {
+        s.tasks
+            .iter()
+            .find(|x| x.title == "Homepage wireframes")
+            .unwrap()
+            .id
+    });
+    act(cx, h, move |w, cx| {
+        w.click(format!("m-page-task-{wire}"), cx)
+    });
+    assert!(session_of(cx, &app, |s| s
+        .tasks
+        .iter()
+        .find(|x| x.id == wire)
+        .unwrap()
+        .done
+        .is_some()));
+}

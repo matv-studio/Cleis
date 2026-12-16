@@ -85,5 +85,14 @@ shot team --unlocked --page team
 shot team-day --unlocked --page team-day
 shot team-place --unlocked --page team --sheet place
 shot cal-invite --unlocked --page invite
+shot lib-home --unlocked --tab library
+shot lib-table --unlocked --lib Projects
+shot lib-board --unlocked --lib Projects --lib-board
+shot lib-show --unlocked --lib Projects --sheet lib-show
+shot lib-row --unlocked --lib "'Site redesign'"
+shot lib-page --unlocked --lib "'Studio handbook'"
+shot lib-edit --unlocked --lib "'Studio handbook'" --lib-edit
+shot lib-insert --unlocked --lib "'Studio handbook'" --lib-edit --sheet insert
+shot lib-folder --unlocked --lib Workflows
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi
