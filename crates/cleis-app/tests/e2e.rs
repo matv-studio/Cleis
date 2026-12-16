@@ -19749,6 +19749,23 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.press("escape", cx));
     assert_eq!(prefs(cx).split, "");
+    // 16/12/2026: what members see of an account's calendar, from its right-click.
+    let cal = prefs(cx)
+        .outside
+        .iter()
+        .find(|c| c.is_account() && c.writable() && c.owner().is_none())
+        .map(|c| c.key.clone())
+        .unwrap();
+    act(cx, h, |w, cx| w.right_click(format!("out-{cal}"), cx));
+    act(cx, h, |w, cx| w.click("cx-out-share", cx));
+    act(cx, h, |w, cx| w.click("share-nobody", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            cleis_app::screens::agenda_org::cal_share(s, &cal),
+            cleis_core::work::Share::Nobody
+        );
+    });
     assert!(!window_has(cx, h, &format!("pane-g-{g0}")));
 }
 

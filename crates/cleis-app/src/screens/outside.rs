@@ -1114,50 +1114,13 @@ pub(crate) fn cal_row(s: &Session, t: &Tokens, c: &OutsideCal, cx: &mut Context<
                     )
                 })
         })
-        // Mockup 73a: what members see of it, beside its switch.
-        .when(s.org.is_some(), |d| {
-            let sk = c.key.clone();
-            let open = s.agenda.share_menu && s.agenda.share_for.as_deref() == Some(c.key.as_str());
-            d.child(
-                div()
-                    .relative()
-                    .w(px(150.))
-                    .flex_none()
-                    .flex()
-                    .justify_end()
-                    .child(
-                        button(
-                            SharedString::from(format!("set-share-{}", c.key)),
-                            t,
-                            BtnKind::Default,
-                            true,
-                        )
-                        .child(share_word(super::agenda_org::cal_share(s, &c.key)))
-                        .child(icon("chevron", 12., t.text_muted))
-                        .tooltip(tip(tr("What members see of it")))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.open_cal_share(sk.clone(), cx)
-                        }))
-                        .test_support(),
-                    )
-                    .when(open, |d| d.child(super::agenda_org::share_menu(s, t, cx))),
-            )
-        })
+        // 16/12/2026 (user's request): what members see of it is set from its right-click
+        // in the calendar, not here.
         .child(
             switch(SharedString::from(format!("set-out-{}", c.key)), t, c.used)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_outside_used(&k, cx)))
                 .test_support(),
         )
-}
-
-/// The choice of mockup 73a, in a button.
-fn share_word(v: cleis_core::work::Share) -> &'static str {
-    match v {
-        cleis_core::work::Share::Members => tr("Members"),
-        cleis_core::work::Share::Busy => tr("Busy times only"),
-        cleis_core::work::Share::Nobody => tr("Nobody"),
-    }
 }
 
 /// A calendar's name in Settings (mockup 59i): a double click renames it in Cleis only; the
@@ -1933,6 +1896,9 @@ pub fn colour_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         return div();
     };
     let key = c.key.clone();
+    // 16/12/2026: what members see of it, from here (no longer in Settings).
+    let shares = c.is_account() && c.org.is_none() && s.org.is_some() && c.owner().is_none();
+    let sk = c.key.clone();
     menu_box(t)
         .relative()
         .p(px(8.))
@@ -1960,6 +1926,26 @@ pub fn colour_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             },
             cx,
         ))
+        .when(shares, |d| {
+            d.child(div().h(px(1.)).bg(t.line)).child(
+                menu_item(
+                    "cx-out-share",
+                    t,
+                    Some("users"),
+                    tr("What members see…"),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.session() {
+                        s.ctx = None;
+                        s.agenda.share_menu = true;
+                        s.agenda.share_for = Some(sk.clone());
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+            )
+        })
 }
 
 /// Mockup 74c: an account written to or read only, in one click from the Calendar's sidebar.
