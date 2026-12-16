@@ -30,6 +30,8 @@ pub enum Page {
     /// More › Security, Appearance (78k, 78d): this phone's own settings.
     Security,
     Appearance,
+    /// An organization's members, spaces, activity, requests (78h), by its rank.
+    Admin(usize, crate::admin::AdminPage),
 }
 
 impl MobileApp {

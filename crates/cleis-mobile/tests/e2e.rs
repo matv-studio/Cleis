@@ -964,6 +964,62 @@ fn vault_opened_from_onedrive_and_synced(cx: &mut TestAppContext) {
             .any(|e| e.name == "Notion (team)")),
         "received from the place"
     );
+    // 78k: the same item changed on the phone (username, password) and on a computer
+    // (password, notes) before they meet: the username and the notes merged, the password
+    // asked; the phone's kept.
+    let figma = entry(cx, &app, "Figma");
+    act(cx, h, |w, cx| w.click(format!("m-item-{}", figma.id), cx));
+    act(cx, h, |w, cx| w.click("m-edit-item", cx));
+    act(cx, h, |w, cx| {
+        w.click("m-edit-user-box", cx);
+        w.input(".phone", cx);
+        w.click("m-edit-pass-box", cx);
+        w.input("-phone", cx);
+        w.click("m-edit-save", cx);
+    });
+    let on_place = open_vault_bytes(&drive.file.lock().unwrap().0);
+    let mut theirs = on_place
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == figma.id)
+        .unwrap();
+    theirs.set_password("Figma-from-the-computer".into(), None);
+    theirs.notes = "Workspace admin: Lea".into();
+    theirs.touch(None);
+    theirs.updated += 5;
+    on_place.put_entry(&theirs).unwrap();
+    let path = on_place.path().unwrap();
+    drop(on_place);
+    {
+        let mut f = drive.file.lock().unwrap();
+        f.0 = std::fs::read(path).unwrap();
+        f.1 += 1;
+    }
+    app.update(cx, |a, cx| a.sync_place(cx));
+    cx.run_until_parked();
+    let now = entry(cx, &app, "Figma");
+    assert_eq!(
+        now.username,
+        format!("{}.phone", figma.username),
+        "the phone's change kept"
+    );
+    assert_eq!(
+        now.notes, "Workspace admin: Lea",
+        "the computer's change kept"
+    );
+    assert!(has(cx, h, "m-conflict-banner"), "the password asked");
+    act(cx, h, |w, cx| w.click("m-conflict-banner", cx));
+    act(cx, h, |w, cx| w.click("m-conflict-password-mine", cx));
+    act(cx, h, |w, cx| w.click("m-conflict-keep", cx));
+    assert_eq!(
+        entry(cx, &app, "Figma").password,
+        format!("{}-phone", figma.password)
+    );
+    assert!(session(cx, &app, |s| s.conflicts.is_empty()));
+    assert!(!has(cx, h, "m-conflict-banner"));
+    act(cx, h, |w, cx| w.click("m-back", cx));
+
     // More › Sync says where and when.
     act(cx, h, |w, cx| {
         w.click("m-tab-More", cx);

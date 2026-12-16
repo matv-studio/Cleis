@@ -491,17 +491,21 @@ impl MobileApp {
         o.busy = true;
         o.last = Some(cleis_core::now());
         cx.notify();
+        let mine = self.conflict_snapshot();
         let task = cx.background_spawn(async move { job(j) });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             this.update(cx, |this, cx| {
-                this.org_done(&key, &device, out, push, cx);
+                if this.org_done(&key, &device, out, push, cx) {
+                    this.follow_conflicts(mine, cx);
+                }
             })
             .ok();
         })
         .detach();
     }
 
+    /// The outcome of a sync taken in; whether it brought changes.
     fn org_done(
         &mut self,
         key: &str,
@@ -509,10 +513,13 @@ impl MobileApp {
         out: Outcome,
         sent: Changes,
         cx: &mut Context<Self>,
-    ) {
-        let Some(s) = self.session() else { return };
+    ) -> bool {
+        let mut brought = false;
+        let Some(s) = self.session() else {
+            return false;
+        };
         let Some(i) = s.orgs.iter().position(|o| o.m.key() == key) else {
-            return;
+            return false;
         };
         s.orgs[i].busy = false;
         match out {
@@ -544,6 +551,7 @@ impl MobileApp {
                 }
                 if apply_state(s, i, *state, &changes) {
                     crate::app::reload(s);
+                    brought = true;
                 }
             }
             Outcome::Ask(what, note) => {
@@ -562,6 +570,76 @@ impl MobileApp {
             }
         }
         cx.notify();
+        brought
+    }
+
+    /// One request to an organization's server with this phone's session (signed in again
+    /// when it ended), off the interface thread; `done` gets the answer.
+    pub fn org_call<Q, R>(
+        &mut self,
+        i: usize,
+        path: &'static str,
+        req: Q,
+        done: impl FnOnce(&mut MobileApp, Result<R, String>, &mut Context<MobileApp>) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        Q: Serialize + Send + 'static,
+        R: serde::de::DeserializeOwned + Send + 'static,
+    {
+        let device = phone_device(&self.path);
+        let Some(s) = self.session() else { return };
+        let Some(o) = s.orgs.get(i) else { return };
+        let key = o.m.key();
+        let mut client = Client::new(&o.m.address, o.m.trust());
+        client.token = o.token.clone();
+        let mut j = Job {
+            client,
+            member: o.m.member,
+            signing: *s.vault.signing_key().secret_bytes(),
+            account: s.vault.account_public().0,
+            remembered: s
+                .vault
+                .org_setting::<Option<String>>(&remembered_setting(&device, &key))
+                .ok()
+                .flatten()
+                .flatten(),
+            code: None,
+            pin: None,
+            others: vec![],
+            since: 0,
+            full: vec![],
+            push: Changes::default(),
+        };
+        let task = cx.background_spawn(async move {
+            if j.client.token.is_none() {
+                j.sign_in().map_err(|e| e.to_string())?;
+            }
+            let r: R = j.call(path, &req).map_err(|e| match e {
+                NetError::Api(_, a) => a.message,
+                e => e.to_string(),
+            })?;
+            Ok::<_, String>((r, j.client.token.clone()))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |this, cx| {
+                let r = match r {
+                    Ok((r, token)) => {
+                        if let Some(o) = this
+                            .session()
+                            .and_then(|s| s.orgs.iter_mut().find(|o| o.m.key() == key))
+                        {
+                            o.token = token;
+                        }
+                        Ok(r)
+                    }
+                    Err(e) => Err(e),
+                };
+                done(this, r, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The box of the code or PIN sheet, made when the sheet is drawn first.
@@ -805,6 +883,7 @@ pub fn org_screen(
                         .test_support(),
                 ),
         )
+        .children(crate::admin::admin_rows(s, i, t, cx))
         .when(!o.m.in_folder(), |d| {
             d.child(
                 div()

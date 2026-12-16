@@ -2,14 +2,17 @@
 //! they are developed they run in a desktop window of a phone's size (`cleis-mobile`), and on a
 //! phone through GPUI's platform for it (iOS: `gpui-pre-ios`; Android: `cleis-android`).
 
+pub mod admin;
 pub mod app;
 pub mod assets;
 pub mod calendar;
+pub mod conflict;
 pub mod contacts;
 pub mod demo;
 pub mod edit;
 pub mod health;
 pub mod item;
+pub mod join;
 pub mod library;
 pub mod org;
 pub mod phone;

@@ -280,6 +280,10 @@ sur téléphone).
   balayages (favori, corbeille demandée pour une page qui en contient) et appui long. La
   recherche du Vault trouve aussi les pages. Pas sur le téléphone : vues Calendar / Timeline
   d'une table, fichiers ouverts (lecteur), commentaires, historique des versions.
+- Synchro et organisation (78k, 78h, 78d, D-287, D-288, 16/12) : `conflict.rs` (champ par
+  champ, « Changed on two devices »), `join.rs` (Join an organization, dossier choisi D-110,
+  coffre sans mot de passe D-96 ; recovery key à l'ouverture), `admin.rs` (Members, Spaces,
+  Activity, Requests, partage d'un élément) ; `MobileApp::org_call` pour une requête signée.
 - À faire : code scanné depuis l'ordinateur (version 0.5), Join an organization par une
   invitation (coffre neuf), Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,

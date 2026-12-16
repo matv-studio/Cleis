@@ -60,6 +60,10 @@ fn main() {
     let contact = value("--contact");
     let page = value("--page");
     let waiting = flag("--waiting");
+    // `--join` (first launch: Join an organization), `--conflict <item>` (78k Changed twice).
+    let join = flag("--join");
+    let conflict = value("--conflict");
+    let conflict_open = flag("--conflict-open");
     // The Vault (78a, 78b, 78g): `--edit <item>` (its form), `--new-item`, `--hold <item>` (the
     // menu of a long press), `--history <item>`; `--sheet generator|where|add-field|move`.
     let edit_item = value("--edit");
@@ -90,6 +94,9 @@ fn main() {
                     let mut app = MobileApp::new(path.clone(), window, cx);
                     if waiting && let cleis_mobile::app::Phase::Welcome(w) = &mut app.phase {
                         w.waiting = Some(cleis_places::cloud::Cloud::Microsoft);
+                    }
+                    if join {
+                        app.open_join(window, cx);
                     }
                     if unlocked
                         && let Ok(v) = cleis_store::LockedVault::open(&path)
@@ -330,6 +337,22 @@ fn main() {
                         && let Some(input) = app.session().map(|s| s.search.clone())
                     {
                         input.update(cx, |i, cx| i.set_value(q, window, cx));
+                    }
+                    if let Some(n) = conflict.as_deref()
+                        && let Some(s) = app.session()
+                        && let Some(e) = s.entries.iter().find(|e| e.name == n).cloned()
+                    {
+                        let now = cleis_core::now();
+                        s.conflicts = vec![cleis_mobile::conflict::Conflict {
+                            entry: e.id,
+                            field: "password".into(),
+                            mine: "m7#Qe-Lp2v!x9Rt".into(),
+                            mine_at: now - 120,
+                            theirs: "Figma-2026!".into(),
+                            theirs_at: now - 240,
+                        }];
+                        s.open = Some(e.id);
+                        s.conflict_open = conflict_open;
                     }
                     if let Some(s) = app.session() {
                         use cleis_mobile::app::Sheet;

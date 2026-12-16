@@ -237,3 +237,91 @@ fn phone_syncs_with_the_organization(cx: &mut TestAppContext) {
         .unwrap();
     assert!(shown);
 }
+
+/// 78d "Join an organization": on the first launch, the server's address and the invitation
+/// code; a new vault made on the phone, the organization joined with its keys, then synced.
+#[gpui_kit::test]
+fn phone_joins_by_invitation(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    cx.update(gpui_kit::init);
+    let path = dir.path().join("phone").join("vault.cleis");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let (h, app) = phone(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("m-join-org", cx));
+    act(cx, h, |w, cx| {
+        w.click("m-join-address-box", cx);
+        w.input(&addr, cx);
+        w.click("m-join-code-box", cx);
+        w.input(&code, cx);
+        w.click("m-join-name-box", cx);
+        w.input("Lea Martin", cx);
+        w.click("m-join-email-box", cx);
+        w.input("lea@example-studio.com", cx);
+        w.click("m-join-password-box", cx);
+        w.input(PASSWORD, cx);
+    });
+    act(cx, h, |w, cx| w.click("m-join-go", cx));
+    for _ in 0..300 {
+        cx.run_until_parked();
+        if app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert!(path.exists(), "a vault made on the phone");
+    let name = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.orgs.first().map(|o| o.m.name.clone()),
+        _ => None,
+    });
+    assert_eq!(name.as_deref(), Some("Example Studio"));
+    for _ in 0..3 {
+        app.update(cx, |a, cx| a.org_sync(0, cx));
+        for _ in 0..50 {
+            cx.run_until_parked();
+            if app.read_with(cx, |a, _| match &a.phase {
+                Phase::Main(s) => !s.orgs[0].busy,
+                _ => true,
+            }) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    let (ok, members) = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => (s.orgs[0].error.clone(), s.orgs[0].members.len()),
+        _ => (Some("closed".into()), 0),
+    });
+    assert_eq!(ok, None);
+    assert_eq!(members, 1, "the phone is the organization's first member");
+
+    // 78h: its admin on the phone: members, spaces, the activity asked of the server.
+    act(cx, h, |w, cx| w.click("m-tab-More", cx));
+    act(cx, h, |w, cx| w.click("m-more-org-0", cx));
+    act(cx, h, |w, cx| w.click("m-admin-members", cx));
+    let me = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.orgs[0].m.member,
+        _ => panic!(),
+    });
+    let has = |cx: &mut TestAppContext, id: String| {
+        cx.update_window(h.into(), move |_, w, _| w.try_find(id).is_some())
+            .unwrap()
+    };
+    assert!(has(cx, format!("m-member-{me}")));
+    act(cx, h, |w, cx| w.click("m-admin-back", cx));
+    act(cx, h, |w, cx| w.click("m-admin-activity", cx));
+    for _ in 0..50 {
+        cx.run_until_parked();
+        if app.read_with(cx, |a, _| matches!(&a.phase, Phase::Main(s) if s.activity.is_some())) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let events = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s.activity.as_ref().map_or(0, |(_, e)| e.len()),
+        _ => 0,
+    });
+    assert!(events > 0, "the organization's activity");
+    assert!(has(cx, "m-event-0".into()));
+}

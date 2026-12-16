@@ -3881,6 +3881,30 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   besoin de « Join an organization » pour un membre dont le coffre est déjà à une place ;
   l'invitation depuis le téléphone reste à faire pour un coffre neuf.
 
+- **D-287 (16/12/2026, demande de 00:59 « ajoute tout pour le téléphone ») — Champ par champ sur
+  le téléphone.** Une synchro (place comme organisation) garde entière la copie la plus récente
+  d'un élément ; le téléphone garde donc, scellé dans le coffre (`phone_base:<appareil>`),
+  l'élément tel qu'il était avant sa première modification depuis la dernière synchro. Après une
+  synchro qui a apporté une autre copie : ce que seul le téléphone a changé y est réécrit, ce
+  que seul l'autre côté a changé reste, ce que les deux ont changé différemment devient une
+  question (`phone_conflicts:<appareil>`, maquette 78k « Changed on two devices », la plus
+  récente d'abord, « Keep this one »). Champs comparés : nom, identifiant, mot de passe, site,
+  clé 2FA, notes. L'ordinateur reste au dernier écrit (pas de base gardée là-bas) : à étendre
+  si l'utilisateur le demande.
+- **D-288 (16/12/2026, même demande) — Le téléphone rejoint et administre.** « Join an
+  organization » au premier lancement fait un coffre neuf sur le téléphone puis rejoint avec
+  ses clés (`/v1/invite-info`, `/v1/join`, comme l'ordinateur) ; depuis More, avec le coffre
+  ouvert. L'adhésion est écrite telle quelle à côté des autres (JSON gardé, les ordinateurs ont
+  plus de champs). Coffre dans un dossier choisi (D-110) : OneDrive parcouru sur le téléphone,
+  Google par sa fenêtre de choix ; coffre sans mot de passe (D-96) : `vault.key` lu à côté et
+  gardé dans le stockage de l'appli, ouverture sans rien saisir ; clé de récupération acceptée
+  à l'ouverture. Admin (78h) : Members (retrait, `/v1/members/revoke` ; rechiffrement sur un
+  ordinateur), Spaces, Activity (`/v1/log/query`), Requests (clés des espaces que le téléphone
+  tient, enveloppées pour la nouvelle clé d'un membre, `/v1/grants` ; espaces réservés laissés à
+  leur propriétaire, D-207). Partage d'un élément : une copie dans un espace que le membre ouvre.
+  Pas de code affiché des deux côtés pour approuver un ordinateur : le serveur n'a pas d'échange
+  de code de ce genre (78h le montrait ; à concevoir avec Seamline si voulu).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

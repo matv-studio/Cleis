@@ -94,5 +94,8 @@ shot lib-page --unlocked --lib "'Studio handbook'"
 shot lib-edit --unlocked --lib "'Studio handbook'" --lib-edit
 shot lib-insert --unlocked --lib "'Studio handbook'" --lib-edit --sheet insert
 shot lib-folder --unlocked --lib Workflows
+shot welcome-join --welcome --join
+shot conflict-item --unlocked --conflict Figma
+shot conflict --unlocked --conflict Figma --conflict-open
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

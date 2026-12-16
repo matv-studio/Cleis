@@ -167,6 +167,103 @@ pub struct Welcome {
     pub waiting: Option<Cloud>,
     pub error: Option<SharedString>,
     cancel: Option<Arc<AtomicBool>>,
+    /// No vault in Cleis' folder: its folder chosen in the drive (D-110).
+    pub browse: Option<Box<Browse>>,
+    /// "Join an organization" with an invitation (a new vault, 78d).
+    pub join: Option<Box<crate::join::JoinForm>>,
+}
+
+/// A OneDrive's folders browsed to find the vault a computer keeps in a folder of its own
+/// (D-110; Google Drive picks it in its own window).
+pub struct Browse {
+    pub cloud: Cloud,
+    pub api: String,
+    pub grant: cloud::Grant,
+    /// The folders opened, from the drive's top.
+    pub path: Vec<String>,
+    pub folders: Vec<String>,
+    pub busy: bool,
+}
+
+/// What a sign-in found: the vault (and its key when it has no password, D-96), or the drive's
+/// folders to choose from.
+enum Found {
+    Vault {
+        grant: cloud::Grant,
+        api: String,
+        folder: Option<DriveFolder>,
+        version: Version,
+        bytes: Vec<u8>,
+        key: Option<Vec<u8>>,
+    },
+    Browse {
+        grant: cloud::Grant,
+        api: String,
+        folders: Vec<String>,
+    },
+}
+
+/// The vault's version and bytes, and its key file (D-96) when there is one.
+type VaultRead = (Version, Vec<u8>, Option<Vec<u8>>);
+
+/// The vault and its key file (D-96) read from a folder of the place.
+fn read_vault(
+    c: Cloud,
+    api: &str,
+    folder: Option<&DriveFolder>,
+    token: &str,
+) -> Result<Option<VaultRead>, String> {
+    let Some((version, bytes)) =
+        read(c, api, folder, VAULT_FILE, token).map_err(|e| e.to_string())?
+    else {
+        return Ok(None);
+    };
+    let key = read(c, api, folder, KEY_FILE, token)
+        .ok()
+        .flatten()
+        .map(|(_, b)| b);
+    Ok(Some((Some(version), bytes, key)))
+}
+
+/// The key of a vault with no password (D-96), kept beside it in the account by the computers
+/// (`remote::AccountKey`): whoever reaches the account opens it.
+pub const KEY_FILE: &str = "vault.key";
+
+#[derive(Deserialize)]
+struct AccountKey {
+    key: String,
+    sealed: String,
+}
+
+/// Where the phone keeps a passwordless vault's key (its own storage, as the computers keep
+/// theirs beside the vault).
+pub fn key_path(vault: &Path) -> PathBuf {
+    beside(vault, ".key")
+}
+
+/// Opens the vault with the key kept beside it (D-96).
+pub fn open_with_key(vault: &Path) -> Result<cleis_store::Vault, String> {
+    let bytes = std::fs::read(key_path(vault)).map_err(|e| e.to_string())?;
+    let k: AccountKey = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let key: [u8; 32] = data_encoding::HEXLOWER
+        .decode(k.key.as_bytes())
+        .ok()
+        .and_then(|k| k.try_into().ok())
+        .ok_or("unreadable account key")?;
+    let sealed = data_encoding::BASE64
+        .decode(k.sealed.as_bytes())
+        .map_err(|e| e.to_string())?;
+    cleis_store::LockedVault::open(vault)
+        .and_then(|l| l.unlock_device(&key, &sealed))
+        .map_err(|e| e.to_string())
+}
+
+/// Whether the vault has no password and its key is here (it opens with nothing, D-96).
+pub fn opens_with_key(vault: &Path) -> bool {
+    key_path(vault).exists()
+        && cleis_store::LockedVault::open(vault)
+            .and_then(|l| l.has_password())
+            .is_ok_and(|p| !p)
 }
 
 /// The outcome of a round with the place.
@@ -174,8 +271,16 @@ type Round = Result<(cleis_store::SyncReport, LeftOut, Version), String>;
 
 impl MobileApp {
     /// "Open a vault from OneDrive / Google Drive": the provider's page in the browser, the
-    /// answer on this phone's loopback address, then the vault's file read from Cleis' folder.
-    pub fn open_from(&mut self, c: Cloud, window: &mut Window, cx: &mut Context<Self>) {
+    /// answer on this phone's loopback address, then the vault's file read from Cleis' folder;
+    /// `custom` (D-110): from a folder of one's own (Google picks it in its window, OneDrive's
+    /// folders are browsed here).
+    pub fn open_from(
+        &mut self,
+        c: Cloud,
+        custom: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let e = self.hosts.of(c).clone();
         let Phase::Welcome(w) = &mut self.phase else {
             return;
@@ -185,7 +290,7 @@ impl MobileApp {
             cx.notify();
             return;
         }
-        let pending = match cloud::prepare(c, &e, "", false) {
+        let pending = match cloud::prepare(c, &e, "", custom) {
             Ok(p) => p,
             Err(err) => {
                 w.error = Some(err.into());
@@ -199,57 +304,217 @@ impl MobileApp {
         cx.open_url(&pending.url);
         cx.notify();
         let task = cx.background_spawn(async move {
-            let g = cloud::finish(pending)?;
-            let found = read(c, &e.api, None, VAULT_FILE, &g.token).map_err(|e| e.to_string())?;
-            Ok::<_, String>((g, e.api, found))
+            let mut g = cloud::finish(pending)?;
+            let api = e.api.clone();
+            let folder = match (custom, c) {
+                (true, Cloud::Microsoft) => {
+                    let folders =
+                        cloud::onedrive_folders(&api, "", &g.token).map_err(|e| e.to_string())?;
+                    return Ok(Found::Browse {
+                        grant: g,
+                        api,
+                        folders,
+                    });
+                }
+                (true, Cloud::Google) => {
+                    let id = g.picked.first().cloned().ok_or("No folder chosen")?;
+                    let (f, account) =
+                        cloud::gdrive_picked(&api, &id, &g.token).map_err(|e| e.to_string())?;
+                    if g.account.is_empty() {
+                        g.account = account;
+                    }
+                    Some(f)
+                }
+                _ => None,
+            };
+            match read_vault(c, &api, folder.as_ref(), &g.token)? {
+                Some((version, bytes, key)) => Ok(Found::Vault {
+                    grant: g,
+                    api,
+                    folder,
+                    version,
+                    bytes,
+                    key,
+                }),
+                None if folder.is_some() => Err("No Cleis vault in this folder".into()),
+                None => Err(format!("No Cleis vault in this account's {}", c.storage())),
+            }
         });
-        let path = self.path.clone();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                let outcome = match result {
-                    Ok((g, api, Some((version, bytes)))) => {
-                        write_atomic(&path, &bytes).map(|()| (g, api, version))
-                    }
-                    Ok((_, _, None)) => {
-                        Err(format!("No Cleis vault in this account's {}", c.storage()))
-                    }
-                    Err(e) => Err(e),
-                };
-                match outcome {
-                    Ok((g, api, version)) => {
-                        let device = cleis_places::pkce::random_b64(12).unwrap_or_default();
-                        let place = Place {
-                            cloud: c,
-                            api,
-                            account: g.account.clone(),
-                            folder: None,
-                            file: VAULT_FILE.into(),
-                            version: Some(version),
-                            device,
-                            last_sync: Some(cleis_core::now()),
-                            last_error: None,
-                            left: Vec::new(),
-                            left_at: 0,
-                        };
-                        save(&path, &place);
-                        let note = format!("From {}", place.label());
-                        this.pending_secret = Some(Secret::of(g));
-                        this.show_unlock(Some(note), window, cx);
-                    }
-                    Err(e) => {
-                        if let Phase::Welcome(w) = &mut this.phase {
-                            w.waiting = None;
-                            w.cancel = None;
-                            if e != "Cancelled" {
-                                w.error = Some(e.into());
-                            }
-                        }
-                        cx.notify();
-                    }
+            this.update_in(cx, |this, window, cx| this.found(c, result, window, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// What a sign-in or a folder found: the vault kept and opened (with its key when it has
+    /// no password), the folders to browse, or what went wrong.
+    fn found(
+        &mut self,
+        c: Cloud,
+        result: Result<Found, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = self.path.clone();
+        match result {
+            Ok(Found::Browse {
+                grant,
+                api,
+                folders,
+            }) => {
+                if let Phase::Welcome(w) = &mut self.phase {
+                    w.waiting = None;
+                    w.cancel = None;
+                    w.browse = Some(Box::new(Browse {
+                        cloud: c,
+                        api,
+                        grant,
+                        path: vec![],
+                        folders,
+                        busy: false,
+                    }));
                 }
+                cx.notify();
+            }
+            Ok(Found::Vault {
+                grant,
+                api,
+                folder,
+                version,
+                bytes,
+                key,
+            }) => {
+                if let Err(e) = write_atomic(&path, &bytes) {
+                    self.welcome_error(e, cx);
+                    return;
+                }
+                if let Some(k) = &key {
+                    let _ = write_atomic(&key_path(&path), k);
+                }
+                let device = cleis_places::pkce::random_b64(12).unwrap_or_default();
+                let place = Place {
+                    cloud: c,
+                    api,
+                    account: grant.account.clone(),
+                    folder,
+                    file: VAULT_FILE.into(),
+                    version,
+                    device,
+                    last_sync: Some(cleis_core::now()),
+                    last_error: None,
+                    left: Vec::new(),
+                    left_at: 0,
+                };
+                save(&path, &place);
+                let note = format!("From {}", place.label());
+                self.pending_secret = Some(Secret::of(grant));
+                // A vault with no password opens with its key (D-96): nothing to type.
+                if opens_with_key(&path)
+                    && let Ok(v) = open_with_key(&path)
+                {
+                    self.enter(v, window, cx);
+                    return;
+                }
+                self.show_unlock(Some(note), window, cx);
+            }
+            Err(e) => self.welcome_error(e, cx),
+        }
+    }
+
+    fn welcome_error(&mut self, e: String, cx: &mut Context<Self>) {
+        if let Phase::Welcome(w) = &mut self.phase {
+            w.waiting = None;
+            w.cancel = None;
+            if let Some(b) = w.browse.as_mut() {
+                b.busy = false;
+            }
+            if e != "Cancelled" {
+                w.error = Some(e.into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// A folder of the drive opened (`None`: back up one).
+    pub fn browse_to(&mut self, into: Option<String>, cx: &mut Context<Self>) {
+        let Phase::Welcome(w) = &mut self.phase else {
+            return;
+        };
+        let Some(b) = w.browse.as_mut() else { return };
+        match into {
+            Some(n) => b.path.push(n),
+            None => {
+                if b.path.pop().is_none() {
+                    w.browse = None;
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        b.busy = true;
+        w.error = None;
+        let (api, token, path) = (b.api.clone(), b.grant.token.clone(), b.path.join("/"));
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            cloud::onedrive_folders(&api, &path, &token).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |this, cx| {
+                let Phase::Welcome(w) = &mut this.phase else {
+                    return;
+                };
+                let Some(b) = w.browse.as_mut() else { return };
+                b.busy = false;
+                match r {
+                    Ok(f) => b.folders = f,
+                    Err(e) => w.error = Some(e.into()),
+                }
+                cx.notify();
             })
             .ok();
+        })
+        .detach();
+    }
+
+    /// The folder shown is the vault's (D-110): its file read there.
+    pub fn browse_use(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Phase::Welcome(w) = &mut self.phase else {
+            return;
+        };
+        let Some(b) = w.browse.as_mut() else { return };
+        if b.path.is_empty() {
+            w.error = Some("Choose the folder that holds vault.cleis".into());
+            cx.notify();
+            return;
+        }
+        b.busy = true;
+        let c = b.cloud;
+        let folder = DriveFolder {
+            id: b.path.join("/"),
+            name: b.path.join(" / "),
+        };
+        let (api, grant) = (b.api.clone(), b.grant.clone());
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            match read_vault(c, &api, Some(&folder), &grant.token)? {
+                Some((version, bytes, key)) => Ok(Found::Vault {
+                    grant,
+                    api,
+                    folder: Some(folder),
+                    version,
+                    bytes,
+                    key,
+                }),
+                None => Err("No Cleis vault in this folder".to_owned()),
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let r = task.await;
+            this.update_in(cx, |this, window, cx| this.found(c, r, window, cx))
+                .ok();
         })
         .detach();
     }
@@ -352,6 +617,7 @@ impl MobileApp {
             .flatten()
             .unwrap_or_default();
         cx.notify();
+        let mine = self.conflict_snapshot();
         cx.spawn(async move |this, cx| {
             let outcome = round(&this, cx, &place, secret, &key, &cache).await;
             this.update(cx, |this, cx| {
@@ -377,6 +643,7 @@ impl MobileApp {
                     crate::app::reload(s);
                     // Memberships may have come with the vault.
                     this.load_orgs();
+                    this.follow_conflicts(mine, cx);
                 }
                 cx.notify();
             })
@@ -501,6 +768,12 @@ pub fn welcome_screen(
     cx: &mut Context<MobileApp>,
 ) -> gpui_kit::Div {
     use crate::theme::*;
+    if let Some(f) = &w.join {
+        return crate::join::join_screen(f, t, cx);
+    }
+    if let Some(b) = &w.browse {
+        return crate::join::browse_screen(b, w.error.clone(), t, cx);
+    }
     use gpui_kit::{TestSupportExt, div, px};
     let button = |id: &'static str, label: String| {
         div()
@@ -557,17 +830,53 @@ pub fn welcome_screen(
             .child(
                 button("m-open-onedrive", "Open a vault from OneDrive".into())
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_from(Cloud::Microsoft, window, cx)
+                        this.open_from(Cloud::Microsoft, false, window, cx)
                     }))
                     .test_support(),
             )
             .child(
                 button("m-open-gdrive", "Open a vault from Google Drive".into())
-                    .on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.open_from(Cloud::Google, window, cx)
-                        }),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_from(Cloud::Google, false, window, cx)
+                    }))
+                    .test_support(),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .gap(px(6.))
+                    .text_size(TEXT_SM)
+                    .text_color(t.faint)
+                    .child("In a folder of its own:")
+                    .child(
+                        div()
+                            .id("m-open-onedrive-folder")
+                            .text_color(t.accent_text)
+                            .cursor_pointer()
+                            .child("OneDrive")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_from(Cloud::Microsoft, true, window, cx)
+                            }))
+                            .test_support(),
                     )
+                    .child("·")
+                    .child(
+                        div()
+                            .id("m-open-gdrive-folder")
+                            .text_color(t.accent_text)
+                            .cursor_pointer()
+                            .child("Google Drive")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_from(Cloud::Google, true, window, cx)
+                            }))
+                            .test_support(),
+                    ),
+            )
+            .child(
+                button("m-join-org", "Join an organization".into())
+                    .mt(px(6.))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_join(window, cx)))
                     .test_support(),
             )
             .child(

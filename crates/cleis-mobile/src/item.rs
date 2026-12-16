@@ -80,7 +80,12 @@ fn date(ts: i64) -> String {
 impl MobileApp {
     /// An item changed and saved; a sync goes after it.
     pub fn save_entry(&mut self, e: Entry, said: Option<&str>, cx: &mut Context<Self>) {
+        let device = crate::org::phone_device(&self.path);
         let Some(s) = self.session() else { return };
+        // The item as it was before this phone changed it, until a sync settles it (78k).
+        if let Some(before) = s.entries.iter().find(|x| x.id == e.id) {
+            crate::conflict::keep_base(s, &device, before);
+        }
         let ok = s.vault.put_entry(&e).is_ok();
         match s.entries.iter_mut().find(|x| x.id == e.id) {
             Some(x) => *x = e,
@@ -412,6 +417,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
                                 ),
                         ),
                 )
+                .children(crate::conflict::banner(s, e, t, cx))
                 .child(group)
                 .when(more_rows > 0, |d| d.child(more))
                 .when(sub_rows > 0, |d| {
@@ -660,6 +666,24 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                         }))
                         .test_support(),
                 )
+                .when(s.orgs.iter().any(|o| o.state.is_some()), |m| {
+                    m.child(
+                        hold_line(
+                            "m-hold-share".into(),
+                            "Share with a member",
+                            "upload",
+                            false,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set(cx, |s| {
+                                s.share_with = None;
+                                s.sheet = Some(Sheet::Share(id));
+                            })
+                        }))
+                        .test_support(),
+                    )
+                })
                 .child(
                     hold_line("m-hold-trash".into(), "Move to trash", "trash", true, t)
                         .border_b_0()

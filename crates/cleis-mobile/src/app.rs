@@ -80,6 +80,10 @@ pub enum Sheet {
     /// The Library's "+" (78i "Insert"); a page with pages under it, to the trash.
     Insert,
     LibTrash(cleis_core::PageId),
+    /// A member of an organization (rank, member): remove them (78h).
+    Member(usize, cleis_core::MemberId),
+    /// An item shared with a member (78h "Share").
+    Share(EntryId),
 }
 
 /// What the Vault shows, chosen in the filters' sheet.
@@ -120,6 +124,10 @@ pub struct Unlock {
     pub busy: bool,
     /// Where the vault just came from (the first launch, 78d).
     pub note: Option<SharedString>,
+    /// A vault with no password, its key here: it opens with nothing to type (D-96).
+    pub key: bool,
+    /// The recovery key typed rather than the password.
+    pub recovery: bool,
 }
 
 impl Unlock {
@@ -145,6 +153,8 @@ impl Unlock {
                 error: None,
                 busy: false,
                 note,
+                key: false,
+                recovery: false,
             },
             sub,
         )
@@ -213,6 +223,16 @@ pub struct Session {
     pub mirrors: Vec<cleis_core::work::Mirror>,
     /// The Library tab (78d, 78i).
     pub lib: crate::library::LibUi,
+    /// Fields changed on two devices (78k), the question open, the values ticked.
+    pub conflicts: Vec<crate::conflict::Conflict>,
+    pub conflict_open: bool,
+    pub conflict_pick: std::collections::BTreeMap<String, bool>,
+    /// "Join an organization" from More (78d).
+    pub join: Option<crate::join::JoinForm>,
+    /// An organization's activity, as last asked (its rank, the events).
+    pub activity: Option<(usize, Vec<cleis_core::org::Event>)>,
+    /// The member an item is being shared with (their organization's rank, the member).
+    pub share_with: Option<(usize, cleis_core::MemberId)>,
 }
 
 pub enum Phase {
@@ -242,7 +262,8 @@ impl MobileApp {
         crate::phone::apply_secure(phone.secure);
         // The first launch (78d): no vault yet on this phone.
         let (phase, mut subs) = if path.exists() {
-            let (u, sub) = Unlock::new(None, window, cx);
+            let (mut u, sub) = Unlock::new(None, window, cx);
+            u.key = crate::places::opens_with_key(&path);
             (Phase::Unlock(u), vec![sub])
         } else {
             (Phase::Welcome(crate::places::Welcome::default()), vec![])
@@ -286,12 +307,23 @@ impl MobileApp {
             return;
         }
         let pw = u.password.read(cx).value().to_string();
+        let (key, recovery) = (u.key, u.recovery);
         u.busy = true;
         u.error = None;
         let path = self.path.clone();
         cx.notify();
-        let task = cx
-            .background_spawn(async move { LockedVault::open(&path).and_then(|l| l.unlock(&pw)) });
+        let task = cx.background_spawn(async move {
+            if key {
+                return crate::places::open_with_key(&path)
+                    .map_err(|_| cleis_store::StoreError::WrongPassword);
+            }
+            let l = LockedVault::open(&path)?;
+            if recovery {
+                l.unlock_recovery(&pw)
+            } else {
+                l.unlock(&pw)
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, window, cx| match result {
@@ -299,7 +331,13 @@ impl MobileApp {
                 Err(_) => {
                     if let Phase::Unlock(u) = &mut this.phase {
                         u.busy = false;
-                        u.error = Some("Wrong password".into());
+                        u.error = Some(if u.recovery {
+                            "Wrong recovery key".into()
+                        } else if u.key {
+                            "This phone's key no longer opens the vault".into()
+                        } else {
+                            "Wrong password".into()
+                        });
                     }
                     cx.notify();
                 }
@@ -384,10 +422,18 @@ impl MobileApp {
             groups: vec![],
             mirrors: vec![],
             lib: Default::default(),
+            conflicts: vec![],
+            conflict_open: false,
+            conflict_pick: Default::default(),
+            join: None,
+            activity: None,
+            share_with: None,
         }));
+        let device = crate::org::phone_device(&self.path);
         if let Some(s) = self.session() {
             s.lib.search = Some(lib_search);
             reload(s);
+            s.conflicts = crate::conflict::conflicts(s, &device);
         }
         self.apply_look(window, cx);
         if self.phone.added.is_none() {
@@ -728,12 +774,15 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                     .test_support(),
             )
         })
-        .child(
-            div()
-                .w_full()
-                .mt(px(28.))
-                .child(Input::new(&u.password).id("m-password").large()),
-        )
+        .when(!u.key, |d| {
+            d.child(
+                div()
+                    .w_full()
+                    .mt(px(28.))
+                    .child(Input::new(&u.password).id("m-password").large()),
+            )
+        })
+        .when(u.key, |d| d.child(div().h(px(28.))))
         .when_some(u.error.clone(), |d, e| {
             d.child(div().text_size(TEXT_SM).text_color(t.danger).child(e))
         })
@@ -750,10 +799,49 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .text_color(gpui_kit::white())
                 .cursor_pointer()
-                .child(if u.busy { "…" } else { "Unlock" })
+                .child(if u.busy {
+                    "…"
+                } else if u.key {
+                    "Open"
+                } else {
+                    "Unlock"
+                })
                 .on_click(cx.listener(|this, _, window, cx| this.unlock(window, cx)))
                 .test_support(),
         )
+        .when(!u.key, |d| {
+            d.child(
+                div()
+                    .id("m-use-recovery")
+                    .py(px(6.))
+                    .text_size(TEXT_SM)
+                    .text_color(t.faint)
+                    .cursor_pointer()
+                    .child(if u.recovery {
+                        "Use the password"
+                    } else {
+                        "Use the recovery key"
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Phase::Unlock(u) = &mut this.phase {
+                            u.recovery = !u.recovery;
+                            u.error = None;
+                            let (input, rec) = (u.password.clone(), u.recovery);
+                            input.update(cx, |i, cx| {
+                                i.set_value("", window, cx);
+                                i.set_masked(!rec, window, cx);
+                                i.set_placeholder(
+                                    if rec { "Recovery key" } else { "Password" },
+                                    window,
+                                    cx,
+                                );
+                            });
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+        })
 }
 
 fn main_screen(
@@ -785,6 +873,9 @@ fn main_screen(
             Some(f) => crate::edit::edit_screen(s, f, t, cx).into_any_element(),
             None => div().into_any_element(),
         },
+        (Tab::Vault, Some(e)) if s.conflict_open => {
+            crate::conflict::conflict_screen(s, e, t, cx).into_any_element()
+        }
         (Tab::Vault, Some(e)) if s.history => {
             crate::item::history_screen(e, t, cx).into_any_element()
         }
@@ -797,6 +888,10 @@ fn main_screen(
         (Tab::Calendar, _) => match &s.form {
             Some(f) => crate::work_form::form_screen(s, f, t, cx),
             None => crate::calendar::calendar_screen(s, t, window, cx),
+        },
+        (Tab::More, _) if s.join.is_some() => match &s.join {
+            Some(f) => crate::join::join_screen(f, t, cx).into_any_element(),
+            None => div().into_any_element(),
         },
         (Tab::More, _) => match s.page {
             Some(crate::settings::Page::Swipe) => {
@@ -816,6 +911,9 @@ fn main_screen(
             }
             Some(crate::settings::Page::Security) => {
                 crate::phone::security_screen(phone, t, cx).into_any_element()
+            }
+            Some(crate::settings::Page::Admin(i, p)) => {
+                crate::admin::admin_screen(s, i, p, t, cx).into_any_element()
             }
             Some(crate::settings::Page::Appearance) => {
                 crate::phone::appearance_screen(phone, t, cx).into_any_element()
@@ -1274,7 +1372,14 @@ fn more_screen(
                                 .test_support(),
                         ),
                 )
-                .when(!s.orgs.is_empty(), |d| d.child(orgs))
+                .child(
+                    orgs.child(
+                        ui::line("m-more-join", "plus", "Join an organization", None, true, t)
+                            .border_b_0()
+                            .on_click(cx.listener(|this, _, window, cx| this.open_join(window, cx)))
+                            .test_support(),
+                    ),
+                )
                 .child(
                     ui::group(t).child(
                         div()
@@ -1528,6 +1633,8 @@ fn sheet_layer(
         Sheet::Phone(c) => crate::phone::choose_sheet(phone, c, t, cx).into_any_element(),
         Sheet::Insert => crate::library::insert_sheet(s, t, cx).into_any_element(),
         Sheet::LibTrash(id) => crate::library::trash_sheet(s, id, t, cx).into_any_element(),
+        Sheet::Member(i, m) => crate::admin::member_sheet(s, i, m, t, cx).into_any_element(),
+        Sheet::Share(id) => crate::admin::share_sheet(s, id, t, cx).into_any_element(),
     };
     div()
         .absolute()
@@ -1560,6 +1667,8 @@ fn sheet_layer(
                         Sheet::Phone(_) => "m-sheet-phone",
                         Sheet::Insert => "m-sheet-insert",
                         Sheet::LibTrash(_) => "m-sheet-libtrash",
+                        Sheet::Member(..) => "m-sheet-member",
+                        Sheet::Share(_) => "m-sheet-share",
                     }))
                     .occlude()
                     .rounded_t(px(22.))
