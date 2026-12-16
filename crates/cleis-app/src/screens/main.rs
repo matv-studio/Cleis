@@ -60,7 +60,7 @@ pub fn render(
         app.follow_leaks(cx);
     }
     app.ensure_library(window, cx);
-    app.ensure_cal_search(window, cx);
+    // 16/12/2026 (user's request): no search bar in the calendar; Ctrl+F searches everywhere.
     app.ensure_detail_boxes(window, cx);
     app.ensure_other_vault(window, cx);
     let other_vault = super::other_vault::dialog(app, &t, cx);
@@ -436,7 +436,11 @@ pub fn render(
                             crate::app::Tab::Vault => Some(s.search.clone()),
                             _ => None,
                         };
+                        let calendar = s.tab == crate::app::Tab::Calendar;
                         let Some(search) = own else {
+                            if calendar {
+                                this.toggle_search_all(window, cx);
+                            }
                             return;
                         };
                         search.update(cx, |st, cx| {

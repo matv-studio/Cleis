@@ -9843,7 +9843,7 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
     // by the search.
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     assert!(!window_has(cx, h, "cal-trash"));
-    let (ev, title, e0) = app.read_with(cx, |a, _| {
+    let (ev, _title, e0) = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let e = s
             .agenda
@@ -9867,19 +9867,8 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(s.vault.events().unwrap().iter().any(|e| e.id == ev));
     });
-    act(cx, h, |w, cx| {
-        w.click("cal-search", cx);
-        w.input(&title, cx);
-    });
-    let found: &'static str = format!("calfound-{ev}").leak();
-    assert!(window_has(cx, h, found));
-    act(cx, h, |w, cx| w.click(found, cx));
-    assert!(app.read_with(cx, |a, _| match &a.phase {
-        Phase::Main(s) =>
-            s.agenda.query.is_empty()
-                && s.agenda.detail == Some(cleis_app::screens::agenda::Detail::Event(ev)),
-        _ => false,
-    }));
+    // 16/12/2026 (user's request): no search bar in the calendar.
+    assert!(!window_has(cx, h, "cal-search"));
 
     // The item keys on the Calendar (audit 01/12): Ctrl+D on a card aimed, Del on the event
     // shown, Ctrl+Z puts it back, Ctrl+Y (Ctrl+Shift+Z) deletes it again.
