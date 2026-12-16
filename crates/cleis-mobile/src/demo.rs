@@ -371,3 +371,105 @@ fn calendar(v: &Vault) -> Result<()> {
     }
     Ok(())
 }
+
+/// An organization with its people, a group and their published calendars for this week, for
+/// the captures of Team (78j); this phone is Léa (the demo's member id).
+pub fn team(s: &mut crate::app::Session) {
+    use cleis_core::MemberId;
+    use cleis_core::work::{Group, Mirror, MirrorItem, Share};
+    let mut o = crate::org::OrgLink::demo("Example Studio");
+    let me = o.m.member;
+    let id = |n: u128| MemberId(uuid::Uuid::from_u128(n));
+    o.members = vec![
+        (id(1), "Anouk Bellamy".into()),
+        (id(2), "Gilles Marchand".into()),
+        (id(3), "Hugo Laurent".into()),
+        (id(4), "Ines Petit".into()),
+        (me, "Léa Martin".into()),
+    ];
+    s.orgs = vec![o];
+    let monday = s.cal.day - i64::from(cleis_core::work::weekday(s.cal.day));
+    let item = |d: i64, minutes: u32, title: &str| MirrorItem {
+        day: monday + d,
+        end_day: monday + d,
+        start: None,
+        end: None,
+        title: title.into(),
+        minutes: Some(minutes),
+        private: false,
+        task: true,
+    };
+    let plan: [(u128, Vec<MirrorItem>); 4] = [
+        (
+            1,
+            vec![
+                item(0, 420, "Shoot day"),
+                item(1, 300, "Shoot day"),
+                item(3, 120, "Casting"),
+            ],
+        ),
+        (
+            2,
+            vec![
+                item(1, 240, "Grading"),
+                item(2, 420, "Grading"),
+                item(4, 60, "Review"),
+            ],
+        ),
+        (
+            3,
+            vec![item(0, 180, "Edit"), item(4, 400, "Edit: final cut")],
+        ),
+        (
+            4,
+            vec![item(2, 90, "Quote"), item(3, 300, "Brochure layout")],
+        ),
+    ];
+    s.mirrors = plan
+        .into_iter()
+        .map(|(n, items)| Mirror {
+            member: id(n),
+            space: None,
+            share: Share::default(),
+            items,
+            updated: cleis_core::now(),
+        })
+        .collect();
+    s.groups = vec![Group {
+        id: cleis_core::GroupId::new(),
+        space: None,
+        name: "Post-prod".into(),
+        members: vec![id(2), id(3)],
+        updated: 0,
+    }];
+}
+
+/// An invitation of the organization's calendar to this phone's member (78j "An event"), open;
+/// the vault's own space stands for the organization's calendar.
+pub fn invite(s: &mut crate::app::Session) {
+    team(s);
+    let me = s.orgs[0].m.member;
+    let home = s.vault.home_space();
+    s.org_cals.push((home, "Example Studio".into(), me));
+    let e = cleis_core::work::Event {
+        id: cleis_core::EventId::new(),
+        space: home,
+        title: "Review: Spring campaign".into(),
+        notes: "The six films, the case studies.".into(),
+        day: s.today,
+        end_day: s.today,
+        start: Some(690),
+        end: Some(720),
+        invite: true,
+        people: vec![
+            cleis_core::work::Person::Member(me),
+            cleis_core::work::Person::Member(s.orgs[0].members[0].0),
+        ],
+        author: Some(s.orgs[0].members[0].0),
+        reminder: Some(15),
+        ..Default::default()
+    };
+    let _ = s.vault.put_event(&e);
+    s.events.push(e.clone());
+    s.cal.open = Some(crate::calendar::Opened::Event(e.id, e.day));
+}

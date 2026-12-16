@@ -110,6 +110,10 @@ pub struct OrgLink {
     pub names: BTreeMap<SpaceId, String>,
     /// Spaces never listed (the admins', another app's).
     pub hidden: std::collections::BTreeSet<SpaceId>,
+    /// The organization's people, by name (78j Team), from its last state.
+    pub members: Vec<(MemberId, String)>,
+    /// Its last state (members, roles, spaces, requests), for the admin pages (78h).
+    pub state: Option<Box<State>>,
 }
 
 impl OrgLink {
@@ -143,6 +147,8 @@ impl OrgLink {
             full: vec![],
             names: BTreeMap::new(),
             hidden: Default::default(),
+            members: vec![],
+            state: None,
         }
     }
 
@@ -652,6 +658,12 @@ fn apply_state(s: &mut Session, i: usize, st: State, changes: &Changes) -> bool 
     let o = &mut s.orgs[i];
     o.names = names;
     o.hidden = hidden;
+    o.members = st
+        .members
+        .iter()
+        .filter(|m| !m.revoked)
+        .map(|m| (m.id, m.name.clone()))
+        .collect();
     // A new certificate announced: trusted from now on (kept for this run; a computer keeps it).
     if let Some(next) = &st.org.next_cert {
         let h = hex(next);
@@ -660,6 +672,7 @@ fn apply_state(s: &mut Session, i: usize, st: State, changes: &Changes) -> bool 
         }
     }
     o.m.name.clone_from(&st.org.name);
+    o.state = Some(Box::new(st));
     changed
 }
 

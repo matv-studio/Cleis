@@ -203,6 +203,11 @@ pub struct Session {
     pub health_kind: Option<crate::health::Kind>,
     /// Counts the presses on rows, so a long press is told from a later one (78g).
     pub presses: u32,
+    /// The organizations' calendars: answers to invitations, groups, members' published
+    /// calendars (78j Team).
+    pub replies: Vec<cleis_core::work::Reply>,
+    pub groups: Vec<cleis_core::work::Group>,
+    pub mirrors: Vec<cleis_core::work::Mirror>,
 }
 
 pub enum Phase {
@@ -369,6 +374,9 @@ impl MobileApp {
             leaks: Default::default(),
             health_kind: Default::default(),
             presses: 0,
+            replies: vec![],
+            groups: vec![],
+            mirrors: vec![],
         }));
         if let Some(s) = self.session() {
             reload(s);
@@ -559,6 +567,9 @@ pub fn reload(s: &mut Session) {
     if let Ok(cols) = s.vault.vault_columns() {
         s.columns = cols;
     }
+    s.replies = s.vault.replies().unwrap_or_default();
+    s.groups = s.vault.groups().unwrap_or_default();
+    s.mirrors = s.vault.mirrors().unwrap_or_default();
     if let Ok(all) = s.vault.spaces() {
         let cals: Vec<SpaceId> = all.iter().filter(|x| x.calendar).map(|x| x.id).collect();
         s.org_cals.retain(|(id, _, _)| cals.contains(id));

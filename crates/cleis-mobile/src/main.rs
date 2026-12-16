@@ -196,6 +196,24 @@ fn main() {
                                     s.orgs =
                                         vec![cleis_mobile::org::OrgLink::demo("Example Studio")];
                                 }
+                                Some("team") => {
+                                    s.tab = Tab::Calendar;
+                                    cleis_mobile::demo::team(s);
+                                    s.cal.view = cleis_mobile::calendar::CalView::Team;
+                                }
+                                Some("invite") => {
+                                    s.tab = Tab::Calendar;
+                                    cleis_mobile::demo::invite(s);
+                                }
+                                Some("team-day") => {
+                                    s.tab = Tab::Calendar;
+                                    cleis_mobile::demo::team(s);
+                                    s.cal.view = cleis_mobile::calendar::CalView::Team;
+                                    let m = s.orgs[0].members[0].0;
+                                    let monday =
+                                        s.cal.day - i64::from(cleis_core::work::weekday(s.cal.day));
+                                    s.cal.team_day = Some((m, monday));
+                                }
                                 Some("security") => {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Security);

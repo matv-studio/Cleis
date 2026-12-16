@@ -1220,3 +1220,75 @@ fn phone_settings_and_forget(cx: &mut TestAppContext) {
     assert!(!dir.path().join("demo.cleis").exists());
     assert!(!dir.path().join("demo.cleis.phone.json").exists());
 }
+
+/// 78j Team: one line per person, a day tapped lists their items, a group from the place
+/// button narrows the people; an invitation answered (Going) is a reply in the vault.
+#[gpui_kit::test]
+fn team_and_answers(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    app.update(cx, |a, cx| {
+        if let Some(s) = a.session() {
+            cleis_mobile::demo::team(s);
+        }
+        cx.notify();
+    });
+    act(cx, h, |w, cx| w.click("m-tab-Calendar", cx));
+    act(cx, h, |w, cx| w.click("m-cal-view-team", cx));
+    let (anouk, monday, me) = session_of(cx, &app, |s| {
+        (
+            s.orgs[0].members[0].0,
+            s.cal.day - i64::from(cleis_core::work::weekday(s.cal.day)),
+            s.orgs[0].m.member,
+        )
+    });
+    act(cx, h, move |w, cx| {
+        w.click(format!("m-team-{anouk}-{monday}"), cx)
+    });
+    assert_eq!(
+        session_of(cx, &app, |s| s.cal.team_day),
+        Some((anouk, monday))
+    );
+    let planned = session_of(cx, &app, |s| cleis_mobile::team::items_of(s, anouk, monday));
+    assert_eq!(planned, vec![("Shoot day".to_owned(), 420)]);
+    act(cx, h, |w, cx| w.click("m-place", cx));
+    let group = session_of(cx, &app, |s| s.groups[0].id);
+    act(cx, h, move |w, cx| w.click(format!("m-teamp-{group}"), cx));
+    assert_eq!(
+        session_of(cx, &app, |s| cleis_mobile::team::people(s).len()),
+        2
+    );
+    assert!(!has(cx, h, &format!("m-team-{anouk}-{monday}")));
+
+    // An invitation of the organization's calendar, answered.
+    let event = app.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        let home = s.vault.home_space();
+        s.org_cals.push((home, "Example Studio".into(), me));
+        let e = cleis_core::work::Event {
+            id: cleis_core::EventId::new(),
+            space: home,
+            title: "Call with Example Print".into(),
+            day: s.today,
+            end_day: s.today,
+            start: Some(690),
+            end: Some(720),
+            invite: true,
+            people: vec![cleis_core::work::Person::Member(me)],
+            author: Some(anouk),
+            ..Default::default()
+        };
+        s.vault.put_event(&e).unwrap();
+        s.events.push(e.clone());
+        s.cal.open = Some(cleis_mobile::calendar::Opened::Event(e.id, e.day));
+        e.id
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("m-ev-answer-yes", cx));
+    let replies = session_of(cx, &app, |s| s.vault.replies().unwrap());
+    assert!(
+        replies.iter().any(|r| r.event == event
+            && r.member == me
+            && r.answer == cleis_core::work::Answer::Yes)
+    );
+}

@@ -15,6 +15,7 @@ pub mod phone;
 pub mod places;
 pub mod settings;
 pub mod swipe;
+pub mod team;
 pub mod theme;
 pub mod ui;
 pub mod work_form;

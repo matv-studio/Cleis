@@ -81,5 +81,9 @@ shot vault-light --unlocked --look light
 shot item-light --unlocked --open GitHub --look light
 shot contacts-light --unlocked --tab contacts --look light
 shot cal-light --unlocked --tab calendar --look light
+shot team --unlocked --page team
+shot team-day --unlocked --page team-day
+shot team-place --unlocked --page team --sheet place
+shot cal-invite --unlocked --page invite
 echo "captures in $out"
 if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi

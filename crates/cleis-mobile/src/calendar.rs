@@ -23,16 +23,19 @@ pub enum CalView {
     Day,
     Week,
     Month,
+    /// Who is busy (78j), with an organization.
+    Team,
 }
 
 impl CalView {
-    pub const ALL: [CalView; 3] = [CalView::Day, CalView::Week, CalView::Month];
+    pub const ALL: [CalView; 4] = [CalView::Day, CalView::Week, CalView::Month, CalView::Team];
 
     pub fn label(self) -> &'static str {
         match self {
             CalView::Day => "Day",
             CalView::Week => "Week",
             CalView::Month => "Month",
+            CalView::Team => "Team",
         }
     }
 }
@@ -83,6 +86,10 @@ pub struct CalUi {
     pub drag: Option<f32>,
     /// The month the date sheet shows when it moves a task (a day in it).
     pub pick_month: Option<i64>,
+    /// Team (78j): a group shown (`None`: everyone), people left out, a person's day tapped.
+    pub team: Option<cleis_core::GroupId>,
+    pub team_hidden: BTreeSet<cleis_core::MemberId>,
+    pub team_day: Option<(cleis_core::MemberId, i64)>,
 }
 
 impl CalUi {
@@ -104,11 +111,17 @@ impl CalUi {
             my_tasks: None,
             drag: None,
             pick_month: None,
+            team: None,
+            team_hidden: BTreeSet::new(),
+            team_day: None,
         }
     }
 
     /// The count shown on the Filters button.
     pub fn filters(&self) -> usize {
+        if self.view == CalView::Team {
+            return self.team_hidden.len();
+        }
         usize::from(!self.tasks) + usize::from(!self.weekends)
     }
 }
@@ -333,7 +346,12 @@ fn people_names(s: &Session, e: &Event) -> Vec<String> {
                 .iter()
                 .find(|c| c.id == *id)
                 .map(|c| c.display_name()),
-            work::Person::Member(_) => None,
+            work::Person::Member(m) => s
+                .orgs
+                .iter()
+                .flat_map(|o| o.members.iter())
+                .find(|(id, _)| id == m)
+                .map(|(_, n)| n.clone()),
         })
         .collect()
 }
@@ -471,18 +489,33 @@ pub fn calendar_screen(
         CalView::Day => day_view(s, &cals, width, t, cx),
         CalView::Week => week_view(s, &cals, t, cx),
         CalView::Month => month_view(s, &cals, width, t, cx),
+        CalView::Team => crate::team::team_view(s, t, cx),
     };
+    let views: Vec<CalView> = CalView::ALL
+        .into_iter()
+        .filter(|v| *v != CalView::Team || crate::team::has_team(s))
+        .collect();
     div()
         .flex_1()
         .min_h_0()
         .flex()
         .flex_col()
-        .child(header(&month_title(s), "m-cal-title", s, t, cx))
+        .child(header(
+            &if s.cal.view == CalView::Team {
+                "Team".to_owned()
+            } else {
+                month_title(s)
+            },
+            "m-cal-title",
+            s,
+            t,
+            cx,
+        ))
         .child(switch(
-            CalView::ALL.iter().map(|v| (v.label(), s.cal.view == *v)),
+            views.iter().map(|v| (v.label(), s.cal.view == *v)),
             "m-cal-view",
             |n| {
-                let v = CalView::ALL[n];
+                let v = views[n];
                 move |this: &mut MobileApp, cx: &mut Context<MobileApp>| {
                     this.cal(cx, |c| c.view = v)
                 }
@@ -1339,6 +1372,7 @@ fn event_screen(
                         .test_support(),
                 ),
         )
+        .children(crate::team::answers(s, e, t, cx))
         .when(rows > 0, |d| d.child(group))
         .when(!e.notes.trim().is_empty(), |d| {
             d.child(
@@ -1635,6 +1669,9 @@ fn my_tasks_screen(
 
 /// The label of the place button: all calendars, one, or how many.
 pub fn place_label(s: &Session, t: &Tokens) -> String {
+    if s.cal.view == CalView::Team {
+        return crate::team::place_label(s);
+    }
     let cals = calendars(s, t);
     let shown: Vec<&Cal> = cals
         .iter()
@@ -1648,6 +1685,9 @@ pub fn place_label(s: &Session, t: &Tokens) -> String {
 
 /// The calendars shown, ticked; the sheet stays open (several at once).
 pub fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+    if s.cal.view == CalView::Team {
+        return crate::team::place_sheet(s, t, cx);
+    }
     let cals = calendars(s, t);
     let all = cals.iter().all(|c| !s.cal.hidden.contains(&c.key));
     let mut d = div()
@@ -1703,6 +1743,9 @@ pub fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div 
 
 /// Tasks and weekends shown or not.
 pub fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+    if s.cal.view == CalView::Team {
+        return crate::team::people_sheet(s, t, cx);
+    }
     let line = |id: &str, label: &str, on: bool| sheet_line(id.to_owned(), label.to_owned(), on, t);
     div()
         .flex()

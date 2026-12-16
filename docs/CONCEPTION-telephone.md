@@ -260,6 +260,12 @@ sur téléphone).
   Forget this phone (coffre et fichiers voisins effacés, premier lancement). « Open with » reste
   le mot de passe : l'empreinte demande du code Java (BiometricPrompt), comme le remplissage
   par le système, le widget et les noms sur les appels (lot natif).
+- Team et réponses (78j, 16/12) : `team.rs` ; Team dans le choix Day / Week / Month dès qu'une
+  organisation a des membres (gardés de son dernier état, `OrgLink::members`) ; cinq jours
+  ouvrés, une ligne par personne, case remplie selon la charge (tâches et calendrier publié,
+  comme la vue Team de l'ordinateur, 7 h par jour) ; place : l'équipe ou un groupe, Filters :
+  les personnes ; un jour touché liste ses éléments. Invitation (`Event::invite`, membre invité,
+  pas l'auteur) : Going / Maybe / No, enregistrement `reply` envoyé à la synchro suivante.
 - À faire : code scanné depuis l'ordinateur (version 0.5), Join an organization par une
   invitation (coffre neuf), Library ;
   APK essayé sur un vrai téléphone (`tools/local/android-build.ps1 -Sha <sha>` sur le PC,
