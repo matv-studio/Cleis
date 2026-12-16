@@ -913,3 +913,16 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   met `a.demo = false` et `s.forgotten_checked = 0`.
 - Glissement d'un volet qui revient : `Moves::start(clé, [0., 0.])` au clic qui le rouvre, sinon il
   repart de la largeur qu'il avait en partant.
+- Split view (D-291) : `shown` garde le volet dessiné (`AgendaUi::pane`, posé puis remis à
+  `None` par `split_view`) ; le survol d'un jour se range par volet (`pane_part`). Hauteur d'une
+  heure : `agenda::hour_h()` (échelle posée au dessin par `set_scale`), jamais une constante.
+- Default du calendrier (D-291) : `outlook::default_calendar` (`None` : le premier calendrier
+  Cleis) ; `accounts::make_default` y met aussi les tâches. Un calendrier Cleis après le premier :
+  clé `cleis:<id>` dans le formulaire, `Event::cal` dans l'événement.
+- Contacts d'un compte (D-291) : `account_contacts` (enregistrement `mbox` personnel
+  `acct:…`) ; `mailbox::of_shown` ne les voit pas (espaces cachés de l'organisation seulement).
+  Essai `account_contacts_read_and_written` (le faux Graph sert les contacts quand `ofolders`
+  n'est pas vide).
+- Transfert (D-291) : le dialogue ne s'ouvre jamais en démo ni dans les essais
+  (`transfer_settle_empty` met `later`) ; un essai l'ouvre par `transfer.settled = true`,
+  `later = false` (`--menu transfer`).

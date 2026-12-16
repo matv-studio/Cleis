@@ -3967,4 +3967,32 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   En suspens (maquettes 84 à valider) : + New dans chaque onglet, Sync devices / Sync server,
   vues du calendrier et mode fractionné, flèche au survol, clic droit sur les onglets,
   Settings › Accounts refait, fin de My calendar et de Team planning (transfert).
-
+- **D-291 (16/12/2026, maquettes 84 validées à 12:43, 12:54 et 13:02) — Lot 84.**
+  + New dans la barre de chaque onglet (`main::tab_new`). Clic droit sur la barre des onglets :
+  les montrer ou les masquer (`CtxTarget::Tabs`, l'onglet montré reste) ; plus de vue Time.
+  Avec une organisation à serveur, Sync now devient Sync devices (places, comptes, contacts des
+  comptes) | Sync server (chaque serveur, sa boîte). Une ligne qui se déplie montre son icône ;
+  au survol la flèche la remplace, encadrée sous le pointeur (`ui::fold_slot`,
+  `sidebar::fold_icon` avec `kids`) ; plus de flèche dans la marge ; une ligne sans enfant (un
+  dossier média vide) garde son icône sans cadre. Calendrier : la période en un bouton à menu
+  (Day, Week, Month ; Work week retiré à 13:44, le filtre règle les week-ends), Split view par
+  personne ou par groupe (`agenda::Pane`, `split_panes`, `shown` filtré par `AgendaUi::pane`
+  pendant le dessin d'un volet ; un nom de People amène son volet au milieu,
+  `split_focus`), Time scale 15 / 30 / 60 min (`hour_h()` remplace `HOUR_H`). Settings ›
+  Accounts : la puce Default marque le calendrier des nouveaux événements et des tâches
+  (`outlook::default_calendar`, `accounts::make_default`) ; New events go to, Write tasks,
+  Copy into Cleis calendar et Contacts' calendars retirés ; le formulaire ne change plus
+  Default. Contacts d'un compte Off / Read / Read and write, Into, Its folders : un
+  enregistrement `mbox` personnel `acct:<fournisseur>:<adresse>` (`account_contacts.rs`, la
+  synchro des boîtes, `mailbox::apply_outs`), jamais dans les contacts de l'organisation.
+  My calendar et Team planning (84g) : à l'ouverture, un dialogue déplace leurs événements
+  (`screens/transfer.rs`, une destination par ligne, Later) ; My calendar peut rester comme
+  calendrier Cleis ; chacun déplace ce qu'il a créé dans Team planning ; plus de Team Planning
+  dans le panneau. Calendriers Cleis : le premier (local) et d'autres (`CalendarPrefs::cleis`,
+  `Event::cal`), renommés dans Settings › Calendar, qui liste les comptes et ajoute Microsoft,
+  Google ou un calendrier Cleis. Retirés à la demande de 14:30-14:36 : My calendar on other
+  screens et Show weekends dans Settings › Calendar, la recherche du calendrier (Ctrl+F y ouvre
+  la recherche partout).
+  En suspens : approbation d'un téléphone depuis l'ordinateur (code scanné, version 0.5 du
+  téléphone) sans maquette côté ordinateur ; partage d'un calendrier de compte encore réglé
+  dans Settings (pas de clic droit sur ses lignes).
