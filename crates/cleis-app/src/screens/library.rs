@@ -1159,19 +1159,42 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                 n,
                 cx,
             ));
-            if !s.prefs.folded_sections.contains("lib-sec-fav") {
+            let folded = s.prefs.folded_sections.contains("lib-sec-fav");
+            if !folded || crate::ui::leaving(s, "fold-lib-sec-fav").is_some() {
                 let mut sec = div().flex().flex_col();
                 for id in favs {
                     sec = sec.child(node_row(s, id, 0, true, t, cx));
                 }
-                list = list.child(crate::ui::unfold("lib-sec-fav-in", sec));
+                list = list.children(crate::ui::fold_section(s, "lib-sec-fav", folded, sec));
             }
         }
         let home = s.vault.home_space();
+        let mut seen_org = false;
         for (space, name) in sections(s) {
+            // Mockup 86: Private set apart from the organizations (28 px, a line, its own
+            // shade), so the two spaces read as different.
+            let private = space == home;
+            if private && seen_org {
+                list = list.child(
+                    div()
+                        .h(px(28.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .child(div().flex_1().h(px(1.)).bg(t.line_strong)),
+                );
+            }
+            seen_org |= !private;
+            let mut part = div().flex().flex_col().when(private && seen_org, |d| {
+                d.mx(px(-4.))
+                    .px(px(4.))
+                    .pb(px(6.))
+                    .rounded(RADIUS_MD)
+                    .bg(t.text.opacity(0.025))
+            });
             // Mockup 63: My Library locked: its head with a lock, its pages out of sight.
             if s.hides("library", space) {
-                list = list.child(
+                part = part.child(
                     div()
                         .id(SharedString::from(format!("lib-locked-{space}")))
                         .h(px(30.))
@@ -1208,6 +1231,7 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                         }))
                         .test_support(),
                 );
+                list = list.child(part);
                 continue;
             }
             let n = ui
@@ -1224,7 +1248,7 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                             .is_none_or(|p| p.meta.kind != NodeKind::Table)
                 })
                 .count();
-            list = list.child(section_head(
+            part = part.child(section_head(
                 s,
                 &format!("lib-sec-{space}"),
                 t,
@@ -1234,10 +1258,10 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                 n,
                 cx,
             ));
-            if s.prefs
-                .folded_sections
-                .contains(&format!("lib-sec-{space}"))
-            {
+            let sec_key = format!("lib-sec-{space}");
+            let folded = s.prefs.folded_sections.contains(&sec_key);
+            if folded && crate::ui::leaving(s, &format!("fold-{sec_key}")).is_none() {
+                list = list.child(part);
                 continue;
             }
             let roots = kids_of(ui, space, None);
@@ -1263,9 +1287,10 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                         .test_support(),
                 );
             }
-            // The section unfolds under its head (30/11/2026).
+            // The section unrolls under its head and rolls up into it (16/12/2026, 17:22).
             sec = tree(s, space, None, 0, sec, t, cx);
-            list = list.child(crate::ui::unfold(format!("lib-sec-{space}-in"), sec));
+            part = part.children(crate::ui::fold_section(s, &sec_key, folded, sec));
+            list = list.child(part);
         }
     }
     let search = ui.search.as_ref().map(|(st, _)| st.clone());
@@ -1562,10 +1587,16 @@ fn tree(
             slot,
             node_row(s, id, depth, false, t, cx),
         ));
-        // Its pages unfold under it (30/11/2026).
-        if s.prefs.library.open.contains(&id.to_string()) && depth < 12 {
-            list = list.child(crate::ui::unfold(
-                format!("tree-kids-{id}"),
+        // Its pages unroll under it, and roll up into it (30/11/2026; their folding animated,
+        // 16/12/2026, 17:22, as the Vault's folders).
+        let key = format!("tree-kids-{id}");
+        let open = s.prefs.library.open.contains(&id.to_string());
+        let rolling = !open && crate::ui::leaving(s, &format!("fold-{key}")).is_some();
+        if (open || rolling) && depth < 12 {
+            list = list.children(crate::ui::fold_section(
+                s,
+                &key,
+                !open,
                 tree(
                     s,
                     space,
@@ -4245,6 +4276,13 @@ impl CleisApp {
     }
 
     pub fn toggle_node(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let open = self
+            .session()
+            .is_some_and(|s| s.prefs.library.open.contains(&id.to_string()));
+        self.mark_leaving(
+            format!("{}-tree-kids-{id}", if open { "fold" } else { "unfold" }),
+            cx,
+        );
         let Some(s) = self.session() else { return };
         let k = id.to_string();
         if !s.prefs.library.open.remove(&k) {

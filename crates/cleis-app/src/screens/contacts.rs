@@ -3082,14 +3082,20 @@ fn tag_box(
                 .id(SharedString::from(format!("{word}-{}", name_of(&l))))
                 .group(grp.clone())
                 .relative()
+                // Mockup 86: the hover zone covers the chip and its cross (it overhangs the
+                // corner): the cross stays while the pointer is on it.
+                .pt(px(6.))
+                .pr(px(6.))
+                .mt(px(-6.))
+                .mr(px(-6.))
                 .cursor_grab()
                 .child(super::contact_labels::chip(s, t, &l))
                 .child(
                     div()
                         .id(SharedString::from(format!("un{word}-{}", name_of(&l))))
                         .absolute()
-                        .top(px(-6.))
-                        .right(px(-6.))
+                        .top_0()
+                        .right_0()
                         .size(px(16.))
                         .rounded_full()
                         .flex()

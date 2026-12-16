@@ -2008,6 +2008,17 @@ impl CleisApp {
                 }
             }
         }
+        // Mockup 86: a Sync server asked for, its result at the bottom, green or red.
+        if let Some(s) = self.session()
+            && let Some(o) = s.org.as_ref()
+            && !o.busy
+            && s.server_sync_wanted.remove(&o.m.key())
+        {
+            match o.error.clone() {
+                None => s.toast_tone(tr("Server synced"), true),
+                Some(e) => s.toast_tone(crate::trf!("Not synced: {}", e), false),
+            }
+        }
         if keep_members && let Some(s) = self.session() {
             save_memberships(s);
         }

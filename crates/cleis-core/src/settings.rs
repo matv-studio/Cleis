@@ -569,8 +569,13 @@ pub struct CalendarPrefs {
     /// Mockup 84c: Split view, each person's (`person`) or each group's (`group`) calendar in
     /// a pane of its own, side by side; empty: one calendar.
     pub split: String,
-    /// Mockup 84c: the hours' scale in minutes (15, 30 or 60; 0: 30).
+    /// Mockup 84c: the hours' scale of 0.5.0 (30 by default then; no longer read).
     pub scale: u16,
+    /// The hours' scale in minutes (15, 30 or 60; 0: 60), 60 by default (16/12/2026, 17:01).
+    pub time_scale: u16,
+    /// Mockup 86: the order of the sidebar's categories (`cal`, `people`, `subs`), dragged by
+    /// their heading; empty: that order.
+    pub side_order: Vec<String>,
     /// Mockup 84g: the Cleis calendars after the first (kept in the vault, like an account's),
     /// the first one's name (empty: "Cleis calendar"), those unticked (`""`: the first), and
     /// whether My calendar's and Team planning's transfer is done (My calendar) or which
@@ -632,6 +637,8 @@ impl Default for CalendarPrefs {
             no_tasks: false,
             split: String::new(),
             scale: 30,
+            time_scale: 60,
+            side_order: Vec::new(),
             cleis: Vec::new(),
             cleis_name: String::new(),
             cleis_off: Default::default(),

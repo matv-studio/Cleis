@@ -175,7 +175,7 @@ pub struct AgendaUi {
     /// The minute a card is dragged over in the hours (moved there, or its end set there).
     pub drop_minute: Option<u16>,
     /// The hours scrolled to the morning once.
-    pub hours_placed: std::cell::Cell<bool>,
+    pub hours_placed: std::cell::Cell<u16>,
     /// The filter's menu (mockup 66b), open while the pointer is over it (its button, its menu).
     pub filter_open: bool,
     pub filter_over: [bool; 2],
@@ -262,9 +262,9 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
             }))
             .test_support()
     };
-    let scale = match p.scale {
-        15 | 60 => p.scale,
-        _ => 30,
+    let scale = match p.time_scale {
+        15 | 30 => p.time_scale,
+        _ => 60,
     };
     let scale_open = s.agenda.scale_menu;
     let scales = menu_box(t)
@@ -291,9 +291,9 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
                     if let Some(s) = this.session() {
                         s.agenda.span_menu = false;
                         s.agenda.scale_menu = false;
-                        s.agenda.hours_placed.set(false);
+                        s.agenda.hours_placed.set(0);
                     }
-                    this.calendar_prefs_with(move |p| p.scale = m, cx)
+                    this.calendar_prefs_with(move |p| p.time_scale = m, cx)
                 }))
                 .test_support()
         }));
@@ -454,6 +454,22 @@ fn filter_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
                 }))
                 .test_support(),
         )
+        // Mockup 86: marked while it hides a whole kind (Events or Tasks unticked).
+        .when(p.no_events || p.no_tasks, |d| {
+            d.child(
+                div()
+                    .id("cal-filter-mark")
+                    .absolute()
+                    .top(px(3.))
+                    .right(px(3.))
+                    .size(px(7.))
+                    .rounded_full()
+                    .bg(t.accent_text)
+                    .border_1()
+                    .border_color(t.surface)
+                    .test_support(),
+            )
+        })
         .when(open, |d| {
             d.child(gpui_kit::deferred(crate::ui::drop_in(menu)).with_priority(2))
         })
@@ -498,6 +514,34 @@ thread_local! {
 }
 
 /// The part of a day's hover set the pane being drawn uses (4 per pane).
+/// The scrolling areas of each pane of Split view (0: one calendar), so that the wheel over a
+/// pane that cannot scroll down moves the row sideways (request of 16/12/2026, 17:01).
+const PANE_SCROLLS: usize = 9;
+/// The band between two panes of Split view (mockup 84c).
+const PANE_GAP: f32 = 6.;
+const HOURS_KEYS: [&str; PANE_SCROLLS] = [
+    "cal-hours",
+    "cal-hours-1",
+    "cal-hours-2",
+    "cal-hours-3",
+    "cal-hours-4",
+    "cal-hours-5",
+    "cal-hours-6",
+    "cal-hours-7",
+    "cal-hours-8",
+];
+const MONTH_KEYS: [&str; PANE_SCROLLS] = [
+    "cal-month",
+    "cal-month-1",
+    "cal-month-2",
+    "cal-month-3",
+    "cal-month-4",
+    "cal-month-5",
+    "cal-month-6",
+    "cal-month-7",
+    "cal-month-8",
+];
+
 fn pane_part() -> u8 {
     PANE_AT.with(|p| p.get()).saturating_mul(4)
 }
@@ -513,8 +557,8 @@ fn set_scale(scale: u16) {
     HOUR.with(|h| {
         h.set(match scale {
             15 => 96.,
-            60 => 40.,
-            _ => 48.,
+            30 => 48.,
+            _ => 40.,
         })
     });
 }
@@ -523,8 +567,8 @@ fn set_scale(scale: u16) {
 fn scale_parts(scale: u16) -> (u16, u16) {
     match scale {
         15 => (4, 15),
-        60 => (1, 30),
-        _ => (2, 15),
+        30 => (2, 15),
+        _ => (1, 30),
     }
 }
 /// The hours' gutter, left of the days.
@@ -1329,8 +1373,27 @@ fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         .filter(|(_, at)| at.elapsed().as_millis() < 1400)
         .map(|(k, at)| (k.clone(), *at));
     let mut row = div().flex_1().min_h_0().flex();
+    let split = s.scrolls.handle("cal-split");
     for (ix, pane) in panes.iter().enumerate() {
         let key = pane.key();
+        // Mockup 84c (request of 16/12/2026, 17:01): a band between two calendars.
+        if ix > 0 {
+            row = row.child(
+                div()
+                    .flex_none()
+                    .w(px(PANE_GAP))
+                    .h_full()
+                    .bg(t.overlay)
+                    .border_x_1()
+                    .border_color(t.line),
+            );
+        }
+        let inner = [
+            s.scrolls.handle(MONTH_KEYS[(ix + 1).min(PANE_SCROLLS - 1)]),
+            s.scrolls.handle(HOURS_KEYS[(ix + 1).min(PANE_SCROLLS - 1)]),
+        ];
+        let month_span = s.prefs.calendar.span == "month";
+        let hours_on = s.prefs.calendar.hours;
         s.agenda.pane.replace(Some(pane.clone()));
         PANE_AT.with(|p| p.set(u8::try_from(ix + 1).unwrap_or(60).min(60)));
         let body = if s.prefs.calendar.span == "month" {
@@ -1388,8 +1451,36 @@ fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .h_full()
                 .flex()
                 .flex_col()
-                .border_r_1()
-                .border_color(t.line)
+                // The wheel over a pane that has nothing more to show down there moves the row
+                // sideways (its own areas listen first).
+                .on_scroll({
+                    let split = split.clone();
+                    move |ev: &gpui_kit::ScrollEvent, window, cx| {
+                        let d = ev.delta.pixel_delta(window.line_height());
+                        if ev.modifiers.shift || d.x != px(0.) || d.y == px(0.) {
+                            return;
+                        }
+                        let area = if month_span {
+                            Some(&inner[0])
+                        } else if hours_on {
+                            Some(&inner[1])
+                        } else {
+                            None
+                        };
+                        if let Some(h) = area {
+                            let (o, m) = (h.offset().y, h.max_offset().y);
+                            if m > px(0.) && o <= px(0.5) && o >= -m - px(0.5) {
+                                return;
+                            }
+                        }
+                        let mut o = split.offset();
+                        let max = split.max_offset().x;
+                        o.x = (o.x + d.y).clamp(-max, px(0.));
+                        split.set_offset(o);
+                        cx.stop_propagation();
+                        window.refresh();
+                    }
+                })
                 .child(
                     div()
                         .h(px(32.))
@@ -1435,7 +1526,7 @@ fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
     crate::ui::table_x(
         "cal-split",
         s.scrolls.handle("cal-split"),
-        w * panes.len() as f32,
+        w * panes.len() as f32 + PANE_GAP * panes.len().saturating_sub(1) as f32,
         t,
         div().flex_1().min_h_0().flex().child(row),
     )
@@ -1452,8 +1543,8 @@ impl CleisApp {
         };
         let w = s.agenda.pane_w.get().max(1.);
         let room = fit(s).room.max(400.);
-        let total = w * panes.len() as f32;
-        let to = (i as f32 * w - (room - w) / 2.).clamp(0., (total - room).max(0.));
+        let total = w * panes.len() as f32 + PANE_GAP * panes.len().saturating_sub(1) as f32;
+        let to = (i as f32 * (w + PANE_GAP) - (room - w) / 2.).clamp(0., (total - room).max(0.));
         let h = s.scrolls.handle("cal-split");
         let from = -f32::from(h.offset().x);
         s.agenda.pane_flash = Some((pane.key(), std::time::Instant::now()));
@@ -2208,7 +2299,7 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         s.agenda.team_flip.cold();
     }
     let p = &s.prefs.calendar;
-    set_scale(p.scale);
+    set_scale(p.time_scale);
     let team_view = p.view == "team";
     let center: AnyElement = if no_calendar(s) {
         no_calendar_view(s, t, cx).into_any_element()
@@ -2647,8 +2738,18 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 .gap(px(2.))
                                 .child(mini_month(s, t, cx))
                                 .child(div().h(px(6.)))
-                                .child(super::agenda_org::sidebar_sections(s, t, cx))
-                                .children(super::outside::sidebar_sections(s, t, cx))
+                                // Mockup 86: the categories in the order dragged.
+                                .children(
+                                    super::agenda_org::side_order(&s.prefs.calendar)
+                                        .into_iter()
+                                        .filter_map(|k| match k.as_str() {
+                                            "cal" => {
+                                                Some(super::agenda_org::calendars_section(s, t, cx))
+                                            }
+                                            "people" => super::agenda_org::people_section(s, t, cx),
+                                            _ => super::outside::subs_section(s, t, cx),
+                                        }),
+                                )
                                 .children(super::bill_projects::cal_projects(s, t, cx)),
                         ),
                 )
@@ -4317,11 +4418,13 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
 /// Mockup 66b: the hours of the days shown, in one area that scrolls (the morning shown first),
 /// the hours' labels on its left.
 fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> Div {
-    let handle = s.scrolls.handle("cal-hours");
+    let at_pane = usize::from(PANE_AT.with(|p| p.get())).min(PANE_SCROLLS - 1);
+    let handle = s.scrolls.handle(HOURS_KEYS[at_pane]);
+    let bit = 1u16 << at_pane;
     // The morning shown first, once the hours are laid out (their height known).
-    if !s.agenda.hours_placed.get() {
+    if s.agenda.hours_placed.get() & bit == 0 {
         if f32::from(handle.max_offset().y) > 0. {
-            s.agenda.hours_placed.set(true);
+            s.agenda.hours_placed.set(s.agenda.hours_placed.get() | bit);
             let at = (7.5 * hour_h()).min(f32::from(handle.max_offset().y));
             handle.set_offset(gpui_kit::point(px(0.), px(-at)));
         } else {
@@ -4400,7 +4503,7 @@ fn hour_column(
         );
     }
     // Mockup 84c: the scale's lines inside each hour, fainter.
-    let (parts, _) = scale_parts(s.prefs.calendar.scale);
+    let (parts, _) = scale_parts(s.prefs.calendar.time_scale);
     for h in 0..24 {
         for q in 1..parts {
             col = col.child(
@@ -4769,13 +4872,15 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
     }
     // D-183: the weeks scroll when the window is too low for their From Cleis lines and
     // cards over several days (they ran over the next week).
+    let at_pane = usize::from(PANE_AT.with(|p| p.get())).min(PANE_SCROLLS - 1);
     let mut grid = div()
         .id("month-weeks")
         .flex_1()
         .min_h_0()
         .flex()
         .flex_col()
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .track_scroll(&s.scrolls.handle(MONTH_KEYS[at_pane]));
     let weeks: Vec<&[i64]> = days.chunks(per_week).collect();
     let rows = weeks.len();
     const TOP: usize = 2;

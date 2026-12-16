@@ -328,6 +328,9 @@ for theme in ${THEMES:-dark}; do
   shot "cal-split-group-$theme" --demo --unlocked --tab calendar --cal split-group --theme $theme
   # Mockup 84g: the transfer of My calendar and Team planning.
   shot "cal-transfer-$theme" --demo --unlocked --tab calendar --menu transfer --theme $theme
+  # Mockup 86: a sync's message framed green, its error red.
+  shot "toast-synced-$theme" --demo --unlocked --tab calendar --menu toast-synced --theme $theme
+  shot "toast-failed-$theme" --demo --unlocked --tab calendar --menu toast-failed --theme $theme
   # Mockup 85a: Add a phone, its code; a phone asking with its words.
   shot "add-phone-$theme" --demo --unlocked --tab settings --page devices --menu add-phone --theme $theme
   shot "add-phone-asking-$theme" --demo --unlocked --tab settings --page devices --menu add-phone-asking --theme $theme

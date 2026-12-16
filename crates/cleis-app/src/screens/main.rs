@@ -184,6 +184,21 @@ pub fn render(
     }
     let toast = s.toast.clone();
     let toast_life = app.toast_life;
+    // Mockup 86: a sync's message framed green, its error red; the others grey.
+    let tone = s
+        .toast_tone
+        .as_ref()
+        .filter(|(m, _)| Some(m) == toast.as_ref())
+        .map(|(_, ok)| *ok);
+    let (toast_bg, toast_line, toast_ink) = match tone {
+        Some(true) => (
+            t.success_text.opacity(0.12),
+            t.success_text.opacity(0.45),
+            t.success_text,
+        ),
+        Some(false) => (t.danger_bg, t.danger_text.opacity(0.45), t.danger_text),
+        None => (t.surface_raised, t.line_strong, t.text),
+    };
     div()
         .size_full()
         .flex()
@@ -512,13 +527,20 @@ pub fn render(
                                         .h(px(22.))
                                         .px(px(10.))
                                         .rounded(RADIUS_SM)
-                                        .bg(t.surface_raised)
+                                        .bg(toast_bg)
                                         .border_1()
-                                        .border_color(t.line_strong)
-                                        .text_color(t.text)
+                                        .border_color(toast_line)
+                                        .text_color(toast_ink)
                                         .text_size(TEXT_SM)
                                         .font_weight(W_MEDIUM)
                                         .occlude()
+                                        .when_some(tone, |d, ok| {
+                                            d.child(icon(
+                                                if ok { "check" } else { "x" },
+                                                12.,
+                                                toast_ink,
+                                            ))
+                                        })
                                         .child(text)
                                         .when(undo, |d| {
                                             d.child(

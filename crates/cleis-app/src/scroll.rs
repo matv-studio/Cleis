@@ -71,6 +71,9 @@ pub fn bar<H: gpui_kit::base::ScrollbarHandle + Clone>(handle: &H, t: &Tokens) -
         .styles(move |s| {
             s.track(|t| t.bg(gpui_kit::transparent_black()).width(px(10.)))
                 .track_hover(|t| t.bg(line.opacity(0.5)).width(px(10.)))
+                // 16/12/2026: the track stays under the pointer on the thumb and while dragging
+                // (gpui-base draws the thumb's hover and drag with the active track).
+                .track_active(|t| t.bg(line.opacity(0.5)).width(px(10.)))
                 .thumb(|th| {
                     th.bg(faint)
                         .width(px(4.))
@@ -91,6 +94,9 @@ pub fn hbar<H: gpui_kit::base::ScrollbarHandle + Clone>(handle: &H, t: &Tokens) 
         .styles(move |s| {
             s.track(|t| t.bg(gpui_kit::transparent_black()).width(px(10.)))
                 .track_hover(|t| t.bg(line.opacity(0.5)).width(px(10.)))
+                // 16/12/2026: the track stays under the pointer on the thumb and while dragging
+                // (gpui-base draws the thumb's hover and drag with the active track).
+                .track_active(|t| t.bg(line.opacity(0.5)).width(px(10.)))
                 .thumb(|th| {
                     th.bg(faint)
                         .width(px(4.))

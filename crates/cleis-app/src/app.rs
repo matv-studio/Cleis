@@ -325,6 +325,11 @@ pub struct Session {
     pub device_to_forget: Option<String>,
     /// Settings › Devices › Add a phone (D-292).
     pub add_phone: Option<crate::screens::add_phone::AddPhone>,
+    /// Mockup 86: the message at the bottom drawn green (a sync done, `true`) or red (its
+    /// error), while `toast` is still this text; the other messages keep their grey.
+    pub toast_tone: Option<(SharedString, bool)>,
+    /// Mockup 86: the organizations a Sync server asked for, told "Server synced" once done.
+    pub server_sync_wanted: std::collections::BTreeSet<String>,
     /// A trackpad's pixels over the tabs, added up to a step.
     pub tab_wheel: f32,
     /// The everyone's spaces (contacts folders, calendar) given to a member this session.
@@ -530,6 +535,15 @@ impl VaultFilter {
             && self.two_fa.is_none_or(|w| e.totp.is_some() == w)
             && (!self.favorites || e.favorite)
             && (!self.recovery || !e.recovery.is_empty())
+    }
+}
+
+impl Session {
+    /// Mockup 86: a sync's message, framed green (done) or red (its error).
+    pub fn toast_tone(&mut self, msg: impl Into<SharedString>, ok: bool) {
+        let m: SharedString = msg.into();
+        self.toast = Some(m.clone());
+        self.toast_tone = Some((m, ok));
     }
 }
 
@@ -1141,7 +1155,7 @@ pub struct CleisApp {
     /// Published versions (D-74).
     pub update: crate::screens::update::UpdateState,
     /// The message at the bottom whose removal is planned (see [`Self::watch_toast`]).
-    toast_seen: Option<SharedString>,
+    pub(crate) toast_seen: Option<SharedString>,
     /// How long the message shown stays (D-161: it fades out at the end).
     pub toast_life: Duration,
     _ticker: Task<()>,
@@ -1974,6 +1988,8 @@ impl CleisApp {
             forgotten_checked: 0,
             device_to_forget: None,
             add_phone: None,
+            toast_tone: None,
+            server_sync_wanted: Default::default(),
             tab_wheel: 0.,
             contact_trash,
             undo_records: vec![],

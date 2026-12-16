@@ -5976,6 +5976,20 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.agenda.transfer.later = false;
             }
         }
+        // Mockup 86: a sync's message, framed green; its error, red.
+        "toast-synced" | "toast-failed" => {
+            let msg: gpui_kit::SharedString = if m == "toast-synced" {
+                tr("Devices synced").into()
+            } else {
+                crate::trf!("Not synced: {}", "OneDrive did not answer").into()
+            };
+            if let Some(s) = app.session() {
+                s.toast_tone(msg.clone(), m == "toast-synced");
+            }
+            // Kept on screen for the capture.
+            app.toast_seen = Some(msg);
+            app.toast_life = std::time::Duration::from_secs(600);
+        }
         // Mockup 85a: Add a phone, its code; a phone asking with its words.
         "add-phone" | "add-phone-asking" => {
             if let Some(s) = app.session() {
@@ -5988,7 +6002,6 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             let acc = "camille.martin@example-studio.com";
             let pv = cleis_core::outside::Provider::Microsoft;
             app.set_account_contacts(pv, acc, crate::screens::accounts::Mode::Write, cx);
-            app.set_account_contacts_all(pv, acc, true, cx);
         }
         // Mockup 84c: the span's menu, its Time scale list.
         "cal-span" | "cal-span-scale" => {

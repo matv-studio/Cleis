@@ -9318,6 +9318,8 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
         s.prefs.calendar.span = "day".into();
         s.prefs.calendar.weekends = true;
         s.prefs.calendar.hours = true;
+        // The 30-minute scale this test was written for (48 px an hour; 60 is the default).
+        s.prefs.calendar.time_scale = 30;
         cx.notify();
     });
     cx.run_until_parked();
@@ -9329,7 +9331,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
         let Phase::Main(s) = &mut a.phase else {
             panic!()
         };
-        s.agenda.hours_placed.set(true);
+        s.agenda.hours_placed.set(1);
         s.scrolls
             .handle("cal-hours")
             .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-7. * 48.)));
@@ -19740,7 +19742,7 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
         w.click("cal-scale", cx);
         w.click("cal-scale-15", cx)
     });
-    assert_eq!(prefs(cx).scale, 15);
+    assert_eq!(prefs(cx).time_scale, 15);
     assert_eq!(cleis_app::screens::agenda::hour_h(), 96.);
     // Split view off: one calendar again.
     act(cx, h, |w, cx| {
@@ -19994,4 +19996,134 @@ fn phone_added_from_settings(cx: &mut TestAppContext) {
         window_has(cx, h, &format!("device-new-{row}")),
         "listed, New"
     );
+}
+
+/// Mockup 86 (D-293): Calendars holds the accounts' calendars (no Accounts heading); a person
+/// dragged in People takes that place, and Split view follows; a category dragged by its
+/// heading goes above another; "only" goes off with its person; the filter is marked while it
+/// hides a kind; a sync's message is framed green; the Stack's sections roll up when folded.
+#[gpui_kit::test]
+fn calendar_sidebar_in_your_order(cx: &mut TestAppContext) {
+    use cleis_app::screens::agenda::{Pane, Solo, split_panes};
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        cleis_app::demo::agenda_shared(s);
+    });
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let cal = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.prefs.calendar.clone(),
+            _ => panic!(),
+        })
+    };
+    let first_account = cal(cx)
+        .outside
+        .iter()
+        .find(|c| c.is_account() && c.used)
+        .map(|c| c.key.clone())
+        .expect("an account's calendar in the demo");
+    assert!(window_has(cx, h, &format!("out-{first_account}")));
+    assert!(
+        !window_has(cx, h, "cal-sec-accounts"),
+        "no Accounts heading"
+    );
+    assert!(
+        window_has(cx, h, "cal-sec-accounts-sync"),
+        "its ⟳ in Calendars"
+    );
+    // Ines dragged onto Hugo: first in People, and first of the colleagues in Split view.
+    let people = cal(cx).people;
+    let (hugo, ines) = (people[0], people[1]);
+    act(cx, h, |w, cx| {
+        w.drag_to(format!("person-{ines}"), format!("person-{hugo}"), cx)
+    });
+    assert_eq!(cal(cx).people, vec![ines, hugo]);
+    app.update(cx, |a, cx| {
+        a.calendar_prefs_with(|p| p.split = "person".into(), cx)
+    });
+    let panes = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => split_panes(s),
+        _ => panic!(),
+    });
+    assert_eq!(
+        panes,
+        vec![Pane::Me, Pane::Person(ines), Pane::Person(hugo)]
+    );
+    app.update(cx, |a, cx| a.calendar_prefs_with(|p| p.split.clear(), cx));
+    // People dragged above Calendars.
+    act(cx, h, |w, cx| {
+        w.drag_to("cal-sec-people", "cal-sec-calendars", cx)
+    });
+    assert_eq!(
+        cleis_app::screens::agenda_org::side_order(&cal(cx)),
+        vec!["people", "cal", "subs"]
+    );
+    // Hugo shown alone, then removed from People: everyone again.
+    act(cx, h, |w, cx| w.click(format!("person-{hugo}"), cx));
+    assert!(app.read_with(cx, |a, _| matches!(&a.phase,
+        Phase::Main(s) if s.agenda.solo == Some(Solo::Person(hugo)))));
+    act(cx, h, |w, cx| {
+        w.hover(format!("person-{hugo}"), cx);
+        w.click(format!("person-x-{hugo}"), cx)
+    });
+    assert!(app.read_with(cx, |a, _| matches!(&a.phase,
+        Phase::Main(s) if s.agenda.solo.is_none())));
+    assert!(!cal(cx).people.contains(&hugo));
+    // The filter marked while Events is unticked.
+    assert!(!window_has(cx, h, "cal-filter-mark"));
+    app.update(cx, |a, cx| {
+        a.calendar_prefs_with(|p| p.no_events = true, cx)
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "cal-filter-mark"));
+    // A sync's message, its tone kept with its text.
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.toast_tone("Devices synced", true);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "toast"));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(
+            s.toast_tone.as_ref().map(|(m, ok)| (m.to_string(), *ok)),
+            Some(("Devices synced".into(), true))
+        );
+    });
+    // Stack: a page's pages roll up into it, still drawn while they go.
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let (parent, kid) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.parent.is_some_and(|p| {
+                    s.library.nodes.get(&p).is_some_and(|x| {
+                        x.meta.parent.is_none()
+                            && x.meta.kind == cleis_core::library::NodeKind::Page
+                            && s.prefs.library.open.contains(&p.to_string())
+                    })
+                }) && n.meta.trashed.is_none()
+            })
+            .map(|(id, n)| (n.meta.parent.unwrap(), *id))
+            .expect("an open page with pages in the demo")
+    });
+    let _ = parent;
+    assert!(window_has(cx, h, &format!("lib-node-{kid}")));
+    app.update(cx, |a, cx| a.toggle_node(parent, cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, &format!("lib-node-{kid}")), "rolling up");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    act(cx, h, |w, _| w.refresh());
+    assert!(!window_has(cx, h, &format!("lib-node-{kid}")), "folded");
 }

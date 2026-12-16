@@ -3824,5 +3824,8 @@
   "No answer": "Pas de réponse",
   "Too many wrong codes": "Trop de codes erronés",
   "The computer sent something unreadable": "L'ordinateur a envoyé des données illisibles",
-  "The phone did not confirm": "Le téléphone n'a pas confirmé"
+  "The phone did not confirm": "Le téléphone n'a pas confirmé",
+  "Devices synced": "Appareils synchronisés",
+  "Devices synced · {} received": "Appareils synchronisés · {} reçus",
+  "Server synced": "Serveur synchronisé"
 }

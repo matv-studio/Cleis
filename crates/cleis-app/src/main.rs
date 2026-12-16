@@ -276,6 +276,10 @@ fn main() {
                                     "week-hours" => s.prefs.calendar.hours = true,
                                     // Mockup 84c: Split view by person, by group.
                                     "split" => s.prefs.calendar.split = "person".into(),
+                                    "split-month" => {
+                                        s.prefs.calendar.split = "person".into();
+                                        s.prefs.calendar.span = "month".into();
+                                    }
                                     "split-group" => {
                                         s.prefs.calendar.split = "group".into();
                                         let gs: Vec<_> =

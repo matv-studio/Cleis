@@ -473,3 +473,29 @@ impl Render for TabGhost {
             .child(self.0.clone())
     }
 }
+
+/// Mockup 86: a person, a group or a category of the Calendar's sidebar dragged to another
+/// place of its list (the people's order is Split view's).
+#[derive(Clone, PartialEq)]
+pub enum SideItem {
+    Person(cleis_core::MemberId),
+    Group(cleis_core::GroupId),
+    Section(&'static str),
+}
+
+#[derive(Clone)]
+pub struct DraggedSide {
+    pub item: SideItem,
+    pub label: SharedString,
+}
+
+pub fn side_ghost(
+    d: &DraggedSide,
+    _: gpui_kit::Point<gpui_kit::Pixels>,
+    _: &mut Window,
+    cx: &mut gpui_kit::App,
+) -> gpui_kit::Entity<TabGhost> {
+    let t = tokens(cx).clone();
+    let label = d.label.clone();
+    cx.new(|_| TabGhost(label, t))
+}

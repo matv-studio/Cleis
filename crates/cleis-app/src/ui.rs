@@ -3256,9 +3256,9 @@ pub fn fold_slot(
     let Some(open) = open else {
         return slot.child(ico);
     };
-    slot.border_1()
-        .border_color(gpui_kit::transparent_black())
-        .hover(|d| d.border_color(t.text_faint))
+    // Mockup 86: a faint grey fill under the pointer, no outline (the outline's pixel moved the
+    // arrow off the slot's centre).
+    slot.hover(|d| d.bg(t.text.opacity(0.09)))
         .child(
             div()
                 .flex()

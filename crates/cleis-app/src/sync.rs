@@ -714,6 +714,9 @@ impl CleisApp {
                 if o.m.in_folder() || o.busy {
                     return;
                 }
+                // Mockup 86: told "Server synced" (or its error) once it answers.
+                let k = o.m.key();
+                s.server_sync_wanted.insert(k);
                 app.org_sync(None, cx);
                 if app.session().is_some_and(|s| !s.mailbox.busy) {
                     app.mailbox_sync(cx);
@@ -964,19 +967,20 @@ impl CleisApp {
                 {
                     s.sync.last_error = Some(e.to_string());
                 }
+                // Mockup 86: a sync asked for says "Devices synced", framed green.
                 let msg: Option<String> = if r.created {
                     Some(tr("Copy created in the sync place").into())
+                } else if !quiet && r.received > 0 {
+                    Some(crate::trf!("Devices synced · {} received", r.received))
                 } else if r.received > 0 {
                     Some(crate::trf!("Synced · {} received", r.received))
                 } else if quiet {
                     None
-                } else if r.sent > 0 {
-                    Some(crate::trf!("Synced · {} sent", r.sent))
                 } else {
-                    Some(tr("Up to date").into())
+                    Some(tr("Devices synced").into())
                 };
                 if let Some(m) = msg {
-                    s.toast = Some(m.into());
+                    s.toast_tone(m, true);
                 }
                 let copies = !s.sync.copies.is_empty();
                 self.note_device();
@@ -996,7 +1000,7 @@ impl CleisApp {
             }
             Err(e) => {
                 s.sync.last_error = Some(e.to_string());
-                s.toast = Some(crate::trf!("Not synced: {}", e).into());
+                s.toast_tone(crate::trf!("Not synced: {}", e), false);
             }
         }
         self.save_sync();

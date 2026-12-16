@@ -322,61 +322,166 @@ fn row_base(id: impl Into<SharedString>, t: &Tokens) -> gpui_kit::Stateful<Div> 
         .hover(|d| d.bg(t.surface_hover))
 }
 
-/// Calendars and People (D-131): My calendar (right-click: what others see of it), each
-/// organization's Team calendar, the colleagues listed and the groups.
-pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+/// Mockup 86: a category's heading, dragged to put the category elsewhere in the sidebar (and
+/// the place another one is dropped on).
+pub fn side_head(
+    head: gpui_kit::Stateful<Div>,
+    key: &'static str,
+    label: &'static str,
+    s: &Session,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Stateful<Div> {
+    use super::dnd::{DraggedSide, SideItem};
+    let order = side_order(&s.prefs.calendar);
+    let at = order.iter().position(|k| k == key).unwrap_or(0);
+    let line = t.focus;
+    head.on_drag(
+        DraggedSide {
+            item: SideItem::Section(key),
+            label: tr(label).into(),
+        },
+        super::dnd::side_ghost,
+    )
+    .drag_over::<DraggedSide>(move |d, ds, _, _| match &ds.item {
+        SideItem::Section(k) => {
+            let from = order.iter().position(|x| x == k).unwrap_or(0);
+            if from == at {
+                d
+            } else {
+                super::dnd::drop_line(d, from, at, line)
+            }
+        }
+        _ => d,
+    })
+    .on_drop(cx.listener(move |this, ds: &DraggedSide, _, cx| {
+        this.side_drop(ds.item.clone(), SideItem::Section(key), cx)
+    }))
+}
+
+/// Mockup 86: the grip shown at a row's left edge under the pointer (the row drags).
+fn side_grip(group: String, t: &Tokens) -> impl IntoElement {
+    div()
+        .absolute()
+        .left(px(-2.))
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
+        .invisible()
+        .group_hover(SharedString::from(group), |d| d.visible())
+        .child(icon("grip", 12., t.text_faint))
+}
+
+/// Mockup 86: the sidebar's categories in the order dragged (`cal`, `people`, `subs`).
+pub fn side_order(p: &cleis_core::settings::CalendarPrefs) -> Vec<String> {
+    let mut v: Vec<String> = p
+        .side_order
+        .iter()
+        .filter(|k| SIDE_KEYS.contains(&k.as_str()))
+        .cloned()
+        .collect();
+    for k in SIDE_KEYS {
+        if !v.iter().any(|x| x == k) {
+            v.push(k.to_owned());
+        }
+    }
+    v
+}
+
+const SIDE_KEYS: [&str; 3] = ["cal", "people", "subs"];
+
+fn move_in<T: PartialEq>(v: &mut Vec<T>, a: &T, b: &T) {
+    let (Some(i), Some(j)) = (v.iter().position(|x| x == a), v.iter().position(|x| x == b)) else {
+        return;
+    };
+    if i != j {
+        let x = v.remove(i);
+        v.insert(j, x);
+    }
+}
+
+impl CleisApp {
+    /// Mockup 86: a person, group or category dropped on another of its kind: it takes that
+    /// place (after it when it came from above, before it when from below).
+    pub fn side_drop(
+        &mut self,
+        from: super::dnd::SideItem,
+        to: super::dnd::SideItem,
+        cx: &mut Context<Self>,
+    ) {
+        use super::dnd::SideItem::*;
+        self.calendar_prefs_with(
+            move |p| match (&from, &to) {
+                (Person(a), Person(b)) => move_in(&mut p.people, a, b),
+                (Group(a), Group(b)) => move_in(&mut p.groups, a, b),
+                (Section(a), Section(b)) => {
+                    let mut o = side_order(p);
+                    move_in(&mut o, &a.to_string(), &b.to_string());
+                    p.side_order = o;
+                }
+                _ => {}
+            },
+            cx,
+        );
+    }
+}
+
+/// Calendars (D-131, mockup 86): the Cleis calendars, then each account with its calendars.
+pub fn calendars_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let folded = |k: &str| s.prefs.folded_sections.contains(k);
-    // Each heading folds what follows it (D-161).
-    let mut out = div().flex().flex_col().gap(px(2.)).child(
-        crate::ui::fold_head(
-            "cal-sec-calendars",
-            "cal-sec-calendars",
-            "Calendars",
-            folded("cal-sec-calendars"),
-            t,
-            cx,
-        )
-        // Mockup 66a: what can be added (the sidebar's menu, 66d).
-        .child(
-            div()
-                .id("cal-add")
-                .size(px(22.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(RADIUS_SM)
-                .cursor_pointer()
-                .hover(|d| d.bg(t.surface_hover))
-                .child(icon("plus", 13., t.text_muted))
-                .tooltip(tip(tr("Add a calendar")))
-                .on_mouse_down(
-                    gpui_kit::MouseButton::Left,
-                    cx.listener(|this, ev: &gpui_kit::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.open_ctx(super::ctx::CtxTarget::CalSidebar, ev.position, window, cx);
-                    }),
-                )
+    let head = crate::ui::fold_head(
+        "cal-sec-calendars",
+        "cal-sec-calendars",
+        "Calendars",
+        folded("cal-sec-calendars"),
+        t,
+        cx,
+    )
+    // Mockup 86: the accounts' calendars read again (the former Accounts heading's).
+    .when(super::outside::has_accounts(s), |d| {
+        d.child(
+            icon_button("cal-sec-accounts-sync", t, "refresh", true)
+                .tooltip(tip(tr("Read again now")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.read_outside_now(true, cx)
+                }))
                 .test_support(),
         )
-        .test_support(),
+    })
+    // Mockup 66a: what can be added (the sidebar's menu, 66d).
+    .child(
+        div()
+            .id("cal-add")
+            .size(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(RADIUS_SM)
+            .cursor_pointer()
+            .hover(|d| d.bg(t.surface_hover))
+            .child(icon("plus", 13., t.text_muted))
+            .tooltip(tip(tr("Add a calendar")))
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_ctx(super::ctx::CtxTarget::CalSidebar, ev.position, window, cx);
+                }),
+            )
+            .test_support(),
     );
+    let mut out = div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(side_head(head, "cal", "Calendars", s, t, cx).test_support());
     let mut d = div().flex().flex_col().gap(px(2.));
     use super::agenda::{Solo, solo_look, solo_mark, tick};
     // Mockup 66a: no local calendar (a new vault, or deleted, 66d).
     let local = !p.no_local;
-    if !local && s.all_orgs().next().is_none() {
-        d = d.child(
-            div()
-                .px(px(8.))
-                .h(px(24.))
-                .flex()
-                .items_center()
-                .text_size(TEXT_SM)
-                .text_color(t.text_faint)
-                .child(tr("None yet")),
-        );
-    }
     d = d.when(local, |d| {
         d.child(
             solo_look(row_base("cal-mine", t), s, &Solo::Mine, t)
@@ -457,44 +562,98 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .test_support(),
         );
     }
+    // Mockup 86: the accounts' calendars come into Calendars.
+    if let Some(rows) = super::outside::account_rows(s, t, cx) {
+        d = d.child(rows);
+    } else if !local && s.all_orgs().next().is_none() && p.cleis.is_empty() {
+        d = d.child(
+            div()
+                .px(px(8.))
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(tr("None yet")),
+        );
+    }
     if !folded("cal-sec-calendars") {
         out = out.child(crate::ui::unfold("cal-sec-calendars-in", d));
     }
-    if s.org.is_none() {
-        return out;
-    }
+    out
+}
+
+/// People (D-131, mockup 86): the colleagues listed, in the order dragged (Split view's), then
+/// the groups.
+pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    use super::agenda::{Solo, solo_look, solo_mark, tick};
+    use super::dnd::{DraggedSide, SideItem};
+    let p = &s.prefs.calendar;
+    let folded = |k: &str| s.prefs.folded_sections.contains(k);
+    s.org.as_ref()?;
+    let mut out = div().flex().flex_col().gap(px(2.));
     let people_head = div()
         .relative()
         .child(
-            crate::ui::fold_head(
-                "cal-sec-people",
-                "cal-sec-people",
+            side_head(
+                crate::ui::fold_head(
+                    "cal-sec-people",
+                    "cal-sec-people",
+                    "People",
+                    folded("cal-sec-people"),
+                    t,
+                    cx,
+                )
+                .child(
+                    icon_button("people-add", t, "plus", true)
+                        .tooltip(tip(tr("Show colleagues' calendars")))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.toggle_picker(window, cx)
+                        }))
+                        .test_support(),
+                ),
+                "people",
                 "People",
-                folded("cal-sec-people"),
+                s,
                 t,
                 cx,
-            )
-            .child(
-                icon_button("people-add", t, "plus", true)
-                    .tooltip(tip(tr("Show colleagues' calendars")))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.toggle_picker(window, cx)
-                    }))
-                    .test_support(),
             )
             .test_support(),
         )
         .when(s.agenda.picker.is_some(), |d| d.child(picker(s, t, cx)));
     out = out.child(people_head);
+    let line = t.focus;
     let mut d = div().flex().flex_col().gap(px(2.));
-    for id in &p.people {
+    let people_order: Vec<_> = p.people.clone();
+    for (at, id) in p.people.iter().enumerate() {
         let Some(m) = member(s, *id) else { continue };
         let on = !p.hidden.contains(id);
         let id = *id;
+        let order = people_order.clone();
         d = d.child(
             solo_look(row_base(format!("person-{id}"), t), s, &Solo::Person(id), t)
+                .relative()
                 .group(SharedString::from(format!("person-row-{id}")))
+                // Mockup 86: dragged to another place of the list (Split view follows).
+                .child(side_grip(format!("person-row-{id}"), t))
+                .on_drag(
+                    DraggedSide {
+                        item: SideItem::Person(id),
+                        label: m.name.clone().into(),
+                    },
+                    super::dnd::side_ghost,
+                )
+                .drag_over::<DraggedSide>(move |d, ds, _, _| match &ds.item {
+                    SideItem::Person(x) if *x != id => {
+                        let from = order.iter().position(|y| y == x).unwrap_or(0);
+                        super::dnd::drop_line(d, from, at, line)
+                    }
+                    _ => d,
+                })
+                .on_drop(cx.listener(move |this, ds: &DraggedSide, _, cx| {
+                    this.side_drop(ds.item.clone(), SideItem::Person(id), cx)
+                }))
                 .child(tick(
                     format!("person-tick-{id}"),
                     t,
@@ -523,6 +682,8 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .text_color(if on { t.text } else { t.text_muted })
                         .child(m.name.clone()),
                 )
+                // Mockup 86: "only" left of the cross, the cross at the right edge.
+                .children(solo_mark(s, &Solo::Person(id), t))
                 .child(
                     div()
                         .invisible()
@@ -534,6 +695,12 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                                 .tooltip(tip(tr("Remove from the list")))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
+                                    // Shown alone and removed: everyone shows again.
+                                    if let Some(s) = this.session()
+                                        && s.agenda.solo == Some(Solo::Person(id))
+                                    {
+                                        s.agenda.solo = None;
+                                    }
                                     this.calendar_prefs_with(
                                         move |p| {
                                             p.people.retain(|x| *x != id);
@@ -545,7 +712,6 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                                 .test_support(),
                         ),
                 )
-                .children(solo_mark(s, &Solo::Person(id), t))
                 // Mockup 84c: in Split view, its pane glides to the middle.
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this
@@ -560,15 +726,36 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .test_support(),
         );
     }
-    for gid in &p.groups {
+    let group_order: Vec<_> = p.groups.clone();
+    for (at, gid) in p.groups.iter().enumerate() {
         let Some(g) = s.agenda.groups.iter().find(|g| g.id == *gid) else {
             continue;
         };
         let on = p.groups_on.contains(gid);
         let gid = *gid;
+        let order = group_order.clone();
         d = d.child(
             row_base(format!("group-{gid}"), t)
+                .relative()
                 .group(SharedString::from(format!("cal-group-row-{gid}")))
+                .child(side_grip(format!("cal-group-row-{gid}"), t))
+                .on_drag(
+                    DraggedSide {
+                        item: SideItem::Group(gid),
+                        label: g.name.clone().into(),
+                    },
+                    super::dnd::side_ghost,
+                )
+                .drag_over::<DraggedSide>(move |d, ds, _, _| match &ds.item {
+                    SideItem::Group(x) if *x != gid => {
+                        let from = order.iter().position(|y| y == x).unwrap_or(0);
+                        super::dnd::drop_line(d, from, at, line)
+                    }
+                    _ => d,
+                })
+                .on_drop(cx.listener(move |this, ds: &DraggedSide, _, cx| {
+                    this.side_drop(ds.item.clone(), SideItem::Group(gid), cx)
+                }))
                 .child(crate::ui::tick_box_coloured(t, on, t.text_muted))
                 .child(icon("users", 14., t.text_muted))
                 .child(
@@ -633,7 +820,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     if !folded("cal-sec-people") {
         out = out.child(crate::ui::unfold("cal-sec-people-in", d));
     }
-    out
+    Some(out)
 }
 
 pub(super) fn share_label(s: Share) -> &'static str {
@@ -2870,21 +3057,27 @@ impl CleisApp {
             // Mockup 73a: an account calendar's events as it is shared, the others as My
             // calendar.
             let of = |e: &Event| {
-                e.outside
-                    .as_ref()
-                    .and_then(|r| {
-                        s.prefs
-                            .calendar
-                            .outside
-                            .iter()
-                            .find(|c| c.key == r.calendar)
-                    })
-                    .and_then(|c| match c.owner() {
-                        // D-249: another person's calendar shared with my account.
-                        Some(_) => Some(Share::Nobody),
-                        None => c.share,
-                    })
-                    .unwrap_or(share)
+                let Some(r) = e.outside.as_ref() else {
+                    return share;
+                };
+                // 16/12/2026 (17:37): an event of a calendar no longer listed, or switched off,
+                // is never published (it went out as My calendar's: colleagues' days off showed
+                // under the person who had their calendars).
+                let Some(c) = s
+                    .prefs
+                    .calendar
+                    .outside
+                    .iter()
+                    .find(|c| c.key == r.calendar)
+                    .filter(|c| c.used)
+                else {
+                    return Share::Nobody;
+                };
+                match c.owner() {
+                    // D-249: another person's calendar shared with my account.
+                    Some(_) => Share::Nobody,
+                    None => c.share.unwrap_or(share),
+                }
             };
             let pick = |level: Share| -> Vec<&Event> {
                 personal_e

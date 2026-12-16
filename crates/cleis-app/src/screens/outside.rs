@@ -245,13 +245,14 @@ fn palette(
 
 /// The sidebar's Accounts (Outlook, Google) and Subscriptions sections, under the calendars
 /// (folded like the others).
-pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Vec<Div> {
+fn outside_rows(
+    s: &Session,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+    accounts: bool,
+) -> Option<Div> {
     let cals = &s.prefs.calendar.outside;
-    let mut out = vec![];
-    for (key, title, accounts) in [
-        ("cal-sec-accounts", "Accounts", true),
-        ("cal-sec-links", "Subscriptions", false),
-    ] {
+    {
         // 07/12/2026: a calendar switched off in Settings is not listed.
         // D-249 (74f): another person's calendar under its account, after the account's own;
         // one of a member Team shows is not listed twice.
@@ -266,13 +267,13 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             .collect();
         list.sort_by_key(|c| (c.account().map(str::to_owned), c.owner().is_some()));
         if list.is_empty() {
-            continue;
+            return None;
         }
-        let folded = s.prefs.folded_sections.contains(key);
         let mut rows = div().flex().flex_col().gap(px(2.));
         let mut last: Option<&str> = None;
         for c in list {
-            // Each account's address above its calendars, with its writing in one click (74c).
+            // Each account's address above its calendars (16/12/2026, 17:18: reading or writing is
+            // set in Settings › Accounts only, no pencil here).
             if accounts && c.account() != last {
                 last = c.account();
                 rows = rows.child(
@@ -290,8 +291,7 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                                 .flex_1()
                                 .truncate()
                                 .child(c.account().unwrap_or_default().to_owned()),
-                        )
-                        .children(write_toggle(s, t, c, cx)),
+                        ),
                 );
             }
             let k = c.key.clone();
@@ -390,37 +390,57 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 );
             }
         }
-        let head = crate::ui::fold_head(key, key, title, folded, t, cx)
-            .child(
-                icon_button(
-                    SharedString::from(format!("{key}-sync")),
-                    t,
-                    "refresh",
-                    true,
-                )
+        Some(rows)
+    }
+}
+
+/// Mockup 86: the accounts' calendars, under the Cleis calendars in Calendars (no Accounts
+/// heading any more), each account's address above its own.
+pub fn account_rows(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    outside_rows(s, t, cx, true)
+}
+
+/// Whether an account's calendar is listed (Calendars' ⟳ then reads them again).
+pub fn has_accounts(s: &Session) -> bool {
+    s.prefs
+        .calendar
+        .outside
+        .iter()
+        .any(|c| c.is_account() && c.used)
+}
+
+/// The sidebar's Subscriptions: .ics links read on a schedule (folded like the others; its
+/// heading drags the category, mockup 86).
+pub fn subs_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let key = "cal-sec-links";
+    let rows = outside_rows(s, t, cx, false)?;
+    let folded = s.prefs.folded_sections.contains(key);
+    let head = super::agenda_org::side_head(
+        crate::ui::fold_head(key, key, "Subscriptions", folded, t, cx).child(
+            icon_button("cal-sec-links-sync", t, "refresh", true)
                 .tooltip(tip(tr("Read again now")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.read_outside_now(accounts, cx)
+                    this.read_outside_now(false, cx)
                 }))
                 .test_support(),
-            )
-            .test_support();
-        out.push(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(head)
-                .when(!folded, |d| {
-                    d.child(crate::ui::unfold(
-                        SharedString::from(format!("{key}-in")),
-                        rows,
-                    ))
-                }),
-        );
-    }
-    out
+        ),
+        "subs",
+        "Subscriptions",
+        s,
+        t,
+        cx,
+    );
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(head)
+            .when(!folded, |d| {
+                d.child(crate::ui::unfold("cal-sec-links-in", rows))
+            }),
+    )
 }
 
 // ---------------------------------------------------------------- event panel
@@ -1333,9 +1353,6 @@ pub enum OutMenu {
     FormCalendar,
     /// Settings: the calendar of an account My calendar is written to (mockup 69e).
     Mine(String),
-    /// Mockup 84f: an account's contacts, the folder they go into, and its folders.
-    ContactsInto(String),
-    ContactsFolders(String),
 }
 
 // ---------------------------------------------------------------- dialog
@@ -1946,42 +1963,6 @@ pub fn colour_menu(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .test_support(),
             )
         })
-}
-
-/// Mockup 74c: an account written to or read only, in one click from the Calendar's sidebar.
-fn write_toggle(
-    s: &Session,
-    t: &Tokens,
-    c: &OutsideCal,
-    cx: &mut Context<CleisApp>,
-) -> Option<impl IntoElement> {
-    use super::accounts::{Mode, mode, set_mode};
-    let pv = c.provider()?;
-    let acc = c.account()?.to_owned();
-    let now = mode(&s.prefs.calendar, pv, &acc);
-    let on = now == Mode::Write;
-    Some(
-        icon_button(
-            SharedString::from(format!("cal-acc-write-{acc}")),
-            t,
-            if on { "pen" } else { "lock" },
-            true,
-        )
-        .tooltip(tip(if on {
-            tr("Read and write: events made in Cleis go there too. Click for read only")
-        } else {
-            tr("Read only. Click to allow writing")
-        }))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            let a = acc.clone();
-            let m = if on { Mode::Read } else { Mode::Write };
-            this.calendar_prefs_with(move |p| set_mode(p, pv, &a, m), cx);
-            if !this.demo {
-                crate::outlook::read_accounts(this, cx);
-            }
-        }))
-        .test_support(),
-    )
 }
 
 /// Mockup 74j: a task's foot names the calendar Write tasks writes it to, if any.

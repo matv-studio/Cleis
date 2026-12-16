@@ -1800,7 +1800,8 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             "off: no longer kept there"
         );
     });
-    // Mockup 74c: written at once; read only in one click from the Calendar's sidebar.
+    // Mockup 74c: written at once (16/12/2026: read only is set in Settings › Accounts only,
+    // no pencil in the Calendar's sidebar).
     let mode = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {
             let Phase::Main(s) = &a.phase else { panic!() };
@@ -1813,10 +1814,7 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     };
     assert_eq!(mode(cx), cleis_app::screens::accounts::Mode::Write);
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
-    act(cx, h, |w, cx| {
-        w.click("cal-acc-write-lea@example-studio.com", cx)
-    });
-    assert_eq!(mode(cx), cleis_app::screens::accounts::Mode::Read);
+    assert!(!window_has(cx, h, "cal-acc-write-lea@example-studio.com"));
     // Mockup 74f: a calendar's colour by right-click in the sidebar.
     let row = format!("out-{key_a}");
     act(cx, h, |w, cx| w.right_click(row.clone(), cx));
@@ -3596,33 +3594,8 @@ fn account_contacts_read_and_written(cx: &mut TestAppContext) {
     assert_eq!(has(cx, "Nora Fictive"), mine, "into My contacts");
     assert!(
         has(cx, "Paul Example").is_none(),
-        "its other folder not yet"
+        "its own folder only (16/12/2026: no Its folders)"
     );
-    // All its folders: Suppliers into a personal folder of that name.
-    let folders = format!("acc-ct-folders-{card}");
-    reveal(cx, h, &folders);
-    act(cx, h, |w, cx| {
-        w.click(folders.clone(), cx);
-        w.click(format!("acc-ct-folders-all-{card}"), cx)
-    });
-    until(cx, "its other folder read", |cx| {
-        has(cx, "Paul Example").is_some()
-    });
-    let named = app.read_with(cx, |a, _| match &a.phase {
-        Phase::Main(s) => s
-            .spaces
-            .iter()
-            .find(|sp| {
-                Some(sp.id)
-                    == s.contacts
-                        .iter()
-                        .find(|c| c.display_name() == "Paul Example")
-                        .map(|c| c.space)
-            })
-            .map(|sp| sp.name.clone()),
-        _ => None,
-    });
-    assert_eq!(named.as_deref(), Some("Suppliers"));
     // Read and write: a contact made in Cleis reaches the account.
     let rw = format!("acc-ct-rw-{card}");
     reveal(cx, h, &rw);
