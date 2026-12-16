@@ -7364,6 +7364,13 @@ fn library_templates_trash_and_folds(cx: &mut TestAppContext) {
             .unwrap();
         assert_eq!(g.view.as_deref(), Some("240,180"));
     });
+    // A Library section folded from its icon (mockup 84d: it holds pages).
+    act(cx, h, |w, cx| w.click(format!("lib-sec-{home}-fold"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.folded_sections.contains(&format!("lib-sec-{home}")));
+    });
+    act(cx, h, |w, cx| w.click(format!("lib-sec-{home}-fold"), cx));
     // The page to the trash, then the trash emptied from its right-click.
     act(cx, h, |w, cx| w.right_click(format!("lib-node-{page}"), cx));
     act(cx, h, |w, cx| w.click("cx-lib-trash", cx));
@@ -7374,12 +7381,6 @@ fn library_templates_trash_and_folds(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert!(!s.library.nodes.contains_key(&page));
         assert!(!s.library.nodes.contains_key(&table), "its table with it");
-    });
-    // A Library section folded from its icon.
-    act(cx, h, |w, cx| w.click(format!("lib-sec-{home}-fold"), cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(s.prefs.folded_sections.contains(&format!("lib-sec-{home}")));
     });
 }
 
@@ -9773,10 +9774,11 @@ fn parity_undo_pick_trash_search(cx: &mut TestAppContext) {
     assert_eq!(read(cx, &|s| s.contacts.len()), c0 + 1);
     app.update(cx, |a, cx| assert!(a.records_undo(false, cx)));
     assert_eq!(read(cx, &|s| s.contacts.len()), c0);
+    // Mockup 84d: My contacts holds no folder here, so its icon stays and does not fold.
     act(cx, h, |w, cx| w.hover("cf-mine", cx));
     act(cx, h, |w, cx| w.click("cf-mine-fold", cx));
     assert!(app.read_with(cx, |a, _| match &a.phase {
-        Phase::Main(s) => s.prefs.folded_sections.contains("cf-mine"),
+        Phase::Main(s) => !s.prefs.folded_sections.contains("cf-mine"),
         _ => false,
     }));
     // Linked (audit 01/12): the events a contact takes part in and the Library's pages that

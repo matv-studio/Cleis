@@ -3230,3 +3230,52 @@ pub fn needed_icon(id: impl Into<ElementId>, t: &Tokens, why: &'static str) -> i
         .tooltip(tip(crate::i18n::tr(why)))
         .test_support()
 }
+
+/// Mockup 84d: the icon of a row that may unfold. At rest its icon; with the pointer on the
+/// row (`group`), the arrow in its place (`open`: `Some(unfolded)` when it unfolds); with the
+/// pointer on the arrow, a square frames it. A row that does not unfold keeps its icon and no
+/// frame.
+pub fn fold_slot(
+    id: SharedString,
+    group: SharedString,
+    ico: impl IntoElement,
+    open: Option<bool>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let slot = div()
+        .id(ElementId::Name(id))
+        .relative()
+        .size(px(20.))
+        .flex_none()
+        .rounded(px(5.))
+        .flex()
+        .items_center()
+        .justify_center();
+    let Some(open) = open else {
+        return slot.child(ico);
+    };
+    slot.border_1()
+        .border_color(gpui_kit::transparent_black())
+        .hover(|d| d.border_color(t.text_faint))
+        .child(
+            div()
+                .flex()
+                .group_hover(group.clone(), |d| d.invisible())
+                .child(ico),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .invisible()
+                .group_hover(group, |d| d.visible())
+                .child(icon(
+                    if open { "chevron" } else { "chevronR" },
+                    13.,
+                    t.text_muted,
+                )),
+        )
+}

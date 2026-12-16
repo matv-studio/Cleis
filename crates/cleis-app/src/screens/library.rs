@@ -1475,9 +1475,18 @@ fn section_head(
         .rounded(RADIUS_MD)
         .font_weight(W_MEDIUM)
         .text_color(t.text)
-        .child(icon(ico, 16., t.text_muted))
-        // On hover, its icon becomes the arrow that folds it (D-154), as in the Vault.
-        .child(super::sidebar::fold_icon(id, ico, folded, false, t, cx))
+        .group(super::sidebar::row_group(id))
+        .child(div().size(px(16.)).flex_none())
+        // On hover, its icon becomes the arrow that folds it (D-154, mockup 84d).
+        .child(super::sidebar::fold_icon(
+            id,
+            ico,
+            t.text_muted,
+            folded,
+            count > 0,
+            t,
+            cx,
+        ))
         .child(
             div()
                 .flex_1()
@@ -1689,36 +1698,28 @@ fn node_row(
             d.border_1().border_color(t.focus)
         })
         .when(dragged == Some(id), |d| d.opacity(0.4))
-        .child(
-            div()
-                .id(SharedString::from(format!("lib-fold-{id}")))
-                .size(px(18.))
-                .flex_none()
-                .rounded(RADIUS_SM)
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(|d| d.bg(t.surface_active))
-                // 10/12/2026: a media folder (or one of its folders) has an arrow only when it
-                // holds folders; a collection always has one.
-                .when(
-                    has_kids
-                        || (n.meta.kind == NodeKind::Folder && !n.meta.media && !in_media(ui, id)),
-                    |d| {
-                        d.child(icon(
-                            if open { "chevron" } else { "chevronR" },
-                            12.,
-                            t.text_faint,
-                        ))
-                    },
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
+        // Mockup 84d: its icon at rest; under the pointer, the arrow in its place when it
+        // unfolds (framed when the pointer is on it, a click folds); no arrow in the margin.
+        // 10/12/2026: a media folder (or one of its folders) unfolds only when it holds
+        // folders; a collection always does.
+        .child({
+            let foldable =
+                has_kids || (n.meta.kind == NodeKind::Folder && !n.meta.media && !in_media(ui, id));
+            crate::ui::fold_slot(
+                SharedString::from(format!("lib-fold-{id}")),
+                group.clone(),
+                node_icon(ui, id, t, 16.),
+                foldable.then_some(open),
+                t,
+            )
+            .when(foldable, |d| {
+                d.on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.toggle_node(id, cx)
                 }))
-                .test_support(),
-        )
-        .child(node_icon(ui, id, t, 16.))
+            })
+            .test_support()
+        })
         .child(
             div()
                 .flex_1()

@@ -10,7 +10,7 @@ use cleis_core::{Entry, SpaceId};
 use cleis_store::SpaceKind;
 use gpui_kit::TestSupportExt;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, SharedString, div, px};
+use gpui_kit::{Context, Div, Hsla, SharedString, div, px};
 
 /// The vault whose shortcuts the sidebar shows (`SidebarShortcuts` keys).
 pub fn shortcut_key(s: &Session) -> String {
@@ -168,6 +168,16 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
     if !matches!(s.scope, Scope::Org(_)) {
         let n = count(&|e| s.scope_has(&Scope::Personal, e.space));
         let accent = t.accent_soft;
+        let folders = ordered(
+            s,
+            s.spaces.iter().filter(|sp| {
+                !sp.for_contacts
+                    && sp.kind == SpaceKind::Personal
+                    && sp.id != home
+                    && !s.part_on("vault")
+            }),
+        );
+        let kids = !folders.is_empty();
         d = d.child(div().h(px(10.))).child(
             div()
                 .id("personal-drop")
@@ -188,21 +198,13 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     n,
                     Filter::Personal,
                     Some(("new-folder-v".into(), tr("New folder"))),
+                    kids,
                     cx,
                 )),
         );
         if split {
             d = d.children(vault_shortcuts(s, t, "personal", 0, cx));
         }
-        let folders = ordered(
-            s,
-            s.spaces.iter().filter(|sp| {
-                !sp.for_contacts
-                    && sp.kind == SpaceKind::Personal
-                    && sp.id != home
-                    && !s.part_on("vault")
-            }),
-        );
         let key = format!("sp-{home}");
         let folded = s.prefs.folded_sections.contains(&key);
         // The section's folders unroll under it, and roll up into it (02/12/2026).
@@ -251,6 +253,15 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         } else {
             format!("new-space-{okey}")
         };
+        let spaces = ordered(
+            s,
+            s.spaces.iter().filter(|sp| {
+                !sp.for_contacts
+                    && sp.kind == SpaceKind::Organization
+                    && o.names.contains_key(&sp.id)
+            }),
+        );
+        let kids = !spaces.is_empty();
         // 16/12/2026 (user's request): a wider gap sets the organization apart from one's own.
         d = d.child(div().h(px(22.))).child(section(
             s,
@@ -263,19 +274,12 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
             Filter::Org(h),
             o.can(cleis_core::org::Perm::Manage)
                 .then_some((add_id, tr("New space"))),
+            kids,
             cx,
         ));
         if split {
             d = d.children(vault_shortcuts(s, t, &okey, h, cx));
         }
-        let spaces = ordered(
-            s,
-            s.spaces.iter().filter(|sp| {
-                !sp.for_contacts
-                    && sp.kind == SpaceKind::Organization
-                    && o.names.contains_key(&sp.id)
-            }),
-        );
         let key = format!("org-{okey}");
         let folded = s.prefs.folded_sections.contains(&key);
         let mut sec = div().flex().flex_col().gap(px(2.));
@@ -431,11 +435,12 @@ fn row(
         .relative()
         .when(active, |d| d.child(active_bg(t)))
         .when(!active, |d| d.hover(|d| d.bg(t.surface_hover)))
-        .child(icon(
-            ico,
-            16.,
-            if active { t.accent_text } else { t.text_muted },
-        ))
+        // An empty name: the place of a section's icon, drawn by its `fold_icon`.
+        .child(if ico.is_empty() {
+            div().size(px(16.)).flex_none().into_any_element()
+        } else {
+            icon(ico, 16., if active { t.accent_text } else { t.text_muted }).into_any_element()
+        })
         .child(
             div()
                 .flex_1()
@@ -473,14 +478,17 @@ fn section(
     n: usize,
     filter: Filter,
     add: Option<(String, &'static str)>,
+    kids: bool,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
     let org_key = id.strip_prefix("org-").map(str::to_owned);
     let active = s.filter == filter;
     let folded = s.prefs.folded_sections.contains(id);
-    row(s, t, id, ico, label, Some(n), filter, 0., cx)
+    let color = if active { t.accent_text } else { t.text_muted };
+    row(s, t, id, "", label, Some(n), filter, 0., cx)
         .relative()
-        .child(fold_icon(id, ico, folded, active, t, cx))
+        .group(row_group(id))
+        .child(fold_icon(id, ico, color, folded, kids, t, cx))
         .font_weight(W_MEDIUM)
         .when(!active, |d| d.text_color(t.text))
         .when_some(add, |d, (add_id, tipt)| {
@@ -503,71 +511,61 @@ fn section(
         .test_support()
 }
 
-/// A section's icon (D-154): on hover, the arrow that folds or unfolds its folders, as the
-/// groups of the list do.
+/// A section's icon (D-154, mockup 84d): its icon at rest; with the pointer on the row (group
+/// `<key>-row`), the arrow in its place when it has folders, framed under the pointer; a click
+/// folds or unfolds them. Laid over the row's empty icon place.
 pub fn fold_icon(
     key: &str,
     ico: &str,
+    color: Hsla,
     folded: bool,
-    active: bool,
+    kids: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
-    let _ = (ico, active);
     let k = key.to_owned();
-    let g: SharedString = format!("{key}-fold").into();
-    let arrow = |name: &str| {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(20.))
-            .rounded(px(5.))
-            .bg(t.surface_active)
-            .child(icon(name, 14., t.text))
-    };
-    div()
-        .id(SharedString::from(format!("{key}-fold")))
-        .group(g.clone())
-        .absolute()
-        .left(px(6.))
-        .top(px(4.))
-        .size(px(20.))
-        .flex()
-        .items_center()
-        .justify_center()
-        // The row's own icon shows through; the arrow covers it on hover.
-        .child(
-            arrow(if folded { "chevronR" } else { "chevron" })
-                .absolute()
-                .top_0()
-                .left_0()
-                .invisible()
-                .group_hover(g.clone(), |d| d.visible()),
-        )
-        .tooltip(tip(if folded {
-            tr("Click to unfold")
-        } else {
-            tr("Click to fold")
-        }))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
-            let k = k.clone();
-            // The folders roll up into the heading, or unroll from it (02/12/2026).
-            this.mark_leaving(
-                format!("{}-{k}", if folded { "unfold" } else { "fold" }),
-                cx,
-            );
-            this.update_prefs(
-                |p| {
-                    if !p.folded_sections.remove(&k) {
-                        p.folded_sections.insert(k);
-                    }
-                },
-                cx,
-            );
-        }))
-        .test_support()
+    let slot = crate::ui::fold_slot(
+        format!("{key}-fold").into(),
+        row_group(key),
+        icon(ico, 16., color),
+        kids.then_some(!folded),
+        t,
+    )
+    .absolute()
+    .left(px(6.))
+    .top(px(4.));
+    if !kids {
+        return slot.test_support().into_any_element();
+    }
+    slot.tooltip(tip(if folded {
+        tr("Click to unfold")
+    } else {
+        tr("Click to fold")
+    }))
+    .on_click(cx.listener(move |this, _, _, cx| {
+        cx.stop_propagation();
+        let k = k.clone();
+        // The folders roll up into the heading, or unroll from it (02/12/2026).
+        this.mark_leaving(
+            format!("{}-{k}", if folded { "unfold" } else { "fold" }),
+            cx,
+        );
+        this.update_prefs(
+            |p| {
+                if !p.folded_sections.remove(&k) {
+                    p.folded_sections.insert(k);
+                }
+            },
+            cx,
+        );
+    }))
+    .test_support()
+    .into_any_element()
+}
+
+/// The group of a section's row, read by its `fold_icon`.
+pub fn row_group(key: &str) -> SharedString {
+    format!("{key}-row").into()
 }
 
 /// A folder (personal) or a space (organization), below its section.

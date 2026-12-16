@@ -631,7 +631,14 @@ pub(crate) fn side_item(
         .relative()
         .when(active, |d| d.child(active_bg(t)))
         .when(!active, |d| d.hover(|s| s.bg(t.surface_hover)))
-        .when_some(ico, |d, i| d.child(icon(i, 16., fg)))
+        // An empty name: the place of a section's icon, drawn by its `fold_icon`.
+        .when_some(ico, |d, i| {
+            d.child(if i.is_empty() {
+                div().size(px(16.)).flex_none().into_any_element()
+            } else {
+                icon(i, 16., fg).into_any_element()
+            })
+        })
         .child(
             div()
                 .flex_1()
@@ -796,13 +803,16 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                    n: usize,
                    filter: ContactFilter,
                    add: Option<(String, Option<String>)>,
+                   kids: bool,
                    cx: &mut Context<CleisApp>| {
         let active = *f == filter;
-        // Its folders fold under it, as in the Vault (D-161).
+        // Its folders fold under it, as in the Vault (D-161, mockup 84d).
         let folded = s.prefs.folded_sections.contains(&id);
-        let fold = super::sidebar::fold_icon(&id, ico, folded, active, t, cx);
-        side_item(id.clone(), t, Some(ico), label, Some(n), active)
+        let color = if active { t.accent_text } else { t.text_muted };
+        let fold = super::sidebar::fold_icon(&id, ico, color, folded, kids, t, cx);
+        side_item(id.clone(), t, Some(""), label, Some(n), active)
             .relative()
+            .group(super::sidebar::row_group(&id))
             .child(fold)
             .font_weight(W_MEDIUM)
             .when(!active, |d| d.text_color(t.text))
@@ -913,6 +923,10 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
     // A contact dropped on My contacts leaves its folder.
     let accent = t.accent_soft;
     let mine_space = personal_default(s);
+    let mine_kids = s
+        .spaces
+        .iter()
+        .any(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal && Some(sp.id) != mine_space);
     side = side.child(div().h(px(10.))).child(
         div()
             .id("cf-mine-drop")
@@ -932,6 +946,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 mine,
                 ContactFilter::Mine,
                 Some(("new-folder".into(), None)),
+                mine_kids,
                 cx,
             )),
     );
@@ -979,6 +994,10 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .filter(|c| s.org_of(c.space).is_some_and(|x| x.m.key() == k))
             .count();
         let manage = o.can(cleis_core::org::Perm::Manage);
+        let kids = s
+            .spaces
+            .iter()
+            .any(|sp| sp.for_contacts && !sp.unfiled && o.names.contains_key(&sp.id));
         side = side.child(div().h(px(22.))).child(section(
             format!("cf-org-{k}"),
             if o.closes("contacts") {
@@ -990,6 +1009,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             n,
             ContactFilter::Org(k.clone()),
             manage.then(|| (format!("new-folder-{k}"), Some(k.clone()))),
+            kids,
             cx,
         ));
         let mut sec = div().flex().flex_col().gap(px(2.));
