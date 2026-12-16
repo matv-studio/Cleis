@@ -2556,8 +2556,15 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let seg = |ls: &[&'static str]| ls.iter().map(|l| txt(l) + 22.).sum::<f32>() + 6.;
     let has_search = s.agenda.search.is_some();
     // Mockup 66b: the filter in place of Weekends; the two side buttons kept (07/12/2026).
-    let fixed =
-        24. + 36. + 36. + (txt("Today") + 32.) + 72. + seg(&["Day", "Week", "Month"]) + 8. * 8.;
+    // + New (mockup 84a) is in the bar too.
+    let fixed = 24.
+        + 36.
+        + 36.
+        + (txt("Today") + 32.)
+        + 72.
+        + seg(&["Day", "Week", "Month"])
+        + 8. * 8.
+        + 96.;
     let views_full = seg(&["Planning", "Team"]);
     let views_icons = 70.;
     let weekends_full = 36.;
@@ -2584,6 +2591,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     // 07/12/2026 (15:54): centred in the bar when both sides fit the width of the wider one
     // (the filter, the spans, the views and the panel's button); else after the arrows.
     let right_w = 36.
+        + 96.
         + seg(&["Day", "Week", "Month"])
         + if icons_only { views_icons } else { views_full }
         + 36.
@@ -2717,6 +2725,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .child(filter_menu(s, t, cx))
                 .child(span_box)
                 .children(views)
+                .children(super::main::tab_new(s, t, cx))
                 // The Team view keeps the panel (D-184), and so its button (03/12/2026).
                 .child(
                     icon_button("cal-panel", t, "panelRight", false)

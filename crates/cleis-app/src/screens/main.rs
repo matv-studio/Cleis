@@ -972,35 +972,65 @@ fn topbar(
                 )
                 .child(settings_gear(s, t, cx))
                 .child(super::profile::top_right(s, t, cx))
-                .when(s.tab == Tab::Calendar, |d| {
-                    d.child(super::agenda::new_button(s, t, cx))
-                })
-                .when_some(primary, |d, (id, label)| {
-                    // A small window: "+" alone, its name in a tooltip.
-                    let short = s.win_w < 1280.;
-                    let name = crate::i18n::tr_owned(label);
-                    d.child(
-                        button(id, t, BtnKind::Primary, false)
-                            .no_drag()
-                            .child(icon("plus", 16., t.primary_ink))
-                            .when(!short, |b| b.child(name.clone()))
-                            .when(short, |b| b.tooltip(tip(name.clone())))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if id == "new-item" {
-                                    this.new_entry(window, cx);
-                                } else if id == "lib-new" {
-                                    this.library_new(window, cx);
-                                } else if id.starts_with("bill-") {
-                                    this.bill_primary(id, window, cx);
-                                } else {
-                                    this.new_contact(window, cx);
-                                }
-                            }))
-                            .test_support(),
-                    )
-                }),
+                // Mockup 84a (16/12/2026): + New lives in each tab's own bar; Billing keeps it
+                // here (its views have no bar of their own).
+                .when_some(
+                    primary.filter(|_| s.tab == Tab::Billing),
+                    |d, (id, label)| {
+                        // A small window: "+" alone, its name in a tooltip.
+                        let short = s.win_w < 1280.;
+                        let name = crate::i18n::tr_owned(label);
+                        d.child(
+                            button(id, t, BtnKind::Primary, false)
+                                .no_drag()
+                                .child(icon("plus", 16., t.primary_ink))
+                                .when(!short, |b| b.child(name.clone()))
+                                .when(short, |b| b.tooltip(tip(name.clone())))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if id == "new-item" {
+                                        this.new_entry(window, cx);
+                                    } else if id == "lib-new" {
+                                        this.library_new(window, cx);
+                                    } else if id.starts_with("bill-") {
+                                        this.bill_primary(id, window, cx);
+                                    } else {
+                                        this.new_contact(window, cx);
+                                    }
+                                }))
+                                .test_support(),
+                        )
+                    },
+                ),
         );
     title_bar(t, window, bar)
+}
+
+/// Mockup 84a: a tab's + New, at the end of its own bar (Vault and Contacts after the Table /
+/// Cards choice, the Stack after the page's « … »; the Calendar's with its Event / Task arrow).
+pub fn tab_new(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
+    let (id, label) = match s.tab {
+        Tab::Vault => ("new-item", "New password"),
+        Tab::Contacts => ("new-contact", "New contact"),
+        Tab::Library => ("lib-new", "New page"),
+        Tab::Calendar => return Some(super::agenda::new_button(s, t, cx).into_any_element()),
+        _ => return None,
+    };
+    let short = s.win_w < 1280.;
+    let name = crate::i18n::tr_owned(label);
+    Some(
+        button(id, t, BtnKind::Primary, false)
+            .flex_none()
+            .child(icon("plus", 16., t.primary_ink))
+            .when(!short, |b| b.child(name.clone()))
+            .when(short, |b| b.tooltip(tip(name.clone())))
+            .on_click(cx.listener(move |this, _, window, cx| match id {
+                "new-item" => this.new_entry(window, cx),
+                "lib-new" => this.library_new(window, cx),
+                _ => this.new_contact(window, cx),
+            }))
+            .test_support()
+            .into_any_element(),
+    )
 }
 
 /// Top bar: where the vault lives and whether it is in step (mockup: "Synced").
@@ -2557,7 +2587,8 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                             ),
                     )
                     .child(div().flex_1())
-                    .child(view_toggle(s.vault_cards, t, cx)),
+                    .child(view_toggle(s.vault_cards, t, cx))
+                    .children(tab_new(s, t, cx)),
             )
         })
         .when(!s.vault_cards, |d| {

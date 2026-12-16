@@ -1977,6 +1977,7 @@ fn bar(s: &Session, id: Option<PageId>, t: &Tokens, cx: &mut Context<CleisApp>) 
                     .test_support(),
             )
         })
+        .children(super::main::tab_new(s, t, cx))
 }
 
 /// The blocks a rectangle drawn over a page touches (D-184): picked, the typing ended.

@@ -2047,7 +2047,8 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
                             .into_any_element()
                     })
                     .into(),
-            ));
+            ))
+            .children(super::main::tab_new(s, t, cx));
         let body = if ui.cards {
             crate::ui::page_in(
                 format!("ccards-{:?}", ui.filter),
