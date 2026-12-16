@@ -91,6 +91,18 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
     let p = effective(s);
     let signed = super::account::github_login(s).is_some();
     let synced = s.sync.place.is_some();
+    // Mockup 84b: the organizations of this vault with a server (not a shared folder).
+    let servers: Vec<String> = s
+        .all_orgs()
+        .filter(|o| !o.m.in_folder())
+        .map(|o| o.m.name.clone())
+        .collect();
+    let servers_tip: SharedString = format!(
+        "{}: {}",
+        servers.join(", "),
+        crate::i18n::plural(servers.len(), "{} server", "{} servers")
+    )
+    .into();
     let open = s.account_menu;
     let editing = s.profile_edit.is_some();
     let tip_text: SharedString = if p.name.is_empty() {
@@ -156,13 +168,40 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
                     .on_click(cx.listener(|this, _, window, cx| this.open_profile_edit(window, cx)))
                     .test_support(),
                 )
-                .child(if synced {
+                .child(if !servers.is_empty() {
+                    // Mockup 84b: cut in two with an organization's server.
+                    div()
+                        .flex()
+                        .gap(px(4.))
+                        .child(
+                            split_item("acc-menu-sync-devices", t, "laptop", "Sync devices")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    close(this);
+                                    this.sync_devices(cx);
+                                }))
+                                .test_support(),
+                        )
+                        .child(
+                            split_item("acc-menu-sync-server", t, "server", "Sync server")
+                                .tooltip(move |w, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(servers_tip.clone())
+                                        .build(w, cx)
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    close(this);
+                                    this.sync_servers(cx);
+                                }))
+                                .test_support(),
+                        )
+                        .into_any_element()
+                } else if synced {
                     menu_item("acc-menu-sync", t, Some("sync"), tr("Sync now"), false)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             close(this);
                             this.sync_now(cx);
                         }))
                         .test_support()
+                        .into_any_element()
                 } else {
                     menu_item(
                         "acc-menu-signin",
@@ -180,6 +219,7 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
                         cx.notify();
                     }))
                     .test_support()
+                    .into_any_element()
                 })
                 .child(
                     menu_item("acc-menu-account", t, Some("gear"), tr("Account"), false)
@@ -563,4 +603,49 @@ impl CleisApp {
             });
         }
     }
+}
+
+/// Mockup 84b: one half of the Sync row, its icon with a small sync mark at the top right.
+fn split_item(
+    id: &'static str,
+    t: &Tokens,
+    icon: &str,
+    label: &'static str,
+) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .min_w_0()
+        .h(px(28.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(crate::ui::RADIUS_ROW)
+        .cursor_pointer()
+        .text_color(t.text)
+        .hover(|d| d.bg(t.surface_hover))
+        .child(
+            div()
+                .relative()
+                .size(px(14.))
+                .flex_none()
+                .child(crate::ui::icon(icon, 14., t.text))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-5.))
+                        .right(px(-6.))
+                        .size(px(11.))
+                        .rounded_full()
+                        .bg(t.primary)
+                        .border_1()
+                        .border_color(t.surface_raised)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(crate::ui::icon("sync", 7., t.primary_ink)),
+                ),
+        )
+        .child(div().truncate().child(tr(label)))
 }

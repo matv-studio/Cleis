@@ -695,6 +695,31 @@ impl CleisApp {
         }
     }
 
+    /// Mockup 84b: the vault's places and the accounts' calendars, without the servers.
+    pub fn sync_devices(&mut self, cx: &mut Context<Self>) {
+        self.sync(false, cx);
+        if !crate::screens::org_move::shown() {
+            crate::outlook::read_accounts(self, cx);
+        }
+    }
+
+    /// Mockup 84b: every organization's server this vault belongs to, and its mailbox.
+    pub fn sync_servers(&mut self, cx: &mut Context<Self>) {
+        for key in self.org_keys() {
+            self.in_org(&key, |app| {
+                let Some(s) = app.session() else { return };
+                let Some(o) = s.org.as_ref() else { return };
+                if o.m.in_folder() || o.busy {
+                    return;
+                }
+                app.org_sync(None, cx);
+                if app.session().is_some_and(|s| !s.mailbox.busy) {
+                    app.mailbox_sync(cx);
+                }
+            });
+        }
+    }
+
     /// `quiet`: automatic sync, only errors and received changes are shown.
     pub fn sync(&mut self, quiet: bool, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };

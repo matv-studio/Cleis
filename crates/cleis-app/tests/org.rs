@@ -1007,6 +1007,24 @@ fn refused_changes_and_moves(cx: &mut TestAppContext) {
         assert!(l.photo.is_some(), "the photo reached the organization");
     });
 
+    // Mockup 84b: with a server, Sync now is cut in two; Sync server runs the server's sync.
+    lea.update(cx, |a, _| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.org.as_mut().unwrap().last_attempt = None;
+        }
+    });
+    act(cx, lh, |w, cx| w.click("acc-avatar", cx));
+    assert!(window_has(cx, lh, "acc-menu-sync-devices"));
+    act(cx, lh, |w, cx| w.click("acc-menu-sync-server", cx));
+    cx.run_until_parked();
+    session(cx, &lea, |s| {
+        assert!(
+            s.org.as_ref().unwrap().last_attempt.is_some(),
+            "the server synced"
+        );
+        assert!(!s.account_menu, "the menu closed");
+    });
+
     // The e-mail is optional (27/11/2026): emptied, the profile is saved and the organization
     // keeps the address it has.
     act(cx, lh, |w, cx| w.click("acc-avatar", cx));

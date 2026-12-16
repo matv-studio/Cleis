@@ -1,4 +1,8 @@
 {
+  "Sync devices": "Synchro appareils",
+  "Sync server": "Synchro serveur",
+  "{} server": "{} serveur",
+  "{} servers": "{} serveurs",
   "Default order": "Ordre par défaut",
   "Duration · {}": "Durée · {}",
   "{} day": "{} jour",
