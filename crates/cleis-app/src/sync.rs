@@ -685,6 +685,14 @@ impl CleisApp {
     /// Merges with the place now. Takes milliseconds: the rows stay sealed.
     pub fn sync_now(&mut self, cx: &mut Context<Self>) {
         self.sync(false, cx);
+        // 16/12/2026 (user's request): the accounts too, their calendars read and written now.
+        if !crate::screens::org_move::shown() {
+            crate::outlook::read_accounts(self, cx);
+            // The organization's mailbox of contacts, when one is set (D-237).
+            if self.session().is_some_and(|s| !s.mailbox.busy) {
+                self.mailbox_sync(cx);
+            }
+        }
     }
 
     /// `quiet`: automatic sync, only errors and received changes are shown.
