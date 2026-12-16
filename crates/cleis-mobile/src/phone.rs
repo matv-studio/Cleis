@@ -203,6 +203,8 @@ impl MobileApp {
     /// again. Its copies elsewhere (the place, the computers, the organizations) stay.
     pub fn forget_phone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_sync(cx);
+        // The vault closed first: Windows does not erase a file still open.
+        self.phase = Phase::Welcome(Default::default());
         for f in files_of(&self.path) {
             let _ = std::fs::remove_file(f);
         }
