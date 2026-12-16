@@ -1160,6 +1160,7 @@ fn grouped_rows(s: &Session) -> Vec<ListRow<usize>> {
             continue;
         }
         let open = s.prefs.open_groups.contains(k)
+            || crate::ui::leaving(s, &format!("fold-grp-{k}")).is_some()
             || searching
             || m.iter()
                 .any(|j| s.selected == Some(s.entries[s.visible[*j]].id));
@@ -1466,6 +1467,13 @@ fn group_line(
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let k = k.clone();
+            let opening = this
+                .session()
+                .is_some_and(|s| !s.prefs.open_groups.contains(&k));
+            this.mark_leaving(
+                format!("{}-grp-{k}", if opening { "unfold" } else { "fold" }),
+                cx,
+            );
             this.update_prefs(
                 |p| {
                     if !p.open_groups.remove(&k) {
@@ -2432,7 +2440,37 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                         if aimed_at == Some(id) {
                             row = row.relative().child(super::ctx::aim_ring(&t, RADIUS_SM));
                         }
-                        row.test_support().into_any_element()
+                        // 16/12/2026 (user's request): the items of a group of the same name
+                        // come in as it unfolds, and fade out as it folds.
+                        let moving = child.then(|| {
+                            let k = group_key(&e);
+                            crate::ui::leaving(s, &format!("unfold-grp-{k}"))
+                                .map(|at| (at, true))
+                                .or(crate::ui::leaving(s, &format!("fold-grp-{k}"))
+                                    .map(|at| (at, false)))
+                        });
+                        match moving.flatten() {
+                            Some((at, opening)) => {
+                                use gpui_kit::AnimationExt;
+                                div()
+                                    .w_full()
+                                    .overflow_hidden()
+                                    .child(row.test_support())
+                                    .with_animation(
+                                        SharedString::from(format!("grp-{id}-{at:?}")),
+                                        gpui_kit::Animation::new(std::time::Duration::from_millis(
+                                            crate::ui::LEAVE_MS,
+                                        ))
+                                        .with_easing(gpui_kit::ease_out_quint()),
+                                        move |d, v| {
+                                            let v = if opening { v } else { 1. - v };
+                                            d.opacity(v).relative().top(px((1. - v) * -10.))
+                                        },
+                                    )
+                                    .into_any_element()
+                            }
+                            None => row.test_support().into_any_element(),
+                        }
                     })
                     .collect()
             },

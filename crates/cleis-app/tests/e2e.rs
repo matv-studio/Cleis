@@ -313,7 +313,12 @@ fn subscriptions_and_groups(cx: &mut TestAppContext) {
     };
     assert!(open(cx), "remembered");
     act(cx, h, |w, cx| w.click(grp.clone(), cx));
-    assert!(!open(cx) && !window_has(cx, h, &format!("row-{twin}")));
+    // 16/12/2026: its items fade out first.
+    assert!(!open(cx) && window_has(cx, h, &format!("row-{twin}")));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(!window_has(cx, h, &format!("row-{twin}")));
     // Preferences › Appearance: the grouping off, each item on its own line.
     app.update(cx, |a, cx| a.update_prefs(|p| p.group_names = false, cx));
     cx.run_until_parked();
