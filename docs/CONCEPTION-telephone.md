@@ -259,6 +259,14 @@ sur téléphone).
   Forget this phone (coffre et fichiers voisins effacés, premier lancement). « Open with » reste
   le mot de passe : l'empreinte demande du code Java (BiometricPrompt), comme le remplissage
   par le système, le widget et les noms sur les appels (lot natif).
+- Langue (78d, 16/12) : `i18n.rs` ; English ou Français (More › Language, `PhoneSettings::lang`,
+  anglais par défaut). Traductions lues dans `cleis-app/i18n/fr.json` (communes) puis
+  `cleis-mobile/i18n/fr.json` (mots du téléphone seul) ; `tr` / `trf!` pour un texte du code,
+  `tr_owned` pour un texte connu au rendu (les composants de `ui.rs`, `field_row`, `sheet_line`,
+  `say` traduisent eux-mêmes leur libellé), `i18n::{month, weekday, plural, space}` pour les
+  dates, les pluriels et « My vault ». Langue par fil (`thread_local`) : chaque essai a la
+  sienne. L'essai `every_marked_text_is_translated` échoue si un `tr("…")` n'a pas de français.
+  Captures : `--lang fr`.
 - Team et réponses (78j, 16/12) : `team.rs` ; Team dans le choix Day / Week / Month dès qu'une
   organisation a des membres (gardés de son dernier état, `OrgLink::members`) ; cinq jours
   ouvrés, une ligne par personne, case remplie selon la charge (tâches et calendrier publié,

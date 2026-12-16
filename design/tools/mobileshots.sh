@@ -83,6 +83,16 @@ shot vault-light --unlocked --look light
 shot item-light --unlocked --open GitHub --look light
 shot contacts-light --unlocked --tab contacts --look light
 shot cal-light --unlocked --tab calendar --look light
+shot language --unlocked --page language --lang fr
+shot vault-fr --unlocked --lang fr
+shot item-fr --unlocked --open GitHub --lang fr
+shot more-fr --unlocked --tab more --lang fr
+shot contacts-fr --unlocked --tab contacts --lang fr
+shot cal-fr --unlocked --tab calendar --lang fr
+shot lib-fr --unlocked --tab library --lang fr
+shot edit-fr --unlocked --edit Figma --lang fr
+shot health-fr --unlocked --page health --lang fr
+shot welcome-fr --welcome --lang fr
 shot team --unlocked --page team
 shot team-day --unlocked --page team-day
 shot team-place --unlocked --page team --sheet place

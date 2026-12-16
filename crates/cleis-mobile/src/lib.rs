@@ -11,6 +11,7 @@ pub mod contacts;
 pub mod demo;
 pub mod edit;
 pub mod health;
+pub mod i18n;
 pub mod item;
 pub mod join;
 pub mod library;

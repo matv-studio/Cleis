@@ -8,6 +8,7 @@
 //! set aside is merged, never replaced (`take_merges`).
 
 use crate::app::{MobileApp, Session, Sheet, icon, round_button, sheet_line, sheet_title};
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui;
 use cleis_core::inline::{Mark, Rich};
@@ -225,7 +226,7 @@ impl MobileApp {
             .is_ok();
         s.dirty = true;
         if !ok {
-            s.toast = Some("Not saved".into());
+            s.toast = Some(tr("Not saved").into());
         }
         cx.notify();
         out
@@ -290,7 +291,7 @@ impl MobileApp {
             .and_then(|s| s.lib.nodes.get(&id))
             .map(|n| n.meta.title.clone())
             .unwrap_or_default();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Untitled"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Untitled")));
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.commit_title(cx);
@@ -347,7 +348,7 @@ impl MobileApp {
             TextareaState::new(window, cx)
                 .auto_grow(1, 400)
                 .submit_on_enter(!code)
-                .placeholder("Write, or + for a block")
+                .placeholder(tr("Write, or + for a block"))
         });
         let at = text.len();
         input.update(cx, |i, cx| {
@@ -555,9 +556,9 @@ impl MobileApp {
         s.sheet = None;
         self.say(
             if on {
-                "Added to favorites"
+                tr("Added to favorites")
             } else {
-                "Removed from favorites"
+                tr("Removed from favorites")
             },
             cx,
         );
@@ -571,7 +572,7 @@ impl MobileApp {
             s.lib.path.retain(|p| *p != id);
             s.sheet = None;
         });
-        self.say("Moved to trash", cx);
+        self.say(tr("Moved to trash"), cx);
     }
 
     /// Swipe › Trash (78n): a page with pages under it is asked first.
@@ -639,14 +640,14 @@ pub fn home_screen(s: &Session, t: &Tokens, width: f32, cx: &mut Context<MobileA
         .pb(px(16.));
     if !query.trim().is_empty() {
         let hits = found(s, &query);
-        list = list.child(ui::section("Pages", t));
+        list = list.child(ui::section(tr("Pages"), t));
         if hits.is_empty() {
             list = list.child(
                 div()
                     .px(px(18.))
                     .py(px(10.))
                     .text_color(t.faint)
-                    .child("No page"),
+                    .child(tr("No page")),
             );
         }
         for id in hits {
@@ -667,7 +668,7 @@ pub fn home_screen(s: &Session, t: &Tokens, width: f32, cx: &mut Context<MobileA
             })
             .collect();
         if !favs.is_empty() {
-            list = list.child(ui::section("Favorites", t));
+            list = list.child(ui::section(tr("Favorites"), t));
             for id in favs {
                 list = list.child(node_row(s, id, t, width, cx));
             }
@@ -686,7 +687,7 @@ pub fn home_screen(s: &Session, t: &Tokens, width: f32, cx: &mut Context<MobileA
                     },
                     true,
                 ),
-                None => (*sp, "Private".to_owned(), false),
+                None => (*sp, tr("Private").to_owned(), false),
             })
             .collect();
         spaces.sort_by_key(|x| !x.2);
@@ -713,7 +714,7 @@ pub fn home_screen(s: &Session, t: &Tokens, width: f32, cx: &mut Context<MobileA
                     .flex()
                     .justify_center()
                     .text_color(t.faint)
-                    .child("No page yet"),
+                    .child(tr("No page yet")),
             );
         }
     }
@@ -734,7 +735,7 @@ pub fn home_screen(s: &Session, t: &Tokens, width: f32, cx: &mut Context<MobileA
                     div()
                         .text_size(TITLE)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Library"),
+                        .child(tr("Library")),
                 )
                 .child(
                     round_button("m-lib-new".into(), "plus", t)
@@ -1066,7 +1067,8 @@ fn table_screen(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<MobileApp>
     let fields = n.doc.fields();
     let rows = rows_shown(s, id);
     let total = children(s, Some(id), None).len();
-    let where_ = crate::item::org_of(s, n.space).map_or("Private".to_owned(), str::to_owned);
+    let where_ =
+        crate::item::org_of(s, n.space).map_or_else(|| tr("Private").to_owned(), str::to_owned);
     let mut body = div()
         .id("m-lib-cards")
         .flex_1()
@@ -1123,7 +1125,7 @@ fn table_screen(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<MobileApp>
                     .flex()
                     .justify_center()
                     .text_color(t.faint)
-                    .child("No row"),
+                    .child(tr("No row")),
             );
         }
     }
@@ -1149,21 +1151,21 @@ fn table_screen(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<MobileApp>
 /// The thin left button of a table: how it is shown.
 pub fn show_label(s: &Session, table: PageId) -> String {
     match s.lib.show.get(&table) {
-        None | Some(TableShow::Cards) => "Cards".into(),
-        Some(TableShow::Board) => "Board".into(),
+        None | Some(TableShow::Cards) => tr("Cards").into(),
+        Some(TableShow::Board) => tr("Board").into(),
         Some(TableShow::View(v)) => s
             .lib
             .nodes
             .get(&table)
             .and_then(|n| n.doc.views().into_iter().find(|x| &x.id == v))
-            .map_or("View".into(), |x| x.name),
+            .map_or(tr("View").into(), |x| x.name),
     }
 }
 
 /// Cards, Board, the table's own views (78i).
 pub fn show_sheet(s: &Session, table: PageId, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
     let cur = s.lib.show.get(&table).cloned().unwrap_or_default();
-    let mut d = div().flex().flex_col().child(sheet_title("Show as", t));
+    let mut d = div().flex().flex_col().child(sheet_title(tr("Show as"), t));
     let mut opts = vec![
         ("cards".to_owned(), "Cards".to_owned(), TableShow::Cards),
         ("board".to_owned(), "Board".to_owned(), TableShow::Board),
@@ -1201,7 +1203,7 @@ pub fn show_sheet(s: &Session, table: PageId, t: &Tokens, cx: &mut Context<Mobil
 
 /// The table's filters (78f): the options of its status shown or not.
 pub fn filter_sheet(s: &Session, table: PageId, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    let mut d = div().flex().flex_col().child(sheet_title("Show", t));
+    let mut d = div().flex().flex_col().child(sheet_title(tr("Show"), t));
     let Some(n) = s.lib.nodes.get(&table) else {
         return d;
     };
@@ -1212,7 +1214,7 @@ pub fn filter_sheet(s: &Session, table: PageId, t: &Tokens, cx: &mut Context<Mob
                 .px(px(22.))
                 .pb(px(10.))
                 .text_color(t.faint)
-                .child("No filter for this table"),
+                .child(tr("No filter for this table")),
         );
     };
     let hidden = s.lib.hidden.get(&table).cloned().unwrap_or_default();
@@ -1728,7 +1730,7 @@ fn size_text(n: u64) -> String {
     if n < 1024 {
         format!("{n} B")
     } else if n < 1024 * 1024 {
-        format!("{} KB", n / 1024)
+        crate::trf!("{} KB", n / 1024)
     } else {
         format!("{:.1} MB", n as f64 / (1024. * 1024.))
     }
@@ -1762,7 +1764,7 @@ fn tasks_view(s: &Session, page: PageId, t: &Tokens, cx: &mut Context<MobileApp>
     if tasks.is_empty() {
         return d;
     }
-    d = d.child(ui::section("Tasks", t));
+    d = d.child(ui::section(tr("Tasks"), t));
     for k in tasks {
         let (id, done) = (k.id, k.done.is_some());
         d = d.child(
@@ -2126,7 +2128,7 @@ pub fn trash_sheet(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<MobileA
                 .pb(px(6.))
                 .text_size(TEXT_LG)
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("Move to trash?"),
+                .child(tr("Move to trash?")),
         )
         .child(
             div()
@@ -2136,11 +2138,11 @@ pub fn trash_sheet(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<MobileA
                 .text_color(t.muted)
                 .child(format!(
                     "{} under it go with it.",
-                    crate::app::plural(n, "page", "pages")
+                    crate::i18n::plural(n, "page", "pages")
                 )),
         )
         .child(
-            ui::wide("m-libtrash-yes", "Move to trash", true, t)
+            ui::wide("m-libtrash-yes", tr("Move to trash"), true, t)
                 .bg(t.danger)
                 .text_color(t.bg)
                 .on_click(cx.listener(move |this, _, _, cx| this.lib_trash(id, cx)))

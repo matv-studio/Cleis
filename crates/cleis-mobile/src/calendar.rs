@@ -6,6 +6,7 @@
 //! A sideways swipe over the week or the month goes to the next or the previous one.
 
 use crate::app::{MobileApp, Session, icon, round_button, sheet_line, sheet_title};
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::work_form::FormKind;
 use cleis_core::work::{self, Colour, Event, Repeat, Task};
@@ -167,7 +168,7 @@ pub fn calendars(s: &Session, t: &Tokens) -> Vec<Cal> {
     if !s.prefs.calendar.no_local || s.events.iter().any(|e| cal_key(s, e) == MINE) {
         v.push(Cal {
             key: MINE.into(),
-            name: "My calendar".into(),
+            name: tr("My calendar").into(),
             colour: t.accent,
         });
     }
@@ -281,8 +282,8 @@ pub fn day_long(day: i64) -> String {
     let (_, m, d) = work::ymd(day);
     format!(
         "{} {d} {}",
-        work::WEEKDAYS_LONG[work::weekday(day) as usize],
-        work::MONTHS[m as usize - 1]
+        crate::i18n::weekday_long(work::weekday(day)),
+        crate::i18n::month_in(m)
     )
 }
 
@@ -291,8 +292,8 @@ pub fn day_short(day: i64) -> String {
     let (_, m, d) = work::ymd(day);
     format!(
         "{} {d} {}",
-        work::WEEKDAYS[work::weekday(day) as usize],
-        &work::MONTHS[m as usize - 1][..3]
+        crate::i18n::weekday(work::weekday(day)),
+        crate::i18n::month_abbr(m)
     )
 }
 
@@ -301,7 +302,7 @@ pub fn when_line(e: &Event) -> String {
     let times = match (e.start, e.end) {
         (Some(a), Some(b)) => format!("{} – {}", work::clock(a), work::clock(b)),
         (Some(a), None) => work::clock(a),
-        _ => "All day".into(),
+        _ => tr("All day").into(),
     };
     if e.spans() {
         let first = match e.start {
@@ -322,9 +323,9 @@ fn month_title(s: &Session) -> String {
     let (y, m, _) = work::ymd(s.cal.day);
     let (ty, _, _) = work::ymd(s.today);
     if y == ty {
-        work::MONTHS[m as usize - 1].into()
+        crate::i18n::month(m)
     } else {
-        format!("{} {y}", work::MONTHS[m as usize - 1])
+        format!("{} {y}", crate::i18n::month(m))
     }
 }
 
@@ -367,8 +368,8 @@ pub fn place_of(e: &Event) -> Option<String> {
 /// `15 min before`, `1h before`, `At the start`.
 fn reminder_label(mins: u16) -> String {
     match mins {
-        0 => "At the start".into(),
-        m => format!("{} before", work::duration(u32::from(m))),
+        0 => tr("At the start").into(),
+        m => crate::trf!("{} before", work::duration(u32::from(m))),
     }
 }
 
@@ -512,7 +513,7 @@ pub fn calendar_screen(
             cx,
         ))
         .child(switch(
-            views.iter().map(|v| (v.label(), s.cal.view == *v)),
+            views.iter().map(|v| (tr(v.label()), s.cal.view == *v)),
             "m-cal-view",
             |n| {
                 let v = views[n];
@@ -571,7 +572,7 @@ fn header(
                             .cursor_pointer()
                             .active(|d| d.bg(t.hover))
                             .child(icon("checkbox", 14., t.text))
-                            .child("My tasks")
+                            .child(tr("My tasks"))
                             .when(open > 0, |d| {
                                 d.child(div().text_color(t.faint).child(open.to_string()))
                             })
@@ -667,7 +668,7 @@ fn week_strip(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> impl Into
                 .justify_center()
                 .text_size(px(11.))
                 .text_color(t.faint)
-                .child(&work::WEEKDAYS[work::weekday(day) as usize][..1]),
+                .child(crate::i18n::weekday_letter(work::weekday(day))),
         );
         nums = nums.child(
             div()
@@ -750,7 +751,7 @@ fn day_view(
                 .px(px(18.))
                 .py(px(16.))
                 .text_color(t.faint)
-                .child("Nothing planned")
+                .child(tr("Nothing planned"))
                 .test_support(),
         );
     }
@@ -758,7 +759,7 @@ fn day_view(
         list = list.child(timed_card(s, cals, e, day, t, cx));
     }
     if !tasks.is_empty() {
-        list = list.child(label_line("Tasks", t));
+        list = list.child(label_line(tr("Tasks"), t));
         for task in tasks {
             list = list.child(task_row(s, task, width, t, cx));
         }
@@ -774,6 +775,7 @@ fn day_view(
 }
 
 fn label_line(text: &str, t: &Tokens) -> Div {
+    let text = &*crate::i18n::tr_owned(text);
     div()
         .px(px(18.))
         .pt(px(12.))
@@ -794,7 +796,7 @@ fn timed_card(
 ) -> impl IntoElement {
     let time = match e.start {
         Some(a) if e.day == day || !e.spans() => work::clock(a),
-        _ => "All day".into(),
+        _ => tr("All day").into(),
     };
     div()
         .px(px(14.))
@@ -894,7 +896,7 @@ fn task_row(
         sub.push(day_short(d));
     }
     if !task.subtasks.is_empty() {
-        sub.push(format!(
+        sub.push(crate::trf!(
             "{}/{} subtasks",
             task.subtasks_done(),
             task.subtasks.len()
@@ -991,7 +993,7 @@ fn week_view(s: &Session, cals: &[Cal], t: &Tokens, cx: &mut Context<MobileApp>)
                         div()
                             .text_size(px(11.))
                             .text_color(if today { t.text } else { t.faint })
-                            .child(work::WEEKDAYS[work::weekday(day) as usize]),
+                            .child(crate::i18n::weekday(work::weekday(day))),
                     )
                     .child(
                         div()
@@ -1096,7 +1098,7 @@ fn month_view(
                 .justify_center()
                 .text_size(px(11.))
                 .text_color(t.faint)
-                .child(&work::WEEKDAYS[*w as usize][..1]),
+                .child(crate::i18n::weekday_letter(*w)),
         );
     }
     grid = grid.child(heads);
@@ -1178,7 +1180,7 @@ fn month_view(
                 .px(px(18.))
                 .py(px(8.))
                 .text_color(t.faint)
-                .child("Nothing planned"),
+                .child(tr("Nothing planned")),
         );
     }
     for e in events {
@@ -1233,7 +1235,7 @@ fn back_bar(
                 .flex()
                 .items_center()
                 .cursor_pointer()
-                .child("Edit")
+                .child(tr("Edit"))
                 .on_click(cx.listener(move |this, _, window, cx| match edit {
                     Opened::Event(id, _) => {
                         this.open_form(FormKind::Event, Some(id), None, window, cx)
@@ -1288,9 +1290,9 @@ fn event_screen(
     };
     if let Some(join) = e.outside.as_ref().and_then(|o| o.join.clone()) {
         let label = if join.contains("teams.microsoft") {
-            "Join on Teams"
+            tr("Join on Teams")
         } else {
-            "Join the call"
+            tr("Join the call")
         };
         group = group.child(
             line("m-ev-join", "external", label.into(), true)
@@ -1320,8 +1322,9 @@ fn event_screen(
         rows += 1;
     }
     if e.repeat != Repeat::Never {
-        group = group
-            .child(line("m-ev-repeat", "repeat", e.repeat.label().into(), false).test_support());
+        group = group.child(
+            line("m-ev-repeat", "repeat", tr(e.repeat.label()).into(), false).test_support(),
+        );
         rows += 1;
     }
     div()
@@ -1397,9 +1400,9 @@ fn task_screen(
     let id = task.id;
     let done = task.done.is_some();
     let back_to = if s.cal.my_tasks.is_some() {
-        "My tasks"
+        tr("My tasks")
     } else {
-        "Calendar"
+        tr("Calendar")
     };
     let when = match task.day {
         Some(d) => {
@@ -1414,7 +1417,7 @@ fn task_screen(
                 format!("{w} · {meta}")
             }
         }
-        None => "No date".into(),
+        None => tr("No date").into(),
     };
     let mut subs = div()
         .mx(px(14.))
@@ -1539,7 +1542,7 @@ pub fn task_groups<'a>(s: &'a Session, span: TaskSpan) -> Vec<(String, String, V
     all.sort_by_key(|t| (t.day, t.time.is_none(), t.time, t.title.clone()));
     push(
         "overdue".into(),
-        "Overdue".into(),
+        tr("Overdue").into(),
         all.iter().copied().filter(|t| t.overdue(today)).collect(),
     );
     let last = match span {
@@ -1582,7 +1585,7 @@ pub fn task_groups<'a>(s: &'a Session, span: TaskSpan) -> Vec<(String, String, V
     }
     push(
         "none".into(),
-        "No date".into(),
+        tr("No date").into(),
         all.iter().copied().filter(|t| t.day.is_none()).collect(),
     );
     groups
@@ -1610,7 +1613,7 @@ fn my_tasks_screen(
                 .px(px(18.))
                 .py(px(16.))
                 .text_color(t.faint)
-                .child("No tasks"),
+                .child(tr("No tasks")),
         );
     }
     for (key, label, tasks) in groups {
@@ -1646,14 +1649,14 @@ fn my_tasks_screen(
                     .gap(px(2.))
                     .cursor_pointer()
                     .child(round_button("m-tasks-back-icon".into(), "chevronL", t))
-                    .child("Calendar")
+                    .child(tr("Calendar"))
                     .on_click(cx.listener(|this, _, _, cx| this.cal(cx, |c| c.my_tasks = None)))
                     .test_support(),
             ),
         )
         .child(header("My tasks", "m-tasks-title", s, t, cx))
         .child(switch(
-            TaskSpan::ALL.iter().map(|v| (v.label(), span == *v)),
+            TaskSpan::ALL.iter().map(|v| (tr(v.label()), span == *v)),
             "m-tasks-span",
             |n| {
                 let v = TaskSpan::ALL[n];
@@ -1679,7 +1682,7 @@ pub fn place_label(s: &Session, t: &Tokens) -> String {
         .collect();
     match shown.len() {
         1 => shown[0].name.clone(),
-        n => crate::app::plural(n, "calendar", "calendars"),
+        n => crate::i18n::plural(n, "calendar", "calendars"),
     }
 }
 
@@ -1693,9 +1696,9 @@ pub fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div 
     let mut d = div()
         .flex()
         .flex_col()
-        .child(sheet_title("Calendars", t))
+        .child(sheet_title(tr("Calendars"), t))
         .child(
-            sheet_line("m-calp-all".into(), "All calendars".into(), all, t)
+            sheet_line("m-calp-all".into(), tr("All calendars").into(), all, t)
                 .on_click(cx.listener(|this, _, _, cx| this.cal(cx, |c| c.hidden.clear())))
                 .test_support(),
         );
@@ -1750,9 +1753,9 @@ pub fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
     div()
         .flex()
         .flex_col()
-        .child(sheet_title("Show", t))
+        .child(sheet_title(tr("Show"), t))
         .child(
-            line("m-calf-tasks", "Tasks", s.cal.tasks)
+            line("m-calf-tasks", tr("Tasks"), s.cal.tasks)
                 .on_click(cx.listener(|this, _, _, cx| this.cal(cx, |c| c.tasks = !c.tasks)))
                 .test_support(),
         )

@@ -6,6 +6,7 @@
 //! typed in a sheet. An organization in a shared folder stays on the computers.
 
 use crate::app::{MobileApp, Session, Sheet};
+use crate::i18n::tr;
 use cleis_core::org::*;
 use cleis_core::{MemberId, SpaceId};
 use gpui_kit::component::input::InputState;
@@ -129,7 +130,8 @@ impl OrgLink {
             mine: vec![],
         });
         o.last_ok = Some(cleis_core::now() - 60);
-        o.names.insert(SpaceId(uuid::Uuid::nil()), "General".into());
+        o.names
+            .insert(SpaceId(uuid::Uuid::nil()), tr("General").into());
         o
     }
 
@@ -155,18 +157,18 @@ impl OrgLink {
     /// `Synced`, `Not reachable`, `Code needed`… for More.
     pub fn status(&self) -> String {
         if self.m.in_folder() {
-            return "On the computers".into();
+            return tr("On the computers").into();
         }
         if self.busy {
-            return "Syncing…".into();
+            return tr("Syncing…").into();
         }
         match (&self.ask, &self.error) {
-            (Some(AskFor::Code), _) => "Code needed".into(),
-            (Some(AskFor::Pin { password: true }), _) => "Password needed".into(),
-            (Some(AskFor::Pin { .. }), _) => "PIN needed".into(),
-            (None, Some(_)) => "Not synced".into(),
-            (None, None) if self.last_ok.is_some() => "Synced".into(),
-            _ => "Not synced yet".into(),
+            (Some(AskFor::Code), _) => tr("Code needed").into(),
+            (Some(AskFor::Pin { password: true }), _) => tr("Password needed").into(),
+            (Some(AskFor::Pin { .. }), _) => tr("PIN needed").into(),
+            (None, Some(_)) => tr("Not synced").into(),
+            (None, None) if self.last_ok.is_some() => tr("Synced").into(),
+            _ => tr("Not synced yet").into(),
         }
     }
 }
@@ -240,7 +242,7 @@ impl Job {
         self.client.token = Some(reply.token);
         if reply.setup_code {
             return Err(NetError::Unreachable(
-                "Set up the verification code on a computer first".into(),
+                tr("Set up the verification code on a computer first").into(),
             ));
         }
         Ok(reply.remembered)
@@ -353,7 +355,7 @@ fn job(mut j: Job) -> Outcome {
             match e.code() {
                 Some("code_required") => Outcome::Ask(AskFor::Code, None),
                 Some("code_sent") => Outcome::Ask(AskFor::Code, message),
-                Some("wrong_code") => Outcome::Ask(AskFor::Code, Some("Wrong code".into())),
+                Some("wrong_code") => Outcome::Ask(AskFor::Code, Some(tr("Wrong code").into())),
                 Some(c @ ("pin_required" | "wrong_pin" | "pin_locked")) => Outcome::Ask(
                     AskFor::Pin {
                         password: matches!(&e, NetError::Api(_, a) if a.password),
@@ -361,12 +363,12 @@ fn job(mut j: Job) -> Outcome {
                     message.filter(|_| c != "pin_required"),
                 ),
                 Some("identity_google" | "identity_microsoft") => Outcome::Failed(
-                    "This organization signs in with Google or Microsoft: open it on a computer"
+                    tr("This organization signs in with Google or Microsoft: open it on a computer")
                         .into(),
                 ),
                 Some("revoked" | "deleted") => Outcome::Gone,
                 _ => Outcome::Failed(match e {
-                    NetError::Unreachable(_) => "The organization's server is not reachable".into(),
+                    NetError::Unreachable(_) => tr("The organization's server is not reachable").into(),
                     e => e.to_string(),
                 }),
             }
@@ -565,7 +567,7 @@ impl MobileApp {
             Outcome::Failed(e) => s.orgs[i].error = Some(e),
             Outcome::Gone => {
                 let o = &mut s.orgs[i];
-                o.error = Some("This phone is no longer in the organization".into());
+                o.error = Some(tr("This phone is no longer in the organization").into());
                 o.last = Some(i64::MAX / 2);
             }
         }
@@ -662,9 +664,9 @@ impl MobileApp {
             .is_some_and(|o| matches!(o.ask, Some(AskFor::Pin { .. })));
         let field = cx.new(|cx| {
             let f = InputState::new(window, cx).placeholder(if masked {
-                "PIN or password"
+                tr("PIN or password")
             } else {
-                "Code"
+                tr("Code")
             });
             if masked { f.masked(true) } else { f }
         });
@@ -766,9 +768,9 @@ pub fn ask_sheet(
     use gpui_kit::{TestSupportExt, div, px};
     let Some(o) = s.orgs.get(i) else { return div() };
     let title = match o.ask {
-        Some(AskFor::Code) => format!("{} · verification code", o.m.name),
-        Some(AskFor::Pin { password: true }) => format!("{} · password", o.m.name),
-        _ => format!("{} · PIN", o.m.name),
+        Some(AskFor::Code) => crate::trf!("{} · verification code", o.m.name),
+        Some(AskFor::Pin { password: true }) => crate::trf!("{} · password", o.m.name),
+        _ => crate::trf!("{} · PIN", o.m.name),
     };
     div()
         .flex()
@@ -798,7 +800,7 @@ pub fn ask_sheet(
                 .text_color(gpui_kit::white())
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .child(if o.busy { "…" } else { "Continue" })
+                .child(if o.busy { "…" } else { tr("Continue") })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set(cx, |s| s.sheet = None);
                     this.org_sync(i, cx);
@@ -857,7 +859,7 @@ pub fn org_screen(
                 .flex_col()
                 .child(crate::app::field_row(
                     "m-org-server",
-                    "Server",
+                    tr("Server"),
                     o.m.address.clone(),
                     None,
                     t,
@@ -865,7 +867,7 @@ pub fn org_screen(
                 .when(!spaces.is_empty(), |d| {
                     d.child(crate::app::field_row(
                         "m-org-spaces",
-                        "Spaces",
+                        tr("Spaces"),
                         spaces.join(", "),
                         None,
                         t,
@@ -898,7 +900,7 @@ pub fn org_screen(
                     .justify_center()
                     .cursor_pointer()
                     .active(|d| d.bg(t.hover))
-                    .child("Sync now")
+                    .child(tr("Sync now"))
                     .on_click(cx.listener(move |this, _, _, cx| this.org_sync(i, cx)))
                     .test_support(),
             )

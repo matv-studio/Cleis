@@ -5,6 +5,7 @@
 //! its changes leave at the next sync.
 
 use crate::app::{MobileApp, Phase, Unlock};
+use crate::i18n::tr;
 use cleis_places::cloud::{self, Cloud, Endpoints};
 use cleis_places::{DriveFolder, RemoteError, Version};
 use cleis_store::LeftOut;
@@ -286,7 +287,7 @@ impl MobileApp {
             return;
         };
         if !e.usable(c) {
-            w.error = Some(format!("This copy of Cleis cannot sign in to {}", c.name()).into());
+            w.error = Some(crate::trf!("This copy of Cleis cannot sign in to {}", c.name()).into());
             cx.notify();
             return;
         }
@@ -336,8 +337,11 @@ impl MobileApp {
                     bytes,
                     key,
                 }),
-                None if folder.is_some() => Err("No Cleis vault in this folder".into()),
-                None => Err(format!("No Cleis vault in this account's {}", c.storage())),
+                None if folder.is_some() => Err(tr("No Cleis vault in this folder").into()),
+                None => Err(crate::trf!(
+                    "No Cleis vault in this account's {}",
+                    c.storage()
+                )),
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -408,7 +412,7 @@ impl MobileApp {
                     left_at: 0,
                 };
                 save(&path, &place);
-                let note = format!("From {}", place.label());
+                let note = crate::trf!("From {}", place.label());
                 self.pending_secret = Some(Secret::of(grant));
                 // A vault with no password opens with its key (D-96): nothing to type.
                 if opens_with_key(&path)
@@ -486,7 +490,7 @@ impl MobileApp {
         };
         let Some(b) = w.browse.as_mut() else { return };
         if b.path.is_empty() {
-            w.error = Some("Choose the folder that holds vault.cleis".into());
+            w.error = Some(tr("Choose the folder that holds vault.cleis").into());
             cx.notify();
             return;
         }
@@ -758,7 +762,7 @@ async fn round(
         }
     }
     let _ = known;
-    Err("The place kept changing: try again".into())
+    Err(tr("The place kept changing: try again").into())
 }
 
 /// The first launch (78d): "Add this phone".
@@ -802,14 +806,12 @@ pub fn welcome_screen(
                 .id("m-welcome-title")
                 .text_size(px(26.))
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child("Add this phone")
+                .child(tr("Add this phone"))
                 .test_support(),
         )
-        .child(
-            div()
-                .text_color(t.muted)
-                .child("Open the vault your computers sync. It stays sealed on this phone."),
-        )
+        .child(div().text_color(t.muted).child(tr(
+            "Open the vault your computers sync. It stays sealed on this phone.",
+        )))
         .child(div().flex_1());
     if let Some(c) = w.waiting {
         d = d
@@ -817,25 +819,25 @@ pub fn welcome_screen(
                 div()
                     .id("m-welcome-waiting")
                     .text_color(t.muted)
-                    .child(format!("Signing in with {} in the browser…", c.name()))
+                    .child(crate::trf!("Signing in with {} in the browser…", c.name()))
                     .test_support(),
             )
             .child(
-                button("m-welcome-cancel", "Cancel".into())
+                button("m-welcome-cancel", tr("Cancel").into())
                     .on_click(cx.listener(|this, _, _, cx| this.cancel_open(cx)))
                     .test_support(),
             );
     } else {
         d = d
             .child(
-                button("m-open-onedrive", "Open a vault from OneDrive".into())
+                button("m-open-onedrive", tr("Open a vault from OneDrive").into())
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_from(Cloud::Microsoft, false, window, cx)
                     }))
                     .test_support(),
             )
             .child(
-                button("m-open-gdrive", "Open a vault from Google Drive".into())
+                button("m-open-gdrive", tr("Open a vault from Google Drive").into())
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_from(Cloud::Google, false, window, cx)
                     }))
@@ -848,13 +850,13 @@ pub fn welcome_screen(
                     .gap(px(6.))
                     .text_size(TEXT_SM)
                     .text_color(t.faint)
-                    .child("In a folder of its own:")
+                    .child(tr("In a folder of its own:"))
                     .child(
                         div()
                             .id("m-open-onedrive-folder")
                             .text_color(t.accent_text)
                             .cursor_pointer()
-                            .child("OneDrive")
+                            .child(tr("OneDrive"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_from(Cloud::Microsoft, true, window, cx)
                             }))
@@ -866,7 +868,7 @@ pub fn welcome_screen(
                             .id("m-open-gdrive-folder")
                             .text_color(t.accent_text)
                             .cursor_pointer()
-                            .child("Google Drive")
+                            .child(tr("Google Drive"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_from(Cloud::Google, true, window, cx)
                             }))
@@ -874,7 +876,7 @@ pub fn welcome_screen(
                     ),
             )
             .child(
-                button("m-join-org", "Join an organization".into())
+                button("m-join-org", tr("Join an organization").into())
                     .mt(px(6.))
                     .on_click(cx.listener(|this, _, window, cx| this.open_join(window, cx)))
                     .test_support(),
@@ -888,7 +890,7 @@ pub fn welcome_screen(
                     .text_size(TEXT_SM)
                     .text_color(t.faint)
                     .cursor_pointer()
-                    .child("Try with a demo vault")
+                    .child(tr("Try with a demo vault"))
                     .on_click(cx.listener(|this, _, window, cx| this.try_demo(window, cx)))
                     .test_support(),
             );
@@ -927,7 +929,7 @@ pub fn sync_screen(
             .pb(px(12.))
             .text_size(TITLE)
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .child("Sync"),
+            .child(tr("Sync")),
     );
     let Some(p) = s.kept_at.as_ref() else {
         return d.child(
@@ -935,7 +937,7 @@ pub fn sync_screen(
                 .id("m-sync-none")
                 .px(px(18.))
                 .text_color(t.muted)
-                .child("This phone's vault is not synced. Open a vault from its place at the first launch.")
+                .child(tr("This phone's vault is not synced. Open a vault from its place at the first launch."))
                 .test_support(),
         );
     };
@@ -947,10 +949,10 @@ pub fn sync_screen(
         p.last_sync.map_or("Not synced yet".to_owned(), |at| {
             let mins = (cleis_core::now() - at).max(0) / 60;
             match mins {
-                0 => "Synced just now".to_owned(),
-                1 => "Synced a minute ago".to_owned(),
+                0 => tr("Synced just now").to_owned(),
+                1 => tr("Synced a minute ago").to_owned(),
                 m if m < 60 => format!("Synced {m} minutes ago"),
-                m => format!("Synced {} h ago", m / 60),
+                m => crate::trf!("Synced {} h ago", m / 60),
             }
         })
     };
@@ -966,7 +968,7 @@ pub fn sync_screen(
             .flex_col()
             .child(crate::app::field_row(
                 "m-sync-place",
-                "Kept in",
+                tr("Kept in"),
                 p.label(),
                 None,
                 t,
@@ -996,7 +998,7 @@ pub fn sync_screen(
             .justify_center()
             .cursor_pointer()
             .active(|d| d.bg(t.hover))
-            .child("Sync now")
+            .child(tr("Sync now"))
             .on_click(cx.listener(|this, _, _, cx| this.sync_now(cx)))
             .test_support(),
     )
@@ -1014,7 +1016,7 @@ pub fn sync_screen(
             .text_color(t.danger)
             .cursor_pointer()
             .active(|d| d.bg(t.hover))
-            .child("Stop syncing on this phone")
+            .child(tr("Stop syncing on this phone"))
             .on_click(cx.listener(|this, _, _, cx| this.stop_sync(cx)))
             .test_support(),
     )

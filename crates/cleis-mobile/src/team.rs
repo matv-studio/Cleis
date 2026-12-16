@@ -6,6 +6,7 @@
 //! sent with the organization's next sync (D-147).
 
 use crate::app::{MobileApp, Session, icon, sheet_line, sheet_title};
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui;
 use cleis_core::work::{self, Answer, Event, Reply};
@@ -176,7 +177,7 @@ pub fn team_view(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> gpui_k
                         .px(px(18.))
                         .py(px(8.))
                         .text_color(t.faint)
-                        .child("Nothing planned"),
+                        .child(tr("Nothing planned")),
                 );
             }
             for (title, minutes) in items {
@@ -209,7 +210,7 @@ pub fn team_view(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> gpui_k
                     .text_size(TEXT_SM)
                     .text_color(t.faint)
                     .child(div().size(px(9.)).rounded(px(2.)).bg(t.raised))
-                    .child("Nothing planned · Tap a day for its items"),
+                    .child(tr("Nothing planned · Tap a day for its items")),
             );
         }
     }
@@ -230,25 +231,29 @@ pub fn place_label(s: &Session) -> String {
         None => s
             .orgs
             .first()
-            .map_or("Team".to_owned(), |o| format!("{} team", o.m.name)),
+            .map_or("Team".to_owned(), |o| crate::trf!("{} team", o.m.name)),
     }
 }
 
 /// The team or one of its groups (78j: "Studio team").
 pub fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    let mut d = div().flex().flex_col().child(sheet_title("Team", t)).child(
-        sheet_line(
-            "m-teamp-all".into(),
-            place_label_all(s),
-            s.cal.team.is_none(),
-            t,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.cal(cx, |c| c.team = None);
-            this.set(cx, |s| s.sheet = None);
-        }))
-        .test_support(),
-    );
+    let mut d = div()
+        .flex()
+        .flex_col()
+        .child(sheet_title(tr("Team"), t))
+        .child(
+            sheet_line(
+                "m-teamp-all".into(),
+                place_label_all(s),
+                s.cal.team.is_none(),
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cal(cx, |c| c.team = None);
+                this.set(cx, |s| s.sheet = None);
+            }))
+            .test_support(),
+        );
     for g in &s.groups {
         let id: GroupId = g.id;
         d = d.child(
@@ -270,13 +275,13 @@ pub fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div 
 
 fn place_label_all(s: &Session) -> String {
     s.orgs.first().map_or("Everyone".to_owned(), |o| {
-        format!("Everyone · {}", o.m.name)
+        crate::trf!("Everyone · {}", o.m.name)
     })
 }
 
 /// The people shown (78j: "People").
 pub fn people_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    let mut d = div().flex().flex_col().child(sheet_title("People", t));
+    let mut d = div().flex().flex_col().child(sheet_title(tr("People"), t));
     for (id, name) in people(s) {
         let on = !s.cal.team_hidden.contains(&id);
         d = d.child(
@@ -338,10 +343,10 @@ impl MobileApp {
         }
         self.say(
             match (ok, a) {
-                (false, _) => "Not saved",
-                (true, Answer::Yes) => "Going",
-                (true, Answer::Maybe) => "Maybe",
-                (true, _) => "Not going",
+                (false, _) => tr("Not saved"),
+                (true, Answer::Yes) => tr("Going"),
+                (true, Answer::Maybe) => tr("Maybe"),
+                (true, _) => tr("Not going"),
             },
             cx,
         );

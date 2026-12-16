@@ -4,6 +4,7 @@
 //! swipe, a setting); a light vibration marks that threshold (a setting).
 
 use crate::app::{MobileApp, Session, Tab, icon};
+use crate::i18n::tr;
 use crate::theme::*;
 use cleis_core::settings::SwipePrefs;
 use cleis_core::{Contact, ContactId, Entry, EntryId, TaskId};
@@ -427,9 +428,9 @@ impl MobileApp {
         };
         s.dirty = true;
         s.toast = Some(match (saved, on) {
-            (Err(_), _) => "Not saved".into(),
-            (Ok(()), true) => "Added to favorites".into(),
-            (Ok(()), false) => "Removed from favorites".into(),
+            (Err(_), _) => tr("Not saved").into(),
+            (Ok(()), true) => tr("Added to favorites").into(),
+            (Ok(()), false) => tr("Removed from favorites").into(),
         });
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -516,7 +517,7 @@ pub fn row(
                 .text_size(px(10.5))
                 .text_color(gpui_kit::white())
                 .child(icon(a.icon, 17., gpui_kit::white()))
-                .child(a.short)
+                .child(tr(a.short))
                 .on_click(cx.listener(move |this, _, _, cx| this.swipe_do(row, a.key, cx)))
                 .test_support(),
         );

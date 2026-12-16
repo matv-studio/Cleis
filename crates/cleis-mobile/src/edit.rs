@@ -5,6 +5,7 @@
 //! computer (`cleis_core::edit`); one that cannot be read is said and nothing is written.
 
 use crate::app::{MobileApp, Session, Sheet, icon, round_button, sheet_line, sheet_title};
+use crate::i18n::tr;
 use crate::item::org_of;
 use crate::theme::*;
 use crate::ui;
@@ -85,7 +86,7 @@ impl MobileApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
-        let p = placeholder.to_owned();
+        let p = crate::i18n::tr_owned(placeholder);
         let i = cx.new(|cx| InputState::new(window, cx).placeholder(p));
         let sub = cx.subscribe_in(&i, window, |_, _, _: &InputEvent, _, cx| cx.notify());
         self._subs.push(sub);
@@ -107,7 +108,7 @@ impl MobileApp {
         let notes = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(2, 10)
-                .placeholder("Notes")
+                .placeholder(tr("Notes"))
         });
         let Some(s) = self.session() else { return };
         let entry = id
@@ -247,7 +248,7 @@ impl MobileApp {
                     e.fields.remove(&c.id);
                 }
                 Err(_) => {
-                    let msg = format!("“{}” cannot be read", c.name);
+                    let msg = crate::trf!("“{}” cannot be read", c.name);
                     if let Some(f) = s.edit.as_mut() {
                         f.error = Some(msg);
                     }
@@ -264,7 +265,11 @@ impl MobileApp {
         if new {
             s.open = Some(id);
         }
-        self.save_entry(e, Some(if new { "Item added" } else { "Saved" }), cx);
+        self.save_entry(
+            e,
+            Some(if new { tr("Item added") } else { tr("Saved") }),
+            cx,
+        );
         if let Some(to) = moved_to {
             self.move_entry(id, to, cx);
         }
@@ -401,7 +406,7 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
                 .id("m-edit-cancel")
                 .w(px(70.))
                 .cursor_pointer()
-                .child("Cancel")
+                .child(tr("Cancel"))
                 .on_click(cx.listener(|this, _, _, cx| this.close_edit(cx)))
                 .test_support(),
         )
@@ -425,7 +430,7 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .text_color(if can { t.accent_text } else { t.faint })
                 .when(can, |d| d.cursor_pointer())
-                .child(if editing { "Done" } else { "Save" })
+                .child(if editing { tr("Done") } else { tr("Save") })
                 .on_click(cx.listener(|this, _, _, cx| this.save_edit(cx)))
                 .test_support(),
         );
@@ -452,7 +457,7 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
         .child(
             ui::field(
                 "m-edit-where",
-                "Where",
+                tr("Where"),
                 ui::chosen(crate::item::where_of(s, f.space), t),
                 t,
             )
@@ -499,7 +504,7 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
             .child(main)
             .child(place)
             .when(f.sub_on, |d| {
-                d.child(ui::section("Subscription", t)).child(
+                d.child(ui::section(tr("Subscription"), t)).child(
                     ui::group(t)
                         .child(boxed("m-edit-price", "Price", &f.price, false, t))
                         .child(boxed("m-edit-renewal", "Renewal", &f.renewal, false, t))
@@ -507,7 +512,7 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
                 )
             })
             .when(!f.cols.is_empty(), |d| {
-                d.child(ui::section("Columns", t)).child(cols)
+                d.child(ui::section(tr("Columns"), t)).child(cols)
             })
             .child(
                 ui::group(t).child(
@@ -530,7 +535,7 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
                         .text_color(t.accent_text)
                         .cursor_pointer()
                         .child(icon("plus", 15., t.accent_text))
-                        .child("Add a field")
+                        .child(tr("Add a field"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set(cx, |s| s.sheet = Some(Sheet::AddField))
                         }))
@@ -563,7 +568,7 @@ pub fn generator_sheet(f: &ItemForm, t: &Tokens, cx: &mut Context<MobileApp>) ->
     div()
         .flex()
         .flex_col()
-        .child(sheet_title("Password", t))
+        .child(sheet_title(tr("Password"), t))
         .child(
             div()
                 .mx(px(16.))
@@ -598,7 +603,7 @@ pub fn generator_sheet(f: &ItemForm, t: &Tokens, cx: &mut Context<MobileApp>) ->
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(div().flex_1().child("Length"))
+                .child(div().flex_1().child(tr("Length")))
                 .child(
                     round_button("m-gen-shorter".into(), "minus", t)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -667,7 +672,7 @@ pub fn generator_sheet(f: &ItemForm, t: &Tokens, cx: &mut Context<MobileApp>) ->
                 ),
         )
         .child(
-            ui::wide("m-gen-use", "Use", true, t)
+            ui::wide("m-gen-use", tr("Use"), true, t)
                 .on_click(cx.listener(|this, _, window, cx| this.use_generated(window, cx)))
                 .test_support(),
         )
@@ -683,7 +688,7 @@ pub fn where_sheet(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
         .id("m-where-list")
         .flex()
         .flex_col()
-        .child(sheet_title("Where", t));
+        .child(sheet_title(tr("Where"), t));
     let groups = crate::item::space_groups(s, fixed.as_deref());
     for (org, spaces) in groups {
         d = d.child(
@@ -693,7 +698,7 @@ pub fn where_sheet(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
                 .pb(px(4.))
                 .text_size(TEXT_SM)
                 .text_color(t.faint)
-                .child(org.unwrap_or_else(|| "My vault".into()).to_uppercase()),
+                .child(org.unwrap_or_else(|| tr("My vault").into()).to_uppercase()),
         );
         for (sp, name) in spaces {
             d = d.child(
@@ -711,10 +716,13 @@ pub fn where_sheet(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
 
 /// "Add a field": the 2FA key, the subscription, the vault's columns not shown yet, a new one.
 pub fn add_field_sheet(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    let mut d = div().flex().flex_col().child(sheet_title("Add a field", t));
+    let mut d = div()
+        .flex()
+        .flex_col()
+        .child(sheet_title(tr("Add a field"), t));
     if !f.totp_on {
         d = d.child(
-            sheet_line("m-add-totp".into(), "2FA key".into(), false, t)
+            sheet_line("m-add-totp".into(), tr("2FA key").into(), false, t)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.add_edit_field(AddField::Totp, window, cx)
                 }))
@@ -723,11 +731,16 @@ pub fn add_field_sheet(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<M
     }
     if !f.sub_on {
         d = d.child(
-            sheet_line("m-add-subscription".into(), "Subscription".into(), false, t)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.add_edit_field(AddField::Subscription, window, cx)
-                }))
-                .test_support(),
+            sheet_line(
+                "m-add-subscription".into(),
+                tr("Subscription").into(),
+                false,
+                t,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.add_edit_field(AddField::Subscription, window, cx)
+            }))
+            .test_support(),
         );
     }
     for (rank, c) in custom_columns(s, f.space).into_iter().enumerate() {
@@ -765,7 +778,7 @@ pub fn add_field_sheet(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<M
                     .items_center()
                     .text_color(gpui_kit::white())
                     .cursor_pointer()
-                    .child("Add")
+                    .child(tr("Add"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.add_edit_field(AddField::New, window, cx)
                     }))

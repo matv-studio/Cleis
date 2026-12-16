@@ -5,6 +5,7 @@
 //! preferences (synced, D-225).
 
 use crate::app::{MobileApp, Session, Sheet, icon, round_button, sheet_title};
+use crate::i18n::tr;
 use crate::swipe::{Act, TABS, catalog, chosen};
 use crate::theme::*;
 use cleis_core::settings::{SWIPE_MAX, SwipePrefs};
@@ -30,6 +31,7 @@ pub enum Page {
     /// More › Security, Appearance (78k, 78d): this phone's own settings.
     Security,
     Appearance,
+    Language,
     /// An organization's members, spaces, activity, requests (78h), by its rank.
     Admin(usize, crate::admin::AdminPage),
 }
@@ -41,7 +43,7 @@ impl MobileApp {
         f(&mut s.prefs.swipe);
         s.dirty = true;
         if s.vault.set_preferences(&mut s.prefs).is_err() {
-            s.toast = Some("Not saved".into());
+            s.toast = Some(tr("Not saved").into());
         }
         cx.notify();
     }
@@ -244,7 +246,9 @@ pub fn swipe_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> imp
                 .mt(px(10.))
                 .text_size(TEXT_SM)
                 .text_color(t.faint)
-                .child("Kept with the vault's preferences: the same on this phone and the tablet."),
+                .child(tr(
+                    "Kept with the vault's preferences: the same on this phone and the tablet.",
+                )),
         )
 }
 
@@ -267,8 +271,12 @@ fn sample(s: &Session, tab: &str) -> (String, String, String) {
             .first()
             .map(|c| (c.initials(), c.display_name(), crate::contacts::subtitle(c)))
             .unwrap_or_default(),
-        "tasks" => ("✓".into(), "Send the revised quote".into(), "Today".into()),
-        _ => ("P".into(), "Spring campaign".into(), "Page".into()),
+        "tasks" => (
+            "✓".into(),
+            "Send the revised quote".into(),
+            tr("Today").into(),
+        ),
+        _ => ("P".into(), "Spring campaign".into(), tr("Page").into()),
     }
 }
 
@@ -307,7 +315,7 @@ pub fn swipe_tab_screen(
                 .text_size(px(10.5))
                 .text_color(gpui_kit::white())
                 .child(icon(a.icon, 17., gpui_kit::white()))
-                .child(a.short),
+                .child(tr(a.short)),
         );
     }
     let preview = div()
@@ -428,13 +436,13 @@ pub fn swipe_tab_screen(
                         .flex()
                         .flex_col()
                         .cursor_pointer()
-                        .child(div().truncate().child(a.long))
+                        .child(div().truncate().child(tr(a.long)))
                         .when(n == 0 && full, |d| {
                             d.child(
                                 div()
                                     .text_size(TEXT_SM)
                                     .text_color(t.faint)
-                                    .child("full swipe"),
+                                    .child(tr("full swipe")),
                             )
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -487,7 +495,7 @@ pub fn swipe_tab_screen(
                 .active(|d| d.bg(t.hover))
                 .text_color(t.accent)
                 .child(icon("plus", 15., t.accent))
-                .child(div().flex_1().child("Add an action"))
+                .child(div().flex_1().child(tr("Add an action")))
                 .child(
                     div()
                         .text_size(TEXT_SM)
@@ -515,7 +523,7 @@ pub fn swipe_tab_screen(
                     .text_size(TEXT_SM)
                     .text_color(t.muted)
                     .cursor_pointer()
-                    .child("Reset")
+                    .child(tr("Reset"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.swipe_prefs(cx, |p| {
                             *p.tab_mut(tab) = SwipePrefs::default().tab(tab).clone()
@@ -543,10 +551,10 @@ pub fn pick_sheet(
     };
     let sides = s.prefs.swipe.tab(tab);
     let title = match slot {
-        Some(0) => "First action",
-        Some(1) => "Second action",
-        Some(_) => "Third action",
-        None => "New action",
+        Some(0) => tr("First action"),
+        Some(1) => tr("Second action"),
+        Some(_) => tr("Third action"),
+        None => tr("New action"),
     };
     let mut d = div()
         .flex()
@@ -563,14 +571,18 @@ pub fn pick_sheet(
                         .text_size(TEXT_SM)
                         .text_color(t.muted)
                         .cursor_pointer()
-                        .child("Cancel")
+                        .child(tr("Cancel"))
                         .on_click(cx.listener(|this, _, _, cx| this.set(cx, |s| s.sheet = None)))
                         .test_support(),
                 )
                 .child(div().text_size(TEXT_SM).text_color(t.faint).child(title)),
         )
         .child(sheet_title(
-            if right { "Swipe right" } else { "Swipe left" },
+            if right {
+                tr("Swipe right")
+            } else {
+                tr("Swipe left")
+            },
             t,
         ));
     for a in catalog(tab) {
@@ -579,13 +591,13 @@ pub fn pick_sheet(
             .left
             .iter()
             .position(|k| k == key)
-            .map(|i| format!("left · {}", i + 1))
+            .map(|i| crate::trf!("left · {}", i + 1))
             .or_else(|| {
                 sides
                     .right
                     .iter()
                     .position(|k| k == key)
-                    .map(|i| format!("right · {}", i + 1))
+                    .map(|i| crate::trf!("right · {}", i + 1))
             });
         d = d.child(
             div()
@@ -600,7 +612,7 @@ pub fn pick_sheet(
                 .cursor_pointer()
                 .active(|d| d.bg(t.hover))
                 .child(chip(a, 24.))
-                .child(div().flex_1().child(a.long))
+                .child(div().flex_1().child(tr(a.long)))
                 .children(used.map(|u| div().text_size(TEXT_SM).text_color(t.faint).child(u)))
                 .on_click(cx.listener(move |this, _, _, cx| this.swipe_pick(slot, Some(key), cx)))
                 .test_support(),
@@ -618,7 +630,7 @@ pub fn pick_sheet(
                 .items_center()
                 .cursor_pointer()
                 .text_color(t.muted)
-                .child("None")
+                .child(tr("None"))
                 .on_click(cx.listener(move |this, _, _, cx| this.swipe_pick(slot, None, cx)))
                 .test_support(),
         );

@@ -6,6 +6,7 @@
 use crate::app::{
     ContactFilters, MobileApp, Session, Tab, field_row, icon, round_button, sheet_line, sheet_title,
 };
+use crate::i18n::tr;
 use crate::theme::*;
 use cleis_core::Contact;
 use gpui_kit::component::input::Input;
@@ -204,9 +205,9 @@ pub fn contacts_screen(
     let shown = shown_contacts(s, &query);
     let total = s.contacts.len();
     let count = if shown.len() == total {
-        format!("{total} contacts")
+        crate::trf!("{} contacts", total)
     } else {
-        format!("{} of {total} contacts", shown.len())
+        crate::trf!("{} of {} contacts", shown.len(), total)
     };
     let mut list = div()
         .id("m-contact-list")
@@ -288,7 +289,7 @@ pub fn contacts_screen(
                     div()
                         .text_size(TITLE)
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child("Contacts"),
+                        .child(tr("Contacts")),
                 )
                 .child(
                     div()
@@ -320,7 +321,7 @@ fn nothing_found(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
         .items_center()
         .gap(px(10.))
         .text_color(t.faint)
-        .child("No contact")
+        .child(tr("No contact"))
         .when(blocking, |d| {
             d.child(
                 div()
@@ -332,7 +333,7 @@ fn nothing_found(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                     .border_color(t.line_strong)
                     .text_color(t.text)
                     .cursor_pointer()
-                    .child("Clear the filters")
+                    .child(tr("Clear the filters"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set(cx, |s| s.contact_filters = ContactFilters::default())
                     }))
@@ -370,7 +371,7 @@ pub fn contact_screen(
                 .when(!on, |d| d.opacity(0.45))
                 .when(on, |d| d.cursor_pointer().active(|d| d.bg(t.hover)))
                 .child(icon(reach.icon(), 18., if on { t.text } else { t.faint }))
-                .child(reach.label())
+                .child(tr(reach.label()))
                 .when_some(url, |d, url| {
                     d.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
                 })
@@ -389,7 +390,7 @@ pub fn contact_screen(
     let mut rows = 0;
     for (n, p) in c.phones.iter().enumerate() {
         let label = if p.label.is_empty() {
-            "Phone"
+            tr("Phone")
         } else {
             &p.label
         };
@@ -412,7 +413,7 @@ pub fn contact_screen(
     }
     for (n, e) in c.emails.iter().enumerate() {
         let label = if e.label.is_empty() {
-            "E-mail"
+            tr("E-mail")
         } else {
             &e.label
         };
@@ -435,7 +436,7 @@ pub fn contact_screen(
     }
     for (n, a) in c.addresses.iter().enumerate() {
         let label = if a.label.is_empty() {
-            "Address"
+            tr("Address")
         } else {
             &a.label
         };
@@ -449,29 +450,18 @@ pub fn contact_screen(
         rows += 1;
     }
     if let Some(b) = &c.birthday {
-        const MONTHS: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        let month = MONTHS
-            .get(usize::from(b.month.max(1)) - 1)
-            .copied()
-            .unwrap_or("");
+        let month = crate::i18n::month_in(u32::from(b.month.clamp(1, 12)));
         let text = match b.year {
             Some(y) => format!("{} {month} {y}", b.day),
             None => format!("{} {month}", b.day),
         };
-        group = group.child(field_row("m-cfield-birthday", "Birthday", text, None, t));
+        group = group.child(field_row(
+            "m-cfield-birthday",
+            tr("Birthday"),
+            text,
+            None,
+            t,
+        ));
         rows += 1;
     }
     // What is linked to the contact (71d): its items, opened in the Vault in one tap.
@@ -556,7 +546,7 @@ pub fn contact_screen(
                     .text_size(TEXT_SM)
                     .text_color(t.faint)
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .child("Linked"),
+                    .child(tr("Linked")),
             )
             .child(
                 div()
@@ -583,27 +573,31 @@ pub fn contact_screen(
 
 /// Where the contacts come from: all, or one contacts space (My contacts, an organization's).
 pub fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    let mut d = div().flex().flex_col().child(sheet_title("Show", t)).child(
-        sheet_line(
-            "m-cplace-all".into(),
-            "All contacts".into(),
-            s.contact_place.is_none(),
-            t,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.set(cx, |s| {
-                s.contact_place = None;
-                s.sheet = None;
-            })
-        }))
-        .test_support(),
-    );
+    let mut d = div()
+        .flex()
+        .flex_col()
+        .child(sheet_title(tr("Show"), t))
+        .child(
+            sheet_line(
+                "m-cplace-all".into(),
+                tr("All contacts").into(),
+                s.contact_place.is_none(),
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.set(cx, |s| {
+                    s.contact_place = None;
+                    s.sheet = None;
+                })
+            }))
+            .test_support(),
+        );
     for (id, name) in &s.contact_spaces {
         let id = *id;
         d = d.child(
             sheet_line(
                 format!("m-cplace-{id}"),
-                name.clone(),
+                crate::i18n::space(name),
                 s.contact_place == Some(id),
                 t,
             )
@@ -647,7 +641,7 @@ pub fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
                         .text_size(TEXT_SM)
                         .text_color(t.muted)
                         .cursor_pointer()
-                        .child("Clear")
+                        .child(tr("Clear"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set(cx, |s| s.contact_filters = ContactFilters::default())
                         }))
@@ -657,10 +651,10 @@ pub fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
                     div()
                         .text_size(TEXT_SM)
                         .text_color(t.faint)
-                        .child("Filters"),
+                        .child(tr("Filters")),
                 ),
         )
-        .child(sheet_title("Show", t))
+        .child(sheet_title(tr("Show"), t))
         .child(
             sheet_line(
                 "m-cfilter-fav".into(),
@@ -690,7 +684,7 @@ pub fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
             .test_support(),
         );
     if !labels.is_empty() {
-        d = d.child(sheet_title("Label", t).pt(px(8.)));
+        d = d.child(sheet_title(tr("Label"), t).pt(px(8.)));
         for l in labels {
             let n = count(&|c| c.labels.contains(&l));
             let on = f.label.as_deref() == Some(l.as_str());

@@ -3,6 +3,7 @@
 //! opening a sheet that rises from the bottom; a list, an item. The same code runs in a desktop
 //! window while it is developed and tested, and on a phone through GPUI's platform there.
 
+use crate::i18n::tr;
 use crate::theme::*;
 use cleis_core::work::{Event, Task};
 use cleis_core::{Contact, ContactId, Entry, EntryId, SpaceId};
@@ -140,7 +141,7 @@ impl Unlock {
         let password = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("Password")
+                .placeholder(tr("Password"))
         });
         let sub = cx.subscribe_in(&password, window, |this, _, ev, window, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -266,6 +267,7 @@ impl MobileApp {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let phone = crate::phone::load(&path);
         crate::phone::apply_secure(phone.secure);
+        crate::i18n::set_language(&phone.lang);
         // The first launch (78d): no vault yet on this phone.
         let (phase, mut subs) = if path.exists() {
             let (mut u, sub) = Unlock::new(None, window, cx);
@@ -341,11 +343,11 @@ impl MobileApp {
                     if let Phase::Unlock(u) = &mut this.phase {
                         u.busy = false;
                         u.error = Some(if u.recovery {
-                            "Wrong recovery key".into()
+                            tr("Wrong recovery key").into()
                         } else if u.key {
-                            "This phone's key no longer opens the vault".into()
+                            tr("This phone's key no longer opens the vault").into()
                         } else {
-                            "Wrong password".into()
+                            tr("Wrong password").into()
                         });
                     }
                     cx.notify();
@@ -378,9 +380,9 @@ impl MobileApp {
         let tasks = vault.tasks().unwrap_or_default();
         let today = crate::calendar::local_today();
         let cal = crate::calendar::CalUi::new(today, &prefs);
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let contact_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let lib_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search pages"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        let contact_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        let lib_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search pages")));
         for input in [&search, &contact_search, &lib_search] {
             let sub = cx.subscribe_in(input, window, |_, _, ev, _, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -535,7 +537,11 @@ impl MobileApp {
                 .timer(clear.saturating_sub(Duration::from_millis(2200)))
                 .await;
             cx.update(|cx| {
-                if cx.read_from_clipboard().and_then(|c| c.text()).as_deref() == Some(&text) {
+                let now = cx.read_from_clipboard().and_then(|c| c.text());
+                // Android 10 and later refuse to read the clipboard in the background: the
+                // secret is cleared all the same (what cannot be read is taken to be it).
+                let unread = cfg!(target_os = "android") && now.is_none();
+                if unread || now.as_deref() == Some(&text) {
                     cx.write_to_clipboard(ClipboardItem::new_string(String::new()));
                 }
             });
@@ -545,9 +551,10 @@ impl MobileApp {
 
     /// A plain value copied (a number, an e-mail): said briefly, left on the clipboard.
     pub fn copy_plain(&mut self, text: String, what: &str, cx: &mut Context<Self>) {
+        let what = &*crate::i18n::tr_owned(what);
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         if let Some(s) = self.session() {
-            s.toast = Some(format!("{what} copied").into());
+            s.toast = Some(crate::trf!("{} copied", what).into());
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -567,6 +574,7 @@ impl MobileApp {
 
     /// A short message over the tabs, gone after two seconds.
     pub fn say(&mut self, msg: &str, cx: &mut Context<Self>) {
+        let msg = &*crate::i18n::tr_owned(msg);
         if let Some(s) = self.session() {
             s.toast = Some(msg.to_owned().into());
         }
@@ -746,11 +754,6 @@ pub fn reload(s: &mut Session) {
     }
 }
 
-/// `1 calendar`, `3 calendars`.
-pub fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 /// The items shown: the place, the filters, the search.
 pub fn shown(s: &Session, query: &str) -> Vec<Entry> {
     let q = cleis_core::text::fold(query.trim());
@@ -921,9 +924,9 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 .child(if u.busy {
                     "…"
                 } else if u.key {
-                    "Open"
+                    tr("Open")
                 } else {
-                    "Unlock"
+                    tr("Unlock")
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.unlock(window, cx)))
                 .test_support(),
@@ -937,9 +940,9 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                     .text_color(t.faint)
                     .cursor_pointer()
                     .child(if u.recovery {
-                        "Use the password"
+                        tr("Use the password")
                     } else {
-                        "Use the recovery key"
+                        tr("Use the recovery key")
                     })
                     .on_click(cx.listener(|this, _, window, cx| {
                         if let Phase::Unlock(u) = &mut this.phase {
@@ -950,7 +953,11 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                                 i.set_value("", window, cx);
                                 i.set_masked(!rec, window, cx);
                                 i.set_placeholder(
-                                    if rec { "Recovery key" } else { "Password" },
+                                    if rec {
+                                        tr("Recovery key")
+                                    } else {
+                                        tr("Password")
+                                    },
                                     window,
                                     cx,
                                 );
@@ -1042,6 +1049,9 @@ fn main_screen(
             Some(crate::settings::Page::Admin(i, p)) => {
                 crate::admin::admin_screen(s, i, p, t, cx).into_any_element()
             }
+            Some(crate::settings::Page::Language) => {
+                crate::phone::language_screen(phone, t, cx).into_any_element()
+            }
             Some(crate::settings::Page::Appearance) => {
                 crate::phone::appearance_screen(phone, t, cx).into_any_element()
             }
@@ -1091,9 +1101,9 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
     let items = shown(s, &query);
     let total = s.entries.len();
     let subtitle = if items.len() == total {
-        format!("{total} items")
+        crate::trf!("{} items", total)
     } else {
-        format!("{} of {total} items", items.len())
+        crate::trf!("{} of {} items", items.len(), total)
     };
     let mut list = div()
         .id("m-list")
@@ -1257,7 +1267,7 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
                     div()
                         .text_size(TITLE)
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child("Vault"),
+                        .child(tr("Vault")),
                 )
                 .child(
                     div()
@@ -1301,7 +1311,7 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
                         .text_color(t.warn_text)
                         .cursor_pointer()
                         .child(icon("cloud", 14., t.warn_text))
-                        .child("Not synced · changes kept on this phone")
+                        .child(tr("Not synced · changes kept on this phone"))
                         .on_click(cx.listener(|this, _, _, cx| this.sync_now(cx)))
                         .test_support(),
                 )
@@ -1333,7 +1343,7 @@ fn nothing_found(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
         .items_center()
         .gap(px(10.))
         .text_color(t.faint)
-        .child("No item")
+        .child(tr("No item"))
         .when_some(blocking, |d, name| {
             d.child(
                 div()
@@ -1361,6 +1371,7 @@ pub(crate) fn field_row(
     action: Option<AnyElement>,
     t: &Tokens,
 ) -> impl IntoElement {
+    let label = &*crate::i18n::tr_owned(label);
     div()
         .id(SharedString::from(id.to_owned()))
         .min_h(px(54.))
@@ -1410,13 +1421,16 @@ fn more_screen(
 ) -> Div {
     use crate::settings::Page;
     use crate::ui;
-    let sync_value = s.kept_at.as_ref().map_or("Off".to_owned(), |p| {
-        if p.last_error.is_some() {
-            "Not synced".to_owned()
-        } else {
-            p.cloud.storage().to_owned()
-        }
-    });
+    let sync_value = s.kept_at.as_ref().map_or_else(
+        || tr("Off").to_owned(),
+        |p| {
+            if p.last_error.is_some() {
+                "Not synced".to_owned()
+            } else {
+                p.cloud.storage().to_owned()
+            }
+        },
+    );
     let mut orgs = ui::group(t);
     for (i, o) in s.orgs.iter().enumerate() {
         orgs = orgs.child(
@@ -1444,7 +1458,7 @@ fn more_screen(
                 .pb(px(2.))
                 .text_size(TITLE)
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child("More"),
+                .child(tr("More")),
         )
         .child(
             div()
@@ -1455,7 +1469,7 @@ fn more_screen(
                 .pb(px(14.))
                 .child(
                     ui::group(t).child(
-                        ui::line("m-more-health", "shield", "Health", None, true, t)
+                        ui::line("m-more-health", "shield", tr("Health"), None, true, t)
                             .border_b_0()
                             .on_click(go_page(Page::Health, cx))
                             .test_support(),
@@ -1467,7 +1481,7 @@ fn more_screen(
                             ui::line(
                                 "m-more-security",
                                 "lock",
-                                "Security",
+                                tr("Security"),
                                 Some(crate::phone::lock_text(phone.lock_after)),
                                 true,
                                 t,
@@ -1476,7 +1490,7 @@ fn more_screen(
                             .test_support(),
                         )
                         .child(
-                            ui::line("m-more-sync", "sync", "Sync", Some(sync_value), true, t)
+                            ui::line("m-more-sync", "sync", tr("Sync"), Some(sync_value), true, t)
                                 .on_click(go_page(Page::Sync, cx))
                                 .test_support(),
                         )
@@ -1484,8 +1498,8 @@ fn more_screen(
                             ui::line(
                                 "m-more-appearance",
                                 "palette",
-                                "Appearance",
-                                Some(phone.look.label().to_owned()),
+                                tr("Appearance"),
+                                Some(tr(phone.look.label()).to_owned()),
                                 true,
                                 t,
                             )
@@ -1493,7 +1507,25 @@ fn more_screen(
                             .test_support(),
                         )
                         .child(
-                            ui::line("m-more-swipe", "arrowR", "Swipe actions", None, true, t)
+                            ui::line(
+                                "m-more-language",
+                                "globe",
+                                tr("Language"),
+                                Some(
+                                    crate::i18n::LANGUAGES
+                                        .iter()
+                                        .find(|(k, _)| *k == phone.lang)
+                                        .map_or("English", |(_, n)| *n)
+                                        .to_owned(),
+                                ),
+                                true,
+                                t,
+                            )
+                            .on_click(go_page(Page::Language, cx))
+                            .test_support(),
+                        )
+                        .child(
+                            ui::line("m-more-swipe", "arrowR", tr("Swipe actions"), None, true, t)
                                 .border_b_0()
                                 .on_click(go_page(Page::Swipe, cx))
                                 .test_support(),
@@ -1501,10 +1533,17 @@ fn more_screen(
                 )
                 .child(
                     orgs.child(
-                        ui::line("m-more-join", "plus", "Join an organization", None, true, t)
-                            .border_b_0()
-                            .on_click(cx.listener(|this, _, window, cx| this.open_join(window, cx)))
-                            .test_support(),
+                        ui::line(
+                            "m-more-join",
+                            "plus",
+                            tr("Join an organization"),
+                            None,
+                            true,
+                            t,
+                        )
+                        .border_b_0()
+                        .on_click(cx.listener(|this, _, window, cx| this.open_join(window, cx)))
+                        .test_support(),
                     ),
                 )
                 .child(
@@ -1519,7 +1558,7 @@ fn more_screen(
                             .cursor_pointer()
                             .text_color(t.danger)
                             .child(icon("lock", 16., t.danger))
-                            .child("Lock Cleis")
+                            .child(tr("Lock Cleis"))
                             .on_click(cx.listener(|this, _, window, cx| this.lock(window, cx)))
                             .test_support(),
                     ),
@@ -1560,7 +1599,7 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
                     div()
                         .text_size(px(10.5))
                         .text_color(colour)
-                        .child(tab.label()),
+                        .child(tr(tab.label())),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set(cx, |s| {
@@ -1599,11 +1638,11 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
             .shown()
             .map(|id| crate::library::show_label(s, id))
             .unwrap_or_default(),
-        None => all.to_owned(),
+        None => tr(all).to_owned(),
         Some(p) => spaces
             .iter()
             .find(|(id, _)| *id == p)
-            .map(|(_, n)| n.clone())
+            .map(|(_, n)| crate::i18n::space(n))
             .unwrap_or_default(),
     };
     let n = match s.tab {
@@ -1666,7 +1705,7 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
                 .text_size(TEXT_SM)
                 .cursor_pointer()
                 .child(icon("filter", 12., if n > 0 { t.accent } else { t.muted }))
-                .child("Filters")
+                .child(tr("Filters"))
                 .when(n > 0, |d| {
                     d.child(
                         div()
@@ -1830,6 +1869,7 @@ pub(crate) fn sheet_line(
     on: bool,
     t: &Tokens,
 ) -> gpui_kit::Stateful<Div> {
+    let label = crate::i18n::tr_owned(&label);
     div()
         .id(SharedString::from(id))
         .h(px(46.))
@@ -1847,6 +1887,7 @@ pub(crate) fn sheet_line(
 }
 
 pub(crate) fn sheet_title(title: &str, t: &Tokens) -> Div {
+    let title = &*crate::i18n::tr_owned(title);
     div()
         .px(px(22.))
         .pb(px(8.))
@@ -1941,27 +1982,31 @@ fn tablet_empty(text: &str, t: &Tokens) -> Div {
 }
 
 fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    let mut d = div().flex().flex_col().child(sheet_title("Show", t)).child(
-        sheet_line(
-            "m-place-all".into(),
-            "All items".into(),
-            s.place.is_none(),
-            t,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.set(cx, |s| {
-                s.place = None;
-                s.sheet = None;
-            })
-        }))
-        .test_support(),
-    );
+    let mut d = div()
+        .flex()
+        .flex_col()
+        .child(sheet_title(tr("Show"), t))
+        .child(
+            sheet_line(
+                "m-place-all".into(),
+                tr("All items").into(),
+                s.place.is_none(),
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.set(cx, |s| {
+                    s.place = None;
+                    s.sheet = None;
+                })
+            }))
+            .test_support(),
+        );
     for (id, name) in &s.spaces {
         let id = *id;
         d = d.child(
             sheet_line(
                 format!("m-place-{id}"),
-                name.clone(),
+                crate::i18n::space(name),
                 s.place == Some(id),
                 t,
             )
@@ -1997,7 +2042,7 @@ fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                         .text_size(TEXT_SM)
                         .text_color(t.muted)
                         .cursor_pointer()
-                        .child("Clear")
+                        .child(tr("Clear"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set(cx, |s| s.filters = Filters::default())
                         }))
@@ -2007,10 +2052,10 @@ fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                     div()
                         .text_size(TEXT_SM)
                         .text_color(t.faint)
-                        .child("Filters"),
+                        .child(tr("Filters")),
                 ),
         )
-        .child(sheet_title("Show", t))
+        .child(sheet_title(tr("Show"), t))
         .child(
             sheet_line(
                 "m-filter-fav".into(),
@@ -2035,16 +2080,16 @@ fn filters_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
             }))
             .test_support(),
         )
-        .child(sheet_title("Sort", t).pt(px(8.)))
+        .child(sheet_title(tr("Sort"), t).pt(px(8.)))
         .child(
-            sheet_line("m-sort-name".into(), "Name".into(), !f.recent, t)
+            sheet_line("m-sort-name".into(), tr("Name").into(), !f.recent, t)
                 .on_click(cx.listener(|this, _, _, cx| this.set(cx, |s| s.filters.recent = false)))
                 .test_support(),
         )
         .child(
             sheet_line(
                 "m-sort-recent".into(),
-                "Recently changed".into(),
+                tr("Recently changed").into(),
                 f.recent,
                 t,
             )

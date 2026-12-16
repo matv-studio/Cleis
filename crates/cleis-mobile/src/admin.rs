@@ -5,6 +5,7 @@
 //! copy in a space they open (58e).
 
 use crate::app::{MobileApp, Session, Sheet, icon, sheet_line, sheet_title};
+use crate::i18n::tr;
 use crate::org::OrgLink;
 use crate::theme::*;
 use crate::ui;
@@ -79,7 +80,7 @@ impl MobileApp {
             "/v1/members/revoke",
             IdOnly { id: member.0 },
             |this, r, cx| match r {
-                Ok(_) => this.say("Removed · re-encrypt its spaces on a computer", cx),
+                Ok(_) => this.say(tr("Removed · re-encrypt its spaces on a computer"), cx),
                 Err(e) => this.say(&e, cx),
             },
             cx,
@@ -123,7 +124,7 @@ impl MobileApp {
                     {
                         st.pending.retain(|p| p.member != member);
                     }
-                    this.say("Approved", cx);
+                    this.say(tr("Approved"), cx);
                     this.org_sync(i, cx);
                 }
                 Err(e) => this.say(&e, cx),
@@ -202,7 +203,7 @@ pub fn admin_rows(s: &Session, i: usize, t: &Tokens, cx: &mut Context<MobileApp>
                 ui::line(
                     "m-admin-members",
                     "users",
-                    "Members",
+                    tr("Members"),
                     Some(st.members.iter().filter(|m| !m.revoked).count().to_string()),
                     true,
                     t,
@@ -214,7 +215,7 @@ pub fn admin_rows(s: &Session, i: usize, t: &Tokens, cx: &mut Context<MobileApp>
                 ui::line(
                     "m-admin-spaces",
                     "folder",
-                    "Spaces",
+                    tr("Spaces"),
                     Some(st.spaces.len().to_string()),
                     true,
                     t,
@@ -225,7 +226,7 @@ pub fn admin_rows(s: &Session, i: usize, t: &Tokens, cx: &mut Context<MobileApp>
     }
     if can(o, Perm::Audit) {
         g = g.child(
-            ui::line("m-admin-activity", "clock", "Activity", None, true, t)
+            ui::line("m-admin-activity", "clock", tr("Activity"), None, true, t)
                 .on_click(go(i, AdminPage::Activity, cx))
                 .test_support(),
         );
@@ -235,7 +236,7 @@ pub fn admin_rows(s: &Session, i: usize, t: &Tokens, cx: &mut Context<MobileApp>
             ui::line(
                 "m-admin-requests",
                 "bell",
-                "Requests",
+                tr("Requests"),
                 (n_req > 0).then(|| n_req.to_string()),
                 true,
                 t,
@@ -250,7 +251,7 @@ pub fn admin_rows(s: &Session, i: usize, t: &Tokens, cx: &mut Context<MobileApp>
             .flex()
             .flex_col()
             .child(g)
-            .child(ui::section("On the computer", t))
+            .child(ui::section(tr("On the computer"), t))
             .child(
                 div()
                     .mx(px(14.))
@@ -261,7 +262,7 @@ pub fn admin_rows(s: &Session, i: usize, t: &Tokens, cx: &mut Context<MobileApp>
                     .bg(t.surface)
                     .text_size(TEXT_SM)
                     .text_color(t.faint)
-                    .child("Security policy, encryption, server, backups; re-encrypting a space after a member leaves."),
+                    .child(tr("Security policy, encryption, server, backups; re-encrypting a space after a member leaves.")),
             ),
     )
 }
@@ -279,10 +280,10 @@ pub fn admin_screen(
         return div();
     };
     let title = match p {
-        AdminPage::Members => "Members",
-        AdminPage::Spaces => "Spaces",
-        AdminPage::Activity => "Activity",
-        AdminPage::Requests => "Requests",
+        AdminPage::Members => tr("Members"),
+        AdminPage::Spaces => tr("Spaces"),
+        AdminPage::Activity => tr("Activity"),
+        AdminPage::Requests => tr("Requests"),
     };
     let mut list = div()
         .id("m-admin-list")
@@ -320,7 +321,7 @@ pub fn admin_screen(
                                 .flex()
                                 .flex_col()
                                 .child(div().truncate().child(if me {
-                                    format!("{} (you)", m.name)
+                                    crate::trf!("{} (you)", m.name)
                                 } else {
                                     m.name.clone()
                                 }))
@@ -351,7 +352,7 @@ pub fn admin_screen(
                     .names
                     .get(&sv.id)
                     .cloned()
-                    .unwrap_or_else(|| "A space you do not open".into());
+                    .unwrap_or_else(|| tr("A space you do not open").into());
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("m-aspace-{}", sv.id)))
@@ -367,8 +368,8 @@ pub fn admin_screen(
                         .when(sv.reserved, |d| d.child(icon("lock", 12., t.faint)))
                         .child(div().text_size(TEXT_SM).text_color(t.faint).child(format!(
                             "{} · {}",
-                            crate::app::plural(sv.members.len(), "member", "members"),
-                            crate::app::plural(sv.items as usize, "item", "items")
+                            crate::i18n::plural(sv.members.len(), "member", "members"),
+                            crate::i18n::plural(sv.items as usize, "item", "items")
                         )))
                         .test_support(),
                 );
@@ -387,19 +388,19 @@ pub fn admin_screen(
                         .px(px(18.))
                         .py(px(12.))
                         .text_color(t.faint)
-                        .child("Nothing yet"),
+                        .child(tr("Nothing yet")),
                 );
             }
             for (n, e) in events.iter().enumerate() {
                 let who = e.member.map_or_else(|| "The server".to_owned(), name_of);
                 let what = match (&e.space, e.note.is_empty()) {
-                    (_, false) => format!("{} · {}", e.action.label(), e.note),
+                    (_, false) => format!("{} · {}", tr(e.action.label()), e.note),
                     (Some(sp), true) => format!(
                         "{} · {}",
-                        e.action.label(),
+                        tr(e.action.label()),
                         o.names.get(sp).cloned().unwrap_or_default()
                     ),
-                    (None, true) => e.action.label().to_owned(),
+                    (None, true) => tr(e.action.label()).to_owned(),
                 };
                 list = list.child(
                     div()
@@ -449,7 +450,7 @@ pub fn admin_screen(
                         .px(px(18.))
                         .py(px(12.))
                         .text_color(t.faint)
-                        .child("No request"),
+                        .child(tr("No request")),
                 );
             }
             for m in who {
@@ -489,7 +490,7 @@ pub fn admin_screen(
                             div()
                                 .text_size(TEXT_SM)
                                 .text_color(t.muted)
-                                .child(format!("Spaces it will open: {}", spaces.join(", "))),
+                                .child(crate::trf!("Spaces it will open: {}", spaces.join(", "))),
                         )
                         .child(
                             div()
@@ -504,7 +505,7 @@ pub fn admin_screen(
                                 .text_color(gpui_kit::white())
                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                 .cursor_pointer()
-                                .child("Approve")
+                                .child(tr("Approve"))
                                 .on_click(cx.listener(move |this, _, _, cx| this.approve(i, m, cx)))
                                 .test_support(),
                         ),
@@ -552,10 +553,10 @@ pub fn member_sheet(
                 .pb(px(14.))
                 .text_size(TEXT_SM)
                 .text_color(t.muted)
-                .child("They lose the organization's spaces at once; re-encrypt them on a computer after."),
+                .child(tr("They lose the organization's spaces at once; re-encrypt them on a computer after.")),
         )
         .child(
-            ui::wide("m-member-remove", "Remove from the organization", true, t)
+            ui::wide("m-member-remove", tr("Remove from the organization"), true, t)
                 .bg(t.danger)
                 .text_color(t.bg)
                 .on_click(cx.listener(move |this, _, _, cx| this.revoke_member(i, m, cx)))
@@ -571,7 +572,7 @@ pub fn share_sheet(s: &Session, id: EntryId, t: &Tokens, cx: &mut Context<Mobile
     let mut d = div()
         .flex()
         .flex_col()
-        .child(sheet_title(&format!("Share {}", e.name), t));
+        .child(sheet_title(&crate::trf!("Share {}", e.name), t));
     match s.share_with {
         None => {
             let mut any = false;
@@ -595,7 +596,7 @@ pub fn share_sheet(s: &Session, id: EntryId, t: &Tokens, cx: &mut Context<Mobile
                         .px(px(22.))
                         .pb(px(12.))
                         .text_color(t.faint)
-                        .child("No one to share with yet"),
+                        .child(tr("No one to share with yet")),
                 );
             }
         }
@@ -632,7 +633,7 @@ pub fn share_sheet(s: &Session, id: EntryId, t: &Tokens, cx: &mut Context<Mobile
                         .px(px(22.))
                         .pb(px(12.))
                         .text_color(t.faint)
-                        .child("No space you both open: share one from a computer"),
+                        .child(tr("No space you both open: share one from a computer")),
                 );
             }
             for (sp, name) in spaces {

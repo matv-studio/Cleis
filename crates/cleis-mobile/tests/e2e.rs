@@ -1261,6 +1261,17 @@ fn phone_settings_and_forget(cx: &mut TestAppContext) {
     assert!(app.read_with(cx, |a, _| a.tokens.light));
     act(cx, h, |w, cx| w.click("m-look-back", cx));
 
+    // 78d Language: French at once, kept on this phone, back to English.
+    act(cx, h, |w, cx| w.click("m-more-language", cx));
+    act(cx, h, |w, cx| w.click("m-lang-fr", cx));
+    assert_eq!(app.read_with(cx, |a, _| a.phone.lang.clone()), "fr");
+    assert_eq!(cleis_mobile::i18n::tr("Lock Cleis"), "Verrouiller Cleis");
+    let kept = std::fs::read_to_string(dir.path().join("demo.cleis.phone.json")).unwrap();
+    assert!(kept.contains("\"lang\": \"fr\""));
+    act(cx, h, |w, cx| w.click("m-lang-en", cx));
+    assert_eq!(cleis_mobile::i18n::tr("Lock Cleis"), "Lock Cleis");
+    act(cx, h, |w, cx| w.click("m-lang-back", cx));
+
     act(cx, h, |w, cx| w.click("m-tab-Vault", cx));
     let github = entry(cx, &app, "GitHub");
     act(cx, h, |w, cx| w.click(format!("m-item-{}", github.id), cx));

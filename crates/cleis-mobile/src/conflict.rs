@@ -5,6 +5,7 @@
 //! differently is one question, the newest first; what only the other side changed stays.
 
 use crate::app::{MobileApp, Session};
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui;
 use cleis_core::{Entry, EntryId};
@@ -220,7 +221,7 @@ impl MobileApp {
             e.touch(None);
             self.save_entry(e, Some("Kept"), cx);
         } else {
-            self.say("Kept", cx);
+            self.say(tr("Kept"), cx);
         }
         if let Some(s) = self.session() {
             s.conflict_pick.clear();
@@ -235,7 +236,7 @@ fn clock(ts: i64) -> String {
         .single()
         .map(|d| {
             if d.date_naive() == chrono::Local::now().date_naive() {
-                format!("today {}", d.format("%H:%M"))
+                crate::trf!("today {}", d.format("%H:%M"))
             } else {
                 d.format("%b %-d, %H:%M").to_string()
             }
@@ -265,7 +266,7 @@ pub fn banner(s: &Session, e: &Entry, _t: &Tokens, cx: &mut Context<MobileApp>) 
                 .text_color(gpui_kit::rgb(LINK))
                 .cursor_pointer()
                 .child(crate::app::icon("cloud", 14., gpui_kit::rgb(LINK).into()))
-                .child(div().flex_1().child("Changed on two devices"))
+                .child(div().flex_1().child(tr("Changed on two devices")))
                 .child(crate::app::icon(
                     "chevronR",
                     12.,
@@ -377,7 +378,7 @@ pub fn conflict_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<Mobi
             .pt(px(10.))
             .text_size(TEXT_SM)
             .text_color(t.faint)
-            .child("Other fields merged on their own."),
+            .child(tr("Other fields merged on their own.")),
     );
     let field = first.unwrap_or_default();
     let pick_mine = mine
@@ -406,12 +407,12 @@ pub fn conflict_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<Mobi
                 .bg(gpui_kit::rgb(LINK).opacity(0.16))
                 .text_size(TEXT_SM)
                 .text_color(gpui_kit::rgb(LINK))
-                .child("Changed on two devices"),
+                .child(tr("Changed on two devices")),
         )
         .child(body)
         .child(
             div().pb(px(12.)).child(
-                ui::wide("m-conflict-keep", "Keep this one", true, t)
+                ui::wide("m-conflict-keep", tr("Keep this one"), true, t)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.keep_value(id, &field, pick_mine, cx);
                         let left = this

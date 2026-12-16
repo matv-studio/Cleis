@@ -6,6 +6,7 @@
 //! (`health_ignored`, D-259) stay ignored here.
 
 use crate::app::{MobileApp, Session, Tab};
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui;
 use cleis_core::health::{self, Finding, Issue, Policy};
@@ -112,10 +113,10 @@ fn issue_words(issues: &[Issue]) -> String {
     let mut words = vec![];
     for i in issues {
         match i {
-            Issue::Leaked { count } => words.insert(0, format!("Seen {} times", group(*count))),
-            Issue::Reused { .. } => words.push("reused".into()),
-            Issue::Weak => words.push("weak".into()),
-            Issue::Old => words.push("over a year".into()),
+            Issue::Leaked { count } => words.insert(0, crate::trf!("Seen {} times", group(*count))),
+            Issue::Reused { .. } => words.push(tr("reused").into()),
+            Issue::Weak => words.push(tr("weak").into()),
+            Issue::Old => words.push(tr("over a year").into()),
             Issue::NoTwoFactor => {}
         }
     }
@@ -268,10 +269,10 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
             .count()
     };
     let check = match (s.prefs.leak_check, s.leaks.at, s.leaks.running) {
-        (Some(true), _, true) => "Checking leaks…".to_owned(),
-        (Some(true), Some(at), _) => format!("Checked today {} · Leak check on", clock(at)),
-        (Some(true), None, _) => "Leak check on".to_owned(),
-        _ => "Leak check off (Settings on the computer)".to_owned(),
+        (Some(true), _, true) => tr("Checking leaks…").to_owned(),
+        (Some(true), Some(at), _) => crate::trf!("Checked today {} · Leak check on", clock(at)),
+        (Some(true), None, _) => tr("Leak check on").to_owned(),
+        _ => tr("Leak check off (Settings on the computer)").to_owned(),
     };
     // Until a tile is chosen, the first that has something (leaks first).
     let kind = s
@@ -315,7 +316,7 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
                             12.,
                             if red { t.danger } else { t.muted },
                         ))
-                        .child(k.label()),
+                        .child(tr(k.label())),
                 )
                 .child(
                     div()
@@ -347,7 +348,7 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
             let same: Vec<&Entry> = health::using_password(&s.entries, &e.password);
             done.extend(same.iter().map(|x| x.id));
             if same.len() > 1 {
-                (format!("One password, {} items", same.len()), e.id)
+                (crate::trf!("One password, {} items", same.len()), e.id)
             } else {
                 (e.name.clone(), e.id)
             }
@@ -401,7 +402,7 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
                 .flex()
                 .justify_center()
                 .text_color(t.faint)
-                .child("Nothing to fix"),
+                .child(tr("Nothing to fix")),
         );
     }
     div()
@@ -409,10 +410,10 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
         .min_h_0()
         .flex()
         .flex_col()
-        .child(ui::back("m-health-back", "More", t, cx, |this, cx| {
+        .child(ui::back("m-health-back", tr("More"), t, cx, |this, cx| {
             this.set(cx, |s| s.page = None)
         }))
-        .child(ui::title("Health", t))
+        .child(ui::title(tr("Health"), t))
         .child(
             div()
                 .id("m-health-check")
@@ -429,7 +430,7 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
                 .min_h_0()
                 .overflow_y_scroll()
                 .child(tiles)
-                .child(ui::section(kind.label(), t))
+                .child(ui::section(tr(kind.label()), t))
                 .child(list)
                 .child(
                     div()
@@ -437,7 +438,7 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
                         .py(px(12.))
                         .text_size(TEXT_SM)
                         .text_color(t.faint)
-                        .child("Leaks: Have I Been Pwned · only the start of a fingerprint leaves the phone"),
+                        .child(tr("Leaks: Have I Been Pwned · only the start of a fingerprint leaves the phone")),
                 ),
         )
 }

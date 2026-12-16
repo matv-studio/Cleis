@@ -6,6 +6,7 @@
 
 use crate::app::{MobileApp, Session, Sheet, icon, sheet_line, sheet_title};
 use crate::calendar::{MINE, calendars, day_short};
+use crate::i18n::tr;
 use crate::theme::*;
 use cleis_core::outside::OutsideRef;
 use cleis_core::work::{self, Event, Person, Repeat, Task};
@@ -104,10 +105,10 @@ pub const REMINDERS: [Option<u16>; 8] = [
 
 pub fn reminder_text(r: Option<u16>) -> String {
     match r {
-        None => "None".into(),
-        Some(0) => "At the start".into(),
-        Some(1440) => "1 day before".into(),
-        Some(m) => format!("{} before", work::duration(u32::from(m))),
+        None => tr("None").into(),
+        Some(0) => tr("At the start").into(),
+        Some(1440) => tr("1 day before").into(),
+        Some(m) => crate::trf!("{} before", work::duration(u32::from(m))),
     }
 }
 
@@ -140,13 +141,13 @@ impl MobileApp {
         cx: &mut Context<Self>,
     ) {
         let tokens = self.tokens.clone();
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Title")));
         let notes = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, 12)
-                .placeholder("Notes")
+                .placeholder(tr("Notes"))
         });
-        let people_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let people_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
         let sub = cx.subscribe_in(
             &people_search,
             window,
@@ -324,7 +325,7 @@ impl MobileApp {
                 s.sheet = None;
                 cx.notify();
             }
-            Err(_) => self.say("Not saved", cx),
+            Err(_) => self.say(tr("Not saved"), cx),
         }
     }
 
@@ -355,7 +356,11 @@ impl MobileApp {
         };
         s.cal.open = None;
         s.sheet = None;
-        let msg = if gone.is_ok() { "Deleted" } else { "Not saved" };
+        let msg = if gone.is_ok() {
+            tr("Deleted")
+        } else {
+            tr("Not saved")
+        };
         self.say(msg, cx);
     }
 
@@ -374,11 +379,11 @@ impl MobileApp {
                     if let Some(y) = s.tasks.iter_mut().find(|y| y.id == id) {
                         *y = x;
                     }
-                    let msg = format!("Moved to {}", day_short(day));
+                    let msg = crate::trf!("Moved to {}", day_short(day));
                     self.say(&msg, cx);
                     return;
                 }
-                self.say("Not saved", cx);
+                self.say(tr("Not saved"), cx);
             }
             cx.notify();
             return;
@@ -468,10 +473,10 @@ pub fn form_screen(
     let editing = f.event.is_some() || f.task.is_some();
     let can_save = !f.title.read(cx).value().trim().is_empty();
     let name = match (f.kind, editing) {
-        (FormKind::Event, false) => "New event",
-        (FormKind::Task, false) => "New task",
-        (FormKind::Event, true) => "Edit event",
-        (FormKind::Task, true) => "Edit task",
+        (FormKind::Event, false) => tr("New event"),
+        (FormKind::Task, false) => tr("New task"),
+        (FormKind::Event, true) => tr("Edit event"),
+        (FormKind::Task, true) => tr("Edit task"),
     };
     let bar = div()
         .h(px(48.))
@@ -484,7 +489,7 @@ pub fn form_screen(
                 .id("m-form-cancel")
                 .w(px(70.))
                 .cursor_pointer()
-                .child("Cancel")
+                .child(tr("Cancel"))
                 .on_click(cx.listener(|this, _, _, cx| this.close_form(cx)))
                 .test_support(),
         )
@@ -504,7 +509,7 @@ pub fn form_screen(
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .text_color(if can_save { t.accent_text } else { t.faint })
                 .when(can_save, |d| d.cursor_pointer())
-                .child(if editing { "Done" } else { "Add" })
+                .child(if editing { tr("Done") } else { tr("Add") })
                 .on_click(cx.listener(|this, _, _, cx| this.save_form(cx)))
                 .test_support(),
         );
@@ -542,7 +547,7 @@ pub fn form_screen(
                     .test_support(),
                 )
                 .child(
-                    row("m-form-allday", "All day", switch(f.all_day, t), t)
+                    row("m-form-allday", tr("All day"), switch(f.all_day, t), t)
                         .cursor_pointer()
                         .on_click(
                             cx.listener(|this, _, _, cx| this.form(cx, |f| f.all_day = !f.all_day)),
@@ -556,7 +561,7 @@ pub fn form_screen(
                 .child(
                     row(
                         "m-form-day",
-                        "Day",
+                        tr("Day"),
                         div()
                             .flex()
                             .items_center()
@@ -573,7 +578,7 @@ pub fn form_screen(
                     d.child(
                         row(
                             "m-form-time",
-                            "Time",
+                            tr("Time"),
                             chip(
                                 "m-form-start",
                                 f.time.map_or("Anytime".to_owned(), work::clock),
@@ -589,7 +594,7 @@ pub fn form_screen(
                 .child(
                     row(
                         "m-form-duration",
-                        "Duration",
+                        tr("Duration"),
                         value(f.duration.map_or("None".to_owned(), work::duration), t),
                         t,
                     )
@@ -606,7 +611,7 @@ pub fn form_screen(
         more = more.child(
             row(
                 "m-form-cal",
-                "Calendar",
+                tr("Calendar"),
                 div()
                     .flex()
                     .items_center()
@@ -641,7 +646,7 @@ pub fn form_screen(
         more = more.child(
             row(
                 "m-form-people",
-                "People",
+                tr("People"),
                 value(
                     if names.is_empty() {
                         "None".to_owned()
@@ -661,7 +666,7 @@ pub fn form_screen(
         .child(
             row(
                 "m-form-reminder",
-                "Reminder",
+                tr("Reminder"),
                 value(reminder_text(f.reminder), t),
                 t,
             )
@@ -672,8 +677,8 @@ pub fn form_screen(
         .child(
             row(
                 "m-form-repeat",
-                "Repeat",
-                value(f.repeat.label().to_owned(), t),
+                tr("Repeat"),
+                value(tr(f.repeat.label()).to_owned(), t),
                 t,
             )
             .cursor_pointer()
@@ -713,8 +718,8 @@ pub fn form_screen(
                     .cursor_pointer()
                     .active(|d| d.bg(t.hover))
                     .child(match f.kind {
-                        FormKind::Event => "Delete event",
-                        FormKind::Task => "Delete task",
+                        FormKind::Event => tr("Delete event"),
+                        FormKind::Task => tr("Delete task"),
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.delete_form(cx)))
                     .test_support(),
@@ -751,7 +756,10 @@ pub fn pick_sheet(s: &Session, pick: Pick, t: &Tokens, cx: &mut Context<MobileAp
         Pick::Date | Pick::TaskDate(_) => date_sheet(s, pick, t, cx).into_any_element(),
         Pick::Start | Pick::End => time_sheet(s, pick, t, cx).into_any_element(),
         Pick::Calendar => {
-            let mut d = div().flex().flex_col().child(sheet_title("Calendar", t));
+            let mut d = div()
+                .flex()
+                .flex_col()
+                .child(sheet_title(tr("Calendar"), t));
             let on = s.form.as_ref().map(|f| f.cal.clone()).unwrap_or_default();
             for c in writable(s, t) {
                 let key = c.key.clone();
@@ -775,7 +783,10 @@ pub fn pick_sheet(s: &Session, pick: Pick, t: &Tokens, cx: &mut Context<MobileAp
         Pick::People => people_sheet(s, t, cx).into_any_element(),
         Pick::Reminder => {
             let on = s.form.as_ref().and_then(|f| f.reminder);
-            let mut d = div().flex().flex_col().child(sheet_title("Reminder", t));
+            let mut d = div()
+                .flex()
+                .flex_col()
+                .child(sheet_title(tr("Reminder"), t));
             for (n, r) in REMINDERS.into_iter().enumerate() {
                 d = d.child(
                     sheet_line(format!("m-pick-rem-{n}"), reminder_text(r), on == r, t)
@@ -790,12 +801,12 @@ pub fn pick_sheet(s: &Session, pick: Pick, t: &Tokens, cx: &mut Context<MobileAp
         }
         Pick::Repeat => {
             let on = s.form.as_ref().map(|f| f.repeat);
-            let mut d = div().flex().flex_col().child(sheet_title("Repeat", t));
+            let mut d = div().flex().flex_col().child(sheet_title(tr("Repeat"), t));
             for (n, r) in Repeat::ALL.into_iter().enumerate() {
                 d = d.child(
                     sheet_line(
                         format!("m-pick-rep-{n}"),
-                        r.label().into(),
+                        tr(r.label()).into(),
                         on == Some(r),
                         t,
                     )
@@ -810,7 +821,10 @@ pub fn pick_sheet(s: &Session, pick: Pick, t: &Tokens, cx: &mut Context<MobileAp
         }
         Pick::Duration => {
             let on = s.form.as_ref().and_then(|f| f.duration);
-            let mut d = div().flex().flex_col().child(sheet_title("Duration", t));
+            let mut d = div()
+                .flex()
+                .flex_col()
+                .child(sheet_title(tr("Duration"), t));
             for (n, m) in DURATIONS.into_iter().enumerate() {
                 d = d.child(
                     sheet_line(
@@ -867,7 +881,7 @@ fn date_sheet(
     let next = step(1);
     let mut grid = div().px(px(14.)).flex().flex_col();
     let mut heads = div().flex();
-    for w in work::WEEKDAYS {
+    for w in 0..7u32 {
         heads = heads.child(
             div()
                 .flex_1()
@@ -875,7 +889,7 @@ fn date_sheet(
                 .justify_center()
                 .text_size(px(11.))
                 .text_color(t.faint)
-                .child(&w[..1]),
+                .child(crate::i18n::weekday_letter(w)),
         );
     }
     grid = grid.child(heads);
@@ -941,7 +955,7 @@ fn date_sheet(
                     div()
                         .id("m-pick-month")
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child(format!("{} {y}", work::MONTHS[m as usize - 1]))
+                        .child(format!("{} {y}", crate::i18n::month(m)))
                         .test_support(),
                 )
                 .child(
@@ -956,11 +970,14 @@ fn date_sheet(
             |d| {
                 d.child(
                     div().pt(px(6.)).child(
-                        sheet_line("m-pick-noday".into(), "No date".into(), chosen.is_none(), t)
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.pick_day(pick, None, cx)),
-                            )
-                            .test_support(),
+                        sheet_line(
+                            "m-pick-noday".into(),
+                            tr("No date").into(),
+                            chosen.is_none(),
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.pick_day(pick, None, cx)))
+                        .test_support(),
                     ),
                 )
             },
@@ -1045,9 +1062,9 @@ fn time_sheet(
         mins = mins.child(line);
     }
     let title = match (pick, task) {
-        (_, true) => "Time",
-        (Pick::End, _) => "Ends",
-        _ => "Starts",
+        (_, true) => tr("Time"),
+        (Pick::End, _) => tr("Ends"),
+        _ => tr("Starts"),
     };
     div()
         .flex()
@@ -1064,7 +1081,7 @@ fn time_sheet(
                 .gap(px(8.))
                 .when(task, |d| {
                     d.child(
-                        chip("m-pick-anytime", "Anytime".into(), t)
+                        chip("m-pick-anytime", tr("Anytime").into(), t)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.form(cx, |f| f.time = None);
                                 this.set(cx, |s| s.sheet = None);
@@ -1074,7 +1091,7 @@ fn time_sheet(
                 })
                 .child(div().flex_1())
                 .child(
-                    chip("m-pick-done", "Done".into(), t)
+                    chip("m-pick-done", tr("Done").into(), t)
                         .on_click(cx.listener(|this, _, _, cx| this.set(cx, |s| s.sheet = None)))
                         .test_support(),
                 ),
@@ -1123,9 +1140,9 @@ fn people_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> impl In
                 .flex()
                 .items_start()
                 .justify_between()
-                .child(sheet_title("People", t))
+                .child(sheet_title(tr("People"), t))
                 .child(
-                    chip("m-pick-people-done", "Done".into(), t)
+                    chip("m-pick-people-done", tr("Done").into(), t)
                         .on_click(cx.listener(|this, _, _, cx| this.set(cx, |s| s.sheet = None)))
                         .test_support(),
                 ),

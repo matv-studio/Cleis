@@ -5,6 +5,7 @@
 //! (`/v1/invite-info`, `/v1/join`), and the membership is kept in the vault beside the others.
 
 use crate::app::{MobileApp, Phase};
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui;
 use cleis_core::org::*;
@@ -64,7 +65,7 @@ fn join(
         token: inv.token.to_vec(),
         name: name.trim().into(),
         email: email.trim().into(),
-        device: "Phone".into(),
+        device: tr("Phone").into(),
         account_public,
         verify_key: signing.verifying_key().0,
         signature: [0; 64],
@@ -190,12 +191,12 @@ impl MobileApp {
         let password = password.map(|p| p.read(cx).value().to_string());
         let Some(f) = self.join_form() else { return };
         if name.is_empty() {
-            f.error = Some("Enter your name".into());
+            f.error = Some(tr("Enter your name").into());
             cx.notify();
             return;
         }
         if password.as_ref().is_some_and(|p| p.chars().count() < 8) {
-            f.error = Some("The vault's password needs 8 characters at least".into());
+            f.error = Some(tr("The vault's password needs 8 characters at least").into());
             cx.notify();
             return;
         }
@@ -303,16 +304,16 @@ pub fn join_screen(f: &JoinForm, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
         .min_h_0()
         .flex()
         .flex_col()
-        .child(ui::back("m-join-back", "Back", t, cx, |this, cx| {
+        .child(ui::back("m-join-back", tr("Back"), t, cx, |this, cx| {
             this.close_join(cx)
         }))
-        .child(ui::title("Join an organization", t))
+        .child(ui::title(tr("Join an organization"), t))
         .child(
             div()
                 .px(px(18.))
                 .text_size(TEXT_SM)
                 .text_color(t.faint)
-                .child("The address and the code an admin gave you."),
+                .child(tr("The address and the code an admin gave you.")),
         )
         .child(
             div()
@@ -339,7 +340,7 @@ pub fn join_screen(f: &JoinForm, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
             div().pb(px(16.)).child(
                 ui::wide(
                     "m-join-go",
-                    if f.busy { "Joining…" } else { "Join" },
+                    if f.busy { tr("Joining…") } else { tr("Join") },
                     true,
                     t,
                 )
@@ -380,7 +381,7 @@ pub fn browse_screen(
                 .px(px(18.))
                 .py(px(12.))
                 .text_color(t.faint)
-                .child("No folder here"),
+                .child(tr("No folder here")),
         );
     }
     div()
@@ -388,10 +389,10 @@ pub fn browse_screen(
         .min_h_0()
         .flex()
         .flex_col()
-        .child(ui::back("m-browse-back", "Back", t, cx, |this, cx| {
+        .child(ui::back("m-browse-back", tr("Back"), t, cx, |this, cx| {
             this.browse_to(None, cx)
         }))
-        .child(ui::title("Where is the vault?", t))
+        .child(ui::title(tr("Where is the vault?"), t))
         .child(
             div()
                 .id("m-browse-here")
@@ -419,7 +420,7 @@ pub fn browse_screen(
             div().pb(px(16.)).child(
                 ui::wide(
                     "m-browse-use",
-                    if b.busy { "…" } else { "Use this folder" },
+                    if b.busy { "…" } else { tr("Use this folder") },
                     true,
                     t,
                 )

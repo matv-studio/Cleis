@@ -78,6 +78,8 @@ fn main() {
     let lib_board = flag("--lib-board");
     // `--look light`: the light theme (More › Appearance).
     let look = value("--look");
+    // `--lang fr`: the interface in French (More › Language).
+    let lang = value("--lang");
     gpui_kit::platform::application()
         .with_assets(cleis_mobile::assets::Assets)
         .run(move |cx| {
@@ -231,6 +233,10 @@ fn main() {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Security);
                                 }
+                                Some("language") => {
+                                    s.tab = Tab::More;
+                                    s.page = Some(cleis_mobile::settings::Page::Language);
+                                }
                                 Some("appearance") => {
                                     s.tab = Tab::More;
                                     s.page = Some(cleis_mobile::settings::Page::Appearance);
@@ -328,6 +334,11 @@ fn main() {
                         if lib_edit && let Some((id, Some(b))) = found {
                             app.edit_block(id, &b, window, cx);
                         }
+                    }
+                    if let Some(l) = lang.clone() {
+                        cleis_mobile::i18n::set_language(&l);
+                        app.phone.lang = l;
+                        app.relabel(window, cx);
                     }
                     if look.as_deref() == Some("light") {
                         app.phone.look = cleis_mobile::phone::Look::Light;

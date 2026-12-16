@@ -22,6 +22,7 @@ pub fn group(t: &Tokens) -> Div {
 
 /// A row: its label on the left, its value on the right.
 pub fn row(id: &str, label: &str, value: impl IntoElement, t: &Tokens) -> Stateful<Div> {
+    let label = &*crate::i18n::tr_owned(label);
     div()
         .id(SharedString::from(id.to_owned()))
         .min_h(px(50.))
@@ -54,6 +55,7 @@ pub fn line(
     chevron: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
+    let label = &*crate::i18n::tr_owned(label);
     div()
         .id(SharedString::from(id.to_owned()))
         .h(px(50.))
@@ -92,6 +94,7 @@ pub fn chosen(text: String, t: &Tokens) -> impl IntoElement {
 
 /// A field: its label small above its value.
 pub fn field(id: &str, label: &str, value: impl IntoElement, t: &Tokens) -> Stateful<Div> {
+    let label = &*crate::i18n::tr_owned(label);
     div()
         .id(SharedString::from(id.to_owned()))
         .min_h(px(54.))
@@ -129,6 +132,7 @@ pub fn switch(id: &str, on: bool, t: &Tokens) -> Stateful<Div> {
 
 /// The title of a group (small capitals above it).
 pub fn section(title: &str, t: &Tokens) -> Div {
+    let title = &*crate::i18n::tr_owned(title);
     div()
         .px(px(18.))
         .pt(px(18.))
@@ -141,6 +145,7 @@ pub fn section(title: &str, t: &Tokens) -> Div {
 
 /// A page's title, large.
 pub fn title(text: &str, t: &Tokens) -> Div {
+    let text = &*crate::i18n::tr_owned(text);
     div()
         .px(px(18.))
         .pb(px(10.))
@@ -158,6 +163,7 @@ pub fn back(
     cx: &mut Context<MobileApp>,
     on_back: impl Fn(&mut MobileApp, &mut Context<MobileApp>) + 'static,
 ) -> Stateful<Div> {
+    let to = &*crate::i18n::tr_owned(to);
     div()
         .id(SharedString::from(format!("{id}-bar")))
         .h(px(48.))
@@ -175,6 +181,7 @@ pub fn back(
 
 /// A wide button at the bottom of a screen or a sheet.
 pub fn wide(id: &str, label: &str, primary: bool, t: &Tokens) -> Stateful<Div> {
+    let label = &*crate::i18n::tr_owned(label);
     div()
         .id(SharedString::from(id.to_owned()))
         .mx(px(14.))

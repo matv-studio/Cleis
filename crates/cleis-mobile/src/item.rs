@@ -4,6 +4,7 @@
 //! (earlier passwords, one restored in a tap).
 
 use crate::app::{MobileApp, Session, Sheet, icon, round_button, sheet_line, sheet_title};
+use crate::i18n::tr;
 use crate::swipe::RowId;
 use crate::theme::*;
 use crate::ui;
@@ -17,13 +18,13 @@ pub fn where_of(s: &Session, space: SpaceId) -> String {
         .spaces
         .iter()
         .find(|(id, _)| *id == space)
-        .map(|(_, n)| n.clone())
+        .map(|(_, n)| crate::i18n::space(n))
         .unwrap_or_default();
     let owner = s
         .space_orgs
         .iter()
         .find(|(id, _)| *id == space)
-        .map_or("My vault".to_owned(), |(_, o)| o.clone());
+        .map_or_else(|| tr("My vault").to_owned(), |(_, o)| o.clone());
     if name.is_empty() || name == owner {
         owner
     } else {
@@ -96,7 +97,7 @@ impl MobileApp {
         }
         s.dirty = true;
         match (ok, said) {
-            (false, _) => self.say("Not saved", cx),
+            (false, _) => self.say(tr("Not saved"), cx),
             (true, Some(m)) => self.say(m, cx),
             (true, None) => cx.notify(),
         }
@@ -114,7 +115,14 @@ impl MobileApp {
             s.sheet = None;
             s.dirty = true;
         }
-        self.say(if ok { "Moved to trash" } else { "Not moved" }, cx);
+        self.say(
+            if ok {
+                tr("Moved to trash")
+            } else {
+                tr("Not moved")
+            },
+            cx,
+        );
     }
 
     /// The item moved to another space. An organization's item stays in the organization
@@ -132,7 +140,7 @@ impl MobileApp {
         }
         let from_org = org_of(s, e.space).map(str::to_owned);
         if from_org.is_some() && from_org.as_deref() != org_of(s, to) {
-            self.say("An organization's items stay in the organization", cx);
+            self.say(tr("An organization's items stay in the organization"), cx);
             return;
         }
         let name = where_of(s, to);
@@ -176,7 +184,14 @@ impl MobileApp {
             s.sheet = None;
             s.dirty = true;
         }
-        self.say(if ok { "Moved to trash" } else { "Not moved" }, cx);
+        self.say(
+            if ok {
+                tr("Moved to trash")
+            } else {
+                tr("Not moved")
+            },
+            cx,
+        );
     }
 
     /// The menu of a long press (78g), over the row.
@@ -198,7 +213,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
         let user = e.username.clone();
         group = group.child(crate::app::field_row(
             "m-field-user",
-            "Username",
+            tr("Username"),
             e.username.clone(),
             Some(
                 round_button("m-copy-user".into(), "copy", t)
@@ -221,7 +236,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
         group =
             group.child(crate::app::field_row(
                 "m-field-pass",
-                "Password",
+                tr("Password"),
                 div().font_family("Geist Mono").child(shown_pw),
                 Some(
                     div()
@@ -256,7 +271,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
         let copy_code = code.clone();
         group = group.child(crate::app::field_row(
             "m-field-2fa",
-            "2FA code",
+            tr("2FA code"),
             div()
                 .font_family("Geist Mono")
                 .text_size(px(22.))
@@ -286,7 +301,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
         more_rows += 1;
         more = more.child(crate::app::field_row(
             "m-field-site",
-            "Website",
+            tr("Website"),
             div().text_color(gpui_kit::rgb(LINK)).child(url.clone()),
             Some(
                 round_button("m-open-site".into(), "external", t)
@@ -302,7 +317,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
         more = more.child(
             ui::field(
                 "m-field-notes",
-                "Notes",
+                tr("Notes"),
                 div().child(e.notes.trim().to_owned()),
                 t,
             )
@@ -315,16 +330,27 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
     if let Some(p) = &e.price {
         sub_rows += 1;
         sub = sub.child(
-            ui::row("m-field-price", "Price", cleis_core::edit::price_text(p), t).test_support(),
+            ui::row(
+                "m-field-price",
+                tr("Price"),
+                cleis_core::edit::price_text(p),
+                t,
+            )
+            .test_support(),
         );
     }
     if let Some(r) = &e.renewal {
         sub_rows += 1;
-        sub = sub.child(ui::row("m-field-renewal", "Renewal", r.clone(), t).test_support());
+        sub = sub.child(ui::row("m-field-renewal", tr("Renewal"), r.clone(), t).test_support());
     }
     if let Some(l) = e.licenses {
         sub_rows += 1;
-        sub = sub.child(ui::row("m-field-licenses", "Licenses", l.to_string(), t));
+        sub = sub.child(ui::row(
+            "m-field-licenses",
+            tr("Licenses"),
+            l.to_string(),
+            t,
+        ));
     }
     let _ = currency;
     let columns = crate::edit::shown_columns(s, e);
@@ -350,7 +376,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
         .flex()
         .flex_col()
         .child(
-            ui::back("m-back", "Vault", t, cx, |this, cx| {
+            ui::back("m-back", tr("Vault"), t, cx, |this, cx| {
                 this.set(cx, |s| s.open = None)
             })
             .child(
@@ -367,7 +393,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
                     .text_color(t.accent_text)
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .cursor_pointer()
-                    .child("Edit")
+                    .child(tr("Edit"))
                     .on_click(
                         cx.listener(move |this, _, window, cx| {
                             this.open_edit(Some(id), window, cx)
@@ -421,10 +447,10 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
                 .child(group)
                 .when(more_rows > 0, |d| d.child(more))
                 .when(sub_rows > 0, |d| {
-                    d.child(ui::section("Subscription", t)).child(sub)
+                    d.child(ui::section(tr("Subscription"), t)).child(sub)
                 })
                 .when(!columns.is_empty(), |d| {
-                    d.child(ui::section("Columns", t)).child(cols)
+                    d.child(ui::section(tr("Columns"), t)).child(cols)
                 })
                 .when_some(leak, |d, (text, bad)| {
                     d.child(
@@ -448,7 +474,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
                 })
                 .child(
                     ui::group(t).child(
-                        ui::line("m-history", "clock", "History", None, true, t)
+                        ui::line("m-history", "clock", tr("History"), None, true, t)
                             .border_b_0()
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.set(cx, |s| s.history = true)),
@@ -488,13 +514,13 @@ pub fn history_screen(e: &Entry, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
                         .child(
                             div()
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .child("Password changed"),
+                                .child(tr("Password changed")),
                         )
                         .child(
                             div()
                                 .text_size(TEXT_SM)
                                 .text_color(t.faint)
-                                .child(format!("Replaced {}", date(h.replaced_at))),
+                                .child(crate::trf!("Replaced {}", date(h.replaced_at))),
                         ),
                 )
                 .child(
@@ -503,7 +529,7 @@ pub fn history_screen(e: &Entry, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
                         .text_size(TEXT_SM)
                         .text_color(gpui_kit::rgb(LINK))
                         .cursor_pointer()
-                        .child("Restore")
+                        .child(tr("Restore"))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.restore_password(id, rank, cx)),
                         )
@@ -541,7 +567,7 @@ pub fn history_screen(e: &Entry, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
         .child(ui::back("m-hist-back", &e.name, t, cx, |this, cx| {
             this.set(cx, |s| s.history = false)
         }))
-        .child(ui::title("History", t))
+        .child(ui::title(tr("History"), t))
         .child(
             div()
                 .id("m-hist-list")
@@ -611,21 +637,33 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
             };
             if !e.username.is_empty() {
                 menu = menu.child(
-                    hold_line("m-hold-username".into(), "Copy username", "copy", false, t)
-                        .on_click(act_on(RowId::Entry(id), "username", cx))
-                        .test_support(),
+                    hold_line(
+                        "m-hold-username".into(),
+                        tr("Copy username"),
+                        "copy",
+                        false,
+                        t,
+                    )
+                    .on_click(act_on(RowId::Entry(id), "username", cx))
+                    .test_support(),
                 );
             }
             if !e.password.is_empty() {
                 menu = menu.child(
-                    hold_line("m-hold-password".into(), "Copy password", "copy", false, t)
-                        .on_click(act_on(RowId::Entry(id), "password", cx))
-                        .test_support(),
+                    hold_line(
+                        "m-hold-password".into(),
+                        tr("Copy password"),
+                        "copy",
+                        false,
+                        t,
+                    )
+                    .on_click(act_on(RowId::Entry(id), "password", cx))
+                    .test_support(),
                 );
             }
             if e.totp.is_some() {
                 menu = menu.child(
-                    hold_line("m-hold-code".into(), "Copy 2FA code", "totp", false, t)
+                    hold_line("m-hold-code".into(), tr("Copy 2FA code"), "totp", false, t)
                         .on_click(act_on(RowId::Entry(id), "code", cx))
                         .test_support(),
                 );
@@ -634,7 +672,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                 menu = menu.child(
                     hold_line(
                         "m-hold-website".into(),
-                        "Open website",
+                        tr("Open website"),
                         "external",
                         false,
                         t,
@@ -648,9 +686,9 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     hold_line(
                         "m-hold-favorite".into(),
                         if e.favorite {
-                            "Remove from favorites"
+                            tr("Remove from favorites")
                         } else {
-                            "Add to favorites"
+                            tr("Add to favorites")
                         },
                         "star",
                         false,
@@ -660,7 +698,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     .test_support(),
                 )
                 .child(
-                    hold_line("m-hold-move".into(), "Move to…", "folderUp", false, t)
+                    hold_line("m-hold-move".into(), tr("Move to…"), "folderUp", false, t)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set(cx, |s| s.sheet = Some(Sheet::MoveTo(id)))
                         }))
@@ -670,7 +708,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     m.child(
                         hold_line(
                             "m-hold-share".into(),
-                            "Share with a member",
+                            tr("Share with a member"),
                             "upload",
                             false,
                             t,
@@ -685,7 +723,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     )
                 })
                 .child(
-                    hold_line("m-hold-trash".into(), "Move to trash", "trash", true, t)
+                    hold_line("m-hold-trash".into(), tr("Move to trash"), "trash", true, t)
                         .border_b_0()
                         .on_click(cx.listener(move |this, _, _, cx| this.trash_entry(id, cx)))
                         .test_support(),
@@ -713,12 +751,18 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
             if let Some(p) = c.phones.first() {
                 let number = p.value.clone();
                 menu = menu.child(
-                    hold_line("m-hold-copy-phone".into(), "Copy number", "copy", false, t)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set(cx, |s| s.sheet = None);
-                            this.copy_plain(number.clone(), "Number", cx)
-                        }))
-                        .test_support(),
+                    hold_line(
+                        "m-hold-copy-phone".into(),
+                        tr("Copy number"),
+                        "copy",
+                        false,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set(cx, |s| s.sheet = None);
+                        this.copy_plain(number.clone(), "Number", cx)
+                    }))
+                    .test_support(),
                 );
             }
             menu = menu
@@ -726,9 +770,9 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     hold_line(
                         "m-hold-favorite".into(),
                         if c.favorite {
-                            "Remove from favorites"
+                            tr("Remove from favorites")
                         } else {
-                            "Add to favorites"
+                            tr("Add to favorites")
                         },
                         "star",
                         false,
@@ -738,7 +782,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     .test_support(),
                 )
                 .child(
-                    hold_line("m-hold-trash".into(), "Move to trash", "trash", true, t)
+                    hold_line("m-hold-trash".into(), tr("Move to trash"), "trash", true, t)
                         .border_b_0()
                         .on_click(cx.listener(move |this, _, _, cx| this.trash_contact(id, cx)))
                         .test_support(),
@@ -755,9 +799,9 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     hold_line(
                         "m-hold-favorite".into(),
                         if fav {
-                            "Remove from favorites"
+                            tr("Remove from favorites")
                         } else {
-                            "Add to favorites"
+                            tr("Add to favorites")
                         },
                         "star",
                         false,
@@ -770,7 +814,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     m.child(
                         hold_line(
                             "m-hold-new-page".into(),
-                            "New page inside",
+                            tr("New page inside"),
                             "plus",
                             false,
                             t,
@@ -783,7 +827,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     )
                 })
                 .child(
-                    hold_line("m-hold-trash".into(), "Move to trash", "trash", true, t)
+                    hold_line("m-hold-trash".into(), tr("Move to trash"), "trash", true, t)
                         .border_b_0()
                         .on_click(cx.listener(move |this, _, _, cx| this.lib_trash_asked(id, cx)))
                         .test_support(),
@@ -799,9 +843,9 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     hold_line(
                         "m-hold-done".into(),
                         if task.done.is_some() {
-                            "Not done"
+                            tr("Not done")
                         } else {
-                            "Done"
+                            tr("Done")
                         },
                         "check",
                         false,
@@ -813,7 +857,7 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                 .child(
                     hold_line(
                         "m-hold-tomorrow".into(),
-                        "Move to tomorrow",
+                        tr("Move to tomorrow"),
                         "clock",
                         false,
                         t,
@@ -822,12 +866,18 @@ pub fn hold_layer(s: &Session, row: RowId, t: &Tokens, cx: &mut Context<MobileAp
                     .test_support(),
                 )
                 .child(
-                    hold_line("m-hold-date".into(), "Move to a date", "calendar", false, t)
-                        .on_click(act_on(RowId::Task(id), "date", cx))
-                        .test_support(),
+                    hold_line(
+                        "m-hold-date".into(),
+                        tr("Move to a date"),
+                        "calendar",
+                        false,
+                        t,
+                    )
+                    .on_click(act_on(RowId::Task(id), "date", cx))
+                    .test_support(),
                 )
                 .child(
-                    hold_line("m-hold-edit".into(), "Edit", "pen", false, t)
+                    hold_line("m-hold-edit".into(), tr("Edit"), "pen", false, t)
                         .border_b_0()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.set(cx, |s| s.sheet = None);
@@ -916,8 +966,8 @@ pub fn space_groups(s: &Session, only: Option<&str>) -> SpaceGroups {
             continue;
         }
         match groups.iter_mut().find(|g| g.0 == org) {
-            Some(g) => g.1.push((*sp, name.clone())),
-            None => groups.push((org, vec![(*sp, name.clone())])),
+            Some(g) => g.1.push((*sp, crate::i18n::space(name))),
+            None => groups.push((org, vec![(*sp, crate::i18n::space(name))])),
         }
     }
     groups.sort_by_key(|g| g.0.is_some());
@@ -935,7 +985,7 @@ pub fn move_sheet(s: &Session, id: EntryId, t: &Tokens, cx: &mut Context<MobileA
         .id("m-move-list")
         .flex()
         .flex_col()
-        .child(sheet_title("Move to", t));
+        .child(sheet_title(tr("Move to"), t));
     let groups = space_groups(s, from.as_deref());
     for (org, spaces) in groups {
         d = d.child(
@@ -945,7 +995,7 @@ pub fn move_sheet(s: &Session, id: EntryId, t: &Tokens, cx: &mut Context<MobileA
                 .pb(px(4.))
                 .text_size(TEXT_SM)
                 .text_color(t.faint)
-                .child(org.unwrap_or_else(|| "My vault".into()).to_uppercase()),
+                .child(org.unwrap_or_else(|| tr("My vault").into()).to_uppercase()),
         );
         for (sp, name) in spaces {
             d = d.child(

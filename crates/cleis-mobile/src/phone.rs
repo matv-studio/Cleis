@@ -5,6 +5,7 @@
 //! "Forget this phone" erases the vault and everything Cleis kept on it.
 
 use crate::app::{MobileApp, Phase, sheet_line, sheet_title};
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui;
 use gpui_kit::prelude::*;
@@ -45,6 +46,8 @@ pub struct PhoneSettings {
     pub look: Look,
     /// When this phone opened its vault the first time.
     pub added: Option<i64>,
+    /// The interface's language (`en`, `fr`), More › Language.
+    pub lang: String,
 }
 
 impl Default for PhoneSettings {
@@ -55,6 +58,7 @@ impl Default for PhoneSettings {
             secure: true,
             look: Look::Dark,
             added: None,
+            lang: "en".into(),
         }
     }
 }
@@ -64,17 +68,17 @@ pub const CLEAR_AFTER: [Option<u64>; 4] = [Some(30), Some(60), Some(120), None];
 
 pub fn lock_text(v: Option<u64>) -> String {
     match v {
-        None => "Never".into(),
-        Some(0) => "At once in background".into(),
-        Some(s) => format!("{} min in background", s / 60),
+        None => tr("Never").into(),
+        Some(0) => tr("At once in background").into(),
+        Some(s) => crate::trf!("{} min in background", s / 60),
     }
 }
 
 pub fn clear_text(v: Option<u64>) -> String {
     match v {
-        None => "Never".into(),
+        None => tr("Never").into(),
         Some(s) if s < 60 => format!("{s} s"),
-        Some(s) => format!("{} min", s / 60),
+        Some(s) => crate::trf!("{} min", s / 60),
     }
 }
 
@@ -143,18 +147,41 @@ pub enum Choose {
 
 impl MobileApp {
     /// The phone's settings changed: saved beside the vault, applied.
+    /// The search boxes, made in the former language, take the new one's placeholders.
+    pub fn relabel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else {
+            return;
+        };
+        let mut boxes = vec![
+            (s.search.clone(), "Search"),
+            (s.contact_search.clone(), "Search"),
+        ];
+        boxes.extend(s.lib.search.clone().map(|b| (b, "Search pages")));
+        for (b, p) in boxes {
+            b.update(cx, |i, cx| {
+                i.set_placeholder(crate::i18n::tr(p), window, cx)
+            });
+        }
+    }
+
     pub fn phone(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut PhoneSettings),
     ) {
+        let before = self.phone.lang.clone();
         f(&mut self.phone);
+        let relabel = before != self.phone.lang;
+        crate::i18n::set_language(&self.phone.lang);
         save(&self.path, &self.phone);
         apply_secure(self.phone.secure);
         self.apply_look(window, cx);
         if let Some(s) = self.session() {
             s.sheet = None;
+        }
+        if relabel {
+            self.relabel(window, cx);
         }
         cx.notify();
     }
@@ -219,7 +246,7 @@ impl MobileApp {
 fn added_text(at: Option<i64>) -> String {
     use chrono::TimeZone;
     at.and_then(|t| chrono::Local.timestamp_opt(t, 0).single())
-        .map(|d| format!("added {}", d.format("%b %-d")))
+        .map(|d| crate::trf!("added {}", d.format("%b %-d")))
         .unwrap_or_default()
 }
 
@@ -238,10 +265,10 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
         .min_h_0()
         .flex()
         .flex_col()
-        .child(ui::back("m-sec-back", "More", t, cx, |this, cx| {
+        .child(ui::back("m-sec-back", tr("More"), t, cx, |this, cx| {
             this.set(cx, |s| s.page = None)
         }))
-        .child(ui::title("Security", t))
+        .child(ui::title(tr("Security"), t))
         .child(
             div()
                 .id("m-sec-body")
@@ -250,11 +277,11 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
                 .overflow_y_scroll()
                 .child(
                     ui::group(t)
-                        .child(ui::row("m-sec-open", "Open with", "Password", t).test_support())
+                        .child(ui::row("m-sec-open", tr("Open with"), "Password", t).test_support())
                         .child(
                             ui::row(
                                 "m-sec-lock",
-                                "Lock after",
+                                tr("Lock after"),
                                 ui::chosen(lock_text(p.lock_after), t),
                                 t,
                             )
@@ -265,7 +292,7 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
                         .child(
                             ui::row(
                                 "m-sec-clear",
-                                "Empty the clipboard after",
+                                tr("Empty the clipboard after"),
                                 ui::chosen(clear_text(p.clear_after), t),
                                 t,
                             )
@@ -279,7 +306,7 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
                     ui::group(t).child(
                         ui::row(
                             "m-sec-secure",
-                            "Hide in the app switcher and screenshots",
+                            tr("Hide in the app switcher and screenshots"),
                             ui::switch("m-sec-secure-switch", secure, t),
                             t,
                         )
@@ -293,7 +320,12 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
                 )
                 .child(
                     ui::group(t)
-                        .child(ui::row("m-sec-this", "This phone", added_text(p.added), t))
+                        .child(ui::row(
+                            "m-sec-this",
+                            tr("This phone"),
+                            added_text(p.added),
+                            t,
+                        ))
                         .child(
                             div()
                                 .id("m-sec-forget")
@@ -303,7 +335,7 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
                                 .items_center()
                                 .text_color(t.danger)
                                 .cursor_pointer()
-                                .child("Forget this phone")
+                                .child(tr("Forget this phone"))
                                 .on_click(opens(Choose::Forget, cx))
                                 .test_support(),
                         ),
@@ -319,7 +351,7 @@ pub fn appearance_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileA
         g = g.child(
             ui::row(
                 &format!("m-look-{i}"),
-                look.label(),
+                tr(look.label()),
                 div().when(on, |d| d.child(crate::app::icon("check", 15., t.text))),
                 t,
             )
@@ -335,10 +367,10 @@ pub fn appearance_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileA
         .min_h_0()
         .flex()
         .flex_col()
-        .child(ui::back("m-look-back", "More", t, cx, |this, cx| {
+        .child(ui::back("m-look-back", tr("More"), t, cx, |this, cx| {
             this.set(cx, |s| s.page = None)
         }))
-        .child(ui::title("Appearance", t))
+        .child(ui::title(tr("Appearance"), t))
         .child(g)
         .child(
             div()
@@ -346,8 +378,41 @@ pub fn appearance_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileA
                 .pt(px(10.))
                 .text_size(TEXT_SM)
                 .text_color(t.faint)
-                .child("The accent colour is the vault's, chosen on the computer."),
+                .child(tr(
+                    "The accent colour is the vault's, chosen on the computer.",
+                )),
         )
+}
+
+/// More › Language.
+pub fn language_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+    let mut g = ui::group(t);
+    for (tag, name) in crate::i18n::LANGUAGES {
+        let on = p.lang == tag;
+        g = g.child(
+            ui::row(
+                &format!("m-lang-{tag}"),
+                name,
+                div().when(on, |d| d.child(crate::app::icon("check", 15., t.text))),
+                t,
+            )
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.phone(window, cx, |p| p.lang = tag.into())
+            }))
+            .test_support(),
+        );
+    }
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(ui::back("m-lang-back", tr("More"), t, cx, |this, cx| {
+            this.set(cx, |s| s.page = None)
+        }))
+        .child(ui::title(tr("Language"), t))
+        .child(g)
 }
 
 /// A choice of the Security page, in a sheet.
@@ -355,7 +420,7 @@ pub fn choose_sheet(p: &PhoneSettings, c: Choose, t: &Tokens, cx: &mut Context<M
     let mut d = div().flex().flex_col();
     match c {
         Choose::LockAfter => {
-            d = d.child(sheet_title("Lock after", t));
+            d = d.child(sheet_title(tr("Lock after"), t));
             for (i, v) in LOCK_AFTER.into_iter().enumerate() {
                 d = d.child(
                     sheet_line(format!("m-lock-{i}"), lock_text(v), p.lock_after == v, t)
@@ -367,7 +432,7 @@ pub fn choose_sheet(p: &PhoneSettings, c: Choose, t: &Tokens, cx: &mut Context<M
             }
         }
         Choose::ClearAfter => {
-            d = d.child(sheet_title("Empty the clipboard after", t));
+            d = d.child(sheet_title(tr("Empty the clipboard after"), t));
             for (i, v) in CLEAR_AFTER.into_iter().enumerate() {
                 d = d.child(
                     sheet_line(format!("m-clear-{i}"), clear_text(v), p.clear_after == v, t)
@@ -386,7 +451,7 @@ pub fn choose_sheet(p: &PhoneSettings, c: Choose, t: &Tokens, cx: &mut Context<M
                         .pb(px(6.))
                         .text_size(TEXT_LG)
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child("Forget this phone?"),
+                        .child(tr("Forget this phone?")),
                 )
                 .child(
                     div()
@@ -400,7 +465,7 @@ pub fn choose_sheet(p: &PhoneSettings, c: Choose, t: &Tokens, cx: &mut Context<M
                         ),
                 )
                 .child(
-                    ui::wide("m-forget-yes", "Forget this phone", true, t)
+                    ui::wide("m-forget-yes", tr("Forget this phone"), true, t)
                         .bg(t.danger)
                         .text_color(t.bg)
                         .on_click(cx.listener(|this, _, window, cx| this.forget_phone(window, cx)))
@@ -408,7 +473,7 @@ pub fn choose_sheet(p: &PhoneSettings, c: Choose, t: &Tokens, cx: &mut Context<M
                 )
                 .child(div().h(px(10.)))
                 .child(
-                    ui::wide("m-forget-no", "Cancel", false, t)
+                    ui::wide("m-forget-no", tr("Cancel"), false, t)
                         .on_click(cx.listener(|this, _, _, cx| this.set(cx, |s| s.sheet = None)))
                         .test_support(),
                 );
