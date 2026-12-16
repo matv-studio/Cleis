@@ -114,6 +114,8 @@ pub enum ConfirmAction {
     DeleteSignLabel,
     /// Mockup 71c: a contacts' label (`contacts_ui.label_aim`) taken off every contact.
     DeleteContactLabel,
+    /// 16/12/2026: a device forgotten (signed out and erased at its next sync).
+    ForgetDevice,
     /// D-208: what Cleis keeps at a place erased, then the place disconnected
     /// (`Session::place_to_erase`: `main` or a copy's id).
     ErasePlace,
@@ -318,6 +320,9 @@ pub struct Session {
     /// The daily backup's last failed try: tried again an hour later, said once (15/12/2026:
     /// a vault SQLite could not copy was tried, and its toast shown, every second).
     pub backup_failed: Option<i64>,
+    /// 16/12/2026: when this computer last looked whether another device forgot it.
+    pub forgotten_checked: i64,
+    pub device_to_forget: Option<String>,
     /// The everyone's spaces (contacts folders, calendar) given to a member this session.
     pub given_everyone: std::collections::HashSet<(cleis_core::MemberId, cleis_core::SpaceId)>,
     /// Indices into `entries`, filtered and sorted by name.
@@ -1955,6 +1960,8 @@ impl CleisApp {
             spaces,
             columns,
             shared_labels: Vec::new(),
+            forgotten_checked: 0,
+            device_to_forget: None,
             contact_trash,
             undo_records: vec![],
             redo_records: vec![],

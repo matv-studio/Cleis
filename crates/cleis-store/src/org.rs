@@ -264,8 +264,9 @@ impl Vault {
                     |x| Ok((x.get(0)?, x.get(1)?)),
                 )
                 .optional()?;
-            // A page edited on both sides (D-151): the copy not kept is merged by the app.
-            let merged = r.kind == "page";
+            // A page edited on both sides (D-151), an organization's label colours (16/12/2026):
+            // the copy not kept is merged by the app.
+            let merged = r.kind == "page" || r.kind == "clabel";
             let local_sealed: Option<Vec<u8>> = if merged && local.is_some() {
                 self.conn
                     .query_row(
@@ -416,6 +417,56 @@ mod tests {
     use crate::{EncryptionMode, LockedVault, SpaceInfo, SpaceKind, Vault};
     use cleis_core::{Entry, SpaceId};
     use seamline_crypto::KdfParams;
+
+    /// 16/12/2026: two members' label colours set apart by the sync, not lost.
+    #[test]
+    fn label_colours_set_apart_for_a_merge() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a =
+            Vault::create(&d.path().join("a"), "pw", KdfParams::insecure_for_tests()).unwrap();
+        let mut b =
+            Vault::create(&d.path().join("b"), "pw", KdfParams::insecure_for_tests()).unwrap();
+        let info = SpaceInfo {
+            id: SpaceId::new(),
+            name: "Contacts".into(),
+            kind: SpaceKind::Organization,
+            mode: EncryptionMode::Standard,
+            for_contacts: true,
+            unfiled: true,
+            icon: None,
+            calendar: false,
+            admin: false,
+            billing: false,
+            app: None,
+        };
+        let (sealed, _, key) = a.create_org_space("org1", info.clone()).unwrap();
+        let w = super::wrap_for(&key, info.id, &b.account_public()).unwrap();
+        b.put_org_space("org1", info.id, &sealed, &w, 1).unwrap();
+        let mut la = cleis_core::contact::SharedLabels {
+            space: info.id,
+            ..Default::default()
+        };
+        la.set("Client", "teal", 10);
+        a.put_shared_labels(&la).unwrap();
+        let from_a = a.org_dirty("org1").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let mut lb = cleis_core::contact::SharedLabels {
+            space: info.id,
+            ..Default::default()
+        };
+        lb.set("trade:Gaffer", "orange", 20);
+        b.put_shared_labels(&lb).unwrap();
+        // B's own, newer and not sent, stays; A's waits for the app's merge.
+        b.org_apply(&from_a, &[]).unwrap();
+        let kept = b.shared_labels().unwrap();
+        assert_eq!(kept[0].color("trade:Gaffer"), Some("orange"));
+        let set_apart = b.take_label_merges().unwrap();
+        assert_eq!(set_apart.len(), 1);
+        let merged = kept[0].merged(&set_apart[0]);
+        assert_eq!(merged.color("Client"), Some("teal"));
+        assert_eq!(merged.color("trade:Gaffer"), Some("orange"));
+        assert!(b.take_label_merges().unwrap().is_empty());
+    }
 
     #[test]
     fn org_rows_round_trip_and_rekey() {

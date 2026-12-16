@@ -9036,6 +9036,12 @@ fn contact_default_boxes_tab_and_trades(cx: &mut TestAppContext) {
         assert!(c.trades.contains("Colorist"));
         assert!(!c.labels.contains("Colorist"), "not a label");
     });
+    // 16/12/2026: the trades fold under their heading until unfolded.
+    assert!(!window_has(cx, h, "cf-label-trade:Colorist"));
+    act(cx, h, |w, cx| w.click("cf-trades", cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
     assert!(
         window_has(cx, h, "cf-label-trade:Colorist"),
         "in the sidebar"
@@ -11146,9 +11152,14 @@ fn devices_of_the_vault(cx: &mut TestAppContext) {
     });
     reveal(cx, h, "forget-device-2");
     act(cx, h, |w, cx| w.click("forget-device-2", cx));
+    // 16/12/2026: asked first; kept as forgotten (that device erases itself at its next sync).
+    assert!(window_has(cx, h, "confirm-ok"));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        assert_eq!(s.vault.devices().unwrap().len(), 2);
+        let list = s.vault.devices().unwrap();
+        assert_eq!(list.iter().filter(|d| !d.forgotten).count(), 2);
+        assert_eq!(list.iter().filter(|d| d.forgotten).count(), 1);
     });
     assert!(!window_has(cx, h, "device-2"));
     // Opened again soon after: its line is not written again (each write is a change to sync).
@@ -11161,6 +11172,33 @@ fn devices_of_the_vault(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.vault.devices().unwrap(), before);
     });
+    // This computer forgotten from another one: back at the first launch, its files gone.
+    app.update(cx, |a, cx| {
+        a.demo = false;
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let mut d = s
+            .vault
+            .devices()
+            .unwrap()
+            .into_iter()
+            .find(|d| d.id == me)
+            .unwrap();
+        d.forgotten = true;
+        s.vault.put_device(&d).unwrap();
+        s.forgotten_checked = 0;
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    act(cx, h, |_, _| {});
+    app.read_with(cx, |a, _| {
+        assert!(
+            matches!(a.phase, Phase::Welcome(_)),
+            "back at the first launch"
+        );
+    });
+    assert!(!path.exists());
 }
 
 /// D-177 (01/12/2026): "clear the clipboard after each paste": Settings › Account › Clipboard

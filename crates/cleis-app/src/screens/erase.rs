@@ -347,7 +347,7 @@ impl CleisApp {
     }
 
     /// The vault closed, its files on this computer removed, Cleis back at the first launch.
-    fn erase_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn erase_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.path.clone();
         // The open vault (and its SQLite connection) closes first: the first launch replaces it.
         self.show_welcome(window, cx);

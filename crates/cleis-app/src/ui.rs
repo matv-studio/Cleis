@@ -458,7 +458,7 @@ pub fn sub_icon(title: &str) -> &'static str {
         "Sidebar shortcuts" => "panelLeft",
         "Sign in" => "user",
         "Subscriptions" | "Subscriptions for everyone" => "repeat",
-        "Sync" => "sync",
+        "Sync" | "Sync & backups" => "sync",
         "System permissions" => "shield",
         "Tabs" => "tabs",
         "This computer" => "laptop",

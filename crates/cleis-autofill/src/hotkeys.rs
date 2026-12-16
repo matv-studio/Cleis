@@ -28,9 +28,24 @@ pub struct Hotkeys {
     registered: Vec<(HotKey, Shortcut)>,
 }
 
+/// 16/12/2026 (user's request): on macOS the two system-wide shortcuts left as they come use
+/// ⌥ where Windows uses Ctrl (⌥⇧Space, ⌥A): what the preferences keep (shared with the PCs)
+/// is read so on a Mac. Any other value is kept as set.
+pub fn on_this_computer(keys: &str) -> &str {
+    if !cfg!(target_os = "macos") {
+        return keys;
+    }
+    match keys {
+        "Ctrl+Shift+Space" => "Alt+Shift+Space",
+        "Ctrl+Alt+A" => "Alt+A",
+        _ => keys,
+    }
+}
+
 /// `Ctrl+Shift+Space` as stored in preferences → a hotkey. On macOS `Ctrl` means ⌘ (the
 /// settings say so), `Alt` is ⌥.
 pub fn parse(keys: &str) -> Result<HotKey, String> {
+    let keys = on_this_computer(keys);
     let keys = if cfg!(target_os = "macos") {
         keys.split('+')
             .map(|k| {

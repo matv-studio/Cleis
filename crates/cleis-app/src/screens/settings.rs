@@ -93,7 +93,21 @@ pub(crate) fn groups(s: &Session) -> Vec<Group> {
 
 /// Request of 15/12/2026, 18:40: these pages show no sub-sections under their name.
 fn lists_subs(name: &str) -> bool {
-    !matches!(shown_name(name), "Calendar" | "Library" | "Mailbox")
+    // 16/12/2026 (user's request): Autofill and Sync & backups without them either.
+    !matches!(
+        shown_name(name),
+        "Calendar" | "Library" | "Mailbox" | "Autofill" | "Sync & backups"
+    )
+}
+
+/// 16/12/2026 (user's request): sub-sections a page does not list (its other cards are).
+fn hidden_sub(page: &str, title: &str) -> bool {
+    let title = crate::i18n::english_of(title);
+    matches!(
+        (shown_name(page), title),
+        ("Security", "Mode per space" | "Recovery key")
+            | ("Organization", "Identity" | "Account key")
+    )
 }
 
 /// What a page is called in the navigation (its id stays).
@@ -205,7 +219,10 @@ pub fn page(
             super::keys::page(s, af, t, cx),
         ]),
     };
-    let subs = crate::ui::subs::end();
+    let subs: Vec<(String, String)> = crate::ui::subs::end()
+        .into_iter()
+        .filter(|(_, title)| !hidden_sub(current_page, title))
+        .collect();
     let current = if subs.len() > 1 {
         crate::ui::subs::current(s.scrolls.handle("settings-body").bounds().origin.y)
     } else {

@@ -979,7 +979,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .filter(|c| s.org_of(c.space).is_some_and(|x| x.m.key() == k))
             .count();
         let manage = o.can(cleis_core::org::Perm::Manage);
-        side = side.child(div().h(px(10.))).child(section(
+        side = side.child(div().h(px(22.))).child(section(
             format!("cf-org-{k}"),
             if o.closes("contacts") {
                 "lock"
@@ -1041,18 +1041,26 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             ));
         }
     }
-    // D-252 (mockup 79a): the trades, then the labels, each under its heading.
+    // D-252 (mockup 79a): the labels, then the trades (16/12/2026, user's request: below,
+    // folded until unfolded), each under its heading.
     for (trades, key, title) in [
-        (true, "cf-trades", "Trades"),
         (false, "cf-labels", "Labels"),
+        (true, "cf-trades", "Trades"),
     ] {
         let labels = section_labels(s, trades);
         if labels.is_empty() {
             continue;
         }
-        // The labels fold under their heading (D-161).
-        let lfold = s.prefs.folded_sections.contains(key);
-        side = side.child(crate::ui::fold_head(key, key, title, lfold, t, cx).test_support());
+        // The labels fold under their heading (D-161); the trades' key means open.
+        let (fold_key, lfold) = if trades {
+            (
+                "cf-trades-open",
+                !s.prefs.folded_sections.contains("cf-trades-open"),
+            )
+        } else {
+            (key, s.prefs.folded_sections.contains(key))
+        };
+        side = side.child(crate::ui::fold_head(key, fold_key, title, lfold, t, cx).test_support());
         let mut lsec = div().flex().flex_col().gap(px(2.));
         for (l, n) in labels {
             let dot = super::contact_labels::dot(s, t, &l);

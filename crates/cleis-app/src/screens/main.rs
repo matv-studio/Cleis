@@ -34,6 +34,7 @@ pub fn render(
     app.refresh_language(window, cx);
     app.watch_toast(cx);
     app.ensure_mail_check(cx);
+    app.erase_if_forgotten(window, cx);
     app.ensure_editor(window, cx);
     app.ensure_contact_editor(window, cx);
     app.ensure_org_inputs(window, cx);

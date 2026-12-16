@@ -37,7 +37,6 @@ gpui_kit::actions!(
 /// The menus, their keys and what they do.
 pub fn install(cx: &mut App, view: Entity<CleisApp>, window: AnyWindowHandle) {
     cx.bind_keys([
-        KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-h", Hide, None),
         KeyBinding::new("alt-cmd-h", HideOthers, None),

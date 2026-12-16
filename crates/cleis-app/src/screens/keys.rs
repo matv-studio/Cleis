@@ -117,9 +117,10 @@ fn set_keys(p: &mut Preferences, id: &str, keys: String) {
     }
 }
 
-/// `Ctrl` reads as ⌘ on macOS.
+/// `Ctrl` reads as ⌘ on macOS (the defaults as ⌥, `on_this_computer`).
 fn caps(keys: &str) -> Vec<String> {
-    keys.split('+')
+    cleis_autofill::hotkeys::on_this_computer(keys)
+        .split('+')
         .map(|k| {
             let k = k.trim();
             if cfg!(target_os = "macos") {

@@ -89,6 +89,22 @@ fn other_fields(s: &Session, c: &Contact) -> Vec<ColumnDef> {
 /// the list until chosen in Columns.
 pub fn load_shared(s: &mut Session) {
     s.shared_labels = s.vault.shared_labels().unwrap_or_default();
+    // 16/12/2026: two members' colours set apart by a sync are merged label by label (the
+    // later choice of each), then sent again (a record kept whole lost the other's).
+    for other in s.vault.take_label_merges().unwrap_or_default() {
+        let merged = match s.shared_labels.iter().find(|x| x.space == other.space) {
+            Some(mine) => mine.merged(&other),
+            None => other,
+        };
+        let mut merged = merged;
+        merged.updated = merged.updated.max(cleis_core::now());
+        if s.vault.put_shared_labels(&merged).is_ok() {
+            match s.shared_labels.iter_mut().find(|x| x.space == merged.space) {
+                Some(x) => *x = merged,
+                None => s.shared_labels.push(merged),
+            }
+        }
+    }
     let defs: Vec<cleis_core::column::FieldDef> = s
         .contacts
         .iter()

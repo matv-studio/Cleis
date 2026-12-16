@@ -1,4 +1,7 @@
 {
+  "Forget {}?": "Oublier {} ?",
+  "At its next sync it signs out, closes the vault and erases it there": "À sa prochaine synchronisation, il se déconnecte, ferme le coffre et l'y efface",
+  "At its next sync it signs out of its accounts, closes the vault and erases it there. The vault stays here and at its place.": "À sa prochaine synchronisation, il se déconnecte de ses comptes, ferme le coffre et l'y efface. Le coffre reste ici et à son emplacement.",
   " / month": " / mois",
   " / quarter": " / trimestre",
   " / year": " / an",
@@ -7,6 +10,7 @@
   " /yr": " /an",
   "1 day": "1 jour",
   "1 hour": "1 heure",
+  "1 minute": "1 minute",
   "1 min": "1 min",
   "1 year": "1 an",
   "14 days": "14 jours",

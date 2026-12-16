@@ -15,6 +15,10 @@ pub struct Device {
     pub version: String,
     pub first_seen: i64,
     pub last_seen: i64,
+    /// 16/12/2026: forgotten from another device (Settings › Devices › Forget): at its next
+    /// sync this computer signs out, closes the vault and erases what it keeps of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forgotten: bool,
 }
 
 /// A line is written again only after this long, or when its name or version changed: each
@@ -44,6 +48,7 @@ mod tests {
             version: "0.3.2".into(),
             first_seen: 100,
             last_seen: 1000,
+            forgotten: false,
         };
         assert!(!d.stale("PC-STUDIO", "Windows", "0.3.2", 1000 + REFRESH_SECS - 1));
         assert!(d.stale("PC-STUDIO", "Windows", "0.3.2", 1000 + REFRESH_SECS));

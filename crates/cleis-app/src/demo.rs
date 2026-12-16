@@ -723,6 +723,7 @@ fn outside_calendars(
             version: version.into(),
             first_seen: now - 86_400 * 60,
             last_seen: now - ago,
+            forgotten: false,
         })?;
     }
     let mut prefs = v.preferences()?;

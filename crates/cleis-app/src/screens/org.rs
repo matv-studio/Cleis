@@ -1302,7 +1302,9 @@ const REMEMBER: [(u32, &str); 4] = [
     (30, "30 days"),
     (90, "90 days"),
 ];
-const OFFLINE: [(u32, &str); 4] = [
+/// 16/12/2026: Off, the spaces open only once the server answers.
+const OFFLINE: [(u32, &str); 5] = [
+    (0, "Off"),
     (1, "1 day"),
     (7, "7 days"),
     (14, "14 days"),
@@ -1322,8 +1324,9 @@ const PIN_LENGTHS: [u8; 3] = [4, 6, 8];
 /// Mockup 42c (D-98): what the organization asks.
 const ACCESS_WITH: [AccessWith; 3] = [AccessWith::Password, AccessWith::Pin, AccessWith::Hello];
 /// Mockup 42b: asked again after this long without using Cleis.
-const ACCESS_IDLE: [(Option<u32>, &str); 6] = [
+const ACCESS_IDLE: [(Option<u32>, &str); 7] = [
     (None, "Never"),
+    (Some(1), "1 minute"),
     (Some(5), "5 minutes"),
     (Some(15), "15 minutes"),
     (Some(30), "30 minutes"),

@@ -756,7 +756,35 @@ impl Vault {
             "SELECT id, space, sealed FROM merges WHERE kind = 'page' ORDER BY at",
             "page",
         )?;
-        self.conn.execute("DELETE FROM merges", [])?;
+        self.conn
+            .execute("DELETE FROM merges WHERE kind = 'page'", [])?;
+        Ok(out)
+    }
+
+    /// 16/12/2026: the label colours of an organization that a sync set aside (another
+    /// member's, or this vault's own replaced by theirs): merged label by label by the app.
+    pub fn take_label_merges(&self) -> Result<Vec<cleis_core::contact::SharedLabels>> {
+        let rows: Vec<(String, String, Vec<u8>)> = {
+            let mut st = self.conn.prepare(
+                "SELECT id, space, sealed FROM merges WHERE kind = 'clabel' ORDER BY at",
+            )?;
+            let it = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            it.collect::<std::result::Result<_, _>>()?
+        };
+        let mut out = vec![];
+        for (id, space, sealed) in rows {
+            let Ok(sid) = space.parse() else { continue };
+            let sid = SpaceId(sid);
+            let Ok(key) = self.key(sid) else { continue };
+            let Ok(plain) = open(key, &aad("clabel", &id, &sid), &sealed) else {
+                continue;
+            };
+            if let Ok(l) = serde_json::from_slice(&plain) {
+                out.push(l);
+            }
+        }
+        self.conn
+            .execute("DELETE FROM merges WHERE kind = 'clabel'", [])?;
         Ok(out)
     }
 

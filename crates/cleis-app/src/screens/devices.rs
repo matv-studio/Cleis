@@ -70,7 +70,7 @@ impl CleisApp {
             .and_then(|l| l.into_iter().find(|d| d.id == id));
         if known
             .as_ref()
-            .is_some_and(|d| !d.stale(&name, os, version, now))
+            .is_some_and(|d| d.forgotten || !d.stale(&name, os, version, now))
         {
             return;
         }
@@ -81,22 +81,90 @@ impl CleisApp {
             version: version.into(),
             first_seen: known.map_or(now, |d| d.first_seen),
             last_seen: now,
+            forgotten: false,
         };
         let _ = s.vault.put_device(&d);
     }
 
+    /// 16/12/2026 (user's request): the device kept as forgotten; at its next sync it signs
+    /// out of its accounts, closes the vault and erases what it keeps of it
+    /// (`erase_if_forgotten`).
     pub fn forget_device(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        if s.vault.purge_device(id).unwrap_or(false) {
+        let Some(mut d) = s
+            .vault
+            .devices()
+            .ok()
+            .and_then(|l| l.into_iter().find(|d| d.id == id))
+        else {
+            return;
+        };
+        d.forgotten = true;
+        if s.vault.put_device(&d).is_ok() {
             s.toast = Some(tr("Forgotten").into());
         }
         cx.notify();
+    }
+
+    pub fn ask_forget_device(&mut self, id: &str, cx: &mut Context<Self>) {
+        let name = self
+            .session()
+            .and_then(|s| s.vault.devices().ok())
+            .and_then(|l| l.into_iter().find(|d| d.id == id))
+            .map(|d| d.name.to_uppercase())
+            .unwrap_or_default();
+        if let Some(s) = self.session() {
+            s.device_to_forget = Some(id.to_owned());
+        }
+        self.ask(
+            crate::app::Confirm {
+                title: crate::trf!("Forget {}?", name).into(),
+                body: tr(
+                    "At its next sync it signs out of its accounts, closes the vault and erases it there. The vault stays here and at its place.",
+                )
+                .into(),
+                button: tr("Forget").into(),
+                action: crate::app::ConfirmAction::ForgetDevice,
+                alt: None,
+            },
+            cx,
+        );
+    }
+
+    /// This computer forgotten from another device: back at the first launch, the vault's
+    /// files here erased (its accounts' sign-ins with them). Checked every few seconds.
+    pub fn erase_if_forgotten(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        let path = self.path.clone();
+        if self.demo {
+            return;
+        }
+        let Some(s) = self.session() else { return };
+        let now = cleis_core::now();
+        if now - s.forgotten_checked < 5 {
+            return;
+        }
+        s.forgotten_checked = now;
+        let me = this_device(&path);
+        let gone = s
+            .vault
+            .devices()
+            .ok()
+            .is_some_and(|l| l.iter().any(|d| d.id == me && d.forgotten));
+        if gone {
+            cx.defer_in(window, |this, window, cx| this.erase_here(window, cx));
+        }
     }
 }
 
 pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let me = this_device(path);
-    let mut list = s.vault.devices().unwrap_or_default();
+    let mut list: Vec<Device> = s
+        .vault
+        .devices()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| !d.forgotten)
+        .collect();
     list.sort_by_key(|d| (d.id != me, std::cmp::Reverse(d.last_seen)));
     let now = cleis_core::now();
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(20.));
@@ -173,10 +241,10 @@ pub fn page(s: &Session, path: &Path, t: &Tokens, cx: &mut Context<CleisApp>) ->
                                 )
                                 .child(tr("Forget"))
                                 .tooltip(tip(tr(
-                                    "Off the list; it comes back at its next sync if it still opens this vault",
+                                    "At its next sync it signs out, closes the vault and erases it there",
                                 )))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.forget_device(&id, cx)
+                                    this.ask_forget_device(&id, cx)
                                 }))
                                 .test_support(),
                             )

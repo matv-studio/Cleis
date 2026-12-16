@@ -251,7 +251,8 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         } else {
             format!("new-space-{okey}")
         };
-        d = d.child(div().h(px(10.))).child(section(
+        // 16/12/2026 (user's request): a wider gap sets the organization apart from one's own.
+        d = d.child(div().h(px(22.))).child(section(
             s,
             t,
             &format!("org-{okey}"),

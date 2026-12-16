@@ -602,6 +602,11 @@ impl CleisApp {
                     self.delete_sign_label(&l, cx);
                 }
             }
+            ConfirmAction::ForgetDevice => {
+                if let Some(id) = s.device_to_forget.take() {
+                    self.forget_device(&id, cx);
+                }
+            }
             ConfirmAction::DeleteContactLabel => {
                 if let Some(l) = s.contacts_ui.label_aim.take() {
                     self.delete_contact_label(&l, cx);
