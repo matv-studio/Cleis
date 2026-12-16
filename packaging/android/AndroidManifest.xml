@@ -10,6 +10,9 @@
     <!-- A vault's place (OneDrive, Google Drive) and the sign-in's answer on this phone's
          loopback address (78d). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The computer's QR read on the first screen (D-294); asked when that screen shows. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="false" />
     <application
         android:label="Cleis"

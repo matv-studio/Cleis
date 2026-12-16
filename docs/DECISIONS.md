@@ -4046,3 +4046,21 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Mac neuf, 17:37).
   En suspens : vérifier chez Stéphane, après la 0.5.1, que ces jours disparaissent ; sinon ce
   sont des copies gardées dans Cleis (`Event::kept`) à effacer chez lui.
+- **D-294 (16/12/2026, suite de 17:42 « continue ce qu'il manque sur le tel ») — Caméra du
+  téléphone pour le QR de l'ordinateur.** Android : Camera2 du NDK (`libcamera2ndk`) vers un
+  `AImageReader` YUV 1280 × 720, plan de luminosité seul (`cleis_android::android::camera` :
+  `permitted`, `ask`, `start`, `stop`, `latest`), sans code Java (l'activité reste une
+  `NativeActivity` ; la permission CAMERA est demandée par `requestPermissions` et relue toutes
+  les 100 ms, l'activité n'entendant pas la réponse). Lecture du QR par `rqrr` (MIT / Apache)
+  dans `cleis_places::pair::read_qr`, portable et essayée sur Linux ; seul un texte accepté par
+  `parse_scanned` est retenu. Côté appli (`cleis-mobile/src/scan.rs`) : la caméra tourne tant
+  que le premier écran est montré (`follow_scan` au dessin), l'image (carré du centre, mis
+  droit selon l'orientation du capteur) dans le cadre avec ses quatre coins, la lecture sur un
+  fil à part (demi-taille d'abord) ; le code lu ouvre la saisie remplie et continue (adresse
+  du QR : pas de balise à attendre). Refus ou pas de caméra : le cadre pointillé ouvre la
+  saisie. Essais : `MobileApp::camera_stand_in`, `computer_qr_read_by_the_camera` ; démo
+  `--pair camera`.
+  Écartés : ML Kit / Google Code Scanner (services Google, Gradle et code Java dans l'APK).
+  En suspens : essai sur un vrai téléphone et sur l'émulateur (caméra virtuelle) ; Face ID /
+  empreinte (BiometricPrompt demande une classe Java de rappel : petit `classes.dex` à
+  construire par `d8`, à décider) ; secret du PIN dans le Keystore (JNI seul possible).

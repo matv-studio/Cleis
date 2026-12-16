@@ -19,7 +19,7 @@ gpui_wgpu = { version = "=0.3.14", package = "gpui-pre-wgpu" }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
 ndk = "0.9"
 ndk-context = "0.1"
-ndk-sys = "0.6"
+ndk-sys = { version = "0.6", features = ["media"] }
 android-activity = { version = "0.6", features = ["native-activity"] }
 android_logger = "0.13"
 pollster = "0.4"

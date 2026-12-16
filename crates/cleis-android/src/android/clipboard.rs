@@ -163,6 +163,53 @@ impl Jni {
         !self.failed() && out != 0
     }
 
+    /// `obj.name(args)` returning an int; `None` on failure.
+    pub(crate) fn call_int(&self, obj: Obj, name: &CStr, sig: &CStr, args: &[i64]) -> Option<i32> {
+        let cls = self.class_of(obj);
+        let m = self.method(cls, name, sig);
+        self.drop_ref(cls);
+        if m.is_null() {
+            return None;
+        }
+        let out = unsafe {
+            // CallIntMethodA (JNINativeInterface 51).
+            let call: unsafe extern "C" fn(Obj, Obj, Obj, *const i64) -> i32 = self.f(51);
+            call(self.env, obj, m, args.as_ptr())
+        };
+        (!self.failed()).then_some(out)
+    }
+
+    /// A `String[]` of the texts (null on failure).
+    pub(crate) fn string_array(&self, texts: &[&str]) -> Obj {
+        let cls = self.class(c"java/lang/String");
+        if cls.is_null() {
+            return std::ptr::null_mut();
+        }
+        let arr = unsafe {
+            // NewObjectArray (JNINativeInterface 172).
+            let new: unsafe extern "C" fn(Obj, i32, Obj, Obj) -> Obj = self.f(172);
+            new(self.env, texts.len() as i32, cls, std::ptr::null_mut())
+        };
+        self.drop_ref(cls);
+        if self.failed() || arr.is_null() {
+            return std::ptr::null_mut();
+        }
+        for (i, t) in texts.iter().enumerate() {
+            let s = self.string(t);
+            unsafe {
+                // SetObjectArrayElement (JNINativeInterface 174).
+                let set: unsafe extern "C" fn(Obj, Obj, i32, Obj) = self.f(174);
+                set(self.env, arr, i as i32, s);
+            }
+            self.drop_ref(s);
+            if self.failed() {
+                self.drop_ref(arr);
+                return std::ptr::null_mut();
+            }
+        }
+        arr
+    }
+
     pub(crate) fn string(&self, text: &str) -> Obj {
         // Modified UTF-8 differs from UTF-8 only for NUL and characters past the BMP; a NUL
         // ends the text here, which is fine for what a clipboard carries from Cleis.

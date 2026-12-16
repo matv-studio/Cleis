@@ -933,6 +933,11 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   Essais : `app.pair_beacon_to` (ordinateur) / `app.pair_port` (téléphone) vers 127.0.0.1, les
   minuteurs d'interface avancés par `advance_clock` ; démo `--menu add-phone|add-phone-asking`,
   téléphone `--pair typing|asking|added`.
+- Caméra du téléphone (D-294) : `cleis_android::android::camera` (NDK, seul `unsafe`) ;
+  `cleis-mobile/src/scan.rs` (`follow_scan` au dessin, `scan_tick`, `Welcome::scan`) ; QR lu
+  par `cleis_places::pair::read_qr`. Essais : `app.camera_stand_in` (une image prise une fois)
+  puis `cx.notify()` (sinon rien ne redessine) ; démo `--pair camera`. Vérifier le crate :
+  `cargo clippy -p cleis-android --target aarch64-linux-android`.
 - Barre latérale du calendrier (D-293) : `agenda_org::calendars_section` (Cleis + comptes),
   `people_section`, `outside::subs_section`, dans l'ordre `agenda_org::side_order` ; un glisser
   passe par `dnd::DraggedSide` et `side_drop`. Messages de synchro : `Session::toast_tone(texte,

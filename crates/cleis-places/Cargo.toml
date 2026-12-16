@@ -15,6 +15,11 @@ zeroize.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+# The computer's QR read in the phone camera's frames (D-294).
+rqrr = "0.11"
+
+[dev-dependencies]
+qrcode = { version = "0.15", default-features = false }
 
 [lints]
 workspace = true

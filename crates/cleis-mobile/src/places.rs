@@ -174,6 +174,8 @@ pub struct Welcome {
     pub join: Option<Box<crate::join::JoinForm>>,
     /// "Add this phone" from a computer (85a): the code typed.
     pub pair: Option<Box<crate::pairing::PairForm>>,
+    /// The camera, while the first screen is shown (D-294).
+    pub scan: Option<Box<crate::scan::Scan>>,
 }
 
 /// A OneDrive's folders browsed to find the vault a computer keeps in a folder of its own
@@ -818,7 +820,7 @@ pub fn welcome_screen(
         .child(div().text_color(t.muted).child(tr(
             "On the computer: Settings › Devices › Add a phone. Scan the code it shows.",
         )))
-        .child(crate::pairing::camera_box(t, cx))
+        .child(crate::pairing::camera_box(w.scan.as_deref(), t, cx))
         .child(
             div()
                 .id("m-pair-type")

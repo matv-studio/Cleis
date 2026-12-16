@@ -5,8 +5,10 @@
 calendrier dans l'ordre choisi, Accounts dans Calendars, synchro en couleur, Stack, flèche,
 croix), corrections de 17:01 (Split view, barre de défilement, Time scale 60, Into / Its
 folders, crayon). Construction lancée sur accord de 17:42 (« construit la 0.5.1 »).
-Ensuite : le téléphone (caméra Android pour le QR, Face ID / empreinte, secret du PIN dans le
-Keystore, essai réel PC ↔ téléphone sur le Wi-Fi).
+Pendant la construction : caméra du téléphone pour le QR (D-294 : Camera2 du NDK, `rqrr`,
+essai `computer_qr_read_by_the_camera`), non poussée pendant `release.ps1`.
+Ensuite : essai de la caméra sur l'émulateur et un vrai téléphone, Face ID / empreinte, secret
+du PIN dans le Keystore, essai réel PC ↔ téléphone sur le Wi-Fi.
 
 ## 16/12/2026 — 0.5.0 (D-289 à D-292)
 Demandes de 11:03 à 15:22 et lot 84 (maquettes validées) codés : + New dans les onglets, clic

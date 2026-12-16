@@ -128,6 +128,20 @@ pub fn parse_scanned(s: &str) -> Option<(Option<SocketAddr>, Code)> {
     code.map(|c| (at, c))
 }
 
+/// The pairing QR in a camera frame (D-294): the frame's brightness (Y plane), `stride` bytes a
+/// row. Only a text `parse_scanned` accepts is returned, so another QR in view is ignored.
+pub fn read_qr(gray: &[u8], width: usize, height: usize, stride: usize) -> Option<String> {
+    if width == 0 || height == 0 || stride < width || gray.len() < stride * (height - 1) + width {
+        return None;
+    }
+    let mut img =
+        rqrr::PreparedImage::prepare_from_greyscale(width, height, |x, y| gray[y * stride + x]);
+    img.detect_grids()
+        .into_iter()
+        .filter_map(|g| g.decode().ok().map(|(_, text)| text))
+        .find(|t| parse_scanned(t).is_some())
+}
+
 /// The id the beacons carry: names the code without giving it away.
 pub fn lookup_id(code: &Code) -> String {
     let mut m = b"cleis/pair/v1/id".to_vec();
@@ -679,6 +693,44 @@ pub const WORDS: [&str; 256] = [
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// A QR drawn as a camera would see it: 4 px a module, a grey background, some noise, the
+    /// code off centre in a wider frame with padding at the end of each row.
+    fn frame_of(text: &str, w: usize, h: usize, stride: usize) -> Vec<u8> {
+        let q = qrcode::QrCode::new(text.as_bytes()).unwrap();
+        let n = q.width();
+        let colors = q.to_colors();
+        let mut f = vec![170u8; stride * h];
+        let (ox, oy, m) = (37, 29, 4);
+        for y in 0..h {
+            for x in 0..w {
+                let (mx, my) = ((x as isize - ox) / m, (y as isize - oy) / m);
+                let inside = x as isize >= ox && y as isize >= oy;
+                let dark = inside
+                    && (mx as usize) < n
+                    && (my as usize) < n
+                    && colors[my as usize * n + mx as usize] == qrcode::Color::Dark;
+                let noise = ((x * 7 + y * 13) % 11) as u8;
+                f[y * stride + x] = if dark { 30 + noise } else { 200 - noise };
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn qr_read_from_a_camera_frame() {
+        let c = Code([3; 10]);
+        let at: SocketAddr = "192.168.99.20:47634".parse().unwrap();
+        let text = payload(at, &c);
+        let (w, h, stride) = (320, 260, 336);
+        let f = frame_of(&text, w, h, stride);
+        assert_eq!(read_qr(&f, w, h, stride).as_deref(), Some(text.as_str()));
+        // Another QR (a web address) is not a pairing code; an empty frame reads nothing.
+        let other = frame_of("https://example-shop.com/", w, h, stride);
+        assert_eq!(read_qr(&other, w, h, stride), None);
+        assert_eq!(read_qr(&vec![128; stride * h], w, h, stride), None);
+        assert_eq!(read_qr(&f, w, h, 10), None);
+    }
 
     #[test]
     fn code_written_and_read() {

@@ -554,25 +554,83 @@ fn title(id: &'static str, text: impl Into<SharedString>) -> impl IntoElement {
         .test_support()
 }
 
-/// The first launch's camera frame (78d). The camera is not read yet on Android: a tap opens
-/// the code's box.
-pub fn camera_box(t: &crate::theme::Tokens, cx: &mut Context<MobileApp>) -> impl IntoElement {
-    div()
+/// The first launch's camera frame (78d, D-294): what the camera sees, with the four corners of
+/// the aim. Without a picture (no camera, refused, asked), a dashed frame: a tap asks again for
+/// the camera, or opens the code's box.
+pub fn camera_box(
+    scan: Option<&crate::scan::Scan>,
+    t: &crate::theme::Tokens,
+    cx: &mut Context<MobileApp>,
+) -> impl IntoElement {
+    let frame = div()
         .id("m-pair-camera")
         .mx_auto()
         .my(px(8.))
         .size(px(190.))
         .rounded(px(18.))
-        .border_2()
-        .border_dashed()
-        .border_color(t.line)
+        .overflow_hidden()
+        .relative()
         .flex()
         .items_center()
         .justify_center()
         .text_color(t.muted)
         .cursor_pointer()
-        .child(tr("Camera"))
-        .on_click(cx.listener(|this, _, window, cx| this.open_pair(window, cx)))
+        .on_click(cx.listener(|this, _, window, cx| this.scan_tapped(window, cx)));
+    let picture = scan.and_then(|s| s.image.clone());
+    let Some(picture) = picture else {
+        let label = match scan.map(|s| &s.cam) {
+            Some(crate::scan::Cam::Asking) => tr("Allow the camera"),
+            _ => tr("Camera"),
+        };
+        return frame
+            .border_2()
+            .border_dashed()
+            .border_color(t.line)
+            .child(label)
+            .test_support();
+    };
+    // The aim: an L at each corner, 26 px long, 3 px thick, inset by 14 px.
+    let corner = |top: bool, left: bool| {
+        let (len, thick, inset) = (px(26.), px(3.), px(14.));
+        let arm = |w, h| {
+            div()
+                .absolute()
+                .w(w)
+                .h(h)
+                .rounded(px(2.))
+                .bg(gpui_kit::white())
+        };
+        let mut c = div().absolute().size(len);
+        c = if top { c.top(inset) } else { c.bottom(inset) };
+        c = if left { c.left(inset) } else { c.right(inset) };
+        let h = arm(len, thick);
+        let v = arm(thick, len);
+        let (h, v) = (
+            if top { h.top_0() } else { h.bottom_0() },
+            if top { v.top_0() } else { v.bottom_0() },
+        );
+        let (h, v) = if left {
+            (h.left_0(), v.left_0())
+        } else {
+            (h.right_0(), v.right_0())
+        };
+        c.child(h).child(v)
+    };
+    frame
+        .bg(gpui_kit::black())
+        .child(
+            gpui_kit::img(picture)
+                .id("m-pair-picture")
+                .absolute()
+                .inset_0()
+                .size_full()
+                .rounded(px(18.))
+                .test_support(),
+        )
+        .child(corner(true, true))
+        .child(corner(true, false))
+        .child(corner(false, true))
+        .child(corner(false, false))
         .test_support()
 }
 
@@ -775,6 +833,16 @@ impl MobileApp {
     /// Captures (85a): `typing` (the code typed, the computer looked for), `asking` (the
     /// words), `added` (how it opens). No network.
     pub fn pair_demo(&mut self, what: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if what == "camera" {
+            // What the camera sees: a QR-like pattern on a screen (read as nothing, no network).
+            let si: crate::scan::StandIn = Default::default();
+            if let Ok(mut f) = si.lock() {
+                *f = Some(crate::scan::demo_frame());
+            }
+            self.camera_stand_in = Some(si);
+            cx.notify();
+            return;
+        }
         if what == "added" {
             self.phase = Phase::Added(Box::new(Added {
                 vault: None,

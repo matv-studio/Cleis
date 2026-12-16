@@ -279,6 +279,8 @@ pub struct MobileApp {
     pub focus: gpui_kit::FocusHandle,
     /// Where the computers' beacons are listened for (Add this phone, 85a; another in the tests).
     pub pair_port: u16,
+    /// A test's camera for "Add this phone" (D-294; the real one on Android).
+    pub camera_stand_in: Option<crate::scan::StandIn>,
     /// The cost of this phone's PIN (cheap in the tests).
     pub pin_kdf: seamline_crypto::KdfParams,
 }
@@ -319,6 +321,7 @@ impl MobileApp {
             ticker: false,
             focus: cx.focus_handle(),
             pair_port: cleis_places::pair::BEACON_PORT,
+            camera_stand_in: None,
             pin_kdf: seamline_crypto::KdfParams::default(),
         };
         me.apply_look(window, cx);
@@ -841,6 +844,7 @@ impl Render for MobileApp {
         if let Some(Sheet::OrgAsk(i)) = self.session().and_then(|s| s.sheet) {
             self.ensure_org_field(i, window, cx);
         }
+        self.follow_scan(window, cx);
         let t = self.tokens.clone();
         let (top, bottom) = safe_area();
         if window.focused(cx).is_none() {

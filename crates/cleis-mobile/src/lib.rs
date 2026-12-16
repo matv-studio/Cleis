@@ -19,6 +19,7 @@ pub mod org;
 pub mod pairing;
 pub mod phone;
 pub mod places;
+pub mod scan;
 pub mod settings;
 pub mod swipe;
 pub mod team;

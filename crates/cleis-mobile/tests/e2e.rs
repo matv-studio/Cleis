@@ -1751,3 +1751,111 @@ fn phone_added_from_a_computer(cx: &mut TestAppContext) {
         "opened with the PIN"
     );
 }
+
+/// D-294: the computer's QR read by the camera of the first screen. The frame a camera would
+/// give (grey, the QR off centre, turned), the picture shown in the camera's box, then the
+/// computer joined at the address the QR gave (no beacon needed) and the same words.
+#[gpui_kit::test]
+fn computer_qr_read_by_the_camera(cx: &mut TestAppContext) {
+    use cleis_places::pair;
+    let dir = tempfile::tempdir().unwrap();
+    let phone = dir.path().join("phone").join("vault.cleis");
+    std::fs::create_dir_all(phone.parent().unwrap()).unwrap();
+    let camera: cleis_mobile::scan::StandIn = Default::default();
+    let (h, app) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: Point::default(),
+                size: size(px(390.), px(844.)),
+            })),
+            ..Default::default()
+        };
+        let path = phone.clone();
+        let (w, app) = gpui_kit::open_window(opts, cx, move |window, cx| {
+            cx.new(|cx| MobileApp::new(path.clone(), window, cx))
+        })
+        .expect("window");
+        (w.downcast::<Root>().expect("root"), app)
+    });
+    // No beacon port in use: the address can only come from the QR.
+    let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let silent = probe.local_addr().unwrap().port();
+    app.update(cx, |a, cx| {
+        a.pair_port = silent;
+        a.camera_stand_in = Some(camera.clone());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(has(cx, h, "m-pair-camera"));
+
+    let code = pair::Code::new().unwrap();
+    let mut host = pair::Host::open(code.clone(), None).unwrap();
+    let at = std::net::SocketAddr::from(([127, 0, 0, 1], host.port()));
+    let text = pair::payload(at, &code);
+
+    // 1280 × 720 as a phone's camera gives, the QR at 6 px a module, turned like a sensor.
+    let q = qrcode::QrCode::new(text.as_bytes()).unwrap();
+    let (n, colors) = (q.width(), q.to_colors());
+    let (fw, fh, m, ox, oy) = (1280usize, 720usize, 6usize, 500usize, 160usize);
+    let mut gray = vec![180u8; fw * fh];
+    for y in 0..fh {
+        for x in 0..fw {
+            if x >= ox && y >= oy && (x - ox) / m < n && (y - oy) / m < n {
+                let i = ((y - oy) / m) * n + (x - ox) / m;
+                gray[y * fw + x] = if colors[i] == qrcode::Color::Dark {
+                    25
+                } else {
+                    215
+                };
+            }
+        }
+    }
+    *camera.lock().unwrap() = Some(cleis_mobile::scan::Frame {
+        width: fw,
+        height: fh,
+        gray,
+        rotation: 90,
+    });
+
+    let mut asked = None;
+    let mut pictured = false;
+    for _ in 0..400 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
+        pictured |= has(cx, h, "m-pair-picture");
+        if let Some(a) = host.poll("Studio PC").unwrap() {
+            asked = Some(a);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(pictured, "the camera's picture in its box");
+    let asking = asked.expect("the phone joined the computer at the QR's address");
+    let mut seen = None;
+    for _ in 0..200 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(250));
+        cx.run_until_parked();
+        seen = app.read_with(cx, |a, _| match &a.phase {
+            Phase::Welcome(w) => match &w.pair.as_ref()?.stage {
+                cleis_mobile::pairing::PairStage::Asking { words, .. } => Some(*words),
+                _ => None,
+            },
+            _ => None,
+        });
+        if seen.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(seen, Some(asking.words), "the same words");
+    let camera_off = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Welcome(w) => w.scan.is_none(),
+        _ => false,
+    });
+    assert!(camera_off, "the camera stopped once the code was read");
+    asking.refuse();
+}
