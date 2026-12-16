@@ -42,12 +42,21 @@ pub fn is_french() -> bool {
 }
 
 /// The text in the chosen language.
+/// English shown otherwise than its key (the computer's: Library is shown as Stack).
+static EN_SHOWN: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    let map: HashMap<String, String> =
+        serde_json::from_str(include_str!("../../cleis-app/i18n/en.json")).unwrap_or_default();
+    map.into_iter()
+        .map(|(k, v)| -> (&'static str, &'static str) { (k.leak(), v.leak()) })
+        .collect()
+});
+
 pub fn tr(s: &'static str) -> &'static str {
     let plain = s.split("@@").next().unwrap_or(s);
     if is_french() {
         FR.get(s).copied().unwrap_or(plain)
     } else {
-        plain
+        EN_SHOWN.get(s).copied().unwrap_or(plain)
     }
 }
 
@@ -56,7 +65,9 @@ pub fn tr_owned(s: &str) -> String {
     if is_french() {
         FR.get(s).map_or_else(|| s.to_owned(), |t| (*t).to_owned())
     } else {
-        s.to_owned()
+        EN_SHOWN
+            .get(s)
+            .map_or_else(|| s.to_owned(), |t| (*t).to_owned())
     }
 }
 

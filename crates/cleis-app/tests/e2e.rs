@@ -16953,7 +16953,16 @@ fn task_form_subtasks(cx: &mut TestAppContext) {
             w.press("enter", cx);
         });
     }
-    act(cx, h, |w, cx| w.click("form-sub-1", cx));
+    act(cx, h, |w, cx| w.click("form-sub-tick-1", cx));
+    // 16/12/2026: its text clicked, retyped in place (a typo), Enter keeps it.
+    act(cx, h, |w, cx| w.click("form-sub-0", cx));
+    assert!(window_has(cx, h, "form-sub-edit"));
+    act(cx, h, |w, cx| {
+        w.press("end", cx);
+        w.input("s", cx);
+        w.press("enter", cx);
+    });
+    assert!(!window_has(cx, h, "form-sub-edit"));
     act(cx, h, |w, cx| w.click("form-sub-del-2", cx));
     act(cx, h, |w, cx| w.click("form-sub-input", cx));
     act(cx, h, |w, cx| w.input("Grid", cx));
@@ -16972,7 +16981,7 @@ fn task_form_subtasks(cx: &mut TestAppContext) {
             .iter()
             .map(|x| (x.title.as_str(), x.done))
             .collect();
-        assert_eq!(subs, [("Sitemap", false), ("Hero", true), ("Grid", false)]);
+        assert_eq!(subs, [("Sitemaps", false), ("Hero", true), ("Grid", false)]);
     });
 }
 

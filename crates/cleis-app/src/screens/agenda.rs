@@ -468,6 +468,9 @@ pub struct WorkForm {
     /// Mockup 72a: a task's subtasks, written with it; the box of the next one (Enter adds it).
     pub subtasks: Vec<Subtask>,
     pub sub_box: Entity<InputState>,
+    /// 16/12/2026 (user's request): the subtask being retyped (its text clicked), its box.
+    pub sub_edit: Option<(usize, Entity<InputState>)>,
+    _sub_edit: Option<Subscription>,
     /// Mockup 81c-A: opened from a line of the card, not drawn as a dialog.
     pub inline: Option<Line>,
     _subs: Vec<Subscription>,
@@ -7512,15 +7515,45 @@ pub fn form_dialog(
                     .rounded(RADIUS_SM)
                     .cursor_pointer()
                     .hover(|d| d.bg(t.surface_hover))
-                    .child(crate::ui::tick_box(t, on))
+                    // 16/12/2026 (user's request): the box ticks it, its text is retyped.
                     .child(
                         div()
+                            .id(SharedString::from(format!("form-sub-tick-{i}")))
+                            .child(crate::ui::tick_box(t, on))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(x) = this
+                                    .session()
+                                    .and_then(|s| s.agenda.form.as_mut())
+                                    .and_then(|f| f.subtasks.get_mut(i))
+                                {
+                                    x.done = !x.done;
+                                }
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
+                    .child(match f.sub_edit.as_ref().filter(|(at, _)| *at == i) {
+                        Some((_, b)) => div()
+                            .flex_1()
+                            .min_w_0()
+                            .ml(px(-10.))
+                            .child(
+                                Input::new(b)
+                                    .id("form-sub-edit")
+                                    .appearance(false)
+                                    .text_size(TEXT_MD),
+                            )
+                            .into_any_element(),
+                        None => div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
+                            .cursor_text()
                             .when(on, |d| d.line_through().text_color(t.text_muted))
-                            .child(st.title.clone()),
-                    )
+                            .child(st.title.clone())
+                            .into_any_element(),
+                    })
                     .child(
                         icon_button(
                             SharedString::from(format!("form-sub-del-{i}")),
@@ -7540,15 +7573,8 @@ pub fn form_dialog(
                         }))
                         .test_support(),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(x) = this
-                            .session()
-                            .and_then(|s| s.agenda.form.as_mut())
-                            .and_then(|f| f.subtasks.get_mut(i))
-                        {
-                            x.done = !x.done;
-                        }
-                        cx.notify();
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.form_edit_subtask(i, window, cx);
                     }))
                     .test_support(),
             );
@@ -8215,6 +8241,8 @@ impl CleisApp {
                 private: e.private,
                 subtasks: vec![],
                 sub_box,
+                sub_edit: None,
+                _sub_edit: None,
                 inline: None,
                 _subs: subs,
             },
@@ -8253,6 +8281,8 @@ impl CleisApp {
                 private: false,
                 subtasks: k.subtasks.clone(),
                 sub_box,
+                sub_edit: None,
+                _sub_edit: None,
                 inline: None,
                 _subs: subs,
             },
@@ -8291,6 +8321,8 @@ impl CleisApp {
                 private: false,
                 subtasks: vec![],
                 sub_box,
+                sub_edit: None,
+                _sub_edit: None,
                 inline: None,
                 _subs: subs,
             },
@@ -8846,6 +8878,7 @@ impl CleisApp {
     /// The form saved; `window` gives the keyboard back (none from a click beside a line of the
     /// card, mockup 81c-A).
     pub fn save_form_in(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.form_commit_subtask(cx);
         // Where it goes: the organization of the members chosen (or the one shown, for Team).
         let (shared_org, need) = {
             let Some(s) = self.session() else { return };
@@ -9413,6 +9446,55 @@ impl CleisApp {
     }
 
     /// Mockup 72a: Enter in the form's subtask box adds it under the others; the box stays.
+    /// A subtask's text clicked: retyped in place; Enter or leaving the box keeps it.
+    pub fn form_edit_subtask(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.form_commit_subtask(cx);
+        let Some(text) = self
+            .session()
+            .and_then(|s| s.agenda.form.as_ref())
+            .and_then(|f| f.subtasks.get(i))
+            .map(|x| x.title.clone())
+        else {
+            return;
+        };
+        let b = cx.new(|cx| InputState::new(window, cx));
+        b.update(cx, |st, cx| {
+            st.set_value(text, window, cx);
+            st.focus(window, cx);
+        });
+        let sub = cx.subscribe_in(&b, window, |this: &mut CleisApp, _, ev, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.form_commit_subtask(cx);
+            }
+        });
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            f.sub_edit = Some((i, b));
+            f._sub_edit = Some(sub);
+        }
+        cx.notify();
+    }
+
+    /// The subtask being retyped kept (left empty: its former text).
+    pub fn form_commit_subtask(&mut self, cx: &mut Context<Self>) {
+        let Some((i, b)) = self
+            .session()
+            .and_then(|s| s.agenda.form.as_mut())
+            .and_then(|f| f.sub_edit.take())
+        else {
+            return;
+        };
+        let text = b.read(cx).value().trim().to_string();
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            f._sub_edit = None;
+            if let Some(x) = f.subtasks.get_mut(i)
+                && !text.is_empty()
+            {
+                x.title = text;
+            }
+        }
+        cx.notify();
+    }
+
     fn form_add_subtask(
         &mut self,
         st: Entity<InputState>,

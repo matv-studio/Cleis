@@ -19,6 +19,16 @@ static FR: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         .collect()
 });
 
+/// 16/12/2026: English shown otherwise than its key (Library is shown as Stack; the keys,
+/// ids and records keep their names).
+static EN_SHOWN: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    let map: HashMap<String, String> =
+        serde_json::from_str(include_str!("../i18n/en.json")).unwrap_or_default();
+    map.into_iter()
+        .map(|(k, v)| -> (&'static str, &'static str) { (k.leak(), v.leak()) })
+        .collect()
+});
+
 /// Languages offered: `(tag, name in that language)`.
 pub const LANGUAGES: [(&str, &str); 2] = [("en", "English"), ("fr", "Français")];
 
@@ -71,7 +81,7 @@ pub fn tr(s: &'static str) -> &'static str {
     if is_french() {
         FR.get(s).copied().unwrap_or(plain)
     } else {
-        plain
+        EN_SHOWN.get(s).copied().unwrap_or(plain)
     }
 }
 
@@ -82,14 +92,16 @@ pub fn tr_owned(s: &str) -> String {
         FR.get(s)
             .map_or_else(|| plain.to_owned(), |t| (*t).to_owned())
     } else {
-        plain.to_owned()
+        EN_SHOWN
+            .get(s)
+            .map_or_else(|| plain.to_owned(), |t| (*t).to_owned())
     }
 }
 
 /// French text → its English key (the first one, when two keys share a translation).
 static EN: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     let mut m = HashMap::new();
-    for (k, v) in FR.iter() {
+    for (k, v) in FR.iter().chain(EN_SHOWN.iter()) {
         m.entry(*v).or_insert(k.split("@@").next().unwrap_or(k));
     }
     m

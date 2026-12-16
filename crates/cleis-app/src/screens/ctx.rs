@@ -650,11 +650,13 @@ fn lib_menu(
                 Box::new(move |this, _, cx| this.trash_page(p, cx)),
                 cx,
             );
+            r.tall(row.child(switch_btn(cx)), 38.);
+            r.sep();
         } else {
-            row = row.child(div().flex_1());
+            // 16/12/2026: right-clicked beside the pages, no icon to put in the row (it stood
+            // empty above the menu): its heading, as extended.
+            r.head("Add in this page", Some(switch_btn(cx)));
         }
-        r.tall(row.child(switch_btn(cx)), 38.);
-        r.sep();
     } else {
         r.head("Add in this page", Some(switch_btn(cx)));
     }
@@ -955,14 +957,27 @@ fn lib_menu(
             ));
         }
     }
-    // The menu changes between extended and reduced: it fades into its new form.
+    // The menu changes between extended and reduced: it fades into its new form, its card
+    // growing or shrinking to its new height (16/12/2026, user's request).
+    let h = r.y + PAD;
+    let way = s.library.wide_moves.track("cx-lib-menu", [h, 0.]);
+    let grows = way.0[0] != way.1[0];
+    let card = std::mem::replace(&mut r.menu, div()).when(grows, |d| d.overflow_hidden());
     r.menu = div().child(crate::ui::fade_in(
         if compact {
             "cx-lib-menu-b"
         } else {
             "cx-lib-menu-a"
         },
-        std::mem::replace(&mut r.menu, div()),
+        div().child(crate::ui::move_to(
+            "cx-lib-menu",
+            card,
+            way,
+            move |d, y, _| {
+                // Its own height once there (what was counted may round).
+                if (y - h).abs() < 0.5 { d } else { d.h(px(y)) }
+            },
+        )),
     ));
     if sub == Some(Sub::Upload)
         && let Some(y) = upload_y
