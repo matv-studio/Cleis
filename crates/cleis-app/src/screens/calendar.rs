@@ -170,6 +170,9 @@ pub fn render(
         .filter(|_| cal.target == CalTarget::Work);
     let task_form = work.is_some_and(|f| f.kind == super::agenda::FormKind::Task);
     let span = work.and_then(|f| Some((f.day?, f.until?)));
+    // Mockup 81c-A (16/12/2026): the box the next day picked fills, outlined.
+    let picking_end = work.is_some_and(|f| f.picking_end);
+    let start_day = work.and_then(|f| f.day);
     let as_day = |d: NaiveDate| cleis_core::work::days(d.year() as i64, d.month(), d.day());
     let first = NaiveDate::from_ymd_opt(cal.year, cal.month, 1).unwrap_or(now);
     let next = first + Months::new(1);
@@ -249,7 +252,8 @@ pub fn render(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded_full()
+                        .when(!task_form, |d| d.rounded_full())
+                        .when(task_form, |d| d.rounded(RADIUS_SM))
                         .cursor_pointer()
                         .text_size(TEXT_SM)
                         .when(on, |d| d.bg(t.primary).text_color(t.primary_ink))
@@ -285,11 +289,50 @@ pub fn render(
             }))
             .test_support()
     };
+    // Mockup 81c-A: a task's start and end in two boxes above the month.
+    let date_box =
+        |id: &'static str, text: String, on: bool, end: bool, cx: &mut Context<CleisApp>| {
+            div()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .px(px(9.))
+                .rounded(RADIUS_SM)
+                .border_1()
+                .border_color(if on { t.focus } else { t.line_strong })
+                .when(on, |d| d.bg(t.accent_soft))
+                .cursor_pointer()
+                .child(icon("calendar", 12., t.text_muted))
+                .child(div().flex_1().min_w_0().truncate().child(text))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.form_pick_end(end, cx)
+                }))
+                .test_support()
+        };
+    let boxes = task_form.then(|| {
+        let start = start_day.map_or_else(|| tr("Start").to_owned(), super::agenda::short_date);
+        let end = span.map_or_else(
+            || tr("End date").to_owned(),
+            |(_, e)| super::agenda::short_date(e),
+        );
+        div()
+            .flex()
+            .gap(px(8.))
+            .pb(px(4.))
+            .child(date_box("cal-start-box", start, !picking_end, false, cx))
+            .child(date_box("cal-end-box", end, picking_end, true, cx))
+    });
     menu_box(t)
         .id("calendar")
         .w(px(WIDTH))
         .p(px(8.))
         .gap(px(4.))
+        .children(boxes)
         .child(
             div()
                 .flex()
@@ -329,25 +372,23 @@ pub fn render(
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                // 07/12/2026: a task's End date, as Notion does (start, then end).
-                .when(task_form, |d| {
-                    let on = span.is_some();
+                // Mockup 81c-A: a task over several days says how many; its end taken off.
+                .when_some(span.filter(|_| task_form), |d, (a, b)| {
+                    let n = (b - a + 1).max(1) as usize;
                     d.child(
                         div()
-                            .id("cal-end-date")
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
                             .px(px(6.))
-                            .h(px(28.))
-                            .rounded(RADIUS_SM)
-                            .cursor_pointer()
-                            .hover(|d| d.bg(t.surface_hover))
-                            .child(crate::ui::switch("cal-end-switch", t, on))
-                            .child(tr("End date"))
-                            .tooltip(tip(tr(
-                                "A start and an end: pick the first day, then the last",
-                            )))
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(crate::trf!(
+                                "Duration · {}",
+                                crate::i18n::plural(n, "{} day", "{} days")
+                            )),
+                    )
+                    .child(
+                        button("cal-end-date", t, BtnKind::Ghost, true)
+                            .child(tr("No end"))
+                            .tooltip(tip(tr("One day only")))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.form_end_toggle(cx)

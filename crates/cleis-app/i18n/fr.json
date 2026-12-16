@@ -1,4 +1,8 @@
 {
+  "Duration · {}": "Durée · {}",
+  "{} day": "{} jour",
+  "No end": "Sans fin",
+  "One day only": "Un seul jour",
   "Library home": "Accueil du Carnet",
   "Forget {}?": "Oublier {} ?",
   "At its next sync it signs out, closes the vault and erases it there": "À sa prochaine synchronisation, il se déconnecte, ferme le coffre et l'y efface",

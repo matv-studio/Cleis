@@ -8828,6 +8828,15 @@ impl CleisApp {
                         // The start picked again: a task of one day, the menu stays for its end.
                         f.until = Some(d);
                         keep = true;
+                    } else if !f.picking_end {
+                        // Mockup 81c-A: the start box: a new start, the end kept when after it;
+                        // the end box comes next.
+                        f.day = Some(d);
+                        if f.until.is_some_and(|e| e < d) {
+                            f.until = Some(d);
+                        }
+                        f.picking_end = true;
+                        keep = true;
                     } else {
                         f.day = Some(d);
                         f.until = Some(d);
@@ -8851,6 +8860,23 @@ impl CleisApp {
 
     /// End date in a task's date menu (07/12/2026): on, the day chosen is its start and the next
     /// later day picked its end (10/12/2026).
+    /// Mockup 81c-A: the start or the end box chosen; the end box on a task of one day starts
+    /// its span (the day chosen is the start, the next one picked its end).
+    pub fn form_pick_end(&mut self, end: bool, cx: &mut Context<Self>) {
+        let without_end = self
+            .session()
+            .and_then(|s| s.agenda.form.as_ref())
+            .is_some_and(|f| f.until.is_none());
+        if end && without_end {
+            self.form_end_toggle(cx);
+            return;
+        }
+        if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
+            f.picking_end = end && f.until.is_some();
+        }
+        cx.notify();
+    }
+
     pub fn form_end_toggle(&mut self, cx: &mut Context<Self>) {
         if let Some(f) = self.session().and_then(|s| s.agenda.form.as_mut()) {
             if f.until.is_some() {

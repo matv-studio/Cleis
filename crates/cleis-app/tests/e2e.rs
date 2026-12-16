@@ -13072,17 +13072,22 @@ fn task_end_date_in_the_date_menu(cx: &mut TestAppContext) {
         w.input("Grade the teaser", cx);
     });
     act(cx, h, |w, cx| w.click("form-date", cx));
-    assert!(window_has(cx, h, "cal-end-date"));
+    // Mockup 81c-A (16/12/2026): the start and the end in two boxes above the month.
+    assert!(window_has(cx, h, "cal-start-box") && window_has(cx, h, "cal-end-box"));
     assert!(!window_has(cx, h, "cal-month"), "no +1 month in the form");
-    act(cx, h, |w, cx| w.click("cal-end-date", cx));
+    act(cx, h, |w, cx| w.click("cal-end-box", cx));
     let (y, m) = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let c = s.calendar.as_ref().unwrap();
         (c.year, c.month)
     });
     act(cx, h, |w, cx| w.click(format!("cal-{y:04}-{m:02}-10"), cx));
-    assert!(window_has(cx, h, "cal-end-date"), "still open for the end");
+    assert!(window_has(cx, h, "cal-end-box"), "still open for the end");
     act(cx, h, |w, cx| w.click(format!("cal-{y:04}-{m:02}-13"), cx));
+    // Closed once the end is picked; opened again, No end takes it off.
+    act(cx, h, |w, cx| w.click("form-date", cx));
+    assert!(window_has(cx, h, "cal-end-date"));
+    act(cx, h, |w, cx| w.click("form-date", cx));
     act(cx, h, |w, cx| w.click("form-save", cx));
     let k = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
