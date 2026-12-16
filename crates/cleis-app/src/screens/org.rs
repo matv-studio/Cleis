@@ -5969,6 +5969,13 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             }
         }
         // Mockup 84f: an account's contacts read and written, all its folders.
+        // Mockup 84g: My calendar and Team planning go away.
+        "transfer" => {
+            if let Some(s) = app.session() {
+                s.agenda.transfer.settled = true;
+                s.agenda.transfer.later = false;
+            }
+        }
         "acc-contacts" => {
             let acc = "camille.martin@example-studio.com";
             let pv = cleis_core::outside::Provider::Microsoft;

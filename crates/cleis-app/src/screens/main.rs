@@ -35,6 +35,7 @@ pub fn render(
     app.watch_toast(cx);
     app.ensure_mail_check(cx);
     app.erase_if_forgotten(window, cx);
+    app.transfer_settle_empty(cx);
     app.ensure_editor(window, cx);
     app.ensure_contact_editor(window, cx);
     app.ensure_org_inputs(window, cx);
@@ -579,6 +580,9 @@ pub fn render(
         )
         .when_some(super::outside::subscribe_dialog(s, &t, cx), |d, dlg| {
             d.child(dlg)
+        })
+        .when_some(super::transfer::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-transfer", dlg))
         })
         .when_some(super::accounts::use_for_dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-use-for", dlg))

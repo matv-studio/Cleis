@@ -190,6 +190,8 @@ pub struct AgendaUi {
     pub pane: std::cell::RefCell<Option<Pane>>,
     pub pane_w: std::cell::Cell<f32>,
     pub pane_flash: Option<(String, std::time::Instant)>,
+    /// Mockup 84g: My calendar's and Team planning's transfer.
+    pub transfer: super::transfer::TransferUi,
 }
 
 /// Mockup 84c: one pane of Split view.
@@ -1228,6 +1230,15 @@ pub(super) fn shown<'a>(s: &'a Session) -> Shown<'a> {
         out.events.clear();
         out.mirrors.retain(|(i, _)| i.is_task());
     }
+    // Mockup 84g: a Cleis calendar unticked.
+    let off = &s.prefs.calendar.cleis_off;
+    if !off.is_empty() {
+        out.events.retain(|e| {
+            e.outside.is_some()
+                || super::agenda_org::is_calendar(&s.agenda, e.space)
+                || !off.contains(e.cal.as_deref().unwrap_or(""))
+        });
+    }
     // Mockup 84c: the pane being drawn keeps its own.
     if let Some(pane) = s.agenda.pane.borrow().as_ref() {
         let (me, others) = pane_people(s, pane);
@@ -1719,6 +1730,8 @@ pub enum MoveTarget {
     Org(String),
     /// A calendar of an account (its key in Settings › Calendar).
     Outside(String),
+    /// Mockup 84g: a Cleis calendar after the first (its id).
+    Cleis(String),
 }
 
 impl MoveTarget {
@@ -1728,6 +1741,7 @@ impl MoveTarget {
             MoveTarget::Mine => "mine".into(),
             MoveTarget::Org(k) => format!("org-{k}"),
             MoveTarget::Outside(k) => format!("out-{k}"),
+            MoveTarget::Cleis(k) => format!("cleis-{k}"),
         }
     }
 }
@@ -1740,16 +1754,13 @@ pub fn move_targets(
     event: bool,
 ) -> Vec<(MoveTarget, String, Option<String>, Option<gpui_kit::Hsla>)> {
     let mut v = Vec::new();
-    if !s.prefs.calendar.no_local {
-        v.push((MoveTarget::Mine, tr("My calendar").to_owned(), None, None));
-    }
-    for o in s.all_orgs() {
-        v.push((
-            MoveTarget::Org(o.m.key()),
-            format!("{} — {}", tr("Team Planning"), o.m.name),
-            None,
-            None,
-        ));
+    // Mockup 84g: the Cleis calendars; no Team Planning any more.
+    for (key, name) in cleis_choices(s) {
+        let target = match key {
+            None => MoveTarget::Mine,
+            Some(k) => MoveTarget::Cleis(k.trim_start_matches("cleis:").to_owned()),
+        };
+        v.push((target, name, None, None));
     }
     if event {
         for c in s
@@ -1772,16 +1783,27 @@ pub fn move_targets(
 
 /// Mockup 66c: the calendar a card is in.
 pub fn target_of(s: &Session, event: Option<EventId>, task: Option<TaskId>) -> Option<MoveTarget> {
-    let (space, outside) = match (event, task) {
+    let (space, outside, cal) = match (event, task) {
         (Some(id), _) => {
             let e = s.agenda.events.iter().find(|e| e.id == id)?;
-            (e.space, e.outside.as_ref().map(|r| r.calendar.clone()))
+            (
+                e.space,
+                e.outside.as_ref().map(|r| r.calendar.clone()),
+                e.cal.clone(),
+            )
         }
-        (_, Some(id)) => (s.agenda.tasks.iter().find(|k| k.id == id)?.space, None),
+        (_, Some(id)) => (
+            s.agenda.tasks.iter().find(|k| k.id == id)?.space,
+            None,
+            None,
+        ),
         _ => return None,
     };
     if let Some(k) = outside {
         return Some(MoveTarget::Outside(k));
+    }
+    if let Some(c) = cal {
+        return Some(MoveTarget::Cleis(c));
     }
     if super::agenda_org::is_calendar(&s.agenda, space) {
         return s.org_of(space).map(|o| MoveTarget::Org(o.m.key()));
@@ -1847,6 +1869,10 @@ impl CleisApp {
                         teams: false,
                         ..Default::default()
                     }),
+                    _ => None,
+                };
+                e.cal = match &to {
+                    MoveTarget::Cleis(k) => Some(k.clone()),
                     _ => None,
                 };
                 // Its replies stay with the old one (a new meeting elsewhere).
@@ -1919,6 +1945,34 @@ impl CleisApp {
     }
 }
 
+/// Mockup 84g: the first Cleis calendar's name: "My calendar" until its transfer is settled,
+/// then the name given to it ("Cleis calendar" by default).
+pub fn cleis_main_name(s: &Session) -> String {
+    let p = &s.prefs.calendar;
+    if !p.moved {
+        return tr("My calendar").to_owned();
+    }
+    if p.cleis_name.trim().is_empty() {
+        tr("Cleis calendar").to_owned()
+    } else {
+        p.cleis_name.clone()
+    }
+}
+
+/// Mockup 84g: the Cleis calendars, as the form's keys: `None` the first (while there is
+/// one), `cleis:<id>` the others; with their names.
+pub fn cleis_choices(s: &Session) -> Vec<(Option<String>, String)> {
+    let p = &s.prefs.calendar;
+    let mut v = vec![];
+    if !p.no_local {
+        v.push((None, cleis_main_name(s)));
+    }
+    for c in &p.cleis {
+        v.push((Some(format!("cleis:{}", c.id)), c.name.clone()));
+    }
+    v
+}
+
 /// The first calendar of an account that takes new events, used in Cleis.
 fn first_writable(s: &Session) -> Option<String> {
     s.prefs
@@ -1932,9 +1986,12 @@ fn first_writable(s: &Session) -> Option<String> {
 /// Mockup 66a: somewhere to write a new event (or task): the local calendar, an
 /// organization's, or (an event) a calendar of an account.
 pub fn can_write(s: &Session, kind: FormKind) -> bool {
-    !s.prefs.calendar.no_local
+    // Mockup 84g: tasks live in Cleis (a copy goes to the calendar marked Default).
+    kind == FormKind::Task
+        || !s.prefs.calendar.no_local
+        || !s.prefs.calendar.cleis.is_empty()
         || s.org.is_some()
-        || (kind == FormKind::Event && first_writable(s).is_some())
+        || first_writable(s).is_some()
 }
 
 /// Mockup 66a: no calendar at all yet (no local one, no organization, nothing connected).
@@ -3022,7 +3079,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let has_search = s.agenda.search.is_some();
     // Mockup 66b: the filter in place of Weekends; the two side buttons kept (07/12/2026).
     // + New (mockup 84a) is in the bar too.
-    let fixed = 24. + 36. + 36. + (txt("Today") + 32.) + 72. + (txt("Month") + 44.) + 8. * 8. + 96.;
+    let fixed = 24. + 36. + 36. + (txt("Today") + 32.) + 72. + (txt("Month") + 64.) + 8. * 8. + 96.;
     let views_full = seg(&["Planning", "Team"]);
     let views_icons = 70.;
     let weekends_full = 36.;
@@ -3050,7 +3107,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     // (the filter, the spans, the views and the panel's button); else after the arrows.
     let right_w = 36.
         + 96.
-        + (txt("Month") + 44.)
+        + (txt("Month") + 64.)
         + if icons_only { views_icons } else { views_full }
         + 36.
         + 3. * 8.;
@@ -8649,27 +8706,22 @@ impl CleisApp {
         s.agenda.new_menu = false;
         s.calendar = None;
         // A new event goes where Settings › Calendar says (D-163), when that calendar is kept.
-        let new_in = s.prefs.calendar.new_in.clone().filter(|k| {
-            s.prefs
-                .calendar
-                .outside
-                .iter()
-                .any(|c| &c.key == k && c.writable())
-        });
-        // Mockup 66a: without a local calendar nor an organization, the first calendar of an
-        // account that takes new events.
-        let new_in = new_in.or_else(|| {
-            (s.prefs.calendar.no_local && s.org.is_none())
-                .then(|| first_writable(s))
-                .flatten()
-        });
+        // Mockup 84f: a new event goes to the calendar marked Default (an account's, a Cleis
+        // calendar), when that calendar is kept.
+        let new_in = crate::outlook::default_calendar(s);
         let wide = text.as_ref().is_some_and(|(_, n)| !n.is_empty());
         // D-203 (mockups 65): as Google does, a new one is written in the organization shown
         // and appears for each person concerned; with My calendar shown alone (65b), in My
         // calendar, shared as its settings say.
+        // Mockup 84g: not once its Team Planning is moved, nor when Default is a calendar of
+        // an account or another Cleis calendar.
         let new_org = match s.agenda.solo {
             Some(Solo::Mine) => None,
-            _ => s.org.as_ref().map(|o| o.m.key()),
+            _ => s
+                .org
+                .as_ref()
+                .map(|o| o.m.key())
+                .filter(|k| !s.prefs.calendar.team_moved.contains(k) && new_in.is_none()),
         };
         let f = match (&event, &task) {
             (Some(e), _) => WorkForm {
@@ -8704,7 +8756,11 @@ impl CleisApp {
                 page: e.page,
                 link_block: None,
                 require_when: false,
-                outside: e.outside.as_ref().map(|r| r.calendar.clone()),
+                outside: e
+                    .outside
+                    .as_ref()
+                    .map(|r| r.calendar.clone())
+                    .or_else(|| e.cal.as_ref().map(|c| format!("cleis:{c}"))),
                 teams: e.outside.as_ref().is_some_and(|r| r.teams),
                 cal: s.org_of(e.space).map(|o| o.m.key()),
                 private: e.private,
@@ -9522,7 +9578,14 @@ impl CleisApp {
                 e.page = page;
                 e.updated = now;
                 // An Outlook calendar chosen: sent at the next reading (D-163).
+                // Mockup 84g: a Cleis calendar after the first.
+                e.cal = f
+                    .outside
+                    .as_deref()
+                    .and_then(|k| k.strip_prefix("cleis:"))
+                    .map(str::to_owned);
                 match (&f.outside, e.outside.as_mut()) {
+                    (Some(k), _) if k.starts_with("cleis:") => e.outside = None,
                     (Some(k), Some(r)) if r.calendar == *k => r.teams = f.teams,
                     (Some(k), _) => {
                         e.outside = Some(cleis_core::outside::OutsideRef {
@@ -9620,11 +9683,8 @@ impl CleisApp {
                         FormKind::Event => "event",
                     }
                     .into();
-                    // 03/12/2026: the calendar a new event went to is the next one's default
-                    // (the same choice as Settings › Calendar › New events).
-                    if f.kind == FormKind::Event {
-                        s.prefs.calendar.new_in = f.outside.clone();
-                    }
+                    // Mockup 84f: the calendar marked Default stays the next one's (moved by
+                    // its chip in Settings, not by an event written elsewhere once).
                     let _ = s.vault.set_preferences(&mut s.prefs);
                 }
                 if let Some((e, k)) = moved_from {
@@ -10344,47 +10404,7 @@ impl CleisApp {
 /// Mockup Settings-Calendar, what lot 1 holds: the week (weekends, a task's duration) and the
 /// layers From Cleis. The organization's calendar and other calendars come with lot 2.
 pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    use cleis_core::work::Share;
     let p = &s.prefs.calendar;
-    let toggle_row = |id: &'static str,
-                      ico: Option<&'static str>,
-                      label: &'static str,
-                      on: bool,
-                      first: bool,
-                      f: fn(&mut cleis_core::settings::CalendarPrefs),
-                      cx: &mut Context<CleisApp>| {
-        row(t, first)
-            .when_some(ico, |d, i| d.child(icon(i, 14., t.text_muted)))
-            .child(div().flex_1().min_w_0().child(tr(label)))
-            .child(
-                switch(id, t, on)
-                    .on_click(cx.listener(move |this, _, _, cx| this.calendar_prefs(f, cx)))
-                    .test_support(),
-            )
-    };
-    let shares = [
-        (Share::Members, "Members"),
-        (Share::Busy, "Busy times only"),
-        (Share::Nobody, "Nobody"),
-    ];
-    let mut share = SegBox::new("set-share");
-    for (i, (v, label)) in shares.into_iter().enumerate() {
-        share = share.opt(
-            seg_button(
-                ["set-share-members", "set-share-busy", "set-share-nobody"][i],
-                t,
-                label,
-                p.share == v,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.calendar_prefs_with(move |p| p.share = v, cx);
-                this.publish_mirrors(cx);
-            }))
-            .test_support(),
-            p.share == v,
-        );
-    }
-    let share = share.build(t);
     let mut outs = super::outside::settings_sections(s, t, cx);
     div()
         .flex()
@@ -10397,41 +10417,11 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                 .font_weight(W_STRONG)
                 .child(tr("Calendar")),
         )
-        // D-249: Week beside the way to the accounts (small cards two by two).
-        .child({
-            let week = section(t).child(section_title(t, "Week")).child(toggle_row(
-                "set-weekends",
-                None,
-                "Show weekends",
-                p.weekends,
-                true,
-                |p| p.weekends = !p.weekends,
-                cx,
-            ));
-            match outs.is_empty() {
-                true => week,
-                false => crate::ui::two(week, outs.remove(0)),
-            }
-        })
-        .when(s.org.is_some(), |d| {
-            d.child(
-                section(t)
-                    .child(section_title(t, "My calendar on other screens"))
-                    .child(
-                        row(t, true)
-                            .child(
-                                div()
-                                    .id("set-share-label")
-                                    .flex_1()
-                                    .child(tr("Who can show it"))
-                                    .tooltip(tip(tr(
-                                        "Members tick you under People; private events stay hidden",
-                                    ))),
-                            )
-                            .child(share),
-                    ),
-            )
-        })
+        // Mockup 84f: the accounts and the Cleis calendars first, a whole card.
+        .children((!outs.is_empty()).then(|| outs.remove(0)))
+        // 16/12/2026 (user's request): the weekends from the calendar's filter only.
+        // 16/12/2026 (user's request): what members see of a calendar is set from its
+        // right-click in the calendar only, not here.
         .child({
             // Off here: out of the sidebar's list and of the calendar (30/11/2026).
             let layer = |id: String,

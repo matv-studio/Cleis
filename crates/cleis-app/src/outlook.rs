@@ -135,6 +135,13 @@ pub fn default_calendar(s: &Session) -> Option<String> {
     {
         return Some(k.clone());
     }
+    // Mockup 84g: another Cleis calendar.
+    if let Some(k) = &p.new_in
+        && let Some(id) = k.strip_prefix("cleis:")
+        && p.cleis.iter().any(|c| c.id == id)
+    {
+        return Some(k.clone());
+    }
     if !p.no_local {
         return None;
     }

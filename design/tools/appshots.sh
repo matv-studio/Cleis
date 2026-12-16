@@ -326,6 +326,8 @@ for theme in ${THEMES:-dark}; do
   shot "cal-span-scale-$theme" --demo --unlocked --tab calendar --menu cal-span-scale --theme $theme
   shot "cal-split-$theme" --demo --unlocked --tab calendar --cal split --theme $theme
   shot "cal-split-group-$theme" --demo --unlocked --tab calendar --cal split-group --theme $theme
+  # Mockup 84g: the transfer of My calendar and Team planning.
+  shot "cal-transfer-$theme" --demo --unlocked --tab calendar --menu transfer --theme $theme
   shot "cal-hours-swept-$theme" --demo --unlocked --tab calendar --cal day-hours --menu hours-swept --theme $theme
   shot "cal-week-hours-$theme" --demo --unlocked --tab calendar --cal week-hours --theme $theme
   shot "cal-none-$theme" --demo --unlocked --no-org --tab calendar --menu cal-none --theme $theme

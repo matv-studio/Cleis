@@ -239,6 +239,9 @@ pub struct Event {
     /// calendar"), the key of that calendar: never written to an account (it is there already).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
+    /// Mockup 84g: the Cleis calendar it is in, when not the first one (`CleisCal::id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cal: Option<String>,
     /// Mockup 70f: the activity of the project it is (an id of Billing's catalog), and whether
     /// its time is left out of the project.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -278,6 +281,7 @@ impl Default for Event {
             outside: None,
             copy: None,
             kept: None,
+            cal: None,
             activity: None,
             uncounted: false,
             place: String::new(),

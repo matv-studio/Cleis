@@ -513,6 +513,15 @@ impl LibraryPrefs {
     }
 }
 
+/// Mockup 84g: a Cleis calendar after the first (its events carry `Event::cal`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CleisCal {
+    pub id: String,
+    pub name: String,
+    pub colour: crate::work::Colour,
+}
+
 /// What the calendar shows (Settings › Calendar, the Calendar tab's sidebar).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -562,6 +571,15 @@ pub struct CalendarPrefs {
     pub split: String,
     /// Mockup 84c: the hours' scale in minutes (15, 30 or 60; 0: 30).
     pub scale: u16,
+    /// Mockup 84g: the Cleis calendars after the first (kept in the vault, like an account's),
+    /// the first one's name (empty: "Cleis calendar"), those unticked (`""`: the first), and
+    /// whether My calendar's and Team planning's transfer is done (My calendar) or which
+    /// organizations' events I made were moved.
+    pub cleis: Vec<CleisCal>,
+    pub cleis_name: String,
+    pub cleis_off: std::collections::BTreeSet<String>,
+    pub moved: bool,
+    pub team_moved: std::collections::BTreeSet<String>,
     /// The events hidden from the days (the filter's Events unticked, 07/12/2026).
     #[serde(default)]
     pub no_events: bool,
@@ -614,6 +632,11 @@ impl Default for CalendarPrefs {
             no_tasks: false,
             split: String::new(),
             scale: 30,
+            cleis: Vec::new(),
+            cleis_name: String::new(),
+            cleis_off: Default::default(),
+            moved: false,
+            team_moved: Default::default(),
             no_events: false,
             no_local: false,
             outside: Vec::new(),

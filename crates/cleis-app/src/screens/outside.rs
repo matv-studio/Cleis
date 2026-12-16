@@ -557,93 +557,232 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     let p = &s.prefs.calendar;
     let mut out = vec![];
 
-    // Lot 74 (D-249): the accounts are on Settings › Accounts; here, a way there.
-    let n = super::accounts::cards(s)
-        .iter()
-        .filter(|c| c.calendar)
-        .count();
-    let mut sec = section(t).child(section_title(t, "Accounts")).child(
-        row(t, true)
-            .child(div().flex_1().text_color(t.text_muted).child(if n == 0 {
-                tr("No account connected").to_owned()
-            } else {
-                crate::i18n::plural(n, "{} account connected", "{} accounts connected")
-            }))
-            .child(
-                button("cal-accounts-open", t, BtnKind::Default, true)
-                    .child(tr("Open Accounts"))
-                    .child(icon("arrowR", 12., t.text_muted))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.go_to_page(super::accounts::PAGE, cx)),
-                    )
-                    .test_support(),
-            ),
-    );
-    // Where new events go: my calendar or a calendar of an account one can write to.
-    let writable: Vec<&OutsideCal> = p.outside.iter().filter(|c| c.writable()).collect();
-    if !writable.is_empty() {
-        let current = p
-            .new_in
-            .as_ref()
-            .and_then(|k| writable.iter().find(|c| &c.key == k))
-            .map(|c| c.label().to_owned())
-            .unwrap_or_else(|| tr("My calendar").to_owned());
-        let open = s.agenda.out_menu == Some(OutMenu::NewIn);
-        let mut m = menu_box(t).relative().w(px(240.));
-        let mut choices: Vec<(Option<String>, String)> = vec![(None, tr("My calendar").to_owned())];
-        choices.extend(writable.iter().map(|c| {
-            (
-                Some(c.key.clone()),
-                format!("{} › {}", tr(kind_label(c)), c.label()),
-            )
-        }));
-        for (i, (key, label)) in choices.into_iter().enumerate() {
-            let on = p.new_in == key;
-            m = m.child(
-                menu_item(
-                    format!("set-newin-{i}"),
-                    t,
-                    on.then_some("check"),
-                    label,
-                    false,
-                )
-                .when(!on, |d| d.pl(px(30.)))
+    // Mockup 84f (16/12/2026): the accounts whose calendar is on, their calendars (the one
+    // new events and tasks go to marked Default), the Cleis calendars; "Add an account":
+    // Microsoft, Google, or a Cleis calendar (kept in the vault). No "New events go to".
+    let open = s.agenda.out_menu == Some(OutMenu::Connect);
+    let mut m = menu_box(t).relative().w(px(260.));
+    for (pv, label, key) in [
+        (Provider::Microsoft, "Microsoft", "cal-connect-microsoft"),
+        (Provider::Google, "Google", "cal-connect-google"),
+    ] {
+        m = m.child(
+            menu_item(key, t, Some(provider_icon(pv)), tr(label), false)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let key = key.clone();
-                    this.calendar_prefs_with(move |p| p.new_in = key, cx);
                     this.out_menu(None, cx);
+                    this.connect_account(pv, "", cx)
                 }))
                 .test_support(),
-            );
-        }
+        );
+    }
+    m = m.child(div().my(px(4.)).h(px(1.)).bg(t.line)).child(
+        menu_item(
+            "cal-connect-cleis",
+            t,
+            Some("calendar"),
+            tr("Cleis calendar"),
+            false,
+        )
+        .tooltip(tip(tr("Kept in your vault, synced with it")))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.out_menu(None, cx);
+            this.add_cleis_calendar(cx)
+        }))
+        .test_support(),
+    );
+    let mut sec = section(t).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(section_title(t, "Accounts").flex_1())
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        button("cal-add-account", t, BtnKind::Default, true)
+                            .child(icon("plus", 13., t.text_muted))
+                            .child(tr("Add an account"))
+                            .child(icon("chevron", 12., t.text_muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.out_menu(Some(OutMenu::Connect), cx)
+                            }))
+                            .test_support(),
+                    )
+                    .when(open, |d| {
+                        d.child(popup_below(menu_in("cal-connect-menu", m), CONTROL_SM))
+                    }),
+            ),
+    );
+    let mut any = false;
+    // The Cleis calendars.
+    let default = crate::outlook::default_calendar(s);
+    for (key, name) in super::agenda::cleis_choices(s) {
+        any = true;
+        let rk = match &key {
+            None => "cleis:".to_owned(),
+            Some(k) => k.clone(),
+        };
+        let editing = s
+            .agenda
+            .cal_rename
+            .as_ref()
+            .filter(|(k, _)| *k == rk)
+            .map(|(_, i)| i.clone());
+        let is_default = default == key;
+        let (rk2, dk) = (rk.clone(), key.clone());
         sec = sec.child(
             row(t, false)
-                .child(
-                    div()
-                        .id("set-newin-label")
+                .group(SharedString::from(format!("cleis-row-{rk}")))
+                .child(icon("calendar", 14., t.text_muted))
+                .child(match editing {
+                    Some(input) => div()
                         .flex_1()
-                        .child(tr("New events go to"))
-                        .tooltip(tip(tr("Changed for one event in its form"))),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .child(
-                            button("set-newin", t, BtnKind::Default, false)
-                                .child(current)
-                                .child(icon("chevron", 12., t.text_muted))
-                                .on_click(cx.listener(|this, _, _, cx| {
+                        .child(Input::new(&input).id("cleis-rename"))
+                        .into_any_element(),
+                    None => div()
+                        .id(SharedString::from(format!("cleis-name-{rk}")))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .cursor_text()
+                        .child(name)
+                        .tooltip(tip(tr("Double-click to rename")))
+                        .on_click(cx.listener(
+                            move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                                if ev.click_count() >= 2 {
+                                    this.start_cal_rename(&rk2, window, cx);
+                                }
+                            },
+                        ))
+                        .test_support()
+                        .into_any_element(),
+                })
+                .child(faint_text(t, tr("In the vault")))
+                // Another Cleis calendar leaves; its events go to the first one.
+                .when_some(key.clone(), |d, k| {
+                    let id = k.trim_start_matches("cleis:").to_owned();
+                    d.child(
+                        div()
+                            .invisible()
+                            .group_hover(SharedString::from(format!("cleis-row-{rk}")), |d| {
+                                d.visible()
+                            })
+                            .child(
+                                icon_button(
+                                    SharedString::from(format!("cleis-remove-{rk}")),
+                                    t,
+                                    "x",
+                                    true,
+                                )
+                                .tooltip(tip(tr(
+                                    "Remove; its events go to the first Cleis calendar",
+                                )))
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
-                                    this.out_menu(Some(OutMenu::NewIn), cx)
+                                    this.remove_cleis_calendar(&id, cx)
                                 }))
                                 .test_support(),
-                        )
-                        .when(open, |d| {
-                            d.child(popup_below(menu_in("set-newin-menu", m), CONTROL_MD))
+                            ),
+                    )
+                })
+                .child(
+                    div()
+                        .w(px(96.))
+                        .flex_none()
+                        .flex()
+                        .when(is_default, |d| {
+                            d.child(chip(t, Tone::Set, tr("Default"), false))
+                        })
+                        .when(!is_default, |d| {
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("cleis-default-{rk}")))
+                                    .cursor_pointer()
+                                    .invisible()
+                                    .group_hover(
+                                        SharedString::from(format!("cleis-row-{rk}")),
+                                        |d| d.visible(),
+                                    )
+                                    .opacity(0.6)
+                                    .hover(|d| d.opacity(1.))
+                                    .child(chip(t, Tone::Neutral, tr("Default"), false))
+                                    .tooltip(tip(tr("New events and tasks go here")))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        let k = dk.clone();
+                                        this.calendar_prefs_with(
+                                            move |p| {
+                                                p.new_in = k;
+                                                for c in p.outside.iter_mut() {
+                                                    c.tasks = false;
+                                                }
+                                            },
+                                            cx,
+                                        )
+                                    }))
+                                    .test_support(),
+                            )
                         }),
                 ),
         );
     }
+    // The accounts whose calendar is on, their calendars.
+    for card in super::accounts::cards(s) {
+        let Some(pv) = (match card.kind {
+            super::accounts::Kind::Microsoft => Some(Provider::Microsoft),
+            super::accounts::Kind::Google => Some(Provider::Google),
+            _ => None,
+        }) else {
+            continue;
+        };
+        if !card.calendar
+            || super::accounts::mode(p, pv, &card.address) == super::accounts::Mode::Off
+        {
+            continue;
+        }
+        any = true;
+        sec = sec.child(
+            row(t, false)
+                .child(icon(provider_icon(pv), 14., t.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(W_MEDIUM)
+                        .child(card.address.clone()),
+                ),
+        );
+        for c in p.outside.iter().filter(|c| {
+            c.provider() == Some(pv)
+                && c.account() == Some(card.address.as_str())
+                && c.owner().is_none_or(str::is_empty)
+        }) {
+            sec = sec.child(cal_row(s, t, c, cx).pl(px(22.)));
+        }
+    }
+    if !any {
+        sec = sec.child(
+            div()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(tr("No account connected")),
+        );
+    }
+    sec = sec.child(
+        row(t, false).justify_end().child(
+            button("cal-accounts-open", t, BtnKind::Ghost, true)
+                .child(tr("Open Accounts"))
+                .child(icon("arrowR", 12., t.text_muted))
+                .tooltip(tip(tr(
+                    "Off, Read, Read and write; contacts; Sync my Private Data",
+                )))
+                .on_click(cx.listener(|this, _, _, cx| this.go_to_page(super::accounts::PAGE, cx)))
+                .test_support(),
+        ),
+    );
     out.push(sec);
 
     // Subscriptions: .ics links read on a schedule.
@@ -1076,6 +1215,16 @@ impl CleisApp {
     /// empty gives the account's name back.
     pub fn start_cal_rename(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.session().and_then(|s| {
+            // Mockup 84g: a Cleis calendar (`cleis:` the first, `cleis:<id>` the others).
+            if let Some(id) = key.strip_prefix("cleis:") {
+                return super::agenda::cleis_choices(s)
+                    .into_iter()
+                    .find(|(k, _)| match k {
+                        None => id.is_empty(),
+                        Some(k) => k == key,
+                    })
+                    .map(|(_, n)| n);
+            }
             s.prefs
                 .calendar
                 .outside
@@ -1108,6 +1257,21 @@ impl CleisApp {
         let Some((key, input)) = s.agenda.cal_rename.take() else {
             return;
         };
+        if keep && let Some(id) = key.strip_prefix("cleis:") {
+            let typed = input.read(cx).value().trim().to_string();
+            let p = &mut s.prefs.calendar;
+            if id.is_empty() {
+                p.cleis_name = typed;
+                p.moved = true;
+            } else if let Some(c) = p.cleis.iter_mut().find(|c| c.id == id)
+                && !typed.is_empty()
+            {
+                c.name = typed;
+            }
+            let _ = s.vault.set_preferences(&mut s.prefs);
+            cx.notify();
+            return;
+        }
         if keep {
             let typed = input.read(cx).value().trim().to_string();
             if let Some(c) = s.prefs.calendar.outside.iter_mut().find(|c| c.key == key) {
@@ -1864,8 +2028,14 @@ pub fn form_calendar(
     cx: &mut Context<CleisApp>,
 ) -> Option<Div> {
     let p = &s.prefs.calendar;
-    let writable: Vec<&OutsideCal> = p.outside.iter().filter(|c| c.writable()).collect();
-    if writable.is_empty() && f.outside.is_none() {
+    let writable: Vec<&OutsideCal> = p
+        .outside
+        .iter()
+        .filter(|c| c.used && c.writable() && c.owner().is_none())
+        .collect();
+    // Mockup 84g: the Cleis calendars, then the accounts' that take new events.
+    let cleis = super::agenda::cleis_choices(s);
+    if writable.is_empty() && cleis.len() <= 1 && f.outside.is_none() {
         return None;
     }
     let fixed = f
@@ -1878,13 +2048,19 @@ pub fn form_calendar(
         .and_then(|k| p.outside.iter().find(|c| &c.key == k));
     let label = current
         .map(|c| format!("{} › {}", tr(kind_label(c)), c.label()))
-        .unwrap_or_else(|| tr("My calendar").to_owned());
+        .or_else(|| {
+            cleis
+                .iter()
+                .find(|(k, _)| *k == f.outside)
+                .map(|(_, n)| n.clone())
+        })
+        .unwrap_or_else(|| super::agenda::cleis_main_name(s));
     let colour = current.and_then(|c| cal_hue(t, c));
     let meeting = current.filter(|c| c.meetings()).and_then(|c| c.provider());
     let open = s.agenda.out_menu == Some(OutMenu::FormCalendar);
     let mut m = menu_box(t).relative().w(px(260.));
     let mut choices: Vec<(Option<String>, String, Option<Hsla>)> =
-        vec![(None, tr("My calendar").to_owned(), None)];
+        cleis.into_iter().map(|(k, n)| (k, n, None)).collect();
     choices.extend(writable.iter().map(|c| {
         (
             Some(c.key.clone()),
@@ -2234,5 +2410,72 @@ impl CleisApp {
         let _ = s.vault.purge_org_sub(id);
         super::agenda_org::reload(s);
         cx.notify();
+    }
+}
+
+fn faint_text(t: &Tokens, text: &str) -> Div {
+    div()
+        .text_size(TEXT_SM)
+        .text_color(t.text_faint)
+        .child(text.to_owned())
+}
+
+impl CleisApp {
+    /// Mockup 84g: another Cleis calendar removed: its events go to the first one (made again
+    /// if it was gone).
+    pub fn remove_cleis_calendar(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let moved: Vec<Event> = s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.cal.as_deref() == Some(id))
+            .cloned()
+            .collect();
+        for mut e in moved {
+            e.cal = None;
+            e.updated = cleis_core::now();
+            let _ = s.vault.put_event(&e);
+            if let Some(x) = s.agenda.events.iter_mut().find(|x| x.id == e.id) {
+                *x = e;
+            }
+        }
+        let id = id.to_owned();
+        self.calendar_prefs_with(
+            move |p| {
+                let had = p.cleis.iter().any(|c| c.id == id);
+                p.cleis.retain(|c| c.id != id);
+                p.cleis_off.remove(&id);
+                if had {
+                    p.no_local = false;
+                }
+                if p.new_in.as_deref() == Some(format!("cleis:{id}").as_str()) {
+                    p.new_in = None;
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Mockup 84g: a Cleis calendar, kept in the vault like an account's: the first one when
+    /// there is none ("Cleis calendar"), else another, named after the count.
+    pub fn add_cleis_calendar(&mut self, cx: &mut Context<Self>) {
+        self.calendar_prefs_with(
+            |p| {
+                if p.no_local {
+                    p.no_local = false;
+                    p.moved = true;
+                    return;
+                }
+                let n = p.cleis.len() + 2;
+                p.cleis.push(cleis_core::settings::CleisCal {
+                    id: cleis_core::EventId::new().to_string(),
+                    name: crate::trf!("Cleis calendar {}", n),
+                    colour: cleis_core::work::Colour::Green,
+                });
+                p.moved = true;
+            },
+            cx,
+        );
     }
 }

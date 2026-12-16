@@ -8244,12 +8244,14 @@ fn calendar_layers_from_settings_and_tables(cx: &mut TestAppContext) {
     assert!(kinds(cx).contains(&MarkKind::Row));
     // Turned off in Settings: out of the list and the calendar.
     act(cx, h, |w, cx| w.click("cal-layers-settings", cx));
+    reveal(cx, h, &format!("set-table-{table}"));
     act(cx, h, |w, cx| w.click(format!("set-table-{table}"), cx));
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     assert!(!window_has(cx, h, &format!("layer-table-{table}")));
     assert!(!kinds(cx).contains(&MarkKind::Row));
     // Back on: listed and ticked; a row's line opens its page in the Library.
     act(cx, h, |w, cx| w.click("cal-layers-settings", cx));
+    reveal(cx, h, &format!("set-table-{table}"));
     act(cx, h, |w, cx| w.click(format!("set-table-{table}"), cx));
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     let row = app.read_with(cx, |a, _| {
@@ -10189,8 +10191,9 @@ fn outside_calendars(cx: &mut TestAppContext) {
         let r = e.outside.as_ref().unwrap();
         assert!(r.calendar.starts_with("ms:") && r.id.is_empty() && r.teams);
         assert_eq!(e.space, s.vault.home_space());
-        // 03/12/2026: the calendar chosen is the next new event's.
-        assert_eq!(
+        // Mockup 84f: the calendar marked Default stays (an event written elsewhere once does
+        // not move it).
+        assert_ne!(
             s.prefs.calendar.new_in.as_deref(),
             Some(r.calendar.as_str())
         );
@@ -19748,4 +19751,118 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.press("escape", cx));
     assert_eq!(prefs(cx).split, "");
     assert!(!window_has(cx, h, &format!("pane-g-{g0}")));
+}
+
+/// Mockup 84g: at the opening, My calendar's events move to a calendar of an account (or My
+/// calendar stays, as the Cleis calendar); Later asks again at the next opening.
+#[gpui_kit::test]
+fn my_calendar_moved_to_an_account(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Calendar", cx));
+    let key = "ms:lea@example-studio.com:work".to_owned();
+    let cal: cleis_core::outside::OutsideCal = serde_json::from_value(serde_json::json!({
+        "key": key,
+        "source": {
+            "from": "outlook", "account": "lea@example-studio.com", "calendar": "work",
+            "can_edit": true, "default": true,
+        },
+        "name": "Work",
+        "colour": "blue",
+    }))
+    .unwrap();
+    let mine = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s
+                .agenda
+                .events
+                .iter()
+                .filter(|e| e.outside.is_none() && e.cal.is_none())
+                .count(),
+            _ => 0,
+        })
+    };
+    let before = mine(cx);
+    assert!(before > 0);
+    let open = |cx: &mut TestAppContext| {
+        app.update(cx, |a, cx| {
+            if let Phase::Main(s) = &mut a.phase {
+                s.agenda.transfer.settled = true;
+                s.agenda.transfer.later = false;
+            }
+            cx.notify();
+        })
+    };
+    app.update(cx, |a, cx| {
+        let c = cal.clone();
+        a.calendar_prefs_with(move |p| p.outside.push(c), cx)
+    });
+    open(cx);
+    assert!(window_has(cx, h, "transfer"));
+    // Later: nothing moves.
+    act(cx, h, |w, cx| w.click("transfer-later", cx));
+    assert!(!window_has(cx, h, "transfer"));
+    assert_eq!(mine(cx), before);
+    // At the next opening: Keep as Cleis calendar.
+    open(cx);
+    act(cx, h, |w, cx| w.click("transfer-pick-0", cx));
+    let keep = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => cleis_app::screens::transfer::targets(s, "mine")
+            .iter()
+            .position(|(t, _)| *t == cleis_app::screens::agenda::MoveTarget::Mine)
+            .unwrap(),
+        _ => panic!(),
+    });
+    act(cx, h, |w, cx| w.click(format!("transfer-to-0-{keep}"), cx));
+    act(cx, h, |w, cx| w.click("transfer-move", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.calendar.moved && !s.prefs.calendar.no_local);
+        assert_eq!(
+            cleis_app::screens::agenda::cleis_main_name(s),
+            "Cleis calendar"
+        );
+    });
+    assert_eq!(mine(cx), before, "kept in the Cleis calendar");
+    assert!(window_has(cx, h, "cal-mine"));
+    // Undone, then moved to the account this time.
+    app.update(cx, |a, cx| {
+        a.calendar_prefs_with(
+            |p| {
+                p.moved = false;
+            },
+            cx,
+        )
+    });
+    open(cx);
+    let work = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => cleis_app::screens::transfer::targets(s, "mine")
+            .iter()
+            .position(|(t, _)| *t == cleis_app::screens::agenda::MoveTarget::Outside(key.clone()))
+            .unwrap(),
+        _ => panic!(),
+    });
+    act(cx, h, |w, cx| {
+        w.click("transfer-pick-0", cx);
+        w.click(format!("transfer-to-0-{work}"), cx);
+        w.click("transfer-move", cx)
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.prefs.calendar.moved && s.prefs.calendar.no_local);
+        assert_eq!(
+            s.agenda
+                .events
+                .iter()
+                .filter(|e| e.outside.as_ref().is_some_and(|r| r.calendar == key))
+                .count(),
+            before
+        );
+        assert_eq!(s.prefs.calendar.new_in.as_deref(), Some(key.as_str()));
+    });
+    assert_eq!(mine(cx), 0);
+    assert!(
+        !window_has(cx, h, "cal-mine"),
+        "no My calendar in the sidebar"
+    );
+    assert!(!window_has(cx, h, "transfer"));
 }

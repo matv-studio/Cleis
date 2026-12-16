@@ -380,8 +380,30 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     d = d.when(local, |d| {
         d.child(
             solo_look(row_base("cal-mine", t), s, &Solo::Mine, t)
-                .child(crate::ui::tick_box_coloured(t, true, t.accent_text))
-                .child(div().flex_1().min_w_0().child(tr("My calendar")))
+                // Mockup 84g: unticked, its events hidden.
+                .child(tick(
+                    "cal-mine-tick".to_owned(),
+                    t,
+                    !p.cleis_off.contains(""),
+                    t.accent_text,
+                    cx,
+                    |this, cx| {
+                        this.calendar_prefs(
+                            |p| {
+                                if !p.cleis_off.remove("") {
+                                    p.cleis_off.insert(String::new());
+                                }
+                            },
+                            cx,
+                        )
+                    },
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(super::agenda::cleis_main_name(s)),
+                )
                 .children(solo_mark(s, &Solo::Mine, t))
                 .when(s.org.is_some(), |d| {
                     d.child(
@@ -406,61 +428,33 @@ pub fn sidebar_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> 
     if s.agenda.share_menu && s.agenda.share_for.is_none() {
         d = d.child(div().relative().child(share_menu(s, t, cx)));
     }
-    // 09/12/2026 (user's request): the Team view shows people and groups, not Team Planning.
-    let team_view = p.view == "team";
-    for o in s.all_orgs().filter(|_| !team_view) {
-        // Mockup 67a: the organization locked with its Calendar: a lock; its card on a click.
-        if o.closes("calendar") {
-            let key = o.m.key();
-            d = d.child(
-                row_base(format!("cal-team-{key}"), t)
-                    .child(icon("lock", 13., t.text_muted))
-                    .child(div().flex_1().min_w_0().child(tr("Team Planning")))
-                    .child(
-                        div()
-                            .text_size(TEXT_XS)
-                            .text_color(t.text_faint)
-                            .child(o.m.name.clone()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(s) = this.session() {
-                            s.org_card = Some(key.clone());
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-            );
-            continue;
-        }
+    // Mockup 84g (16/12/2026, user's request): no Team Planning in the sidebar any more; the
+    // team stays in People and in the Team view. The other Cleis calendars, each its row.
+    for c in &p.cleis {
+        let id = c.id.clone();
+        let on = !p.cleis_off.contains(&c.id);
         d = d.child(
-            solo_look(
-                row_base(format!("cal-team-{}", o.m.key()), t),
-                s,
-                &Solo::Team,
-                t,
-            )
-            .child(tick(
-                format!("cal-team-tick-{}", o.m.key()),
-                t,
-                p.team,
-                hue(t, cleis_core::work::Colour::Blue).unwrap_or(t.accent_text),
-                cx,
-                |this, cx| this.calendar_prefs(|p| p.team = !p.team, cx),
-            ))
-            .child(div().flex_1().min_w_0().child(tr("Team Planning")))
-            .children(solo_mark(s, &Solo::Team, t))
-            .child(
-                div()
-                    .text_size(TEXT_XS)
-                    .text_color(t.text_faint)
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(o.m.name.clone()),
-            )
-            .tooltip(tip(tr("The events of the whole organization")))
-            .on_click(cx.listener(|this, _, _, cx| this.calendar_solo(Solo::Team, cx)))
-            .test_support(),
+            row_base(format!("cal-cleis-{}", c.id), t)
+                .child(tick(
+                    format!("cal-cleis-tick-{}", c.id),
+                    t,
+                    on,
+                    hue(t, c.colour).unwrap_or(t.accent_text),
+                    cx,
+                    move |this, cx| {
+                        let id = id.clone();
+                        this.calendar_prefs_with(
+                            move |p| {
+                                if !p.cleis_off.remove(&id) {
+                                    p.cleis_off.insert(id);
+                                }
+                            },
+                            cx,
+                        )
+                    },
+                ))
+                .child(div().flex_1().min_w_0().truncate().child(c.name.clone()))
+                .test_support(),
         );
     }
     if !folded("cal-sec-calendars") {

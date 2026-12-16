@@ -63,6 +63,7 @@ pub mod slide_view;
 pub mod spin;
 pub mod sync;
 pub mod table_ctx;
+pub mod transfer;
 pub mod trash;
 pub mod unlock;
 pub mod update;
