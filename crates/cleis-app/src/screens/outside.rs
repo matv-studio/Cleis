@@ -1423,6 +1423,8 @@ impl CleisApp {
             {
                 e.outside = None;
                 e.copy = None;
+                // 16/12/2026: in the account already, never written back to one.
+                e.kept = Some(key.clone());
                 let _ = s.vault.put_event(e);
             }
         }

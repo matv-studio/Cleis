@@ -3905,6 +3905,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   Pas de code affiché des deux côtés pour approuver un ordinateur : le serveur n'a pas d'échange
   de code de ce genre (78h le montrait ; à concevoir avec Seamline si voulu).
 
+- **D-289 (16/12/2026, demande de 11:03) — Un compte garde ses choix ; rien d'un compte n'y
+  retourne ; plus de calendriers d'autres personnes.** Un compte déjà listé, reconnecté (par la
+  connexion du coffre qui demande aussi les calendriers), garde ses réglages : ni « Read and
+  write » remis, ni « Use it for » montré ; un calendrier nouveau d'un compte Off reste Off
+  (`adopt`, `relist`). Un événement copié dans Cleis quand le calendrier d'un compte part
+  (« Copy into Cleis calendar ») porte `Event::kept` et n'est jamais écrit vers un compte ; ceux
+  copiés puis écrits avant (deux fois dans Outlook) sont retrouvés à chaque lecture (même titre,
+  jours, heures qu'un événement du compte) : copie supprimée dans le compte, événement Cleis
+  effacé (`drop_written_twice`). Le calendrier d'une autre personne n'est plus pris (remplace
+  D-249, D-256 pour la lecture) ; un calendrier ajouté par le compte (jours fériés,
+  anniversaires, calendrier ajouté dans Teams) est lu avec les siens, jamais partagé comme le
+  sien (D-258 gardé).
+
 ## En suspens
 1. ~~Serveur de l'entreprise : système~~ (D-63 : tous).
 2. Safari : résultat de l'essai (D-34), puis adhésion Apple ou non.

@@ -133,7 +133,43 @@ pub fn mine_calendar(cals: &[&OutsideCal]) -> Option<String> {
 
 /// Mockup 69e: an event of My calendar (made in Cleis, not an organization's).
 fn sent_event(s: &Session, e: &Event) -> bool {
-    e.outside.is_none() && !e.team && !crate::screens::agenda_org::is_calendar(&s.agenda, e.space)
+    e.outside.is_none()
+        && e.kept.is_none()
+        && !e.team
+        && !crate::screens::agenda_org::is_calendar(&s.agenda, e.space)
+}
+
+/// 16/12/2026: an event of My calendar that repeats an account's event (same title, days and
+/// hours) — copied from it when the account left before D-…, then written back as a second
+/// event. Its copy in the account is deleted and the Cleis event erased.
+pub fn drop_written_twice(s: &mut Session) -> usize {
+    let same = |a: &Event, b: &Event| {
+        a.title == b.title
+            && a.day == b.day
+            && a.end_day == b.end_day
+            && a.start == b.start
+            && a.end == b.end
+    };
+    let twice: Vec<Event> = s
+        .agenda
+        .events
+        .iter()
+        .filter(|e| sent_event(s, e) && e.copy.as_ref().is_some_and(|r| !r.id.is_empty()))
+        .filter(|e| {
+            let copy = e.copy.as_ref().map(|r| event_id(&r.calendar, &r.id));
+            s.agenda.events.iter().any(|o| {
+                o.outside.is_some() && Some(o.id) != copy && o.id != e.id && same(o, e)
+            })
+        })
+        .cloned()
+        .collect();
+    for e in &twice {
+        event_copy_gone(s, e);
+        let _ = s.vault.purge_event(e.id);
+    }
+    let gone: Vec<EventId> = twice.iter().map(|e| e.id).collect();
+    s.agenda.events.retain(|e| !gone.contains(&e.id));
+    gone.len()
 }
 
 /// Mockup 69e: the copy of an event of My calendar, as written to the account.
@@ -621,18 +657,19 @@ pub(crate) fn list_calendars(
                 .filter_map(|c| {
                     let id = c["id"].as_str()?.to_owned();
                     let default = c["isDefaultCalendar"].as_bool().unwrap_or(false);
-                    // D-249: another person's calendar shared with the account.
-                    // D-258: Graph names the account itself as the owner of a calendar it
-                    // added (a colleague's, a group's, one added in Teams); only the one who
-                    // created a calendar can share it, so `canShare` false tells it apart.
-                    // Its owner is then unknown (empty): never shown as the account's.
-                    let added = !c["canShare"].as_bool().unwrap_or(true);
-                    let owner = c["owner"]["address"]
+                    // 16/12/2026 (D-…, replaces D-249, D-258): another person's calendar is
+                    // not taken (Graph does not let it be read reliably); a calendar the
+                    // account added (holidays, birthdays) is read as one of its own.
+                    let foreign = c["owner"]["address"]
                         .as_str()
-                        .filter(|o| !o.is_empty() && !o.eq_ignore_ascii_case(&account))
-                        .map(str::to_owned)
-                        .or_else(|| added.then(String::new))
-                        .filter(|_| !default);
+                        .is_some_and(|o| !o.is_empty() && !o.eq_ignore_ascii_case(&account));
+                    if foreign && !default {
+                        return None;
+                    }
+                    // D-258: a calendar the account added (a colleague's in Teams, holidays)
+                    // is never shared as the account's own: its owner stays unknown (empty).
+                    let added = !c["canShare"].as_bool().unwrap_or(true);
+                    let owner = added.then(String::new).filter(|_| !default);
                     Some((
                         format!("ms:{account}:{id}"),
                         c["name"].as_str().unwrap_or("Calendar").to_owned(),
@@ -666,6 +703,15 @@ pub(crate) fn list_calendars(
                     if role == "freeBusyReader" {
                         continue;
                     }
+                    // 16/12/2026: another person's calendar is not taken (a public one, such
+                    // as holidays, is).
+                    if role != "owner"
+                        && !primary
+                        && id.contains('@')
+                        && !id.ends_with("calendar.google.com")
+                    {
+                        continue;
+                    }
                     cals.push((
                         id.to_owned(),
                         c["summaryOverride"]
@@ -675,13 +721,7 @@ pub(crate) fn list_calendars(
                             .to_owned(),
                         matches!(role, "owner" | "writer"),
                         primary,
-                        // D-249: another person's calendar (a public one, such as holidays,
-                        // stays as it was).
-                        (role != "owner"
-                            && !primary
-                            && id.contains('@')
-                            && !id.ends_with("calendar.google.com"))
-                        .then(|| id.to_owned()),
+                        None::<String>,
                     ));
                 }
                 match v["nextPageToken"].as_str() {
@@ -760,7 +800,48 @@ fn ms_calendars(api: &str, token: &str) -> Result<serde_json::Value, String> {
 
 /// D-249: the calendars of an account as just listed: each one's source brought up to date
 /// (another person's told apart), a new one added unticked.
+fn source_provider(s: &Source) -> Option<Provider> {
+    match s {
+        Source::Outlook { .. } => Some(Provider::Microsoft),
+        Source::Google { .. } => Some(Provider::Google),
+        Source::Link { .. } => None,
+    }
+}
+
+fn source_account(s: &Source) -> Option<&str> {
+    match s {
+        Source::Outlook { account, .. } | Source::Google { account, .. } => Some(account),
+        Source::Link { .. } => None,
+    }
+}
+
 fn relist(app: &mut CleisApp, listed: Vec<Listed>, cx: &mut Context<CleisApp>) {
+    let Some(s) = app.session() else { return };
+    // 16/12/2026: another person's calendar taken before is dropped with its events (none
+    // copied into Cleis).
+    let gone: Vec<String> = s
+        .prefs
+        .calendar
+        .outside
+        .iter()
+        .filter(|c| {
+            c.owner().is_some_and(|o| !o.is_empty())
+                && !listed.iter().any(|(key, ..)| key == &c.key)
+        })
+        .map(|c| c.key.clone())
+        .collect();
+    for key in gone {
+        let k = key.clone();
+        app.calendar_prefs_with(
+            move |cp| {
+                if let Some(c) = cp.outside.iter_mut().find(|c| c.key == k) {
+                    c.keep = false;
+                }
+            },
+            cx,
+        );
+        app.remove_outside(&key, cx);
+    }
     let Some(s) = app.session() else { return };
     let have = &s.prefs.calendar.outside;
     let changed = listed.iter().any(|(key, _, source, _)| {
@@ -780,6 +861,14 @@ fn relist(app: &mut CleisApp, listed: Vec<Listed>, cx: &mut Context<CleisApp>) {
                     c.source = source;
                     continue;
                 }
+                // 16/12/2026: a calendar new to an account turned Off stays off.
+                let off = match (source_provider(&source), source_account(&source)) {
+                    (Some(pv), Some(a)) => {
+                        crate::screens::accounts::mode(cp, pv, a)
+                            == crate::screens::accounts::Mode::Off
+                    }
+                    _ => false,
+                };
                 cp.outside.push(OutsideCal {
                     key,
                     source,
@@ -787,7 +876,7 @@ fn relist(app: &mut CleisApp, listed: Vec<Listed>, cx: &mut Context<CleisApp>) {
                     colour: colours[(taken + n) % colours.len()],
                     own: None,
                     shown: false,
-                    used: true,
+                    used: !off,
                     every: 5,
                     read: None,
                     error: None,
@@ -859,6 +948,14 @@ pub fn adopt(
                 }
                 let colours = [Colour::Blue, Colour::Purple, Colour::Teal, Colour::Orange];
                 let have = s.prefs.calendar.outside.clone();
+                // 16/12/2026: an account already listed (signed in again, the vault's sign-in
+                // that asked for the calendars too) keeps the choices made for it: never
+                // turned back to "Read and write", nothing asked.
+                let known = have
+                    .iter()
+                    .any(|c| c.provider() == Some(p) && c.account() == Some(account.as_str()));
+                let off = known && crate::screens::accounts::mode(&s.prefs.calendar, p, &account)
+                    == crate::screens::accounts::Mode::Off;
                 let taken = have.iter().filter(|c| c.is_account()).count();
                 let mut list = vec![];
                 for (n, (key, name, source, default)) in cals.into_iter().enumerate() {
@@ -872,8 +969,8 @@ pub fn adopt(
                         colour: colours[(taken + n) % colours.len()],
                         own: None,
                         // The default calendar shown; the others ticked by the person.
-                        shown: default,
-                        used: true,
+                        shown: default && !known,
+                        used: !off,
                         every: 5,
                         read: None,
                         error: None,
@@ -888,6 +985,13 @@ pub fn adopt(
                 // Mockups 74b, 74c: read and written at once (Cleis events into its default
                 // calendar), the calendars others share with it shown; "Use it for" says so.
                 let acc_key = account.clone();
+                if known {
+                    if !list.is_empty() {
+                        app.calendar_prefs_with(move |cp| cp.outside.extend(list), cx);
+                    }
+                    read_accounts(app, cx);
+                    return;
+                }
                 app.calendar_prefs_with(
                     move |cp| {
                         cp.outside.extend(list);
@@ -1261,6 +1365,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
         restore_accounts(app, cx);
     }
     let Some(s) = app.session() else { return };
+    drop_written_twice(s);
     let today = crate::screens::agenda::today();
     let (from, to) = (today - BACK, today + AHEAD);
     for acc in accounts(s) {

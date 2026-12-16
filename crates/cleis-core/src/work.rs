@@ -235,6 +235,10 @@ pub struct Event {
     /// write"); the copy is not read back as an event of its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy: Option<crate::outside::OutsideRef>,
+    /// 16/12/2026: copied from an account's calendar when it left ("Copy into Cleis
+    /// calendar"), the key of that calendar: never written to an account (it is there already).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
     /// Mockup 70f: the activity of the project it is (an id of Billing's catalog), and whether
     /// its time is left out of the project.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -273,6 +277,7 @@ impl Default for Event {
             page: None,
             outside: None,
             copy: None,
+            kept: None,
             activity: None,
             uncounted: false,
             place: String::new(),

@@ -730,10 +730,14 @@ fn card_view(
     let own: Vec<&OutsideCal> = cals
         .iter()
         .copied()
-        .filter(|c| c.owner().is_none())
+        .filter(|c| c.owner().is_none_or(str::is_empty))
         .collect();
     if now == Mode::Write {
-        let writable: Vec<&OutsideCal> = own.iter().copied().filter(|c| c.writable()).collect();
+        let writable: Vec<&OutsideCal> = own
+            .iter()
+            .copied()
+            .filter(|c| c.writable() && c.owner().is_none())
+            .collect();
         if let Some(target) = writable.iter().find(|c| c.mine).copied() {
             let menu_key = acc.clone();
             let open = s.agenda.out_menu == Some(OutMenu::Mine(menu_key.clone()));
@@ -878,8 +882,9 @@ fn card_view(
         .iter()
         .copied()
         .filter(|c| {
-            c.owner()
-                .is_some_and(|o| !team.iter().any(|m| m.eq_ignore_ascii_case(o)))
+            c.owner().is_some_and(|o| {
+                !o.is_empty() && !team.iter().any(|m| m.eq_ignore_ascii_case(o))
+            })
         })
         .collect();
     if now != Mode::Off && !shared.is_empty() {

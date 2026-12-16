@@ -1856,81 +1856,47 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         assert!(a_.shown && a_.writable() && !b_.shown && !b_.writable());
         assert!(a_.owner().is_none() && b_.owner().is_none());
     });
-    // D-249: a calendar added in Outlook later is seen at the next reading; another person's
-    // (Nadia's, shared with Lea) is told apart: never shared to the members as Lea's.
+    // 16/12/2026: another person's calendar (Nadia's, shared with Lea; Gilles' in Outlook's
+    // "People's calendars") is not taken; a calendar the account added (Teams) is read as one
+    // of its own, never shared as Lea's.
     st.calendars
         .lock()
         .unwrap()
         .push(("cal-n".into(), "Nadia Petit".into(), false));
-    app.update(cx, cleis_app::outlook::read_accounts);
-    let key_n = "ms:lea@example-studio.com:cal-n".to_owned();
-    until(cx, "Nadia's calendar listed", |cx| {
-        app.read_with(cx, |a, _| match &a.phase {
-            Phase::Main(s) => s.prefs.calendar.outside.iter().any(|c| c.key == key_n),
-            _ => false,
-        })
-    });
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        let n = s
-            .prefs
-            .calendar
-            .outside
-            .iter()
-            .find(|c| c.key == key_n)
-            .unwrap();
-        assert_eq!(n.owner(), Some("nadia.petit@example-studio.com"));
-        assert!(!n.shown);
-    });
-    // 14/12/2026: a colleague's calendar only in Outlook's "People's calendars" group is
-    // listed too, as another person's.
     st.people.lock().unwrap().push((
         "cal-g".into(),
         "Gilles Example".into(),
         "gilles@example-studio.com".into(),
     ));
-    // D-258: a calendar the account added (Teams), Graph naming the account as its owner.
     st.people.lock().unwrap().push((
         "cal-off".into(),
         "Team days off".into(),
         "lea@example-studio.com".into(),
     ));
     app.update(cx, cleis_app::outlook::read_accounts);
-    let key_g = "ms:lea@example-studio.com:cal-g".to_owned();
-    until(cx, "Gilles' calendar listed from its group", |cx| {
+    let key_n = "ms:lea@example-studio.com:cal-n".to_owned();
+    let key_off = "ms:lea@example-studio.com:cal-off".to_owned();
+    until(cx, "the added calendar listed", |cx| {
         app.read_with(cx, |a, _| match &a.phase {
-            Phase::Main(s) => s.prefs.calendar.outside.iter().any(|c| c.key == key_g),
+            Phase::Main(s) => s.prefs.calendar.outside.iter().any(|c| c.key == key_off),
             _ => false,
         })
     });
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
-        let g = s
-            .prefs
-            .calendar
-            .outside
-            .iter()
-            .find(|c| c.key == key_g)
-            .unwrap();
-        assert_eq!(g.owner(), Some("gilles@example-studio.com"));
+        let keys: Vec<&str> = s.prefs.calendar.outside.iter().map(|c| c.key.as_str()).collect();
+        assert!(!keys.contains(&key_n.as_str()), "{keys:?}");
+        assert!(!keys.contains(&"ms:lea@example-studio.com:cal-g"));
         let off = s
             .prefs
             .calendar
             .outside
             .iter()
-            .find(|c| c.key == "ms:lea@example-studio.com:cal-off")
+            .find(|c| c.key == key_off)
             .unwrap();
-        assert_eq!(
-            off.owner(),
-            Some(""),
-            "an added calendar is not the account's"
-        );
+        assert_eq!(off.owner(), Some(""), "an added calendar is not the account's");
         assert_eq!(
             cleis_app::screens::agenda_org::cal_share(s, &off.key),
-            cleis_core::work::Share::Nobody
-        );
-        assert_eq!(
-            cleis_app::screens::agenda_org::cal_share(s, &key_n),
             cleis_core::work::Share::Nobody
         );
         assert_ne!(
@@ -2202,6 +2168,58 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         cleis_app::outlook::read_outlook(a, cx);
     });
     until(cx, "a second one written", |_| in_outlook("Board meeting"));
+    // 16/12/2026: an event copied into Cleis when an account's calendar left is in that
+    // account already: never written to one.
+    let kept = cleis_core::work::Event {
+        space: home,
+        title: "Kept from Outlook".into(),
+        day: today + 6,
+        end_day: today + 6,
+        kept: Some("ms:lea@example-studio.com:cal-gone".into()),
+        ..Default::default()
+    };
+    let weekly = cleis_core::work::Event {
+        space: home,
+        title: "Weekly sync".into(),
+        day: today + 6,
+        end_day: today + 6,
+        start: Some(9 * 60),
+        end: Some(10 * 60),
+        ..Default::default()
+    };
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            for e in [&kept, &weekly] {
+                s.vault.put_event(e).unwrap();
+                s.agenda.events.push(e.clone());
+            }
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "Weekly sync written", |_| in_outlook("Weekly sync"));
+    assert!(!in_outlook("Kept from Outlook"));
+    // One written before that (an account's event copied into My calendar, then written back
+    // as a second event): its copy deleted, the Cleis event erased; the account's stays.
+    let original = cleis_core::work::Event {
+        id: cleis_app::outlook::event_id(&key_a, "orig-weekly"),
+        outside: Some(cleis_core::outside::OutsideRef {
+            calendar: key_a.clone(),
+            id: "orig-weekly".into(),
+            ..Default::default()
+        }),
+        ..weekly.clone()
+    };
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.agenda.events.push(original.clone());
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "the second copy deleted", |_| !in_outlook("Weekly sync"));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.agenda.events.iter().any(|e| e.id == weekly.id));
+    });
     let seg = tasks.replace("set-acc-tasks-", "set-acc-seg-");
     reveal(cx, h, &seg);
     act(cx, h, |w, cx| w.within(seg.clone()).click("set-acc-ro", cx));
@@ -2210,6 +2228,44 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         !in_outlook("Board meeting")
     });
     assert_eq!(count(cx, "Board meeting"), 1, "kept in Cleis");
+    // 16/12/2026: an account turned Off and signed in again (the vault's sign-in that asked for
+    // the calendars too) stays Off, nothing asked.
+    reveal(cx, h, &seg);
+    act(cx, h, |w, cx| w.within(seg.clone()).click("set-acc-off", cx));
+    let mode = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            cleis_app::screens::accounts::mode(
+                &s.prefs.calendar,
+                cleis_core::outside::Provider::Microsoft,
+                "lea@example-studio.com",
+            )
+        })
+    };
+    assert_eq!(mode(cx), cleis_app::screens::accounts::Mode::Off);
+    let token = st.token.lock().unwrap().clone();
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.agenda.use_for = None;
+        }
+        let api = a.cloud_hosts.of(cleis_app::cloud::Cloud::Microsoft).api.clone();
+        let g = cleis_app::cloud::Grant {
+            token,
+            account: "lea@example-studio.com".into(),
+            expires: cleis_core::now() + 3600,
+            ..Default::default()
+        };
+        cleis_app::outlook::adopt(a, cleis_core::outside::Provider::Microsoft, g, api, cx);
+    });
+    for _ in 0..40 {
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(mode(cx), cleis_app::screens::accounts::Mode::Off);
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.agenda.use_for.is_none());
+    });
 }
 
 /// Scenario (D-165): Settings › Calendar › Accounts › Connect an account › Google; the browser
