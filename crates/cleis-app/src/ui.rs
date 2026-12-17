@@ -2244,6 +2244,37 @@ pub fn fold_height_hint(key: &str, h: f32) {
 /// once, right after its click (`mark_leaving("unfold-<key>")` / `("fold-<key>")`): a section
 /// drawn again for another reason (a side window resized, the panel moved) stays still. The
 /// height is the one measured at the last open frame; never measured, the lines only fade in.
+/// Mockup 87a (17/12/2026): one part of a side panel (the personal one, an organization's).
+/// The part that holds what is shown sits on a shade with a 1 px edge; the others keep the
+/// place of that edge, so nothing moves when the shade goes from one to the other.
+pub fn space_part(t: &Tokens, active: bool) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .mx(px(-4.))
+        .p(px(3.))
+        .rounded(RADIUS_LG)
+        .border_1()
+        .border_color(if active {
+            t.line
+        } else {
+            gpui_kit::Hsla::transparent_black()
+        })
+        .when(active, |d| d.bg(t.text.opacity(0.04)))
+}
+
+/// Mockup 87a: the line between two parts of a side panel, 12 px clear above and below.
+pub fn space_line(t: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .h(px(25.))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .child(div().flex_1().h(px(1.)).bg(t.line_strong))
+}
+
 pub fn fold_section(
     s: &crate::app::Session,
     key: &str,

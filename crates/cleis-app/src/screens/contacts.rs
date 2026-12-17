@@ -787,7 +787,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         ));
     }
     let count = |sp: SpaceId| s.contacts.iter().filter(|c| c.space == sp).count();
-    let new_folder_row = |side: gpui_kit::Stateful<Div>, org: Option<&str>| match &ui.new_folder {
+    let new_folder_row = |side: Div, org: Option<&str>| match &ui.new_folder {
         Some(input) if ui.new_folder_org.as_deref() == org => side.child(
             div()
                 .pl(px(20.))
@@ -795,6 +795,16 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
                 .child(Input::new(input).id("new-folder-name").small()),
         ),
         _ => side,
+    };
+    // Mockup 87a: the part (mine, an organization's) that holds the list shown, on its shade.
+    let in_part = |org: Option<&str>| match &ui.filter {
+        ContactFilter::Mine => org.is_none(),
+        ContactFilter::Org(k) => org == Some(k.as_str()),
+        ContactFilter::Folder(sp) => match s.org_of(*sp) {
+            Some(o) => org == Some(o.m.key().as_str()),
+            None => org.is_none() && is_personal(s, *sp),
+        },
+        _ => false,
     };
     // 27/11/2026 (mockups 44): sections as in the Vault, their folders below.
     let section = |id: String,
@@ -927,7 +937,8 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         .spaces
         .iter()
         .any(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal && Some(sp.id) != mine_space);
-    side = side.child(div().h(px(10.))).child(
+    side = side.child(div().h(px(10.)));
+    let mut part = crate::ui::space_part(t, in_part(None)).child(
         div()
             .id("cf-mine-drop")
             .rounded(RADIUS_MD)
@@ -978,13 +989,13 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             cx,
         ));
     }
-    side = side.children(crate::ui::fold_section(
+    part = part.children(crate::ui::fold_section(
         s,
         "cf-mine",
         folded("cf-mine"),
         sec,
     ));
-    side = new_folder_row(side, None);
+    side = side.child(new_folder_row(part, None));
     // One section per organization (D-69): all its contacts, "Uncategorized", its folders.
     for o in s.all_orgs() {
         let k = o.m.key();
@@ -998,7 +1009,9 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             .spaces
             .iter()
             .any(|sp| sp.for_contacts && !sp.unfiled && o.names.contains_key(&sp.id));
-        side = side.child(div().h(px(22.))).child(section(
+        // Mockup 87a: a line between the parts, in place of the wider gap.
+        side = side.child(crate::ui::space_line(t));
+        let part = crate::ui::space_part(t, in_part(Some(k.as_str()))).child(section(
             format!("cf-org-{k}"),
             if o.closes("contacts") {
                 "lock"
@@ -1037,8 +1050,8 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
             ));
         }
         let key = format!("cf-org-{k}");
-        side = side.children(crate::ui::fold_section(s, &key, folded(&key), sec));
-        side = new_folder_row(side, Some(k.as_str()));
+        let part = part.children(crate::ui::fold_section(s, &key, folded(&key), sec));
+        side = side.child(new_folder_row(part, Some(k.as_str())));
     }
     // Folders no membership claims (an organization left, the demo without its organization).
     let orphans: Vec<_> = s

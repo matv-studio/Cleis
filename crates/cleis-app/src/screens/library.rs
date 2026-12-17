@@ -1169,29 +1169,14 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
             }
         }
         let home = s.vault.home_space();
-        let mut seen_org = false;
-        for (space, name) in sections(s) {
-            // Mockup 86: Private set apart from the organizations (28 px, a line, its own
-            // shade), so the two spaces read as different.
-            let private = space == home;
-            if private && seen_org {
-                list = list.child(
-                    div()
-                        .h(px(28.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .child(div().flex_1().h(px(1.)).bg(t.line_strong)),
-                );
+        let shown_space = ui.open.and_then(|p| ui.nodes.get(&p)).map(|n| n.space);
+        for (rank, (space, name)) in sections(s).into_iter().enumerate() {
+            // Mockups 86, 87a: a line between the spaces; the one that holds the page open sits
+            // on its shade (17/12/2026: the active space, not always Private).
+            if rank > 0 {
+                list = list.child(crate::ui::space_line(t));
             }
-            seen_org |= !private;
-            let mut part = div().flex().flex_col().when(private && seen_org, |d| {
-                d.mx(px(-4.))
-                    .px(px(4.))
-                    .pb(px(6.))
-                    .rounded(RADIUS_MD)
-                    .bg(t.text.opacity(0.025))
-            });
+            let mut part = crate::ui::space_part(t, shown_space == Some(space)).gap(px(0.));
             // Mockup 63: My Library locked: its head with a lock, its pages out of sight.
             if s.hides("library", space) {
                 part = part.child(

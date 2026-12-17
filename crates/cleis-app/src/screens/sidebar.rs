@@ -178,7 +178,18 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
             }),
         );
         let kids = !folders.is_empty();
-        d = d.child(div().h(px(10.))).child(
+        // Mockup 87a: the personal part on its shade while one of its lists is shown.
+        let active = match s.filter {
+            Filter::Personal | Filter::FavoritesOf(0) | Filter::RenewSoonOf(0) => true,
+            Filter::Space(id) => s
+                .spaces
+                .iter()
+                .any(|sp| sp.id == id && sp.kind == SpaceKind::Personal),
+            _ => false,
+        };
+        let mut part = crate::ui::space_part(t, active);
+        d = d.child(div().h(px(10.)));
+        part = part.child(
             div()
                 .id("personal-drop")
                 .rounded(RADIUS_MD)
@@ -203,7 +214,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 )),
         );
         if split {
-            d = d.children(vault_shortcuts(s, t, "personal", 0, cx));
+            part = part.children(vault_shortcuts(s, t, "personal", 0, cx));
         }
         let key = format!("sp-{home}");
         let folded = s.prefs.folded_sections.contains(&key);
@@ -222,16 +233,18 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 )),
             };
         }
-        d = d.children(crate::ui::fold_section(
+        part = part.children(crate::ui::fold_section(
             s,
             &key,
             folded,
             s.side_flip.area(sec),
         ));
         if let Some(FolderDialog::New(input)) = &s.folder {
-            d = d.child(super::folders::edit_row(input, t, cx));
+            part = part.child(super::folders::edit_row(input, t, cx));
         }
+        d = d.child(part);
     }
+    let before = usize::from(!matches!(s.scope, Scope::Org(_)));
 
     // One section per organization (D-69); its own tab shows only that one.
     let orgs: Vec<&crate::org::OrgSession> = s
@@ -243,7 +256,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         })
         .collect();
     let shown_key = s.org.as_ref().map(|o| o.m.key());
-    for o in orgs {
+    for (parts, o) in (before..).zip(orgs) {
         let okey = o.m.key();
         let h = crate::app::org_hash(&okey);
         let n = count(&|e| s.org_of(e.space).is_some_and(|x| x.m.key() == okey));
@@ -262,8 +275,20 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
             }),
         );
         let kids = !spaces.is_empty();
-        // 16/12/2026 (user's request): a wider gap sets the organization apart from one's own.
-        d = d.child(div().h(px(22.))).child(section(
+        // Mockup 87a: a line between the parts (it replaces the wider gap of 16/12/2026), and
+        // this organization's part on its shade while one of its lists is shown.
+        let active = match s.filter {
+            Filter::Org(x) | Filter::FavoritesOf(x) | Filter::RenewSoonOf(x) => x == h,
+            Filter::Space(id) => o.names.contains_key(&id),
+            _ => false,
+        };
+        d = d.child(if parts > 0 {
+            crate::ui::space_line(t)
+        } else {
+            div().h(px(10.))
+        });
+        let mut part = crate::ui::space_part(t, active);
+        part = part.child(section(
             s,
             t,
             &format!("org-{okey}"),
@@ -278,7 +303,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
             cx,
         ));
         if split {
-            d = d.children(vault_shortcuts(s, t, &okey, h, cx));
+            part = part.children(vault_shortcuts(s, t, &okey, h, cx));
         }
         let key = format!("org-{okey}");
         let folded = s.prefs.folded_sections.contains(&key);
@@ -290,12 +315,13 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 folder_row(s, t, sp, false, cx),
             ));
         }
-        d = d.children(crate::ui::fold_section(
+        part = part.children(crate::ui::fold_section(
             s,
             &key,
             folded,
             s.side_flip.area(sec),
         ));
+        d = d.child(part);
     }
     // Spaces no membership claims (an organization left elsewhere, the demo without its
     // organization): together in the single Vault tab.
