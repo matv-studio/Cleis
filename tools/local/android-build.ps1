@@ -85,7 +85,8 @@ Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidMan
 # The Java (D-295): compiled against the platform, then dexed for Android 9 and up.
 $sources = @(Get-ChildItem -Recurse -Filter *.java "$depot\packaging\android\java", "$stage\gen" | ForEach-Object { $_.FullName })
 New-Item -ItemType Directory -Force "$stage\classes" | Out-Null
-Run 'javac' { javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath $jar -d "$stage\classes" $sources 2>&1 | ForEach-Object { "$_" } }
+# The JDK's own java.* (android.jar's stubs lack what lambdas need), Android's classes beside.
+Run 'javac' { javac --release 8 -Xlint:-options -encoding UTF-8 -classpath $jar -d "$stage\classes" $sources 2>&1 | ForEach-Object { "$_" } }
 Run 'jar the classes' { jar cf "$stage\classes.jar" -C "$stage\classes" . }
 Run 'd8' { d8.bat --release --min-api 28 --lib $jar --output $stage "$stage\classes.jar" 2>&1 | ForEach-Object { "$_" } }
 Run 'add the library and the code' {
