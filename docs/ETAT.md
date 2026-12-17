@@ -7,6 +7,9 @@ empreinte et keystore, remplissage du système, widget 2FA, rappels en notificat
 sur les appels, clé 2FA par la caméra, images dans une page, import du carnet du téléphone,
 empreinte avant d'approuver un ordinateur. Essais : `fingerprint_opens_the_vault`,
 `totp_key_read_by_the_camera`, `pictures_added_to_a_page`, `native_calls`, `phone_book`, `kept`.
+APK local : `ci\android\1a6c1c2\cleis-mobile-release.apk` (33,9 Mo, x86_64 et arm64). Sur
+l'émulateur : `CleisActivity` démarre (question de la caméra), aucun plantage, autofill,
+filtrage d'appels, widget et rappels enregistrés par le système.
 Reste : un vrai téléphone (l'émulateur du PC n'affiche plus l'appli, même l'APK d'avant),
 iOS, lignes Autofill / Reminders / Names on calls de Security à valider (hors maquette 78k).
 
