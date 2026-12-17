@@ -938,6 +938,14 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   par `cleis_places::pair::read_qr`. Essais : `app.camera_stand_in` (une image prise une fois)
   puis `cx.notify()` (sinon rien ne redessine) ; démo `--pair camera`. Vérifier le crate :
   `cargo clippy -p cleis-android --target aarch64-linux-android`.
+- Java du téléphone (D-295) : `packaging/android/java` (javac + d8 dans `android-build.ps1`,
+  rien ne le compile ici) ; Rust → Java `cleis_android::android::bridge::call` (méthode
+  publique de `CleisActivity`, textes), Java → Rust `Native.call` → `cleis_native_call`
+  (`cleis-mobile/src/native_calls.rs`, testé par `answer`) ; dans l'appli tout passe par
+  `MobileApp::java` (essais : `FakeJava` de `tests/e2e.rs`). Empreinte `bio.rs`
+  (`<coffre>.bio`), listes du widget / appels / rappels `kept.rs` (`keep_lists` à
+  l'ouverture et après une synchro), carnet `phone_book.rs`, images `library::add_files`.
+  Une feuille ouverte couvre la page dans les essais : la fermer avant de cliquer un bloc.
 - Barre latérale du calendrier (D-293) : `agenda_org::calendars_section` (Cleis + comptes),
   `people_section`, `outside::subs_section`, dans l'ordre `agenda_org::side_order` ; un glisser
   passe par `dnd::DraggedSide` et `side_drop`. Messages de synchro : `Session::toast_tone(texte,

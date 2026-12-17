@@ -1,5 +1,15 @@
 # Cleis — état
 
+## 17/12/2026 nuit — téléphone, lot natif (D-295)
+Demande de 01:55 : le Java, finir le téléphone, un premier build local seulement (APK sur le
+PC, ni étiquette ni brouillon). Fait : Java dans l'APK (`CleisActivity`, javac + d8),
+empreinte et keystore, remplissage du système, widget 2FA, rappels en notifications, noms
+sur les appels, clé 2FA par la caméra, images dans une page, import du carnet du téléphone,
+empreinte avant d'approuver un ordinateur. Essais : `fingerprint_opens_the_vault`,
+`totp_key_read_by_the_camera`, `pictures_added_to_a_page`, `native_calls`, `phone_book`, `kept`.
+Reste : un vrai téléphone (l'émulateur du PC n'affiche plus l'appli, même l'APK d'avant),
+iOS, lignes Autofill / Reminders / Names on calls de Security à valider (hors maquette 78k).
+
 ## 16/12/2026 soir — 0.5.1 (D-292, D-293)
 0.5.0 publiée. 0.5.1 : téléphone ajouté depuis l'ordinateur (85a), lot 86 (barre latérale du
 calendrier dans l'ordre choisi, Accounts dans Calendars, synchro en couleur, Stack, flèche,

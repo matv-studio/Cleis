@@ -303,3 +303,10 @@ sur téléphone).
   puis `adb install -r`) ; plateforme Android dans `crates/cleis-android` (D-282) ; un premier
   lancement fait le coffre de démo tant que le téléphone ne sait pas prendre un coffre ; iOS
   quand Xcode sera sur l'iMac (`setup-ios.sh --check`).
+- Lot natif Android (D-295, 17/12) : Java dans l'APK ; empreinte (Open with › Fingerprint,
+  keystore), secret du PIN dans le keystore, remplissage du système (`CleisAutofill`,
+  `FillActivity`), widget 2FA (noms, code après l'empreinte), rappels en notifications, noms
+  Cleis sur les appels (notification, rôle « Caller ID & spam »), clé 2FA par la caméra,
+  « + » › Media › Pictures, import du carnet du téléphone, empreinte avant Approve (78h).
+  Les onglets My tasks et Library des actions de balayage existent (le paragraphe plus haut
+  date d'avant). Reste : glisser pour l'ordre des actions, vrai téléphone, iOS.

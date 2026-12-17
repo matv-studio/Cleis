@@ -4068,3 +4068,50 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   En suspens : essai sur un vrai téléphone (image dans le cadre, QR lu) ; Face ID /
   empreinte (BiometricPrompt demande une classe Java de rappel : petit `classes.dex` à
   construire par `d8`, à décider) ; secret du PIN dans le Keystore (JNI seul possible).
+- **D-295 (17/12/2026, demande de 01:55 « tu peux faire le Java, finis complètement le
+  téléphone puis fait un premier build en local seulement ») — Lot natif du téléphone
+  (Android).**
+  - **Java dans l'APK** : `packaging/android/java/app/matv/cleis/` compilé par `javac`
+    (`-source 8`, contre `android.jar`) et `d8` (`--min-api 28`) dans `android-build.ps1`
+    (`aapt2 link --java` donne `R.java`) ; l'activité devient `CleisActivity` (toujours une
+    `NativeActivity`, `launchMode="singleTask"`). Rust → Java : `cleis_android::android::bridge::call`
+    (méthode publique de l'activité, textes en UTF-16) ; Java → Rust : `Native.call(json)` →
+    `Java_app_matv_cleis_Native_call` → `cleis_native_call` (défini par `cleis-mobile`,
+    `native_calls.rs`). Côté appli, tout passe par `MobileApp::java` (`native::Java`, un faux
+    dans les essais).
+  - **Empreinte (78a)** : Security › Open with › Fingerprint ; une clé propre au téléphone ouvre
+    le coffre (`seal_for_device`), elle-même scellée par une clé du keystore liée à
+    l'empreinte (`setUserAuthenticationRequired`, oubliée si une empreinte est ajoutée) dans
+    `<coffre>.bio` ; l'écran verrouillé la demande en s'affichant, le mot de passe reste
+    dessous. Approuver un ordinateur (78h) demande l'empreinte quand elle est allumée.
+  - **Keystore** : le secret du PIN (`PinFile::secret_ks`) scellé par une clé du keystore sans
+    empreinte ; le fichier copié hors du téléphone n'ouvre plus rien. Les anciens fichiers
+    (secret en clair) restent lus.
+  - **Remplissage du système (78b)** : `CleisAutofill` (service d'autofill) propose « Cleis »
+    sur un formulaire de connexion ; le toucher ouvre `FillActivity` (empreinte ou mot de
+    passe), le coffre est ouvert par la bibliothèque Rust le temps de lire les éléments
+    correspondants (`cleis_core::autofill::rank`, adresse de la page ou paquet de l'appli),
+    puis refermé. Aucun identifiant n'est connu du service avant ce toucher.
+  - **Widget 2FA (78b)** : `CodesWidget` liste au plus quatre favoris à clé 2FA (noms seuls) ;
+    un toucher passe par `FillActivity` (empreinte) qui montre et copie le code.
+  - **Rappels (78c)** : les rappels des deux semaines à venir (événements et tâches à heure)
+    remis au Java à chaque ouverture et synchro (`kept.rs`, `Store`, scellés par le keystore),
+    alarmes `AlarmManager` (exactes jusqu'à Android 12, à la minute près ensuite sans permission
+    spéciale), replacées au redémarrage ; texte masqué sur l'écran verrouillé (78h). La
+    permission de notifier est demandée une fois quand un rappel existe.
+  - **Noms sur les appels (78l)** : `CallScreen` (rôle « Caller ID & spam » demandé depuis
+    Security) ; pour un numéro que le carnet du téléphone ne connaît pas, une notification donne
+    le nom Cleis (et l'entreprise) ; l'appel passe toujours. Vérifié : un service de filtrage
+    d'appels ne peut que laisser passer, rejeter ou taire un appel, pas changer le nom affiché ;
+    d'où la notification. Liste des numéros (9 derniers chiffres) scellée par le keystore.
+  - **Caméra pour une clé 2FA (78b)** : le bouton QR du champ « 2FA key » ouvre la caméra
+    (`ScanFor::Totp`) ; un `otpauth://` lu remplit le champ.
+  - **Images dans une page (78i Media)** : « + » › Media › Pictures (sélecteur d'Android) ; les
+    images deviennent des fichiers de la page (morceaux scellés comme sur l'ordinateur, D-157)
+    et des blocs File ; une image s'ouvre en grand.
+  - **Carnet du téléphone (78l)** : Contacts › Show › Import from the phone (permission
+    READ_CONTACTS) ; une personne déjà connue (même nom, numéro ou e-mail) n'est pas reprise.
+  - Security montre aussi Autofill, Reminders, Names on calls (réglages du système, ouverts d'un
+    toucher), seulement sur Android. Ces lignes n'étaient pas dans la maquette 78k : à valider.
+  - En suspens : essai sur un vrai téléphone ; iOS (Face ID, AutoFill, Call Directory, widget)
+    quand Xcode sera sur l'iMac ; ordre des actions de balayage par glisser (▲ aujourd'hui).
