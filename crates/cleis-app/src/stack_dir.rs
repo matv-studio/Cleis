@@ -20,6 +20,9 @@ use std::path::{Path, PathBuf};
 /// Encrypted copies opened now, and the index of what was written.
 pub const INNER: &str = ".cleis";
 
+/// The files' pieces, sealed, out of the vault file (D-296, step 2).
+pub const PIECES: &str = ".encrypted";
+
 /// In the index: a file taken into the Library from the folder, its page not made yet (as its
 /// id), or its new content not read in yet (as its hash).
 pub const PENDING: &str = "pending";
@@ -611,6 +614,12 @@ impl CleisApp {
             // The copies a run that did not quit (a crash) left open, erased once.
             erase_stale_open(&stack);
             s.stack.folder = Some(stack.clone());
+            // D-296, step 2: the files' pieces kept in the folder, out of the vault file.
+            s.vault.use_blob_dir(Some(stack.join(PIECES)));
+        }
+        // The pieces still in the vault file moved out, 16 (64 MiB) a second.
+        if let Err(e) = s.vault.externalize_some(16) {
+            s.stack.error = Some(e.to_string());
         }
         if s.stack.busy {
             return;
@@ -897,14 +906,29 @@ impl CleisApp {
             } else {
                 base.join("Stack")
             };
-            let r = move_folder(&old, &new);
+            // The pieces kept in the vault while the folder moves (on another thread).
+            let _ = this.update(cx, |this, _| {
+                if let Some(s) = this.session() {
+                    s.vault.use_blob_dir(None);
+                }
+            });
+            let (from, to) = (old.clone(), new.clone());
+            let r = cx
+                .background_spawn(async move { move_folder(&from, &to) })
+                .await;
             let _ = this.update(cx, |this, cx| {
+                if r.is_err()
+                    && let Some(s) = this.session()
+                {
+                    s.vault.use_blob_dir(Some(old.join(PIECES)));
+                }
                 match r {
                     Ok(()) => {
                         let mut l = crate::folders::location();
                         l.stack = Some(new.clone());
                         let _ = crate::folders::save_location(&l);
                         if let Some(s) = this.session() {
+                            s.vault.use_blob_dir(Some(new.join(PIECES)));
                             s.stack.dirty = true;
                             s.stack.usage = Some(usage(&new));
                             s.toast_tone(crate::i18n::tr("Stack folder moved"), true);

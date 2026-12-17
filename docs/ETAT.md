@@ -7,9 +7,12 @@
   clic, molette sur les vues d'un tableau, cartes du calendrier d'un tableau, recherche de
   version du serveur (préversions), parties des barres latérales (87a), Stack dans son dossier
   (87b, première étape : arbre lisible écrit et tenu à jour, Settings › Stack).
-- Suite : D-296 « En suspens » (relecture du dossier, octets hors du coffre, serveur et places,
-  téléphone) ; mettre la charte à jour (General en premier, bouton double, parties des barres
-  latérales).
+- Puis : relecture du dossier (.md, .csv, fichiers changés ou posés), octets des fichiers hors
+  du coffre (`<Stack>/.encrypted`, D-296 étapes 1 et 2). Maquette 88 (Stack de l'organisation,
+  usages de la boîte du serveur, invitations envoyées) faite ; tout validé à 11:13.
+- Demande de 11:13 : messagerie intégrée mise de côté (grosse maquette plus tard) ; le
+  téléphone d'abord ; avancer seul, puis construire la version (0.5.2) quand tout est fini.
+- Suite : D-296 étapes 3 (serveur, places) et 4 (téléphone) ; 88 dans l'appli ; version.
 
 ## 17/12/2026 nuit — téléphone, lot natif (D-295)
 Demande de 01:55 : le Java, finir le téléphone, un premier build local seulement (APK sur le

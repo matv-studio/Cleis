@@ -20187,6 +20187,20 @@ fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
     };
     round(cx);
     let files: Vec<String> = walk(&root);
+    // D-296, step 2: the files' pieces out of the vault file, in the folder.
+    assert!(
+        files.iter().any(|f| f.starts_with("/.encrypted/")),
+        "pieces in the folder: {files:?}"
+    );
+    let inline = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.blob_dir().is_some()
+    });
+    assert!(inline);
+    let files: Vec<String> = files
+        .into_iter()
+        .filter(|f| !f.starts_with("/.encrypted/"))
+        .collect();
     assert!(
         files.iter().any(|f| f.ends_with("/Notes.md")),
         "a page as Markdown: {files:?}"
@@ -20292,7 +20306,12 @@ fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
     std::fs::write(private.join("dropped.txt"), "hello").unwrap();
     let file = files
         .iter()
-        .find(|f| !f.ends_with(".md") && !f.ends_with(".csv") && !f.contains(".cleis"))
+        .find(|f| {
+            !f.ends_with(".md")
+                && !f.ends_with(".csv")
+                && !f.contains(".cleis")
+                && !f.contains(".encrypted")
+        })
         .unwrap()
         .trim_start_matches('/')
         .to_owned();

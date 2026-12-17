@@ -163,7 +163,11 @@ impl Vault {
             .collect::<rusqlite::Result<_>>()?;
         let mut used = 0usize;
         let mut rows = vec![];
-        for r in all {
+        for mut r in all {
+            // D-296: a piece kept in the Stack folder sent with its bytes.
+            if r.kind == "blob" && r.sealed.is_empty() {
+                r.sealed = self.blob_bytes(&r.id, std::mem::take(&mut r.sealed))?;
+            }
             if !rows.is_empty() && used + r.sealed.len() > PUSH_BUDGET {
                 break;
             }
@@ -313,6 +317,8 @@ impl Vault {
             )?;
         }
         tx.commit()?;
+        // D-296: pieces that came from the server go to the Stack folder.
+        self.externalize_blobs()?;
         Ok(n)
     }
 

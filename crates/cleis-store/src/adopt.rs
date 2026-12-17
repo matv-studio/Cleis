@@ -244,6 +244,8 @@ impl Vault {
             )?;
         }
         tx.commit()?;
+        // D-296: the pieces taken in go to the Stack folder.
+        self.externalize_blobs()?;
         Ok(out)
     }
 }

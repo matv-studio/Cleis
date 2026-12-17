@@ -4159,10 +4159,18 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
        fichier modifié dehors relu à sa place (même fichier de la Library), un fichier posé
        dans un dossier de l'arbre pris dans la Library (`Edit::New`, noté `pending` dans
        l'index le temps du téléversement) ;
-    2. sortir les octets des fichiers du coffre : morceaux scellés dans `.encrypted` (dossiers
-       Encrypted) ou fichiers en clair (Readable), le coffre ne gardant que leurs
-       descriptions ; jusque-là un fichier Readable est deux fois sur le disque (coffre et
-       dossier) ;
+    2. fait le 17/12 : les octets des fichiers sortent du coffre, scellés comme avant, en
+       morceaux `<Stack>/.encrypted/<2 caractères>/<id>.bin` (`cleis-store/src/pieces.rs` :
+       `use_blob_dir`, `put_sealed_blob` écrit le fichier et laisse `sealed` vide,
+       `blob_bytes` lit l'un ou l'autre) ; les morceaux déjà dans un coffre sortent 16 par
+       seconde (`externalize_some`). Les sauvegardes (`copy_to_place` sans `apart`) et ce qui
+       part au serveur (`org_dirty`) remettent les octets dedans ; une synchronisation par
+       fichiers séparés (`files_plan`) les lit dans le dossier. Changer le dossier Stack
+       déplace aussi `.encrypted`. Écart avec la maquette : un fichier Readable garde son
+       morceau scellé en plus de sa copie en clair (la copie en clair n'est pas la source,
+       une modification dehors est relue puis rescellée). Risque : effacer le dossier Stack
+       à la main perd les fichiers de cet ordinateur qui ne sont pas encore partis
+       (synchronisation, serveur, sauvegarde) ;
     3. le serveur (Seamline : API de fichiers, arbre lisible côté serveur ; version de Seamline
        d'abord) et les places (OneDrive, Google Drive, NAS, SFTP : dossier `Cleis-Stack`) ;
     4. le téléphone, de la même façon.

@@ -234,6 +234,11 @@ impl Vault {
                 meta_set(&c, "left_out", l.kinds.join(",").as_bytes())?;
                 meta_set(&c, "left_out_at", &l.at.to_be_bytes())?;
             }
+            // D-296: a copy that keeps the files holds their pieces (a backup, a first copy),
+            // read from the Stack folder.
+            if apart.is_none() {
+                self.inline_blobs_in(&c)?;
+            }
             if let Some(list) = apart {
                 c.execute_batch(
                     "DELETE FROM records WHERE kind = 'blob';
@@ -413,9 +418,17 @@ impl Vault {
                 "SELECT id, space, sealed FROM records WHERE kind = 'blob' AND deleted IS NULL
                    AND space IN (SELECT id FROM spaces WHERE org IS NULL)",
             )?;
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            let rows: Vec<(String, String, Vec<u8>)> = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .filter_map(|x| x.ok())
-                .collect()
+                .collect();
+            // D-296: a piece kept in the Stack folder read from there.
+            let mut out = Vec::with_capacity(rows.len());
+            for (id, space, sealed) in rows {
+                let sealed = self.blob_bytes(&id, sealed)?;
+                out.push((id, space, sealed));
+            }
+            out
         };
         let mut st = self
             .conn
@@ -464,6 +477,8 @@ impl Vault {
              ON CONFLICT(kind, id) DO NOTHING",
             params![id, sid.to_string(), sealed, crate::now_ms()],
         )?;
+        // D-296: kept in the Stack folder when this vault keeps its pieces there.
+        self.externalize_blobs()?;
         Ok(())
     }
 
@@ -609,6 +624,8 @@ impl Vault {
         let report = r?;
         // New spaces came in: load their keys.
         self.reload_space_keys()?;
+        // D-296: pieces that came with the copy go to the Stack folder.
+        self.externalize_blobs()?;
         Ok(report)
     }
 }

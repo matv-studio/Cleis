@@ -53,6 +53,9 @@ pub enum StoreError {
     Exists,
     #[error("file error: {0}")]
     Io(String),
+    /// D-296: a piece of a file kept in the Stack folder could not be read or written.
+    #[error("a piece of a file in the Stack folder: {0}")]
+    Piece(String),
     #[error("this file holds another person's vault")]
     OtherVault,
     #[error("unknown space")]
@@ -71,6 +74,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 mod adopt;
 mod org;
+mod pieces;
 mod sync;
 mod unlock;
 
@@ -148,6 +152,8 @@ pub struct Vault {
     space_keys: BTreeMap<SpaceId, SymmetricKey>,
     /// Seals vault-level data (columns, preferences): the personal space key.
     home: SpaceId,
+    /// D-296: where the pieces of the Library's files are kept, out of the vault file.
+    blob_dir: Option<std::path::PathBuf>,
 }
 
 fn configure(conn: &Connection) -> Result<()> {
@@ -392,6 +398,7 @@ impl Vault {
             signing,
             space_keys: BTreeMap::new(),
             home: SpaceId::new(),
+            blob_dir: None,
         };
         v.seal_account(password, &salt, kdf)?;
         let home = v.create_space(
@@ -838,6 +845,14 @@ impl Vault {
         sealed: &[u8],
     ) -> Result<()> {
         let id = blob_id(file, n);
+        // D-296: the piece in the Stack folder, its row without bytes.
+        let sealed: &[u8] = match &self.blob_dir {
+            Some(dir) => {
+                Self::write_piece(dir, &id, sealed)?;
+                &[]
+            }
+            None => sealed,
+        };
         self.conn.execute(
             "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?5)
              ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
@@ -864,7 +879,9 @@ impl Vault {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        Ok(row.and_then(|(sp, b)| sp.parse().ok().map(|u| (SpaceId(u), b))))
+        let Some((sp, b)) = row else { return Ok(None) };
+        let b = self.blob_bytes(&blob_id(file, n), b)?;
+        Ok(sp.parse().ok().map(|u| (SpaceId(u), b)))
     }
     /// Erases a file's pieces (the file erased for good, or replaced by a shorter version).
     pub fn purge_blobs(&self, file: cleis_core::PageId, from: u32) -> Result<()> {
@@ -883,6 +900,7 @@ impl Vault {
                 .unwrap_or(0);
             if n >= from {
                 self.purge("blob", &id)?;
+                self.remove_piece(&id);
             }
         }
         Ok(())
@@ -1271,6 +1289,7 @@ impl LockedVault {
             signing,
             space_keys,
             home,
+            blob_dir: None,
         })
     }
 }

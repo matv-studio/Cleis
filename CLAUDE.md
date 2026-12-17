@@ -955,6 +955,9 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `.cleis/index.json`) ; jamais le dossier de l'utilisateur dans la démo ni les essais
   (`StackState::stand_in`, `stack_folder()` rend `None` sans lui) ; un tour ne part que sur une
   Library lue en entier (`load_library`). Essai `stack_folder_holds_the_readable_tree`.
+  Octets des fichiers (étape 2) : `Vault::use_blob_dir` (`<Stack>/.encrypted`), lus par
+  `pieces::blob_bytes` (jamais la colonne `sealed` seule : vide quand le morceau est dehors) ;
+  toute copie qui quitte l'ordinateur en un fichier (sauvegarde, serveur) remet les octets.
   Parties des barres latérales : `ui::space_part(t, active)` + `ui::space_line(t)`.
 - Barre latérale du calendrier (D-293) : `agenda_org::calendars_section` (Cleis + comptes),
   `people_section`, `outside::subs_section`, dans l'ordre `agenda_org::side_order` ; un glisser
