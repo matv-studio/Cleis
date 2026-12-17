@@ -142,6 +142,20 @@ fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+/// A PowerShell script run over SSH whatever the account's SSH shell is: as `-EncodedCommand`
+/// (UTF-16LE, Base64), so neither cmd nor PowerShell reads it first (17/12/2026: with
+/// PowerShell as the SSH shell, `$_` was replaced before the inner PowerShell ran:
+/// ExpectedValueExpression, no disks listed).
+pub fn ps_encoded(script: &str) -> String {
+    // Without the progress records PowerShell sends on its first run (CLIXML on stderr).
+    let script = format!("$ProgressPreference = 'SilentlyContinue'; {script}");
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    format!(
+        "powershell -NoProfile -NonInteractive -EncodedCommand {}",
+        data_encoding::BASE64.encode(&utf16)
+    )
+}
+
 /// Mockup 61b: the disks of the machine.
 pub fn disks(nas: &Nas, found: &Found) -> Result<Vec<Disk>, String> {
     runtime()?.block_on(async {
@@ -149,7 +163,9 @@ pub fn disks(nas: &Nas, found: &Found) -> Result<Vec<Disk>, String> {
         if found.system == System::Windows {
             let out = exec(
                 &s,
-                "powershell -NoProfile -Command \"Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name + '|' + $_.Root + '|' + $_.Free + '|' + ($_.Used + $_.Free) }\"",
+                &ps_encoded(
+                    "Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name + '|' + $_.Root + '|' + $_.Free + '|' + ($_.Used + $_.Free) }",
+                ),
                 None,
             )
             .await?;
@@ -192,10 +208,10 @@ pub fn folders(nas: &Nas, found: &Found, path: &str) -> Result<Vec<(String, bool
     runtime()?.block_on(async {
         let (s, _) = connect(nas).await?;
         let cmd = if found.system == System::Windows {
-            format!(
-                "powershell -NoProfile -Command \"Get-ChildItem -Directory -LiteralPath {} | ForEach-Object {{ if (@(Get-ChildItem -Force -LiteralPath $_.FullName).Count -eq 0) {{ 'E ' + $_.Name }} else {{ 'F ' + $_.Name }} }}\"",
+            ps_encoded(&format!(
+                "Get-ChildItem -Directory -LiteralPath {} | ForEach-Object {{ if (@(Get-ChildItem -Force -LiteralPath $_.FullName).Count -eq 0) {{ 'E ' + $_.Name }} else {{ 'F ' + $_.Name }} }}",
                 ps_quote(path)
-            )
+            ))
         } else {
             format!(
                 "cd -- {} && for d in */; do [ -d \"$d\" ] || continue; n=${{d%/}}; if [ -z \"$(ls -A -- \"$n\" 2>/dev/null)\" ]; then echo \"E $n\"; else echo \"F $n\"; fi; done",
@@ -865,6 +881,23 @@ pub fn answers(host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn powershell_script_sent_encoded() {
+        let cmd = ps_encoded("Get-PSDrive | ForEach-Object { $_.Name + '|' }");
+        let b64 = cmd.rsplit(' ').next().unwrap();
+        assert!(
+            !cmd.contains('$') && !cmd.contains('"'),
+            "nothing for a shell to read"
+        );
+        let bytes = data_encoding::BASE64.decode(b64.as_bytes()).unwrap();
+        let units: Vec<u16> = bytes
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let back = String::from_utf16(&units).unwrap();
+        assert!(back.ends_with("Get-PSDrive | ForEach-Object { $_.Name + '|' }"));
+    }
 
     #[test]
     fn mac_and_windows_files() {
