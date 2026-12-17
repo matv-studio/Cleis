@@ -472,10 +472,19 @@ impl CleisApp {
             cx.spawn(async move |this, cx| {
                 let h = hello.await;
                 this.update(cx, |app, cx| {
+                    let admin =
+                        org_mut(app).is_some_and(|o| o.can(Perm::Admins) && !o.m.in_folder());
+                    let mut ask = false;
                     if let (Some(h), Some(ui)) =
                         (h, org_mut(app).and_then(|o| o.ui.sending.as_mut()))
                     {
                         ui.server_version = Some(h.version);
+                        // 17/12/2026 (user's request): a newer Seamline found without a click,
+                        // once the page is open (pre-releases included).
+                        ask = admin && ui.server_check.is_none();
+                    }
+                    if ask && !app.no_shortcuts {
+                        app.check_server_version(cx);
                     }
                     cx.notify();
                 })

@@ -176,7 +176,26 @@ pub fn check_server(server: &str) -> Result<Option<String>, String> {
             .read_json()
             .map_err(|e| format!("GitHub: {e}"))?,
     };
-    Ok(pick(&list, server, true, None).map(|r| r.version))
+    // Only a version whose archive is there: the server installs from it (Seamline D-255).
+    let complete: Vec<serde_json::Value> = list
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|r| {
+                    let names: Vec<&str> = r["assets"]
+                        .as_array()
+                        .map(|x| x.iter().filter_map(|a| a["name"].as_str()).collect())
+                        .unwrap_or_default();
+                    names.contains(&"SHA256SUMS")
+                        && names
+                            .iter()
+                            .any(|n| n.starts_with("Seamline-Server-") && n.ends_with(".zip"))
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(pick(&serde_json::Value::Array(complete), server, true, None).map(|r| r.version))
 }
 
 pub(crate) fn download(url: &str) -> Result<Vec<u8>, String> {

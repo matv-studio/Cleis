@@ -2772,10 +2772,17 @@ fn server_update_asked_from_settings(cx: &mut TestAppContext) {
     assert_eq!(version(cx).as_deref(), Some(seamline_server::VERSION));
     assert!(!window_has(cx, h, "server-update"), "nothing newer known");
     // 17/12/2026: the check asks Seamline's versions (a stand-in): a pre-release counts, a draft
-    // never.
+    // never, nor a version whose server archive is not there (yet).
+    let archive = |v: &str| {
+        serde_json::json!([
+            {"name": format!("Seamline-Server-{v}-abc1234.zip"), "browser_download_url": "z"},
+            {"name": "SHA256SUMS", "browser_download_url": "s"},
+        ])
+    };
     *cleis_app::update::SEAMLINE_STAND_IN.lock().unwrap() = Some(serde_json::json!([
-        {"tag_name": "v99.0.0", "draft": true, "prerelease": false, "html_url": "d", "assets": []},
-        {"tag_name": "v9.9.9-beta.1", "draft": false, "prerelease": true, "html_url": "p", "assets": []},
+        {"tag_name": "v99.0.0", "draft": true, "prerelease": false, "html_url": "d", "assets": archive("99.0.0")},
+        {"tag_name": "v98.0.0", "draft": false, "prerelease": false, "html_url": "e", "assets": []},
+        {"tag_name": "v9.9.9-beta.1", "draft": false, "prerelease": true, "html_url": "p", "assets": archive("9.9.9-beta.1")},
     ]));
     act(cx, h, |w, cx| w.click("server-check", cx));
     for _ in 0..100 {
