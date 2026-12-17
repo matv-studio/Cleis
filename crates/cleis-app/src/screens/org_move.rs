@@ -90,8 +90,7 @@ impl Default for MoveState {
 /// is older). Two minutes of slack for the clocks of the two machines.
 pub(crate) fn has_moved(m: &MoveState, mv: &cleis_core::org::MemberView) -> bool {
     m.moved.contains(&mv.id)
-        || m
-            .switched_at
+        || m.switched_at
             .zip(mv.last_sign_in)
             .is_some_and(|(at, seen)| seen >= at - 120)
 }
