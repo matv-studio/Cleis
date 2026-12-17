@@ -958,33 +958,14 @@ fn send_mail(
     name: &str,
     pdf: &[u8],
 ) -> Result<(), String> {
-    let g =
-        crate::cloud::refresh_scoped(e, &m.refresh, "offline_access Mail.Send Mail.Send.Shared")
-            .map_err(|_| {
-                tr("Sign in again in Settings › Server to allow sending e-mail").to_owned()
-            })?;
-    let msg = serde_json::json!({
-        "message": {
-            "subject": subject,
-            "body": { "contentType": "Text", "content": body },
-            "toRecipients": to.split([',', ';']).map(str::trim).filter(|a| !a.is_empty()).map(|a| serde_json::json!({ "emailAddress": { "address": a } })).collect::<Vec<_>>(),
-            "attachments": [{
-                "@odata.type": "#microsoft.graph.fileAttachment",
-                "name": name,
-                "contentType": "application/pdf",
-                "contentBytes": data_encoding::BASE64.encode(pdf),
-            }],
-        },
-        "saveToSentItems": true,
-    });
-    let api = m.api.trim_end_matches('/');
-    crate::cloud::graph(
-        "POST",
-        &format!("{api}{}/sendMail", m.base()),
-        &g.token,
-        Some(&msg),
+    crate::mailbox::send_mail(
+        &m,
+        e,
+        to,
+        subject,
+        body,
+        Some((name, "application/pdf", pdf)),
     )
-    .map(|_| ())
 }
 
 /// A document's file name and PDF (an invoice's carries its Factur-X).

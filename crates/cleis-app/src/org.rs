@@ -2623,6 +2623,7 @@ impl CleisApp {
                         r.code = c;
                     }
                     o.ui.invite_code = Some(r.code);
+                    o.ui.invite_to = to.clone();
                     o.ui.invite_sent = r.emailed.then_some(to);
                 }
                 cx.notify();
@@ -3052,6 +3053,7 @@ impl CleisApp {
                             r.code = c;
                         }
                         o.ui.invite_code = Some(r.code);
+                        o.ui.invite_to = to.clone();
                         o.ui.invite_sent = r.emailed.then_some(to);
                     }
                     cx.notify();

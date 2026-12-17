@@ -445,6 +445,7 @@ fn main() {
                                     "accounts" => "Accounts",
                                     "calendar" => "Calendar",
                                     "files" => "Library files",
+                                    "org-stack" => cleis_app::screens::settings::ORG_STACK,
                                     "billing" => "Billing",
                                     _ => "Preferences",
                                 };

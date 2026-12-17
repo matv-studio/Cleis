@@ -4174,3 +4174,39 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     3. le serveur (Seamline : API de fichiers, arbre lisible côté serveur ; version de Seamline
        d'abord) et les places (OneDrive, Google Drive, NAS, SFTP : dossier `Cleis-Stack`) ;
     4. le téléphone, de la même façon.
+
+- **D-297 (17/12/2026, demande de 10:50, maquette 88 mise à jour à 11:03, tout validé à
+  11:13) — Lot 88 : Stack de l'organisation, usages de la boîte du serveur, invitations
+  envoyées.**
+  - 88a : Settings › <organisation> › Stack (`settings::ORG_STACK`, `lib_files::org_settings_page`),
+    pour chaque membre, les choix grisés pour qui n'a pas Manage. « Spaces and folders » : les
+    dossiers, et les pages ou tableaux qui en tiennent d'autres, avec leurs dossiers un niveau
+    plus bas ; « At the top of Stack » : chaque page, tableau ou fichier de la racine a sa
+    ligne. « New folders and pages » : la protection de ce qui est créé dans l'organisation.
+    Lisible par défaut partout.
+  - Où vit ce choix : l'enregistrement partagé de l'organisation déjà synchronisé et fusionné
+    par date (`SharedLabels`, sorte `clabel`), sous une clé qu'aucune étiquette ne peut avoir
+    (`SharedLabels::ENCRYPT_NEW`), dans l'espace de la Library de l'organisation (celui de son
+    calendrier). Pas de nouvelle sorte, donc pas de version de Seamline. `space_protection`
+    donne la protection d'un élément sans choix propre : celui de l'organisation, le réglage du
+    compte dans Private, Lisible ailleurs.
+  - 88b : My account › Stack garde le dossier Stack et Private seul (toute la racine de Private,
+    tableaux compris) ; l'ancien interrupteur « Protection of a new top folder » du compte n'est
+    plus montré (le réglage reste lu pour Private).
+  - 88c : Connect a mailbox › un fournisseur ouvre d'abord la boîte des usages
+    (`MailboxUi::ask`, `ConnectAsk`, puis `Chosen` gardé le temps du navigateur) : Organization
+    contacts (Read / Read and write), Email invitations (Microsoft), Shared mailboxes en dernier
+    (Microsoft ; décoché : rien dessous ; coché : une ligne par boîte, corbeille, « Add a shared
+    mailbox »). Au retour du navigateur, chaque dossier de l'organisation est lié à la première
+    boîte. `Mailbox::shared_more` tient les boîtes après la première, `FolderLink::from` celle
+    d'un dossier (`Mailbox::at`) ; le menu Link a folder les propose boîte par boîte.
+  - 88d : avec Email invitations, « Send » remplace « Send by e-mail » (application de
+    messagerie) dans la boîte du code : `invite_send` → `mailbox::send_mail` (Graph sendMail
+    depuis la première boîte). Seul le Cleis d'un admin peut envoyer (le jeton est scellé dans
+    l'espace des admins). Google : ni invitations ni boîtes partagées (`gmail.send` est un
+    droit sensible, vérification de Google).
+  - En suspens : codes de deuxième étape et d'un nouvel ordinateur envoyés par le serveur seul
+    (il lui faudrait le jeton de la boîte en clair) ; boîtes partagées et invitations à changer
+    sans se reconnecter ; messagerie intégrée à Cleis (demande de 11:13 : plus tard, grosse
+    maquette d'abord).
+

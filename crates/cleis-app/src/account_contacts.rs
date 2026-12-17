@@ -129,6 +129,7 @@ impl CleisApp {
                         remote: default_remote(service_of(pv)).to_owned(),
                         remote_name: "Contacts".into(),
                         links: BTreeMap::new(),
+                        from: String::new(),
                     }],
                     contacts_on: false,
                     ..Default::default()
@@ -186,6 +187,7 @@ impl CleisApp {
                         remote: default_remote(service).to_owned(),
                         remote_name: "Contacts".into(),
                         links: BTreeMap::new(),
+                        from: String::new(),
                     },
                 );
             },
@@ -329,6 +331,7 @@ impl CleisApp {
                 remote,
                 remote_name: name,
                 links: BTreeMap::new(),
+                from: String::new(),
             });
         }
         let locals: Vec<Vec<Contact>> = m
@@ -403,6 +406,7 @@ impl CleisApp {
                     remote: default_remote(m.service).to_owned(),
                     remote_name: "Contacts".into(),
                     links: BTreeMap::new(),
+                    from: String::new(),
                 },
             );
         }

@@ -22,7 +22,7 @@ pub const MS_WORK_SCOPES: &str = "openid profile email offline_access User.Read 
 /// The access a mailbox was signed in with: 73d's (a tenant read) or 69d's.
 pub fn scopes_of(m: &Mailbox) -> &'static str {
     match m.service {
-        Service::Outlook if !m.tenant.is_empty() => MS_WORK_SCOPES,
+        Service::Outlook if !m.tenant.is_empty() || !m.all_shared().is_empty() => MS_WORK_SCOPES,
         Service::Outlook => MS_SCOPES,
         Service::Google => GOOGLE_SCOPES,
     }
@@ -54,6 +54,34 @@ pub struct MailboxUi {
     pub error: Option<String>,
     /// Mockup 84f: the accounts whose contacts are being synced.
     pub accounts_busy: std::collections::BTreeSet<String>,
+    /// Mockup 88c: what the mailbox will be used for, asked before the browser.
+    pub ask: Option<ConnectAsk>,
+    /// The choices of the dialog, kept while the browser signs in.
+    pub chosen: Option<Chosen>,
+}
+
+/// Mockup 88c: the dialog's choices; the shared mailboxes' boxes are made at the next drawing
+/// (`ensure_mailbox_inputs`).
+pub struct ConnectAsk {
+    pub service: Service,
+    pub contacts: bool,
+    pub write: bool,
+    pub invites: bool,
+    pub shared_on: bool,
+    pub shared: Vec<gpui_kit::Entity<gpui_kit::component::input::InputState>>,
+    /// The boxes wanted (one more with Add a shared mailbox).
+    pub wanted: usize,
+    /// Addresses put in the boxes when they are made (the demo).
+    pub fill: Vec<String>,
+}
+
+/// What the dialog chose, applied when the sign-in comes back.
+#[derive(Clone, Default)]
+pub struct Chosen {
+    pub contacts: bool,
+    pub write: bool,
+    pub invites: bool,
+    pub shared: Vec<String>,
 }
 
 /// The mailbox of the organization shown, if this vault opens it (an admin).
@@ -345,7 +373,9 @@ pub(crate) fn run(
         return Ok((m, outs));
     }
     for (link, mine) in m.folders.iter().zip(&locals) {
-        let theirs = remotes(&m, &link.remote)?;
+        // Mockup 88c: the shared mailbox the folder is in.
+        let at = m.at(&link.from);
+        let theirs = remotes(&at, &link.remote)?;
         let mut out = LinkOut {
             links: link.links.clone(),
             ..Default::default()
@@ -384,7 +414,7 @@ pub(crate) fn run(
                 }
                 Step::Create { id } => {
                     if let Some(c) = mine.iter().find(|c| c.id == id) {
-                        let (remote, stamp) = write(&m, &link.remote, c, None)?;
+                        let (remote, stamp) = write(&at, &link.remote, c, None)?;
                         out.links.insert(
                             id,
                             Linked {
@@ -405,7 +435,7 @@ pub(crate) fn run(
                         out.kept.push((id, r.contact.clone()));
                     }
                     if let Some(c) = mine.iter().find(|c| c.id == id) {
-                        let (_, stamp) = write(&m, &link.remote, c, Some((&remote, &stamp)))?;
+                        let (_, stamp) = write(&at, &link.remote, c, Some((&remote, &stamp)))?;
                         out.links.insert(
                             id,
                             Linked {
@@ -417,7 +447,7 @@ pub(crate) fn run(
                     }
                 }
                 Step::Delete { remote } => {
-                    delete(&m, &remote)?;
+                    delete(&at, &remote)?;
                     out.links.retain(|_, l| l.remote != remote);
                 }
             }
@@ -425,6 +455,49 @@ pub(crate) fn run(
         outs.push(out);
     }
     Ok((m, outs))
+}
+
+/// Graph's sendMail from the mailbox (its first shared one, else the account), an attachment
+/// optional (name, type, bytes); the token renewed for Mail.Send.
+pub fn send_mail(
+    m: &Mailbox,
+    e: &Endpoints,
+    to: &str,
+    subject: &str,
+    body: &str,
+    attachment: Option<(&str, &str, &[u8])>,
+) -> Result<(), String> {
+    let g = cloud::refresh_scoped(e, &m.refresh, "offline_access Mail.Send Mail.Send.Shared")
+        .map_err(|_| tr("Sign in again to allow sending e-mail").to_owned())?;
+    let mut msg = serde_json::json!({
+        "message": {
+            "subject": subject,
+            "body": { "contentType": "Text", "content": body },
+            "toRecipients": to.split([',', ';']).map(str::trim).filter(|a| !a.is_empty()).map(|a| serde_json::json!({ "emailAddress": { "address": a } })).collect::<Vec<_>>(),
+        },
+        "saveToSentItems": true,
+    });
+    if let Some((name, ty, bytes)) = attachment {
+        msg["message"]["attachments"] = serde_json::json!([{
+            "@odata.type": "#microsoft.graph.fileAttachment",
+            "name": name,
+            "contentType": ty,
+            "contentBytes": data_encoding::BASE64.encode(bytes),
+        }]);
+    }
+    let api = m.api.trim_end_matches('/');
+    cloud::graph(
+        "POST",
+        &format!("{api}{}/sendMail", m.base()),
+        &g.token,
+        Some(&msg),
+    )
+    .map(|_| ())
+}
+
+/// Mockup 88d: whether invitations go out from the organization's mailbox.
+pub fn sends_invites(s: &Session) -> bool {
+    of_shown(s).is_some_and(|m| m.invites && m.service == Service::Outlook && !m.refresh.is_empty())
 }
 
 /// Who syncs, as shown under the mailbox ("Lea Martin's computer").
@@ -559,6 +632,12 @@ impl CleisApp {
         if let Some(o) = s.org.as_mut() {
             o.hidden.insert(space);
         }
+        // Mockup 88c: the dialog's choices (none: a mailbox connected before it, contacts read).
+        let c = s.mailbox.chosen.take().unwrap_or(Chosen {
+            contacts: true,
+            ..Default::default()
+        });
+        let mut shared = c.shared.into_iter();
         let m = Mailbox {
             id: MAILBOX_ID.into(),
             space,
@@ -568,15 +647,165 @@ impl CleisApp {
             token: g.token,
             refresh: g.refresh,
             expires: g.expires,
-            write: false,
+            write: c.write,
             folders: vec![],
             updated: cleis_core::now(),
-            contacts_on: true,
+            contacts_on: c.contacts,
+            shared: shared.next().unwrap_or_default(),
+            shared_more: shared.collect(),
+            invites: c.invites && service == Service::Outlook,
             ..Default::default()
         };
         let _ = s.vault.put_mailbox(&m);
         s.mailbox = Default::default();
+        // As 73d's Save: every folder of the organization linked to the first mailbox.
+        let unlinked: Vec<_> = if m.contacts_on {
+            org_folders(s).iter().map(|f| f.id).collect()
+        } else {
+            vec![]
+        };
+        if !unlinked.is_empty() && !self.demo {
+            self.mailbox_link_all(unlinked, cx);
+        }
         cx.notify();
+    }
+
+    /// Mockup 88d: an invitation's code sent from the organization's mailbox.
+    pub fn invite_send(
+        &mut self,
+        to: String,
+        subject: String,
+        body: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.session() else { return };
+        let Some(m) = of_shown(s) else { return };
+        if to.trim().is_empty() {
+            self.toast(tr("No address to send to"), cx);
+            return;
+        }
+        let Some(key) = s.org.as_ref().map(|o| o.m.key()) else {
+            return;
+        };
+        if let Some(o) = s.org.as_mut() {
+            o.ui.invite_sending = true;
+        }
+        let e = self.cloud_hosts.of(Cloud::Microsoft).clone();
+        let task = cx.background_spawn(async move {
+            send_mail(&m, &e, &to, &subject, &body, None).map(|()| to)
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                app.in_org(&key, |app| {
+                    let Some(s) = app.session() else { return };
+                    if let Some(o) = s.org.as_mut() {
+                        o.ui.invite_sending = false;
+                        if let Ok(to) = &r {
+                            o.ui.invite_sent = Some(to.clone());
+                        }
+                    }
+                    if let Err(e) = r {
+                        app.toast_for(e, 6, cx);
+                    }
+                    cx.notify();
+                });
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Mockup 88c: Connect a mailbox › a provider: what it is used for, then the browser.
+    pub fn mailbox_ask(&mut self, service: Service, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            s.mailbox.menu = None;
+            s.mailbox.error = None;
+            s.mailbox.ask = Some(ConnectAsk {
+                service,
+                contacts: true,
+                write: true,
+                invites: service == Service::Outlook,
+                shared_on: false,
+                shared: vec![],
+                wanted: 1,
+                fill: vec![],
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn mailbox_ask_with(&mut self, f: impl FnOnce(&mut ConnectAsk), cx: &mut Context<Self>) {
+        if let Some(a) = self.session().and_then(|s| s.mailbox.ask.as_mut()) {
+            f(a);
+        }
+        cx.notify();
+    }
+
+    /// A shared mailbox's line removed (the last one unticks Shared mailboxes).
+    pub fn mailbox_ask_drop(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.mailbox_ask_with(
+            |a| {
+                if i < a.shared.len() {
+                    a.shared.remove(i);
+                }
+                a.wanted = a.shared.len();
+                if a.wanted == 0 {
+                    a.shared_on = false;
+                    a.wanted = 1;
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Continue: the choices kept, the provider's page opened.
+    pub fn mailbox_ask_continue(&mut self, cx: &mut Context<Self>) {
+        let Some(a) = self.session().and_then(|s| s.mailbox.ask.take()) else {
+            return;
+        };
+        let shared: Vec<String> = if a.shared_on && a.service == Service::Outlook {
+            let mut v: Vec<String> = a
+                .shared
+                .iter()
+                .map(|i| i.read(cx).value().trim().to_string())
+                .filter(|x| !x.is_empty())
+                .collect();
+            v.dedup();
+            v
+        } else {
+            vec![]
+        };
+        if let Some(s) = self.session() {
+            s.mailbox.chosen = Some(Chosen {
+                contacts: a.contacts,
+                write: a.write,
+                invites: a.invites,
+                shared,
+            });
+        }
+        self.mailbox_connect(a.service, cx);
+    }
+
+    /// The shared mailboxes' boxes, made with the window (D-187's way).
+    pub fn ensure_mailbox_inputs(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        let Some(a) = self.session().and_then(|s| s.mailbox.ask.as_mut()) else {
+            return;
+        };
+        if !a.shared_on {
+            return;
+        }
+        while a.shared.len() < a.wanted {
+            let v = a.fill.get(a.shared.len()).cloned().unwrap_or_default();
+            let i = cx.new(|cx| {
+                let mut i = gpui_kit::component::input::InputState::new(window, cx)
+                    .placeholder("team@example-studio.com");
+                i.set_value(v, window, cx);
+                i
+            });
+            a.shared.push(i);
+        }
     }
 
     /// Changes the mailbox of the organization shown.
@@ -601,13 +830,23 @@ impl CleisApp {
 
     /// Link a folder: the mailbox's folder of the same name (made when missing), its default
     /// one for Uncategorized.
-    pub fn mailbox_link(&mut self, space: SpaceId, cx: &mut Context<Self>) {
-        self.mailbox_link_all(vec![space], cx);
+    pub fn mailbox_link(&mut self, space: SpaceId, from: String, cx: &mut Context<Self>) {
+        self.mailbox_link_from(vec![space], from, cx);
     }
 
     /// Links several folders at once (mockup 73d: Contacts → Organization contacts links every
     /// folder of the organization), then syncs.
     pub fn mailbox_link_all(&mut self, spaces: Vec<SpaceId>, cx: &mut Context<Self>) {
+        self.mailbox_link_from(spaces, String::new(), cx);
+    }
+
+    /// Mockup 88c: links folders to the shared mailbox `from` (empty: the first).
+    pub fn mailbox_link_from(
+        &mut self,
+        spaces: Vec<SpaceId>,
+        from: String,
+        cx: &mut Context<Self>,
+    ) {
         let Some(s) = self.session() else { return };
         let Some(m) = of_shown(s) else { return };
         let infos: Vec<_> = spaces
@@ -627,10 +866,11 @@ impl CleisApp {
             let mut m = m;
             fresh(&mut m, &e)?;
             let mut got = vec![];
+            let at = m.at(&from);
             for info in &infos {
-                got.push((info.id, folder_for(&m, &info.name, info.unfiled)?));
+                got.push((info.id, folder_for(&at, &info.name, info.unfiled)?));
             }
-            Ok::<_, String>((m, got))
+            Ok::<_, String>((m, got, from))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -639,7 +879,7 @@ impl CleisApp {
                     let Some(s) = app.session() else { return };
                     s.mailbox.busy = false;
                     match r {
-                        Ok((fresh, got)) => {
+                        Ok((fresh, got, from)) => {
                             app.mailbox_with(
                                 |m| {
                                     m.token = fresh.token;
@@ -652,6 +892,7 @@ impl CleisApp {
                                             remote,
                                             remote_name: name,
                                             links: BTreeMap::new(),
+                                            from: from.clone(),
                                         });
                                     }
                                 },

@@ -12,7 +12,11 @@
   usages de la boîte du serveur, invitations envoyées) faite ; tout validé à 11:13.
 - Demande de 11:13 : messagerie intégrée mise de côté (grosse maquette plus tard) ; le
   téléphone d'abord ; avancer seul, puis construire la version (0.5.2) quand tout est fini.
-- Suite : D-296 étapes 3 (serveur, places) et 4 (téléphone) ; 88 dans l'appli ; version.
+- Lot 88 codé (D-297) : Stack de l'organisation (88a), My account › Stack (88b), usages de la
+  boîte et plusieurs boîtes partagées (88c), invitations envoyées (88d). Demande de 11:16 : la
+  version de bureau construite avant tout travail sur le téléphone.
+- Suite : 0.5.2 (notes, `check.ps1`, étiquette, `release.ps1`) ; puis téléphone (D-296
+  étape 4, émulateur) ; D-296 étape 3 (serveur et places, version de Seamline d'abord).
 
 ## 17/12/2026 nuit — téléphone, lot natif (D-295)
 Demande de 01:55 : le Java, finir le téléphone, un premier build local seulement (APK sur le

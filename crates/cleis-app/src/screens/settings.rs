@@ -56,6 +56,8 @@ pub(crate) type Group = (String, Option<String>, Vec<(&'static str, &'static str
 
 /// The organization's page about the member (01/12/2026, from Account).
 pub const ORG_PROFILE: &str = "Profile";
+/// Mockup 88a: the organization's Stack (protection of its folders), shown as Stack.
+pub const ORG_STACK: &str = "Organization Library";
 
 pub(crate) fn groups(s: &Session) -> Vec<Group> {
     let mut account: Vec<_> = ACCOUNT
@@ -85,6 +87,10 @@ pub(crate) fn groups(s: &Session) -> Vec<Group> {
                 ("shield", "Security policy"),
                 ("mail", super::org_contacts::ORG_CONTACTS),
             ]);
+        }
+        // Mockup 88a: for every member (choices greyed for those who are not admins).
+        if s.prefs.tabs.library {
+            org.push(("folder", ORG_STACK));
         }
         org.push(("upload", super::import::ORG_PAGE));
         out.push((o.m.name.clone(), Some(o.m.key()), org));
@@ -121,6 +127,7 @@ pub(crate) fn shown_name(name: &str) -> &str {
         "Preferences" => "General",
         "Shortcuts" => "Keyboard shortcuts",
         "Library files" => "Library",
+        ORG_STACK => "Library",
         "Account" => "Security",
         "Server" => "Organization",
         "Members" => "People",
@@ -186,6 +193,7 @@ pub fn page(
         "Autofill" => autofill(s, s.ax_state, t, cx),
         "Calendar" => super::agenda::settings_page(s, t, cx),
         "Library files" => super::lib_files::settings_page(s, t, cx),
+        ORG_STACK => super::lib_files::org_settings_page(s, t, cx),
         "Import & export" => super::import::page(s, t, cx),
         p if p == super::import::ORG_PAGE => super::import::page(s, t, cx),
         "Sync & backups" => super::sync::page(s, t, s.sync_menu, cx),

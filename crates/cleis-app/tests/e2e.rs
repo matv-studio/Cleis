@@ -8087,13 +8087,6 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
         Protection::Encrypted,
         "the folder keeps its own"
     );
-    // New top folders: Encrypted, kept in the preferences.
-    act(cx, h, |w, cx| w.click("set-files-default-e", cx));
-    app.read_with(cx, |a, _| {
-        let Phase::Main(s) = &a.phase else { panic!() };
-        assert!(s.prefs.library.encrypt_new);
-        assert!(s.vault.preferences().unwrap().library.encrypt_new);
-    });
 
     // The page in the trash, the trash emptied: the pieces of its files erased from the vault.
     act(cx, h, |w, cx| w.click("tab-Library", cx));
@@ -8109,6 +8102,120 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
             );
         }
         assert!(!s.library.nodes.contains_key(&files["data.bin"]));
+    });
+}
+
+/// Mockup 88a (D-297): Settings › Example Studio › Stack: what is kept at the top of Stack has
+/// its line; an admin sets one Encrypted, then what is made in the organization; Private keeps
+/// its own choice. A member who is not an admin sees the choices greyed (no click).
+#[gpui_kit::test]
+fn organization_stack_protection(cx: &mut TestAppContext) {
+    use cleis_app::screens::lib_files::{protection_of, space_protection};
+    use cleis_core::library::{NodeKind, Protection};
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        cleis_app::demo::library(s);
+        s.tab = cleis_app::app::Tab::Settings;
+        s.settings_page = cleis_app::screens::settings::ORG_STACK;
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    // A table at the top of the organization's Stack, and a folder.
+    let (space, table, folder) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let space = cleis_app::screens::library::sections(s)
+            .into_iter()
+            .map(|x| x.0)
+            .find(|sp| cleis_app::screens::lib_files::org_of_library(s, *sp).is_some())
+            .expect("the organization's Stack");
+        let top = |k: NodeKind| {
+            s.library
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.space == space
+                        && n.meta.parent.is_none()
+                        && n.meta.kind == k
+                        && n.meta.protection.is_none()
+                        && n.meta.trashed.is_none()
+                })
+                .map(|(id, _)| *id)
+        };
+        (
+            space,
+            top(NodeKind::Table).expect("a table"),
+            top(NodeKind::Folder),
+        )
+    });
+    assert!(window_has(cx, h, "org-files-default-r"));
+    assert!(
+        window_has(cx, h, &format!("set-prot-{table}-e")),
+        "its own line"
+    );
+    if let Some(f) = folder {
+        assert!(window_has(cx, h, &format!("set-prot-{f}-e")));
+    }
+    let prot = |cx: &mut TestAppContext, id| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            protection_of(s, id)
+        })
+    };
+    assert_eq!(
+        prot(cx, table),
+        (Protection::Readable, None),
+        "Readable by default"
+    );
+    reveal(cx, h, &format!("set-prot-{table}-e"));
+    act(cx, h, |w, cx| w.click(format!("set-prot-{table}-e"), cx));
+    assert_eq!(prot(cx, table), (Protection::Encrypted, Some(table)));
+    // What is made in the organization: Encrypted, kept in its shared record.
+    reveal(cx, h, "org-files-default-e");
+    act(cx, h, |w, cx| w.click("org-files-default-e", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(space_protection(s, space), Protection::Encrypted);
+        assert_eq!(
+            space_protection(s, s.vault.home_space()),
+            Protection::Readable,
+            "Private keeps its own"
+        );
+        let kept = s.vault.shared_labels().unwrap();
+        assert!(kept.iter().any(|x| x.space == space && x.encrypt_new()));
+        assert!(
+            kept.iter().all(|x| x.labels().next().is_none()),
+            "no label made"
+        );
+    });
+    if let Some(f) = folder {
+        assert_eq!(
+            prot(cx, f),
+            (Protection::Encrypted, None),
+            "follows the organization"
+        );
+    }
+    // A member who is not an admin: the same page, nothing changes on a click.
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let o = s.org.as_mut().unwrap();
+        if let Some(st) = o.state.as_mut() {
+            st.me.role = "nobody".into();
+        }
+        cx.notify();
+    });
+    act(cx, h, |_, _| {});
+    reveal(cx, h, "org-files-default-r");
+    act(cx, h, |w, cx| w.click("org-files-default-r", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(!s.org.as_ref().unwrap().can(cleis_core::org::Perm::Manage));
+        assert_eq!(space_protection(s, space), Protection::Encrypted);
     });
 }
 

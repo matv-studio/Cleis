@@ -1400,7 +1400,10 @@ impl CleisApp {
                 .get(&id)
                 .and_then(|n| n.meta.parent)
                 .map(|up| protection_of(s, up).0)
-                .unwrap_or_else(|| s.prefs.library.protection_default()),
+                .unwrap_or_else(|| {
+                    let space = s.library.nodes.get(&id).map(|n| n.space);
+                    space_protection(s, space.unwrap_or_else(|| s.vault.home_space()))
+                }),
         };
         if now == Protection::Encrypted && then == Protection::Readable {
             s.ctx = None;
@@ -1706,7 +1709,13 @@ pub fn protection_of(s: &Session, id: PageId) -> (Protection, Option<PageId>) {
             break;
         }
     }
-    (s.prefs.library.protection_default(), None)
+    let space = s
+        .library
+        .nodes
+        .get(&id)
+        .map(|n| n.space)
+        .unwrap_or_else(|| s.vault.home_space());
+    (space_protection(s, space), None)
 }
 
 /// The copies opened by an earlier run of Cleis that did not quit (a crash, a power cut).
@@ -4789,6 +4798,7 @@ fn protect_seg(
     id: String,
     t: &Tokens,
     on: Protection,
+    enabled: bool,
     cx: &mut Context<CleisApp>,
     set: impl Fn(&mut CleisApp, Protection, &mut Context<CleisApp>) + Clone + 'static,
 ) -> impl IntoElement {
@@ -4806,20 +4816,27 @@ fn protect_seg(
                 .flex()
                 .items_center()
                 .rounded(RADIUS_SM)
-                .cursor_pointer()
                 .font_weight(W_MEDIUM)
                 .when(on == p, |d| d.text_color(t.accent_text))
-                .when(on != p, |d| {
+                .when(on != p && enabled, |d| {
                     d.text_color(t.text_muted)
                         .hover(|d| d.text_color(t.text).bg(t.surface_hover))
                 })
+                .when(on != p && !enabled, |d| d.text_color(t.text_faint))
                 .child(tr(label))
-                .on_click(cx.listener(move |this, _, _, cx| set(this, p, cx)))
+                .when(enabled, |d| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| set(this, p, cx)))
+                })
                 .test_support(),
             on == p,
         );
     }
-    div().flex().child(b.build(t))
+    // Mockup 88a2: a member who is not an admin sees the choices greyed.
+    div()
+        .flex()
+        .when(!enabled, |d| d.opacity(0.55))
+        .child(b.build(t))
 }
 
 /// Settings › Library files: the protection of each folder and page of the Library (what is
@@ -4907,47 +4924,22 @@ fn stack_folder_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpu
 }
 
 pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Div {
-    let ui = &s.library;
-    let mut folders = div().flex().flex_col();
+    // Mockup 88b: My account › Stack keeps the folder and Private alone (each organization's
+    // Stack has its page, 88a).
+    let mut rows = div().flex().flex_col();
     let mut first = true;
     for (space, name) in super::library::sections(s) {
-        let tops: Vec<PageId> = children(ui, space, None)
-            .into_iter()
-            .filter(|id| {
-                ui.nodes
-                    .get(id)
-                    .is_some_and(|n| matches!(n.meta.kind, NodeKind::Folder | NodeKind::Page))
-            })
-            .collect();
+        if s.org_of(space).is_some() || org_of_library(s, space).is_some() {
+            continue;
+        }
+        let tops = children(&s.library, space, None);
         if tops.is_empty() {
             continue;
         }
-        folders = folders.child(
-            div()
-                .px(px(14.))
-                .pt(px(if first { 10. } else { 14. }))
-                .pb(px(4.))
-                .text_size(TEXT_XS)
-                .font_weight(W_MEDIUM)
-                .text_color(t.text_muted)
-                .child(name),
-        );
+        rows = rows.child(group_label(t, name, first));
         first = false;
-        for top in tops {
-            folders = folders.child(protect_row(s, top, 0, t, cx));
-            // One level below: folders and pages, which may differ from their top.
-            for sub in children(ui, space, Some(top)) {
-                if ui
-                    .nodes
-                    .get(&sub)
-                    .is_some_and(|n| n.meta.kind == NodeKind::Folder)
-                {
-                    folders = folders.child(protect_row(s, sub, 1, t, cx));
-                }
-            }
-        }
+        rows = with_rows(s, rows, &tops, space, true, t, cx);
     }
-    let default = s.prefs.library.protection_default();
     div()
         .flex()
         .flex_col()
@@ -4960,54 +4952,247 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpu
                 .child(tr("Library")),
         )
         .child(stack_folder_card(s, t, cx))
+        .child(protection_card(t, "set-files-info", rows))
+}
+
+/// Mockup 88a: Settings › <organization> › Stack, for its admins (greyed for the others): the
+/// protection of its spaces and folders, of what is kept at the top of Stack outside any
+/// folder, and of what is made in it.
+pub fn org_settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Div {
+    let Some(o) = s.org.as_ref() else {
+        return div();
+    };
+    let key = o.m.key();
+    let admin = o.can(cleis_core::org::Perm::Manage);
+    let spaces: Vec<(SpaceId, String)> = super::library::sections(s)
+        .into_iter()
+        .filter(|(sp, _)| {
+            org_of_library(s, *sp).as_deref() == Some(key.as_str())
+                || s.org_of(*sp).is_some_and(|x| x.m.key() == key)
+        })
+        .collect();
+    let several = spaces.len() > 1;
+    let mut folders = div().flex().flex_col();
+    let mut loose = div().flex().flex_col();
+    let (mut any_folder, mut any_loose) = (false, false);
+    for (space, name) in &spaces {
+        let tops = children(&s.library, *space, None);
+        // Folders, and pages or tables that hold others, with what is under them; the
+        // rest kept at the top on lines of their own.
+        let (held, alone): (Vec<PageId>, Vec<PageId>) = tops.into_iter().partition(|id| {
+            s.library
+                .nodes
+                .get(id)
+                .is_some_and(|n| n.meta.kind == NodeKind::Folder)
+                || !children(&s.library, *space, Some(*id)).is_empty()
+        });
+        if !held.is_empty() {
+            if several {
+                folders = folders.child(group_label(t, name.clone(), false));
+            }
+            any_folder = true;
+            folders = with_rows(s, folders, &held, *space, admin, t, cx);
+        }
+        if !alone.is_empty() {
+            any_loose = true;
+            for id in alone {
+                loose = loose.child(protect_row(s, id, 0, admin, t, cx));
+            }
+        }
+    }
+    let mut rows = div().flex().flex_col();
+    if any_folder {
+        rows = rows
+            .child(group_label(t, tr("Spaces and folders").into(), true))
+            .child(folders);
+    }
+    if any_loose {
+        rows = rows
+            .child(group_label(
+                t,
+                tr("At the top of Stack").into(),
+                !any_folder,
+            ))
+            .child(loose);
+    }
+    if !any_folder && !any_loose {
+        rows = rows.child(
+            row(t, true)
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(tr("Nothing in Stack yet")),
+        );
+    }
+    let on = org_protection(s, &key);
+    let name = o.m.name.clone();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(
+            div()
+                .text_size(TEXT_XL)
+                .line_height(px(26.))
+                .font_weight(W_STRONG)
+                .child(tr("Library")),
+        )
+        .child(protection_card(t, "org-files-info", rows))
         .child(
             section(t)
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .child(section_title(t, "Protection by folder"))
-                        .child(
-                            div()
-                                .id("set-files-info")
-                                .child(icon("info", 14., t.text_faint))
-                                .tooltip(tip(tr(
-                                    "Readable: its pages as Markdown files and its pictures, films and files as they are, in the Stack folder: opened without Cleis. Encrypted: sealed; a file opened from Cleis is copied, readable, into the folder's .cleis/open, erased when Cleis locks.",
-                                ))),
-                        ),
+                        .gap(px(8.))
+                        .child(section_title(t, "New folders and pages")),
                 )
-                .child(folders),
-        )
-        .child(
-            section(t)
-                .child(section_title(t, "New folders"))
                 .child(
                     row(t, true)
-                        .child(div().flex_1().min_w_0().child(tr("Protection of a new top folder")))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(crate::trf!("Protection of what is made in {}", name)),
+                        )
                         .child(protect_seg(
-                            "set-files-default".into(),
+                            "org-files-default".into(),
                             t,
-                            default,
+                            on,
+                            admin,
                             cx,
-                            |this, p, cx| {
-                                if let Some(s) = this.session() {
-                                    s.prefs.library.encrypt_new = p == Protection::Encrypted;
-                                    if let Err(e) = s.vault.set_preferences(&mut s.prefs) {
-                                        s.toast = Some(crate::trf!("Not saved: {}", e).into());
-                                    }
-                                }
-                                cx.notify();
+                            move |this, p, cx| {
+                                this.set_org_protection(&key, p == Protection::Encrypted, cx)
                             },
                         )),
                 ),
         )
 }
 
+/// Mockup 88a: the card « Protection by folder » with its info mark (88a2).
+fn protection_card(t: &Tokens, info: &'static str, rows: gpui_kit::Div) -> gpui_kit::Div {
+    section(t)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(section_title(t, "Protection by folder"))
+                .child(div().id(info).child(icon("info", 14., t.text_faint)).tooltip(tip(tr(
+                    "Readable: kept as files that open without Cleis, in each member's Stack folder and on the server; the server's admins can read them. Encrypted: read only in Cleis, by the members with access.",
+                )))),
+        )
+        .child(rows)
+}
+
+fn group_label(t: &Tokens, name: String, first: bool) -> gpui_kit::Div {
+    div()
+        .px(px(14.))
+        .pt(px(if first { 10. } else { 14. }))
+        .pb(px(4.))
+        .text_size(TEXT_XS)
+        .font_weight(W_MEDIUM)
+        .text_color(t.text_muted)
+        .child(name)
+}
+
+/// Each line of `tops`, then the folders one level below each.
+fn with_rows(
+    s: &Session,
+    mut rows: gpui_kit::Div,
+    tops: &[PageId],
+    space: SpaceId,
+    enabled: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Div {
+    let ui = &s.library;
+    for &top in tops {
+        rows = rows.child(protect_row(s, top, 0, enabled, t, cx));
+        for sub in children(ui, space, Some(top)) {
+            if ui
+                .nodes
+                .get(&sub)
+                .is_some_and(|n| n.meta.kind == NodeKind::Folder)
+            {
+                rows = rows.child(protect_row(s, sub, 1, enabled, t, cx));
+            }
+        }
+    }
+    rows
+}
+
+/// The organization (its key) whose Library is kept in `space` (its calendar's space).
+pub fn org_of_library(s: &Session, space: SpaceId) -> Option<String> {
+    s.org_tabs()
+        .into_iter()
+        .map(|(k, _)| k)
+        .find(|k| super::agenda_org::calendar_of(s, k) == Some(space))
+}
+
+/// Mockup 88a: the protection of what is made in the organization (Readable by default).
+pub fn org_protection(s: &Session, key: &str) -> Protection {
+    let Some(sp) = super::agenda_org::calendar_of(s, key) else {
+        return Protection::Readable;
+    };
+    space_protection(s, sp)
+}
+
+/// What a page, a folder or a file with no protection of its own (nor above it) has: the
+/// organization's choice in its space (88a), the account's in Private, Readable otherwise.
+pub fn space_protection(s: &Session, space: SpaceId) -> Protection {
+    let key = cleis_core::contact::SharedLabels::ENCRYPT_NEW;
+    if let Some(x) = s
+        .shared_labels
+        .iter()
+        .find(|x| x.space == space && x.stamps.contains_key(key))
+    {
+        return if x.encrypt_new() {
+            Protection::Encrypted
+        } else {
+            Protection::Readable
+        };
+    }
+    if space == s.vault.home_space() {
+        s.prefs.library.protection_default()
+    } else {
+        Protection::Readable
+    }
+}
+
+impl CleisApp {
+    /// Mockup 88a: what is made in the organization starts Readable or Encrypted (its record
+    /// of shared choices, in its Library's space: every member follows).
+    pub fn set_org_protection(&mut self, key: &str, encrypt: bool, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(space) = super::agenda_org::calendar_of(s, key) else {
+            return;
+        };
+        let mut x = s
+            .shared_labels
+            .iter()
+            .find(|x| x.space == space)
+            .cloned()
+            .unwrap_or_else(|| cleis_core::contact::SharedLabels {
+                space,
+                ..Default::default()
+            });
+        x.set_encrypt_new(encrypt, cleis_core::now());
+        match s.vault.put_shared_labels(&x) {
+            Ok(()) => match s.shared_labels.iter_mut().find(|y| y.space == space) {
+                Some(y) => *y = x,
+                None => s.shared_labels.push(x),
+            },
+            Err(e) => s.toast = Some(crate::trf!("Not saved: {}", e).into()),
+        }
+        cx.notify();
+    }
+}
+
 fn protect_row(
     s: &Session,
     id: PageId,
     depth: usize,
+    enabled: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
@@ -5038,6 +5223,7 @@ fn protect_row(
             format!("set-prot-{id}"),
             t,
             p,
+            enabled,
             cx,
             move |this, p, cx| this.set_protection(id, Some(p), cx),
         ))

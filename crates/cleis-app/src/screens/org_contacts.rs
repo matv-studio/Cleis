@@ -54,7 +54,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     tr("Microsoft (Outlook)").to_owned(),
                     false,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.mailbox_connect(Service::Outlook, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.mailbox_ask(Service::Outlook, cx)))
                 .test_support(),
             )
             .child(
@@ -65,7 +65,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     tr("Google").to_owned(),
                     false,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.mailbox_connect(Service::Google, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.mailbox_ask(Service::Google, cx)))
                 .test_support(),
             );
         card = card.child(
@@ -157,6 +157,9 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     );
     // The folders linked.
     let folders = org_folders(s);
+    // Mockup 88c: with several shared mailboxes, a folder is linked into one of them.
+    let boxes = m.all_shared();
+    let many = boxes.len() > 1;
     let cols = |d: Div| d.flex().items_center().gap(px(12.));
     let mut table = div().flex().flex_col().child(
         cols(row(t, false))
@@ -193,7 +196,16 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .flex_1()
                         .truncate()
                         .text_color(t.text_muted)
-                        .child(f.remote_name.clone()),
+                        .child(if many {
+                            let at = if f.from.is_empty() {
+                                m.shared_or_account()
+                            } else {
+                                f.from.as_str()
+                            };
+                            format!("{at} › {}", f.remote_name)
+                        } else {
+                            f.remote_name.clone()
+                        }),
                 )
                 .child(
                     div()
@@ -216,20 +228,53 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .iter()
         .filter(|x| !m.folders.iter().any(|f| f.space == x.id))
         .collect();
-    let mut menu = menu_box(t).top(px(32.)).left_0().w(px(240.));
-    for x in &free {
-        let id = x.id;
-        menu = menu.child(
-            menu_item(
-                SharedString::from(format!("mbox-link-{id}")),
-                t,
-                Some("folder"),
-                crate::i18n::tr_dynamic(&x.name).to_string(),
-                false,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.mailbox_link(id, cx)))
-            .test_support(),
-        );
+    let mut menu = menu_box(t)
+        .top(px(32.))
+        .left_0()
+        .w(px(if many { 320. } else { 240. }));
+    for (bi, from) in if many {
+        boxes
+            .iter()
+            .map(String::as_str)
+            .enumerate()
+            .collect::<Vec<_>>()
+    } else {
+        vec![(0, "")]
+    } {
+        if many {
+            menu = menu.child(
+                div()
+                    .px(px(10.))
+                    .pt(px(if bi == 0 { 4. } else { 10. }))
+                    .pb(px(4.))
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(from.to_owned()),
+            );
+        }
+        // The first mailbox is the record's own (`from` empty).
+        let from = if bi == 0 {
+            String::new()
+        } else {
+            from.to_owned()
+        };
+        for x in &free {
+            let id = x.id;
+            let from = from.clone();
+            menu = menu.child(
+                menu_item(
+                    SharedString::from(format!("mbox-link-{bi}-{id}")),
+                    t,
+                    Some("folder"),
+                    crate::i18n::tr_dynamic(&x.name).to_string(),
+                    false,
+                )
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.mailbox_link(id, from.clone(), cx)),
+                )
+                .test_support(),
+            );
+        }
     }
     table = table.child(
         row(t, false).child(
@@ -333,4 +378,171 @@ fn error_line(t: &Tokens, e: &str) -> Div {
         .text_size(TEXT_SM)
         .text_color(t.danger_text)
         .child(crate::i18n::tr_dynamic(e).to_string())
+}
+
+/// Mockup 88c: Connect a mailbox › a provider: what the mailbox is used for, before the
+/// browser. Shared mailboxes last (Microsoft only); ticked, one line per mailbox.
+pub fn ask_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let a = s.mailbox.ask.as_ref()?;
+    let ms = a.service == Service::Outlook;
+    let tick_row = |id: &'static str, on: bool, label: &'static str| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .cursor_pointer()
+            .child(tick_box(t, on))
+            .child(tr(label))
+    };
+    let contacts = a.contacts;
+    let write = a.write;
+    let mut seg = super::agenda::SegBox::new("mbox-ask-access");
+    for (k, label, on) in [("ro", "Read", !write), ("rw", "Read and write", write)] {
+        let to = k == "rw";
+        seg = seg.opt(
+            super::agenda::seg_button(if to { "mbox-ask-rw" } else { "mbox-ask-ro" }, t, label, on)
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.mailbox_ask_with(|a| a.write = to, cx)),
+                )
+                .test_support(),
+            on,
+        );
+    }
+    let line = |d: Div| d.min_h(px(28.)).flex().items_center().gap(px(10.));
+    let mut body = dialog_box(t)
+        .w(px(440.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(icon("mail", 16., t.text_muted))
+                .child(
+                    div()
+                        .text_size(TEXT_LG)
+                        .line_height(px(20.))
+                        .font_weight(W_MEDIUM)
+                        .child(crate::trf!(
+                            "Sign in with {}",
+                            if ms { "Microsoft" } else { "Google" }
+                        )),
+                ),
+        )
+        .child(
+            line(div())
+                .child(
+                    tick_row("mbox-ask-contacts", contacts, "Organization contacts")
+                        .flex_1()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.mailbox_ask_with(|a| a.contacts = !contacts, cx)
+                        }))
+                        .test_support(),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .when(!contacts, |d| d.opacity(0.5))
+                        .child(seg.build(t)),
+                ),
+        );
+    if ms {
+        let invites = a.invites;
+        body = body.child(
+            line(div())
+                .child(
+                    tick_row("mbox-ask-invites", invites, "Email invitations")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.mailbox_ask_with(|a| a.invites = !invites, cx)
+                        }))
+                        .test_support(),
+                )
+                .child(hint(
+                    "mbox-ask-invites-info",
+                    t,
+                    "Sent by an admin's Cleis, from this mailbox",
+                )),
+        );
+        let on = a.shared_on;
+        body = body.child(
+            line(div()).child(
+                tick_row("mbox-ask-shared", on, "Shared mailboxes")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mailbox_ask_with(|a| a.shared_on = !on, cx)
+                    }))
+                    .test_support(),
+            ),
+        );
+        if on {
+            let mut list = div().pl(px(26.)).flex().flex_col().gap(px(8.));
+            for (i, input) in a.shared.iter().enumerate() {
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div().flex_1().child(
+                                gpui_kit::component::input::Input::new(input)
+                                    .id(SharedString::from(format!("mbox-ask-addr-{i}"))),
+                            ),
+                        )
+                        .child(
+                            icon_button(
+                                SharedString::from(format!("mbox-ask-drop-{i}")),
+                                t,
+                                "trash",
+                                true,
+                            )
+                            .tooltip(tip(tr("Remove")))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.mailbox_ask_drop(i, cx)),
+                            )
+                            .test_support(),
+                        ),
+                );
+            }
+            list = list.child(
+                div().flex().child(
+                    button("mbox-ask-add", t, BtnKind::Ghost, false)
+                        .child(icon("plus", 13., t.text_muted))
+                        .child(tr("Add a shared mailbox"))
+                        .tooltip(tip(tr(
+                            "The account signed in needs Full access and Send as on it",
+                        )))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.mailbox_ask_with(|a| a.wanted = a.shared.len() + 1, cx)
+                        }))
+                        .test_support(),
+                ),
+            );
+            body = body.child(list);
+        }
+    }
+    body = body.child(
+        div()
+            .pt(px(8.))
+            .flex()
+            .justify_end()
+            .gap(px(8.))
+            .child(
+                button("mbox-ask-cancel", t, BtnKind::Default, false)
+                    .child(tr("Cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.session() {
+                            s.mailbox.ask = None;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+            .child(
+                button("mbox-ask-continue", t, BtnKind::Primary, false)
+                    .child(icon("external", 14., t.primary_ink))
+                    .child(tr("Continue"))
+                    .on_click(cx.listener(|this, _, _, cx| this.mailbox_ask_continue(cx)))
+                    .test_support(),
+            ),
+    );
+    Some(scrim(t).child(div().id("mbox-ask").occlude().child(body).test_support()))
 }

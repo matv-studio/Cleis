@@ -139,6 +139,10 @@ struct Cloud {
     /// Mockup 69d: Outlook's contact folders (id, name) and contacts (folder, contact).
     ofolders: Mutex<Vec<(String, String)>>,
     ocontacts: Mutex<Vec<(String, serde_json::Value)>>,
+    /// Mockup 88c: the shared mailboxes opened (`/users/<address>/…`, served as `/me/…`).
+    users: Mutex<Vec<String>>,
+    /// Mockup 88d: the e-mails sent (mailbox, message).
+    sent: Mutex<Vec<(String, serde_json::Value)>>,
 }
 
 fn id_token(email: &str) -> String {
@@ -220,6 +224,18 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                 let mut body = vec![0u8; len];
                 let _ = r.read_exact(&mut body);
                 let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+                // Mockup 88c: a shared mailbox's paths answered as the account's own.
+                let mut mailbox = "me".to_owned();
+                let shared_path;
+                let path = match path.strip_prefix("/users/").and_then(|p| p.split_once('/')) {
+                    Some((who, rest)) => {
+                        mailbox = unpct(who);
+                        st.users.lock().unwrap().push(mailbox.clone());
+                        shared_path = format!("/me/{rest}");
+                        shared_path.as_str()
+                    }
+                    None => path,
+                };
                 let q: HashMap<String, String> = query
                     .split('&')
                     .filter_map(|kv| kv.split_once('='))
@@ -298,6 +314,13 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         &[],
                         &json(serde_json::json!({ "mail": email })),
                     );
+                    return;
+                }
+                // Mockup 88d: an e-mail sent.
+                if method == "POST" && path == "/me/sendMail" {
+                    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    st.sent.lock().unwrap().push((mailbox.clone(), v));
+                    reply(&mut stream, 202, &[], b"");
                     return;
                 }
                 // Mockup 69d: Outlook's contacts and their folders.
@@ -2902,7 +2925,25 @@ fn organization_contacts_in_a_mailbox(cx: &mut TestAppContext) {
     });
     act(cx, h, |_, _| {});
     act(cx, h, |w, cx| w.click("mbox-connect", cx));
-    click_now(cx, h, "mbox-microsoft");
+    // Mockup 88c: what the mailbox is used for, before the browser: the organization's
+    // contacts (Read and write), invitations, and two shared mailboxes.
+    act(cx, h, |w, cx| w.click("mbox-microsoft", cx));
+    assert!(window_has(cx, h, "mbox-ask"));
+    assert!(
+        !window_has(cx, h, "mbox-ask-addr-0"),
+        "no box while unticked"
+    );
+    act(cx, h, |w, cx| w.click("mbox-ask-shared", cx));
+    act(cx, h, |w, cx| {
+        w.click("mbox-ask-addr-0", cx);
+        w.input("equipe@example-studio.com", cx);
+    });
+    act(cx, h, |w, cx| w.click("mbox-ask-add", cx));
+    act(cx, h, |w, cx| {
+        w.click("mbox-ask-addr-1", cx);
+        w.input("compta@example-studio.com", cx);
+    });
+    click_now(cx, h, "mbox-ask-continue");
     account_browser(cx, &app, "Contacts.ReadWrite");
     std::thread::sleep(std::time::Duration::from_millis(50));
     wait(cx, "mailbox kept", &|s| {
@@ -2911,16 +2952,17 @@ fn organization_contacts_in_a_mailbox(cx: &mut TestAppContext) {
     });
     act(cx, h, |_, _| {});
     assert!(window_has(cx, h, "mbox-account"));
-    // The admins' space is never listed with the folders.
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
+        // The admins' space is never listed with the folders.
         assert!(!s.spaces.iter().any(|x| x.admin));
+        let m = cleis_app::mailbox::of_shown(s).unwrap();
+        assert_eq!(m.shared, "equipe@example-studio.com");
+        assert_eq!(m.shared_more, vec!["compta@example-studio.com".to_string()]);
+        assert!(m.write && m.invites && m.contacts_on);
     });
-    // Read and write, then Clients linked: the folder made in Outlook, Lea sent there.
-    act(cx, h, |w, cx| w.click("mbox-rw", cx));
-    act(cx, h, |w, cx| w.click("mbox-link", cx));
-    let link = format!("mbox-link-{clients}");
-    act(cx, h, |w, cx| w.click(link, cx));
+    // Every folder of the organization linked at once (Clients made in the first shared
+    // mailbox), Lea sent there.
     let sent = |st: &Cloud| {
         st.ocontacts
             .lock()
@@ -2937,6 +2979,38 @@ fn organization_contacts_in_a_mailbox(cx: &mut TestAppContext) {
     }
     assert!(sent(&st), "{:?}", st.ocontacts.lock().unwrap());
     assert_eq!(st.ofolders.lock().unwrap()[0].1, "Clients");
+    assert!(
+        st.users
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|u| u == "equipe@example-studio.com"),
+        "the first shared mailbox only"
+    );
+    // Mockup 88d: an invitation sent from the mailbox.
+    app.update(cx, |a, cx| {
+        a.invite_send(
+            "hugo@example-studio.com".into(),
+            "You are invited".into(),
+            "Code".into(),
+            cx,
+        )
+    });
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if !st.sent.lock().unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    {
+        let sent = st.sent.lock().unwrap();
+        assert_eq!(sent[0].0, "equipe@example-studio.com");
+        assert_eq!(
+            sent[0].1["message"]["toRecipients"][0]["emailAddress"]["address"],
+            "hugo@example-studio.com"
+        );
+    }
     wait(cx, "synced", &|s| !s.mailbox.busy);
     let sync = |cx: &mut TestAppContext| {
         app.update(cx, |a, cx| a.mailbox_sync(cx));

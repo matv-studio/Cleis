@@ -450,7 +450,7 @@ pub fn sub_icon(title: &str) -> &'static str {
         "Stack folder" => "folder",
         "Move" => "arrowR",
         "New device" => "laptop",
-        "New folders" => "folderPlus",
+        "New folders" | "New folders and pages" => "plus",
         "Notifications" => "bell",
         "Numbering" => "hash",
         "Opening Cleis" | "Startup" => "rocket",

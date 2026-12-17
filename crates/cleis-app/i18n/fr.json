@@ -3845,5 +3845,18 @@
   "Make \"{}\" readable?": "Rendre « {} » lisible ?",
   "Its {} will be kept in clear in the Stack folder. Anyone who can open this folder reads them.": "Ses {} seront gardés en clair dans le dossier Stack. Quiconque peut ouvrir ce dossier les lit.",
   "Make readable": "Rendre lisible",
-  "Changed outside Cleis: merged": "Modifié hors de Cleis : fusionné"
+  "Changed outside Cleis: merged": "Modifié hors de Cleis : fusionné",
+  "Spaces and folders": "Espaces et dossiers",
+  "At the top of Stack": "À la racine du Carnet",
+  "Nothing in Stack yet": "Rien dans le Carnet pour l'instant",
+  "New folders and pages": "Nouveaux dossiers et pages",
+  "Protection of what is made in {}": "Protection de ce qui est créé dans {}",
+  "Readable: kept as files that open without Cleis, in each member's Stack folder and on the server; the server's admins can read them. Encrypted: read only in Cleis, by the members with access.": "Lisible : gardé en fichiers qui s'ouvrent sans Cleis, dans le dossier Stack de chaque membre et sur le serveur ; les administrateurs du serveur peuvent les lire. Chiffré : lisible seulement dans Cleis, par les membres qui y ont accès.",
+  "Email invitations": "Invitations par e-mail",
+  "Shared mailboxes": "Boîtes partagées",
+  "Add a shared mailbox": "Ajouter une boîte partagée",
+  "The account signed in needs Full access and Send as on it": "Le compte connecté doit y avoir l'accès complet et le droit Envoyer en tant que",
+  "Sent by an admin's Cleis, from this mailbox": "Envoyées par le Cleis d'un administrateur, depuis cette boîte",
+  "Sending…": "Envoi…",
+  "Sign in again to allow sending e-mail": "Reconnectez-vous pour autoriser l'envoi d'e-mails"
 }

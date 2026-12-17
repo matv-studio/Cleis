@@ -181,6 +181,10 @@ pub struct OrgUi {
     pub invite_code: Option<String>,
     /// Where the server e-mailed the invitation, if it did.
     pub invite_sent: Option<String>,
+    /// Mockup 88d: the invitation being sent from the organization's mailbox.
+    pub invite_sending: bool,
+    /// The address the invitation was made for (mockup 88d's Send).
+    pub invite_to: String,
     /// Mockup 58b: who the code is for, then what it gives (once, validity, spaces, groups).
     pub invite_note: (String, Vec<String>),
     pub device: Option<DeviceForm>,
@@ -4421,13 +4425,20 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
             chips = chips.child(chip(t, Tone::Neutral, n.clone(), false));
         }
         let mail = o.ui.invite_sent.is_none() && !o.m.in_folder();
-        let to =
+        let to = if o.ui.invite_to.is_empty() {
             o.ui.invite
                 .as_ref()
                 .map(|f| f.email.read(cx).value().trim().to_string())
-                .unwrap_or_default();
+                .unwrap_or_default()
+        } else {
+            o.ui.invite_to.clone()
+        };
         let (subject, text) = super::org_people::code_mail(&o.m.name, &o.m.address, code, false);
         let url = super::org_people::mailto(&to, &subject, &text);
+        // Mockup 88d: with the mailbox's Email invitations on, Send replaces the mail app.
+        let send = mail && crate::mailbox::sends_invites(s) && !to.is_empty();
+        let sending = o.ui.invite_sending;
+        let (to2, subject2, text2) = (to.clone(), subject.clone(), text.clone());
         let body = card(t, &title)
             .child(chips)
             // Audit of 09/12 (point 24): a fact that changes (sent) stays written; how to send
@@ -4465,7 +4476,24 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     .justify_end()
                     .gap(px(8.))
                     .pt(px(8.))
-                    .when(mail, |d| {
+                    .when(send, |d| {
+                        d.child(
+                            button("invite-send", t, BtnKind::Default, false)
+                                .when(sending, |b| b.opacity(0.6))
+                                .child(icon("mail", 14., t.text_muted))
+                                .child(tr(if sending { "Sending…" } else { "Send" }))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.invite_send(
+                                        to2.clone(),
+                                        subject2.clone(),
+                                        text2.clone(),
+                                        cx,
+                                    )
+                                }))
+                                .test_support(),
+                        )
+                    })
+                    .when(mail && !send, |d| {
                         d.child(
                             button("invite-mail", t, BtnKind::Default, false)
                                 .child(icon("mail", 14., t.text_muted))
@@ -4481,6 +4509,8 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                                 if let Some(o) = org_mut(this) {
                                     o.ui.invite_code = None;
                                     o.ui.invite = None;
+                                    o.ui.invite_to.clear();
+                                    o.ui.invite_sent = None;
                                 }
                                 cx.notify();
                             }))
@@ -7234,7 +7264,24 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
             }
         }
         // Mockup 69d: the organization's contacts kept in a mailbox (shown only, nothing sent).
-        "mailbox" | "mailbox-connect" | "mailbox-shared" => {
+        // Mockup 88c: what the mailbox is used for, shared mailboxes off or two of them.
+        "mailbox-ask" | "mailbox-ask-shared" => {
+            app.mailbox_ask(cleis_core::mailbox::Service::Outlook, cx);
+            if m == "mailbox-ask-shared" {
+                app.mailbox_ask_with(
+                    |a| {
+                        a.shared_on = true;
+                        a.wanted = 2;
+                        a.fill = vec![
+                            "equipe@example-studio.com".into(),
+                            "compta@example-studio.com".into(),
+                        ];
+                    },
+                    cx,
+                );
+            }
+        }
+        "mailbox" | "mailbox-connect" | "mailbox-shared" | "invite-send" => {
             if let Some(s) = app.session() {
                 if m == "mailbox-connect" {
                     s.mailbox.menu = Some("connect");
@@ -7261,7 +7308,7 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                                 } else {
                                     format!("Contacts › {}", f.name)
                                 },
-                                links: Default::default(),
+                                ..Default::default()
                             })
                             .collect(),
                         last_by: "Lea Martin's computer".into(),
@@ -7276,9 +7323,26 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
                     } else {
                         mb
                     };
+                    // Mockup 88d: invitations sent from the mailbox.
+                    let mb = cleis_core::mailbox::Mailbox {
+                        invites: m == "invite-send",
+                        service: cleis_core::mailbox::Service::Outlook,
+                        refresh: if m == "invite-send" {
+                            "demo".into()
+                        } else {
+                            mb.refresh.clone()
+                        },
+                        ..mb
+                    };
                     let _ = s.vault.put_mailbox(&mb);
                     if let Some(o) = s.org.as_mut() {
                         o.hidden.insert(space);
+                        if m == "invite-send" {
+                            o.ui.invite_code =
+                                Some("K7Q2-9MXA-4TRE-LB2C-WQ7N-3HJD-PXYV-6FKA".into());
+                            o.ui.invite_to = "hugo@example-studio.com".into();
+                            o.ui.invite_note = ("Hugo Bernard".into(), vec![tr("Once").into()]);
+                        }
                     }
                 }
             }

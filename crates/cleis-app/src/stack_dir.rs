@@ -589,6 +589,10 @@ fn mark(s: &Session) -> u64 {
         n.cells.len().hash(&mut h);
     }
     format!("{:?}", s.prefs.library.protection_default()).hash(&mut h);
+    // Mockup 88a: an organization's choice for what has none.
+    for x in &s.shared_labels {
+        (x.space.0, x.encrypt_new()).hash(&mut h);
+    }
     h.finish()
 }
 

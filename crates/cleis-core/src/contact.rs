@@ -625,6 +625,27 @@ impl SharedLabels {
         }
     }
 
+    /// Mockup 88a: the protection of what is made in the organization, kept in this record
+    /// under a key no label can have (merged like a colour, by its date).
+    pub const ENCRYPT_NEW: &'static str = "\u{1}stack:encrypt_new";
+
+    /// Whether what is made in the organization starts Encrypted (Readable by default).
+    pub fn encrypt_new(&self) -> bool {
+        self.color(Self::ENCRYPT_NEW).is_some()
+    }
+
+    pub fn set_encrypt_new(&mut self, on: bool, at: Timestamp) {
+        self.set(Self::ENCRYPT_NEW, if on { "1" } else { "" }, at);
+    }
+
+    /// The labels that have a colour (the organization's own choices left out).
+    pub fn labels(&self) -> impl Iterator<Item = &str> {
+        self.colors
+            .keys()
+            .map(String::as_str)
+            .filter(|l| !l.starts_with('\u{1}'))
+    }
+
     /// Both versions label by label, the later choice of each kept.
     pub fn merged(&self, other: &SharedLabels) -> SharedLabels {
         let mut out = self.clone();

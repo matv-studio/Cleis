@@ -29,6 +29,9 @@ pub struct FolderLink {
     pub remote: String,
     pub remote_name: String,
     pub links: BTreeMap<ContactId, Linked>,
+    /// Mockup 88c: the shared mailbox the folder is in (`Mailbox::shared_more`); empty: the
+    /// mailbox's first (`Mailbox::base`).
+    pub from: String,
 }
 
 /// A contact and its copy in the mailbox, as they were when last brought into line.
@@ -73,6 +76,10 @@ pub struct Mailbox {
     /// (Its calendars, read from 73d to 15/12/2026, are no longer: their fields are dropped.)
     #[serde(default = "yes")]
     pub contacts_on: bool,
+    /// Mockup 88c: shared mailboxes after the first (`shared`), each folder linked to one.
+    pub shared_more: Vec<String>,
+    /// Mockup 88c: invitations sent from this mailbox by an admin's Cleis (Microsoft).
+    pub invites: bool,
 }
 
 fn yes() -> bool {
@@ -87,6 +94,24 @@ impl Mailbox {
         } else {
             format!("/users/{}", self.shared.trim())
         }
+    }
+
+    /// The same sign-in opening the shared mailbox `from` (empty: this one's first).
+    pub fn at(&self, from: &str) -> Mailbox {
+        let mut m = self.clone();
+        if !from.trim().is_empty() {
+            m.shared = from.trim().to_owned();
+        }
+        m
+    }
+
+    /// Mockup 88c: every shared mailbox opened, the first one first (empty: none).
+    pub fn all_shared(&self) -> Vec<String> {
+        std::iter::once(&self.shared)
+            .chain(&self.shared_more)
+            .map(|a| a.trim().to_owned())
+            .filter(|a| !a.is_empty())
+            .collect()
     }
 
     /// The address shown: the shared mailbox, else the account.

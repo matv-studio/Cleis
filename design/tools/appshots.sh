@@ -64,6 +64,12 @@ for theme in ${THEMES:-dark}; do
   shot "sync-add-place-$theme" --demo --unlocked --tab settings --page sync --menu add-place --theme $theme
   shot "org-contacts-$theme" --demo --unlocked --tab settings --page org-contacts --menu mailbox --theme $theme
   shot "org-contacts-none-$theme" --demo --unlocked --tab settings --page org-contacts --menu mailbox-connect --theme $theme
+  # Mockups 88a-88d (D-297): the organization's Stack, the mailbox's uses, Send.
+  shot "org-stack-$theme" --demo --unlocked --tab settings --page org-stack --theme $theme
+  shot "my-stack-$theme" --demo --unlocked --tab settings --page files --theme $theme
+  shot "mailbox-ask-$theme" --demo --unlocked --tab settings --page org-contacts --menu mailbox-ask --theme $theme
+  shot "mailbox-ask-shared-$theme" --demo --unlocked --tab settings --page org-contacts --menu mailbox-ask-shared --theme $theme
+  shot "invite-send-$theme" --demo --unlocked --tab settings --page members --menu invite-send --theme $theme
   # Mockups 73e, 73f: the shared mailbox's calendars (Settings › Calendar, Team view).
   shot "org-calendar-mailbox-$theme" --demo --unlocked --tab settings --page org-calendar --menu mailbox-shared --theme $theme
   shot "team-mailbox-$theme" --demo --unlocked --tab calendar --cal team --menu mailbox-shared --theme $theme

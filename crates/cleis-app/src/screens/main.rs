@@ -40,6 +40,7 @@ pub fn render(
     app.ensure_contact_editor(window, cx);
     app.ensure_org_inputs(window, cx);
     app.ensure_sending(window, cx);
+    app.ensure_mailbox_inputs(window, cx);
     app.ensure_billing(window, cx);
     app.ensure_addresses(cx);
     // A fill's small window draws the card (68b): its boxes are made there.
@@ -577,6 +578,9 @@ pub fn render(
         })
         .when_some(super::org::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-org", dlg))
+        })
+        .when_some(super::org_contacts::ask_dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-mbox", dlg))
         })
         .when_some(super::folders::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-folder", dlg))

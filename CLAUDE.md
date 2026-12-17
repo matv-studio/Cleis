@@ -959,6 +959,16 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `pieces::blob_bytes` (jamais la colonne `sealed` seule : vide quand le morceau est dehors) ;
   toute copie qui quitte l'ordinateur en un fichier (sauvegarde, serveur) remet les octets.
   Parties des barres latérales : `ui::space_part(t, active)` + `ui::space_line(t)`.
+- Stack de l'organisation (D-297, 88a) : protection d'un élément sans choix propre par
+  `lib_files::space_protection` (jamais `prefs.library.protection_default()` seul) ; choix de
+  l'organisation dans `SharedLabels::ENCRYPT_NEW` (espace de sa Library) ; les étiquettes d'un
+  `SharedLabels` se lisent par `labels()`. Essai `organization_stack_protection` ; démo `--page
+  org-stack`.
+- Usages de la boîte (D-297, 88c/88d) : `mailbox_ask` → `ask_dialog` → `mailbox_ask_continue`
+  (cases faites par `ensure_mailbox_inputs`) ; un dossier lié vit dans `Mailbox::at(&link.from)`
+  ; envoi par `mailbox::send_mail`. Faux Graph de `tests/cloud.rs` : `/users/<boîte>/…` servi
+  comme `/me/…` (`Cloud::users`), `sendMail` gardé dans `Cloud::sent`. Démo `--menu
+  mailbox-ask|mailbox-ask-shared|invite-send`.
 - Barre latérale du calendrier (D-293) : `agenda_org::calendars_section` (Cleis + comptes),
   `people_section`, `outside::subs_section`, dans l'ordre `agenda_org::side_order` ; un glisser
   passe par `dnd::DraggedSide` et `side_drop`. Messages de synchro : `Session::toast_tone(texte,
