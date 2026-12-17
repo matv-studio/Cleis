@@ -153,6 +153,32 @@ pub fn check(pre: bool) -> Result<Option<Release>, String> {
     Ok(pick(&list, current(), pre, package_suffix()))
 }
 
+/// 17/12/2026 (user's request): Seamline's versions, for the server's own check.
+const SEAMLINE_RELEASES: &str =
+    "https://api.github.com/repos/matv-studio/Seamline/releases?per_page=30";
+
+/// Tests and the demo: Seamline's releases as GitHub would answer (never the network).
+pub static SEAMLINE_STAND_IN: std::sync::Mutex<Option<serde_json::Value>> =
+    std::sync::Mutex::new(None);
+
+/// The newest Seamline above `server` (pre-releases included, drafts never: the server takes a
+/// version by its tag), from GitHub or its stand-in.
+pub fn check_server(server: &str) -> Result<Option<String>, String> {
+    let stand_in = SEAMLINE_STAND_IN.lock().ok().and_then(|s| s.clone());
+    let list = match stand_in {
+        Some(l) => l,
+        None => agent()
+            .get(SEAMLINE_RELEASES)
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| format!("GitHub: {e}"))?
+            .body_mut()
+            .read_json()
+            .map_err(|e| format!("GitHub: {e}"))?,
+    };
+    Ok(pick(&list, server, true, None).map(|r| r.version))
+}
+
 pub(crate) fn download(url: &str) -> Result<Vec<u8>, String> {
     agent()
         .get(url)

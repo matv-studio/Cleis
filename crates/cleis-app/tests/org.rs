@@ -2771,6 +2771,29 @@ fn server_update_asked_from_settings(cx: &mut TestAppContext) {
     }
     assert_eq!(version(cx).as_deref(), Some(seamline_server::VERSION));
     assert!(!window_has(cx, h, "server-update"), "nothing newer known");
+    // 17/12/2026: the check asks Seamline's versions (a stand-in): a pre-release counts, a draft
+    // never.
+    *cleis_app::update::SEAMLINE_STAND_IN.lock().unwrap() = Some(serde_json::json!([
+        {"tag_name": "v99.0.0", "draft": true, "prerelease": false, "html_url": "d", "assets": []},
+        {"tag_name": "v9.9.9-beta.1", "draft": false, "prerelease": true, "html_url": "p", "assets": []},
+    ]));
+    act(cx, h, |w, cx| w.click("server-check", cx));
+    for _ in 0..100 {
+        act(cx, h, |_, _| {});
+        if window_has(cx, h, "server-update") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    *cleis_app::update::SEAMLINE_STAND_IN.lock().unwrap() = None;
+    assert!(
+        window_has(cx, h, "server-update"),
+        "the pre-release offered"
+    );
+    assert_eq!(
+        cleis_app::screens::sending::latest_known(None),
+        "9.9.9-beta.1"
+    );
     cleis_app::screens::sending::set_server_latest(Some("9.9.9".into()));
     act(cx, h, |_, _| {});
     act(cx, h, |w, cx| w.click("server-update", cx));

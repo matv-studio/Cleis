@@ -859,7 +859,7 @@ pub(super) fn colour_name(c: Colour) -> &'static str {
 }
 
 /// A card's body: almost the page, a hint of its colour (29/11, retouched on the canvas).
-pub(super) fn card_body(t: &Tokens, c: Option<Hsla>) -> Hsla {
+pub(crate) fn card_body(t: &Tokens, c: Option<Hsla>) -> Hsla {
     let base = mix(t.bg.into(), t.surface.into(), 0.5);
     match c {
         Some(h) => mix(base, h.into(), 0.95).into(),
@@ -868,7 +868,7 @@ pub(super) fn card_body(t: &Tokens, c: Option<Hsla>) -> Hsla {
 }
 
 /// A card under the pointer: a little more of its colour (request of 15/12/2026, 11:40).
-pub(super) fn card_hover(t: &Tokens, c: Option<Hsla>) -> Hsla {
+pub(crate) fn card_hover(t: &Tokens, c: Option<Hsla>) -> Hsla {
     let base = mix(t.bg.into(), t.surface.into(), 0.5);
     match c {
         Some(h) => mix(base, h.into(), 0.9).into(),
@@ -3482,6 +3482,108 @@ fn day_list(
         .child(list)
         .test_support();
     crate::ui::popup_below_left(crate::ui::drop_in(pop), px(22.))
+}
+
+/// 17/12/2026 (user's request): a task as the Calendar tab draws it (its colour bar, its body,
+/// its time or length, its faces), for another place's calendar (a table's Calendar view); the
+/// place adds its own clicks. `line`: the thin card.
+pub(crate) fn task_face(
+    s: &Session,
+    t: &Tokens,
+    id: SharedString,
+    k: &Task,
+    line: bool,
+) -> gpui_kit::Stateful<Div> {
+    let bar = hue(t, k.colour);
+    let done = k.done.is_some();
+    let people: Vec<Person> = if k.assignees.is_empty() && k.named.is_empty() {
+        k.author.map(Person::Member).into_iter().collect()
+    } else {
+        k.assignees.clone()
+    };
+    let meta = if line {
+        k.time
+            .map(work::clock)
+            .or(k.duration.map(work::duration))
+            .unwrap_or_default()
+    } else {
+        k.meta()
+    };
+    let edge = bar
+        .unwrap_or(t.line_strong)
+        .opacity(if bar.is_some() { 0.5 } else { 1. });
+    let over = card_hover(t, bar);
+    let name = div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .font_weight(W_MEDIUM)
+        .when(done, |d| d.line_through())
+        .child(k.title.clone());
+    let faces = (!people.is_empty() || !k.named.is_empty()).then(|| {
+        div()
+            .flex_none()
+            .child(faces_named(s, t, &people, &k.named))
+    });
+    let d = div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .w_full()
+        .overflow_hidden()
+        .rounded(px(if line { 5. } else { 6. }))
+        .bg(card_body(t, bar))
+        .border_1()
+        .border_color(t.line)
+        .pl(px(if bar.is_some() { 11. } else { 8. }))
+        .pr(px(if line { 6. } else { 8. }))
+        .text_size(TEXT_SM)
+        .cursor_pointer()
+        .hover(move |d| d.border_color(edge).bg(over))
+        .when(done, |d| d.opacity(0.55))
+        .when_some(bar, |d, c| {
+            d.child(crate::ui::left_bar(c, if line { 5. } else { 6. }, 3.))
+        });
+    if line {
+        d.h(px(24.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(name)
+            .when(!meta.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(TEXT_XS)
+                        .text_color(t.text_muted)
+                        .child(meta),
+                )
+            })
+            .children(faces)
+    } else {
+        d.py(px(5.)).flex().flex_col().child(name).child(
+            div()
+                .h(px(18.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .mt(px(1.))
+                .text_size(TEXT_XS)
+                .text_color(t.text_muted)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(meta),
+                )
+                .children(faces),
+        )
+    }
 }
 
 fn card(
@@ -7113,19 +7215,22 @@ pub fn new_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl I
                         .tooltip(tip(tr("Create a local calendar or connect one first")))
                 })
                 .pl(px(10.))
-                .pr(px(8.))
+                .pr(px(0.))
                 .gap(px(7.))
                 .child(icon("plus", 14., t.primary_ink))
                 .child(tr("New"))
-                .child(div().w(px(1.)).h(px(16.)).bg(sep))
                 // Mockup 59e: the arrow chooses Event or Task; the rest makes what was made
-                // last.
+                // last. 17/12/2026: everything right of the line is the arrow's (the line is
+                // its left edge, its zone runs to the button's edge).
                 .child(
                     div()
                         .id("new-work-arrow")
                         .h_full()
                         .flex()
                         .items_center()
+                        .gap(px(7.))
+                        .pr(px(8.))
+                        .child(div().w(px(1.)).h(px(16.)).bg(sep))
                         .child(icon("chevron", 14., t.primary_ink))
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
@@ -8390,6 +8495,7 @@ pub fn form_dialog(
                 .border_t_1()
                 .border_color(t.line)
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(8.))
                 // Mockup 59c: others see a hatched "Busy" at this time.
@@ -8452,18 +8558,28 @@ pub fn form_dialog(
                     },
                     |d, c| d.child(c),
                 )
-                .child(div().flex_1())
+                // 17/12/2026: Cancel and Create stay together at the right; a narrow form
+                // takes them to the next line rather than past its edge.
                 .child(
-                    button("form-cancel", t, BtnKind::Default, false)
-                        .child(tr("Cancel"))
-                        .on_click(cx.listener(|this, _, _, cx| this.close_form(cx)))
-                        .test_support(),
-                )
-                .child(
-                    button("form-save", t, BtnKind::Primary, false)
-                        .child(if editing { tr("Save") } else { tr("Create") })
-                        .on_click(cx.listener(|this, _, window, cx| this.save_form(window, cx)))
-                        .test_support(),
+                    div()
+                        .ml_auto()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            button("form-cancel", t, BtnKind::Default, false)
+                                .child(tr("Cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| this.close_form(cx)))
+                                .test_support(),
+                        )
+                        .child(
+                            button("form-save", t, BtnKind::Primary, false)
+                                .child(if editing { tr("Save") } else { tr("Create") })
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.save_form(window, cx)),
+                                )
+                                .test_support(),
+                        ),
                 ),
         );
     Some(

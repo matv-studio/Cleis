@@ -728,19 +728,13 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                                     .opacity(0.6)
                                     .hover(|d| d.opacity(1.))
                                     .child(chip(t, Tone::Neutral, tr("Default"), false))
-                                    .tooltip(tip(tr("New events and tasks go here")))
+                                    .tooltip(tip(tr("New events go here")))
+                                    // 17/12/2026: an account's Tasks switch is kept (it turned
+                                    // off every account's tasks: none reached Outlook any more).
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
                                         let k = dk.clone();
-                                        this.calendar_prefs_with(
-                                            move |p| {
-                                                p.new_in = k;
-                                                for c in p.outside.iter_mut() {
-                                                    c.tasks = false;
-                                                }
-                                            },
-                                            cx,
-                                        )
+                                        this.calendar_prefs_with(move |p| p.new_in = k, cx)
                                     }))
                                     .test_support(),
                             )
@@ -749,6 +743,7 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
         );
     }
     // The accounts whose calendar is on, their calendars.
+    let mut sec_rank = 0usize;
     for card in super::accounts::cards(s) {
         let Some(pv) = (match card.kind {
             super::accounts::Kind::Microsoft => Some(Provider::Microsoft),
@@ -763,6 +758,8 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
             continue;
         }
         any = true;
+        let n = sec_rank;
+        sec_rank += 1;
         sec = sec.child(
             row(t, false)
                 .child(icon(provider_icon(pv), 14., t.text_muted))
@@ -773,6 +770,18 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                         .truncate()
                         .font_weight(W_MEDIUM)
                         .child(card.address.clone()),
+                )
+                // 17/12/2026: read and written again now, from here too.
+                .child(
+                    icon_button(
+                        SharedString::from(format!("cal-acc-sync-{n}")),
+                        t,
+                        "refresh",
+                        true,
+                    )
+                    .tooltip(tip(tr("Read and write now")))
+                    .on_click(cx.listener(|this, _, _, cx| this.read_outside_now(true, cx)))
+                    .test_support(),
                 ),
         );
         for c in p.outside.iter().filter(|c| {
@@ -781,6 +790,16 @@ pub fn settings_sections(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 && c.owner().is_none_or(str::is_empty)
         }) {
             sec = sec.child(cal_row(s, t, c, cx).pl(px(22.)));
+        }
+        if let Some(r) = super::accounts::tasks_row(
+            s,
+            t,
+            pv,
+            &card.address,
+            SharedString::from(format!("cal-acc-tasks-{n}")),
+            cx,
+        ) {
+            sec = sec.child(r.pl(px(22.)));
         }
     }
     if !any {
@@ -1825,8 +1844,14 @@ impl CleisApp {
     }
 
     /// Connect an account; `hint`: the address offered to the sign-in.
-    pub fn connect_account(&mut self, p: Provider, hint: &str, cx: &mut Context<Self>) {
-        crate::outlook::connect(self, p, hint, cx);
+    /// Add an account (Settings › Accounts, Calendar): the sign-in dialog and its boxes first
+    /// (17/12/2026), the browser on Continue.
+    pub fn connect_account(&mut self, p: Provider, _hint: &str, cx: &mut Context<Self>) {
+        let c = match p {
+            Provider::Microsoft => crate::cloud::Cloud::Microsoft,
+            Provider::Google => crate::cloud::Cloud::Google,
+        };
+        self.start_account(c, cx);
     }
 
     pub fn answer_outside(
@@ -2009,6 +2034,8 @@ pub fn form_calendar(
         .event
         .as_ref()
         .is_some_and(|e| e.outside.as_ref().is_some_and(|r| !r.id.is_empty()));
+    // 17/12/2026: a single calendar to choose from is shown, not offered as a menu.
+    let single = cleis.len() + writable.len() <= 1;
     let current = f
         .outside
         .as_ref()
@@ -2064,14 +2091,17 @@ pub fn form_calendar(
         .child(
             button("form-calendar", t, BtnKind::Default, false)
                 .when(colour.is_some(), |d| d.child(dot(t, colour)))
-                .child(label)
-                .when(!fixed, |d| d.child(icon("chevron", 12., t.text_muted)))
+                .child(div().truncate().max_w(px(220.)).child(label))
+                .when(!fixed && !single, |d| {
+                    d.child(icon("chevron", 12., t.text_muted))
+                })
+                .when(single && !fixed, |d| d.cursor_default())
                 .when(fixed, |d| {
                     d.opacity(0.7).tooltip(tip(tr(
                         "An event already in an account stays in its calendar",
                     )))
                 })
-                .when(!fixed, |d| {
+                .when(!fixed && !single, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.out_menu(Some(OutMenu::FormCalendar), cx)
@@ -2079,7 +2109,7 @@ pub fn form_calendar(
                 })
                 .test_support(),
         )
-        .when(open && !fixed, |d| {
+        .when(open && !fixed && !single, |d| {
             d.child(popup_below_left(menu_in("form-cal-menu", m), CONTROL_MD))
         });
     Some(

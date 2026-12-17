@@ -279,6 +279,77 @@ fn set_target(p: &mut CalendarPrefs, pv: Provider, acc: &str, key: &str, tasks: 
     }
 }
 
+/// Whether an account's tasks are written to its calendar (17/12/2026: the switch is back).
+pub fn tasks_on(p: &CalendarPrefs, pv: Provider, acc: &str) -> bool {
+    p.outside
+        .iter()
+        .any(|c| c.provider() == Some(pv) && c.account() == Some(acc) && c.mine && c.tasks)
+}
+
+/// The Tasks switch: on, the account's calendar written to takes the tasks (and they leave the
+/// other accounts: one calendar takes them); off, they are written nowhere.
+pub fn set_tasks(p: &mut CalendarPrefs, pv: Provider, acc: &str, on: bool) {
+    let mine = p
+        .outside
+        .iter()
+        .find(|c| c.provider() == Some(pv) && c.account() == Some(acc) && c.mine)
+        .map(|c| c.key.clone());
+    match (on, mine) {
+        (true, Some(key)) => set_target(p, pv, acc, &key, Some(true)),
+        _ => {
+            for c in p
+                .outside
+                .iter_mut()
+                .filter(|c| c.provider() == Some(pv) && c.account() == Some(acc))
+            {
+                c.tasks = false;
+            }
+        }
+    }
+}
+
+/// An account's Tasks row (Read and write only): its switch writes the tasks to the account's
+/// calendar, as events at their time.
+pub fn tasks_row(
+    s: &Session,
+    t: &Tokens,
+    pv: Provider,
+    acc: &str,
+    id: SharedString,
+    cx: &mut Context<CleisApp>,
+) -> Option<Div> {
+    let p = &s.prefs.calendar;
+    if mode(p, pv, acc) != Mode::Write {
+        return None;
+    }
+    let on = tasks_on(p, pv, acc);
+    let a = acc.to_owned();
+    Some(
+        row(t, false)
+            .child(icon("check", 14., t.text_muted))
+            .child(
+                div()
+                    .id(SharedString::from(format!("{id}-label")))
+                    .flex_1()
+                    .child(tr("Tasks"))
+                    .tooltip(tip(tr(
+                        "Your tasks written to this account's calendar too, as events at their time",
+                    ))),
+            )
+            .child(
+                switch(id, t, on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let a = a.clone();
+                        this.calendar_prefs_with(move |p| set_tasks(p, pv, &a, !on), cx);
+                        if !this.demo {
+                            crate::outlook::read_accounts(this, cx);
+                        }
+                    }))
+                    .test_support(),
+            ),
+    )
+}
+
 /// Mockup 84f: `key` becomes the calendar new events and tasks go to (its account written to,
 /// there).
 pub fn make_default(p: &mut CalendarPrefs, key: &str) {
@@ -697,7 +768,9 @@ fn card_view(
                 )
                 .child(tr("Connect"))
                 .tooltip(tip(tr("Signs in again, asking for its calendars too")))
-                .on_click(cx.listener(move |this, _, _, cx| this.connect_account(pv, &a, cx)))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| crate::outlook::connect(this, pv, &a, cx)),
+                )
                 .test_support(),
             ),
         );
@@ -749,6 +822,16 @@ fn card_view(
         for c in cals.iter().filter(|c| c.owner().is_none_or(str::is_empty)) {
             sec = sec.child(cal_row(s, t, c, cx).pl(px(22.)));
         }
+    }
+    if let Some(r) = tasks_row(
+        s,
+        t,
+        pv,
+        &acc,
+        SharedString::from(format!("set-acc-tasks-{ai}")),
+        cx,
+    ) {
+        sec = sec.child(r);
     }
     let _ = team;
     // Contacts: Off, Read, Read and write, into a personal folder (mockup 84f).

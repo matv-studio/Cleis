@@ -6463,6 +6463,13 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
             // 01/12/2026: the dialog before the browser, its boxes to tick.
             app.cloud = Some(super::cloud::CloudSignIn::ready(c, 1, false, false));
         }
+        // 17/12/2026: Add an account's dialog (what the account is used for) before the browser.
+        "cloud-account" => {
+            let mut c =
+                super::cloud::CloudSignIn::ready(crate::cloud::Cloud::Microsoft, 1, false, true);
+            c.account = Some(false);
+            app.cloud = Some(c);
+        }
         // Mockup 49k: OneDrive's folders after signing in with "Custom folder" (shown only).
         "onedrive-folders" => {
             app.cloud = Some(super::cloud::CloudSignIn {

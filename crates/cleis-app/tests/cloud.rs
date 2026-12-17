@@ -1738,7 +1738,13 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     act(cx, h, |w, cx| w.click("set-outlook-add", cx));
-    click_now(cx, h, "set-connect-microsoft");
+    // 17/12/2026: the sign-in dialog first, the browser on Continue.
+    act(cx, h, |w, cx| w.click("set-connect-microsoft", cx));
+    assert!(
+        window_has(cx, h, "cloud-vault"),
+        "Sync my Private Data offered, unticked"
+    );
+    click_now(cx, h, "cloud-continue");
     outlook_browser(cx, &app);
     let key_a = "ms:lea@example-studio.com:cal-a".to_owned();
     let key_b = "ms:lea@example-studio.com:cal-b".to_owned();
@@ -1752,9 +1758,8 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     until(cx, "the meeting read", |cx| {
         local(cx, "Client review").is_some()
     });
-    // Mockup 74b: "Use it for" after the sign-in.
-    assert!(window_has(cx, h, "use-for"));
-    act(cx, h, |w, cx| w.click("use-for-done", cx));
+    // Asked before the sign-in: no "Use it for" after it.
+    assert!(!window_has(cx, h, "use-for"));
     // D-250: the same account keeps the vault without a new sign-in.
     let card = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
@@ -2090,6 +2095,13 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
     });
     assert_eq!(default_key.as_deref(), Some(key_a.as_str()));
     assert!(written(cx));
+    // 17/12/2026: the account's Tasks switch, off then on again.
+    let sw = format!("set-acc-tasks-{card}");
+    reveal(cx, h, &sw);
+    act(cx, h, |w, cx| w.click(sw.clone(), cx));
+    assert!(!written(cx), "Tasks off: written nowhere");
+    act(cx, h, |w, cx| w.click(sw.clone(), cx));
+    assert!(written(cx), "Tasks on again");
     until(cx, "the task written as an event", |cx| {
         app.update(cx, cleis_app::outlook::read_outlook);
         cx.run_until_parked();
@@ -2348,7 +2360,13 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     act(cx, h, |w, cx| w.click("set-outlook-add", cx));
-    click_now(cx, h, "set-connect-google");
+    // 17/12/2026: the sign-in dialog first, the browser on Continue.
+    act(cx, h, |w, cx| w.click("set-connect-google", cx));
+    assert!(
+        window_has(cx, h, "cloud-vault"),
+        "Sync my Private Data offered, unticked"
+    );
+    click_now(cx, h, "cloud-continue");
     account_browser(cx, &app, "auth/calendar.events");
     let key = "g:lea@example-mail.com:lea@example-mail.com".to_owned();
     let hol = "g:lea@example-mail.com:fr#holiday@group.v.calendar.google.com".to_owned();
@@ -2360,9 +2378,8 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
         })
     };
     until(cx, "the call read", |cx| local(cx, "Agency call").is_some());
-    // Mockup 74b: "Use it for" after the sign-in.
-    assert!(window_has(cx, h, "use-for"));
-    act(cx, h, |w, cx| w.click("use-for-done", cx));
+    // Asked before the sign-in: no "Use it for" after it.
+    assert!(!window_has(cx, h, "use-for"));
     app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         let cal = |k: &str| {
@@ -3549,7 +3566,13 @@ fn account_contacts_read_and_written(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     act(cx, h, |w, cx| w.click("set-outlook-add", cx));
-    click_now(cx, h, "set-connect-microsoft");
+    // 17/12/2026: the sign-in dialog first, the browser on Continue.
+    act(cx, h, |w, cx| w.click("set-connect-microsoft", cx));
+    assert!(
+        window_has(cx, h, "cloud-vault"),
+        "Sync my Private Data offered, unticked"
+    );
+    click_now(cx, h, "cloud-continue");
     outlook_browser(cx, &app);
     let has = |cx: &mut TestAppContext, name: &str| {
         let name = name.to_owned();

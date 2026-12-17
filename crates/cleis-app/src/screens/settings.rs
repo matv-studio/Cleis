@@ -17,11 +17,12 @@ use gpui_kit::{Context, Div, SharedString, div, px};
 // (shown as General), the organization's profile on the organization's own page.
 const ACCOUNT: [(&str, &str); 7] = [
     // Lot 74 (D-249, mockup 74i): Account is shown as Security and holds Devices; General
-    // (Preferences) holds Navigation and Keyboard shortcuts.
+    // (Preferences) holds Navigation and Keyboard shortcuts. 17/12/2026 (user's request, rule of
+    // the app): General comes first.
+    ("gear", "Preferences"),
     ("shield", "Account"),
     ("link", super::accounts::PAGE),
     ("sync", "Sync & backups"),
-    ("gear", "Preferences"),
     ("fill", "Autofill"),
     // 0.3.0 (mockup Settings-Calendar): the week, the layers From Cleis.
     ("calendar", "Calendar"),

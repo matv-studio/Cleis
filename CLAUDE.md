@@ -86,6 +86,11 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   (`inputs[macos]`, `inputs[only]`). Fichiers d'une version : D-108. Notes à corriger après coup :
   `notes.yml`. Secret Google des builds locaux : `_Outils/secrets/cleis.env` (posé par l'utilisateur,
   jamais lu par Claude).
+- Réglages (demande du 17/12/2026) : la page General est toujours la première de la barre des
+  réglages (`settings::ACCOUNT`) ; toute page nouvelle se range après elle.
+- Barres latérales (demande du 17/12/2026) : sections Organisation et Personnel séparées par un
+  trait ; la section qui tient l'élément montré est posée sur un fond (comme dans Stack), dans
+  chaque onglet.
 - Langue : anglais pour l'interface et le code (interface traduite par `i18n/fr.json`) ; notes de
   version en anglais seulement (D-86).
 - Chiffrement : aucune primitive écrite à la main ; tout passe par `seamline-crypto` (Seamline),

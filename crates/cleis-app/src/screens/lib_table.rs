@@ -84,6 +84,9 @@ pub struct TableUi {
     pub ctx: Option<TableCtx>,
     /// The sideways scroll of each table's tabs (the wheel moves them too).
     pub views_scroll: std::cell::RefCell<BTreeMap<PageId, gpui_kit::ScrollHandle>>,
+    /// 17/12/2026: the wheel over the tabs changes the view; a touchpad's pixels add up here
+    /// until a step.
+    pub view_wheel: f32,
     /// The filter's "Views ▸" open (its tabs, ticked to show).
     pub views_sub: Option<PageId>,
     /// Its "Past" group unfolded (mockup 69a).
@@ -940,17 +943,45 @@ fn toolbar(
                 .overflow_x_scroll()
                 .restrict_scroll_to_axis()
                 .track_scroll(&h)
-                .on_scroll(move |ev, window, cx| {
-                    let d = ev.delta.pixel_delta(window.line_height());
-                    if d.y.abs() <= d.x.abs() {
-                        return;
-                    }
-                    let max = wheel.max_offset().x;
-                    let mut o = wheel.offset();
-                    o.x = (o.x + d.y).clamp(-max, px(0.));
-                    wheel.set_offset(o);
-                    window.refresh();
-                    cx.stop_propagation();
+                // 17/12/2026 (user's request): the wheel over the tabs goes to the view before or
+                // after (sideways scrolling stays the touchpad's); the strip follows.
+                .on_scroll({
+                    let ids: Vec<String> = shown_views.iter().map(|x| x.id.clone()).collect();
+                    let at = shown_views
+                        .iter()
+                        .position(|x| v.is_some_and(|v| v.id == x.id))
+                        .unwrap_or(0);
+                    cx.listener(move |this, ev: &gpui_kit::ScrollEvent, window, cx| {
+                        let d = ev.delta.pixel_delta(window.line_height());
+                        if d.y.abs() <= d.x.abs() {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        let step = match ev.delta {
+                            gpui_kit::ScrollDelta::Lines(l) => l.y.signum() as i32,
+                            gpui_kit::ScrollDelta::Pixels(p) => {
+                                let Some(s) = this.session() else { return };
+                                s.library.table.view_wheel += f32::from(p.y);
+                                let acc = s.library.table.view_wheel;
+                                if acc.abs() < 40. {
+                                    return;
+                                }
+                                s.library.table.view_wheel = 0.;
+                                acc.signum() as i32
+                            }
+                        };
+                        // Down (a negative delta) goes to the next view.
+                        let to = at as i32 - step;
+                        if to < 0 || to as usize >= ids.len() || ids.len() < 2 {
+                            return;
+                        }
+                        let to = to as usize;
+                        let max = wheel.max_offset().x;
+                        let mut o = wheel.offset();
+                        o.x = -(max * (to as f32 / (ids.len() - 1) as f32));
+                        wheel.set_offset(o);
+                        this.pick_view(id, &ids[to], cx);
+                    })
                 })
                 .child(
                     s.library
@@ -967,7 +998,8 @@ fn toolbar(
                             RADIUS_SM,
                         ))
                         .flex_none(),
-                );
+                )
+                .test_support();
             div()
                 .flex_1()
                 .min_w_0()
@@ -5249,7 +5281,7 @@ fn month(
                 .id(SharedString::from(format!("lib-day-{day}")))
                 .flex_1()
                 .min_w(px(110.))
-                .h(px(116.))
+                .h(px(132.))
                 .p(px(4.))
                 .flex()
                 .flex_col()
@@ -5290,12 +5322,18 @@ fn month(
                         })
                         .child(dd.to_string()),
                 );
+            // 17/12/2026 (user's request): rows and tasks drawn as the Calendar tab draws its
+            // cards — full when the day holds them, thin ones otherwise.
+            let day_tasks = tasks_by_day.get(&day).cloned().unwrap_or_default();
+            let n_rows = by_day.get(&day).map(|x| x.len()).unwrap_or(0);
+            let full = n_rows + day_tasks.len() <= 2;
+            let cap = if full { 2 } else { 3 };
             for (rank, r) in by_day
                 .get(&day)
                 .cloned()
                 .unwrap_or_default()
                 .into_iter()
-                .take(4)
+                .take(cap)
                 .enumerate()
             {
                 let title = title_of(&s.library, r);
@@ -5307,16 +5345,24 @@ fn month(
                             format!("{day}-{rank}"),
                             div()
                                 .id(SharedString::from(format!("lib-mchip-{r}")))
-                                .h(px(20.))
-                                .px(px(6.))
+                                .flex_none()
+                                .w_full()
+                                .h(px(if full { 30. } else { 24. }))
+                                .pl(px(8.))
+                                .pr(px(6.))
                                 .flex()
                                 .items_center()
-                                .rounded(RADIUS_SM)
-                                .bg(t.surface_raised)
+                                .rounded(px(if full { 6. } else { 5. }))
+                                .bg(super::agenda::card_body(t, None))
                                 .border_1()
                                 .border_color(t.line)
-                                .text_size(TEXT_XS)
+                                .text_size(TEXT_SM)
+                                .font_weight(W_MEDIUM)
                                 .cursor_pointer()
+                                .hover(|d| {
+                                    d.border_color(t.line_strong)
+                                        .bg(super::agenda::card_hover(t, None))
+                                })
                                 .child(div().truncate().child(title.clone()))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_page(r, window, cx)
@@ -5342,43 +5388,28 @@ fn month(
                         ),
                     );
             }
-            let shown_rows = by_day.get(&day).map(|x| x.len().min(4)).unwrap_or(0);
-            let day_tasks = tasks_by_day.get(&day).cloned().unwrap_or_default();
-            let room = 4 - shown_rows;
+            let shown_rows = n_rows.min(cap);
+            let room = cap - shown_rows;
             for k in day_tasks.iter().take(room) {
                 let kid = k.id;
-                let done = k.done.is_some();
                 let project = k.page.map(|p| title_of(&s.library, p)).unwrap_or_default();
                 cell = cell.child(
-                    div()
-                        .id(SharedString::from(format!("lib-mtask-{}-{day}", k.id)))
-                        .h(px(20.))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .rounded(RADIUS_SM)
-                        .border_1()
-                        .border_color(t.line)
-                        .text_size(TEXT_XS)
-                        .cursor_pointer()
-                        .hover(|d| d.bg(hover))
-                        .child(icon(
-                            if done { "checkboxOn" } else { "checkbox" },
-                            11.,
-                            t.text_muted,
-                        ))
-                        .child(
-                            div()
-                                .truncate()
-                                .when(done, |d| d.line_through().text_color(t.text_faint))
-                                .child(k.title.clone()),
-                        )
-                        .tooltip(tip(format!("{} · {}", k.title, project)))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.edit_task(kid, window, cx)),
-                        )
-                        .test_support(),
+                    super::agenda::task_face(
+                        s,
+                        t,
+                        SharedString::from(format!("lib-mtask-{}-{day}", k.id)),
+                        k,
+                        !full,
+                    )
+                    .tooltip(tip(format!("{} · {}", k.title, project)))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.edit_task(kid, window, cx)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        super::ctx::on_right(super::ctx::CtxTarget::Work(None, Some(kid)), cx),
+                    )
+                    .test_support(),
                 );
             }
             let more = by_day.get(&day).map(|x| x.len()).unwrap_or(0) + day_tasks.len()

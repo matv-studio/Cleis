@@ -7138,6 +7138,28 @@ fn library_blocks_selection_mentions_and_links(cx: &mut TestAppContext) {
     let after = views(cx);
     assert_eq!(after.len(), before.len());
     assert_eq!(after[0], last, "{before:?} → {after:?}");
+    // 17/12/2026: the wheel over the tabs goes to the next view, then back.
+    let shown = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.prefs.library.views.get(&table.to_string()).cloned()
+        })
+    };
+    let wheel = |cx: &mut TestAppContext, y: f32| {
+        act(cx, h, |w, cx| {
+            w.scroll(
+                format!("lib-views-x-{table}"),
+                gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., y)),
+                cx,
+            )
+        })
+    };
+    let first = shown(cx).unwrap_or_else(|| after[0].clone());
+    wheel(cx, -1.);
+    let next = shown(cx).expect("a view picked");
+    assert_ne!(next, first, "the wheel went to another view");
+    wheel(cx, 1.);
+    assert_eq!(shown(cx), Some(first), "and back");
 }
 
 /// Scenario (D-156): "#" names a project (a row of a project table) in a page; the Project of a
@@ -17096,6 +17118,10 @@ fn project_tasks_like_my_tasks(cx: &mut TestAppContext) {
         assert!(k.subtasks[2].done, "ticked in place");
         assert_eq!(k.subtasks.last().unwrap().title, "Testimonials");
     });
+    // 17/12/2026: a second click on the task folds it.
+    page_scroll(cx, h, 600.);
+    act(cx, h, |w, cx| w.click(format!("lib-task-{task}"), cx));
+    assert!(!window_has(cx, h, &format!("lib-sub-add-{task}")), "folded");
     // The right-click's Edit opens the form.
     act(cx, h, |w, cx| w.right_click(format!("lib-task-{task}"), cx));
     act(cx, h, |w, cx| w.click("cx-work-open", cx));

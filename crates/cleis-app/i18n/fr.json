@@ -3827,5 +3827,14 @@
   "The phone did not confirm": "Le téléphone n'a pas confirmé",
   "Devices synced": "Appareils synchronisés",
   "Devices synced · {} received": "Appareils synchronisés · {} reçus",
-  "Server synced": "Serveur synchronisé"
+  "Server synced": "Serveur synchronisé",
+  "Your vault kept in this account's storage too": "Votre coffre gardé aussi dans le stockage de ce compte",
+  "Used for what is ticked; your vault stays where it is": "Utilisé pour ce qui est coché ; votre coffre reste où il est",
+  "Your tasks written to this account's calendar too, as events at their time": "Vos tâches écrites aussi dans le calendrier de ce compte, en événements à leur heure",
+  "Read and write now": "Lire et écrire maintenant",
+  "New events go here": "Les nouveaux événements vont ici",
+  "Latest version": "Dernière version",
+  "No newer Seamline, pre-releases included": "Aucun Seamline plus récent, préversions comprises",
+  "Not checked": "Non vérifié",
+  "Check for a newer version, pre-releases included": "Rechercher une version plus récente, préversions comprises"
 }

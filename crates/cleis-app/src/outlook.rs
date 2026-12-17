@@ -1016,6 +1016,7 @@ pub fn adopt(
                 // calendar), the calendars others share with it shown; "Use it for" says so.
                 let acc_key = account.clone();
                 if known {
+                    app.account_choice = None;
                     if !list.is_empty() {
                         app.calendar_prefs_with(move |cp| cp.outside.extend(list), cx);
                     }
@@ -1039,8 +1040,40 @@ pub fn adopt(
                     },
                     cx,
                 );
-                if let Some(s) = app.session() {
-                    s.agenda.use_for = Some((p, account.clone()));
+                match app.account_choice.take() {
+                    // Asked before the sign-in (Add an account): applied, no "Use it for".
+                    Some((vault, calendar, contacts)) => {
+                        if !calendar {
+                            let acc = account.clone();
+                            app.calendar_prefs_with(
+                                move |cp| {
+                                    crate::screens::accounts::set_mode(
+                                        cp,
+                                        p,
+                                        &acc,
+                                        crate::screens::accounts::Mode::Off,
+                                    )
+                                },
+                                cx,
+                            );
+                        }
+                        if contacts {
+                            app.set_account_contacts(
+                                p,
+                                &account,
+                                crate::screens::accounts::Mode::Write,
+                                cx,
+                            );
+                        }
+                        if vault {
+                            app.vault_to_account(p, &account, cx);
+                        }
+                    }
+                    None => {
+                        if let Some(s) = app.session() {
+                            s.agenda.use_for = Some((p, account.clone()));
+                        }
+                    }
                 }
                 app.toast(crate::trf!("{} connected", account), cx);
                 read_accounts(app, cx);

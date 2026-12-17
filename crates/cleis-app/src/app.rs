@@ -1094,6 +1094,9 @@ pub struct CleisApp {
     pub calendar_after: Option<crate::screens::cloud::CalendarAfter>,
     /// Mockup 66f: "Import my contacts" ticked in the sign-in box.
     pub contacts_wanted: bool,
+    /// Add an account (17/12/2026): what its sign-in dialog asked for, applied once the
+    /// account is kept (instead of "Use it for" after it): (vault, calendar, contacts).
+    pub account_choice: Option<(bool, bool, bool)>,
     /// Mockup 69c: the sign-in under way is for a shared sync (`true`: a new one, `false`: to
     /// join the one the account holds), not for the vault's place.
     pub cloud_shared: Option<bool>,
@@ -1282,6 +1285,7 @@ impl CleisApp {
             cloud_after: None,
             calendar_after: None,
             contacts_wanted: false,
+            account_choice: None,
             cloud_shared: None,
             contacts_after: None,
             cloud_hosts: Default::default(),

@@ -38,6 +38,10 @@ pub struct CloudSignIn {
     /// "Connect my calendar": the account's calendars asked in the same consent (Google's
     /// folder picker wants its access alone: then a second page, once the vault is open).
     pub calendar: bool,
+    /// Opened by Settings › Add an account (17/12/2026): `Some(vault)`, "Sync my Private
+    /// Data" ticked or not; the account kept for its calendars and contacts either way.
+    /// `None`: the vault's sign-in (Sync & backups, the first launch).
+    pub account: Option<bool>,
     /// When the dialog came up: a Continue in the next instant is the same click (or a
     /// double-click) reaching it, not a choice (03/12/2026).
     pub shown: std::time::Instant,
@@ -60,6 +64,7 @@ impl CloudSignIn {
             pick: None,
             started: false,
             calendar,
+            account: None,
             shown: std::time::Instant::now(),
         }
     }
@@ -128,6 +133,24 @@ pub fn dialog(
             .child(tr(label))
             .tooltip(tip(tr(hint)))
     };
+    let account = c.account;
+    let vault_row = account.map(|vault| {
+        tick_row(
+            "cloud-vault",
+            vault,
+            "Sync my Private Data",
+            "Your vault kept in this account's storage too",
+        )
+        .when(!c.finishing, |d| {
+            d.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(s) = this.cloud.as_mut() {
+                    s.account = Some(!vault);
+                }
+                this.cloud_tick(false, calendar, cx)
+            }))
+        })
+        .test_support()
+    });
     let custom_row = tick_row(
         "cloud-custom",
         custom,
@@ -166,7 +189,11 @@ pub fn dialog(
     let contacts_row = tick_row(
         "cloud-contacts",
         contacts && contacts_ok,
-        "Import my contacts",
+        if account.is_some() {
+            "My contacts"
+        } else {
+            "Import my contacts"
+        },
         if contacts_ok {
             match which {
                 Cloud::Microsoft => "Outlook's contacts read once and added to Contacts",
@@ -195,7 +222,9 @@ pub fn dialog(
         (None, false, true) => Some(waiting(t, crate::trf!("Waiting for {}…", name))),
         (None, false, false) => None,
     };
-    let goes = if custom {
+    let goes = if account.is_some() {
+        tr("Used for what is ticked; your vault stays where it is").to_owned()
+    } else if custom {
         crate::trf!(
             "Your vault goes to the folder you choose in {}",
             which.storage()
@@ -263,7 +292,8 @@ pub fn dialog(
         .when_some(status, |d, st| {
             d.child(div().id("cloud-status").child(st).test_support())
         })
-        .child(custom_row)
+        .children(vault_row)
+        .when(account.is_none(), |d| d.child(custom_row))
         .child(calendar_row)
         .child(contacts_row)
         .child(
@@ -467,6 +497,25 @@ pub fn place_of(c: Cloud, api: &str, account: &str, folder: Option<DriveFolder>)
 }
 
 impl CleisApp {
+    /// Settings › Add an account (17/12/2026): the same dialog, the vault unticked and the
+    /// calendar ticked; the provider's page opens on Continue.
+    pub fn start_account(&mut self, c: Cloud, cx: &mut Context<Self>) {
+        if let Some(old) = self.cloud.as_ref().and_then(|s| s.cancel.clone()) {
+            old.store(true, Ordering::Relaxed);
+        }
+        if !self.cloud_hosts.of(c).usable(c) {
+            self.toast(tr("Not available in this build"), cx);
+            return;
+        }
+        let round = self.cloud.as_ref().map_or(0, |s| s.round) + 1;
+        let mut s = CloudSignIn::ready(c, round, false, true);
+        s.account = Some(false);
+        self.cloud = Some(s);
+        self.contacts_wanted = false;
+        self.cloud_shared = None;
+        cx.notify();
+    }
+
     /// Settings › Account, Sync & backups or the first launch's "Sign in" (36b, 36d): the
     /// dialog with its boxes; the provider's page opens on Continue (01/12/2026).
     pub fn start_cloud(&mut self, c: Cloud, _window: &mut Window, cx: &mut Context<Self>) {
@@ -490,7 +539,9 @@ impl CleisApp {
         if let Some(old) = s.cancel.take() {
             old.store(true, Ordering::Relaxed);
         }
+        let account = s.account;
         *s = CloudSignIn::ready(s.cloud, s.round + 1, custom, calendar);
+        s.account = account;
         cx.notify();
     }
 
@@ -514,8 +565,15 @@ impl CleisApp {
             return;
         }
         let round = self.cloud.as_ref().map_or(0, |s| s.round) + 1;
-        let mut scopes = c.sign_in_scopes(custom, calendar);
-        let contacts = self.contacts_wanted && !(c == Cloud::Google && custom);
+        let account = self.cloud.as_ref().and_then(|s| s.account);
+        // An account without the vault (Add an account): everything Cleis can use, asked at
+        // once (D-250), as the calendar's own sign-in does.
+        let mut scopes = if account.is_some() {
+            c.all_scopes(false)
+        } else {
+            c.sign_in_scopes(custom, calendar)
+        };
+        let contacts = account.is_none() && self.contacts_wanted && !(c == Cloud::Google && custom);
         if contacts {
             scopes.push(' ');
             scopes.push_str(c.contacts_scope());
@@ -524,6 +582,7 @@ impl CleisApp {
             Ok(p) => p,
             Err(err) => {
                 let mut s = CloudSignIn::ready(c, round, custom, calendar);
+                s.account = account;
                 s.started = true;
                 s.error = Some(crate::i18n::tr_dynamic(&err).into());
                 self.cloud = Some(s);
@@ -532,7 +591,12 @@ impl CleisApp {
             }
         };
         let url = pending.url.clone();
+        if account.is_some() {
+            // The account's page, as the calendar's own sign-in keeps it (tests read it).
+            self.outlook_url = Some(url.clone());
+        }
         let mut s = CloudSignIn::ready(c, round, custom, calendar);
+        s.account = account;
         s.started = true;
         s.url = Some(url.clone());
         s.cancel = Some(pending.cancel.clone());
@@ -553,6 +617,15 @@ impl CleisApp {
                 match r {
                     // Mockup 69c: the account of a shared sync, not the vault's place.
                     Ok(g) if shared => this.shared_signed(c, &api, g, window, cx),
+                    // Add an account without the vault: its calendars and contacts only.
+                    Ok(g) if account.is_some() => {
+                        let p = provider_of(c);
+                        let contacts = std::mem::take(&mut this.contacts_wanted);
+                        this.account_choice = Some((account == Some(true), calendar, contacts));
+                        this.cloud = None;
+                        crate::outlook::adopt(this, p, g, api.clone(), cx);
+                        cx.notify();
+                    }
                     Ok(g) if custom => {
                         s.finishing = true;
                         cx.notify();

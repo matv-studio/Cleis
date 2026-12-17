@@ -914,7 +914,7 @@ fn task_row(
 
 impl CleisApp {
     /// "↳ 2/3": a task's subtasks unfolded or folded; without any, unfolded with the box of the
-    /// first one.
+    /// first one. 17/12/2026 (user's request): a second click folds it, with or without subtasks.
     pub fn lib_task_unfold(
         &mut self,
         kid: TaskId,
@@ -924,7 +924,7 @@ impl CleisApp {
     ) {
         let Some(s) = self.session() else { return };
         let ui = &mut s.library.tasks;
-        if ui.open.contains(&kid) && !add {
+        if ui.open.contains(&kid) {
             ui.open.remove(&kid);
             if ui.sub_box.as_ref().is_some_and(|(k, _, _)| *k == kid) {
                 ui.sub_box = None;
