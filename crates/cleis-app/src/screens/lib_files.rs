@@ -487,7 +487,7 @@ fn plan_upload(paths: &[PathBuf]) -> Plan {
 }
 
 /// Reads piece `n` of a file on disk, adds it to the hash, seals it.
-fn read_seal(
+pub(crate) fn read_seal(
     path: &Path,
     n: u32,
     key: &cleis_store::BlobKey,
@@ -517,7 +517,7 @@ pub struct UploadTo {
 }
 
 /// The extension of a file name, lowercase.
-fn ext_of(name: &str) -> String {
+pub(crate) fn ext_of(name: &str) -> String {
     Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
@@ -1577,7 +1577,7 @@ fn read_sheets(ext: &str, bytes: &[u8]) -> Result<Content, String> {
 }
 
 /// The rows of a CSV text (quotes kept as the format says).
-fn csv_rows(text: &str, sep: char) -> Vec<Vec<String>> {
+pub(crate) fn csv_rows(text: &str, sep: char) -> Vec<Vec<String>> {
     let mut rows = vec![];
     let mut row = vec![];
     let mut cell = String::new();

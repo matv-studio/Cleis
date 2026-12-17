@@ -20,6 +20,10 @@ use std::path::{Path, PathBuf};
 /// Encrypted copies opened now, and the index of what was written.
 pub const INNER: &str = ".cleis";
 
+/// In the index: a file taken into the Library from the folder, its page not made yet (as its
+/// id), or its new content not read in yet (as its hash).
+pub const PENDING: &str = "pending";
+
 /// The most of a library's files read out of the vault in one round (the rest at the next).
 const ROUND_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -94,6 +98,15 @@ pub enum Out {
 /// The tree of the Readable folders: each path (with `/`, relative to the Stack folder) and
 /// what it holds.
 pub fn plan(s: &Session) -> Vec<(String, String, Out)> {
+    plan_full(s).0
+}
+
+/// Where a file dropped in a folder of the tree goes: its space, and the folder or page it
+/// lies in (`None`: the top of the space).
+pub type Dirs = HashMap<String, (SpaceId, Option<PageId>)>;
+
+/// The tree and its folders (each folder of the tree, by its path).
+pub fn plan_full(s: &Session) -> (Vec<(String, String, Out)>, Dirs) {
     let ui = &s.library;
     let mut kids: HashMap<Option<PageId>, Vec<PageId>> = HashMap::new();
     for (id, n) in &ui.nodes {
@@ -114,6 +127,7 @@ pub fn plan(s: &Session) -> Vec<(String, String, Out)> {
     let spaces: HashMap<SpaceId, String> =
         crate::screens::library::sections(s).into_iter().collect();
     let mut out = vec![];
+    let mut dirs: Dirs = HashMap::new();
     let mut taken: HashMap<String, usize> = HashMap::new();
     let roots = kids.get(&None).cloned().unwrap_or_default();
     for id in roots {
@@ -125,9 +139,10 @@ pub fn plan(s: &Session) -> Vec<(String, String, Out)> {
             continue;
         }
         let dir = safe(space);
-        walk(s, &kids, id, &dir, &mut taken, &mut out);
+        dirs.entry(dir.clone()).or_insert((n.space, None));
+        walk(s, &kids, id, &dir, &mut taken, &mut out, &mut dirs);
     }
-    out
+    (out, dirs)
 }
 
 fn walk(
@@ -137,6 +152,7 @@ fn walk(
     dir: &str,
     taken: &mut HashMap<String, usize>,
     out: &mut Vec<(String, String, Out)>,
+    dirs: &mut Dirs,
 ) {
     let ui = &s.library;
     let n = &ui.nodes[&id];
@@ -172,8 +188,9 @@ fn walk(
         }
         NodeKind::Folder => {
             let path = unique(safe(&title), "");
+            dirs.insert(path.clone(), (n.space, Some(id)));
             for k in children {
-                walk(s, kids, k, &path, taken, out);
+                walk(s, kids, k, &path, taken, out, dirs);
             }
         }
         NodeKind::Table => {
@@ -183,7 +200,7 @@ fn walk(
             out.push((path.clone(), id.to_string(), Out::Text(csv)));
             let sub = path.trim_end_matches(".csv").to_owned();
             for k in children {
-                walk(s, kids, k, &sub, taken, out);
+                walk(s, kids, k, &sub, taken, out, dirs);
             }
         }
         NodeKind::Page => {
@@ -198,8 +215,9 @@ fn walk(
             let path = unique(base.clone(), ".md");
             out.push((path.clone(), id.to_string(), Out::Text(text)));
             let sub = path.trim_end_matches(".md").to_owned();
+            dirs.insert(sub.clone(), (n.space, Some(id)));
             for k in children {
-                walk(s, kids, k, &sub, taken, out);
+                walk(s, kids, k, &sub, taken, out, dirs);
             }
         }
     }
@@ -225,8 +243,8 @@ pub struct Round {
     stack: PathBuf,
     texts: Vec<(String, String, String)>,
     files: Vec<(String, String, crate::screens::lib_files::Sealed)>,
-    /// Paths planned whose content is already there.
-    kept: Vec<String>,
+    /// Paths planned whose content is already there, with the page or file they hold.
+    kept: Vec<(String, String)>,
     /// Files left for the next round (too much read already).
     more: bool,
 }
@@ -255,7 +273,7 @@ pub fn round(s: &Session, stack: &Path) -> Round {
                 if index.files.get(&path).is_some_and(|w| w.hash == hash)
                     && stack.join(&path).exists()
                 {
-                    kept.push(path);
+                    kept.push((path, id));
                 } else {
                     texts.push((path, id, t));
                 }
@@ -264,7 +282,12 @@ pub fn round(s: &Session, stack: &Path) -> Round {
                 if index.files.get(&path).is_some_and(|w| w.hash == hash)
                     && stack.join(&path).exists()
                 {
-                    kept.push(path);
+                    kept.push((path, id));
+                    continue;
+                }
+                // Changed outside Cleis and not read back yet: left as it is.
+                if index.files.get(&path).is_some_and(|w| w.hash == PENDING) {
+                    kept.push((path, id));
                     continue;
                 }
                 let size = crate::screens::lib_files::file_of(s, fid)
@@ -273,7 +296,7 @@ pub fn round(s: &Session, stack: &Path) -> Round {
                 if read > 0 && read + size > ROUND_BYTES {
                     more = true;
                     // Kept in the index until it is written.
-                    kept.push(path);
+                    kept.push((path, id));
                     continue;
                 }
                 match crate::screens::lib_files::sealed_of(s, fid) {
@@ -282,7 +305,7 @@ pub fn round(s: &Session, stack: &Path) -> Round {
                         files.push((path, id, sealed));
                     }
                     // Not fully arrived yet: the next round.
-                    Err(_) => kept.push(path),
+                    Err(_) => kept.push((path, id)),
                 }
             }
         }
@@ -309,7 +332,13 @@ impl Round {
             ..Default::default()
         };
         let mut index = Index::read(&self.stack);
-        let mut planned: std::collections::HashSet<String> = self.kept.into_iter().collect();
+        let mut planned: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for (rel, id) in self.kept {
+            if let Some(w) = index.files.get_mut(&rel) {
+                w.id = id;
+            }
+            planned.insert(rel);
+        }
         let put = |rel: &str, id: &str, bytes: &[u8], index: &mut Index| -> Result<(), String> {
             let path = self.stack.join(rel);
             if let Some(d) = path.parent() {
@@ -348,9 +377,9 @@ impl Round {
         // What Cleis wrote and no longer plans: removed, when it is still what was written.
         let gone: Vec<String> = index
             .files
-            .keys()
-            .filter(|k| !planned.contains(*k))
-            .cloned()
+            .iter()
+            .filter(|(k, w)| !planned.contains(*k) && w.id != PENDING)
+            .map(|(k, _)| k.clone())
             .collect();
         for rel in gone {
             let path = self.stack.join(&rel);
@@ -380,15 +409,29 @@ fn mtime_of(p: &Path) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// The pages whose Markdown file was changed outside Cleis since Cleis wrote it: the page, the
-/// file's place and its text now.
-pub fn edited_outside(stack: &Path) -> Vec<(PageId, String, String)> {
-    let index = Index::read(stack);
+/// A CSV line read back: its row (`None`: a new one) and the values (column, text) to set.
+type LineSets = (Option<PageId>, Vec<(String, String)>);
+
+/// What changed in the folder outside Cleis since Cleis wrote it.
+#[derive(Debug, PartialEq)]
+pub enum Edit {
+    /// A page's Markdown.
+    Page(PageId, String),
+    /// A table's CSV.
+    Table(PageId, String),
+    /// A file's new content, on disk at this path.
+    File(PageId, PathBuf),
+    /// A file put in a folder of the tree: its space, the folder or page it lies in.
+    New(SpaceId, Option<PageId>, PathBuf),
+}
+
+/// The folder looked at for changes made outside Cleis (size and date first, content only
+/// when they differ). The index is noted at once, so that one change is read back once.
+pub fn edited_outside(stack: &Path, dirs: &Dirs) -> Vec<Edit> {
+    let mut index = Index::read(stack);
     let mut out = vec![];
-    for (rel, w) in &index.files {
-        if !rel.ends_with(".md") {
-            continue;
-        }
+    let mut noted = false;
+    for (rel, w) in index.files.iter_mut() {
         let path = stack.join(rel);
         let Ok(m) = std::fs::metadata(&path) else {
             continue;
@@ -396,15 +439,63 @@ pub fn edited_outside(stack: &Path) -> Vec<(PageId, String, String)> {
         if m.len() == w.size && mtime_of(&path) == w.mtime {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
-        if hex(&sha2::Sha256::digest(text.as_bytes())) == w.hash {
+        w.size = m.len();
+        w.mtime = mtime_of(&path);
+        noted = true;
+        if hex(&sha2::Sha256::digest(&bytes)) == w.hash {
             continue;
         }
-        if let Ok(id) = w.id.parse() {
-            out.push((PageId(id), rel.clone(), text));
+        let Ok(id) = w.id.parse() else {
+            continue;
+        };
+        let id = PageId(id);
+        let text = || String::from_utf8_lossy(&bytes).into_owned();
+        if rel.ends_with(".md") {
+            out.push(Edit::Page(id, text()));
+        } else if rel.ends_with(".csv") {
+            out.push(Edit::Table(id, text()));
+        } else {
+            w.hash = PENDING.into();
+            out.push(Edit::File(id, path));
         }
+    }
+    // Files put in a folder of the tree by hand.
+    for (dir, (space, parent)) in dirs {
+        let Ok(rd) = std::fs::read_dir(stack.join(dir)) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || name.ends_with(".cleis-part") {
+                continue;
+            }
+            let rel = format!("{dir}/{name}");
+            if index.files.contains_key(&rel) || !e.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            // A page's sub-pages folder holds Markdown written by Cleis only.
+            if name.ends_with(".md") || name.ends_with(".csv") {
+                continue;
+            }
+            let path = e.path();
+            index.files.insert(
+                rel,
+                Written {
+                    id: PENDING.into(),
+                    hash: String::new(),
+                    size: std::fs::metadata(&path).map_or(0, |m| m.len()),
+                    mtime: mtime_of(&path),
+                },
+            );
+            noted = true;
+            out.push(Edit::New(*space, *parent, path));
+        }
+    }
+    if noted {
+        let _ = index.write(stack);
     }
     out
 }
@@ -540,10 +631,24 @@ impl CleisApp {
             .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(3));
         if scan {
             s.stack.scanned = Some(std::time::Instant::now());
-            let edits = edited_outside(&stack);
+            let dirs = plan_full(s).1;
+            let edits = edited_outside(&stack, &dirs);
             if !edits.is_empty() {
-                for (page, _, text) in edits {
-                    self.merge_markdown(page, &text, cx);
+                for e in edits {
+                    match e {
+                        Edit::Page(page, text) => self.merge_markdown(page, &text, cx),
+                        Edit::Table(table, text) => self.merge_csv(table, &text, cx),
+                        Edit::File(id, path) => self.replace_file_from(id, path, cx),
+                        Edit::New(space, parent, path) => self.upload_paths(
+                            crate::screens::lib_files::UploadTo {
+                                space,
+                                parent,
+                                blocks: None,
+                            },
+                            vec![path],
+                            cx,
+                        ),
+                    }
                 }
                 if let Some(s) = self.session() {
                     s.toast_tone(crate::i18n::tr("Changed outside Cleis: merged"), true);
@@ -648,6 +753,123 @@ impl CleisApp {
         if let Some(s) = self.session() {
             s.stack.seen = 0;
         }
+    }
+
+    /// A table's CSV, edited outside Cleis, read back: each value changed set by its column's
+    /// kind; a line added at the end becomes a row. A line removed removes nothing.
+    pub fn merge_csv(&mut self, table: PageId, text: &str, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&table) else {
+            return;
+        };
+        let lines = crate::screens::lib_files::csv_rows(text, ',');
+        let Some((head, body)) = lines.split_first() else {
+            return;
+        };
+        let fields: Vec<Option<(String, cleis_core::library::Field)>> = head
+            .iter()
+            .map(|h| {
+                n.fields
+                    .iter()
+                    .find(|f| f.name == h.trim())
+                    .map(|f| (f.id.clone(), f.clone()))
+            })
+            .collect();
+        let rows = crate::screens::table_ctx::view_rows_of(s, table, None);
+        // Each line: its row (`None`: a new one) and the values that differ.
+        let mut plan: Vec<LineSets> = vec![];
+        for (i, line) in body.iter().enumerate() {
+            if line.iter().all(|c| c.trim().is_empty()) {
+                continue;
+            }
+            let row = rows.get(i).copied();
+            let mut sets = vec![];
+            for (k, f) in fields.iter().enumerate() {
+                let Some((fid, field)) = f else { continue };
+                let v = line.get(k).map(String::as_str).unwrap_or("");
+                let now = row
+                    .map(|r| crate::screens::table_ctx::value_text(s, r, field))
+                    .unwrap_or_default();
+                if v.trim() != now.trim() {
+                    sets.push((fid.clone(), v.to_owned()));
+                }
+            }
+            if row.is_none() || !sets.is_empty() {
+                plan.push((row, sets));
+            }
+        }
+        for (row, sets) in plan {
+            let row = match row {
+                Some(r) => r,
+                None => match self.new_row(table, vec![], cx) {
+                    Some(r) => r,
+                    None => continue,
+                },
+            };
+            for (field, value) in sets {
+                self.set_cell_text(table, row, &field, &value, cx);
+            }
+        }
+        if let Some(s) = self.session() {
+            s.stack.seen = 0;
+        }
+    }
+
+    /// A file of the tree changed outside Cleis: its new content read in, piece by piece, in
+    /// place of the old (the same file of the Library, its pages keep showing it).
+    pub fn replace_file_from(&mut self, id: PageId, path: PathBuf, cx: &mut Context<Self>) {
+        use crate::screens::lib_files::{ext_of, read_seal};
+        use cleis_core::library::CHUNK;
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&id) else {
+            return;
+        };
+        let (space, name) = (n.space, n.meta.title.clone());
+        let Ok(key) = s.vault.blob_key(space) else {
+            return;
+        };
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let chunks = size.div_ceil(CHUNK as u64).max(1) as u32;
+        cx.spawn(async move |this, cx| {
+            let mut hasher = sha2::Sha256::new();
+            let mut pieces = Vec::with_capacity(chunks as usize);
+            for k in 0..chunks {
+                let (p, key2, h) = (path.clone(), key.clone(), hasher.clone());
+                match cx
+                    .background_spawn(async move { read_seal(&p, k, &key2, id, h) })
+                    .await
+                {
+                    Ok((sealed, h2, _)) => {
+                        hasher = h2;
+                        pieces.push(sealed);
+                    }
+                    Err(_) => return,
+                }
+            }
+            let info = cleis_core::library::FileInfo {
+                size,
+                ext: ext_of(&name),
+                hash: hex(&hasher.finalize()),
+                chunks,
+            };
+            let _ = this.update(cx, |this, cx| {
+                let Some(s) = this.session() else { return };
+                for (k, sealed) in pieces.iter().enumerate() {
+                    if s.vault
+                        .put_sealed_blob(space, id, k as u32, sealed)
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                let _ = s.vault.purge_blobs(id, chunks);
+                this.lib_change(id, |d| d.set_file(&info), cx);
+                if let Some(s) = this.session() {
+                    s.stack.seen = 0;
+                }
+            });
+        })
+        .detach();
     }
 
     /// Settings › Stack › Change…: the folder chosen; what Cleis wrote moves there.

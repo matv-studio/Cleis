@@ -20260,6 +20260,71 @@ fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
             .any(|b| b.text == "Written in another editor")
     });
     assert!(merged, "the line written outside is in the page");
+    // A table's CSV given a new line; a file put in a folder; a file's content changed.
+    let csv = files
+        .iter()
+        .find(|f| f.ends_with(".csv"))
+        .unwrap()
+        .trim_start_matches('/')
+        .to_owned();
+    let table = app.read_with(cx, |_, _| {
+        let i = cleis_app::stack_dir::Index::read(&root);
+        cleis_core::PageId(i.files[&csv].id.parse().unwrap())
+    });
+    let rows = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library
+                .nodes
+                .values()
+                .filter(|n| n.meta.parent == Some(table) && n.meta.trashed.is_none())
+                .count()
+        })
+    };
+    let before_rows = rows(cx);
+    let text = std::fs::read_to_string(root.join(&csv)).unwrap();
+    std::fs::write(root.join(&csv), format!("{text}Added outside\r\n")).unwrap();
+    let private = files
+        .iter()
+        .find(|f| f.starts_with("/Private/"))
+        .map(|_| root.join("Private"))
+        .unwrap();
+    std::fs::write(private.join("dropped.txt"), "hello").unwrap();
+    let file = files
+        .iter()
+        .find(|f| !f.ends_with(".md") && !f.ends_with(".csv") && !f.contains(".cleis"))
+        .unwrap()
+        .trim_start_matches('/')
+        .to_owned();
+    let fid = app.read_with(cx, |_, _| {
+        let i = cleis_app::stack_dir::Index::read(&root);
+        cleis_core::PageId(i.files[&file].id.parse().unwrap())
+    });
+    std::fs::write(root.join(&file), "changed").unwrap();
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.stack.scanned = None;
+    });
+    round(cx);
+    for _ in 0..50 {
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(rows(cx), before_rows + 1, "a row for the new line");
+    let (dropped, size) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        (
+            s.library
+                .nodes
+                .values()
+                .any(|n| n.meta.title == "dropped.txt" && n.meta.trashed.is_none()),
+            s.library.nodes[&fid].meta.file.as_ref().unwrap().size,
+        )
+    });
+    assert!(dropped, "the file put in the folder is in the Library");
+    assert_eq!(size, 7, "the file's new content read in");
     // Mockup 87b: an Encrypted folder made Readable asks first; confirmed, it is written.
     let contracts = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };

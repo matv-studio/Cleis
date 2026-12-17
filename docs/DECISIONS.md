@@ -4154,9 +4154,11 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     retiré par une modification extérieure) ; regardé toutes les 3 s (`edited_outside` :
     taille et date d'abord), message « Changed outside Cleis: merged ».
   - En suspens (étapes suivantes de D-296, dans cet ordre) :
-    1. un fichier ajouté dans un dossier médias pris dans la Library ; un .csv ou un fichier
-       modifié dehors relu (aujourd'hui laissé tel quel jusqu'au prochain changement dans
-       Cleis, qui le réécrit) ;
+    1. fait le 17/12 : un .csv modifié dehors relu (valeurs changées réglées par le genre de
+       leur colonne, ligne ajoutée = nouvelle ligne ; une ligne retirée ne retire rien), un
+       fichier modifié dehors relu à sa place (même fichier de la Library), un fichier posé
+       dans un dossier de l'arbre pris dans la Library (`Edit::New`, noté `pending` dans
+       l'index le temps du téléversement) ;
     2. sortir les octets des fichiers du coffre : morceaux scellés dans `.encrypted` (dossiers
        Encrypted) ou fichiers en clair (Readable), le coffre ne gardant que leurs
        descriptions ; jusque-là un fichier Readable est deux fois sur le disque (coffre et

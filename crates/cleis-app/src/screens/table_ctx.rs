@@ -661,7 +661,7 @@ fn tip(text: String) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::An
 }
 
 /// The rows a view shows (the whole table without one).
-fn view_rows_of(s: &Session, table: PageId, v: Option<&View>) -> Vec<PageId> {
+pub(crate) fn view_rows_of(s: &Session, table: PageId, v: Option<&View>) -> Vec<PageId> {
     match s.library.nodes.get(&table) {
         Some(n) => super::lib_table::view_rows(s, table, n, v),
         None => vec![],
