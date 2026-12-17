@@ -517,6 +517,8 @@ impl CleisApp {
         };
         let Some(s) = self.session() else { return };
         if s.stack.folder.as_ref() != Some(&stack) {
+            // The copies a run that did not quit (a crash) left open, erased once.
+            erase_stale_open(&stack);
             s.stack.folder = Some(stack.clone());
         }
         if s.stack.busy {
