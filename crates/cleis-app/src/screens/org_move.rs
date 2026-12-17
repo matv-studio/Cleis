@@ -53,6 +53,9 @@ pub struct MoveState {
     pub busy: Option<&'static str>,
     pub error: Option<String>,
     pub switched: bool,
+    /// When this app sent the members there (seconds since 1970): a member who signed in to
+    /// the new place since has switched (17/12/2026: the others stayed « Waiting »).
+    pub switched_at: Option<i64>,
     /// Moved to this computer: the server's folder, remembered as hosted here once the members
     /// switch, and made to start with the system (02/12/2026).
     pub here_dir: Option<std::path::PathBuf>,
@@ -70,6 +73,7 @@ impl MoveState {
             busy: None,
             error: None,
             switched: false,
+            switched_at: None,
             here_dir: None,
         }
     }
@@ -79,6 +83,17 @@ impl Default for MoveState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Whether a member's app has switched to the new place: this app, or a member signed in to
+/// it since the switch (the member list is read from the new place; a sign-in kept in its copy
+/// is older). Two minutes of slack for the clocks of the two machines.
+pub(crate) fn has_moved(m: &MoveState, mv: &cleis_core::org::MemberView) -> bool {
+    m.moved.contains(&mv.id)
+        || m
+            .switched_at
+            .zip(mv.last_sign_in)
+            .is_some_and(|(at, seen)| seen >= at - 120)
 }
 
 /// Settings › Server › Move: the entry, for the Super Admin.
@@ -414,6 +429,7 @@ impl CleisApp {
                             let mut here = None;
                             if let Some(m) = o.ui.moving.as_mut() {
                                 m.switched = true;
+                                m.switched_at = Some(cleis_core::now());
                                 here = m.here_dir.clone();
                             }
                             // Moved here: hosted by this computer from now on.
@@ -761,11 +777,11 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
         );
 
     // 3. The switch: members follow at their next sync; the old place read-only meanwhile.
-    let moved = members.iter().filter(|x| m.moved.contains(&x.id)).count();
+    let moved = members.iter().filter(|x| has_moved(m, x)).count();
     let switched = m.switched || !m.moved.is_empty();
     let mut people = div().flex().flex_col();
     for (i, mv) in members.iter().enumerate() {
-        let done = m.moved.contains(&mv.id);
+        let done = has_moved(m, mv);
         people =
             people.child(
                 div()
