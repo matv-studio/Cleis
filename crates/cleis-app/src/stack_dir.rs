@@ -430,7 +430,13 @@ pub enum Edit {
 
 /// The folder looked at for changes made outside Cleis (size and date first, content only
 /// when they differ). The index is noted at once, so that one change is read back once.
-pub fn edited_outside(stack: &Path, dirs: &Dirs) -> Vec<Edit> {
+/// `files`: the ids of the Library's files, read back as files whatever their name (a `.csv`
+/// or `.md` put in a page is a file, not a table or a page).
+pub fn edited_outside(
+    stack: &Path,
+    dirs: &Dirs,
+    files: &std::collections::HashSet<String>,
+) -> Vec<Edit> {
     let mut index = Index::read(stack);
     let mut out = vec![];
     let mut noted = false;
@@ -456,9 +462,10 @@ pub fn edited_outside(stack: &Path, dirs: &Dirs) -> Vec<Edit> {
         };
         let id = PageId(id);
         let text = || String::from_utf8_lossy(&bytes).into_owned();
-        if rel.ends_with(".md") {
+        let file = files.contains(&w.id);
+        if rel.ends_with(".md") && !file {
             out.push(Edit::Page(id, text()));
-        } else if rel.ends_with(".csv") {
+        } else if rel.ends_with(".csv") && !file {
             out.push(Edit::Table(id, text()));
         } else {
             w.hash = PENDING.into();
@@ -645,7 +652,14 @@ impl CleisApp {
         if scan {
             s.stack.scanned = Some(std::time::Instant::now());
             let dirs = plan_full(s).1;
-            let edits = edited_outside(&stack, &dirs);
+            let files: std::collections::HashSet<String> = s
+                .library
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.meta.kind == cleis_core::library::NodeKind::File)
+                .map(|(id, _)| id.to_string())
+                .collect();
+            let edits = edited_outside(&stack, &dirs, &files);
             if !edits.is_empty() {
                 for e in edits {
                     match e {
@@ -772,7 +786,12 @@ impl CleisApp {
     /// kind; a line added at the end becomes a row. A line removed removes nothing.
     pub fn merge_csv(&mut self, table: PageId, text: &str, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        let Some(n) = s.library.nodes.get(&table) else {
+        let Some(n) = s
+            .library
+            .nodes
+            .get(&table)
+            .filter(|n| n.meta.kind == cleis_core::library::NodeKind::Table)
+        else {
             return;
         };
         let lines = crate::screens::lib_files::csv_rows(text, ',');

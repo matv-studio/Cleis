@@ -312,7 +312,13 @@ fn subscriptions_and_groups(cx: &mut TestAppContext) {
         })
     };
     assert!(open(cx), "remembered");
-    // One of its items open: folding the group closes its panel too (16/12/2026).
+    // One of its items open: folding the group closes its panel too (16/12/2026). The group
+    // has just unfolded: its height animates in real time (D-190), let it settle first.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    act(cx, h, |_, _| {});
     act(cx, h, |w, cx| w.click(format!("row-{twin}"), cx));
     assert!(app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.selected == Some(twin),
@@ -11356,6 +11362,8 @@ fn clipboard_after_paste(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Account", cx));
     act(cx, h, |w, cx| w.click("sub-Clipboard", cx));
+    // (17/12/2026: the scroll to the card had not ended on the Windows runner.)
+    reveal(cx, h, "clip-paste");
     // On by default (07/12/2026); the switch turns it off and on again.
     act(cx, h, |w, cx| w.click("clip-paste", cx));
     app.read_with(cx, |a, _| {
@@ -20382,16 +20390,37 @@ fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
     });
     assert!(merged, "the line written outside is in the page");
     // A table's CSV given a new line; a file put in a folder; a file's content changed.
-    let csv = files
-        .iter()
-        .find(|f| f.ends_with(".csv"))
-        .unwrap()
-        .trim_start_matches('/')
-        .to_owned();
-    let table = app.read_with(cx, |_, _| {
+    // A table's CSV (a .csv put in a page is a file: CI found one first, 17/12/2026), and a
+    // CSV file.
+    let kind_of = |cx: &mut TestAppContext, rel: &str| {
         let i = cleis_app::stack_dir::Index::read(&root);
-        cleis_core::PageId(i.files[&csv].id.parse().unwrap())
-    });
+        let id = cleis_core::PageId(i.files[rel].id.parse().unwrap());
+        let k = app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&id].meta.kind
+        });
+        (id, k)
+    };
+    let mut csvs: Vec<String> = files
+        .iter()
+        .filter(|f| f.ends_with(".csv"))
+        .map(|f| f.trim_start_matches('/').to_owned())
+        .collect();
+    csvs.sort();
+    let mut table_csv = None;
+    let mut file_csv = None;
+    for c in csvs {
+        match kind_of(cx, &c) {
+            (id, cleis_core::library::NodeKind::Table) if table_csv.is_none() => {
+                table_csv = Some((c, id))
+            }
+            (id, cleis_core::library::NodeKind::File) if file_csv.is_none() => {
+                file_csv = Some((c, id))
+            }
+            _ => {}
+        }
+    }
+    let (csv, table) = table_csv.expect("a table's CSV");
     let rows = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| {
             let Phase::Main(s) = &a.phase else { panic!() };
@@ -20403,6 +20432,10 @@ fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
         })
     };
     let before_rows = rows(cx);
+    if let Some((c, _)) = &file_csv {
+        let t = std::fs::read_to_string(root.join(c)).unwrap();
+        std::fs::write(root.join(c), format!("{t}not a row\r\n")).unwrap();
+    }
     let text = std::fs::read_to_string(root.join(&csv)).unwrap();
     std::fs::write(root.join(&csv), format!("{text}Added outside\r\n")).unwrap();
     let private = files
@@ -20439,6 +20472,15 @@ fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(rows(cx), before_rows + 1, "a row for the new line");
+    if let Some((_, fid)) = file_csv {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            assert!(
+                !s.library.nodes.values().any(|n| n.meta.parent == Some(fid)),
+                "a CSV file stays a file"
+            );
+        });
+    }
     let (dropped, size) = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         (
