@@ -322,6 +322,8 @@ pub struct Session {
     /// vault, never in the shared task).
     pub task_copies:
         std::collections::BTreeMap<cleis_core::TaskId, cleis_core::outside::OutsideRef>,
+    /// Mockup 90: the moves of my organizations, by organization key (kept in my vault).
+    pub org_moves: std::collections::BTreeMap<String, crate::screens::org_move::MoveRecord>,
     /// D-296: the Stack folder's rounds of writing.
     pub stack: crate::stack_dir::StackState,
     /// Members of the old Admin role already asked to become Super Admin this session
@@ -1999,7 +2001,9 @@ impl CleisApp {
             .ok()
             .flatten()
             .unwrap_or_default();
+        let org_moves = crate::screens::org_move::load_records(&vault);
         let mut s = Session {
+            org_moves,
             vault,
             entries,
             trash,

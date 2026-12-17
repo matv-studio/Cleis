@@ -3864,5 +3864,11 @@
   "Moving {} to {}": "Déplacement de {} vers {}",
   "this computer": "cet ordinateur",
   "Installing Seamline Server on {}": "Installation de Seamline Server sur {}",
-  "{} (this server is older than Seamline 0.5.3: update it by hand once)": "{} (ce serveur est antérieur à Seamline 0.5.3 : mets-le à jour une fois à la main)"
+  "{} (this server is older than Seamline 0.5.3: update it by hand once)": "{} (ce serveur est antérieur à Seamline 0.5.3 : mets-le à jour une fois à la main)",
+  "Move in progress": "Déplacement en cours",
+  "to {} · {}": "vers {} · {}",
+  "All {} moved": "Tous les {} ont basculé",
+  "Copy the new address": "Copier la nouvelle adresse",
+  "Old place read-only until {}": "Ancien emplacement en lecture seule jusqu'au {}",
+  "A move is under way until {}": "Un déplacement est en cours jusqu'au {}"
 }

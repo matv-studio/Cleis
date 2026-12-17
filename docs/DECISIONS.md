@@ -4254,3 +4254,11 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     heure, écrites en journée entière à minuit UTC, s'étalaient de 1:00 à 1:00 chez un autre
     fuseau : écrites à minuit dans le fuseau de l'ordinateur (`outlook::local_all_day`, nom
     IANA, crate `iana-time-zone`), copies déjà écrites renvoyées une fois (`sent_print`).
+  - 21:15-21:26 : déplacement réussi vers un serveur Windows (Seamline 0.5.3). Le panneau de
+    bascule ne cochait que le Super Admin : un membre connecté à la nouvelle place depuis la
+    bascule a basculé (`org_move::has_moved`, deux minutes de marge d'horloge ; la liste vient de
+    la nouvelle place). Maquette 90 validée : carte « Move in progress » en haut de
+    Settings › Server (Super Admin), de la bascule au dernier jour de l'ancienne place, gardée
+    dans le coffre (`org_move:<clé>`, `MoveRecord`, `Session::org_moves`), repliée quand tous ont
+    basculé, Move… éteint pendant ce temps ; disparaît après la date. Le suivi automatique existe
+    depuis la 0.3.4 : aucune version nouvelle n'est demandée aux membres, ni à Seamline.

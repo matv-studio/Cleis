@@ -248,6 +248,9 @@ for theme in ${THEMES:-dark}; do
   shot "move-copy-$theme" --demo --unlocked --tab settings --page server --menu move-copy --theme $theme
   shot "move-switch-$theme" --demo --unlocked --tab settings --page server --menu move-switch --theme $theme
   shot "move-notice-$theme" --demo --unlocked --menu move-notice --theme $theme
+  # Mockup 90: Settings › Server while the members follow the move.
+  shot "move-card-$theme" --demo --unlocked --tab settings --page server --menu move-card --theme $theme
+  shot "move-card-all-$theme" --demo --unlocked --tab settings --page server --menu move-card-all --theme $theme
   # Audit of 02/12/2026: every demo state has its capture (they were reachable but never taken).
   for c in day month month-weekends team; do
     shot "cal-$c-$theme" --demo --unlocked --tab calendar --cal $c --theme $theme

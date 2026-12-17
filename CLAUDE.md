@@ -974,4 +974,6 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   passe par `dnd::DraggedSide` et `side_drop`. Messages de synchro : `Session::toast_tone(texte,
   ok)` (gardé tant que `toast` est ce texte) ; démo `--menu toast-synced|toast-failed`, `--cal
   split-month`. Volets de Split view : poignées `MONTH_KEYS` / `HOURS_KEYS` par rang.
-
+- Déplacement en cours (maquette 90) : `org_move::MoveRecord` gardé par `move_switch` (réglage
+  `org_move:<clé>`, `Session::org_moves`, `load_records`) ; `under_way(s, clé)` montre la carte
+  (`moved_card`) et éteint Move… jusqu'à `until`. Démo `--menu move-card|move-card-all`.

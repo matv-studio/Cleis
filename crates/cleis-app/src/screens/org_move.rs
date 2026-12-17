@@ -89,10 +89,46 @@ impl Default for MoveState {
 /// it since the switch (the member list is read from the new place; a sign-in kept in its copy
 /// is older). Two minutes of slack for the clocks of the two machines.
 pub(crate) fn has_moved(m: &MoveState, mv: &cleis_core::org::MemberView) -> bool {
-    m.moved.contains(&mv.id)
-        || m.switched_at
-            .zip(mv.last_sign_in)
-            .is_some_and(|(at, seen)| seen >= at - 120)
+    m.moved.contains(&mv.id) || signed_in_since(m.switched_at, mv)
+}
+
+fn signed_in_since(at: Option<i64>, mv: &cleis_core::org::MemberView) -> bool {
+    at.zip(mv.last_sign_in)
+        .is_some_and(|(at, seen)| seen >= at - 120)
+}
+
+/// Mockup 90: a move, kept in the vault of the Super Admin who switched the members (setting
+/// `org_move:<organization key>`): its card stays in Settings › Server until `until`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MoveRecord {
+    /// The new place's address.
+    pub to: String,
+    /// When the members were sent there (seconds since 1970).
+    pub at: i64,
+    /// The old place's last day (days since 1970).
+    pub until: i64,
+}
+
+const RECORD: &str = "org_move:";
+
+/// The moves kept in this vault.
+pub fn load_records(vault: &cleis_store::Vault) -> std::collections::BTreeMap<String, MoveRecord> {
+    vault
+        .setting_names(RECORD)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|k| {
+            let r = vault.org_setting::<MoveRecord>(&k).ok().flatten()?;
+            Some((k[RECORD.len()..].to_string(), r))
+        })
+        .collect()
+}
+
+/// The move of this organization still under way (its card shown, Move… off).
+pub fn under_way<'a>(s: &'a Session, key: &str) -> Option<&'a MoveRecord> {
+    s.org_moves
+        .get(key)
+        .filter(|r| crate::screens::agenda::today() <= r.until)
 }
 
 /// Settings › Server › Move: the entry, for the Super Admin.
@@ -430,6 +466,14 @@ impl CleisApp {
                                 m.switched = true;
                                 m.switched_at = Some(cleis_core::now());
                                 here = m.here_dir.clone();
+                                let rec = MoveRecord {
+                                    to: to.clone(),
+                                    at: cleis_core::now(),
+                                    until: m.keep_until,
+                                };
+                                let key = o.m.key();
+                                let _ = s.vault.set_org_setting(&format!("{RECORD}{key}"), &rec);
+                                s.org_moves.insert(key, rec);
                             }
                             // Moved here: hosted by this computer from now on.
                             if let Some(dir) = here.clone() {
@@ -463,7 +507,20 @@ impl CleisApp {
 }
 
 /// Request of 17/12/2026, 12:10: Move… sits in the server's card, beside Sync now.
-pub fn move_button(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+/// Mockup 90: off while a move is under way (`until`: the old place's last day).
+pub fn move_button(t: &Tokens, until: Option<i64>, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    if let Some(day) = until {
+        return button("move-org", t, BtnKind::Default, false)
+            .opacity(0.45)
+            .child(icon("arrowR", 14., t.text))
+            .child(tr("Move…"))
+            .tooltip(tip(crate::trf!(
+                "A move is under way until {}",
+                crate::screens::agenda::short_date(day)
+            )))
+            .test_support()
+            .into_any_element();
+    }
     button("move-org", t, BtnKind::Default, false)
         .child(icon("arrowR", 14., t.text))
         .child(tr("Move…"))
@@ -477,6 +534,7 @@ pub fn move_button(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
             cx.notify();
         }))
         .test_support()
+        .into_any_element()
 }
 
 /// One step of the wizard (charter § 6): its number in a ring (accent when current, green
@@ -950,4 +1008,142 @@ pub fn page(s: &Session, m: &MoveState, t: &Tokens, cx: &mut Context<CleisApp>) 
                     Some(switch_body),
                 )),
         )
+}
+
+/// Mockup 90: Settings › Server while the organization moves (Super Admin), from the switch to
+/// the old place's last day: who has followed, who waits; folded once everyone has.
+pub fn moved_card(
+    s: &Session,
+    o: &crate::org::OrgSession,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Option<gpui_kit::AnyElement> {
+    if !o.role().is_some_and(|r| r.is_super()) {
+        return None;
+    }
+    let rec = under_way(s, &o.m.key())?.clone();
+    let mut members: Vec<_> = o
+        .state
+        .as_ref()
+        .map(|st| st.members.iter().filter(|m| !m.revoked).collect())
+        .unwrap_or_default();
+    let me = o.m.member;
+    let done = |mv: &cleis_core::org::MemberView| mv.id == me || signed_in_since(Some(rec.at), mv);
+    // The waiting ones last.
+    members.sort_by_key(|mv| !done(mv));
+    let moved = members.iter().filter(|mv| done(mv)).count();
+    let all = moved == members.len();
+    let open = !all || o.ui.move_card_open;
+    let when = crate::format::when_short(rec.at, cleis_core::now());
+    let to = rec.to.clone();
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(icon("arrowR", 14., t.text))
+        .child(
+            div()
+                .font_weight(W_STRONG)
+                .flex_none()
+                .child(tr("Move in progress")),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(TEXT_SM)
+                .text_color(t.text_faint)
+                .child(crate::trf!("to {} · {}", rec.to, when)),
+        )
+        .when(all, |d| {
+            d.child(chip(
+                t,
+                Tone::Ok,
+                crate::trf!("All {} moved", members.len()),
+                true,
+            ))
+            .child(
+                button("move-card-show", t, BtnKind::Ghost, false)
+                    .child(if open { tr("Hide") } else { tr("Show") })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(o) = crate::screens::org::org_mut(this) {
+                            o.ui.move_card_open = !o.ui.move_card_open;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+        })
+        .child(
+            button("move-card-copy", t, BtnKind::Default, false)
+                .child(icon("link", 14., t.text))
+                .child(tr("Copy the new address"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.copy_with(to.clone(), "Address", false, cx)
+                }))
+                .test_support(),
+        );
+    let mut card = section(t)
+        .id("move-card")
+        .border_color(t.accent_text)
+        .child(head);
+    if open {
+        let until = crate::screens::agenda::short_date(rec.until);
+        card = card.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(div().flex_none().font_weight(W_STRONG).child(crate::trf!(
+                    "{} of {} moved",
+                    moved,
+                    members.len()
+                )))
+                .child(
+                    div()
+                        .flex_1()
+                        .child(bar(t, moved as f32 / members.len().max(1) as f32)),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_faint)
+                        .child(crate::trf!("Old place read-only until {}", until)),
+                ),
+        );
+        let mut people = div().flex().flex_col();
+        for (i, mv) in members.iter().enumerate() {
+            let d = done(mv);
+            people = people.child(
+                div()
+                    .id(SharedString::from(format!("move-card-member-{}", mv.id)))
+                    .h(px(34.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .when(i > 0, |d| d.border_t_1().border_color(t.line))
+                    .child(avatar(t, &initials(&mv.name), 22.))
+                    .child(div().flex_1().min_w_0().truncate().child(mv.name.clone()))
+                    .when_some(mv.last_sign_in, |d, ts| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_size(TEXT_SM)
+                                .text_color(t.text_faint)
+                                .child(crate::format::when_short(ts, cleis_core::now())),
+                        )
+                    })
+                    .child(if d {
+                        chip(t, Tone::Ok, tr("Moved"), true)
+                    } else {
+                        chip(t, Tone::Neutral, tr("Waiting"), false)
+                    })
+                    .test_support(),
+            );
+        }
+        card = card.child(people);
+    }
+    Some(card.test_support().into_any_element())
 }

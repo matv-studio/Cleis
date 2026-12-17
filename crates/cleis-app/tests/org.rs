@@ -2485,6 +2485,38 @@ fn organization_moves_here(cx: &mut TestAppContext) {
         assert_eq!(o.m.address, address);
         assert_eq!(o.me().map(|m| m.name.as_str()), Some("Hugo Bernard"));
     });
+    // Mockup 90: the move stays in Settings › Server, kept in Lea's vault; Hugo signed in to the
+    // new place, so he has moved; Move… is off until the old place's last day.
+    sync(cx, &app);
+    session(cx, &app, |s| {
+        let o = s.org.as_ref().unwrap();
+        let rec = cleis_app::screens::org_move::under_way(s, &o.m.key()).expect("kept");
+        assert_eq!(rec.to, address);
+        assert_eq!(
+            cleis_app::screens::org_move::load_records(&s.vault).get(&o.m.key()),
+            Some(rec)
+        );
+        let hugo = o
+            .state
+            .as_ref()
+            .unwrap()
+            .members
+            .iter()
+            .find(|m| m.name == "Hugo Bernard")
+            .unwrap();
+        assert!(hugo.last_sign_in.is_some_and(|t| t >= rec.at - 120));
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(o) = s.org.as_mut()
+        {
+            o.ui.moving = None;
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("set-Server", cx));
+    assert!(window_has(cx, h, "move-card"));
     cleis_app::host::stop();
 }
 

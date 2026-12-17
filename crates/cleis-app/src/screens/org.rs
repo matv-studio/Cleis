@@ -232,6 +232,8 @@ pub struct OrgUi {
     pub delete_org: Option<DeleteOrgForm>,
     /// Server › Move (mockup 54, D-181): the move under way.
     pub moving: Option<super::org_move::MoveState>,
+    /// Mockup 90: the move card unfolded after everyone moved.
+    pub move_card_open: bool,
     /// Settings › Server › E-mail, SMS, Sign-in (mockup 57, D-187).
     pub sending: Option<super::sending::SendingUi>,
     /// D-181: this organization moved and the app followed: where it is now, and when.
@@ -2298,6 +2300,7 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex_col()
         .gap(px(16.))
         .child(head(t, "Server"))
+        .children(super::org_move::moved_card(s, o, t, cx))
         .child(
             section(t)
                 .child(titled(t, &o.m.name, None))
@@ -2428,7 +2431,13 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         // D-181: a server's organization moves (a shared folder's: not yet).
                         .when(
                             !o.m.in_folder() && o.role().is_some_and(|r| r.is_super()),
-                            |d| d.child(super::org_move::move_button(t, cx)),
+                            |d| {
+                                d.child(super::org_move::move_button(
+                                    t,
+                                    super::org_move::under_way(s, &o.m.key()).map(|r| r.until),
+                                    cx,
+                                ))
+                            },
                         )
                         .child(
                             button("org-sync", t, BtnKind::Default, false)
@@ -6326,6 +6335,33 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     }
                 }
                 o.ui.moving = Some(mv);
+            }
+        }
+        // Mockup 90: Settings › Server while the members follow the move.
+        "move-card" | "move-card-all" => {
+            let all = m == "move-card-all";
+            let now = cleis_core::now();
+            if let Some(s) = app.session()
+                && let Some(o) = s.org.as_mut()
+            {
+                let key = o.m.key();
+                if let Some(st) = o.state.as_mut() {
+                    for (i, mv) in st.members.iter_mut().enumerate() {
+                        mv.last_sign_in = Some(if all || i % 3 != 2 {
+                            now - 60 * i as i64
+                        } else {
+                            now - 86_400 * 2
+                        });
+                    }
+                }
+                s.org_moves.insert(
+                    key,
+                    super::org_move::MoveRecord {
+                        to: "nas.example-studio.lan:8443".into(),
+                        at: now - 900,
+                        until: crate::screens::agenda::today() + 30,
+                    },
+                );
             }
         }
         // Mockup 54 (D-181): a member's app followed the move; the bell says so.
