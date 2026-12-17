@@ -184,9 +184,9 @@ final class Secure {
 
                     @Override
                     public void onAuthenticationError(int code, CharSequence msg) {
+                        // The negative button answers through its own listener.
                         boolean cancelled = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
-                                || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                                || code == BiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON;
+                                || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
                         done.answer(cancelled ? "cancel:" : "err:" + msg);
                     }
                 });
