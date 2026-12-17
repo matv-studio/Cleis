@@ -18,7 +18,7 @@
 - Demandes de 12:07 à 12:13 : disques d'un serveur Windows dont le shell SSH est PowerShell
   (scripts en `-EncodedCommand`, `nas::ps_encoded`) ; Move… dans la carte du serveur ; version
   plus récente de Seamline cherchée à l'ouverture de la page du serveur (aussi dans Reelin,
-  `d8a8b86`) ; Cleis sur Seamline `v0.5.1` (pré-version publiée le matin, rien de plus récent).
+  `d8a8b86`) ; Cleis sur Seamline `v0.5.2` (la 0.5.1 publiée était le brouillon sans `macos-arm64` : 0.5.2 refaite complète).
 - Suite : 0.5.2 (notes, `check.ps1`, étiquette, `release.ps1`) ; puis téléphone (D-296
   étape 4, émulateur) ; D-296 étape 3 (serveur et places, version de Seamline d'abord).
 
