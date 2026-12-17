@@ -4380,7 +4380,14 @@ pub fn media_grid(
                 .cursor_pointer()
                 .hover(|d| d.text_color(t.text_muted).bg(t.surface_hover))
                 .child(icon("upload", 15., t.text_faint))
-                .child(tr("Drop files here"))
+                // 17/12/2026: a thumbnail is too small for the words (French ran out of the
+                // tile): the icon alone, the words in its tooltip.
+                .when(look == FolderView::Thumbs, |d| {
+                    d.tooltip(tip(tr("Drop files here")))
+                })
+                .when(look != FolderView::Thumbs, |d| {
+                    d.child(div().px(px(6.)).text_center().child(tr("Drop files here")))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.upload_prompt(
                         UploadTo {
@@ -4710,6 +4717,7 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
                 .id(SharedString::from(format!("blk-folder-body-{bid}")))
                 .max_h(px(380.))
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .track_scroll(&scroll)
                 .p(px(12.))
                 // Another folder browsed: its files come in (30/11/2026).

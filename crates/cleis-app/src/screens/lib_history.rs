@@ -160,6 +160,7 @@ pub fn panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div>
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
+                        .restrict_scroll_to_axis()
                         .p(px(8.))
                         .flex()
                         .flex_col()

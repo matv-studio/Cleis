@@ -301,6 +301,7 @@ pub fn render(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 .id("inspector-body")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(12.))
                 .flex()
                 .flex_col()
@@ -1698,7 +1699,8 @@ fn linked(
             .w(px(260.))
             .max_h(px(320.))
             .id("item-link-pick")
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis();
         let mut all: Vec<_> = s
             .contacts
             .iter()

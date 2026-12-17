@@ -54,6 +54,8 @@ pub struct MailboxUi {
     pub error: Option<String>,
     /// Mockup 84f: the accounts whose contacts are being synced.
     pub accounts_busy: std::collections::BTreeSet<String>,
+    /// 17/12/2026: the sync asked by hand (its ⟳), its outcome told.
+    pub told: bool,
     /// Mockup 88c: what the mailbox will be used for, asked before the browser.
     pub ask: Option<ConnectAsk>,
     /// The choices of the dialog, kept while the browser signs in.
@@ -946,6 +948,17 @@ impl CleisApp {
         })
     }
 
+    /// `mailbox_sync` asked by hand: "Contacts synced", or what failed, once done.
+    pub fn mailbox_sync_told(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.session() {
+            if s.mailbox.busy {
+                return;
+            }
+            s.mailbox.told = true;
+        }
+        self.mailbox_sync(cx);
+    }
+
     /// Syncs the mailbox of the organization shown with its folders.
     pub fn mailbox_sync(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
@@ -988,6 +1001,15 @@ impl CleisApp {
         let by = self.session().map(|s| syncer(s)).unwrap_or_default();
         let Some(s) = self.session() else { return };
         s.mailbox.busy = false;
+        if std::mem::take(&mut s.mailbox.told) {
+            match &r {
+                Ok(_) => s.toast_tone(tr("Contacts synced"), true),
+                Err(e) => s.toast_tone(
+                    crate::trf!("Not synced: {}", crate::i18n::tr_dynamic(e)),
+                    false,
+                ),
+            }
+        }
         let Some(mut now) = of_shown(s) else { return };
         let (m, outs) = match r {
             Ok(x) => x,

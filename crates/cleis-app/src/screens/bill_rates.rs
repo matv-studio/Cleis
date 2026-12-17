@@ -468,6 +468,7 @@ pub fn rates(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .id("bill-rates")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(16.))
                 .flex()
                 .gap(px(16.))

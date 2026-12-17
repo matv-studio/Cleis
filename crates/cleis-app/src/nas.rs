@@ -565,6 +565,7 @@ pub fn code_in(text: &str) -> Option<String> {
 ///
 /// D-181: with `copy`, the server file of an organization moved here takes the place of a new
 /// organization (`seamline-server restore`); nothing is printed then (an empty code).
+#[allow(clippy::too_many_arguments)]
 pub fn install(
     nas: &Nas,
     found: &Found,
@@ -573,9 +574,19 @@ pub fn install(
     copy: Option<&[u8]>,
     data: Option<&str>,
     step: impl Fn(&'static str),
+    log: impl Fn(String),
 ) -> Result<String, String> {
+    log(format!(
+        "{:?} · {} {} · {}@{}:{}",
+        found.system,
+        found.arch,
+        if found.root { "(root)" } else { "" },
+        nas.user,
+        nas.host,
+        nas.port
+    ));
     if found.system == System::Windows {
-        return install_windows(nas, org, package, copy, data, step);
+        return install_windows(nas, org, package, copy, data, step, log);
     }
     // Mockup 61a: the data folder chosen on the machine, else the system's usual one.
     let chosen = data.map(quote);
@@ -669,18 +680,25 @@ rm -rf {tmp}",
                 d = chosen.clone().unwrap_or_else(|| "\"$B/data\"".into())
             ),
         };
+        log(format!(
+            "sent {} ({:.1} MB){}",
+            file,
+            package.len() as f64 / 1_048_576.,
+            if copy.is_some() { ", with the organization's copy" } else { "" }
+        ));
         step("Creating the organization");
         let root = found.root || found.system == System::Plain;
         let out = as_root(&s, nas, root, &script).await?;
+        for l in out.stdout.lines().chain(out.stderr.lines()) {
+            // The invitation code is the first administrator's: never in the log.
+            if !l.trim().is_empty() && code_in(l).is_none() {
+                log(l.trim_end().to_owned());
+            }
+        }
+        log(format!("exit {}", out.status));
         if out.status != 0 {
-            let why = out
-                .stderr
-                .lines()
-                .map(str::trim)
-                .rfind(|l| !l.is_empty())
-                .unwrap_or("installation failed")
-                .to_owned();
-            return Err(why);
+            // 17/12/2026: the end of what the script said, not only its last error line.
+            return Err(setup_failure(None, &out));
         }
         if copy.is_some() {
             return Ok(String::new());
@@ -704,17 +722,24 @@ fn install_windows(
     copy: Option<&[u8]>,
     data: Option<&str>,
     step: impl Fn(&'static str),
+    log: impl Fn(String),
 ) -> Result<String, String> {
     runtime()?.block_on(async {
         let (s, _) = connect(nas).await?;
         step("Sending Seamline Server");
         let base = r"%ProgramData%\SeamlineServer";
-        let mk = exec(&s, &format!(r#"cmd /c if not exist "{base}" mkdir "{base}""#), None).await?;
+        let mk = exec(
+            &s,
+            &format!(r#"cmd /c if not exist "{base}" mkdir "{base}""#),
+            None,
+        )
+        .await?;
         if mk.status != 0 {
             return Err(mk.stderr.trim().to_owned());
         }
         let root = exec(&s, "cmd /c echo %ProgramData%", None).await?;
         let pd = root.stdout.trim().replace('\\', "/");
+        log(format!("%ProgramData% = {}", root.stdout.trim()));
         let dir = format!("/{pd}/SeamlineServer");
         let data = data
             .map(|d| d.replace('/', r"\"))
@@ -729,9 +754,12 @@ fn install_windows(
         };
         // 15/12/2026: the steps in a batch file run by `cmd`, so that an SSH shell set to
         // PowerShell doesn't read the parentheses and `&` of a cmd line itself.
-        let script = format!(
-            "@echo off\r\nif exist \"{data}\\server.db\" (echo An organization already lives on this machine 1>&2 & exit /b 3)\r\n\"{base}\\seamline-server.exe\" {setup} || exit /b 1\r\n\"{base}\\seamline-server.exe\" install --data \"{data}\" || exit /b 1\r\n"
-        );
+        // 17/12/2026: a move to a Windows server failed with « installation failed » and
+        // nothing else (no error came back on the session). Every step now writes to
+        // `setup.log` beside the program; the log, read back over SFTP, says whether it went
+        // through (`SETUP-OK`) and, if not, why.
+        let script = windows_setup(base, &data, &setup);
+        let log_path = format!("{dir}/setup.log");
         {
             let ch = s.channel_open_session().await.map_err(|e| e.to_string())?;
             ch.request_subsystem(true, "sftp")
@@ -745,26 +773,122 @@ fn install_windows(
             if let Some(db) = copy {
                 put(&sftp, &format!("{dir}/server.db.copy"), "server.db", db).await?;
             }
-            put(&sftp, &format!("{dir}/setup.cmd"), "setup.cmd", script.as_bytes()).await?;
+            put(
+                &sftp,
+                &format!("{dir}/setup.cmd"),
+                "setup.cmd",
+                script.as_bytes(),
+            )
+            .await?;
+            let _ = sftp.remove_file(log_path.clone()).await;
+            log(format!(
+                "sent {dir}/{exe} ({:.1} MB){}, setup.cmd",
+                package.len() as f64 / 1_048_576.,
+                if copy.is_some() {
+                    ", server.db.copy"
+                } else {
+                    ""
+                }
+            ));
+            log(format!("data folder: {data}"));
             let _ = sftp.close().await;
         }
         step("Creating the organization");
         let out = exec(&s, &format!(r"cmd /c {base}\setup.cmd"), None).await?;
-        if out.status != 0 {
-            let why = out
-                .stderr
-                .lines()
-                .map(str::trim)
-                .rfind(|l| !l.is_empty())
-                .unwrap_or("installation failed")
-                .to_owned();
-            return Err(why);
+        let log_text = {
+            let ch = s.channel_open_session().await.map_err(|e| e.to_string())?;
+            ch.request_subsystem(true, "sftp")
+                .await
+                .map_err(|e| e.to_string())?;
+            let sftp = SftpSession::new(ch.into_stream())
+                .await
+                .map_err(|e| format!("SFTP: {e}"))?;
+            let bytes = sftp.read(log_path).await.unwrap_or_default();
+            let _ = sftp.close().await;
+            String::from_utf8_lossy(&bytes).into_owned()
+        };
+        for l in log_text.lines().chain(out.stderr.lines()) {
+            if !l.trim().is_empty() && code_in(l).is_none() {
+                log(l.trim_end().to_owned());
+            }
+        }
+        log(format!("exit {}", out.status));
+        if !setup_ok(&log_text) {
+            return Err(setup_failure(Some(&log_text), &out));
         }
         if copy.is_some() {
             return Ok(String::new());
         }
-        code_in(&out.stdout).ok_or_else(|| "no invitation code printed".into())
+        code_in(&log_text)
+            .or_else(|| code_in(&out.stdout))
+            .ok_or_else(|| "no invitation code printed".into())
     })
+}
+
+/// The batch file that installs Seamline Server on Windows: each step's output in
+/// `<base>\setup.log`, ended by `SETUP-OK` when every step went through.
+pub fn windows_setup(base: &str, data: &str, setup: &str) -> String {
+    [
+        "@echo off".to_owned(),
+        format!("set \"L={base}\\setup.log\""),
+        "echo Seamline Server setup %DATE% %TIME%>\"%L%\"".to_owned(),
+        format!(
+            "if exist \"{data}\\server.db\" (echo An organization already lives on this machine>>\"%L%\" & echo An organization already lives on this machine 1>&2 & exit /b 3)"
+        ),
+        "echo [1/2] organization>>\"%L%\"".to_owned(),
+        format!("\"{base}\\seamline-server.exe\" {setup} >>\"%L%\" 2>&1"),
+        // 17/12/2026: the real code goes to the log; -1073741515 (0xC0000135) is a missing DLL,
+        // which Windows reports without a word.
+        "set E=%ERRORLEVEL%".to_owned(),
+        "if \"%E%\"==\"-1073741515\" echo A DLL is missing (Visual C++ runtime: install vc_redist.x64.exe, or use Seamline 0.5.3 or later)>>\"%L%\"".to_owned(),
+        "if not \"%E%\"==\"0\" (echo Step 1 failed, code %E%>>\"%L%\" & exit /b 1)".to_owned(),
+        "echo [2/2] service>>\"%L%\"".to_owned(),
+        format!("\"{base}\\seamline-server.exe\" install --data \"{data}\" >>\"%L%\" 2>&1"),
+        "set E=%ERRORLEVEL%".to_owned(),
+        "if not \"%E%\"==\"0\" (echo Step 2 failed, code %E%>>\"%L%\" & exit /b 1)".to_owned(),
+        "echo SETUP-OK>>\"%L%\"".to_owned(),
+        String::new(),
+    ]
+    .join("\r\n")
+}
+
+/// Whether the setup log ends well.
+pub fn setup_ok(log: &str) -> bool {
+    log.lines().any(|l| l.trim() == "SETUP-OK")
+}
+
+/// Why an installation failed: the end of its log (several lines, the cause is rarely the
+/// last), else what came back on the session, else its exit status.
+fn setup_failure(log: Option<&str>, out: &Out) -> String {
+    let lines: Vec<&str> = log
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.len() > 1 {
+        let from = lines.len().saturating_sub(12);
+        return lines[from..].join("\n");
+    }
+    let said: Vec<&str> = out
+        .stderr
+        .lines()
+        .chain(out.stdout.lines())
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if !said.is_empty() {
+        let from = said.len().saturating_sub(12);
+        return said[from..].join("\n");
+    }
+    if log.is_some_and(|l| l.trim().is_empty()) {
+        format!(
+            "installation failed (code {}): the setup script did not run (no setup.log)",
+            out.status
+        )
+    } else {
+        format!("installation failed (code {})", out.status)
+    }
 }
 
 /// The file to send (`Found::package`): from `CLEIS_SERVER_PACKAGES` (a folder, for tests and
@@ -818,6 +942,25 @@ fn server_dirs(exe_dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 /// The server archive of `version` in a `SHA256SUMS` file (`<hex>  <name>` lines): its name and
 /// its line (D-108: `Seamline-Server-<version>-<commit>.zip`).
+/// Seamline 0.5.3 (S-10): the server archive of `version` read on GitHub by this app, for a
+/// server that cannot reach GitHub itself: its name, its `SHA256SUMS` line (hex) and its bytes,
+/// checked here first.
+pub fn server_archive(version: &str) -> Result<(String, String, Vec<u8>), String> {
+    let version = version.trim_start_matches('v');
+    let base = format!("{}/download/v{version}/", seamline_server::RELEASES);
+    let sums = crate::update::download(&format!("{base}SHA256SUMS"))?;
+    let sums = String::from_utf8_lossy(&sums);
+    let (name, line) = archive_in(&sums, version).ok_or("no server archive in this version")?;
+    let archive = crate::update::download(&format!("{base}{name}"))?;
+    crate::update::verify(&archive, line, name)?;
+    let sum = line
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    Ok((name.to_owned(), sum, archive))
+}
+
 fn archive_in<'a>(sums: &'a str, version: &str) -> Option<(&'a str, &'a str)> {
     let prefix = format!("Seamline-Server-{version}-");
     sums.lines().find_map(|line| {
@@ -897,6 +1040,32 @@ mod tests {
             .collect();
         let back = String::from_utf16(&units).unwrap();
         assert!(back.ends_with("Get-PSDrive | ForEach-Object { $_.Name + '|' }"));
+    }
+
+    #[test]
+    fn windows_setup_logs_every_step() {
+        let script = windows_setup(r"%ProgramData%\SeamlineServer", r"D:\Seamline", "init");
+        assert!(script.contains(r#"set "L=%ProgramData%\SeamlineServer\setup.log""#));
+        assert_eq!(script.matches(r#">>"%L%" 2>&1"#).count(), 2);
+        assert!(script.ends_with("echo SETUP-OK>>\"%L%\"\r\n"));
+        assert!(setup_ok(
+            "Seamline Server setup\r\n[1/2] organization\r\nSETUP-OK\r\n"
+        ));
+        let out = Out {
+            stdout: String::new(),
+            stderr: String::new(),
+            status: 1,
+        };
+        let why = setup_failure(
+            Some(
+                "Seamline Server setup\r\n[1/2] organization\r\naccess denied\r\nStep 1 failed\r\n",
+            ),
+            &out,
+        );
+        assert!(why.contains("access denied") && why.ends_with("Step 1 failed"));
+        assert!(script.contains("Step 1 failed, code %E%") && script.contains("-1073741515"));
+        assert!(setup_failure(Some(""), &out).contains("did not run"));
+        assert_eq!(setup_failure(None, &out), "installation failed (code 1)");
     }
 
     #[test]
@@ -1146,9 +1315,16 @@ mod tests {
         found.system = System::Plain;
         let bin = std::fs::read(server).unwrap();
         let steps = std::cell::RefCell::new(vec![]);
-        let code = install(&nas, &found, "L'atelier Example", &bin, None, None, |s| {
-            steps.borrow_mut().push(s)
-        });
+        let code = install(
+            &nas,
+            &found,
+            "L'atelier Example",
+            &bin,
+            None,
+            None,
+            |s| steps.borrow_mut().push(s),
+            |_| {},
+        );
         let pid = std::fs::read_to_string(home.join("pid")).unwrap_or_default();
         if !pid.trim().is_empty() {
             let _ = Command::new("kill").arg(pid.trim()).status();

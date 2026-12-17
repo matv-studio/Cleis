@@ -345,8 +345,29 @@ pub struct LibraryUi {
 /// pages they want. A space that already holds pages keeps its section, so nothing is hidden.
 pub fn sections(s: &Session) -> Vec<(SpaceId, String)> {
     let mut v: Vec<(SpaceId, String)> = vec![];
-    for (key, name) in s.org_tabs() {
-        if let Some(cal) = super::agenda_org::calendar_of(s, &key) {
+    // 17/12/2026: at startup the organizations are not open yet (no calendar space known):
+    // their pages showed after Private, under « Shared ». The vault knows which spaces each
+    // membership holds: its section keeps its name and its place from the first frame.
+    let mut orgs = s.org_tabs();
+    for m in crate::org::memberships(&s.vault) {
+        if !orgs.iter().any(|(k, _)| *k == m.key()) {
+            orgs.push((m.key(), m.name.clone()));
+        }
+    }
+    for (key, name) in orgs {
+        let space = super::agenda_org::calendar_of(s, &key).or_else(|| {
+            let held = s.vault.org_spaces(&key).ok()?;
+            let mut mine: Vec<SpaceId> = s
+                .library
+                .nodes
+                .values()
+                .map(|n| n.space)
+                .filter(|sp| held.iter().any(|(h, _)| h == sp))
+                .collect();
+            mine.sort();
+            mine.into_iter().next()
+        });
+        if let Some(cal) = space.filter(|sp| !v.iter().any(|x| x.0 == *sp)) {
             v.push((cal, name));
         }
     }
@@ -1164,6 +1185,7 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
             let n = favs.len();
             list = list.child(section_head(
                 s,
+                true,
                 "lib-sec-fav",
                 t,
                 "star",
@@ -1186,9 +1208,13 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
         for (rank, (space, name)) in sections(s).into_iter().enumerate() {
             // Mockups 86, 87a: a line between the spaces; the one that holds the page open sits
             // on its shade (17/12/2026: the active space, not always Private).
-            if rank > 0 {
-                list = list.child(crate::ui::space_line(t));
-            }
+            // 17/12/2026: the margin above the head is outside the part (as in the Vault), so
+            // the shade starts at the head and covers nothing above it.
+            list = list.child(if rank > 0 {
+                crate::ui::space_line(t)
+            } else {
+                div().h(px(10.))
+            });
             let mut part = crate::ui::space_part(t, shown_space == Some(space)).gap(px(0.));
             // Mockup 63: My Library locked: its head with a lock, its pages out of sight.
             if s.hides("library", space) {
@@ -1248,6 +1274,7 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                 .count();
             part = part.child(section_head(
                 s,
+                false,
                 &format!("lib-sec-{space}"),
                 t,
                 if space == home { "user" } else { "users" },
@@ -1329,14 +1356,20 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                     .child(search_box(&st, "lib-search", t, cx)),
             )
         })
-        .child(
+        // 17/12/2026: the tree's scroll bar too (and the middle click).
+        .child(crate::scroll::area(
+            "lib-tree",
+            &s.scrolls,
             div()
                 .id("lib-tree")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(s.library.flip_tree.area(list)),
-        )
+            t,
+            cx,
+        ))
         // As the Vault (D-154): Import, then Trash (right-click: empty it); files being
         // uploaded above them (D-157).
         .children(super::lib_files::uploads_line(s, t))
@@ -1476,6 +1509,7 @@ fn bottom_row(
 #[allow(clippy::too_many_arguments)]
 fn section_head(
     s: &Session,
+    top: bool,
     id: &str,
     t: &Tokens,
     ico: &str,
@@ -1488,7 +1522,7 @@ fn section_head(
     div()
         .id(SharedString::from(id.to_owned()))
         .relative()
-        .mt(px(10.))
+        .when(top, |d| d.mt(px(10.)))
         .h(CONTROL_MD)
         .pl(px(8.))
         .pr(px(4.))
@@ -2146,6 +2180,7 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
             .min_h_0()
             .track_scroll(&s.library.page_scroll)
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             // 14/12/2026: the web views of HTML files follow the page as it scrolls.
             .on_scroll(cx.listener(|this, _, _, cx| {
                 if this
@@ -2200,6 +2235,24 @@ fn open_view(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cle
                 crate::ui::move_to(&key, col, way, |d, w, _| d.max_w(px(w)))
             })
             .test_support();
+        // 17/12/2026 (user's request): the page's scroll bar, as in the other tabs.
+        let scroll = div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .relative()
+            .flex()
+            .flex_col()
+            .child(scroll)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .bottom_0()
+                    .w(px(10.))
+                    .child(crate::scroll::bar(&s.library.page_scroll, t)),
+            );
         // A folder's file chosen (D-157): its panel on the right.
         let chosen = ui.files.selected.filter(|f| {
             n.meta.kind == NodeKind::Folder
@@ -2826,11 +2879,12 @@ fn templates_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .flex_col()
         .child(bar(s, None, t, cx))
         .child(
-            div()
-                .id("lib-tpl-scroll")
-                .flex_1()
-                .overflow_y_scroll()
-                .child(
+        div()
+            .id("lib-tpl-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis()
+            .child(
                 div()
                     .max_w(px(PAGE_W))
                     .mx_auto()
@@ -2870,7 +2924,7 @@ fn templates_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         mine
                     }),
             ),
-        )
+    )
 }
 
 fn tr_dyn(s: &str) -> String {
@@ -3277,6 +3331,7 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
                     .w(px(240.))
                     .flex_none()
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .child(list),
             )
             .child(crate::ui::fade_in(
@@ -3289,6 +3344,7 @@ fn new_page_dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Optio
             .id("lib-new-list")
             .max_h(px(340.))
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .child(list)
             .into_any_element()
     };
@@ -3601,6 +3657,7 @@ fn options_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
                             .px(px(16.))
                             .flex()
                             .flex_col()
@@ -3758,6 +3815,10 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
         ),
     )
     .track_scroll(&p.scroll)
+    .map(|mut l| {
+        l.style().restrict_scroll_to_axis = Some(true);
+        l
+    })
     .h(px(320.))
     .w_full();
     // The categories, as in Windows' emoji panel: a click goes to one.
@@ -3919,6 +3980,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                     .id("lib-ico-grid")
                     .max_h(px(300.))
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .child(body),
             )
         });

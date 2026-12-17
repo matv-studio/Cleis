@@ -664,7 +664,7 @@ impl Preferences {
         let (a, b) = (fields(before), fields(self));
         let mut stamps = before.stamps.clone();
         for (k, v) in &b {
-            if a.get(k) != Some(v) {
+            if a.get(k).map(|x| stamp_view(k, x)) != Some(stamp_view(k, v)) {
                 stamps.insert(k.clone(), now);
             }
         }
@@ -790,6 +790,25 @@ const GROUPS: &[&str] = &[
     // tablet.
     "swipe",
 ];
+
+/// What dates a setting when it changes (17/12/2026): when an account's calendar was last
+/// read, and its error, are this computer's own news, not a choice. Rewritten at every read
+/// (every few minutes), they dated the whole list of calendars, so the computer that read last
+/// took back the others' choices (an account's Tasks switched on elsewhere came back off).
+fn stamp_view(k: &str, v: &serde_json::Value) -> serde_json::Value {
+    let mut v = v.clone();
+    if k == "calendar.outside"
+        && let serde_json::Value::Array(list) = &mut v
+    {
+        for c in list {
+            if let serde_json::Value::Object(o) = c {
+                o.remove("read");
+                o.remove("error");
+            }
+        }
+    }
+    v
+}
 
 /// The settings by name, as saved (stamps left out); those of a group as `group.name`.
 fn fields(p: &Preferences) -> serde_json::Map<String, serde_json::Value> {
@@ -1091,6 +1110,44 @@ mod tests {
         let mut old = base.clone();
         old.calendar.span = "day".into();
         assert_eq!(Preferences::merged(&old, &b).calendar.span, "month");
+    }
+
+    /// 17/12/2026: one computer turns an account's Tasks on; another only reads the account
+    /// afterwards (when, error): the Tasks choice stays on both.
+    #[test]
+    fn a_calendar_read_elsewhere_keeps_the_tasks_choice() {
+        let mut base = Preferences::default();
+        let cal: crate::outside::OutsideCal = serde_json::from_value(serde_json::json!({
+            "key": "outlook:a@example-studio.com:1",
+            "source": {"from": "link", "url": "https://example-studio.com/a.ics"},
+            "name": "Calendar",
+            "colour": "blue",
+            "shown": true,
+            "used": true,
+            "every": 5
+        }))
+        .unwrap();
+        base.calendar.outside = vec![cal];
+        base.stamps.insert("calendar.outside".into(), 50);
+        let mut a = base.clone();
+        a.calendar.outside[0].tasks = true;
+        a.stamp_from(&base, 100);
+        let mut b = base.clone();
+        b.calendar.outside[0].read = Some(crate::now());
+        b.calendar.outside[0].error = Some("timeout".into());
+        b.stamp_from(&base, 200);
+        assert_eq!(b.stamp_of("calendar.outside"), 50, "a read dates nothing");
+        for m in [Preferences::merged(&a, &b), Preferences::merged(&b, &a)] {
+            assert!(m.calendar.outside[0].tasks);
+        }
+        let mut c = b.clone();
+        c.calendar.outside[0].mine = true;
+        c.stamp_from(&b, 300);
+        assert_eq!(
+            c.stamp_of("calendar.outside"),
+            300,
+            "a choice dates the list"
+        );
     }
 
     /// Mockup 78n: the Vault's swipe actions changed on the phone, the Contacts' on the tablet:

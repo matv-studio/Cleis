@@ -1907,9 +1907,70 @@ const EDIT_INSET: f32 = 4.;
 /// What a multi-line box leaves free at the right of its lines (gpui-base's `RIGHT_MARGIN`).
 const WRAP_MARGIN: f32 = 10.;
 
-/// A block's text: the box when typed in, the text with its marks otherwise.
+thread_local! {
+    /// The height each block's text had when shown, and the block typed in since when.
+    static SHOWN_H: std::cell::RefCell<std::collections::HashMap<String, f32>> =
+        Default::default();
+    static TYPING: std::cell::RefCell<Option<(String, std::time::Instant)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// A block's text, shown or typed in. 17/12/2026 (user's video): a code block clicked shrank
+/// to its first lines, then grew back — the box learns its wrapped lines only once drawn. For
+/// its first moments, the box keeps the height the text had shown.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn text_view(
+    s: &Session,
+    page: PageId,
+    b: &Block,
+    editing: bool,
+    size: f32,
+    weight: FontWeight,
+    color: Option<gpui_kit::Hsla>,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    let key = format!("{page}/{}", b.id);
+    let typing = editing && s.library.editing.is_some();
+    let el = text_view_inner(s, page, b, editing, size, weight, color, t, cx);
+    if typing {
+        let fresh = TYPING.with(|t| {
+            let mut t = t.borrow_mut();
+            match t.as_ref() {
+                Some((k, at)) if *k == key => at.elapsed() < std::time::Duration::from_millis(400),
+                _ => {
+                    *t = Some((key.clone(), std::time::Instant::now()));
+                    true
+                }
+            }
+        });
+        let shown = SHOWN_H.with(|m| m.borrow().get(&key).copied());
+        return match shown.filter(|_| fresh) {
+            Some(h) => div().w_full().min_h(px(h)).child(el).into_any_element(),
+            None => el,
+        };
+    }
+    TYPING.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.as_ref().is_some_and(|(k, _)| *k == key) {
+            *t = None;
+        }
+    });
+    div()
+        .w_full()
+        .child(el)
+        .on_children_prepainted(move |b, _, _| {
+            if let Some(b) = b.first() {
+                let h = f32::from(b.size.height);
+                SHOWN_H.with(|m| m.borrow_mut().insert(key.clone(), h));
+            }
+        })
+        .into_any_element()
+}
+
+/// A block's text: the box when typed in, the text with its marks otherwise.
+#[allow(clippy::too_many_arguments)]
+fn text_view_inner(
     s: &Session,
     page: PageId,
     b: &Block,
@@ -2445,6 +2506,7 @@ pub(super) fn task_pick(
         .max_h(px(320.))
         .id("lib-task-pick")
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .child(search_box(input, "lib-task-pick-search", t, cx));
     if found.is_empty() {
         m = m.child(
@@ -2585,7 +2647,8 @@ fn slash_menu(s: &Session, sl: &Slash, t: &Tokens, cx: &mut Context<CleisApp>) -
         .max_h(px(360.))
         .id("lib-slash")
         .track_scroll(&s.library.slash_scroll)
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     // The line chosen with the arrows is kept in sight (its index among the menu's children).
     let mut chosen_child: Option<usize> = None;
     let mut children = 0usize;
@@ -5899,6 +5962,7 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
                 .max_h(px(420.))
                 .id("tb-colors")
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(head("Text colour"))
                 .child(swatch(
                     "tb-color-0".into(),

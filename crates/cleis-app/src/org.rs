@@ -771,6 +771,7 @@ pub const PIN_DEFAULT_LEN: u8 = 6;
 /// Progress of "Server on the NAS", from its background task.
 enum NasEvent {
     Step(&'static str),
+    Line(String),
     Found(crate::nas::Found),
     Done(Result<Membership, String>),
 }
@@ -1389,6 +1390,17 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         let public = s.vault.account_public().0;
         let signing = SigningKeyPair::from_secret_bytes(*s.vault.signing_key().secret_bytes());
+        // 17/12/2026: its steps and every line in the log panel.
+        s.job = Some(crate::screens::job::Job::new(
+            crate::trf!("Installing Seamline Server on {}", nas.host),
+            &[
+                "Looking at the machine",
+                "Getting Seamline Server",
+                "Sending Seamline Server",
+                "Creating the organization",
+                "Starting the server",
+            ],
+        ));
         let (tx, rx) = async_channel::unbounded::<NasEvent>();
         cx.background_spawn(async move {
             let run = || -> Result<Membership, String> {
@@ -1398,6 +1410,11 @@ impl CleisApp {
                 let _ = tx.send_blocking(NasEvent::Step("Getting Seamline Server"));
                 let file = found.package(seamline_server::VERSION);
                 let bytes = crate::nas::package_bytes(&file)?;
+                let _ = tx.send_blocking(NasEvent::Line(format!(
+                    "{file}, Seamline {} ({:.1} MB)",
+                    seamline_server::VERSION,
+                    bytes.len() as f64 / 1_048_576.
+                )));
                 let code = crate::nas::install(
                     &nas,
                     &found,
@@ -1407,6 +1424,9 @@ impl CleisApp {
                     data.as_deref(),
                     |s| {
                         let _ = tx.send_blocking(NasEvent::Step(s));
+                    },
+                    |l| {
+                        let _ = tx.send_blocking(NasEvent::Line(l));
                     },
                 )?;
                 let _ = tx.send_blocking(NasEvent::Step("Starting the server"));
@@ -1435,7 +1455,18 @@ impl CleisApp {
             while let Ok(ev) = rx.recv().await {
                 let done = matches!(ev, NasEvent::Done(_));
                 this.update(cx, |app, cx| {
+                    if let Some(j) = app.session().and_then(|s| s.job.as_mut()) {
+                        match &ev {
+                            NasEvent::Step(s) => j.step(s),
+                            NasEvent::Line(l) => j.note(l),
+                            NasEvent::Found(_) => {}
+                            NasEvent::Done(r) => {
+                                j.end(r.as_ref().map(|_| ()).map_err(Clone::clone))
+                            }
+                        }
+                    }
                     match ev {
+                        NasEvent::Line(_) => {}
                         NasEvent::Step(s) => {
                             if let Some(n) = app.join_form_mut().and_then(|j| j.nas.as_mut()) {
                                 n.step = Some(s);

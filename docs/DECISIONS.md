@@ -4210,3 +4210,47 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     sans se reconnecter ; messagerie intégrée à Cleis (demande de 11:13 : plus tard, grosse
     maquette d'abord).
 
+- **D-298 (17/12/2026, retours de 15:14 à 15:34 après la 0.5.2) — Correctifs et journal des
+  installations.**
+  - Mise à jour du serveur : un serveur qui ne joint pas GitHub (« GitHub: timeout: connect »)
+    reçoit l'archive de Cleis (Seamline 0.5.3, S-10, `POST /v1/server-update/archive`,
+    `nas::server_archive`) ; un serveur d'avant 0.5.3 le dit (mise à jour à la main une fois).
+  - Installations et déplacements : même panneau de journal que la mise à jour du serveur
+    (`screens/job.rs`, `Session::job`) ; Windows : chaque étape de `setup.cmd` écrite dans
+    `setup.log`, relu par SFTP (« installation failed » ne disait rien) ; Unix : sortie du script.
+  - Calendriers des comptes : l'heure de lecture et l'erreur ne datent plus le réglage
+    (`settings::stamp_view`) : le dernier Cleis à lire reprenait les choix des autres (Tasks
+    revenu à OFF, non transmis). « Read and write » allume Tasks (`write_fully`). Les tâches de
+    l'organisation qui me sont données partent aussi vers le compte ; leur copie est notée dans
+    mon coffre (`Session::task_copies`, réglage `task_copies`), jamais dans la tâche partagée ;
+    la copie porte `transactionId` = `cleis-task-<id>` (Graph), reconnue par mes autres
+    ordinateurs. En suspens : Google (pas de marque de copie : un autre de mes ordinateurs
+    pourrait en refaire une).
+  - Page web dans une page : elle reste active tant qu'une partie est visible ; la partie sortie
+    est coupée par une région de fenêtre (Windows, `Page::clip`) ; macOS : cachée dès qu'elle
+    n'est plus entière (en suspens).
+  - Molette horizontale : `restrict_scroll_to_axis` sur toutes les zones qui défilent en hauteur.
+  - Library : l'espace d'une organisation garde son nom et sa place au démarrage
+    (`library::sections` lit les adhésions du coffre) ; fond de l'espace actif resserré comme
+    dans le Vault, fond et trait 25 % plus légers partout (`ui::space_part`).
+  - Fenêtre de mise à jour de Cleis au-dessus du Vault (`deferred`, priorité 4) ; bloc de code
+    (et tout bloc de texte) qui garde sa hauteur au clic (`page_blocks::text_view`).
+
+  - 16:13 : « Step 1 failed » sur un serveur Windows : l'exe de Seamline 0.5.2 demande
+    `VCRUNTIME140.dll`, absent de la machine (sortie muette, 0xC0000135). Le script
+    (`nas::windows_setup`) écrit le code de sortie réel et nomme ce cas ; Seamline 0.5.3 lie le
+    runtime en statique (S-11).
+  - 16:23-16:35 : copies des tâches en « Disponible » (`Event::free` : `showAs: free` Graph,
+    `transparency: transparent` Google ; empreinte qui compte `free`, les copies déjà écrites
+    repartent une fois) ; Entrée dans le titre, le lieu ou une ligne d'une carte en édition la
+    referme comme ✓ ; retour visuel des synchros faites à la main (`outlook::told`,
+    `read_accounts_told`, `sync_accounts_told` : calendriers, liens et contacts des comptes ;
+    `mailbox_sync_told` pour la boîte de l'organisation) : « Comptes synchronisés » ou
+    « Non synchronisé : compte : erreur » ; le ⟳ des comptes synchronise aussi leurs contacts.
+    Mois : la bande des cartes sur plusieurs jours passe en large si aucun jour n'y perd ses
+    cartes larges ni sa ligne « +N » (un jour déjà en cartes fines ne bloque plus).
+  - 17:22 : vue d'un collègue. « Disponible » au lieu des titres : permission Outlook « Peut voir
+    quand je suis occupé » (réglée par l'utilisateur pour toute l'organisation). Les tâches sans
+    heure, écrites en journée entière à minuit UTC, s'étalaient de 1:00 à 1:00 chez un autre
+    fuseau : écrites à minuit dans le fuseau de l'ordinateur (`outlook::local_all_day`, nom
+    IANA, crate `iana-time-zone`), copies déjà écrites renvoyées une fois (`sent_print`).

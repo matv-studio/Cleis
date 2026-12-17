@@ -15,5 +15,10 @@ raw-window-handle = "0.6"
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 wry = { version = "0.55", default-features = false, features = ["os-webview"] }
 
+# 17/12/2026: a page partly scrolled out shows only its part in sight (a window region on its
+# web view's own window); the version wry builds on.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi"] }
+
 [lints]
 workspace = true

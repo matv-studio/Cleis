@@ -19483,6 +19483,10 @@ fn calendar_card_edited_in_place(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(of(cx).0, "Thumbnails for example-shop.com");
+    // 17/12/2026 (user's request): Enter ends the editing, as ✓ does.
+    assert!(!window_has(cx, h, "detail-title"), "condensed after Enter");
+    act(cx, h, |w, cx| w.click("detail-edit", cx));
+    cx.run_until_parked();
     // Repeat: its menu under the line, a choice saves it.
     act(cx, h, |w, cx| w.click("line-repeat", cx));
     assert!(

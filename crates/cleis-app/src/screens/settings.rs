@@ -378,6 +378,7 @@ pub fn page(
                 .id("settings-body")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .px(px(32.))
                 .pt(px(24.))
                 .pb(px(40.))
@@ -2475,7 +2476,16 @@ fn sub_list(
                 .when(on, |d| d.bg(t.surface_hover))
                 .hover(|d| d.bg(t.surface_hover).text_color(t.text))
                 .child(icon(crate::ui::sub_icon(title), 13., fg))
-                .child(crate::i18n::tr_owned(title))
+                // 17/12/2026: a long title (« Verrouillage de Example Studio ») ends with …
+                // instead of being cut.
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(crate::i18n::tr_owned(title)),
+                )
+                .tooltip(crate::ui::tip(crate::i18n::tr_owned(title)))
                 .on_click(cx.listener(move |this, _, _, cx| this.go_to_sub(&k, cx)))
                 .test_support(),
         );

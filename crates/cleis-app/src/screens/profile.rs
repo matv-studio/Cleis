@@ -154,7 +154,8 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
                 .id("account-menu")
                 .top(px(32.))
                 .right_0()
-                .w(px(260.))
+                // 17/12/2026: « Synchro appareils » and « Synchro serveur » whole side by side.
+                .w(px(310.))
                 .child(head)
                 .child(sep())
                 .child(

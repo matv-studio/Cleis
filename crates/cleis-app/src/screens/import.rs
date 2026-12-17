@@ -470,6 +470,7 @@ fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>)
             .max_h(px(320.))
             .id(SharedString::from(format!("map-menu-{i}")))
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .track_scroll(&menu_scroll);
         // The list takes the wheel before the page under it (D-205).
         list = crate::ui::scroll_first(list, menu_scroll.clone());

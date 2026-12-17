@@ -329,6 +329,7 @@ fn filter_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl In
                 .max_h(px(480.))
                 .id("contact-filter-menu")
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     if let Some(s) = this.session() {
                         s.contacts_ui.filter_open = false;
@@ -1727,6 +1728,11 @@ fn table(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>)
         ),
     )
     .track_scroll(&s.scrolls.contacts)
+    // 17/12/2026: a sideways wheel scrolls sideways only.
+    .map(|mut l| {
+        l.style().restrict_scroll_to_axis = Some(true);
+        l
+    })
     .flex_1();
     // A click below the rows lets go of the contact and closes its panel.
     let rows = div()
@@ -1953,6 +1959,11 @@ fn cards(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>)
         ),
     )
     .track_scroll(&s.scrolls.cards)
+    // 17/12/2026: a sideways wheel scrolls sideways only.
+    .map(|mut l| {
+        l.style().restrict_scroll_to_axis = Some(true);
+        l
+    })
     .flex_1();
     let seen = s.contacts_ui.cards_w.clone();
     div()
@@ -2743,6 +2754,7 @@ fn inspector(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(body),
             t,
             cx,
@@ -3229,6 +3241,7 @@ fn tag_box(
         .id(SharedString::from(format!("{word}-list")))
         .max_h(px(8. * 28.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col();
     for (i, l) in shown.into_iter().enumerate() {
@@ -4631,6 +4644,7 @@ fn merge_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .px(px(32.))
             .pt(px(24.))
             .pb(px(40.))

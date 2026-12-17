@@ -963,12 +963,16 @@ pub fn dialog(o: &crate::org::OrgSession, t: &Tokens, cx: &mut Context<CleisApp>
                 .child(
                     div()
                         .id(id)
+                        // 17/12/2026: a long French label goes on two lines rather than pushing
+                        // the choice out of the dialog.
+                        .flex_1()
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap(px(10.))
                         .cursor_pointer()
                         .child(tick_box(t, on))
-                        .child(div().whitespace_nowrap().child(tr(label)))
+                        .child(div().min_w_0().child(tr(label)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(ui) = org_mut(this).and_then(|o| o.ui.sending.as_mut()) {
                                 ui.con_on = !ui.con_on;
@@ -978,8 +982,7 @@ pub fn dialog(o: &crate::org::OrgSession, t: &Tokens, cx: &mut Context<CleisApp>
                         .test_support(),
                 )
                 .child(hint(&format!("{id}-info"), t, info))
-                .child(div().flex_1())
-                .child(seg("signin-con", write, cx))
+                .child(div().flex_none().child(seg("signin-con", write, cx)))
         };
         body = body.child(choice(
             "signin-con-on",
@@ -1416,6 +1419,7 @@ impl CleisApp {
                 return Err(st.error.unwrap_or_default());
             }
             let mut away = false;
+            let mut brought = false;
             // Followed for ten minutes at most (a QNAP package takes its time), by the clock: a
             // call that waits for its timeout does not stretch the wait.
             //
@@ -1431,6 +1435,42 @@ impl CleisApp {
                     Ok(st) => {
                         if !st.log.is_empty() {
                             server_log = st.log;
+                        }
+                        // Seamline 0.5.3 (S-10): a server that cannot reach GitHub gets the
+                        // archive from this app, once.
+                        let unreachable = st
+                            .error
+                            .as_deref()
+                            .is_some_and(|e| e.starts_with("GitHub:"));
+                        if st.state == "failed" && unreachable && !brought {
+                            brought = true;
+                            note("the server cannot reach GitHub: Cleis downloads the archive");
+                            push(&server_log, &mine.borrow());
+                            let (name, sum, bytes) = crate::nas::server_archive(&target)?;
+                            note(&format!(
+                                "{name} · {:.1} MB, sent to the server",
+                                bytes.len() as f64 / 1_048_576.
+                            ));
+                            push(&server_log, &mine.borrow());
+                            conn.client.timeout = std::time::Duration::from_secs(600);
+                            let path = format!(
+                                "/v1/server-update/archive?version={}&name={name}&sum={sum}",
+                                target.trim_start_matches('v')
+                            );
+                            if let Err(e) = conn.send("POST", &path, Some(&bytes)) {
+                                push(&server_log, &mine.borrow());
+                                return Err(if matches!(e, seamline_net::NetError::Api(404, _))
+                                    || e.to_string().contains("404")
+                                {
+                                    crate::trf!(
+                                        "{} (this server is older than Seamline 0.5.3: update it by hand once)",
+                                        st.error.unwrap_or_default()
+                                    )
+                                } else {
+                                    e.to_string()
+                                });
+                            }
+                            continue;
                         }
                         if st.state == "failed" {
                             push(&server_log, &mine.borrow());
@@ -1734,6 +1774,7 @@ pub fn update_panel(
                             .px(px(20.))
                             .py(px(12.))
                             .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
                             .child(log),
                     ),
             )

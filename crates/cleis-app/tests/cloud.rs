@@ -2136,6 +2136,16 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
         local(cx, "Send the invoices").is_none(),
         "its copy is not read back as an event"
     );
+    // 17/12/2026: the copy carries the task's id (Graph's transactionId), so another computer
+    // of mine knows it for a copy.
+    assert!(
+        st.events.lock().unwrap()["cal-a"]
+            .iter()
+            .any(|e| e["subject"] == "Send the invoices"
+                && e["transactionId"] == cleis_app::outlook::task_tx(tid).as_str()
+                && e["showAs"] == "free"),
+        "the copy names its task, and doesn't make me busy"
+    );
     app.update(cx, |a, cx| {
         a.toggle_task(tid, cx);
         cleis_app::outlook::read_outlook(a, cx);

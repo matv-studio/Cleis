@@ -633,8 +633,9 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .text_size(TEXT_XS)
             .text_color(t.text_muted)
             .font_weight(W_MEDIUM)
-            .child(div().w(px(240.)).child(tr("Member")))
-            .child(div().w(px(130.)).child(tr("Role")))
+            .child(div().w(px(220.)).child(tr("Member")))
+            // 17/12/2026: « Lecture seule » whole in French.
+            .child(div().w(px(150.)).child(tr("Role")))
             .child(div().flex_1().min_w_0().child(tr("Spaces")))
             .when(per_member, |d| {
                 d.child(
@@ -683,7 +684,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         let role_sel = select(
             leak(format!("role-{id}")),
             t,
-            120.,
+            140.,
             o.ui.menu == Some(OrgMenu::Role(id)),
             OrgMenu::Role(id),
             roles,
@@ -858,7 +859,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .border_color(t.line)
                 .child(
                     div()
-                        .w(px(240.))
+                        .w(px(220.))
                         .flex()
                         .items_center()
                         .gap(px(10.))
@@ -884,7 +885,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 ),
                         ),
                 )
-                .child(div().w(px(130.)).child(if !editable {
+                .child(div().w(px(150.)).child(if !editable {
                     div().child(role_name(&m.role)).text_color(t.text_muted)
                 } else {
                     role_sel
@@ -4778,7 +4779,10 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                 .gap(px(12.))
                 .child(
                     div()
-                        .w(px(110.))
+                        // 17/12/2026: « Clé de récupération » on one line.
+                        .w(px(140.))
+                        .flex_none()
+                        .whitespace_nowrap()
                         .text_color(t.text_muted)
                         .child(crate::i18n::tr_owned(k)),
                 )

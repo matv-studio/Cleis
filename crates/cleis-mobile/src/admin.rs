@@ -290,6 +290,7 @@ pub fn admin_screen(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .pb(px(14.));
     let name_of = |m: MemberId| {
         st.members

@@ -29,6 +29,8 @@ gethostname = "1"
 data-encoding.workspace = true
 # Local time of the activity log and history.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# 17/12/2026: the zone an all-day event is written in (Graph), so others see it on its day.
+iana-time-zone = "0.1"
 # Pinned exactly: GPUI is pre-1.0 and gpui-kit fixes the matching gpui-pre snapshot (D-33).
 gpui-kit = { version = "=0.11.0", features = ["syntect"] }
 directories = "6"

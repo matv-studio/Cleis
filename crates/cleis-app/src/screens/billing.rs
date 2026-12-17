@@ -1341,6 +1341,7 @@ pub fn pick_menu(s: &Session, f: Field, t: &Tokens, cx: &mut Context<CleisApp>) 
         .min_w(px(220.))
         .max_h(px(360.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .occlude();
     for (i, (k, label, ico, on)) in options(s, f).into_iter().enumerate() {
         let key = k.clone();
@@ -2628,6 +2629,7 @@ fn overview(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .id("bill-overview-body")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(16.))
                 .flex()
                 .flex_col()
@@ -2833,6 +2835,7 @@ fn people(s: &Session, clients: bool, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 .id("bill-people")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(12.))
                 .child(list),
             t,

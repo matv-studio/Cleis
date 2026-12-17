@@ -1137,7 +1137,8 @@ fn filter_menu(
         .w(px(240.))
         .max_h(px(420.))
         .id("lib-filter-menu")
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     let Some(v) = v else {
         return m.into_any_element();
     };
@@ -3563,6 +3564,7 @@ fn nav_list(s: &Session) -> gpui_kit::Stateful<Div> {
         .flex_col()
         .max_h(px(300.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .track_scroll(&s.nav.scroll)
 }
 
@@ -4226,6 +4228,7 @@ fn settings_panel(
         .max_h(px(560.))
         .id("lib-table-settings-panel")
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
     for shown_part in [true, false] {
         let part: Vec<(usize, &Field)> = n
@@ -6850,7 +6853,8 @@ fn company_card(
         .flex()
         .flex_col()
         .max_h(px(260.))
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     for c in &people {
         let id = c.id;
         list = list.child(

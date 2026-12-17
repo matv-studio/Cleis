@@ -173,6 +173,7 @@ pub fn common(
                 .id(list_id)
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(list)
                 .when(n == 0, |d| {
                     d.child(

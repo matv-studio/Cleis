@@ -235,7 +235,8 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<gpu
         .flex()
         .flex_col()
         .max_h(px(260.))
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     for (n, i) in imp.events.iter().enumerate() {
         let here = imp.here.contains(&n);
         let on = !here && !imp.off.contains(&n);

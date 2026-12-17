@@ -286,7 +286,8 @@ pub fn conflict_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<Mobi
         .id("m-conflict-body")
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     let id = e.id;
     let first = mine.first().map(|c| c.field.clone());
     for c in &mine {

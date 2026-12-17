@@ -141,6 +141,7 @@ fn list(
         .id("folder-pick-list")
         .max_h(px(300.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col();
     let mut exact = false;

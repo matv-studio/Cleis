@@ -106,6 +106,9 @@ pub fn fingerprint(e: &Event) -> String {
             }
             .chars(),
         )
+        // 17/12/2026: "free" (a task's copy) likewise: the copies written busy before are
+        // sent once more, free.
+        .chain(if e.free { "\u{1}free" } else { "" }.chars())
         .collect::<String>()
         .as_bytes(),
     );
@@ -230,8 +233,38 @@ pub fn event_copy_gone(s: &mut Session, e: &Event) {
 
 /// Mockup 66e: my tasks with a day, not those of an organization's calendar.
 fn sent_task(s: &Session, k: &cleis_core::work::Task) -> bool {
-    k.day.is_some() && !crate::screens::agenda_org::is_calendar(&s.agenda, k.space)
+    // 17/12/2026: an organization's task given to me too (My Tasks shows it).
+    k.day.is_some() && crate::screens::agenda_org::my_task(s, k)
 }
+
+/// The copy of a task in an account: noted in the task for one of mine, in my own vault for
+/// one an organization gave me (17/12/2026).
+fn task_copy<'a>(s: &'a Session, k: &'a cleis_core::work::Task) -> Option<&'a OutsideRef> {
+    if crate::screens::agenda_org::is_calendar(&s.agenda, k.space) {
+        s.task_copies.get(&k.id)
+    } else {
+        k.outside.as_ref()
+    }
+}
+
+/// Graph's `transactionId` of a task's copy.
+pub fn task_tx(id: cleis_core::TaskId) -> String {
+    format!("cleis-task-{}", id.0)
+}
+
+/// The task a copy read in an account stands for.
+fn tx_task(tx: &str) -> Option<cleis_core::TaskId> {
+    uuid::Uuid::parse_str(tx.strip_prefix("cleis-task-")?)
+        .ok()
+        .map(cleis_core::TaskId)
+}
+
+/// The copies of an organization's tasks given to me, kept in my vault.
+pub fn save_task_copies(s: &Session) {
+    let _ = s.vault.set_org_setting(TASK_COPIES, &s.task_copies);
+}
+
+pub const TASK_COPIES: &str = "task_copies";
 
 /// Mockup 66e: a task as the event written for it (at its time, or all day; ✓ when done).
 pub fn task_event(k: &cleis_core::work::Task) -> Event {
@@ -253,6 +286,8 @@ pub fn task_event(k: &cleis_core::work::Task) -> Event {
             .map(|t| (u32::from(t) + k.duration.unwrap_or(30).max(5)).min(24 * 60 - 1) as u16),
         reminder: k.reminder,
         outside: k.outside.clone(),
+        // 17/12/2026: a task written to Teams / Outlook / Google doesn't make me busy.
+        free: true,
         ..Default::default()
     }
 }
@@ -452,16 +487,50 @@ fn apply(app: &mut CleisApp, key: &str, read: Vec<Instance>, from: i64, to: i64)
     let mut seen = std::collections::BTreeSet::new();
     // Mockup 66e: the copies of my tasks are not read back as events; 69e: nor those of My
     // calendar's events.
+    // 17/12/2026: a task's copy written by another of my computers (its `transactionId`):
+    // noted as the copy, never read back as an event.
+    let mut adopted = false;
+    for i in &read {
+        let Some(tid) = i.tx.as_deref().and_then(tx_task) else {
+            continue;
+        };
+        let Some(k) = s.agenda.tasks.iter().find(|k| k.id == tid) else {
+            continue;
+        };
+        if !crate::screens::agenda_org::is_calendar(&s.agenda, k.space)
+            || s.task_copies.get(&tid).is_some_and(|r| !r.id.is_empty())
+        {
+            continue;
+        }
+        let seen = sent_print(&task_event(k));
+        s.task_copies.insert(
+            tid,
+            OutsideRef {
+                calendar: key.to_owned(),
+                id: i.id.clone(),
+                change: i.change.clone(),
+                seen,
+                ..Default::default()
+            },
+        );
+        adopted = true;
+    }
+    if adopted {
+        save_task_copies(s);
+    }
     let copies: std::collections::BTreeSet<String> = s
         .agenda
         .tasks
         .iter()
         .filter_map(|k| k.outside.as_ref())
+        .chain(s.task_copies.values())
         .chain(s.agenda.events.iter().filter_map(|e| e.copy.as_ref()))
         .filter(|r| r.calendar == key && !r.id.is_empty())
         .map(|r| r.id.clone())
         .collect();
-    for i in read.iter().filter(|i| !copies.contains(&i.id)) {
+    for i in read.iter().filter(|i| {
+        !copies.contains(&i.id) && !i.tx.as_deref().is_some_and(|t| tx_task(t).is_some())
+    }) {
         let id = event_id(&cal.key, &i.id);
         seen.insert(id);
         let old = s.agenda.events.iter().find(|e| e.id == id);
@@ -552,9 +621,18 @@ pub fn read_link(app: &mut CleisApp, key: &str, cx: &mut Context<CleisApp>) {
     else {
         return;
     };
+    if s.told.asked {
+        s.told.pending.insert(key.to_owned());
+    }
     if !s.agenda.outside_busy.insert(key.to_owned()) {
         return;
     }
+    let host = url
+        .split("://")
+        .nth(1)
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_default()
+        .to_owned();
     let today = crate::screens::agenda::today();
     let (from, to) = (today - BACK, today + AHEAD);
     let key = key.to_owned();
@@ -579,8 +657,12 @@ pub fn read_link(app: &mut CleisApp, key: &str, cx: &mut Context<CleisApp>) {
                 Ok((read, name)) => {
                     apply(app, &key, read, from, to);
                     set_read(app, &key, None, name, cx);
+                    told_done(app, &key, &host, None);
                 }
-                Err(e) => set_read(app, &key, Some(e), None, cx),
+                Err(e) => {
+                    set_read(app, &key, Some(e.clone()), None, cx);
+                    told_done(app, &key, &host, Some(e));
+                }
             }
             cx.notify();
         })
@@ -1141,6 +1223,8 @@ enum Send {
         cal: String,
         event: Event,
         meeting: bool,
+        /// Graph's `transactionId` (a task's copy).
+        tx: Option<String>,
     },
     Change {
         cal: String,
@@ -1159,6 +1243,32 @@ enum Send {
     },
 }
 
+/// 17/12/2026 (user's report): an all-day event written at midnight UTC showed from 1:00 to
+/// 1:00 the next day to a colleague in Paris. Written at midnight in this computer's zone
+/// (IANA name, which Graph accepts), it stays on its day for everyone.
+fn local_all_day(v: &mut serde_json::Value) {
+    if v["isAllDay"].as_bool() != Some(true) {
+        return;
+    }
+    let Ok(zone) = iana_time_zone::get_timezone() else {
+        return;
+    };
+    for k in ["start", "end"] {
+        v[k]["timeZone"] = serde_json::Value::String(zone.clone());
+    }
+}
+
+/// What a copy written by Cleis (a task, an event of My calendar) was last sent as: its
+/// fingerprint, and for an all-day one the zone fix above (sent again once).
+pub fn sent_print(e: &Event) -> String {
+    let f = fingerprint(e);
+    if e.start.is_none() {
+        format!("{f}~day")
+    } else {
+        f
+    }
+}
+
 /// One change sent to Graph.
 fn send_graph(api: &str, token: &str, x: &Send) -> Result<Option<(EventId, Option<Sent>)>, String> {
     match x {
@@ -1166,11 +1276,21 @@ fn send_graph(api: &str, token: &str, x: &Send) -> Result<Option<(EventId, Optio
             cal,
             event,
             meeting,
+            tx,
         } => cloud::graph(
             "POST",
             &format!("{api}/me/calendars/{cal}/events"),
             token,
-            Some(&ics::to_graph(event, &to_utc, *meeting)),
+            Some(&{
+                let mut v = ics::to_graph(event, &to_utc, *meeting);
+                local_all_day(&mut v);
+                // A task's copy carries its id: another computer reading the account knows
+                // it for the copy it is (and Graph makes it once).
+                if let Some(tx) = tx {
+                    v["transactionId"] = serde_json::Value::String(tx.clone());
+                }
+                v
+            }),
         )
         .map(|(_, v)| {
             Some((
@@ -1186,7 +1306,11 @@ fn send_graph(api: &str, token: &str, x: &Send) -> Result<Option<(EventId, Optio
             "PATCH",
             &format!("{api}/me/events/{id}"),
             token,
-            Some(&ics::to_graph(event, &to_utc, false)),
+            Some(&{
+                let mut v = ics::to_graph(event, &to_utc, false);
+                local_all_day(&mut v);
+                v
+            }),
         )
         .map(|(_, v)| {
             Some((
@@ -1241,6 +1365,7 @@ fn send_google(
             cal,
             event,
             meeting,
+            ..
         } => cloud::google(
             "POST",
             &format!(
@@ -1434,6 +1559,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
     for acc in accounts(s) {
         let p = acc.provider;
         let busy_key = setting_key(p, &acc.account);
+        // Asked by hand: told when this reading (or the one already running) ends.
+        if s.told.asked {
+            s.told.pending.insert(busy_key.clone());
+        }
         if !s.agenda.outside_busy.insert(busy_key.clone()) {
             continue;
         }
@@ -1461,6 +1590,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                         cal: calendar.to_owned(),
                         event: e.clone(),
                         meeting: c.meetings() && r.teams,
+                        tx: None,
                     });
                 } else if can_edit && r.seen != fingerprint(e) {
                     sends.push(Send::Change {
@@ -1498,7 +1628,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
             }
             let takes = to_cal.as_deref() == Some(c.key.as_str());
             for k in &s.agenda.tasks {
-                let here = k.outside.as_ref().filter(|r| r.calendar == c.key);
+                // 17/12/2026: a task of an organization given to me goes to my account too;
+                // its copy is noted in my own vault (`task_copies`), never in the shared task.
+                let copy = task_copy(s, k);
+                let here = copy.filter(|r| r.calendar == c.key);
                 let wanted = takes && sent_task(s, k);
                 match (here, wanted) {
                     (Some(r), false) if !r.id.is_empty() => {
@@ -1511,7 +1644,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     }
                     (Some(r), true) if !r.id.is_empty() => {
                         let e = task_event(k);
-                        if r.seen != fingerprint(&e) {
+                        if r.seen != sent_print(&e) {
                             sends.push(Send::Change {
                                 cal: calendar.to_owned(),
                                 id: r.id.clone(),
@@ -1520,15 +1653,31 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                             task_sends.push((EventId(k.id.0), c.key.clone()));
                         }
                     }
-                    (_, true) if k.outside.as_ref().is_none_or(|r| r.id.is_empty()) => {
+                    (_, true) if copy.is_none_or(|r| r.id.is_empty()) => {
                         sends.push(Send::Create {
                             cal: calendar.to_owned(),
                             event: task_event(k),
                             meeting: false,
+                            tx: Some(task_tx(k.id)),
                         });
                         task_sends.push((EventId(k.id.0), c.key.clone()));
                     }
                     _ => {}
+                }
+            }
+            // The copy of an organization's task no longer there (erased, or no longer
+            // mine to see): taken back.
+            for (id, r) in &s.task_copies {
+                if r.calendar == c.key
+                    && !r.id.is_empty()
+                    && !s.agenda.tasks.iter().any(|k| k.id == *id)
+                {
+                    sends.push(Send::Delete {
+                        cal: calendar.to_owned(),
+                        id: r.id.clone(),
+                        event: EventId(id.0),
+                    });
+                    task_sends.push((EventId(id.0), String::new()));
                 }
             }
         }
@@ -1558,7 +1707,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     }
                     (Some(r), true) if !r.id.is_empty() => {
                         let x = copy_event(e);
-                        if r.seen != fingerprint(&x) {
+                        if r.seen != sent_print(&x) {
                             sends.push(Send::Change {
                                 cal: calendar.to_owned(),
                                 id: r.id.clone(),
@@ -1572,6 +1721,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                             cal: calendar.to_owned(),
                             event: copy_event(e),
                             meeting: false,
+                            tx: None,
                         });
                         copy_sends.push((e.id, c.key.clone()));
                     }
@@ -1670,7 +1820,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                             }
                                             r.change = ck;
                                             e.copy = Some(r);
-                                            let fp = fingerprint(&copy_event(e));
+                                            let fp = sent_print(&copy_event(e));
                                             if let Some(r) = e.copy.as_mut() {
                                                 r.seen = fp;
                                             }
@@ -1682,6 +1832,39 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                 }
                                 // Mockup 66e: a task's copy.
                                 if let Some((_, key)) = task_sends.iter().find(|(t, _)| *t == id) {
+                                    let tid = cleis_core::TaskId(id.0);
+                                    let shared =
+                                        s.agenda.tasks.iter().find(|k| k.id == tid).is_none_or(
+                                            |k| {
+                                                crate::screens::agenda_org::is_calendar(
+                                                    &s.agenda, k.space,
+                                                )
+                                            },
+                                        );
+                                    if shared {
+                                        let fp = s
+                                            .agenda
+                                            .tasks
+                                            .iter()
+                                            .find(|k| k.id == tid)
+                                            .map(|k| sent_print(&task_event(k)));
+                                        match (done, fp) {
+                                            (Some((gid, ck, _)), Some(fp)) => {
+                                                let r = s.task_copies.entry(tid).or_default();
+                                                r.calendar = key.clone();
+                                                if !gid.is_empty() {
+                                                    r.id = gid;
+                                                }
+                                                r.change = ck;
+                                                r.seen = fp;
+                                            }
+                                            _ => {
+                                                s.task_copies.remove(&tid);
+                                            }
+                                        }
+                                        save_task_copies(s);
+                                        continue;
+                                    }
                                     let Some(k) =
                                         s.agenda.tasks.iter_mut().find(|k| k.id.0 == id.0)
                                     else {
@@ -1696,7 +1879,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                             }
                                             r.change = ck;
                                             k.outside = Some(r);
-                                            let fp = fingerprint(&task_event(k));
+                                            let fp = sent_print(&task_event(k));
                                             if let Some(r) = k.outside.as_mut() {
                                                 r.seen = fp;
                                             }
@@ -1734,6 +1917,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                         }
                         // New events made in Cleis now have their ids there: those read are
                         // the same events (made again under their stable id below).
+                        let failed = read
+                            .iter()
+                            .find_map(|(_, _, e)| e.clone())
+                            .or(errors.first().cloned());
                         for (key, got, err) in read {
                             let today = crate::screens::agenda::today();
                             if err.is_none() {
@@ -1742,8 +1929,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                             }
                             set_read(app, &key, err.or(errors.first().cloned()), None, cx);
                         }
+                        told_done(app, &busy_key, &account, failed);
                     }
                     Err(e) => {
+                        told_done(app, &busy_key, &account, Some(e.clone()));
                         let keys: Vec<String> = app
                             .session()
                             .map(|s| {
@@ -1769,6 +1958,65 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
             .ok();
         })
         .detach();
+    }
+}
+
+/// 17/12/2026 (user's request): a reading asked by hand (⟳, Read / Write, Tasks, Sync now)
+/// ends with a message, as the devices' sync does: "Calendars synced", or what failed.
+#[derive(Default)]
+pub struct Told {
+    /// Set while `read_accounts` runs for a hand-made request.
+    pub asked: bool,
+    /// The accounts still being read for it.
+    pub pending: std::collections::BTreeSet<String>,
+    pub failed: Vec<String>,
+}
+
+/// `read_accounts`, its outcome told once every account has answered.
+pub fn read_accounts_told(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
+    told(app, cx, read_accounts);
+}
+
+/// An account's ⟳ (17/12/2026, user's request): its calendars and its contacts, read and
+/// written now, the outcome told.
+pub fn sync_accounts_told(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
+    told(app, cx, |app, cx| {
+        read_accounts(app, cx);
+        app.account_contacts_sync_all(cx);
+    });
+}
+
+/// Whatever `f` reads (accounts, links), its outcome told once all of it has answered.
+pub fn told(
+    app: &mut CleisApp,
+    cx: &mut Context<CleisApp>,
+    f: impl FnOnce(&mut CleisApp, &mut Context<CleisApp>),
+) {
+    if let Some(s) = app.session() {
+        s.told.asked = true;
+    }
+    f(app, cx);
+    let Some(s) = app.session() else { return };
+    s.told.asked = false;
+}
+
+pub(crate) fn told_done(app: &mut CleisApp, busy_key: &str, account: &str, failed: Option<String>) {
+    let Some(s) = app.session() else { return };
+    if !s.told.pending.remove(busy_key) {
+        return;
+    }
+    if let Some(e) = failed {
+        s.told
+            .failed
+            .push(format!("{account}: {}", crate::i18n::tr_dynamic(&e)));
+    }
+    if s.told.pending.is_empty() {
+        let failed = std::mem::take(&mut s.told.failed);
+        if failed.is_empty() {
+            s.toast_tone(crate::i18n::tr("Accounts synced"), true);
+        } else {
+            s.toast_tone(crate::trf!("Not synced: {}", failed.join(" · ")), false);
+        }
     }
 }
 
@@ -1972,5 +2220,43 @@ impl CleisApp {
         if publish_due {
             publish(self, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 17/12/2026: an all-day event goes out at midnight in this computer's zone, not UTC
+    /// (a colleague in another zone saw it from 1:00 to 1:00 the next day); a timed one keeps
+    /// its UTC times. Its copy is sent once more (`sent_print`).
+    #[test]
+    fn all_day_written_in_the_local_zone() {
+        let zone = iana_time_zone::get_timezone().unwrap();
+        let day = Event {
+            title: "Order business cards".into(),
+            ..Default::default()
+        };
+        let mut v = ics::to_graph(&day, &to_utc, false);
+        local_all_day(&mut v);
+        assert_eq!(v["isAllDay"], true);
+        assert_eq!(v["start"]["timeZone"], zone.as_str());
+        assert_eq!(v["end"]["timeZone"], zone.as_str());
+        assert!(
+            v["start"]["dateTime"]
+                .as_str()
+                .unwrap()
+                .ends_with("T00:00:00")
+        );
+        assert_ne!(sent_print(&day), fingerprint(&day));
+        let timed = Event {
+            start: Some(9 * 60),
+            end: Some(10 * 60),
+            ..day
+        };
+        let mut v = ics::to_graph(&timed, &to_utc, false);
+        local_all_day(&mut v);
+        assert_eq!(v["start"]["timeZone"], "UTC");
+        assert_eq!(sent_print(&timed), fingerprint(&timed));
     }
 }

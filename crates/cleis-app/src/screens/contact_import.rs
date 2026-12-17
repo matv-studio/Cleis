@@ -226,6 +226,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .id("cimport-body")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(crate::ui::page_in(
                     format!("cimport-{step}"),
                     div()
@@ -497,6 +498,7 @@ fn step_columns(
                             .max_h(px(340.))
                             .id(SharedString::from(format!("cmap-menu-{i}")))
                             .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
                             .track_scroll(&scroll);
                         // The list takes the wheel before the page under it (D-205).
                         menu = crate::ui::scroll_first(menu, scroll.clone());

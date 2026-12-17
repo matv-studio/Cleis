@@ -207,6 +207,7 @@ pub fn swipe_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> imp
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .child(back_bar(t, cx, None))
@@ -513,6 +514,7 @@ pub fn swipe_tab_screen(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .child(

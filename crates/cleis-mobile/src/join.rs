@@ -321,6 +321,7 @@ pub fn join_screen(f: &JoinForm, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(g)
                 .child(me)
                 .when_some(f.error.clone(), |d, e| {
@@ -366,7 +367,8 @@ pub fn browse_screen(
         .id("m-browse-list")
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     for (i, f) in b.folders.iter().enumerate() {
         let name = f.clone();
         list = list.child(

@@ -36,6 +36,8 @@ pub struct Instance {
     pub answer: Option<String>,
     /// Private there (`CLASS`, Graph's `sensitivity`, Google's `visibility`).
     pub private: bool,
+    /// Graph's `transactionId`, when an app set one (a copy of a Cleis task: 17/12/2026).
+    pub tx: Option<String>,
 }
 
 // ---------------------------------------------------------------- lines
@@ -933,6 +935,7 @@ fn instance(
         private: e
             .text("CLASS")
             .is_some_and(|c| matches!(c.trim(), "PRIVATE" | "CONFIDENTIAL")),
+        tx: None,
     })
 }
 
@@ -1193,6 +1196,7 @@ pub fn from_graph(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
             answer
         },
         private: matches!(v["sensitivity"].as_str(), Some("private" | "confidential")),
+        tx: v["transactionId"].as_str().map(str::to_owned),
     })
 }
 
@@ -1240,6 +1244,9 @@ pub fn to_graph(e: &crate::work::Event, to_utc: ToUtc, teams: bool) -> serde_jso
         .or_else(|| (!e.place.is_empty()).then(|| e.place.clone()))
     {
         v["location"] = serde_json::json!({ "displayName": p });
+    }
+    if e.free {
+        v["showAs"] = serde_json::Value::String("free".into());
     }
     if teams {
         v["isOnlineMeeting"] = serde_json::Value::Bool(true);
@@ -1369,6 +1376,7 @@ pub fn from_google(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
         change: v["etag"].as_str().unwrap_or_default().to_owned(),
         answer,
         private: matches!(v["visibility"].as_str(), Some("private" | "confidential")),
+        tx: None,
     })
 }
 
@@ -1419,6 +1427,9 @@ pub fn to_google(e: &crate::work::Event, to_utc: ToUtc, meet: bool) -> serde_jso
         .or_else(|| (!e.place.is_empty()).then(|| e.place.clone()))
     {
         v["location"] = serde_json::Value::String(p);
+    }
+    if e.free {
+        v["transparency"] = serde_json::Value::String("transparent".into());
     }
     if meet {
         v["conferenceData"] = serde_json::json!({

@@ -772,6 +772,7 @@ pub fn body(
         .flex_none()
         .h_full()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .py(px(10.))
         .px(px(8.))
         .flex()

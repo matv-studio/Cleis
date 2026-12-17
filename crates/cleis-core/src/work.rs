@@ -248,6 +248,10 @@ pub struct Event {
     pub activity: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub uncounted: bool,
+    /// 17/12/2026: shown as free in an account's calendar (a task's copy: written there
+    /// without making its owner busy).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
     /// Mockup 81c-A: where it takes place, typed on its card (an event of an account keeps
     /// its own in `outside.place`).
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -284,6 +288,7 @@ impl Default for Event {
             cal: None,
             activity: None,
             uncounted: false,
+            free: false,
             place: String::new(),
             created: t,
             updated: t,

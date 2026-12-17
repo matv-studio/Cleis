@@ -639,6 +639,7 @@ pub fn home_screen(s: &Session, t: &Tokens, width: f32, cx: &mut Context<MobileA
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .pb(px(16.));
     if !query.trim().is_empty() {
         let hits = found(s, &query);
@@ -771,7 +772,8 @@ fn folder_screen(
         .id("m-lib-folder")
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     for k in children(s, Some(id), None) {
         list = list.child(node_row(s, k, t, width, cx));
     }
@@ -1076,6 +1078,7 @@ fn table_screen(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<MobileApp>
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .pb(px(14.));
     if s.lib.show.get(&id) == Some(&TableShow::Board)
         && let Some(st) = status_field(&fields)
@@ -1913,6 +1916,7 @@ fn page_screen(s: &Session, id: PageId, t: &Tokens, cx: &mut Context<MobileApp>)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .pb(px(30.))
                 .when_some(emoji(n), |d, e| {
                     d.child(div().px(px(18.)).text_size(px(34.)).child(e))

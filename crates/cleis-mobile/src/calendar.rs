@@ -741,6 +741,7 @@ fn day_view(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .child(label_line(&day_long(day), t));
@@ -966,6 +967,7 @@ fn week_view(s: &Session, cals: &[Cal], t: &Tokens, cx: &mut Context<MobileApp>)
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .pb(px(12.));
@@ -1169,6 +1171,7 @@ fn month_view(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .child(label_line(&day_long(day).to_uppercase(), t));
@@ -1332,6 +1335,7 @@ fn event_screen(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .pb(px(18.))
@@ -1460,6 +1464,7 @@ fn task_screen(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .pb(px(18.))
@@ -1604,6 +1609,7 @@ fn my_tasks_screen(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col();
     let groups = task_groups(s, span);

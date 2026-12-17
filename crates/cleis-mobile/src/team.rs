@@ -219,6 +219,7 @@ pub fn team_view(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> gpui_k
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .child(grid)
         .child(below.test_support())
         .into_any_element()

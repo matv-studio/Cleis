@@ -429,6 +429,7 @@ pub fn health_screen(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Di
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+        .restrict_scroll_to_axis()
                 .child(tiles)
                 .child(ui::section(tr(kind.label()), t))
                 .child(list)

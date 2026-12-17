@@ -96,8 +96,20 @@ pub fn shown() -> bool {
     MOCKUP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The steps of a move's copy, as its log panel shows them.
+const MOVE_STEPS: &[&str] = &[
+    "Copying the server's file",
+    "Looking at the machine",
+    "Getting Seamline Server",
+    "Sending Seamline Server",
+    "Creating the organization",
+    "Starting the server",
+    "Checking the copy",
+];
+
 enum MoveEvent {
     Step(&'static str),
+    Line(String),
     Copied(Result<(String, u64, Option<std::path::PathBuf>), String>),
 }
 
@@ -175,6 +187,20 @@ impl CleisApp {
             return;
         };
         conn.client.timeout = std::time::Duration::from_secs(120);
+        // 17/12/2026: every step and line in the log panel, to copy when it fails.
+        let to_where = match (place, nas.as_ref()) {
+            (crate::screens::org::OrgPlace::Here, _) => tr("this computer").to_owned(),
+            (_, Some(n)) => format!("{}@{}", n.user, n.host),
+            _ => String::new(),
+        };
+        if let Some(s) = self.session() {
+            let mut job = crate::screens::job::Job::new(
+                crate::trf!("Moving {} to {}", name, to_where),
+                MOVE_STEPS,
+            );
+            job.step("Copying the server's file");
+            s.job = Some(job);
+        }
         if let Some(m) = self.moving() {
             m.error = None;
             m.busy = Some("Copying the server's file");
@@ -189,11 +215,18 @@ impl CleisApp {
             let step = |s: &'static str| {
                 let _ = tx.send_blocking(MoveEvent::Step(s));
             };
+            let line = |l: String| {
+                let _ = tx.send_blocking(MoveEvent::Line(l));
+            };
             let run = || -> Result<(String, u64, Option<std::path::PathBuf>), String> {
                 let db = conn
                     .send("GET", "/v1/backup", None)
                     .map_err(|e| e.to_string())?;
                 let size = db.len() as u64;
+                line(format!(
+                    "server file read: {:.1} MB",
+                    size as f64 / 1_048_576.
+                ));
                 let mut here = None;
                 let address = match place {
                     crate::screens::org::OrgPlace::Here => {
@@ -223,6 +256,17 @@ impl CleisApp {
                             .output()
                             .map_err(|e| e.to_string())?;
                         let _ = std::fs::remove_file(&file);
+                        line(format!(
+                            "{} restore --data {}",
+                            exe.display(),
+                            dir.display()
+                        ));
+                        for l in String::from_utf8_lossy(&out.stdout)
+                            .lines()
+                            .chain(String::from_utf8_lossy(&out.stderr).lines())
+                        {
+                            line(l.to_owned());
+                        }
                         if !out.status.success() {
                             return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
                         }
@@ -241,6 +285,11 @@ impl CleisApp {
                         step("Getting Seamline Server");
                         let file = found.package(seamline_server::VERSION);
                         let bytes = crate::nas::package_bytes(&file)?;
+                        line(format!(
+                            "{file}, Seamline {} ({:.1} MB)",
+                            seamline_server::VERSION,
+                            bytes.len() as f64 / 1_048_576.
+                        ));
                         crate::nas::install(
                             &nas,
                             &found,
@@ -249,6 +298,7 @@ impl CleisApp {
                             Some(&db),
                             data.as_deref(),
                             step,
+                            line,
                         )?;
                         step("Starting the server");
                         let up = (0..30).any(|_| {
@@ -286,9 +336,21 @@ impl CleisApp {
             while let Ok(ev) = rx.recv().await {
                 let done = matches!(ev, MoveEvent::Copied(_));
                 this.update(cx, |app, cx| {
+                    if let Some(j) = app.session().and_then(|s| s.job.as_mut()) {
+                        match &ev {
+                            MoveEvent::Step(s) => j.step(s),
+                            MoveEvent::Line(l) => j.note(l),
+                            MoveEvent::Copied(Ok((a, ..))) => {
+                                j.note(&format!("the copy answers at {a}"));
+                                j.end(Ok(()));
+                            }
+                            MoveEvent::Copied(Err(e)) => j.end(Err(e.clone())),
+                        }
+                    }
                     if let Some(m) = app.moving() {
                         match ev {
                             MoveEvent::Step(s) => m.busy = Some(s),
+                            MoveEvent::Line(_) => {}
                             MoveEvent::Copied(Ok((address, size, here))) => {
                                 m.busy = None;
                                 m.address = Some(address);

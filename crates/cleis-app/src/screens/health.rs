@@ -939,6 +939,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
                 .id("health")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .px(px(32.))
                 .py(px(22.))
                 .child(div().max_w(px(1240.)).mx_auto().child(body)),

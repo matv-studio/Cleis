@@ -250,6 +250,8 @@ pub struct WebPage {
     pub page: cleis_webview::Page,
     pub place: cleis_webview::Place,
     pub shown: bool,
+    /// The part in sight when the page is partly scrolled out (`Page::clip`).
+    pub part: Option<cleis_webview::Place>,
 }
 
 /// The web view takes this page: a system with one, a page it can hold, not refused before.
@@ -353,6 +355,7 @@ impl CleisApp {
                                 page,
                                 place,
                                 shown: true,
+                                part: None,
                             })
                         }
                         Ok(_) => {}
@@ -417,11 +420,32 @@ impl CleisApp {
             let whole = b.origin.y >= view.origin.y
                 && b.origin.y + b.size.height <= view.origin.y + view.size.height
                 && b.size.height > px(1.);
-            let show = whole && !covered;
+            // 17/12/2026 (user's request): the page keeps running while any of it is in
+            // sight; the part scrolled out is cut away (Windows). Elsewhere, whole only.
+            let top = f32::from(view.origin.y.max(b.origin.y));
+            let bottom =
+                f32::from((view.origin.y + view.size.height).min(b.origin.y + b.size.height));
+            let seen = bottom - top;
+            let part = (!whole).then(|| cleis_webview::Place {
+                x: 0.,
+                y: top - place.y,
+                w: place.w,
+                h: seen.max(0.),
+            });
+            let in_sight = if cleis_webview::clips() {
+                seen > 1. && b.size.height > px(1.)
+            } else {
+                whole
+            };
+            let show = in_sight && !covered;
             if let Some(w) = s.library.files.inline_webs.get_mut(&bid) {
                 if w.place != place {
                     w.place = place;
                     w.page.place(place);
+                }
+                if w.part != part {
+                    w.part = part;
+                    w.page.clip(part);
                 }
                 if w.shown != show {
                     w.shown = show;
@@ -464,6 +488,7 @@ impl CleisApp {
                                     page,
                                     place,
                                     shown: true,
+                                    part: None,
                                 },
                             );
                         }
@@ -548,6 +573,7 @@ pub fn preview(id: &str, kind: Rendering, text: &str, k: f32, t: &Tokens) -> Any
         .id(SharedString::from(id.to_owned()))
         .size_full()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(
             div().w_full().flex().justify_center().child(

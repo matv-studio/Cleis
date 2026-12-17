@@ -510,7 +510,8 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
         .px(px(6.))
         .pb(px(8.))
         .max_h(px(420.))
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     let mut last: Option<Kind> = None;
     for (i, h) in list.iter().enumerate() {
         if last != Some(h.kind) {

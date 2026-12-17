@@ -497,6 +497,7 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .pb(px(24.))
             .when_some(f.error.clone(), |d, e| {
                 d.child(

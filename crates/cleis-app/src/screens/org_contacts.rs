@@ -362,7 +362,7 @@ fn mailbox_row(
         .child(
             button("mbox-sync", t, BtnKind::Ghost, true)
                 .child(tr("Sync now"))
-                .on_click(cx.listener(|this, _, _, cx| this.mailbox_sync(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.mailbox_sync_told(cx)))
                 .test_support(),
         )
         .child(

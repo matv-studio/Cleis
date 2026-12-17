@@ -1834,13 +1834,18 @@ impl CleisApp {
                     .collect()
             })
             .unwrap_or_default();
-        if accounts {
-            crate::outlook::read_accounts(self, cx);
-        } else {
-            for k in keys {
-                crate::outlook::read_link(self, &k, cx);
+        // 17/12/2026: asked by hand, its outcome told.
+        crate::outlook::told(self, cx, move |app, cx| {
+            if accounts {
+                crate::outlook::read_accounts(app, cx);
+                // An account's contacts too (17/12/2026).
+                app.account_contacts_sync_all(cx);
+            } else {
+                for k in keys {
+                    crate::outlook::read_link(app, &k, cx);
+                }
             }
-        }
+        });
     }
 
     /// Connect an account; `hint`: the address offered to the sign-in.

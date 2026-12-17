@@ -358,6 +358,7 @@ fn folder_dialog(p: &FolderPick, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui
         .id("folder-list")
         .h(px(200.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .p(px(4.))
         .bg(t.bg)
         .border_1()

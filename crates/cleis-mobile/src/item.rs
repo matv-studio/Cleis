@@ -408,6 +408,7 @@ pub fn item_screen(s: &Session, e: &Entry, t: &Tokens, cx: &mut Context<MobileAp
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .pb(px(20.))
                 .child(
                     div()
@@ -574,6 +575,7 @@ pub fn history_screen(e: &Entry, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(list),
         )
 }

@@ -1226,6 +1226,7 @@ fn vault_screen(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<M
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col();
     // One search for items and contacts (78a "Search everywhere", 71f): the contacts found
@@ -1582,6 +1583,7 @@ fn more_screen(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .pb(px(14.))
                 .child(
                     ui::group(t).child(
@@ -2042,6 +2044,7 @@ fn tablet_body(
         .border_r_1()
         .border_color(t.line)
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .child(if s.tab == Tab::Contacts {
             crate::contacts::place_sheet(s, t, cx)
         } else {

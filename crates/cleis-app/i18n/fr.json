@@ -770,6 +770,8 @@
   "Sync now": "Synchroniser",
   "Sync with {}": "Synchroniser avec {}",
   "Synced": "Synchronisé",
+  "Accounts synced": "Comptes synchronisés",
+  "Contacts synced": "Contacts synchronisés",
   "Synced with {} · {}": "Synchronisé avec {} · {}",
   "Synced {}": "Synchronisé · {}",
   "Synced · {} received": "Synchronisé · {} reçus",
@@ -1485,7 +1487,7 @@
   "No password: signed in with {}": "Sans mot de passe : connexion avec {}",
   "Signs in with {}: nothing to fill": "Connexion avec {} : rien à remplir",
   "Signs in with {}: username filled": "Connexion avec {} : identifiant rempli",
-  "Find the items using a password": "Trouver les éléments qui utilisent un mot de passe",
+  "Find the items using a password": "Qui utilise ce mot de passe ?",
   "No item uses this password": "Aucun élément n’utilise ce mot de passe",
   "Used by 1 item": "Utilisé par 1 élément",
   "Used by {} items": "Utilisé par {} éléments",
@@ -3666,7 +3668,7 @@
   "Microsoft, Google, GitHub, a NAS: one sign-in each, used for what is ticked. Work or personal makes no difference. Kept encrypted in the vault: your other computers use them too.": "Microsoft, Google, GitHub, un NAS : une connexion chacun, utilisée pour ce qui est coché. Pro ou perso, peu importe. Gardées chiffrées dans le coffre : vos autres ordinateurs s'en servent aussi.",
   "My tasks with a day written there too, as events at their time (✓ when done); those already made included": "Mes tâches datées écrites là aussi, comme événements à leur heure (✓ une fois faites) ; celles déjà faites comprises",
   "No account yet": "Aucun compte",
-  "Open Accounts": "Ouvrir Accounts",
+  "Open Accounts": "Ouvrir Comptes",
   "Signs in again, asking for its calendars too": "Se reconnecte en demandant aussi ses calendriers",
   "The events made in Cleis; changed for one event at the foot of its form": "Les événements créés dans Cleis ; modifiable pour un événement au pied de son formulaire",
   "Write tasks": "Écrire les tâches",
@@ -3858,5 +3860,9 @@
   "The account signed in needs Full access and Send as on it": "Le compte connecté doit y avoir l'accès complet et le droit Envoyer en tant que",
   "Sent by an admin's Cleis, from this mailbox": "Envoyées par le Cleis d'un administrateur, depuis cette boîte",
   "Sending…": "Envoi…",
-  "Sign in again to allow sending e-mail": "Reconnectez-vous pour autoriser l'envoi d'e-mails"
+  "Sign in again to allow sending e-mail": "Reconnectez-vous pour autoriser l'envoi d'e-mails",
+  "Moving {} to {}": "Déplacement de {} vers {}",
+  "this computer": "cet ordinateur",
+  "Installing Seamline Server on {}": "Installation de Seamline Server sur {}",
+  "{} (this server is older than Seamline 0.5.3: update it by hand once)": "{} (ce serveur est antérieur à Seamline 0.5.3 : mets-le à jour une fois à la main)"
 }

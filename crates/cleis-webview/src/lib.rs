@@ -43,6 +43,12 @@ pub struct Place {
     pub h: f32,
 }
 
+/// Whether a page can show only a part of itself ([`Page::clip`]); elsewhere a page partly out
+/// of sight is hidden.
+pub fn clips() -> bool {
+    cfg!(windows)
+}
+
 /// Whether this system has a web view Cleis can use.
 pub fn supported() -> bool {
     cfg!(any(windows, target_os = "macos"))
@@ -122,6 +128,41 @@ impl Page {
     pub fn place(&self, place: Place) {
         #[cfg(any(windows, target_os = "macos"))]
         let _ = self.view.set_bounds(rect(place));
+    }
+
+    /// Only `part` of the page shows (logical pixels from the page's own top-left; `None`: all
+    /// of it), 17/12/2026: a page partly scrolled out of its list keeps running, the part out
+    /// of sight cut away instead of drawn over Cleis. Windows only ([`clips`]).
+    #[allow(unused_variables)]
+    pub fn clip(&self, part: Option<Place>) {
+        #[cfg(windows)]
+        {
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+            use windows::Win32::UI::HiDpi::GetDpiForWindow;
+            use wry::WebViewExtWindows;
+            let controller = self.view.controller();
+            let mut hwnd = HWND::default();
+            // The web view's own window (wry makes one per page, a child of Cleis' window):
+            // given a region, Windows draws and clicks only inside it. The region belongs to
+            // the window once set (never freed here).
+            #[allow(unsafe_code)]
+            unsafe {
+                if controller.ParentWindow(&mut hwnd).is_err() || hwnd.is_invalid() {
+                    return;
+                }
+                let k = GetDpiForWindow(hwnd).max(96) as f32 / 96.;
+                let region = part.map(|p| {
+                    CreateRectRgn(
+                        (p.x * k).floor() as i32,
+                        (p.y * k).floor() as i32,
+                        ((p.x + p.w) * k).ceil() as i32,
+                        ((p.y + p.h) * k).ceil() as i32,
+                    )
+                });
+                SetWindowRgn(hwnd, region, true);
+            }
+        }
     }
 
     /// Hidden while something of Cleis is drawn over it (a menu, a dialog): a web view is

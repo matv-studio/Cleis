@@ -668,6 +668,9 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                             )
                             .child(
                                 div()
+                                    // 17/12/2026: the key gives way to the chip (French).
+                                    .min_w_0()
+                                    .truncate()
                                     .font_family(FONT_MONO)
                                     .text_size(TEXT_XS)
                                     .text_color(t.text_muted)
@@ -735,6 +738,9 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                             )
                             .child(
                                 div()
+                                    // 17/12/2026: the key gives way to the chip (French).
+                                    .min_w_0()
+                                    .truncate()
                                     .font_family(FONT_MONO)
                                     .text_size(TEXT_SM)
                                     .text_color(t.text_muted)

@@ -694,6 +694,7 @@ pub fn form_screen(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .pb(px(24.))
@@ -1108,6 +1109,7 @@ fn people_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> impl In
         .id("m-pick-people")
         .max_h(px(360.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col();
     for c in s

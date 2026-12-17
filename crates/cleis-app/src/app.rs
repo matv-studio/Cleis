@@ -316,6 +316,12 @@ pub struct Session {
     pub query: String,
     pub reveal: bool,
     pub toast: Option<SharedString>,
+    /// 17/12/2026: a server installed or an organization moved, its log at the bottom.
+    pub job: Option<crate::screens::job::Job>,
+    /// 17/12/2026: the copies, in my accounts, of organization tasks given to me (kept in my
+    /// vault, never in the shared task).
+    pub task_copies:
+        std::collections::BTreeMap<cleis_core::TaskId, cleis_core::outside::OutsideRef>,
     /// D-296: the Stack folder's rounds of writing.
     pub stack: crate::stack_dir::StackState,
     /// Members of the old Admin role already asked to become Super Admin this session
@@ -334,6 +340,8 @@ pub struct Session {
     pub toast_tone: Option<(SharedString, bool)>,
     /// Mockup 86: the organizations a Sync server asked for, told "Server synced" once done.
     pub server_sync_wanted: std::collections::BTreeSet<String>,
+    /// 17/12/2026: the calendars' reading asked by hand, told when done (`outlook::Told`).
+    pub told: crate::outlook::Told,
     /// A trackpad's pixels over the tabs, added up to a step.
     pub tab_wheel: f32,
     /// The everyone's spaces (contacts folders, calendar) given to a member this session.
@@ -1986,6 +1994,11 @@ impl CleisApp {
                 }),
             ];
         let contact_trash = vault.trashed_contacts().unwrap_or_default();
+        let task_copies = vault
+            .org_setting(crate::outlook::TASK_COPIES)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         let mut s = Session {
             vault,
             entries,
@@ -2000,6 +2013,7 @@ impl CleisApp {
             add_phone: None,
             toast_tone: None,
             server_sync_wanted: Default::default(),
+            told: Default::default(),
             tab_wheel: 0.,
             contact_trash,
             undo_records: vec![],
@@ -2016,6 +2030,8 @@ impl CleisApp {
             query: String::new(),
             reveal: false,
             toast: None,
+            job: None,
+            task_copies,
             stack: Default::default(),
             promoted: Default::default(),
             backup_failed: None,

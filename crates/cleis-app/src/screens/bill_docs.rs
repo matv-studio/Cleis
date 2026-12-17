@@ -1211,6 +1211,7 @@ pub fn quotes(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .id("bill-quotes")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(12.))
                 .child(list),
             t,
@@ -1431,6 +1432,7 @@ fn add_menu(s: &Session, id: DocId, t: &Tokens, cx: &mut Context<CleisApp>) -> A
         .w(px(330.))
         .max_h(px(420.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .occlude()
         .child(div().p(px(4.)).child(field_box(
             s,
@@ -2250,6 +2252,7 @@ pub fn quote_page(s: &Session, id: DocId, t: &Tokens, cx: &mut Context<CleisApp>
                     .id("bill-quote")
                     .flex_1()
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .p(px(24.))
                     .child(doc),
                 t,
@@ -2427,6 +2430,7 @@ pub fn invoices(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .id("bill-invoices")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(12.))
                 .child(rows),
             t,
@@ -2852,6 +2856,7 @@ fn invoice_detail(s: &Session, i: &Invoice, t: &Tokens, cx: &mut Context<CleisAp
                 .id("binv-detail")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(body),
             t,
             cx,
@@ -3076,6 +3081,7 @@ pub fn purchases(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .id("bill-buys")
                 .flex_1()
                 .overflow_y_scroll()
+        .restrict_scroll_to_axis()
                 .p(px(12.))
                 .child(rows)
                 .when(list.is_empty(), |d| {
@@ -3176,6 +3182,7 @@ fn purchase_panel(
                 .id("bbuy-panel")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(14.))
                 .flex()
                 .flex_col()

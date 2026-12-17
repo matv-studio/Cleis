@@ -455,6 +455,7 @@ pub fn list(s: &Session, pick: Pick, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                 .id("bill-projects-body")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(12.))
                 .flex()
                 .flex_col()
@@ -665,6 +666,7 @@ pub fn cockpit(s: &Session, page: PageId, t: &Tokens, cx: &mut Context<CleisApp>
                 .id("bill-cockpit")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .p(px(20.))
                 .child(crate::ui::tab_in(
                     format!("bpt-{tab:?}"),
@@ -1790,6 +1792,7 @@ pub fn work_rows(
         .min_w(px(220.))
         .max_h(px(320.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .occlude();
     for (i, a) in std::iter::once(None)
         .chain(r.activities.iter().map(Some))

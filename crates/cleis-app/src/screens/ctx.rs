@@ -105,7 +105,8 @@ pub struct CtxMenu {
 const ROW: f32 = 28.;
 const SEP: f32 = 9.;
 const PAD: f32 = 4.;
-const WIDTH: f32 = 240.;
+/// 17/12/2026: 270 (was 240): « Copier le mot de passe  Ctrl+Shift+C » whole in French.
+const WIDTH: f32 = 270.;
 
 fn tip(
     text: &'static str,
@@ -3216,7 +3217,8 @@ fn icon_grid(sp: &cleis_store::SpaceInfo, t: &Tokens, cx: &mut Context<CleisApp>
         .gap(px(4.))
         .w(px(32. * 6. + 4. * 5.))
         .max_h(px(260.))
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis();
     for name in crate::ui::cleis_icons().iter().copied() {
         let on = name == current;
         let mut label = name.to_owned();

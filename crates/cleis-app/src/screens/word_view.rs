@@ -326,6 +326,7 @@ pub fn body(
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .overflow_x_scroll()
             .py(px(24.))
             .child(div().min_w_full().flex().justify_center().child(page)),

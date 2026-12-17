@@ -404,6 +404,7 @@ pub fn group_dialog(
         .flex_col()
         .max_h(px(240.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .border_1()
         .border_color(t.line)
         .rounded(RADIUS_MD);

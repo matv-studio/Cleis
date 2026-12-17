@@ -2257,12 +2257,13 @@ pub fn space_part(t: &Tokens, active: bool) -> Div {
         .p(px(3.))
         .rounded(RADIUS_LG)
         .border_1()
+        // 17/12/2026: shade and edge 25 % lighter than mockup 87a (user's request).
         .border_color(if active {
-            t.line
+            t.line.opacity(0.75)
         } else {
             gpui_kit::Hsla::transparent_black()
         })
-        .when(active, |d| d.bg(t.text.opacity(0.04)))
+        .when(active, |d| d.bg(t.text.opacity(0.03)))
 }
 
 /// Mockup 87a: the line between two parts of a side panel, 12 px clear above and below.
@@ -2806,6 +2807,7 @@ pub fn tool_frame(
                 .flex_none()
                 .h_full()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .bg(t.surface)
                 .border_r_1()
                 .border_color(t.line)
@@ -2822,6 +2824,7 @@ pub fn tool_frame(
                 .id(id)
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .px(px(32.))
                 .py(px(24.))
                 .child(

@@ -1140,6 +1140,7 @@ fn picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEleme
                     .p(px(0.))
                     .max_h(px(560.))
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .child(
                         div()
                             .px(px(12.))
@@ -1193,6 +1194,7 @@ pub fn team_view(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col();
     // Heading: the days.
@@ -2252,6 +2254,7 @@ fn bell_panel(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .p(px(0.))
                 .max_h(px(620.))
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(
                     div()
                         .px(px(14.))

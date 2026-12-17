@@ -307,6 +307,7 @@ pub fn security_screen(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(
                     ui::group(t)
                         .child(

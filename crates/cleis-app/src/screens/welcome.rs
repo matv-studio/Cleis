@@ -184,11 +184,11 @@ fn restore_card(r: &Restore, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         }
         None => value_box(t)
             .text_color(t.text_faint)
-            .child(match (&r.dir, r.provider) {
+            .child(tr(match (&r.dir, r.provider) {
                 (Some(_), _) => "No Cleis vault in this folder",
                 (None, Some(_)) => "Choose the folder",
                 (None, None) => "Choose where it is",
-            }),
+            })),
     };
     let busy = r.busy;
     div()

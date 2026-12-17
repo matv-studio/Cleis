@@ -2729,6 +2729,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
+                        .restrict_scroll_to_axis()
                         .track_scroll(&h)
                         .child(
                             div()
@@ -2909,6 +2910,7 @@ fn cal_results(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .id("calfound-list")
                 .flex_1()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .child(list)
                 .when(n == 0, |d| {
                     d.child(
@@ -3427,6 +3429,7 @@ fn day_list(
         .id("day-list-body")
         .max_h(px(440.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .p(px(8.))
         .flex()
         .flex_col()
@@ -4329,6 +4332,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             )
             .h_full()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .p(px(4.))
             .flex()
             .flex_col()
@@ -4475,6 +4479,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         .id("cal-untimed")
                         .max_h(px(118.))
                         .overflow_y_scroll()
+                        .restrict_scroll_to_axis()
                         .child(untimed_row),
                 ),
             ))
@@ -4557,6 +4562,7 @@ fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> 
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .track_scroll(&handle)
             .child(div().h(px(24. * hour_h())).flex().child(labels).child(cols))
             .test_support(),
@@ -4982,6 +4988,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
         .flex()
         .flex_col()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .track_scroll(&s.scrolls.handle(MONTH_KEYS[at_pane]));
     let weeks: Vec<&[i64]> = days.chunks(per_week).collect();
     let rows = weeks.len();
@@ -5040,11 +5047,34 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .saturating_sub(TOP);
             singles as f32 * (TALL_H + 3.) + marks_n as f32 * 27.
         };
-        let busiest = w.iter().map(|d| day_need(*d)).fold(0., f32::max);
+        // The same day in thin cards (the "+N" counts from there).
+        let thin_need = |day: i64| -> f32 {
+            let singles = on_day(&sh, day).into_iter().filter(|i| !i.long()).count();
+            let marks_n = all
+                .iter()
+                .filter(|x| x.day == day)
+                .count()
+                .saturating_sub(TOP);
+            (singles + marks_n) as f32 * 27.
+        };
         // D-184, 03/12/2026: full cards over several days whenever the week has the room for
-        // them and the days' full cards (it kept a full card's room even for an empty week,
-        // and went thin when there was no need).
-        let tall_lanes = lanes_h > 0 && lanes_h as f32 * (LANE_TALL - 28.) + busiest <= 26. + extra;
+        // them (it kept a full card's room even for an empty week, and went thin when there
+        // was no need). 17/12/2026 (user's request): a day already in thin cards no longer
+        // keeps them thin; only a day they would turn thin, or one they would cut ("+N").
+        let delta = lanes_h as f32 * (LANE_TALL - 28.);
+        let room = 26. + extra;
+        let tall_lanes = lanes_h > 0
+            && w.iter().all(|d| {
+                let (full, thin) = (day_need(*d), thin_need(*d));
+                if full <= room {
+                    full + delta <= room
+                } else if thin > room {
+                    // Already cut: still a card and its "+N" under the taller band.
+                    room - delta >= 3. * 27.
+                } else {
+                    thin + delta <= room
+                }
+            });
         let extra = if tall_lanes {
             extra - lanes_h as f32 * (LANE_TALL - 28.)
         } else {
@@ -5439,6 +5469,7 @@ fn my_tasks(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEle
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col();
     let groups = task_groups(s);
@@ -5873,6 +5904,7 @@ fn task_detail(
         .flex()
         .flex_col()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .child(
             div()
                 .p(px(14.))
@@ -6624,6 +6656,7 @@ fn event_detail(
         .flex()
         .flex_col()
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .child(
             div()
                 .p(px(14.))
@@ -7268,7 +7301,8 @@ pub fn new_button(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl I
                     menu_box(t)
                         .relative()
                         .min_w(px(0.))
-                        .w(px(132.))
+                        // 17/12/2026: « Événement  E » whole in French.
+                        .w(px(156.))
                         .child(item(
                             "new-event",
                             "calendar",
@@ -7727,6 +7761,7 @@ pub fn form_dialog(
                     .id("project-menu-list")
                     .max_h(px(280.))
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .flex()
                     .flex_col();
                 m = m.child(div().p(px(4.)).child(crate::ui::search_box(
@@ -8235,6 +8270,7 @@ pub fn form_dialog(
             .id("form-subtasks")
             .max_h(px(5. * 34.))
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .flex()
             .flex_col();
         for (i, st) in f.subtasks.iter().enumerate() {
@@ -9329,10 +9365,17 @@ impl CleisApp {
                   cx: &mut Context<CleisApp>| {
                 let pressed = matches!(ev, InputEvent::PressEnter { .. });
                 if (pressed && enter) || matches!(ev, InputEvent::Blur) {
+                    if pressed {
+                        // 17/12/2026: Enter ends the editing, as ✓ does (the card went on
+                        // showing its boxes).
+                        this.commit_line(Some(window), cx);
+                    }
                     this.commit_detail_text(cx);
                     if pressed && let Some(s) = this.session() {
+                        s.agenda.card_editing = None;
                         let f = s.main_focus.clone();
                         window.focus(&f, cx);
+                        cx.notify();
                     }
                 }
             }
@@ -10591,6 +10634,24 @@ impl CleisApp {
             })
         {
             self.commit_line(Some(window), cx);
+            // 17/12/2026: and the card leaves its editing, as with ✓.
+            if let Some(s) = self.session() {
+                s.agenda.card_editing = None;
+            }
+            cx.notify();
+            return true;
+        }
+        // 17/12/2026: Enter on a card being edited (nothing typed in it) ends the editing.
+        if key == "enter"
+            && self.session().is_some_and(|s| {
+                s.tab == crate::app::Tab::Calendar && s.agenda.card_editing.is_some()
+            })
+        {
+            self.commit_detail_text(cx);
+            if let Some(s) = self.session() {
+                s.agenda.card_editing = None;
+            }
+            cx.notify();
             return true;
         }
         // 16/12/2026 (user's request): Tab goes from Planning to Team and back.

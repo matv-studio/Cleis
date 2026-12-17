@@ -266,7 +266,14 @@ impl CleisApp {
         let Some(m) = all(s).into_iter().find(|m| m.id == id) else {
             return;
         };
-        if !m.contacts_on || s.mailbox.accounts_busy.contains(id) {
+        if !m.contacts_on {
+            return;
+        }
+        // 17/12/2026: asked by hand, its outcome told (with the calendars').
+        if s.told.asked {
+            s.told.pending.insert(format!("contacts:{id}"));
+        }
+        if s.mailbox.accounts_busy.contains(id) {
             return;
         }
         s.mailbox.accounts_busy.insert(id.to_owned());
@@ -358,6 +365,13 @@ impl CleisApp {
     fn account_contacts_failed(&mut self, id: &str, err: String, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         s.mailbox.accounts_busy.remove(id);
+        let label = all(s)
+            .into_iter()
+            .find(|m| m.id == id)
+            .map(|m| m.account)
+            .unwrap_or_default();
+        crate::outlook::told_done(self, &format!("contacts:{id}"), &label, Some(err.clone()));
+        let Some(s) = self.session() else { return };
         if let Some(mut m) = all(s).into_iter().find(|m| m.id == id) {
             m.last_error = Some(err);
             m.last_at = cleis_core::now();
@@ -377,6 +391,7 @@ impl CleisApp {
             Ok(x) => x,
             Err(e) => return self.account_contacts_failed(id, e, cx),
         };
+        crate::outlook::told_done(self, &format!("contacts:{id}"), &m.account, None);
         let Some(s) = self.session() else { return };
         s.mailbox.accounts_busy.remove(id);
         let at = cleis_core::now();

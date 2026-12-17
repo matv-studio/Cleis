@@ -495,6 +495,8 @@ pub fn render(
                 ))
                 // Mockup 67b: the server's update, its log at the bottom.
                 .children(super::sending::update_panel(s, &t, cx))
+                // 17/12/2026: an installation or a move, its log the same way.
+                .children(super::job::panel(s, &t, cx))
                 // The stage's corners over what reaches them (08/12/2026: square corners showed
                 // past the rounded frame).
                 .child(crate::ui::corner_caps(10., t.chrome, t.stage_line))
@@ -600,7 +602,10 @@ pub fn render(
         .when_some(super::shared_sync::choose_dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-shared-choose", dlg))
         })
-        .when_some(update_dialog, |d, dlg| d.child(dlg))
+        // 17/12/2026: above what the Vault draws late (its deferred bars and menus).
+        .when_some(update_dialog, |d, dlg| {
+            d.child(gpui_kit::deferred(dlg).with_priority(4))
+        })
         .when_some(other_vault, |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-other-vault", dlg))
         })
@@ -1366,7 +1371,8 @@ fn col_width(c: &ColumnDef) -> Option<f32> {
         "username" | "notes" => None,
         "password" => Some(116.),
         "totp" => Some(100.),
-        "subscription" => Some(120.),
+        // 17/12/2026: « À renouveler » whole in French.
+        "subscription" => Some(132.),
         "price" => Some(128.),
         "licenses" => Some(72.),
         "yearly_cost" => Some(100.),
@@ -1423,7 +1429,10 @@ fn cell_box(c: &ColumnDef, w: Option<f32>) -> Div {
 /// Columns never narrowed (D-183): amounts and the 2FA code, unreadable when cut; dates too
 /// (audit of 09/12, point 13: « Jan 23, 2… » with the inspector open).
 fn keeps_width(c: &ColumnDef) -> bool {
-    is_num(c) || c.id.0 == "totp" || matches!(c.kind, cleis_core::column::ColumnKind::Date)
+    is_num(c)
+        || c.id.0 == "totp"
+        || c.id.0 == "subscription"
+        || matches!(c.kind, cleis_core::column::ColumnKind::Date)
 }
 
 /// The narrowest an amount's column gets: its whole width.
@@ -2129,6 +2138,7 @@ fn vault_cards(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .on_click(cx.listener(|this, _, _, cx| this.deselect(cx)))
                 .on_mouse_down(
                     gpui_kit::MouseButton::Right,
@@ -2568,6 +2578,10 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
         ),
     )
     .track_scroll(&s.scrolls.list)
+    .map(|mut l| {
+        l.style().restrict_scroll_to_axis = Some(true);
+        l
+    })
     .flex_1();
     let center = div()
         .flex_1()

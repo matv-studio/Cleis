@@ -342,7 +342,7 @@ pub fn tasks_row(
                         let a = a.clone();
                         this.calendar_prefs_with(move |p| set_tasks(p, pv, &a, !on), cx);
                         if !this.demo {
-                            crate::outlook::read_accounts(this, cx);
+                            crate::outlook::read_accounts_told(this, cx);
                         }
                     }))
                     .test_support(),
@@ -788,9 +788,20 @@ fn card_view(
             super::agenda::seg_button(id, t, label, now == m)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let a = a.clone();
-                    this.calendar_prefs_with(move |p| set_mode(p, pv, &a, m), cx);
+                    // 17/12/2026 (user's request): turned to "Read and write", its Tasks on
+                    // (unless another account's calendar takes them already).
+                    this.calendar_prefs_with(
+                        move |p| {
+                            if m == Mode::Write && mode(p, pv, &a) != Mode::Write {
+                                write_fully(p, pv, &a);
+                            } else {
+                                set_mode(p, pv, &a, m)
+                            }
+                        },
+                        cx,
+                    );
                     if !this.demo {
-                        crate::outlook::read_accounts(this, cx);
+                        crate::outlook::read_accounts_told(this, cx);
                     }
                 }))
                 .test_support(),

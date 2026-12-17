@@ -1,5 +1,20 @@
 # Cleis — état
 
+## 17/12/2026 après-midi — après la 0.5.2 (D-298)
+
+- 0.5.2 construite (brouillon), Seamline 0.5.2 publiée complète (Build de GitHub).
+- Retours de 15:14 à 15:34 corrigés (D-298), Seamline 0.5.3 préparée (S-10). Demande de 15:34 :
+  la version Windows seule construite pour essai avant tout commit.
+- 16:13 : déplacement vers un serveur Windows en « Step 1 failed » : l'exe de
+  Seamline 0.5.2 demande `VCRUNTIME140.dll` (Seamline S-11 : 0.5.3 en `crt-static`) ; le script
+  note le code de sortie. Contournement : vc_redist.x64 sur la machine. Demande de 16:13 : plus
+  de build avant la fin des tâches en cours.
+- 16:23-16:35 : tâches « Disponible » dans Teams, Entrée qui referme l'édition d'une carte,
+  retour visuel des synchros manuelles (comptes, liens, contacts, boîte), bande du mois en
+  large quand la place le permet (option 3 gardée par jour) ; captures FR relues en entier.
+- Reste : porter dans Reelin l'archive apportée (S-10) et le journal des installations ; textes
+  FR qui débordent (captures FR relues) ; téléphone.
+
 ## 17/12/2026 matin — lot 87 (D-296)
 
 - Fait et poussé : boîte des usages avant la connexion d'un compte, interrupteur Tasks et ⟳

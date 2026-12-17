@@ -30,6 +30,7 @@ pub mod health;
 pub mod ics_import;
 pub mod import;
 pub mod inspector;
+pub mod job;
 pub mod keys;
 pub mod lib_blocks;
 pub mod lib_files;
