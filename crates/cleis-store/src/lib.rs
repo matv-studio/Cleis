@@ -154,6 +154,8 @@ pub struct Vault {
     home: SpaceId,
     /// D-296: where the pieces of the Library's files are kept, out of the vault file.
     blob_dir: Option<std::path::PathBuf>,
+    /// S-13: organizations kept in memory only (their keys, as `org` of their spaces).
+    volatile: std::collections::BTreeSet<String>,
 }
 
 fn configure(conn: &Connection) -> Result<()> {
@@ -164,6 +166,9 @@ fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     Ok(())
 }
+
+/// The vault file and the organizations kept in memory (S-13).
+pub(crate) const DBS: [&str; 2] = ["main", "vol"];
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT;
@@ -186,6 +191,50 @@ CREATE TABLE records (
 CREATE INDEX records_space ON records(space, kind);
 CREATE TABLE settings (key TEXT PRIMARY KEY, sealed BLOB NOT NULL) STRICT;
 ";
+
+/// 0.5.3 (mockup 91, S-13): the spaces of an organization reached on a server live in memory
+/// only (`vol`, attached to the vault's connection), never in the file. Reads see both through
+/// temporary views of the same names (`records`, `spaces`, `purged`, `merges`); writes name
+/// their schema (`main.` or `vol.`, [`Vault::sch`]). Idempotent (a vault locked and unlocked
+/// keeps its connection).
+fn attach_volatile(conn: &Connection) -> Result<()> {
+    let there: bool = conn
+        .prepare("SELECT 1 FROM pragma_database_list WHERE name = 'vol'")?
+        .exists([])?;
+    if !there {
+        conn.execute_batch(
+            "ATTACH DATABASE ':memory:' AS vol;
+             CREATE TABLE vol.spaces (id TEXT PRIMARY KEY, wrapped_key BLOB NOT NULL,
+               sealed BLOB NOT NULL, rev INTEGER NOT NULL DEFAULT 1,
+               changed INTEGER NOT NULL DEFAULT 0, org TEXT, key_gen INTEGER NOT NULL DEFAULT 1) STRICT;
+             CREATE TABLE vol.records (kind TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL,
+               sealed BLOB NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL, deleted INTEGER,
+               changed INTEGER NOT NULL DEFAULT 0, pushed INTEGER NOT NULL DEFAULT 0,
+               PRIMARY KEY (kind, id)) STRICT;
+             CREATE INDEX vol.records_space ON records(space, kind);
+             CREATE TABLE vol.purged (kind TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL,
+               space TEXT, sent INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (kind, id)) STRICT;
+             CREATE TABLE vol.merges (kind TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL,
+               sealed BLOB NOT NULL, at INTEGER NOT NULL) STRICT;
+             CREATE TABLE vol.cursors (org TEXT PRIMARY KEY, seq INTEGER NOT NULL) STRICT;",
+        )?;
+    }
+    conn.execute_batch(
+        "CREATE TEMP VIEW IF NOT EXISTS spaces AS
+           SELECT rowid AS ord, id, wrapped_key, sealed, rev, changed, org, key_gen FROM main.spaces
+           UNION ALL SELECT rowid + 1000000000000, id, wrapped_key, sealed, rev, changed, org, key_gen FROM vol.spaces;
+         CREATE TEMP VIEW IF NOT EXISTS records AS
+           SELECT kind, id, space, sealed, rev, updated, deleted, changed, pushed FROM main.records
+           UNION ALL SELECT kind, id, space, sealed, rev, updated, deleted, changed, pushed FROM vol.records;
+         CREATE TEMP VIEW IF NOT EXISTS purged AS
+           SELECT kind, id, at, space, sent FROM main.purged
+           UNION ALL SELECT kind, id, at, space, sent FROM vol.purged;
+         CREATE TEMP VIEW IF NOT EXISTS merges AS
+           SELECT kind, id, space, sealed, at FROM main.merges
+           UNION ALL SELECT kind, id, space, sealed, at FROM vol.merges;",
+    )?;
+    Ok(())
+}
 
 /// Columns and table added for sync (25/11/2026): when each row last changed on any device, and
 /// records erased for good, so a merge neither brings them back nor loses them. Idempotent.
@@ -377,6 +426,7 @@ impl Vault {
         cleanup(&tmp);
         let conn = Connection::open(path)?;
         configure(&conn)?;
+        attach_volatile(&conn)?;
         v.conn = conn;
         Ok(v)
     }
@@ -386,6 +436,7 @@ impl Vault {
         configure(&conn)?;
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
+        attach_volatile(&conn)?;
         let salt: [u8; 16] = random_bytes()?;
         meta_set(&conn, "format", &FORMAT.to_be_bytes())?;
         meta_set(&conn, "kdf", &serde_json::to_vec(&kdf)?)?;
@@ -399,6 +450,7 @@ impl Vault {
             space_keys: BTreeMap::new(),
             home: SpaceId::new(),
             blob_dir: None,
+            volatile: Default::default(),
         };
         v.seal_account(password, &salt, kdf)?;
         let home = v.create_space(
@@ -520,7 +572,7 @@ impl Vault {
             &serde_json::to_vec(&info)?,
         )?;
         self.conn.execute(
-            "INSERT INTO spaces(id, wrapped_key, sealed, changed) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO main.spaces(id, wrapped_key, sealed, changed) VALUES (?1, ?2, ?3, ?4)",
             params![id.to_string(), wrapped, sealed, now_ms()],
         )?;
         self.space_keys.insert(id, key);
@@ -564,17 +616,21 @@ impl Vault {
             &aad("space", &id.to_string(), &id),
             &serde_json::to_vec(&info)?,
         )?;
-        self.conn.execute(
-            "UPDATE spaces SET sealed = ?2, rev = rev + 1, changed = ?3 WHERE id = ?1",
-            params![id.to_string(), sealed, now_ms()],
-        )?;
+        for db in DBS {
+            self.conn.execute(
+                &format!(
+                    "UPDATE {db}.spaces SET sealed = ?2, rev = rev + 1, changed = ?3 WHERE id = ?1"
+                ),
+                params![id.to_string(), sealed, now_ms()],
+            )?;
+        }
         Ok(())
     }
 
     pub fn spaces(&self) -> Result<Vec<SpaceInfo>> {
         let mut st = self
             .conn
-            .prepare("SELECT id, sealed FROM spaces ORDER BY rowid")?;
+            .prepare("SELECT id, sealed FROM spaces ORDER BY ord")?;
         let rows = st.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
         })?;
@@ -623,17 +679,22 @@ impl Vault {
         plain: &[u8],
     ) -> Result<()> {
         let sealed = seal(self.key(space)?, &aad(kind, id, &space), plain)?;
+        let db = self.sch(space)?;
+        // Moved between this computer and an organization kept in memory: one row, never two.
+        let rev = self.leave_other(db, kind, id)?;
         self.conn.execute(
-            "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES (?1, ?2, ?3, ?4, 1, ?5, NULL, ?6)
+            &format!("INSERT INTO {db}.records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES (?1, ?2, ?3, ?4, ?7, ?5, NULL, ?6)
              ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
-               rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed",
-            params![kind, id, space.to_string(), sealed, updated, now_ms()],
+               rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed"),
+            params![kind, id, space.to_string(), sealed, updated, now_ms(), rev + 1],
         )?;
         // Written again after being erased (Ctrl+Z in the calendar): no longer erased.
-        self.conn.execute(
-            "DELETE FROM purged WHERE kind = ?1 AND id = ?2",
-            params![kind, id],
-        )?;
+        for db in DBS {
+            self.conn.execute(
+                &format!("DELETE FROM {db}.purged WHERE kind = ?1 AND id = ?2"),
+                params![kind, id],
+            )?;
+        }
         Ok(())
     }
 
@@ -667,11 +728,77 @@ impl Vault {
     }
 
     fn soft_delete(&self, kind: &str, id: &str, at: i64) -> Result<bool> {
-        Ok(self.conn.execute("UPDATE records SET deleted = ?3, rev = rev + 1, changed = ?4 WHERE kind = ?1 AND id = ?2 AND deleted IS NULL", params![kind, id, at, now_ms()])? == 1)
+        let mut n = 0;
+        for db in DBS {
+            n += self.conn.execute(&format!("UPDATE {db}.records SET deleted = ?3, rev = rev + 1, changed = ?4 WHERE kind = ?1 AND id = ?2 AND deleted IS NULL"), params![kind, id, at, now_ms()])?;
+        }
+        Ok(n == 1)
     }
 
     fn restore(&self, kind: &str, id: &str) -> Result<bool> {
-        Ok(self.conn.execute("UPDATE records SET deleted = NULL, rev = rev + 1, changed = ?3 WHERE kind = ?1 AND id = ?2 AND deleted IS NOT NULL", params![kind, id, now_ms()])? == 1)
+        let mut n = 0;
+        for db in DBS {
+            n += self.conn.execute(&format!("UPDATE {db}.records SET deleted = NULL, rev = rev + 1, changed = ?3 WHERE kind = ?1 AND id = ?2 AND deleted IS NOT NULL"), params![kind, id, now_ms()])?;
+        }
+        Ok(n == 1)
+    }
+
+    /// Runs `f` with the temporary views of S-13 dropped (a VACUUM replays the file's schema,
+    /// whose unqualified names would meet the views), then puts them back.
+    pub(crate) fn without_views<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        self.conn.execute_batch(
+            "DROP VIEW IF EXISTS temp.spaces; DROP VIEW IF EXISTS temp.records;
+             DROP VIEW IF EXISTS temp.purged; DROP VIEW IF EXISTS temp.merges;",
+        )?;
+        let r = f(&self.conn);
+        attach_volatile(&self.conn)?;
+        r
+    }
+
+    /// The vault file (never what is kept in memory) copied whole to `dest`.
+    pub(crate) fn vacuum_into(&self, dest: &std::path::Path) -> Result<()> {
+        self.without_views(|c| {
+            c.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
+            Ok(())
+        })
+    }
+
+    /// `main` for this computer's spaces, `vol` for those of an organization kept in memory.
+    pub(crate) fn sch(&self, space: SpaceId) -> Result<&'static str> {
+        Ok(if self.is_volatile(space)? {
+            "vol"
+        } else {
+            "main"
+        })
+    }
+
+    /// Whether a space lives in memory only (an organization reached on a server, S-13).
+    pub fn is_volatile(&self, space: SpaceId) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM vol.spaces WHERE id = ?1")?
+            .exists([space.to_string()])?)
+    }
+
+    /// The row `(kind, id)` taken out of the schema other than `db` (a record moved between
+    /// this computer and an organization kept in memory); gives its revision (0: none).
+    fn leave_other(&self, db: &str, kind: &str, id: &str) -> Result<i64> {
+        let other = if db == "vol" { "main" } else { "vol" };
+        let rev: Option<i64> = self
+            .conn
+            .query_row(
+                &format!("SELECT rev FROM {other}.records WHERE kind = ?1 AND id = ?2"),
+                params![kind, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if rev.is_some() {
+            self.conn.execute(
+                &format!("DELETE FROM {other}.records WHERE kind = ?1 AND id = ?2"),
+                params![kind, id],
+            )?;
+        }
+        Ok(rev.unwrap_or(0))
     }
 
     /// Erases a record for good (emptying the trash).
@@ -684,16 +811,23 @@ impl Vault {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let n = self.conn.execute(
-            "DELETE FROM records WHERE kind = ?1 AND id = ?2",
-            params![kind, id],
-        )?;
+        let mut n = 0;
+        for db in DBS {
+            n += self.conn.execute(
+                &format!("DELETE FROM {db}.records WHERE kind = ?1 AND id = ?2"),
+                params![kind, id],
+            )?;
+        }
         // Remembered so a sync does not bring it back from another copy; an organization's
         // erasure waits to be sent to its server.
         let (space, org) = space.unzip();
+        let db = match space.as_deref().and_then(|s| s.parse().ok()) {
+            Some(s) => self.sch(SpaceId(s))?,
+            None => "main",
+        };
         self.conn.execute(
-            "INSERT INTO purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at, space = excluded.space, sent = excluded.sent",
+            &format!("INSERT INTO {db}.purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at, space = excluded.space, sent = excluded.sent"),
             params![kind, id, now_ms(), space, !org.unwrap_or(false)],
         )?;
         Ok(n == 1)
@@ -763,8 +897,10 @@ impl Vault {
             "SELECT id, space, sealed FROM merges WHERE kind = 'page' ORDER BY at",
             "page",
         )?;
-        self.conn
-            .execute("DELETE FROM merges WHERE kind = 'page'", [])?;
+        for db in DBS {
+            self.conn
+                .execute(&format!("DELETE FROM {db}.merges WHERE kind = 'page'"), [])?;
+        }
         Ok(out)
     }
 
@@ -790,8 +926,12 @@ impl Vault {
                 out.push(l);
             }
         }
-        self.conn
-            .execute("DELETE FROM merges WHERE kind = 'clabel'", [])?;
+        for db in DBS {
+            self.conn.execute(
+                &format!("DELETE FROM {db}.merges WHERE kind = 'clabel'"),
+                [],
+            )?;
+        }
         Ok(out)
     }
 
@@ -845,24 +985,29 @@ impl Vault {
         sealed: &[u8],
     ) -> Result<()> {
         let id = blob_id(file, n);
-        // D-296: the piece in the Stack folder, its row without bytes.
+        let db = self.sch(space)?;
+        // D-296: the piece in the Stack folder, its row without bytes (never for an
+        // organization kept in memory, S-13).
         let sealed: &[u8] = match &self.blob_dir {
-            Some(dir) => {
+            Some(dir) if db == "main" => {
                 Self::write_piece(dir, &id, sealed)?;
                 &[]
             }
-            None => sealed,
+            _ => sealed,
         };
+        self.leave_other(db, "blob", &id)?;
         self.conn.execute(
-            "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?5)
+            &format!("INSERT INTO {db}.records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?5)
              ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
-               rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed",
+               rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed"),
             params![id, space.to_string(), sealed, cleis_core::now(), now_ms()],
         )?;
-        self.conn.execute(
-            "DELETE FROM purged WHERE kind = 'blob' AND id = ?1",
-            params![id],
-        )?;
+        for db in DBS {
+            self.conn.execute(
+                &format!("DELETE FROM {db}.purged WHERE kind = 'blob' AND id = ?1"),
+                params![id],
+            )?;
+        }
         Ok(())
     }
     /// A piece as kept: its space and its sealed bytes (`None` when it has not come yet).
@@ -1098,7 +1243,7 @@ impl Vault {
             &aad("setting", key, &self.home),
             &serde_json::to_vec(value)?,
         )?;
-        self.conn.execute("INSERT INTO settings(key, sealed, changed) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET sealed = excluded.sealed, changed = excluded.changed", params![key, sealed, now_ms()])?;
+        self.conn.execute("INSERT INTO main.settings(key, sealed, changed) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET sealed = excluded.sealed, changed = excluded.changed", params![key, sealed, now_ms()])?;
         Ok(())
     }
 
@@ -1282,6 +1427,7 @@ impl LockedVault {
         let account = KeyPair::from_secret_bytes(secrets.x25519);
         let signing = SigningKeyPair::from_secret_bytes(secrets.ed25519);
         let home = self.home()?;
+        attach_volatile(&self.conn)?;
         let space_keys = load_space_keys(&self.conn, &account)?;
         Ok(Vault {
             conn: self.conn,
@@ -1290,6 +1436,7 @@ impl LockedVault {
             space_keys,
             home,
             blob_dir: None,
+            volatile: Default::default(),
         })
     }
 }
@@ -1334,14 +1481,14 @@ impl Vault {
             let plain = zeroize::Zeroizing::new(serde_json::to_vec(&v)?);
             let resealed = seal(&new, &aad(kind, rid, &move_to), &plain)?;
             self.conn.execute(
-                "UPDATE records SET space = ?3, sealed = ?4, rev = rev + 1, changed = ?5 WHERE kind = ?1 AND id = ?2",
+                "UPDATE main.records SET space = ?3, sealed = ?4, rev = rev + 1, changed = ?5 WHERE kind = ?1 AND id = ?2",
                 params![kind, rid, move_to.to_string(), resealed, now],
             )?;
         }
         self.conn
-            .execute("DELETE FROM spaces WHERE id = ?1", [id.to_string()])?;
+            .execute("DELETE FROM main.spaces WHERE id = ?1", [id.to_string()])?;
         self.conn.execute(
-            "INSERT INTO purged(kind, id, at) VALUES ('space', ?1, ?2)
+            "INSERT INTO main.purged(kind, id, at) VALUES ('space', ?1, ?2)
              ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at",
             params![id.to_string(), now],
         )?;

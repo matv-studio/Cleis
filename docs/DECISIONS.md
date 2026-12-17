@@ -4262,3 +4262,27 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     dans le coffre (`org_move:<clé>`, `MoveRecord`, `Session::org_moves`), repliée quand tous ont
     basculé, Move… éteint pendant ce temps ; disparaît après la date. Le suivi automatique existe
     depuis la 0.3.4 : aucune version nouvelle n'est demandée aux membres, ni à Seamline.
+
+- **D-299 (17/12/2026, demandes de 21:45, 22:00, 22:14, 22:27 et 22:40 ; maquettes 91 et 92
+  validées) — L'organisation sur son serveur seulement ; verrouillage refait.**
+  - Pourquoi : l'utilisateur ne veut rien de l'organisation sur les ordinateurs des membres
+    (mots de passe, contacts, Stack, rien). Option A : tout est lu sur le serveur.
+  - Acté : une organisation jointe par un serveur (pas un dossier partagé, ni OneDrive / Google
+    Drive) vit dans une base SQLite en mémoire (`vol`), attachée au coffre, vues TEMP qui
+    réunissent `main` et `vol` (Seamline S-13). La 0.5.3 envoie d'abord ce que le serveur n'a
+    pas, puis efface l'organisation du fichier (`screens/leave_disk.rs`, Close éteint tant que ce
+    n'est pas fini). Octets des fichiers à l'ouverture (`/v1/pieces`). Settings › Server › Sync &
+    backups refait (`screens/org_storage.rs`) : This server, Copies elsewhere (le serveur écrit
+    avec les accès donnés à l'ajout de la copie), History.
+  - Verrouillage (maquette 92) : Never / The whole organization / Some tabs, Unlock with, Lock
+    again after (30 s à 1 j, `AccessRule::again_secs`), plus d'inactivité ni d'accès hors ligne.
+    Never ne demande plus rien : au démarrage, une organisation sur serveur sans rien sur le
+    disque n'est jamais demandée par l'ordinateur (le serveur répond `pin_required`). Membres :
+    étiquette Blocked, Unblock.
+  - Calendrier : Split view = ce qui est coché (personnes et groupes) ; clés d'animation et
+    mesures des jours par volet (`in_pane`, `room_of`) ; un élément dessiné il y a moins de
+    1,5 s ne refait pas son fondu (`Flip::lately`). Copies des tâches : `no_task_twice`
+    (adoption par `transactionId`, doublons effacés).
+  - En suspens : l'app téléphone garde encore les organisations sur le disque ; onglet Mail
+    (puce Mail du verrouillage) à venir avec l'onglet.
+

@@ -2146,6 +2146,53 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
                 && e["showAs"] == "free"),
         "the copy names its task, and doesn't make me busy"
     );
+    // 17/12/2026 (user's report: tasks written twice): a copy written by another computer of
+    // mine (or whose answer was lost) is found by its transactionId, never written again, and
+    // two copies of one task are taken back to one.
+    let tx = cleis_app::outlook::task_tx(tid);
+    {
+        let mut evs = st.events.lock().unwrap();
+        let cal = evs.get_mut("cal-a").unwrap();
+        let mut twin = cal
+            .iter()
+            .find(|e| e["transactionId"] == tx.as_str())
+            .unwrap()
+            .clone();
+        twin["id"] = serde_json::json!("twin-copy");
+        cal.push(twin);
+    }
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            if let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == tid) {
+                k.outside = None;
+                k.title = "Send the invoices today".into();
+            }
+            s.task_copies.remove(&tid);
+            s.agenda.task_twice_checked.clear();
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    let copies = |tx: &str| {
+        st.events.lock().unwrap()["cal-a"]
+            .iter()
+            .filter(|e| e["transactionId"] == tx)
+            .map(|e| e["subject"].as_str().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+    until(cx, "one copy, changed", |_| {
+        copies(&tx) == vec!["Send the invoices today".to_owned()]
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(k) = s.agenda.tasks.iter_mut().find(|k| k.id == tid)
+        {
+            k.title = "Send the invoices".into();
+        }
+        cleis_app::outlook::read_outlook(a, cx);
+    });
+    until(cx, "still one copy", |_| {
+        copies(&tx) == vec!["Send the invoices".to_owned()]
+    });
     app.update(cx, |a, cx| {
         a.toggle_task(tid, cx);
         cleis_app::outlook::read_outlook(a, cx);

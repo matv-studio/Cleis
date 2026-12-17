@@ -215,7 +215,12 @@ pub fn page(
                 super::org::server(s, t, cx),
             ];
             if manage {
-                parts.push(super::org::sync_page(s, path, t, cx));
+                // Mockup 91 (S-13): an organization on a server keeps its backups there.
+                if s.org.as_ref().is_some_and(super::org_storage::on_server) {
+                    parts.push(super::org_storage::page(s, t, cx));
+                } else {
+                    parts.push(super::org::sync_page(s, path, t, cx));
+                }
             }
             merged(parts)
         }

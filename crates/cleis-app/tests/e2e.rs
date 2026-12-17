@@ -5481,6 +5481,9 @@ fn organization_sync_page(cx: &mut TestAppContext) {
             panic!()
         };
         cleis_app::demo::org(s);
+        // Mockup 91: an organization on a server shows the server's backups; these local
+        // ones belong to an organization in a shared folder.
+        s.org.as_mut().unwrap().m.address = cleis_app::org::FOLDER.into();
         cleis_app::org::org_backups_dir(&path, &s.org.as_ref().unwrap().m)
     });
     std::fs::create_dir_all(&bdir).unwrap();
@@ -15029,6 +15032,7 @@ fn organization_locks_its_tabs(cx: &mut TestAppContext) {
             library: true,
             contacts: false,
             calendar: true,
+            ..Default::default()
         });
         o.local.access_with = Some(cleis_core::org::AccessWith::Password);
         o.pin = Some(cleis_app::org::prompt_for(&o.local, false));
@@ -15083,7 +15087,7 @@ fn organization_locks_its_tabs(cx: &mut TestAppContext) {
         s.settings_page = "Security policy";
         cx.notify();
     });
-    act(cx, h, |w, cx| w.click("pol-what-1", cx));
+    act(cx, h, |w, cx| w.click("pol-lock-2", cx));
     let tabs = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         s.org
@@ -19802,7 +19806,7 @@ fn settings_open_from_the_gear(cx: &mut TestAppContext) {
 }
 
 /// Mockup 84c: the span in one button with its menu (Day, Work week, Week, Month); Split view
-/// by person (a pane each, a name under People brings its pane to the middle) and by group;
+/// of what the sidebar ticks (a pane each, a name under People brings its pane to the middle);
 /// the hours' scale.
 #[gpui_kit::test]
 fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
@@ -19838,7 +19842,11 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
         w.click("cal-split", cx)
     });
     assert_eq!(prefs(cx).split, "person");
-    assert!(window_has(cx, h, "cal-split-group"), "the menu stays open");
+    assert!(window_has(cx, h, "cal-split"), "the menu stays open");
+    assert!(
+        !window_has(cx, h, "cal-split-group"),
+        "no By person / By group"
+    );
     act(cx, h, |w, cx| w.press("escape", cx));
     let people = prefs(cx).people;
     assert!(window_has(cx, h, "pane-me"));
@@ -19860,7 +19868,7 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
         assert!(s.agenda.solo.is_none(), "not shown alone");
         assert!(f32::from(s.scrolls.handle("cal-split").offset().x) < 0.);
     });
-    // By group: a pane per group ticked.
+    // 17/12/2026: a group ticked in the sidebar gets its pane too, beside the people.
     let groups: Vec<_> = app.read_with(cx, |a, _| match &a.phase {
         Phase::Main(s) => s.agenda.groups.iter().map(|g| g.id).collect(),
         _ => panic!(),
@@ -19874,15 +19882,9 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
             cx,
         )
     });
-    act(cx, h, |w, cx| {
-        w.click("cal-span", cx);
-        w.click("cal-split-group", cx)
-    });
-    act(cx, h, |w, cx| w.press("escape", cx));
-    assert_eq!(prefs(cx).split, "group");
     let g0 = prefs(cx).groups[0];
     assert!(window_has(cx, h, &format!("pane-g-{g0}")));
-    assert!(!window_has(cx, h, "pane-me"));
+    assert!(window_has(cx, h, "pane-me"));
     // The hours' scale: 15 minutes.
     act(cx, h, |w, cx| {
         w.click("cal-span", cx);

@@ -110,6 +110,11 @@ pub struct AgendaUi {
     /// Outside calendars (D-163): those being read, my answers to send, when each link was
     /// last tried, when Outlook was, when my published link was checked and what it holds.
     pub outside_busy: std::collections::BTreeSet<String>,
+    /// 17/12/2026 (user's request): the wheel over the span's button, gathered until it
+    /// makes a step (Day, Week, Month).
+    pub span_wheel: std::rc::Rc<std::cell::Cell<f32>>,
+    /// Accounts whose tasks' calendar was checked once this run for copies written twice.
+    pub task_twice_checked: std::collections::BTreeSet<String>,
     /// Cards picked by Ctrl+click or Shift+click (D-167): (event, task), in the order picked.
     pub several: Vec<(Option<EventId>, Option<TaskId>)>,
     /// Answers to send: (calendar key, event id there, answer).
@@ -254,14 +259,6 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
             .test_support()
     };
     let split = p.split.clone();
-    let by = |id: &'static str, label: &'static str, key: &'static str| {
-        item(id, None, label, split == key)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.calendar_prefs_with(move |p| p.split = key.into(), cx)
-            }))
-            .test_support()
-    };
     let scale = match p.time_scale {
         15 | 30 => p.time_scale,
         _ => 60,
@@ -305,29 +302,24 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
         .child(pick("span-week", "spanWeek", "Week", "week"))
         .child(pick("span-month", "spanMonth", "Month", "month"))
         .when(has_people, |d| {
-            d.child(div().my(px(4.)).h(px(1.)).bg(t.line))
-                .child(
-                    item("cal-split", Some("columns"), "Split view", false)
-                        .child(crate::ui::switch("cal-split-switch", t, !split.is_empty()))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.calendar_prefs_with(
-                                |p| {
-                                    p.split = if p.split.is_empty() {
-                                        "person".into()
-                                    } else {
-                                        String::new()
-                                    }
-                                },
-                                cx,
-                            )
-                        }))
-                        .test_support(),
-                )
-                .when(!split.is_empty(), |d| {
-                    d.child(by("cal-split-person", "By person", "person"))
-                        .child(by("cal-split-group", "By group", "group"))
-                })
+            d.child(div().my(px(4.)).h(px(1.)).bg(t.line)).child(
+                item("cal-split", Some("columns"), "Split view", false)
+                    .child(crate::ui::switch("cal-split-switch", t, !split.is_empty()))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.calendar_prefs_with(
+                            |p| {
+                                p.split = if p.split.is_empty() {
+                                    "person".into()
+                                } else {
+                                    String::new()
+                                }
+                            },
+                            cx,
+                        )
+                    }))
+                    .test_support(),
+            )
         })
         .when(span != "month", |d| {
             d.child(div().my(px(4.)).h(px(1.)).bg(t.line)).child(
@@ -369,6 +361,48 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
                 .child(icon(now.0, 14., t.text_muted))
                 .child(tr(now.1))
                 .child(icon("chevron", 12., t.text_faint))
+                // 17/12/2026 (user's request): the wheel over it goes from Day to Week to
+                // Month and back.
+                .on_scroll({
+                    let acc = s.agenda.span_wheel.clone();
+                    cx.listener(move |this, ev: &gpui_kit::ScrollEvent, window, cx| {
+                        cx.stop_propagation();
+                        let d = ev.delta.pixel_delta(window.line_height());
+                        let d = if d.y != px(0.) { d.y } else { d.x };
+                        let step = if ev.delta.precise() {
+                            let a = acc.get() + f32::from(d);
+                            if a.abs() < 40. {
+                                acc.set(a);
+                                return;
+                            }
+                            acc.set(0.);
+                            a
+                        } else {
+                            f32::from(d)
+                        };
+                        if step == 0. {
+                            return;
+                        }
+                        const SPANS: [&str; 3] = ["day", "week", "month"];
+                        let Some(s) = this.session() else { return };
+                        let now = SPANS
+                            .iter()
+                            .position(|x| *x == s.prefs.calendar.span)
+                            .unwrap_or(1);
+                        // Down (a negative move): the longer span.
+                        let next = if step < 0. {
+                            (now + 1).min(SPANS.len() - 1)
+                        } else {
+                            now.saturating_sub(1)
+                        };
+                        if next == now {
+                            return;
+                        }
+                        s.agenda.span_menu = false;
+                        s.agenda.scale_menu = false;
+                        this.calendar_prefs_with(move |p| p.span = SPANS[next].into(), cx)
+                    })
+                })
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(s) = this.session() {
@@ -544,6 +578,21 @@ const MONTH_KEYS: [&str; PANE_SCROLLS] = [
 
 fn pane_part() -> u8 {
     PANE_AT.with(|p| p.get()).saturating_mul(4)
+}
+
+/// 17/12/2026 (user's report: in Split view, the wheel made the cards slide up and down): an
+/// item shown in two panes had one key, and a day one measure, for all of them; the cards
+/// glided from one pane's place to the other's at every frame. Keys and measures by pane.
+fn in_pane(key: String) -> String {
+    match PANE_AT.with(|p| p.get()) {
+        0 => key,
+        n => format!("p{n}:{key}"),
+    }
+}
+
+/// A day's measure for the pane being drawn (see `in_pane`).
+fn room_of(day: i64) -> i64 {
+    day * 64 + i64::from(PANE_AT.with(|p| p.get()))
 }
 
 /// Height of an hour in Week and Day (mockup 66b), from the hours' scale (mockup 84c): set at
@@ -1327,25 +1376,27 @@ fn pane_people(s: &Session, pane: &Pane) -> (bool, Vec<cleis_core::MemberId>) {
 /// the groups ticked.
 pub fn split_panes(s: &Session) -> Vec<Pane> {
     let p = &s.prefs.calendar;
-    match p.split.as_str() {
-        "person" => std::iter::once(Pane::Me)
-            .chain(
-                p.people
-                    .iter()
-                    .filter(|m| !p.hidden.contains(m))
-                    .filter(|m| super::agenda_org::member(s, **m).is_some())
-                    .map(|m| Pane::Person(*m)),
-            )
-            .collect(),
-        "group" => p
-            .groups
-            .iter()
-            .filter(|g| p.groups_on.contains(g))
-            .filter(|g| s.agenda.groups.iter().any(|x| x.id == **g))
-            .map(|g| Pane::Group(*g))
-            .collect(),
-        _ => vec![],
+    if p.split.is_empty() {
+        return vec![];
     }
+    // 17/12/2026 (user's request): no By person / By group any more; the panes are what the
+    // sidebar ticks, people and groups alike.
+    std::iter::once(Pane::Me)
+        .chain(
+            p.people
+                .iter()
+                .filter(|m| !p.hidden.contains(m))
+                .filter(|m| super::agenda_org::member(s, **m).is_some())
+                .map(|m| Pane::Person(*m)),
+        )
+        .chain(
+            p.groups
+                .iter()
+                .filter(|g| p.groups_on.contains(g))
+                .filter(|g| s.agenda.groups.iter().any(|x| x.id == **g))
+                .map(|g| Pane::Group(*g)),
+        )
+        .collect()
 }
 
 /// Mockup 84c: each person's or group's calendar in a pane of its own, side by side; the row
@@ -4056,7 +4107,7 @@ fn lanes_area(
     for (li, lane) in ls.into_iter().enumerate() {
         for (it, first, count) in lane {
             // A card's edge dragged or the card moved: it stretches or slides there.
-            let key = format!("lane-{}", it.key());
+            let key = in_pane(format!("lane-{}", it.key()));
             let way = s
                 .agenda
                 .moves
@@ -4353,7 +4404,8 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         // the last place a "+N" when the day has more.
         let day_items: Vec<Item> = on_day(&sh, day).into_iter().filter(|i| !i.long()).collect();
         let total = day_items.len();
-        let room = s.agenda.rooms.borrow().get(&day).copied();
+        let room_key = room_of(day);
+        let room = s.agenda.rooms.borrow().get(&room_key).copied();
         let shown_n = match room {
             Some(r) if total > r => r.saturating_sub(1).max(1),
             _ => total,
@@ -4401,8 +4453,8 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     }
                     let fits = fits.max(1);
                     let mut r = rooms.borrow_mut();
-                    if r.get(&day) != Some(&fits) {
-                        r.insert(day, fits);
+                    if r.get(&room_key) != Some(&fits) {
+                        r.insert(room_key, fits);
                         window.refresh();
                     }
                 });
@@ -4423,10 +4475,10 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             if let Some(at) = sh.left_at
                 && sh.leaving.contains(&it.key())
             {
-                s.agenda.flip.leave(&key, at);
+                s.agenda.flip.leave(&in_pane(key.clone()), at);
             }
             inner = inner.child(s.agenda.flip.item(
-                key,
+                in_pane(key),
                 format!("{day}-{rank}"),
                 card(s, t, it, day, whole, cx),
             ));
@@ -5156,7 +5208,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .agenda
                 .month_rooms
                 .borrow()
-                .get(&day)
+                .get(&room_of(day))
                 .copied()
                 .unwrap_or(guessed);
             let shown_n = if total > room {
@@ -5201,6 +5253,7 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                 .inset_0(),
             );
             let rooms = s.agenda.month_rooms.clone();
+            let room_key = room_of(day);
             let lines = shown_n;
             let mut list =
                 div()
@@ -5231,8 +5284,8 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                         }
                         let fits = fits.max(1);
                         let mut r = rooms.borrow_mut();
-                        if r.get(&day) != Some(&fits) {
-                            r.insert(day, fits);
+                        if r.get(&room_key) != Some(&fits) {
+                            r.insert(room_key, fits);
                             window.refresh();
                         }
                     });
@@ -5255,10 +5308,10 @@ fn month(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElemen
                     if let Some(at) = sh.left_at
                         && sh.leaving.contains(&it.key())
                     {
-                        s.agenda.month_flip.leave(&key, at);
+                        s.agenda.month_flip.leave(&in_pane(key.clone()), at);
                     }
                     list = list.child(s.agenda.month_flip.item(
-                        key,
+                        in_pane(key),
                         format!("{day}-{rank}"),
                         card(s, t, it, day, !tall, cx),
                     ));

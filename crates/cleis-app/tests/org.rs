@@ -1216,9 +1216,8 @@ fn organization_pin(cx: &mut TestAppContext) {
 
     // Lea: Security policy › Accessing (mockups 42), on, with a PIN of 4 digits, set.
     act(cx, lh, |w, cx| w.click("set-Security policy", cx));
-    act(cx, lh, |w, cx| w.click("pol-access", cx));
+    act(cx, lh, |w, cx| w.click("pol-lock-1", cx));
     sync(cx, &lea);
-    act(cx, lh, |w, cx| w.click("pol-access-with", cx));
     act(cx, lh, |w, cx| w.click("pol-access-with-1", cx));
     sync(cx, &lea);
     act(cx, lh, |w, cx| w.click("pin-len-0", cx));
@@ -1302,11 +1301,11 @@ fn organization_pin(cx: &mut TestAppContext) {
     assert!(sees_figma(cx));
 
     // D-98: a password in place of the PIN; asked again after 5 minutes without using Cleis.
-    act(cx, lh, |w, cx| w.click("pol-access-with", cx));
     act(cx, lh, |w, cx| w.click("pol-access-with-0", cx));
     sync(cx, &lea);
-    act(cx, lh, |w, cx| w.click("pol-pin-idle", cx));
-    act(cx, lh, |w, cx| w.click("pol-pin-idle-1", cx));
+    // Mockup 92: locked again 30 seconds after it was unlocked.
+    act(cx, lh, |w, cx| w.click("pol-pin-again", cx));
+    act(cx, lh, |w, cx| w.click("pol-pin-again-0", cx));
     sync(cx, &lea);
     act(cx, lh, |w, cx| w.click("pin-set", cx));
     act(cx, lh, |w, cx| {
@@ -1376,10 +1375,11 @@ fn organization_pin(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert!(sees_figma(cx));
-    // Five minutes without using Cleis: asked again, here, without a server's word.
+    // Thirty seconds later: asked again, here, without a server's word.
     hugo.update(cx, |a, cx| {
-        if let Some(s) = a.session() {
-            s.last_activity = std::time::Instant::now() - std::time::Duration::from_secs(301);
+        if let Some(o) = a.session().and_then(|s| s.org.as_mut()) {
+            assert_eq!(o.local.pin_secs, Some(30));
+            o.local.pin_until = Some(cleis_core::now() - 1);
         }
         a.org_idle_check(cx);
     });
@@ -1467,7 +1467,7 @@ fn organization_pin(cx: &mut TestAppContext) {
         }
         panic!("Hugo never saw the lock {}", if on { "on" } else { "off" });
     };
-    act(cx, lh, |w, cx| w.click("pol-access", cx));
+    act(cx, lh, |w, cx| w.click("pol-lock-0", cx));
     hugo_sees_on(cx, false);
     assert!(session(cx, &hugo, |s| s
         .org
@@ -1483,7 +1483,7 @@ fn organization_pin(cx: &mut TestAppContext) {
         a.org_idle_check(cx);
     });
     assert!(sees_figma(cx), "off: no idle lock either");
-    act(cx, lh, |w, cx| w.click("pol-access", cx));
+    act(cx, lh, |w, cx| w.click("pol-lock-1", cx));
     hugo_sees_on(cx, true);
     assert!(session(cx, &hugo, |s| s
         .org
@@ -1689,9 +1689,8 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
     // D-98: a PIN in a shared folder. Set by Lea (only its digest goes to the folder); Hugo's app
     // checks it and counts wrong ones itself.
     act(cx, lh, |w, cx| w.click("set-Security policy", cx));
-    act(cx, lh, |w, cx| w.click("pol-access", cx));
+    act(cx, lh, |w, cx| w.click("pol-lock-1", cx));
     sync(cx, &lea);
-    act(cx, lh, |w, cx| w.click("pol-access-with", cx));
     act(cx, lh, |w, cx| w.click("pol-access-with-1", cx));
     sync(cx, &lea);
     act(cx, lh, |w, cx| w.click("pin-len-0", cx));
@@ -2670,6 +2669,104 @@ fn calendar_published_as_a_link(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("set-publish", cx));
     cx.run_until_parked();
     assert_eq!(get(&token).status, 404);
+}
+
+/// Mockup 91 (S-13): an organization on a server keeps nothing on this computer: its item lives
+/// in memory, the vault file never holds it; Sync & backups asks the server for its data and
+/// makes a backup there (Back up now).
+#[gpui_kit::test]
+fn organization_kept_on_its_server_only(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("srv"));
+    let path = dir.path().join("lea.cleis");
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    first_launch(cx, h, &addr, &code, Some("Lea Martin"));
+    sync(cx, &app);
+    act(cx, h, |w, cx| w.click("new-space", cx));
+    act(cx, h, |w, cx| {
+        w.click("space-name", cx);
+        w.input("General", cx);
+        w.click("space-create", cx);
+    });
+    sync(cx, &app);
+    let key = session(cx, &app, |s| s.org.as_ref().unwrap().m.key());
+    let space = session(cx, &app, |s| {
+        s.org.as_ref().unwrap().state.as_ref().unwrap().spaces[0].id
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            assert!(s.vault.is_volatile_org(&key));
+            s.vault
+                .put_entry(&cleis_core::Entry::new(space, "Example Hosting"))
+                .unwrap();
+        }
+        cx.notify();
+    });
+    sync(cx, &app);
+    let on_disk = || {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.query_row(
+            "SELECT (SELECT count(*) FROM spaces WHERE org IS NOT NULL)
+                  + (SELECT count(*) FROM records r JOIN spaces s ON s.id = r.space WHERE s.org IS NOT NULL)",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        on_disk(),
+        0,
+        "nothing of the organization in the vault file"
+    );
+    session(cx, &app, |s| {
+        assert!(
+            s.vault
+                .entries()
+                .unwrap()
+                .iter()
+                .any(|e| e.name == "Example Hosting")
+        );
+        assert!(!s.vault.org_has_dirty(&key).unwrap(), "sent to the server");
+        assert!(s.leave_disk.is_none(), "nothing to move out");
+    });
+    // Sync & backups: the server's data, Back up now.
+    app.update(cx, |a, cx| a.org_storage_view(cx));
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if session(cx, &app, |s| s.org.as_ref().unwrap().ui.storage.is_some()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    session(cx, &app, |s| {
+        let st = s.org.as_ref().unwrap().ui.storage.clone().unwrap();
+        assert!(st.data_bytes > 0);
+        assert!(st.backups.is_empty());
+    });
+    app.update(cx, |a, cx| a.org_storage_backup(cx));
+    let mut made = 0;
+    for _ in 0..200 {
+        cx.run_until_parked();
+        made = session(cx, &app, |s| {
+            s.org
+                .as_ref()
+                .unwrap()
+                .ui
+                .storage
+                .as_ref()
+                .map_or(0, |st| st.backups.len())
+        });
+        if made > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(made, 1, "a backup made by the server");
+    session(cx, &app, |s| {
+        let b = &s.org.as_ref().unwrap().ui.storage.as_ref().unwrap().backups[0];
+        assert_eq!(b.by.as_deref(), Some("Lea Martin"));
+    });
 }
 
 /// Mockups 58 (D-193): an invitation with every space that is not reserved, its code without

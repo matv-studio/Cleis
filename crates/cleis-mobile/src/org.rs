@@ -299,6 +299,7 @@ impl Job {
                     since: changes.seq,
                     full: std::mem::take(&mut full),
                     full_after: full_after.take(),
+                    ..Default::default()
                 },
             )?;
             let done = ch.full_rest.is_empty()

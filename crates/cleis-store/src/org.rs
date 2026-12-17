@@ -3,6 +3,7 @@
 //! to the personal sync place or backups. The server's copy is the reference: a row changed here
 //! and not yet sent (`changed > pushed`) is kept until the server takes or refuses it.
 
+use crate::DBS;
 use crate::{Result, SpaceInfo, StoreError, Vault, aad, now_ms};
 use cleis_core::SpaceId;
 use cleis_core::org::Row;
@@ -61,7 +62,7 @@ impl Vault {
     pub fn org_spaces(&self, org: &str) -> Result<Vec<(SpaceId, u32)>> {
         let mut st = self
             .conn
-            .prepare("SELECT id, key_gen FROM spaces WHERE org = ?1 ORDER BY rowid")?;
+            .prepare("SELECT id, key_gen FROM spaces WHERE org = ?1 ORDER BY ord")?;
         let rows = st.query_map([org], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?;
         let mut out = vec![];
         for r in rows {
@@ -99,10 +100,16 @@ impl Vault {
     ) -> Result<()> {
         let key = unwrap_key(&self.account, wrapped, id.0.as_bytes())?;
         open_space_info(&key, id, sealed)?;
+        // S-13: an organization reached on a server lives in memory only.
+        let db = if self.volatile.contains(org) {
+            "vol"
+        } else {
+            "main"
+        };
         self.conn.execute(
-            "INSERT INTO spaces(id, wrapped_key, sealed, changed, org, key_gen) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            &format!("INSERT INTO {db}.spaces(id, wrapped_key, sealed, changed, org, key_gen) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(id) DO UPDATE SET wrapped_key = excluded.wrapped_key, sealed = excluded.sealed,
-               org = excluded.org, key_gen = excluded.key_gen",
+               org = excluded.org, key_gen = excluded.key_gen"),
             params![id.to_string(), wrapped, sealed, now_ms(), org, key_gen],
         )?;
         self.space_keys.insert(id, key);
@@ -112,14 +119,24 @@ impl Vault {
     /// Forgets an organization space and everything in it (access removed, organization left).
     pub fn remove_org_space(&mut self, id: SpaceId) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        self.conn
-            .execute("DELETE FROM records WHERE space = ?1", [id.to_string()])?;
-        self.conn
-            .execute("DELETE FROM purged WHERE space = ?1", [id.to_string()])?;
-        self.conn.execute(
-            "DELETE FROM spaces WHERE id = ?1 AND org IS NOT NULL",
-            [id.to_string()],
-        )?;
+        for db in DBS {
+            self.conn.execute(
+                &format!("DELETE FROM {db}.records WHERE space = ?1"),
+                [id.to_string()],
+            )?;
+            self.conn.execute(
+                &format!("DELETE FROM {db}.purged WHERE space = ?1"),
+                [id.to_string()],
+            )?;
+            self.conn.execute(
+                &format!("DELETE FROM {db}.merges WHERE space = ?1"),
+                [id.to_string()],
+            )?;
+            self.conn.execute(
+                &format!("DELETE FROM {db}.spaces WHERE id = ?1 AND org IS NOT NULL"),
+                [id.to_string()],
+            )?;
+        }
         tx.commit()?;
         self.space_keys.remove(&id);
         Ok(())
@@ -201,17 +218,19 @@ impl Vault {
     /// own copy comes back with the next pull), erasures are sent.
     pub fn org_pushed(&self, rows: &[Row], purges: &[(String, String)]) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        for r in rows {
-            self.conn.execute(
-                "UPDATE records SET pushed = ?3 WHERE kind = ?1 AND id = ?2 AND changed = ?3",
-                params![r.kind, r.id, r.changed],
-            )?;
-        }
-        for (k, i) in purges {
-            self.conn.execute(
-                "UPDATE purged SET sent = 1 WHERE kind = ?1 AND id = ?2",
-                params![k, i],
-            )?;
+        for db in DBS {
+            for r in rows {
+                self.conn.execute(
+                    &format!("UPDATE {db}.records SET pushed = ?3 WHERE kind = ?1 AND id = ?2 AND changed = ?3"),
+                    params![r.kind, r.id, r.changed],
+                )?;
+            }
+            for (k, i) in purges {
+                self.conn.execute(
+                    &format!("UPDATE {db}.purged SET sent = 1 WHERE kind = ?1 AND id = ?2"),
+                    params![k, i],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -231,10 +250,12 @@ impl Vault {
                     |r| r.get(0),
                 )
                 .optional()?;
-            self.conn.execute(
-                "DELETE FROM purged WHERE kind = ?1 AND id = ?2",
-                params![k, i],
-            )?;
+            for db in DBS {
+                self.conn.execute(
+                    &format!("DELETE FROM {db}.purged WHERE kind = ?1 AND id = ?2"),
+                    params![k, i],
+                )?;
+            }
             if let Some(s) = space.and_then(|s| s.parse().ok()) {
                 spaces.insert(SpaceId(s));
             }
@@ -260,6 +281,7 @@ impl Vault {
             if gen_here != Some(r.key_gen) || !cleis_core::is_record_kind(&r.kind) {
                 continue;
             }
+            let db = self.sch(r.space)?;
             let local: Option<(i64, i64)> = self
                 .conn
                 .query_row(
@@ -289,7 +311,7 @@ impl Vault {
             {
                 if differs {
                     self.conn.execute(
-                        "INSERT INTO merges(kind, id, space, sealed, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        &format!("INSERT INTO {db}.merges(kind, id, space, sealed, at) VALUES (?1, ?2, ?3, ?4, ?5)"),
                         params![r.kind, r.id, r.space.to_string(), r.sealed, r.changed],
                     )?;
                 }
@@ -297,24 +319,34 @@ impl Vault {
             }
             if differs && let (Some(l), Some((changed, _))) = (&local_sealed, local) {
                 self.conn.execute(
-                    "INSERT INTO merges(kind, id, space, sealed, at) SELECT kind, id, space, ?3, ?4 FROM records WHERE kind = ?1 AND id = ?2",
+                    &format!("INSERT INTO {db}.merges(kind, id, space, sealed, at) SELECT kind, id, space, ?3, ?4 FROM records WHERE kind = ?1 AND id = ?2"),
                     params![r.kind, r.id, l, changed],
                 )?;
             }
+            self.leave_other(db, &r.kind, &r.id)?;
+            // S-13: a piece already opened here keeps its bytes when the server sends it
+            // without them (`lazy_blobs`).
+            let keep = if r.kind == "blob" && r.sealed.is_empty() {
+                ", sealed = CASE WHEN length(excluded.sealed) = 0 THEN records.sealed ELSE excluded.sealed END"
+            } else {
+                ", sealed = excluded.sealed"
+            };
             n += self.conn.execute(
-                "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed, pushed)
+                &format!("INSERT INTO {db}.records(kind, id, space, sealed, rev, updated, deleted, changed, pushed)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
-                 ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
+                 ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space{keep},
                    rev = excluded.rev, updated = excluded.updated, deleted = excluded.deleted,
-                   changed = excluded.changed, pushed = excluded.changed",
+                   changed = excluded.changed, pushed = excluded.changed"),
                 params![r.kind, r.id, r.space.to_string(), r.sealed, r.rev, r.updated, r.deleted, r.changed],
             )?;
         }
         for (k, i) in purged {
-            n += self.conn.execute(
-                "DELETE FROM records WHERE kind = ?1 AND id = ?2",
-                params![k, i],
-            )?;
+            for db in DBS {
+                n += self.conn.execute(
+                    &format!("DELETE FROM {db}.records WHERE kind = ?1 AND id = ?2"),
+                    params![k, i],
+                )?;
+            }
         }
         tx.commit()?;
         // D-296: pieces that came from the server go to the Stack folder.
@@ -360,15 +392,17 @@ impl Vault {
     pub fn org_rekeyed(&mut self, org: &str, r: &Rekeyed) -> Result<()> {
         let wrapped = wrap_for(&r.key, r.space, &self.account.public())?;
         let tx = self.conn.unchecked_transaction()?;
-        self.conn.execute(
-            "UPDATE spaces SET wrapped_key = ?2, sealed = ?3, key_gen = ?4, org = ?5 WHERE id = ?1",
-            params![r.space.to_string(), wrapped, r.sealed, r.key_gen, org],
-        )?;
-        for row in &r.rows {
+        for db in DBS {
             self.conn.execute(
-                "UPDATE records SET sealed = ?3, changed = ?4, pushed = ?4 WHERE kind = ?1 AND id = ?2",
-                params![row.kind, row.id, row.sealed, row.changed],
+                &format!("UPDATE {db}.spaces SET wrapped_key = ?2, sealed = ?3, key_gen = ?4, org = ?5 WHERE id = ?1"),
+                params![r.space.to_string(), wrapped, r.sealed, r.key_gen, org],
             )?;
+            for row in &r.rows {
+                self.conn.execute(
+                    &format!("UPDATE {db}.records SET sealed = ?3, changed = ?4, pushed = ?4 WHERE kind = ?1 AND id = ?2"),
+                    params![row.kind, row.id, row.sealed, row.changed],
+                )?;
+            }
         }
         tx.commit()?;
         self.space_keys.insert(r.space, r.key.clone());
@@ -377,6 +411,15 @@ impl Vault {
 
     /// Sync cursor for an organization (this device only).
     pub fn org_cursor(&self, org: &str) -> Result<u64> {
+        if self.volatile.contains(org) {
+            return Ok(self
+                .conn
+                .query_row("SELECT seq FROM vol.cursors WHERE org = ?1", [org], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .optional()?
+                .unwrap_or(0) as u64);
+        }
         Ok(crate::meta_get(&self.conn, &format!("org_seq:{org}"))?
             .and_then(|b| b.try_into().ok())
             .map(u64::from_be_bytes)
@@ -384,7 +427,112 @@ impl Vault {
     }
 
     pub fn set_org_cursor(&self, org: &str, seq: u64) -> Result<()> {
+        if self.volatile.contains(org) {
+            self.conn.execute(
+                "INSERT INTO vol.cursors(org, seq) VALUES (?1, ?2) ON CONFLICT(org) DO UPDATE SET seq = excluded.seq",
+                params![org, seq as i64],
+            )?;
+            return Ok(());
+        }
         crate::meta_set(&self.conn, &format!("org_seq:{org}"), &seq.to_be_bytes())
+    }
+
+    /// S-13: `org` (reached on a server) is kept in memory only from now on. Its spaces still in
+    /// the vault file stay there until [`Vault::forget_org_here`].
+    pub fn set_volatile(&mut self, org: &str) {
+        self.volatile.insert(org.to_owned());
+    }
+
+    pub fn is_volatile_org(&self, org: &str) -> bool {
+        self.volatile.contains(org)
+    }
+
+    /// How many of `org`'s spaces the vault file still holds (0: nothing of it on disk).
+    pub fn org_spaces_on_disk(&self, org: &str) -> Result<u64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM main.spaces WHERE org = ?1",
+            [org],
+            |r| r.get::<_, i64>(0),
+        )? as u64)
+    }
+
+    /// What of `org` the vault file still holds: (rows, of which not sent to its server yet).
+    pub fn org_on_disk(&self, org: &str) -> Result<(u64, u64)> {
+        Ok(self.conn.query_row(
+            "SELECT count(*), coalesce(sum(r.changed > r.pushed), 0) FROM main.records r
+               JOIN main.spaces s ON s.id = r.space WHERE s.org = ?1",
+            [org],
+            |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+        )?)
+    }
+
+    /// S-13, 0.5.3: everything of `org` erased from the vault file (and its pieces from the
+    /// Stack folder), once its server holds it; the next pull brings it back, in memory. Refused
+    /// while changes are still waiting to be sent. Gives how many rows went.
+    pub fn forget_org_here(&mut self, org: &str) -> Result<u64> {
+        let (rows, unsent) = self.org_on_disk(org)?;
+        let unsent_purges: i64 = self.conn.query_row(
+            "SELECT count(*) FROM main.purged p JOIN main.spaces s ON s.id = p.space WHERE s.org = ?1 AND p.sent = 0",
+            [org],
+            |r| r.get(0),
+        )?;
+        if unsent > 0 || unsent_purges > 0 {
+            return Err(StoreError::Corrupt("changes not sent to the server yet"));
+        }
+        let pieces: Vec<String> = {
+            let mut st = self.conn.prepare(
+                "SELECT r.id FROM main.records r JOIN main.spaces s ON s.id = r.space
+                   WHERE s.org = ?1 AND r.kind = 'blob'",
+            )?;
+            st.query_map([org], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        for t in ["records", "purged", "merges"] {
+            self.conn.execute(
+                &format!("DELETE FROM main.{t} WHERE space IN (SELECT id FROM main.spaces WHERE org = ?1)"),
+                [org],
+            )?;
+        }
+        self.conn
+            .execute("DELETE FROM main.spaces WHERE org = ?1", [org])?;
+        self.conn.execute(
+            "DELETE FROM meta WHERE key = ?1",
+            [format!("org_seq:{org}")],
+        )?;
+        tx.commit()?;
+        for id in &pieces {
+            self.remove_piece(id);
+        }
+        // The freed pages hold nothing any more (secure_delete); the file shrinks.
+        let _ = self.without_views(|c| Ok(c.execute_batch("VACUUM main")?));
+        Ok(rows)
+    }
+
+    /// S-13: the pieces of `file` kept in memory without their bytes (to ask the server for).
+    pub fn pieces_missing(&self, file: cleis_core::PageId, chunks: u32) -> Result<Vec<String>> {
+        let mut out = vec![];
+        let mut st = self.conn.prepare_cached(
+            "SELECT length(sealed) FROM vol.records WHERE kind = 'blob' AND id = ?1",
+        )?;
+        for n in 0..chunks.max(1) {
+            let id = format!("{file}.{n}");
+            let len: Option<i64> = st.query_row([&id], |r| r.get(0)).optional()?;
+            if len == Some(0) {
+                out.push(id);
+            }
+        }
+        Ok(out)
+    }
+
+    /// S-13: a piece's bytes, read from the server when the file is opened (a pull leaves them
+    /// out), kept in memory with its row.
+    pub fn fill_piece(&self, id: &str, sealed: &[u8]) -> Result<()> {
+        self.conn.execute(
+            "UPDATE vol.records SET sealed = ?2 WHERE kind = 'blob' AND id = ?1 AND length(sealed) = 0",
+            params![id, sealed],
+        )?;
+        Ok(())
     }
 
     /// Forgets an organization entirely (left, or removed by its admins).
@@ -396,6 +544,8 @@ impl Vault {
             "DELETE FROM meta WHERE key = ?1",
             [format!("org_seq:{org}")],
         )?;
+        self.conn
+            .execute("DELETE FROM vol.cursors WHERE org = ?1", [org])?;
         Ok(())
     }
 
@@ -472,6 +622,113 @@ mod tests {
         assert_eq!(merged.color("Client"), Some("teal"));
         assert_eq!(merged.color("trade:Gaffer"), Some("orange"));
         assert!(b.take_label_merges().unwrap().is_empty());
+    }
+
+    fn general() -> SpaceInfo {
+        SpaceInfo {
+            id: SpaceId::new(),
+            name: "General".into(),
+            kind: SpaceKind::Organization,
+            mode: EncryptionMode::Standard,
+            for_contacts: false,
+            unfiled: false,
+            icon: None,
+            calendar: false,
+            admin: false,
+            billing: false,
+            app: None,
+        }
+    }
+
+    fn on_disk(path: &std::path::Path) -> (i64, i64) {
+        let c = rusqlite::Connection::open(path).unwrap();
+        let n = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        (
+            n("SELECT count(*) FROM spaces WHERE org IS NOT NULL"),
+            n(
+                "SELECT count(*) FROM records r JOIN spaces s ON s.id = r.space WHERE s.org IS NOT NULL",
+            ),
+        )
+    }
+
+    /// S-13: an organization reached on a server is never written to the vault file; it is
+    /// read, changed, pushed and erased as before, and gone when the vault is opened again.
+    #[test]
+    fn an_organization_kept_in_memory_only() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("a");
+        let mut a = Vault::create(&path, "pw", KdfParams::insecure_for_tests()).unwrap();
+        a.set_volatile("org1");
+        let info = general();
+        a.create_org_space("org1", info.clone()).unwrap();
+        assert!(a.is_volatile(info.id).unwrap());
+        let mine = Entry::new(a.home_space(), "Bank");
+        a.put_entry(&mine).unwrap();
+        let e = Entry::new(info.id, "Figma");
+        a.put_entry(&e).unwrap();
+        assert_eq!(a.entries().unwrap().len(), 2);
+        assert_eq!(on_disk(&path), (0, 0));
+        let dirty = a.org_dirty("org1").unwrap();
+        assert_eq!(dirty.len(), 1);
+        a.org_pushed(&dirty, &[]).unwrap();
+        assert!(!a.org_has_dirty("org1").unwrap());
+        // Moved to the personal vault and back: one row, in the right place.
+        let mut moved = e.clone();
+        moved.space = a.home_space();
+        a.put_entry(&moved).unwrap();
+        assert_eq!(a.entries().unwrap().len(), 2);
+        assert_eq!(on_disk(&path).1, 0);
+        a.put_entry(&e).unwrap();
+        assert_eq!(a.entries().unwrap().len(), 2);
+        // The cursor lives in memory too.
+        a.set_org_cursor("org1", 42).unwrap();
+        assert_eq!(a.org_cursor("org1").unwrap(), 42);
+        // A piece pulled without its bytes keeps those read since.
+        let mut blob = dirty[0].clone();
+        blob.kind = "blob".into();
+        blob.id = "f.0".into();
+        blob.sealed = vec![];
+        a.org_apply(std::slice::from_ref(&blob), &[]).unwrap();
+        a.fill_piece("f.0", b"bytes").unwrap();
+        a.org_apply(std::slice::from_ref(&blob), &[]).unwrap();
+        let held: Vec<u8> = a
+            .conn
+            .query_row("SELECT sealed FROM records WHERE kind = 'blob'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(held, b"bytes");
+        // A copy of the vault file has nothing of it either.
+        let copy = d.path().join("copy");
+        a.copy_to(&copy).unwrap();
+        assert_eq!(on_disk(&copy), (0, 0));
+        let v = LockedVault::open(&path).unwrap();
+        drop(a);
+        let a = v.unlock("pw").unwrap();
+        assert_eq!(a.entries().unwrap().len(), 1);
+    }
+
+    /// 0.5.3: what an organization left in the vault file is erased once its server holds
+    /// everything, never before.
+    #[test]
+    fn an_organization_leaves_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("a");
+        let mut a = Vault::create(&path, "pw", KdfParams::insecure_for_tests()).unwrap();
+        let info = general();
+        a.create_org_space("org1", info.clone()).unwrap();
+        a.put_entry(&Entry::new(info.id, "Figma")).unwrap();
+        a.set_org_cursor("org1", 9).unwrap();
+        assert_eq!(on_disk(&path), (1, 1));
+        assert_eq!(a.org_on_disk("org1").unwrap(), (1, 1));
+        assert!(a.forget_org_here("org1").is_err());
+        let dirty = a.org_dirty("org1").unwrap();
+        a.org_pushed(&dirty, &[]).unwrap();
+        assert_eq!(a.forget_org_here("org1").unwrap(), 1);
+        assert_eq!(on_disk(&path), (0, 0));
+        a.set_volatile("org1");
+        assert_eq!(a.org_cursor("org1").unwrap(), 0);
+        assert!(a.entries().unwrap().is_empty());
     }
 
     #[test]

@@ -210,8 +210,7 @@ impl Vault {
     ) -> Result<()> {
         let tmp = dest.with_extension(format!("part-{}", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
-        self.conn
-            .execute("VACUUM INTO ?1", [tmp.to_string_lossy().as_ref()])?;
+        self.vacuum_into(&tmp)?;
         // Organization spaces live on their server, not in personal copies (D-59).
         let stripped = (|| -> Result<()> {
             let c = Connection::open(&tmp)?;
@@ -472,7 +471,7 @@ impl Vault {
                 .map_err(|_| StoreError::Corrupt("piece space"))?,
         );
         self.conn.execute(
-            "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed)
+            "INSERT INTO main.records(kind, id, space, sealed, rev, updated, deleted, changed)
                VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?4)
              ON CONFLICT(kind, id) DO NOTHING",
             params![id, sid.to_string(), sealed, crate::now_ms()],

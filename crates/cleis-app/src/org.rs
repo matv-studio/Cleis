@@ -94,6 +94,9 @@ pub struct Local {
     pub offline_days: Option<u32>,
     /// The policy's PIN (D-79), as last received: asked again after this many hours.
     pub pin_hours: Option<u32>,
+    /// Mockup 92: the same in seconds (`AccessRule::again`), read before `pin_hours`.
+    #[serde(default)]
+    pub pin_secs: Option<i64>,
     /// Its length, as last received: the boxes shown before the server answers.
     #[serde(default)]
     pub pin_len: Option<u8>,
@@ -459,6 +462,7 @@ pub fn sync_job(
     push: Changes,
     since: u64,
     full: (Vec<SpaceId>, Option<(String, String)>),
+    lazy: bool,
 ) -> Outcome {
     let run = |conn: &mut Conn| -> Result<Outcome, NetError> {
         if conn.client.token.is_none() {
@@ -492,6 +496,8 @@ pub fn sync_job(
                     since: changes.seq,
                     full: std::mem::take(&mut full),
                     full_after: full_after.take(),
+                    // S-13: an organization kept in memory reads its files when opened.
+                    lazy_blobs: lazy,
                 },
             )?;
             let done = ch.full_rest.is_empty()
@@ -827,6 +833,14 @@ impl OrgSession {
     }
 }
 
+/// How long the organization's access stays given on this computer, in seconds (mockup 92).
+pub fn again_of(local: &Local) -> i64 {
+    local
+        .pin_secs
+        .unwrap_or_else(|| i64::from(local.pin_hours.unwrap_or(8).max(1)) * 3600)
+        .max(30)
+}
+
 /// The live wait of an organization (D-192).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Live {
@@ -1008,7 +1022,12 @@ impl CleisApp {
                     .last_ok
                     .is_some_and(|t| cleis_core::now() - t > offline_days * 86_400);
             // D-79, D-98: given here too long ago (or never): asked before the spaces open.
+            // Mockup 92 (17/12/2026, user's report: Never still asked each member once): an
+            // organization on its server keeps nothing here (S-13); the server asks when it
+            // must (`pin_required`), never this computer from what it last knew.
+            let kept_here = m.in_folder() || s.vault.org_spaces_on_disk(&key).is_ok_and(|n| n > 0);
             let pin = (!demo
+                && kept_here
                 && local.pin_hours.is_some()
                 && local.pin_until.is_none_or(|t| cleis_core::now() >= t))
             .then(|| prompt_for(&local, m.in_folder()));
@@ -1709,8 +1728,13 @@ impl CleisApp {
         self.shared_follow(cx);
         self.keep_renewed_sign_in();
         let Some(s) = self.session() else { return };
+        let Some(key) = s.org.as_ref().map(|o| o.m.key()) else {
+            return;
+        };
+        // S-13 (mockup 91): nothing of an organization on a server kept on this computer.
+        crate::screens::leave_disk::before_sync(s, &key);
+        let lazy = s.vault.is_volatile_org(&key);
         let Some(o) = s.org.as_mut() else { return };
-        let key = o.m.key();
         // A space just made, not yet on the server (its request still on its way): its records
         // wait for the next sync, instead of being refused and put back (lot 70, 10/12/2026).
         let known: Option<std::collections::BTreeSet<SpaceId>> = o
@@ -1736,7 +1760,7 @@ impl CleisApp {
         o.last_attempt = Some(cleis_core::now());
         cx.notify();
         let sent = push.clone();
-        let task = cx.background_spawn(async move { sync_job(conn, push, since, full) });
+        let task = cx.background_spawn(async move { sync_job(conn, push, since, full, lazy) });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             this.update(cx, |app, cx| {
@@ -1815,6 +1839,7 @@ impl CleisApp {
                 let was_on = o.local.access_with.is_some();
                 let parts_before = o.local.lock_parts;
                 o.local.pin_hours = asks.then_some(rule.again_hours);
+                o.local.pin_secs = asks.then_some(rule.again());
                 o.local.pin_len = (asks && rule.with == AccessWith::Pin).then_some(rule.length);
                 o.local.access_with = asks.then_some(rule.with);
                 o.local.idle_mins = rule.idle_mins.filter(|_| asks);
@@ -1854,8 +1879,7 @@ impl CleisApp {
                     // The server checked it: given (or not asked) until "Ask again after".
                     let was = o.pin.take().is_some();
                     if was || o.local.pin_until.is_none() {
-                        o.local.pin_until =
-                            Some(cleis_core::now() + i64::from(rule.again_hours.max(1)) * 3600);
+                        o.local.pin_until = Some(cleis_core::now() + rule.again());
                     }
                     was
                 };
@@ -1874,6 +1898,7 @@ impl CleisApp {
                 if s.vault.org_has_dirty(&key).unwrap_or(false) {
                     o.again = true;
                 }
+                let refused_any = !refused.is_empty();
                 // Audit L-1: what the server refused is put back as the server has it.
                 if !refused.is_empty() {
                     let spaces = s.vault.org_refused(&refused).unwrap_or_default();
@@ -1889,6 +1914,8 @@ impl CleisApp {
                     );
                 }
                 apply_state(s, *state, &changes);
+                // S-13 (mockup 91): the move of this organization out of the vault file.
+                crate::screens::leave_disk::after_sync(s, &key, sent.rows.len(), refused_any);
                 // D-101: the profile set in Cleis, sent once to an organization showing another.
                 // 07/12/2026: also without an e-mail in the profile (optional since 27/11:
                 // the organization keeps its own), so a name or photo changed on another
@@ -2037,6 +2064,8 @@ impl CleisApp {
                 if let Some(c) = o.code.as_mut() {
                     c.busy = false;
                 }
+                let key = o.m.key();
+                crate::screens::leave_disk::unreached(s, &key);
             }
         }
         // Mockup 86: a Sync server asked for, its result at the bottom, green or red.
@@ -2992,9 +3021,8 @@ impl CleisApp {
                                             st.pin_set = true;
                                         }
                                         // The one who set it is not asked it right away here.
-                                        let hours = o.local.pin_hours.unwrap_or(8).max(1);
-                                        o.local.pin_until =
-                                            Some(cleis_core::now() + i64::from(hours) * 3600);
+                                        let again = again_of(&o.local);
+                                        o.local.pin_until = Some(cleis_core::now() + again);
                                         save_local_bare(&path, &o.m.key(), &o.local);
                                         o.again = true;
                                     }
@@ -3134,8 +3162,7 @@ impl CleisApp {
         if !was_on && p.access.on {
             let path = self.path.clone();
             if let Some(o) = self.session().and_then(|s| s.org.as_mut()) {
-                o.local.pin_until =
-                    Some(cleis_core::now() + i64::from(p.access.again_hours.max(1)) * 3600);
+                o.local.pin_until = Some(cleis_core::now() + p.access.again());
                 save_local_bare(&path, &o.m.key(), &o.local);
             }
         }
@@ -4434,9 +4461,7 @@ impl CleisApp {
             Ok(true) => {
                 o.pin = None;
                 o.local.fails = 0;
-                o.local.pin_until = Some(
-                    cleis_core::now() + i64::from(o.local.pin_hours.unwrap_or(8).max(1)) * 3600,
-                );
+                o.local.pin_until = Some(cleis_core::now() + again_of(&o.local));
                 save_local_bare(&path, &key, &o.local);
                 let _ = crate::sync::reload(s);
             }

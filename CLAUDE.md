@@ -977,3 +977,15 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Déplacement en cours (maquette 90) : `org_move::MoveRecord` gardé par `move_switch` (réglage
   `org_move:<clé>`, `Session::org_moves`, `load_records`) ; `under_way(s, clé)` montre la carte
   (`moved_card`) et éteint Move… jusqu'à `until`. Démo `--menu move-card|move-card-all`.
+- Organisation sur serveur en mémoire (D-299, S-13) : base `vol` attachée, vues TEMP
+  `spaces` / `records` / `purged` / `merges` (colonne `ord` au lieu de `rowid`) ; toute écriture
+  nomme son schéma (`Vault::sch(espace)`, `main.` / `vol.`) ; VACUUM par `vacuum_into` (vues
+  retirées). Départ du disque : `screens/leave_disk.rs` (`before_sync`, `after_sync`). Octets
+  d'un fichier : `pieces_missing` puis `fetch_pieces`. Page du serveur : `org_storage::page`
+  (`on_server`).
+- Verrouillage (D-299) : `AccessRule::again()` (secondes), jamais `again_hours` seul ;
+  `Local::pin_secs`, `org::again_of`. Essais : `pol-lock-<0|1|2>`, `pol-access-with-<n>`,
+  `pol-pin-again-<n>`.
+- Split view (D-299) : une clé d'animation ou une mesure d'un jour passe par `in_pane` /
+  `room_of` (sinon les volets se partagent les places). Copies des tâches : `no_task_twice`
+  avant tout envoi Microsoft.

@@ -1243,6 +1243,90 @@ enum Send {
     },
 }
 
+/// Creates of task copies whose `transactionId` the calendar already holds become changes of
+/// that copy; a task found more than once there keeps one copy (one this computer knows, else
+/// the first), the others are deleted. The calendar is read once per calendar written to.
+fn no_task_twice(
+    api: &str,
+    token: &str,
+    sends: Vec<Send>,
+    known: &std::collections::BTreeSet<String>,
+    check: Option<&str>,
+    from: i64,
+    to: i64,
+) -> Vec<Send> {
+    let cals: std::collections::BTreeSet<String> = sends
+        .iter()
+        .filter_map(|x| match x {
+            Send::Create {
+                cal, tx: Some(_), ..
+            } => Some(cal.clone()),
+            _ => None,
+        })
+        .chain(check.map(str::to_owned))
+        .collect();
+    let mut held: std::collections::HashMap<(String, String), Vec<String>> = Default::default();
+    for cal in &cals {
+        let Ok(read) = read_calendar(Provider::Microsoft, api, token, cal, from, to) else {
+            continue;
+        };
+        for i in read {
+            if let Some(tx) = i.tx.filter(|t| tx_task(t).is_some()) {
+                let ids = held.entry((cal.clone(), tx)).or_default();
+                if !ids.contains(&i.id) {
+                    ids.push(i.id);
+                }
+            }
+        }
+    }
+    let mut out = vec![];
+    for x in sends {
+        match x {
+            Send::Create {
+                cal,
+                event,
+                tx: Some(tx),
+                meeting,
+            } => match held.get(&(cal.clone(), tx.clone())).and_then(|v| v.first()) {
+                Some(id) => {
+                    let keep = held[&(cal.clone(), tx.clone())]
+                        .iter()
+                        .find(|i| known.contains(*i))
+                        .unwrap_or(id)
+                        .clone();
+                    out.push(Send::Change {
+                        cal,
+                        id: keep,
+                        event,
+                    })
+                }
+                None => out.push(Send::Create {
+                    cal,
+                    event,
+                    tx: Some(tx),
+                    meeting,
+                }),
+            },
+            other => out.push(other),
+        }
+    }
+    for ((cal, _), ids) in &held {
+        if ids.len() < 2 {
+            continue;
+        }
+        let keep = ids.iter().find(|i| known.contains(*i)).unwrap_or(&ids[0]);
+        for id in ids.iter().filter(|i| *i != keep) {
+            out.push(Send::Delete {
+                cal: cal.clone(),
+                id: id.clone(),
+                // Not a local event: nothing here follows this deletion.
+                event: EventId(uuid::Uuid::nil()),
+            });
+        }
+    }
+    out
+}
+
 /// 17/12/2026 (user's report): an all-day event written at midnight UTC showed from 1:00 to
 /// 1:00 the next day to a colleague in Paris. Written at midnight in this computer's zone
 /// (IANA name, which Graph accepts), it stays on its day for everyone.
@@ -1743,6 +1827,29 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                 });
             }
         }
+        // Once a run, the tasks' calendar is looked over for copies written twice.
+        let check_cal = (!s.agenda.task_twice_checked.contains(&busy_key))
+            .then(|| {
+                let k = tasks_calendar(s)?;
+                cals.iter()
+                    .find(|c| c.key == k)?
+                    .remote_id()
+                    .map(str::to_owned)
+            })
+            .flatten();
+        if check_cal.is_some() {
+            s.agenda.task_twice_checked.insert(busy_key.clone());
+        }
+        // The copies of tasks this computer knows (kept when a task's copy is found twice).
+        let known: std::collections::BTreeSet<String> = s
+            .agenda
+            .tasks
+            .iter()
+            .filter_map(|k| k.outside.as_ref())
+            .chain(s.task_copies.values())
+            .filter(|r| !r.id.is_empty())
+            .map(|r| r.id.clone())
+            .collect();
         let e = cloud::Endpoints::of_api(cloud_of(p), &acc.api);
         let api = acc.api.clone();
         let account = acc.account.clone();
@@ -1758,6 +1865,14 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
             let listed = list_calendars(p, &api, &token, &listed_as)
                 .ok()
                 .map(|x| x.1);
+            // 17/12/2026 (user's report: tasks written twice to Teams): a task's copy already
+            // in the account (written by another of my computers, or a write whose answer was
+            // lost) is changed, never written again; copies found twice are taken back to one.
+            let sends = if p == Provider::Microsoft {
+                no_task_twice(&api, &token, sends, &known, check_cal.as_deref(), from, to)
+            } else {
+                sends
+            };
             // Sent: (local event, its new outside id and change key) or a deletion done.
             let mut sent: Vec<(EventId, Option<Sent>)> = vec![];
             let mut errors = vec![];

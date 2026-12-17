@@ -716,7 +716,7 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this
                         .session()
-                        .is_some_and(|s| s.prefs.calendar.split == "person")
+                        .is_some_and(|s| !s.prefs.calendar.split.is_empty())
                     {
                         this.split_focus(super::agenda::Pane::Person(id), cx)
                     } else {
@@ -800,7 +800,7 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // Mockup 84c: in Split view by group, a group shown glides to the middle.
                     if this.session().is_some_and(|s| {
-                        s.prefs.calendar.split == "group"
+                        !s.prefs.calendar.split.is_empty()
                             && s.prefs.calendar.groups_on.contains(&gid)
                     }) {
                         return this.split_focus(super::agenda::Pane::Group(gid), cx);

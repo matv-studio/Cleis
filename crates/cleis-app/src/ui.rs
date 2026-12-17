@@ -1211,6 +1211,10 @@ pub struct FlipState {
     swept: bool,
     /// How many items came into an area since it was made (essays: none by a mere redraw).
     came: usize,
+    /// 17/12/2026 (user's report: the calendar's cards faded in again for no reason): when
+    /// each item was last drawn; one drawn a moment ago (a frame without it, a day's "+N"
+    /// measured again) comes back without fading in.
+    lately: std::collections::HashMap<String, std::time::Instant>,
 }
 
 /// How long an item takes to fade in or out of a list (11/12/2026).
@@ -1226,9 +1230,18 @@ impl Flip {
         let FlipState {
             at, going, frame, ..
         } = &mut *st;
+        // Nothing of the areas drawn at the last frame (another tab, a window shown over it):
+        // what shows next is the area coming back whole, nothing fades in on its own.
+        let whole = frame.is_empty();
         at.retain(|k, _| frame.contains(k));
         going.retain(|k, _| frame.contains(k));
         frame.clear();
+        if whole {
+            st.warm = false;
+            st.born.clear();
+        }
+        st.lately
+            .retain(|_, t0| t0.elapsed() < std::time::Duration::from_millis(1500));
         st.swept = true;
     }
 
@@ -1282,7 +1295,9 @@ impl Flip {
         if let Some(t0) = st.going.get(key) {
             return 1. - ease(t0);
         }
-        if st.warm && !st.at.contains_key(key) && !st.born.contains_key(key) {
+        let lately = st.lately.contains_key(key);
+        st.lately.insert(key.to_owned(), std::time::Instant::now());
+        if st.warm && !lately && !st.at.contains_key(key) && !st.born.contains_key(key) {
             st.born.insert(key.to_owned(), std::time::Instant::now());
             st.came += 1;
         }

@@ -305,6 +305,49 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         if split {
             part = part.children(vault_shortcuts(s, t, &okey, h, cx));
         }
+        // Mockup 91: an organization on its server keeps nothing here; while the server does
+        // not answer, its part says so, with Retry.
+        if spaces.is_empty()
+            && o.state.is_none()
+            && o.error.is_some()
+            && s.vault.is_volatile_org(&okey)
+        {
+            let k = okey.clone();
+            part = part.child(
+                div()
+                    .h(px(30.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .child(icon("cloud", 13., t.warning_text))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(tr("Server not reached")),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("org-retry-{okey}")))
+                            .px(px(6.))
+                            .rounded(RADIUS_SM)
+                            .cursor_pointer()
+                            .text_color(t.text)
+                            .hover(|d| d.bg(t.surface_hover))
+                            .child(tr("Retry"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.in_org(&k, |app| app.org_sync(None, cx));
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    ),
+            );
+        }
         let key = format!("org-{okey}");
         let folded = s.prefs.folded_sections.contains(&key);
         let mut sec = div().flex().flex_col().gap(px(2.));

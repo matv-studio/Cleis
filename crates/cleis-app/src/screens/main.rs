@@ -629,6 +629,9 @@ pub fn render(
         .when_some(super::ics_import::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-ics", dlg))
         })
+        .when_some(super::leave_disk::dialog(s, &t, cx), |d, dlg| {
+            d.child(crate::ui::dialog_in("dlg-leave-disk", dlg))
+        })
         // Lot 70: Billing's dialogs (payment, sending, bank details…), from any tab.
         .when_some(super::billing::dialog(s, &t, cx), |d, dlg| d.child(dlg))
         .when_some(super::ctx::outside(s, cx), |d, m| d.child(m))

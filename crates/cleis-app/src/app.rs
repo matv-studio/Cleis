@@ -318,6 +318,8 @@ pub struct Session {
     pub toast: Option<SharedString>,
     /// 17/12/2026: a server installed or an organization moved, its log at the bottom.
     pub job: Option<crate::screens::job::Job>,
+    /// Mockup 91 (8), S-13: an organization leaving this computer's vault file.
+    pub leave_disk: Option<crate::screens::leave_disk::LeaveDisk>,
     /// 17/12/2026: the copies, in my accounts, of organization tasks given to me (kept in my
     /// vault, never in the shared task).
     pub task_copies:
@@ -2035,6 +2037,7 @@ impl CleisApp {
             reveal: false,
             toast: None,
             job: None,
+            leave_disk: None,
             task_copies,
             stack: Default::default(),
             promoted: Default::default(),

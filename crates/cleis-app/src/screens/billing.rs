@@ -1583,9 +1583,19 @@ impl CleisApp {
 
 /// The Billing tab: sidebar, the view, the status bar.
 pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
-    let _ = window;
     let ui = &s.billing.ui;
-    let center: AnyElement = if b::space(s).is_none() {
+    // Mockup 92: Billing closes with the organization when its policy names it.
+    let locked = b::space(s)
+        .filter(|sp| s.hides("billing", *sp))
+        .and_then(|sp| s.org_of(sp));
+    let center: AnyElement = if let Some(o) = locked {
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(super::org::pin_card(o, t, window, cx))
+            .into_any_element()
+    } else if b::space(s).is_none() {
         no_access(s, t, cx).into_any_element()
     } else {
         match ui.view {

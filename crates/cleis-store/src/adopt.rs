@@ -84,7 +84,7 @@ impl Vault {
         let personal = |v: &Vault| -> Result<Vec<SpaceId>> {
             let mut st = v
                 .conn
-                .prepare("SELECT id FROM spaces WHERE org IS NULL ORDER BY rowid")?;
+                .prepare("SELECT id FROM spaces WHERE org IS NULL ORDER BY ord")?;
             let ids = st
                 .query_map([], |r| r.get::<_, String>(0))?
                 .filter_map(|x| x.ok())
@@ -200,11 +200,11 @@ impl Vault {
                 && old != id
             {
                 self.conn.execute(
-                    "DELETE FROM records WHERE kind = ?1 AND id = ?2",
+                    "DELETE FROM main.records WHERE kind = ?1 AND id = ?2",
                     params![kind, old],
                 )?;
                 self.conn.execute(
-                    "INSERT INTO purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, NULL, 1)
+                    "INSERT INTO main.purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, NULL, 1)
                      ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at",
                     params![kind, old, now_ms()],
                 )?;
@@ -212,7 +212,7 @@ impl Vault {
             }
             let resealed = seal(self.key(to)?, &aad(&kind, &id, &to), &plain)?;
             let n = self.conn.execute(
-                "INSERT INTO records(kind, id, space, sealed, rev, updated, deleted, changed)
+                "INSERT INTO main.records(kind, id, space, sealed, rev, updated, deleted, changed)
                    VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7)
                  ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space,
                    sealed = excluded.sealed, rev = records.rev + 1, updated = excluded.updated,
@@ -238,7 +238,7 @@ impl Vault {
             .collect();
         for (kind, id, at) in purged {
             self.conn.execute(
-                "INSERT INTO purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, NULL, 1)
+                "INSERT INTO main.purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, NULL, 1)
                  ON CONFLICT(kind, id) DO NOTHING",
                 params![kind, id, at],
             )?;

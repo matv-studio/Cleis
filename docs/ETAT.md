@@ -1,5 +1,13 @@
 # Cleis — état
 
+## 17/12/2026 soir — 0.5.3 (D-299)
+
+- Organisation sur serveur gardée en mémoire seulement (S-13), départ du disque au premier
+  démarrage, page Sync & backups du serveur (maquette 91), verrouillage refait (maquette 92),
+  Blocked / Unblock, Split view par ce qui est coché, molette sur Day / Week / Month, copies des
+  tâches jamais écrites deux fois. Serveur : Seamline 0.5.4.
+- Suite : app téléphone sans rien sur le disque ; onglet Mail (maquettes 89).
+
 ## 17/12/2026 après-midi — après la 0.5.2 (D-298)
 
 - 0.5.2 construite (brouillon), Seamline 0.5.2 publiée complète (Build de GitHub).

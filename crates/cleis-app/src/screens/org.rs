@@ -234,6 +234,16 @@ pub struct OrgUi {
     pub moving: Option<super::org_move::MoveState>,
     /// Mockup 90: the move card unfolded after everyone moved.
     pub move_card_open: bool,
+    /// Mockup 91 (S-13): the server's data, backups and copies, as it last said.
+    pub storage: Option<cleis_core::org::Storage>,
+    pub storage_asked: bool,
+    /// What runs now (Back up now, Restore…), its error.
+    pub storage_busy: Option<&'static str>,
+    pub storage_error: Option<String>,
+    /// A copy given another place (Move…): its id.
+    pub storage_move: Option<String>,
+    /// A backup asked to be put back, waiting for its confirmation.
+    pub storage_restore: Option<String>,
     /// Settings › Server › E-mail, SMS, Sign-in (mockup 57, D-187).
     pub sending: Option<super::sending::SendingUi>,
     /// D-181: this organization moved and the app followed: where it is now, and when.
@@ -814,10 +824,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             })
             .when(spaces_open, |d| d.child(deferred(crate::ui::drop_in(sm))));
         // 04/12/2026: On when set up; To set up when required of them; Off otherwise.
-        let two_fa = if m.pin_locked {
-            // D-79: too many wrong PINs; "Unlock PIN" in the member's menu.
-            chip(t, Tone::Danger, tr("PIN locked"), true)
-        } else if m.two_fa {
+        let two_fa = if m.two_fa {
             chip(t, Tone::Ok, tr("On"), true)
         } else if st.policy.code_for_member(id) {
             chip(t, Tone::Warn, tr("To set up"), true)
@@ -873,9 +880,39 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                                 .min_w_0()
                                 .child(
                                     div()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(m.name.clone()),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .overflow_hidden()
+                                                .text_ellipsis()
+                                                .whitespace_nowrap()
+                                                .child(m.name.clone()),
+                                        )
+                                        // Mockup 92 (17/12/2026): too many wrong tries;
+                                        // Unblock in the member's menu.
+                                        .when(m.pin_locked, |d| {
+                                            d.child(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "blocked-{id}"
+                                                    )))
+                                                    .flex_none()
+                                                    .child(chip(
+                                                        t,
+                                                        Tone::Danger,
+                                                        tr("Blocked"),
+                                                        true,
+                                                    ))
+                                                    .tooltip(tip(tr(
+                                                        "Too many wrong tries: Unblock in the member's menu",
+                                                    )))
+                                                    .test_support(),
+                                            )
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -1218,8 +1255,8 @@ pub fn member_menu(
             menu_item(
                 format!("unlockpin-{id}"),
                 t,
-                Some("lock"),
-                tr("Unlock PIN"),
+                Some("unlock"),
+                tr("Unblock"),
                 false,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1309,37 +1346,21 @@ const REMEMBER: [(u32, &str); 4] = [
     (30, "30 days"),
     (90, "90 days"),
 ];
-/// 16/12/2026: Off, the spaces open only once the server answers.
-const OFFLINE: [(u32, &str); 5] = [
-    (0, "Off"),
-    (1, "1 day"),
-    (7, "7 days"),
-    (14, "14 days"),
-    (30, "30 days"),
-];
 const MIN_LEN: [u32; 6] = [8, 10, 12, 14, 16, 20];
-/// Mockup 36g (D-79).
-const PIN_AGAIN: [(u32, &str); 5] = [
-    (1, "1 hour"),
-    (4, "4 hours"),
-    (8, "8 hours"),
-    (24, "1 day"),
-    (168, "7 days"),
+/// Mockup 92 (17/12/2026): locked again this long after it was unlocked on a device.
+const LOCK_AGAIN: [(u32, &str); 7] = [
+    (30, "30 seconds"),
+    (300, "5 minutes"),
+    (900, "15 minutes"),
+    (1800, "30 minutes"),
+    (3600, "1 hour"),
+    (28_800, "8 hours"),
+    (86_400, "1 day"),
 ];
 const PIN_TRIES: [u32; 3] = [3, 5, 10];
 const PIN_LENGTHS: [u8; 3] = [4, 6, 8];
 /// Mockup 42c (D-98): what the organization asks.
 const ACCESS_WITH: [AccessWith; 3] = [AccessWith::Password, AccessWith::Pin, AccessWith::Hello];
-/// Mockup 42b: asked again after this long without using Cleis.
-const ACCESS_IDLE: [(Option<u32>, &str); 7] = [
-    (None, "Never"),
-    (Some(1), "1 minute"),
-    (Some(5), "5 minutes"),
-    (Some(15), "15 minutes"),
-    (Some(30), "30 minutes"),
-    (Some(60), "1 hour"),
-    (Some(240), "4 hours"),
-];
 
 /// The name of an access way in the list (Windows Hello is Touch ID on a Mac).
 pub fn access_label(w: AccessWith) -> &'static str {
@@ -1521,45 +1542,112 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     .child(method(Method::Microsoft, cx)),
             ),
     );
-    // Mockups 42a-42f (D-98): what the organization asks before its spaces show. How each
-    // member opens Cleis and their own vault stays theirs.
+    // Mockup 92 (17/12/2026): locking redone. One choice in three (Never, the whole
+    // organization, some tabs); what depends on it shows only when it applies. Offline access
+    // is gone (mockup 91: nothing of the organization stays on the computers).
     let acc = p.access;
+    let mode = match (acc.on, acc.tabs) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    };
     let mut access = section(t)
-        .child(titled(
+        .child(titled(t, &crate::trf!("Locking {}", o.m.name), None))
+        .child(row(t, true).child(div().flex().child(seg(
+            "pol-lock",
             t,
-            &crate::trf!("Locking {}", o.m.name),
-            Some(tr(
-                "Asked before the organization's spaces show. How each member opens Cleis and their own vault stays their choice.",
-            )),
-        ))
-        .child(
-            row(t, true)
-                .child(div().flex_1().min_w_0().child(tr("Ask to unlock")))
-                .child(
-                    switch("pol-access", t, acc.on)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.org_set_policy(|p| p.access.on = !p.access.on, cx)
-                        }))
-                        .test_support(),
-                ),
-        );
-    if acc.on {
+            &["Never", "The whole organization", "Some tabs"],
+            mode,
+            Rc::new(|app, i, cx| {
+                app.org_set_policy(
+                    move |p| {
+                        p.access.on = i > 0;
+                        p.access.tabs = i == 2;
+                        p.access.idle_mins = None;
+                    },
+                    cx,
+                )
+            }),
+            cx,
+        ))));
+    if acc.tabs && acc.on {
+        let mut chips = div().flex().flex_wrap().gap(px(6.));
+        for (key, name, ico, what) in ORG_PARTS {
+            let on = acc.parts.has(key);
+            chips = chips.child(
+                div()
+                    .id(SharedString::from(format!("pol-part-{key}")))
+                    .h(px(28.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(RADIUS_SM)
+                    .border_1()
+                    .cursor_pointer()
+                    .when(on, |d| {
+                        d.bg(t.accent_soft).border_color(t.focus).text_color(t.text)
+                    })
+                    .when(!on, |d| {
+                        d.border_color(t.line)
+                            .text_color(t.text_muted)
+                            .hover(|d| d.bg(t.surface_hover))
+                    })
+                    .child(icon(ico, 13., if on { t.text } else { t.text_muted }))
+                    .child(tr(name))
+                    .when(on, |d| d.child(icon("check", 12., t.text)))
+                    .tooltip(tip(tr(what)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.org_set_policy(move |p| p.access.parts.flip(key), cx)
+                    }))
+                    .test_support(),
+            );
+        }
         access = access.child(
             row(t, false)
-                .child(div().flex_1().min_w_0().child(tr("Unlock with")))
-                .child(sel(
-                    "pol-access-with",
-                    220.,
-                    ACCESS_WITH
-                        .iter()
-                        .map(|w| (access_label(*w).into(), *w == acc.with))
-                        .collect(),
-                    Rc::new(|app, i, cx| {
-                        app.org_set_policy(|p| p.access.with = ACCESS_WITH[i], cx)
-                    }),
-                    cx,
-                )),
+                .child(div().flex_none().w(px(150.)).child(tr("Tabs that lock")))
+                .child(div().flex_1().min_w_0().child(chips)),
         );
+    }
+    if acc.on {
+        let mut unlock = row(t, false)
+            .child(div().flex_1().min_w_0().child(tr("Unlock with")))
+            .child(div().flex().child(seg(
+                "pol-access-with",
+                t,
+                &[
+                    access_label(ACCESS_WITH[0]),
+                    access_label(ACCESS_WITH[1]),
+                    access_label(ACCESS_WITH[2]),
+                ],
+                ACCESS_WITH.iter().position(|w| *w == acc.with).unwrap_or(0),
+                Rc::new(|app, i, cx| app.org_set_policy(|p| p.access.with = ACCESS_WITH[i], cx)),
+                cx,
+            )));
+        if acc.with != AccessWith::Hello {
+            let what = if acc.with == AccessWith::Pin {
+                "Change PIN"
+            } else {
+                "Change password"
+            };
+            let set = st.pin_set || st.access_secret.is_some();
+            unlock = unlock
+                .when(!set, |d| {
+                    d.child(chip(t, Tone::Warn, tr("Not set yet"), true))
+                })
+                .child(
+                    button("pin-set", t, BtnKind::Default, false)
+                        .child(tr(if set { what } else { "Set" }))
+                        .tooltip(tip(tr(
+                            "Give it to the members; every device is asked the new one",
+                        )))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.open_access_setup(window, cx)),
+                        )
+                        .test_support(),
+                );
+        }
+        access = access.child(unlock);
         if acc.with == AccessWith::Pin {
             let len_ix = PIN_LENGTHS
                 .iter()
@@ -1586,127 +1674,38 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     )),
             );
         }
-        if acc.with != AccessWith::Hello {
-            let what = if acc.with == AccessWith::Pin {
-                "PIN"
-            } else {
-                "Password"
-            };
-            access =
-                access.child(
-                    row(t, false)
-                        .child(
-                            div()
-                                .id("pin-new-l")
-                                .flex_1()
-                                .child(tr(what))
-                                .tooltip(tip(tr(
-                                    "Give it to the members; every device is asked the new one",
-                                ))),
-                        )
-                        .when(!st.pin_set && st.access_secret.is_none(), |d| {
-                            d.child(chip(t, Tone::Warn, tr("Not set yet"), true))
-                        })
-                        .child(
-                            button("pin-set", t, BtnKind::Default, false)
-                                .child(tr(if st.pin_set || st.access_secret.is_some() {
-                                    "Change"
-                                } else {
-                                    "Set"
-                                }))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_access_setup(window, cx)
-                                }))
-                                .test_support(),
-                        ),
-                );
-        }
-        // Mockup 67a: all of the organization, or the tabs ticked (as Settings › Account).
+        let again = acc.again();
         access = access.child(
             row(t, false)
                 .child(
                     div()
-                        .id("pol-what-l")
+                        .id("pin-again-l")
                         .flex_1()
-                        .child(tr("What locks"))
-                        .tooltip(tip(tr(
-                            "Tabs: when the organization locks (asked again, inactivity), only the tabs ticked close for it; its other parts stay open. All of the organization: nothing of it shows until it is unlocked.",
-                        ))),
+                        .child(tr("Lock again after"))
+                        .tooltip(tip(tr("Since it was last unlocked on the device"))),
                 )
-                .child(div().flex().child(seg(
-                    "pol-what",
-                    t,
-                    &["All of the organization", "Tabs"],
-                    usize::from(acc.tabs),
-                    Rc::new(|app, i, cx| app.org_set_policy(|p| p.access.tabs = i == 1, cx)),
+                .child(sel(
+                    "pol-pin-again",
+                    160.,
+                    LOCK_AGAIN
+                        .iter()
+                        .map(|(v, l)| ((*l).into(), i64::from(*v) == again))
+                        .collect(),
+                    Rc::new(|app, i, cx| {
+                        app.org_set_policy(
+                            move |p| {
+                                let v = LOCK_AGAIN[i].0;
+                                p.access.again_secs = Some(v);
+                                // Cleis before 0.5.3 reads the hours.
+                                p.access.again_hours = v.div_ceil(3600).max(1);
+                                p.access.idle_mins = None;
+                            },
+                            cx,
+                        )
+                    }),
                     cx,
-                ))),
+                )),
         );
-        if acc.tabs {
-            for (key, name, ico, what) in ORG_PARTS {
-                let on = acc.parts.has(key);
-                access = access.child(
-                    row(t, false)
-                        .id(SharedString::from(format!("pol-part-{key}")))
-                        .pl(px(40.))
-                        .cursor_pointer()
-                        .child(crate::ui::tick_box(t, on))
-                        .child(icon(ico, 14., t.text_muted))
-                        .child(div().flex_1().child(tr(name)))
-                        // Audit of 09/12 (point 24): what a part holds in its tooltip.
-                        .tooltip(tip(tr(what)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.org_set_policy(move |p| p.access.parts.flip(key), cx)
-                        }))
-                        .test_support(),
-                );
-            }
-        }
-        access = access
-            .child(
-                row(t, false)
-                    .child(
-                        div()
-                            .id("pin-again-l")
-                            .flex_1()
-                            .child(tr("Ask again after"))
-                            .tooltip(tip(tr("Since it was last given on the device"))),
-                    )
-                    .child(sel(
-                        "pol-pin-again",
-                        160.,
-                        PIN_AGAIN
-                            .iter()
-                            .map(|(h, l)| ((*l).into(), *h == acc.again_hours))
-                            .collect(),
-                        Rc::new(|app, i, cx| {
-                            app.org_set_policy(|p| p.access.again_hours = PIN_AGAIN[i].0, cx)
-                        }),
-                        cx,
-                    )),
-            )
-            .child(
-                row(t, false)
-                    .child(
-                        div()
-                            .id("pin-idle-l")
-                            .flex_1()
-                            .child(tr("After inactivity"))
-                            .tooltip(tip(tr("Without using Cleis"))),
-                    )
-                    .child(sel(
-                        "pol-pin-idle",
-                        160.,
-                        ACCESS_IDLE
-                            .iter()
-                            .map(|(m, l)| ((*l).into(), *m == acc.idle_mins))
-                            .collect(),
-                        Rc::new(|app, i, cx| {
-                            app.org_set_policy(|p| p.access.idle_mins = ACCESS_IDLE[i].0, cx)
-                        }),
-                        cx,
-                    )),
-            );
         if acc.with != AccessWith::Hello {
             access = access.child(
                 row(t, false)
@@ -1714,9 +1713,9 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         div()
                             .id("pin-tries-l")
                             .flex_1()
-                            .child(tr("Wrong tries before locking"))
+                            .child(tr("Wrong tries before locking the client"))
                             .tooltip(tip(tr(
-                                "The member's access is suspended until an admin resets it",
+                                "The member's access is blocked until an admin unblocks it in Members",
                             ))),
                     )
                     .child(sel(
@@ -1734,28 +1733,43 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             );
         }
     }
-    // Mockup 67a: Offline access closes the card.
+    // Mockup 92: what members see, drawn from the choices.
+    let names: Vec<&str> = ORG_PARTS
+        .iter()
+        .filter(|(k, ..)| !acc.tabs || acc.parts.has(k))
+        .map(|(_, n, ..)| tr(n))
+        .collect();
+    let (ico, seen) = match mode {
+        0 => ("eye", tr("Opens with Cleis, nothing asked").to_owned()),
+        1 => (
+            "lock",
+            crate::trf!("{} is locked until it is unlocked", o.m.name),
+        ),
+        _ if names.is_empty() => ("eye", tr("No tab locks").to_owned()),
+        _ => ("lock", crate::trf!("Locked: {}", names.join(", "))),
+    };
     let access = access.child(
         row(t, false)
+            .child(div().flex_none().w(px(150.)).child(tr("What members see")))
             .child(
                 div()
-                    .id("offline-l")
+                    .id("pol-preview")
                     .flex_1()
-                    .child(tr("Offline access"))
-                    .tooltip(tip(tr(
-                        "How long the organization's spaces stay readable without reaching the server",
-                    ))),
-            )
-            .child(sel(
-                "offline",
-                160.,
-                OFFLINE
-                    .iter()
-                    .map(|(d, l)| ((*l).into(), *d == p.offline_days))
-                    .collect(),
-                Rc::new(|app, i, cx| app.org_set_policy(|p| p.offline_days = OFFLINE[i].0, cx)),
-                cx,
-            )),
+                    .min_w_0()
+                    .h(px(34.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SM)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(t.line)
+                    .text_color(t.text_muted)
+                    .child(icon(ico, 14., t.text_muted))
+                    .child(div().min_w_0().truncate().child(seen))
+                    .test_support(),
+            ),
     );
     let passwords = section(t)
         .child(titled(
@@ -1942,7 +1956,7 @@ pub fn policy(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 }
 
 /// The tabs an organization's lock can close (mockup 67a): key, name, icon, what is in it.
-const ORG_PARTS: [(&str, &str, &str, &str); 4] = [
+const ORG_PARTS: [(&str, &str, &str, &str); 5] = [
     (
         "vault",
         "Vault",
@@ -1956,6 +1970,12 @@ const ORG_PARTS: [(&str, &str, &str, &str); 4] = [
         "Calendar",
         "calendar",
         "Team Planning, groups, people",
+    ),
+    (
+        "billing",
+        "Billing",
+        "doc",
+        "Quotes, invoices, purchases and rates",
     ),
 ];
 

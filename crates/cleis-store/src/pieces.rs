@@ -82,7 +82,7 @@ impl Vault {
         while moved < max {
             let batch: Vec<(String, Vec<u8>)> = {
                 let mut st = self.conn.prepare(
-                    "SELECT id, sealed FROM records WHERE kind = 'blob' AND length(sealed) > 0 LIMIT 16",
+                    "SELECT id, sealed FROM main.records WHERE kind = 'blob' AND length(sealed) > 0 LIMIT 16",
                 )?;
                 st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<rusqlite::Result<_>>()?
@@ -93,7 +93,7 @@ impl Vault {
             for (id, sealed) in batch {
                 Self::write_piece(dir, &id, &sealed)?;
                 self.conn.execute(
-                    "UPDATE records SET sealed = x'' WHERE kind = 'blob' AND id = ?1",
+                    "UPDATE main.records SET sealed = x'' WHERE kind = 'blob' AND id = ?1",
                     params![id],
                 )?;
                 moved += 1;
@@ -113,15 +113,16 @@ impl Vault {
             return Ok(());
         };
         let ids: Vec<String> = {
-            let mut st =
-                conn.prepare("SELECT id FROM records WHERE kind = 'blob' AND length(sealed) = 0")?;
+            let mut st = conn.prepare(
+                "SELECT id FROM main.records WHERE kind = 'blob' AND length(sealed) = 0",
+            )?;
             st.query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?
         };
         for id in ids {
             if let Ok(bytes) = std::fs::read(Self::piece_path(dir, &id)) {
                 conn.execute(
-                    "UPDATE records SET sealed = ?2 WHERE kind = 'blob' AND id = ?1",
+                    "UPDATE main.records SET sealed = ?2 WHERE kind = 'blob' AND id = ?1",
                     params![id, bytes],
                 )?;
             }
@@ -166,7 +167,7 @@ mod tests {
         let conn = rusqlite::Connection::open(&copy).unwrap();
         let n: i64 = conn
             .query_row(
-                "SELECT count(*) FROM records WHERE kind = 'blob' AND length(sealed) > 0",
+                "SELECT count(*) FROM main.records WHERE kind = 'blob' AND length(sealed) > 0",
                 [],
                 |r| r.get(0),
             )

@@ -238,6 +238,15 @@ impl CleisApp {
     }
 
     fn place_org_backups(&mut self, place: RemotePlace, secret: Secret, cx: &mut Context<Self>) {
+        // Mockup 91 (S-13): an organization on a server makes its copies itself.
+        if self
+            .session()
+            .and_then(|s| s.org.as_ref())
+            .is_some_and(crate::screens::org_storage::on_server)
+        {
+            self.org_storage_copy(place, secret, cx);
+            return;
+        }
         let (p, sec) = (place.clone(), secret.clone());
         let task = cx.background_spawn(async move { crate::remote::check(&p, &sec) });
         cx.spawn(async move |this, cx| {

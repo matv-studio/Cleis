@@ -138,7 +138,8 @@ pub fn plan_full(s: &Session) -> (Vec<(String, String, Out)>, Dirs) {
         let Some(space) = spaces.get(&n.space) else {
             continue;
         };
-        if s.hides("library", n.space) {
+        // S-13: nothing of an organization kept in memory goes to this computer's folder.
+        if s.hides("library", n.space) || s.vault.is_volatile(n.space).unwrap_or(false) {
             continue;
         }
         let dir = safe(space);

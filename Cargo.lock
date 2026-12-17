@@ -366,7 +366,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "x11rb",
 ]
 
@@ -2649,7 +2649,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.3",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3055,7 +3055,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7232,7 +7232,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9006,7 +9006,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9912,7 +9912,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10132,8 +10132,8 @@ checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 
 [[package]]
 name = "seamline-crypto"
-version = "0.5.3"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.3#b8dbc9b02bdca8a3118df9155253275f9d2479a0"
+version = "0.5.4"
+source = "git+https://github.com/matv-studio/Seamline?rev=83a2a84#83a2a84123a311d72ac6ce7fbfa2ee0704c48ab4"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -10154,8 +10154,8 @@ dependencies = [
 
 [[package]]
 name = "seamline-net"
-version = "0.5.3"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.3#b8dbc9b02bdca8a3118df9155253275f9d2479a0"
+version = "0.5.4"
+source = "git+https://github.com/matv-studio/Seamline?rev=83a2a84#83a2a84123a311d72ac6ce7fbfa2ee0704c48ab4"
 dependencies = [
  "rustls",
  "seamline-crypto",
@@ -10167,8 +10167,8 @@ dependencies = [
 
 [[package]]
 name = "seamline-proto"
-version = "0.5.3"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.3#b8dbc9b02bdca8a3118df9155253275f9d2479a0"
+version = "0.5.4"
+source = "git+https://github.com/matv-studio/Seamline?rev=83a2a84#83a2a84123a311d72ac6ce7fbfa2ee0704c48ab4"
 dependencies = [
  "data-encoding",
  "hmac 0.13.0",
@@ -10185,8 +10185,8 @@ dependencies = [
 
 [[package]]
 name = "seamline-server"
-version = "0.5.3"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.3#b8dbc9b02bdca8a3118df9155253275f9d2479a0"
+version = "0.5.4"
+source = "git+https://github.com/matv-studio/Seamline?rev=83a2a84#83a2a84123a311d72ac6ce7fbfa2ee0704c48ab4"
 dependencies = [
  "axum",
  "data-encoding",
@@ -10196,7 +10196,10 @@ dependencies = [
  "if-addrs",
  "rcgen",
  "rusqlite",
+ "russh",
+ "russh-sftp",
  "seamline-crypto",
+ "seamline-net",
  "seamline-proto",
  "serde",
  "serde_json",
@@ -11451,7 +11454,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13711,7 +13714,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

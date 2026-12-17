@@ -281,7 +281,7 @@ fn main() {
                                         s.prefs.calendar.span = "month".into();
                                     }
                                     "split-group" => {
-                                        s.prefs.calendar.split = "group".into();
+                                        s.prefs.calendar.split = "person".into();
                                         let gs: Vec<_> =
                                             s.agenda.groups.iter().map(|g| g.id).collect();
                                         s.prefs.calendar.groups = gs.clone();

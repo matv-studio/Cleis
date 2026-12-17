@@ -758,6 +758,63 @@ impl CleisApp {
         cx.notify();
     }
 
+    /// S-13: the pieces of `file` read from its organization's server, kept in memory, then
+    /// the file opened again (when it is still the one shown).
+    pub fn fetch_pieces(&mut self, file: PageId, ids: Vec<String>, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(space) = file_of(s, file).map(|f| f.0) else {
+            return;
+        };
+        let Some(key) = s.org_of(space).map(|o| o.m.key()) else {
+            return;
+        };
+        let Some(conn) = self.in_org(&key, |app| app.org_conn()).flatten() else {
+            return;
+        };
+        let task = cx.background_spawn(async move {
+            let mut conn = conn;
+            let mut got: Vec<cleis_core::org::Row> = vec![];
+            let mut rest = ids;
+            while !rest.is_empty() {
+                let part: Vec<cleis_core::org::Row> = conn
+                    .call("/v1/pieces", &cleis_core::org::Pieces { ids: rest.clone() })
+                    .map_err(|e| e.to_string())?;
+                if part.is_empty() {
+                    return Err(tr("This file has not fully arrived yet").to_owned());
+                }
+                rest.retain(|id| !part.iter().any(|r| &r.id == id));
+                got.extend(part);
+            }
+            Ok(got)
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                let Some(s) = app.session() else { return };
+                match r {
+                    Ok(rows) => {
+                        for r in &rows {
+                            let _ = s.vault.fill_piece(&r.id, &r.sealed);
+                        }
+                        let shown = s
+                            .library
+                            .files
+                            .viewer
+                            .as_ref()
+                            .is_some_and(|v| v.file == file);
+                        if shown {
+                            app.open_file(file, cx);
+                        }
+                    }
+                    Err(e) => set_content(s, file, Content::Error(e)),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// The viewer, on `file` (D-139): its content read, then drawn by its kind.
     pub fn open_file(&mut self, file: PageId, cx: &mut Context<Self>) {
         // A Word document or deck edited is saved before another file shows.
@@ -827,6 +884,16 @@ impl CleisApp {
         }
         let full = s.library.files.viewer.as_ref().is_some_and(|v| v.full);
         s.library.files.viewer = Some(Viewer::new(file, Content::Loading, full, &info.ext));
+        // S-13: a file of an organization kept in memory: its bytes come from the server first.
+        let missing = s
+            .vault
+            .pieces_missing(file, info.chunks)
+            .unwrap_or_default();
+        if !missing.is_empty() {
+            cx.notify();
+            self.fetch_pieces(file, missing, cx);
+            return;
+        }
         let sealed = match sealed_of(s, file) {
             Ok(f) => f,
             Err(e) => {
