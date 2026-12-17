@@ -101,6 +101,8 @@ pub fn take_notice() -> Option<String> {
 pub struct Location {
     pub vault: Option<PathBuf>,
     pub move_to: Option<PathBuf>,
+    /// D-296: the Stack folder chosen in Settings (else `Stack` beside the vault).
+    pub stack: Option<PathBuf>,
 }
 
 fn location_file() -> Option<PathBuf> {

@@ -483,6 +483,29 @@ impl CleisApp {
                     "Disconnect",
                 )
             }
+            A::MakeReadable(id, _) => {
+                let files = s
+                    .library
+                    .nodes
+                    .iter()
+                    .filter(|(f, n)| {
+                        n.meta.file.is_some()
+                            && n.meta.trashed.is_none()
+                            && super::library::is_under(&s.library, **f, id)
+                    })
+                    .count();
+                (
+                    crate::trf!(
+                        "Make \"{}\" readable?",
+                        super::library::title_of(&s.library, id)
+                    ),
+                    crate::trf!(
+                        "Its {} will be kept in clear in the Stack folder. Anyone who can open this folder reads them.",
+                        crate::i18n::plural(files, "{} file", "{} files")
+                    ),
+                    "Make readable",
+                )
+            }
             A::DeleteLocalCalendar => {
                 let mine = |space| !super::agenda_org::is_calendar(&s.agenda, space);
                 let events = s
@@ -586,6 +609,7 @@ impl CleisApp {
             }
             ConfirmAction::MoveVault => self.move_vault_and_restart(cx),
             ConfirmAction::DeleteLocalCalendar => self.delete_local_calendar(cx),
+            ConfirmAction::MakeReadable(id, p) => self.apply_protection(id, p, cx),
             ConfirmAction::DisconnectAccount => {
                 if let Some((pv, acc)) = self.session().and_then(|s| s.agenda.disconnect.take()) {
                     self.disconnect_account(pv, &acc, cx)

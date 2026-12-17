@@ -1123,7 +1123,12 @@ impl CleisApp {
         let Some((_, _, name)) = file_of(s, file) else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("cleis-open-{}", std::process::id()));
+        // D-296: into the Stack folder's `.cleis/open` (erased when Cleis locks or quits).
+        let dir = match self.stack_folder() {
+            Some(stack) => crate::stack_dir::open_dir(&stack),
+            None => std::env::temp_dir().join(format!("cleis-open-{}", std::process::id())),
+        };
+        let Some(s) = self.session() else { return };
         let path = dir.join(safe_name(&name));
         s.library.files.temp.push(dir.clone());
         self.write_plain_to(
@@ -1382,8 +1387,30 @@ impl CleisApp {
         }
     }
 
-    /// Protection › (D-138): set here for everything under it, or as above.
+    /// Protection › (D-138): set here for everything under it, or as above. Mockup 87b: an
+    /// Encrypted folder made Readable asks first (its files would be kept in clear).
     pub fn set_protection(&mut self, id: PageId, p: Option<Protection>, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let now = protection_of(s, id).0;
+        let then = match p {
+            Some(p) => p,
+            None => s
+                .library
+                .nodes
+                .get(&id)
+                .and_then(|n| n.meta.parent)
+                .map(|up| protection_of(s, up).0)
+                .unwrap_or_else(|| s.prefs.library.protection_default()),
+        };
+        if now == Protection::Encrypted && then == Protection::Readable {
+            s.ctx = None;
+            self.ask_action(crate::app::ConfirmAction::MakeReadable(id, p), cx);
+            return;
+        }
+        self.apply_protection(id, p, cx);
+    }
+
+    pub fn apply_protection(&mut self, id: PageId, p: Option<Protection>, cx: &mut Context<Self>) {
         self.lib_change(id, |d| d.set_protection(p), cx);
         if let Some(s) = self.session() {
             s.ctx = None;
@@ -4797,6 +4824,88 @@ fn protect_seg(
 
 /// Settings › Library files: the protection of each folder and page of the Library (what is
 /// under them follows), and of the new top folders (D-138, D-157).
+/// Mockup 87b (D-296): the Stack folder, its size, Open and Change….
+fn stack_folder_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Div {
+    let folder = s
+        .stack
+        .folder
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "—".into());
+    let used = match (s.stack.busy, s.stack.usage) {
+        (true, _) => tr("Writing…").to_owned(),
+        (false, Some((n, bytes))) => format!(
+            "{} · {}",
+            size_text(bytes),
+            crate::i18n::plural(n as usize, "{} file", "{} files")
+        ),
+        (false, None) => String::new(),
+    };
+    section(t)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_1().child(section_title(t, "Stack folder")))
+                .child(
+                    button("stack-open", t, BtnKind::Default, true)
+                        .child(icon("external", 13., t.text_muted))
+                        .child(tr("Open"))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_stack_folder(cx)))
+                        .test_support(),
+                )
+                .child(
+                    button("stack-change", t, BtnKind::Default, true)
+                        .child(tr("Change…"))
+                        .tooltip(tip(tr(
+                            "The files Cleis wrote move there; the old folder is left empty",
+                        )))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_stack_folder(cx)))
+                        .test_support(),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .id("stack-path")
+                        .min_w_0()
+                        .truncate()
+                        .px(px(9.))
+                        .py(px(4.))
+                        .rounded(RADIUS_MD)
+                        .bg(t.bg)
+                        .border_1()
+                        .border_color(t.line_strong)
+                        .font_family(FONT_MONO)
+                        .text_size(TEXT_SM)
+                        .child(folder.clone())
+                        .tooltip(tip(folder))
+                        .test_support(),
+                )
+                .child(div().flex_1())
+                .when_some(s.stack.error.clone(), |d, e| {
+                    d.child(
+                        div()
+                            .id("stack-error")
+                            .child(icon("warn", 14., t.warning_text))
+                            .tooltip(tip(e)),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(used),
+                ),
+        )
+}
+
 pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Div {
     let ui = &s.library;
     let mut folders = div().flex().flex_col();
@@ -4850,6 +4959,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpu
                 .font_weight(W_STRONG)
                 .child(tr("Library")),
         )
+        .child(stack_folder_card(s, t, cx))
         .child(
             section(t)
                 .child(
@@ -4863,7 +4973,7 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpu
                                 .id("set-files-info")
                                 .child(icon("info", 14., t.text_faint))
                                 .tooltip(tip(tr(
-                                    "Readable: ordinary files on the organization's server, open without Cleis; the server's admins can read them. Encrypted: read only by the members with access, in Cleis. In your own vault, every file is encrypted.",
+                                    "Readable: its pages as Markdown files and its pictures, films and files as they are, in the Stack folder: opened without Cleis. Encrypted: sealed; a file opened from Cleis is copied, readable, into the folder's .cleis/open, erased when Cleis locks.",
                                 ))),
                         ),
                 )

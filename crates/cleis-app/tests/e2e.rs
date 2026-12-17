@@ -20153,3 +20153,127 @@ fn calendar_sidebar_in_your_order(cx: &mut TestAppContext) {
     act(cx, h, |w, _| w.refresh());
     assert!(!window_has(cx, h, &format!("lib-node-{kid}")), "folded");
 }
+
+/// D-296 (mockup 87b): the Readable folders written in the Stack folder — a page as Markdown,
+/// a file as itself — an Encrypted folder left out, a renamed page written under its new name
+/// and its old file removed.
+#[gpui_kit::test]
+fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let stack = tempfile::tempdir().unwrap();
+    let root = stack.path().join("Stack");
+    let r2 = root.clone();
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.stack.stand_in = Some(r2);
+    });
+    let round = |cx: &mut TestAppContext| {
+        for _ in 0..200 {
+            app.update(cx, |a, cx| a.stack_tick(cx));
+            cx.run_until_parked();
+            let idle = app.read_with(cx, |a, _| {
+                let Phase::Main(s) = &a.phase else { panic!() };
+                !s.stack.busy && !s.stack.dirty
+            });
+            if idle {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    round(cx);
+    let files: Vec<String> = walk(&root);
+    assert!(
+        files.iter().any(|f| f.ends_with("/Notes.md")),
+        "a page as Markdown: {files:?}"
+    );
+    assert!(
+        files
+            .iter()
+            .any(|f| !f.ends_with(".md") && !f.ends_with(".csv") && !f.contains(".cleis")),
+        "a file as itself: {files:?}"
+    );
+    assert!(
+        !files.iter().any(|f| f.contains("/Contracts")),
+        "an Encrypted folder stays out: {files:?}"
+    );
+    let notes = files
+        .iter()
+        .find(|f| f.ends_with("/Notes.md"))
+        .unwrap()
+        .trim_start_matches('/')
+        .to_owned();
+    assert!(
+        std::fs::read_to_string(root.join(&notes))
+            .unwrap()
+            .starts_with("# Notes")
+    );
+    // Renamed in Cleis: written again under its new name, the old file gone.
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Notes" && n.meta.trashed.is_none())
+            .unwrap()
+            .0
+    });
+    app.update(cx, |a, cx| {
+        a.lib_change(page, |d| d.set_title("Meeting notes"), cx);
+    });
+    round(cx);
+    let files = walk(&root);
+    assert!(
+        files.iter().any(|f| f.ends_with("/Meeting notes.md")),
+        "{files:?}"
+    );
+    assert!(!root.join(&notes).exists(), "the old name removed");
+    // Mockup 87b: an Encrypted folder made Readable asks first; confirmed, it is written.
+    let contracts = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        *s.library
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Contracts" && n.meta.trashed.is_none())
+            .unwrap()
+            .0
+    });
+    app.update(cx, |a, cx| {
+        a.set_protection(
+            contracts,
+            Some(cleis_core::library::Protection::Readable),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "confirm-ok"), "asked first");
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    round(cx);
+    let files = walk(&root);
+    assert!(files.iter().any(|f| f.contains("/Contracts")), "{files:?}");
+}
+
+fn walk(root: &std::path::Path) -> Vec<String> {
+    fn go(d: &std::path::Path, base: &std::path::Path, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                go(&p, base, out);
+            } else {
+                out.push(
+                    p.strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                        .to_string(),
+                );
+            }
+        }
+    }
+    let mut out = vec![];
+    go(root, root, &mut out);
+    out.iter().map(|f| format!("/{f}")).collect()
+}

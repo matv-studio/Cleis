@@ -1,5 +1,16 @@
 # Cleis — état
 
+## 17/12/2026 matin — lot 87 (D-296)
+
+- Fait et poussé : boîte des usages avant la connexion d'un compte, interrupteur Tasks et ⟳
+  par compte, formulaire d'événement, « + New », General en premier, tâche repliée au second
+  clic, molette sur les vues d'un tableau, cartes du calendrier d'un tableau, recherche de
+  version du serveur (préversions), parties des barres latérales (87a), Stack dans son dossier
+  (87b, première étape : arbre lisible écrit et tenu à jour, Settings › Stack).
+- Suite : D-296 « En suspens » (relecture du dossier, octets hors du coffre, serveur et places,
+  téléphone) ; mettre la charte à jour (General en premier, bouton double, parties des barres
+  latérales).
+
 ## 17/12/2026 nuit — téléphone, lot natif (D-295)
 Demande de 01:55 : le Java, finir le téléphone, un premier build local seulement (APK sur le
 PC, ni étiquette ni brouillon). Fait : Java dans l'APK (`CleisActivity`, javac + d8),

@@ -951,6 +951,11 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   (`<coffre>.bio`), listes du widget / appels / rappels `kept.rs` (`keep_lists` à
   l'ouverture et après une synchro), carnet `phone_book.rs`, images `library::add_files`.
   Une feuille ouverte couvre la page dans les essais : la fermer avant de cliquer un bloc.
+- Dossier Stack (D-296) : `stack_dir.rs` (`path`, `plan`, `round`, `stack_tick`, index
+  `.cleis/index.json`) ; jamais le dossier de l'utilisateur dans la démo ni les essais
+  (`StackState::stand_in`, `stack_folder()` rend `None` sans lui) ; un tour ne part que sur une
+  Library lue en entier (`load_library`). Essai `stack_folder_holds_the_readable_tree`.
+  Parties des barres latérales : `ui::space_part(t, active)` + `ui::space_line(t)`.
 - Barre latérale du calendrier (D-293) : `agenda_org::calendars_section` (Cleis + comptes),
   `people_section`, `outside::subs_section`, dans l'ordre `agenda_org::side_order` ; un glisser
   passe par `dnd::DraggedSide` et `side_drop`. Messages de synchro : `Session::toast_tone(texte,

@@ -4115,3 +4115,45 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     toucher), seulement sur Android. Ces lignes n'étaient pas dans la maquette 78k : à valider.
   - En suspens : essai sur un vrai téléphone ; iOS (Face ID, AutoFill, Call Directory, widget)
     quand Xcode sera sur l'iMac ; ordre des actions de balayage par glisser (▲ aujourd'hui).
+- **D-296 (17/12/2026, demandes de 09:31, 09:43 et 09:57 ; maquettes 87a et 87b validées à
+  10:08) — Lot 87 : parties des barres latérales, Stack dans son dossier, petits correctifs.**
+  - Ajouter un compte (Settings › Accounts, Calendar) : la boîte des usages (Sync my Private Data,
+    Connect my calendar, My contacts) vient avant le navigateur (`start_account`,
+    `CloudSignIn::account`, `CleisApp::account_choice` lu par `outlook::adopt`) ; plus de
+    « Use it for » après la connexion. Reconnecter un compte connu ouvre le navigateur tout de
+    suite (`outlook::connect`).
+  - Tâches vers un compte : l'interrupteur Tasks revient (Accounts : `set-acc-tasks-<n>` ;
+    Settings › Calendar : `cal-acc-tasks-<n>`, `accounts::tasks_row`, `set_tasks`), avec un
+    bouton ⟳ par compte dans Settings › Calendar (`cal-acc-sync-<n>`). Cause du « je ne vois
+    plus rien » : marquer un calendrier Cleis Default éteignait les tâches de tous les comptes ;
+    ce choix ne touche plus les tâches.
+  - Formulaire d'événement : un seul calendrier possible = libellé sans menu ; Annuler et Créer
+    groupés à droite, passent à la ligne. « + New | ▾ » : la zone du menu commence au trait.
+  - Réglages : General en premier (règle de l'appli, CLAUDE.md, charte). Tâche ouverte :
+    second clic = repliée. Molette sur les onglets de vues d'un tableau = vue suivante ou
+    précédente (`TableUi::view_wheel`, 40 px au pavé). Vue Calendar d'un tableau : cartes de
+    l'onglet Calendar (`agenda::task_face`). Serveur Seamline : bouton « Check for a newer
+    version », préversions comprises (`update::check_server`, `SEAMLINE_STAND_IN`,
+    `sending::offer_server`).
+  - 87a : trait entre les parties (personnelle, organisations) des barres latérales du Vault,
+    des Contacts et de Stack ; la partie qui tient ce qui est montré sur un fond
+    (`ui::space_part`, `ui::space_line`). Calendar, Health, Activity : sans parties, inchangés.
+  - 87b, Stack dans son dossier, première étape (`stack_dir.rs`) : dossier `Stack` à côté du
+    coffre (dossier choisi au premier lancement, sinon celui de Cleis), changeable dans
+    Settings › Stack (`Location::stack`, `choose_stack_folder` déplace ce qui y est). Les
+    dossiers Readable y sont écrits (page en .md avec ses sous-pages dans un dossier du même nom,
+    tableau en .csv avec les pages de ses lignes, fichier tel quel), tenus à jour chaque seconde
+    quand la Library change (`stack_tick`, index `.cleis/index.json` : seul ce qui a changé est
+    réécrit, seul ce que Cleis a écrit est retiré, et seulement s'il n'a pas été modifié) ; un
+    fichier Encrypted ouvert est copié dans `.cleis/open/<processus>`. Encrypted → Readable
+    demande d'abord (`ConfirmAction::MakeReadable`).
+  - En suspens (étapes suivantes de D-296, dans cet ordre) :
+    1. relire le dossier : une page .md modifiée hors de Cleis fusionnée dans la page, un
+       fichier ajouté dans un dossier médias pris dans la Library ;
+    2. sortir les octets des fichiers du coffre : morceaux scellés dans `.encrypted` (dossiers
+       Encrypted) ou fichiers en clair (Readable), le coffre ne gardant que leurs
+       descriptions ; jusque-là un fichier Readable est deux fois sur le disque (coffre et
+       dossier) ;
+    3. le serveur (Seamline : API de fichiers, arbre lisible côté serveur ; version de Seamline
+       d'abord) et les places (OneDrive, Google Drive, NAS, SFTP : dossier `Cleis-Stack`) ;
+    4. le téléphone, de la même façon.

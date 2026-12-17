@@ -128,6 +128,8 @@ pub enum ConfirmAction {
     /// Mockup 74h: an account disconnected (`AgendaUi::disconnect`), saying what stays and what
     /// goes.
     DisconnectAccount,
+    /// Mockup 87b (D-296): an Encrypted folder made Readable (its files then kept in clear).
+    MakeReadable(cleis_core::PageId, Option<cleis_core::library::Protection>),
 }
 
 pub struct Welcome {
@@ -314,6 +316,8 @@ pub struct Session {
     pub query: String,
     pub reveal: bool,
     pub toast: Option<SharedString>,
+    /// D-296: the Stack folder's rounds of writing.
+    pub stack: crate::stack_dir::StackState,
     /// Members of the old Admin role already asked to become Super Admin this session
     /// (`org::promote_old_admins`).
     pub promoted: std::collections::HashSet<cleis_core::MemberId>,
@@ -1241,6 +1245,8 @@ impl CleisApp {
                     app.roll_renewals(cx);
                     // My calendar as the organizations' members see it (D-149).
                     app.agenda_tick(cx);
+                    // D-296: the Readable folders written in the Stack folder.
+                    app.stack_tick(cx);
                     app.idle_lock_due().then_some(app.main_window).flatten()
                 }) else {
                     break;
@@ -2010,6 +2016,7 @@ impl CleisApp {
             query: String::new(),
             reveal: false,
             toast: None,
+            stack: Default::default(),
             promoted: Default::default(),
             backup_failed: None,
             given_everyone: Default::default(),

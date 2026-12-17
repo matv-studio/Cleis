@@ -1729,6 +1729,15 @@ pub fn library(s: &mut crate::app::Session) {
     use cleis_core::library::{Block, BlockKind, Cell, NodeKind, PageDoc, Place};
     use cleis_core::templates::{self, Template};
     let tr = |x: &str| crate::i18n::tr_dynamic(x);
+    // D-296: the Stack folder as Settings shows it (the demo never writes one).
+    if s.stack.stand_in.is_none() {
+        s.stack.folder = Some(std::path::PathBuf::from(if cfg!(windows) {
+            "C:\\Users\\Lea\\Documents\\Cleis\\Stack"
+        } else {
+            "/Users/lea/Documents/Cleis/Stack"
+        }));
+        s.stack.usage = Some((1312, 2_576_980_378));
+    }
     // The team's pages in the organization's section (its calendar space), the rest Private.
     let home = s.vault.home_space();
     let team = s.agenda.spaces.first().map(|x| x.id).unwrap_or(home);

@@ -447,6 +447,7 @@ pub fn sub_icon(title: &str) -> &'static str {
         "Language & region" => "globe",
         "Linked apps" => "chain",
         "Locking" | "Protection by folder" => "lock",
+        "Stack folder" => "folder",
         "Move" => "arrowR",
         "New device" => "laptop",
         "New folders" => "folderPlus",

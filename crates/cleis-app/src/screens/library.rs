@@ -528,6 +528,19 @@ pub fn path_of(ui: &LibraryUi, id: PageId) -> Vec<PageId> {
 }
 
 /// The title shown for a page ("Untitled" when empty).
+/// Whether `id` is `top` or lies under it.
+pub fn is_under(ui: &LibraryUi, id: PageId, top: PageId) -> bool {
+    let mut cur = Some(id);
+    for _ in 0..64 {
+        match cur {
+            Some(c) if c == top => return true,
+            Some(c) => cur = ui.nodes.get(&c).and_then(|n| n.meta.parent),
+            None => return false,
+        }
+    }
+    false
+}
+
 pub fn title_of(ui: &LibraryUi, id: PageId) -> String {
     ui.nodes
         .get(&id)

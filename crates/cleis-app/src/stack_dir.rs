@@ -1,0 +1,659 @@
+//! D-296 (mockup 87b, validated 17/12/2026): Stack in a folder of its own, kept beside the
+//! vault (`<the vault's folder>/Stack`, or the folder chosen in Settings › Stack).
+//!
+//! First step: the folders set to Readable are written there as files one opens without
+//! Cleis — a page as Markdown (its sub-pages in a folder of the same name), a table as CSV (its
+//! rows' pages in its folder), a file as itself — and kept up to date; a file of an Encrypted
+//! folder opened from Cleis is copied, readable, into `.cleis/open`, erased when Cleis locks or
+//! quits. `.cleis/index.json` notes what was written, so that only what changed is written
+//! again and only what Cleis wrote is removed.
+
+use crate::app::{CleisApp, Session};
+use cleis_core::library::{NodeKind, Protection};
+use cleis_core::{PageId, SpaceId};
+use gpui_kit::Context;
+use gpui_kit::prelude::*;
+use sha2::Digest;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+/// Encrypted copies opened now, and the index of what was written.
+pub const INNER: &str = ".cleis";
+
+/// The most of a library's files read out of the vault in one round (the rest at the next).
+const ROUND_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The Stack folder: the one chosen in Settings, else `Stack` beside the vault.
+pub fn path(vault: &Path) -> PathBuf {
+    if let Some(p) = crate::folders::location().stack {
+        return p;
+    }
+    default_for(vault)
+}
+
+/// Beside the vault: the folder chosen at the first start (or Cleis's own), then `Stack`.
+pub fn default_for(vault: &Path) -> PathBuf {
+    vault
+        .parent()
+        .map(Path::to_path_buf)
+        .or_else(crate::folders::data_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Stack")
+}
+
+/// Where an Encrypted file opened from Cleis is copied, readable (one folder per running copy).
+pub fn open_dir(stack: &Path) -> PathBuf {
+    stack
+        .join(INNER)
+        .join("open")
+        .join(std::process::id().to_string())
+}
+
+/// A file written by Cleis, as the index keeps it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Written {
+    /// The page or file it comes from.
+    pub id: String,
+    /// SHA-256 of what was written.
+    pub hash: String,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Index {
+    pub files: BTreeMap<String, Written>,
+}
+
+impl Index {
+    pub fn read(stack: &Path) -> Index {
+        std::fs::read(stack.join(INNER).join("index.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+    fn write(&self, stack: &Path) -> std::io::Result<()> {
+        let dir = stack.join(INNER);
+        std::fs::create_dir_all(&dir)?;
+        let tmp = dir.join("index.json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self).unwrap_or_default())?;
+        std::fs::rename(tmp, dir.join("index.json"))
+    }
+}
+
+/// What one place of the tree holds.
+pub enum Out {
+    Text(String),
+    /// A file's content, its SHA-256 as the Library knows it.
+    File(PageId, String),
+}
+
+/// The tree of the Readable folders: each path (with `/`, relative to the Stack folder) and
+/// what it holds.
+pub fn plan(s: &Session) -> Vec<(String, String, Out)> {
+    let ui = &s.library;
+    let mut kids: HashMap<Option<PageId>, Vec<PageId>> = HashMap::new();
+    for (id, n) in &ui.nodes {
+        if n.meta.trashed.is_some() || n.meta.template {
+            continue;
+        }
+        kids.entry(n.meta.parent).or_default().push(*id);
+    }
+    for v in kids.values_mut() {
+        v.sort_by(|a, b| {
+            let (x, y) = (&ui.nodes[a].meta, &ui.nodes[b].meta);
+            x.order
+                .partial_cmp(&y.order)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.0.cmp(&b.0))
+        });
+    }
+    let spaces: HashMap<SpaceId, String> =
+        crate::screens::library::sections(s).into_iter().collect();
+    let mut out = vec![];
+    let mut taken: HashMap<String, usize> = HashMap::new();
+    let roots = kids.get(&None).cloned().unwrap_or_default();
+    for id in roots {
+        let n = &ui.nodes[&id];
+        let Some(space) = spaces.get(&n.space) else {
+            continue;
+        };
+        if s.hides("library", n.space) {
+            continue;
+        }
+        let dir = safe(space);
+        walk(s, &kids, id, &dir, &mut taken, &mut out);
+    }
+    out
+}
+
+fn walk(
+    s: &Session,
+    kids: &HashMap<Option<PageId>, Vec<PageId>>,
+    id: PageId,
+    dir: &str,
+    taken: &mut HashMap<String, usize>,
+    out: &mut Vec<(String, String, Out)>,
+) {
+    let ui = &s.library;
+    let n = &ui.nodes[&id];
+    // An Encrypted folder stays sealed: nothing of it is written in clear.
+    if crate::screens::lib_files::protection_of(s, id).0 == Protection::Encrypted {
+        return;
+    }
+    let title = crate::screens::library::title_of(ui, id);
+    let children = kids.get(&Some(id)).cloned().unwrap_or_default();
+    let mut unique = |base: String, ext: &str| -> String {
+        let key = format!("{dir}/{base}{ext}").to_lowercase();
+        let n = taken.entry(key).or_insert(0);
+        *n += 1;
+        if *n == 1 {
+            format!("{dir}/{base}{ext}")
+        } else {
+            format!("{dir}/{base} ({n}){ext}")
+        }
+    };
+    match n.meta.kind {
+        NodeKind::File => {
+            let Some(f) = n.meta.file.as_ref() else {
+                return;
+            };
+            let name = crate::screens::lib_files::safe_name(&n.meta.title);
+            let (stem, ext) = match name.rsplit_once('.') {
+                Some((a, b)) if !a.is_empty() => (a.to_owned(), format!(".{b}")),
+                _ if !f.ext.is_empty() => (name.clone(), format!(".{}", f.ext)),
+                _ => (name.clone(), String::new()),
+            };
+            let path = unique(stem, &ext);
+            out.push((path, id.to_string(), Out::File(id, f.hash.clone())));
+        }
+        NodeKind::Folder => {
+            let path = unique(safe(&title), "");
+            for k in children {
+                walk(s, kids, k, &path, taken, out);
+            }
+        }
+        NodeKind::Table => {
+            let base = safe(&title);
+            let csv = crate::screens::table_ctx::table_csv(s, id, None);
+            let path = unique(base.clone(), ".csv");
+            out.push((path.clone(), id.to_string(), Out::Text(csv)));
+            let sub = path.trim_end_matches(".csv").to_owned();
+            for k in children {
+                walk(s, kids, k, &sub, taken, out);
+            }
+        }
+        NodeKind::Page => {
+            let base = safe(&title);
+            let text = format!(
+                "# {title}\n\n{}",
+                cleis_core::library::blocks_markdown_with(
+                    &crate::screens::lib_blocks::with_synced(s, &n.blocks),
+                    &|b| crate::screens::lib_blocks::export_lines(s, id, b),
+                )
+            );
+            let path = unique(base.clone(), ".md");
+            out.push((path.clone(), id.to_string(), Out::Text(text)));
+            let sub = path.trim_end_matches(".md").to_owned();
+            for k in children {
+                walk(s, kids, k, &sub, taken, out);
+            }
+        }
+    }
+}
+
+/// A title as a file or folder name.
+fn safe(name: &str) -> String {
+    let n = crate::screens::lib_files::safe_name(name.trim());
+    let n = n.trim_end_matches(['.', ' ']).to_owned();
+    if n.is_empty() || n.starts_with('.') {
+        format!("_{n}")
+    } else {
+        n
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// One round of writing, made on the interface's thread and done on another.
+pub struct Round {
+    stack: PathBuf,
+    texts: Vec<(String, String, String)>,
+    files: Vec<(String, String, crate::screens::lib_files::Sealed)>,
+    /// Paths planned whose content is already there.
+    kept: Vec<String>,
+    /// Files left for the next round (too much read already).
+    more: bool,
+}
+
+/// What a round did.
+#[derive(Debug, Default)]
+pub struct Done {
+    pub written: usize,
+    pub removed: usize,
+    pub more: bool,
+    pub error: Option<String>,
+}
+
+/// The round to do now: what the tree should hold and is not on disk yet.
+pub fn round(s: &Session, stack: &Path) -> Round {
+    let index = Index::read(stack);
+    let mut texts = vec![];
+    let mut files = vec![];
+    let mut kept = vec![];
+    let mut read = 0u64;
+    let mut more = false;
+    for (path, id, out) in plan(s) {
+        match out {
+            Out::Text(t) => {
+                let hash = hex(&sha2::Sha256::digest(t.as_bytes()));
+                if index.files.get(&path).is_some_and(|w| w.hash == hash)
+                    && stack.join(&path).exists()
+                {
+                    kept.push(path);
+                } else {
+                    texts.push((path, id, t));
+                }
+            }
+            Out::File(fid, hash) => {
+                if index.files.get(&path).is_some_and(|w| w.hash == hash)
+                    && stack.join(&path).exists()
+                {
+                    kept.push(path);
+                    continue;
+                }
+                let size = crate::screens::lib_files::file_of(s, fid)
+                    .map(|f| f.1.size)
+                    .unwrap_or(0);
+                if read > 0 && read + size > ROUND_BYTES {
+                    more = true;
+                    // Kept in the index until it is written.
+                    kept.push(path);
+                    continue;
+                }
+                match crate::screens::lib_files::sealed_of(s, fid) {
+                    Ok(sealed) => {
+                        read += size;
+                        files.push((path, id, sealed));
+                    }
+                    // Not fully arrived yet: the next round.
+                    Err(_) => kept.push(path),
+                }
+            }
+        }
+    }
+    Round {
+        stack: stack.to_path_buf(),
+        texts,
+        files,
+        kept,
+        more,
+    }
+}
+
+impl Round {
+    pub fn is_empty(&self) -> bool {
+        self.texts.is_empty() && self.files.is_empty()
+    }
+
+    /// Writes the round (any thread): each file by a temporary name then renamed; what Cleis
+    /// wrote before and is no longer planned is removed, unless it was changed since.
+    pub fn run(self) -> Done {
+        let mut done = Done {
+            more: self.more,
+            ..Default::default()
+        };
+        let mut index = Index::read(&self.stack);
+        let mut planned: std::collections::HashSet<String> = self.kept.into_iter().collect();
+        let put = |rel: &str, id: &str, bytes: &[u8], index: &mut Index| -> Result<(), String> {
+            let path = self.stack.join(rel);
+            if let Some(d) = path.parent() {
+                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            }
+            let tmp = path.with_extension("cleis-part");
+            std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+            std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+            index.files.insert(
+                rel.to_owned(),
+                Written {
+                    id: id.to_owned(),
+                    hash: hex(&sha2::Sha256::digest(bytes)),
+                    size: bytes.len() as u64,
+                },
+            );
+            Ok(())
+        };
+        for (rel, id, text) in &self.texts {
+            planned.insert(rel.clone());
+            match put(rel, id, text.as_bytes(), &mut index) {
+                Ok(()) => done.written += 1,
+                Err(e) => done.error = Some(e),
+            }
+        }
+        for (rel, id, sealed) in self.files {
+            planned.insert(rel.clone());
+            let r = crate::screens::lib_files::open_sealed(sealed)
+                .and_then(|bytes| put(&rel, &id, &bytes, &mut index));
+            match r {
+                Ok(()) => done.written += 1,
+                Err(e) => done.error = Some(e),
+            }
+        }
+        // What Cleis wrote and no longer plans: removed, when it is still what was written.
+        let gone: Vec<String> = index
+            .files
+            .keys()
+            .filter(|k| !planned.contains(*k))
+            .cloned()
+            .collect();
+        for rel in gone {
+            let path = self.stack.join(&rel);
+            let w = &index.files[&rel];
+            let same = std::fs::read(&path)
+                .map(|b| hex(&sha2::Sha256::digest(&b)) == w.hash)
+                .unwrap_or(true);
+            if same {
+                let _ = std::fs::remove_file(&path);
+                done.removed += 1;
+                remove_empty_dirs(&self.stack, path.parent());
+            }
+            index.files.remove(&rel);
+        }
+        if let Err(e) = index.write(&self.stack) {
+            done.error = Some(e.to_string());
+        }
+        done
+    }
+}
+
+/// Folders left empty by a removal, up to the Stack folder.
+fn remove_empty_dirs(stack: &Path, mut dir: Option<&Path>) {
+    while let Some(d) = dir {
+        if d == stack || !d.starts_with(stack) {
+            break;
+        }
+        if std::fs::remove_dir(d).is_err() {
+            break;
+        }
+        dir = d.parent();
+    }
+}
+
+/// The files and bytes the folder holds (Settings › Stack), `.cleis` aside.
+pub fn usage(stack: &Path) -> (u64, u64) {
+    fn walk(d: &Path, top: bool, acc: &mut (u64, u64)) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if top && e.file_name() == INNER {
+                continue;
+            }
+            match e.metadata() {
+                Ok(m) if m.is_dir() => walk(&p, false, acc),
+                Ok(m) => {
+                    acc.0 += 1;
+                    acc.1 += m.len();
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    let mut acc = (0, 0);
+    walk(stack, true, &mut acc);
+    acc
+}
+
+/// The copies opened by earlier runs that did not quit (a crash): their folders erased.
+pub fn erase_stale_open(stack: &Path) {
+    let dir = stack.join(INNER).join("open");
+    let mine = std::process::id().to_string();
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        if e.file_name().to_string_lossy() != mine {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// The state shown in Settings › Stack and kept between rounds.
+#[derive(Default)]
+pub struct StackState {
+    /// A round under way.
+    pub busy: bool,
+    /// Something changed since the last round (or the last round left files for later).
+    pub dirty: bool,
+    /// The Library's state the last round saw (its pages' dates and protections).
+    pub seen: u64,
+    /// Files and bytes in the folder, read after each round.
+    pub usage: Option<(u64, u64)>,
+    pub error: Option<String>,
+    /// Tests: the folder used in place of the real one (never the user's folders).
+    pub stand_in: Option<PathBuf>,
+    /// The folder, as the last tick found it (shown in Settings › Stack).
+    pub folder: Option<PathBuf>,
+}
+
+/// A cheap mark of what the tree depends on: pages, titles, places, protections, files.
+fn mark(s: &Session) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for (id, n) in &s.library.nodes {
+        id.0.hash(&mut h);
+        n.meta.updated.hash(&mut h);
+        n.meta.title.hash(&mut h);
+        n.meta.parent.map(|p| p.0).hash(&mut h);
+        n.meta.trashed.hash(&mut h);
+        format!("{:?}", n.meta.protection).hash(&mut h);
+        n.meta.file.as_ref().map(|f| f.hash.clone()).hash(&mut h);
+        n.cells.len().hash(&mut h);
+    }
+    format!("{:?}", s.prefs.library.protection_default()).hash(&mut h);
+    h.finish()
+}
+
+impl CleisApp {
+    /// The Stack folder of this vault (the tests' stand-in first); `None` in the demo.
+    pub fn stack_folder(&mut self) -> Option<PathBuf> {
+        let demo = self.demo || self.no_shortcuts;
+        let vault = self.path.clone();
+        let s = self.session()?;
+        if let Some(p) = &s.stack.stand_in {
+            return Some(p.clone());
+        }
+        (!demo).then(|| path(&vault))
+    }
+
+    /// Called every second: a round when the Library changed (or files were left for later).
+    pub fn stack_tick(&mut self, cx: &mut Context<Self>) {
+        let Some(stack) = self.stack_folder() else {
+            return;
+        };
+        let Some(s) = self.session() else { return };
+        if s.stack.folder.as_ref() != Some(&stack) {
+            s.stack.folder = Some(stack.clone());
+        }
+        if s.stack.busy {
+            return;
+        }
+        // The tree needs every page: read once (never a round on a partly read Library,
+        // which would take its files for removed).
+        if !s.library.loaded {
+            self.load_library();
+        }
+        let Some(s) = self.session() else { return };
+        if !s.library.loaded {
+            return;
+        }
+        let m = mark(s);
+        if m == s.stack.seen && !s.stack.dirty {
+            return;
+        }
+        s.stack.seen = m;
+        s.stack.dirty = false;
+        let round = round(s, &stack);
+        if round.is_empty() && s.stack.usage.is_some() {
+            // Nothing new to write; removals still follow the index.
+            let r = round.run();
+            if r.removed > 0 {
+                s.stack.usage = Some(usage(&stack));
+            }
+            return;
+        }
+        s.stack.busy = true;
+        let task = cx.background_spawn(async move {
+            let done = round.run();
+            let u = usage(&stack);
+            (done, u)
+        });
+        cx.spawn(async move |this, cx| {
+            let (done, u) = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    s.stack.busy = false;
+                    s.stack.dirty = done.more;
+                    s.stack.usage = Some(u);
+                    s.stack.error = done.error;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Settings › Stack › Change…: the folder chosen; what Cleis wrote moves there.
+    pub fn choose_stack_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(old) = self.stack_folder() else {
+            return;
+        };
+        let start = old.parent().map(Path::to_path_buf).unwrap_or(old.clone());
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(crate::i18n::tr("Choose").into()),
+        });
+        let _ = start;
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(base) = paths.into_iter().next() else {
+                return;
+            };
+            let new = if base.file_name().is_some_and(|n| n == "Stack") {
+                base
+            } else {
+                base.join("Stack")
+            };
+            let r = move_folder(&old, &new);
+            let _ = this.update(cx, |this, cx| {
+                match r {
+                    Ok(()) => {
+                        let mut l = crate::folders::location();
+                        l.stack = Some(new.clone());
+                        let _ = crate::folders::save_location(&l);
+                        if let Some(s) = this.session() {
+                            s.stack.dirty = true;
+                            s.stack.usage = Some(usage(&new));
+                            s.toast_tone(crate::i18n::tr("Stack folder moved"), true);
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(s) = this.session() {
+                            s.toast_tone(crate::trf!("Not moved: {}", e), false);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Settings › Stack › Open: the folder in Explorer or the Finder.
+    pub fn open_stack_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(stack) = self.stack_folder() else {
+            return;
+        };
+        let _ = std::fs::create_dir_all(&stack);
+        cx.open_with_system(&stack);
+    }
+}
+
+/// What Cleis wrote in the old folder, moved to the new one (the old folder left empty).
+pub fn move_folder(old: &Path, new: &Path) -> Result<(), String> {
+    if old == new {
+        return Ok(());
+    }
+    if new.starts_with(old) {
+        return Err("the new folder is inside the old one".into());
+    }
+    std::fs::create_dir_all(new).map_err(|e| e.to_string())?;
+    if !old.exists() {
+        return Ok(());
+    }
+    if std::fs::rename(old, new).is_ok() {
+        return Ok(());
+    }
+    copy_tree(old, new).map_err(|e| e.to_string())?;
+    std::fs::remove_dir_all(old).map_err(|e| e.to_string())
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let p = e.path();
+        let q = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_tree(&p, &q)?;
+        } else {
+            std::fs::copy(&p, &q)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_safe_for_every_system() {
+        assert_eq!(safe("A/B: c?"), "A_B_ c_");
+        assert_eq!(safe(".hidden"), "_.hidden");
+        assert_eq!(safe("  "), "file");
+        assert_eq!(safe("Trailing. "), "Trailing");
+    }
+
+    #[test]
+    fn the_folder_moves_whole() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("a").join("Stack");
+        std::fs::create_dir_all(old.join("Space")).unwrap();
+        std::fs::write(old.join("Space").join("Page.md"), "# Page").unwrap();
+        let new = d.path().join("b").join("Stack");
+        move_folder(&old, &new).unwrap();
+        assert!(!old.exists());
+        assert_eq!(
+            std::fs::read_to_string(new.join("Space").join("Page.md")).unwrap(),
+            "# Page"
+        );
+        assert!(move_folder(&new, &new.join("in")).is_err());
+    }
+
+    #[test]
+    fn usage_leaves_the_inner_folder_out() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(INNER)).unwrap();
+        std::fs::write(d.path().join(INNER).join("index.json"), "{}").unwrap();
+        std::fs::create_dir_all(d.path().join("S")).unwrap();
+        std::fs::write(d.path().join("S").join("a.md"), "12345").unwrap();
+        assert_eq!(usage(d.path()), (1, 5));
+    }
+}

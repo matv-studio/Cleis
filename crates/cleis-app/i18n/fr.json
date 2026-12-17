@@ -3836,5 +3836,13 @@
   "Latest version": "Dernière version",
   "No newer Seamline, pre-releases included": "Aucun Seamline plus récent, préversions comprises",
   "Not checked": "Non vérifié",
-  "Check for a newer version, pre-releases included": "Rechercher une version plus récente, préversions comprises"
+  "Check for a newer version, pre-releases included": "Rechercher une version plus récente, préversions comprises",
+  "Stack folder": "Dossier Stack",
+  "Writing…": "Écriture…",
+  "The files Cleis wrote move there; the old folder is left empty": "Les fichiers écrits par Cleis y sont déplacés ; l'ancien dossier reste vide",
+  "Stack folder moved": "Dossier Stack déplacé",
+  "Readable: its pages as Markdown files and its pictures, films and files as they are, in the Stack folder: opened without Cleis. Encrypted: sealed; a file opened from Cleis is copied, readable, into the folder's .cleis/open, erased when Cleis locks.": "Lisible : ses pages en fichiers Markdown et ses images, films et fichiers tels quels, dans le dossier Stack : ouverts sans Cleis. Chiffré : scellé ; un fichier ouvert depuis Cleis est copié, lisible, dans .cleis/open du dossier, effacé quand Cleis se verrouille.",
+  "Make \"{}\" readable?": "Rendre « {} » lisible ?",
+  "Its {} will be kept in clear in the Stack folder. Anyone who can open this folder reads them.": "Ses {} seront gardés en clair dans le dossier Stack. Quiconque peut ouvrir ce dossier les lit.",
+  "Make readable": "Rendre lisible"
 }
