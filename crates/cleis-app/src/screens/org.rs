@@ -2424,6 +2424,11 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .child(
                     row(t, false)
                         .child(div().flex_1())
+                        // D-181: a server's organization moves (a shared folder's: not yet).
+                        .when(
+                            !o.m.in_folder() && o.role().is_some_and(|r| r.is_super()),
+                            |d| d.child(super::org_move::move_button(t, cx)),
+                        )
                         .child(
                             button("org-sync", t, BtnKind::Default, false)
                                 .child(icon("sync", 14., t.text))
@@ -2448,15 +2453,6 @@ pub fn server(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .when(super::sending::shown(s), |d| {
             d.children(super::sending::cards(s, t, cx))
         })
-        // Mockup 54 (D-181): the Super Admin moves the organization to another place; a
-        // mockup, shown in the demo only (D-183).
-        // D-181: a server's organization moves (a shared folder's: not yet).
-        .when(
-            !o.m.in_folder() && o.role().is_some_and(|r| r.is_super()),
-            |d| {
-            d.child(super::org_move::entry(t, cx))
-        },
-        )
         // Mockups 42i, 42j (D-98): the Super Admin deletes the organization.
         .when(o.role().is_some_and(|r| r.is_super()), |d| {
             d.child(

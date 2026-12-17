@@ -385,32 +385,21 @@ impl CleisApp {
     }
 }
 
-pub fn entry(t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    section(t)
-        .child(
-            div()
-                .id("st-move")
-                .child(section_title(t, tr("Move")))
-                .tooltip(tip(tr(
-                    "To another Cleis server or a shared folder: everything is copied, sealed as it is; members follow at their next sync",
-                ))),
-        )
-        .child(
-            row(t, true)
-                .child(div().flex_1().min_w_0().child(tr("To another place")))
-                .child(
-                    button("move-org", t, BtnKind::Default, false)
-                        .child(icon("arrowR", 14., t.text))
-                        .child(tr("Move…"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(o) = crate::screens::org::org_mut(this) {
-                                o.ui.moving = Some(MoveState::new());
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
-                ),
-        )
+/// Request of 17/12/2026, 12:10: Move… sits in the server's card, beside Sync now.
+pub fn move_button(t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    button("move-org", t, BtnKind::Default, false)
+        .child(icon("arrowR", 14., t.text))
+        .child(tr("Move…"))
+        .tooltip(tip(tr(
+            "To another Cleis server or a shared folder: everything is copied, sealed as it is; members follow at their next sync",
+        )))
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(o) = crate::screens::org::org_mut(this) {
+                o.ui.moving = Some(MoveState::new());
+            }
+            cx.notify();
+        }))
+        .test_support()
 }
 
 /// One step of the wizard (charter § 6): its number in a ring (accent when current, green
