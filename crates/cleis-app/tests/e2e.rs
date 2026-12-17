@@ -8076,6 +8076,8 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
         (Protection::Encrypted, Some(page))
     );
     act(cx, h, |w, cx| w.click(format!("set-prot-{page}-r"), cx));
+    // Mockup 87b: Encrypted → Readable asks first.
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
     assert_eq!(
         prot(cx, files["budget.csv"]),
         (Protection::Readable, Some(page))
@@ -20230,6 +20232,34 @@ fn stack_folder_holds_the_readable_tree(cx: &mut TestAppContext) {
         "{files:?}"
     );
     assert!(!root.join(&notes).exists(), "the old name removed");
+    // Edited outside Cleis: a line added, the page follows (merged).
+    let md = files
+        .iter()
+        .find(|f| f.ends_with("/Meeting notes.md"))
+        .unwrap()
+        .trim_start_matches('/')
+        .to_owned();
+    let before = std::fs::read_to_string(root.join(&md)).unwrap();
+    std::fs::write(
+        root.join(&md),
+        format!("{before}\n\nWritten in another editor\n"),
+    )
+    .unwrap();
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.stack.scanned = None;
+    });
+    round(cx);
+    let merged = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.nodes[&page]
+            .blocks
+            .iter()
+            .any(|b| b.text == "Written in another editor")
+    });
+    assert!(merged, "the line written outside is in the page");
     // Mockup 87b: an Encrypted folder made Readable asks first; confirmed, it is written.
     let contracts = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };

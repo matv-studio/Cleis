@@ -58,6 +58,8 @@ pub struct Written {
     /// SHA-256 of what was written.
     pub hash: String,
     pub size: u64,
+    /// Seconds since 1970 when written: a file changed since is read back.
+    pub mtime: u64,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -322,6 +324,7 @@ impl Round {
                     id: id.to_owned(),
                     hash: hex(&sha2::Sha256::digest(bytes)),
                     size: bytes.len() as u64,
+                    mtime: mtime_of(&path),
                 },
             );
             Ok(())
@@ -367,6 +370,43 @@ impl Round {
         }
         done
     }
+}
+
+fn mtime_of(p: &Path) -> u64 {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs())
+}
+
+/// The pages whose Markdown file was changed outside Cleis since Cleis wrote it: the page, the
+/// file's place and its text now.
+pub fn edited_outside(stack: &Path) -> Vec<(PageId, String, String)> {
+    let index = Index::read(stack);
+    let mut out = vec![];
+    for (rel, w) in &index.files {
+        if !rel.ends_with(".md") {
+            continue;
+        }
+        let path = stack.join(rel);
+        let Ok(m) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if m.len() == w.size && mtime_of(&path) == w.mtime {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if hex(&sha2::Sha256::digest(text.as_bytes())) == w.hash {
+            continue;
+        }
+        if let Ok(id) = w.id.parse() {
+            out.push((PageId(id), rel.clone(), text));
+        }
+    }
+    out
 }
 
 /// Folders left empty by a removal, up to the Stack folder.
@@ -436,6 +476,8 @@ pub struct StackState {
     pub stand_in: Option<PathBuf>,
     /// The folder, as the last tick found it (shown in Settings › Stack).
     pub folder: Option<PathBuf>,
+    /// When the Markdown files were last looked at for edits made outside Cleis.
+    pub scanned: Option<std::time::Instant>,
 }
 
 /// A cheap mark of what the tree depends on: pages, titles, places, protections, files.
@@ -489,6 +531,24 @@ impl CleisApp {
         if !s.library.loaded {
             return;
         }
+        // D-296: a page's Markdown changed outside Cleis, merged into the page (every 3 s).
+        let scan = s
+            .stack
+            .scanned
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(3));
+        if scan {
+            s.stack.scanned = Some(std::time::Instant::now());
+            let edits = edited_outside(&stack);
+            if !edits.is_empty() {
+                for (page, _, text) in edits {
+                    self.merge_markdown(page, &text, cx);
+                }
+                if let Some(s) = self.session() {
+                    s.toast_tone(crate::i18n::tr("Changed outside Cleis: merged"), true);
+                }
+            }
+        }
+        let Some(s) = self.session() else { return };
         let m = mark(s);
         if m == s.stack.seen && !s.stack.dirty {
             return;
@@ -523,6 +583,69 @@ impl CleisApp {
             });
         })
         .detach();
+    }
+
+    /// A page's Markdown, edited outside Cleis, merged into it (D-296): what changed is set,
+    /// added or removed block by block, one step of Ctrl+Z.
+    pub fn merge_markdown(&mut self, page: PageId, text: &str, cx: &mut Context<Self>) {
+        use cleis_core::md_merge::Op;
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.library.nodes.get(&page) else {
+            return;
+        };
+        if n.meta.kind != NodeKind::Page {
+            return;
+        }
+        let title = n.meta.title.clone();
+        let blocks = n.blocks.clone();
+        let ops = cleis_core::md_merge::plan(
+            &title,
+            &blocks,
+            &|b| crate::screens::lib_blocks::export_lines(s, page, b),
+            text,
+        );
+        if ops.is_empty() {
+            // Nothing Cleis reads: written again at the next round.
+            s.stack.seen = 0;
+            return;
+        }
+        self.lib_change(
+            page,
+            move |d| {
+                use cleis_core::library::Place;
+                for op in &ops {
+                    match op {
+                        Op::Title(t) => d.set_title(t)?,
+                        Op::Set {
+                            id,
+                            kind,
+                            text,
+                            checked,
+                        } => {
+                            d.set_kind(id, *kind)?;
+                            d.set_text(id, text)?;
+                            d.set_checked(id, *checked)?;
+                        }
+                        Op::Insert { after, block } => {
+                            let place = match after {
+                                Some(a) => Place::After(a.clone()),
+                                None => match d.blocks().first() {
+                                    Some(f) => Place::Before(f.id.clone()),
+                                    None => Place::End,
+                                },
+                            };
+                            d.insert(place, block)?;
+                        }
+                        Op::Remove(id) => d.remove(id)?,
+                    }
+                }
+                Ok(())
+            },
+            cx,
+        );
+        if let Some(s) = self.session() {
+            s.stack.seen = 0;
+        }
     }
 
     /// Settings › Stack › Change…: the folder chosen; what Cleis wrote moves there.

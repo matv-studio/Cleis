@@ -28,6 +28,7 @@ pub mod import_xml;
 pub mod inline;
 pub mod library;
 pub mod mailbox;
+pub mod md_merge;
 pub mod money;
 pub mod office;
 pub mod open_code;

@@ -3844,5 +3844,6 @@
   "Readable: its pages as Markdown files and its pictures, films and files as they are, in the Stack folder: opened without Cleis. Encrypted: sealed; a file opened from Cleis is copied, readable, into the folder's .cleis/open, erased when Cleis locks.": "Lisible : ses pages en fichiers Markdown et ses images, films et fichiers tels quels, dans le dossier Stack : ouverts sans Cleis. Chiffré : scellé ; un fichier ouvert depuis Cleis est copié, lisible, dans .cleis/open du dossier, effacé quand Cleis se verrouille.",
   "Make \"{}\" readable?": "Rendre « {} » lisible ?",
   "Its {} will be kept in clear in the Stack folder. Anyone who can open this folder reads them.": "Ses {} seront gardés en clair dans le dossier Stack. Quiconque peut ouvrir ce dossier les lit.",
-  "Make readable": "Rendre lisible"
+  "Make readable": "Rendre lisible",
+  "Changed outside Cleis: merged": "Modifié hors de Cleis : fusionné"
 }

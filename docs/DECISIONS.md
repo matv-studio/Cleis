@@ -4147,9 +4147,16 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     réécrit, seul ce que Cleis a écrit est retiré, et seulement s'il n'a pas été modifié) ; un
     fichier Encrypted ouvert est copié dans `.cleis/open/<processus>`. Encrypted → Readable
     demande d'abord (`ConfirmAction::MakeReadable`).
+  - Relecture (même jour) : une page .md modifiée hors de Cleis est fusionnée dans la page,
+    bloc par bloc (`cleis_core::md_merge::plan` : ce qui n'a pas bougé garde son id, un texte
+    changé est réglé sur place, une ligne ajoutée devient un bloc, une ligne retirée retire son
+    bloc ; un bloc que Markdown ne montre pas — fichier, vue de tableau, colonnes — n'est jamais
+    retiré par une modification extérieure) ; regardé toutes les 3 s (`edited_outside` :
+    taille et date d'abord), message « Changed outside Cleis: merged ».
   - En suspens (étapes suivantes de D-296, dans cet ordre) :
-    1. relire le dossier : une page .md modifiée hors de Cleis fusionnée dans la page, un
-       fichier ajouté dans un dossier médias pris dans la Library ;
+    1. un fichier ajouté dans un dossier médias pris dans la Library ; un .csv ou un fichier
+       modifié dehors relu (aujourd'hui laissé tel quel jusqu'au prochain changement dans
+       Cleis, qui le réécrit) ;
     2. sortir les octets des fichiers du coffre : morceaux scellés dans `.encrypted` (dossiers
        Encrypted) ou fichiers en clair (Readable), le coffre ne gardant que leurs
        descriptions ; jusque-là un fichier Readable est deux fois sur le disque (coffre et
