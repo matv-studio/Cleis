@@ -4,10 +4,12 @@
 //! and a small upright square of the frame is shown in the camera's box. Elsewhere (the
 //! computer's window of the app) there is no camera: the box opens the code's field.
 //!
-//! The camera runs only while the first screen is shown (no other step open): `follow_scan` at
-//! each drawing starts or stops it.
+//! The camera runs only while a screen wants it: the first screen (no other step open), or the
+//! 2FA sheet of an item's form (an `otpauth://` QR, D-295); `follow_scan` at each drawing
+//! starts or stops it.
 
 use crate::app::{MobileApp, Phase};
+use crate::i18n::tr;
 use gpui_kit::{Context, RenderImage, SharedString, Window};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -39,6 +41,7 @@ pub enum Cam {
 
 pub struct Scan {
     pub cam: Cam,
+    pub for_: ScanFor,
     seq: u64,
     pub image: Option<Arc<RenderImage>>,
     old: Vec<Arc<RenderImage>>,
@@ -150,8 +153,16 @@ pub fn preview(f: &Frame, side: usize) -> Vec<u8> {
     out
 }
 
+/// Whether a QR's text is what the camera looks for.
+fn accepts(for_: ScanFor, text: &str) -> bool {
+    match for_ {
+        ScanFor::Pair => cleis_places::pair::parse_scanned(text).is_some(),
+        ScanFor::Totp => cleis_core::totp::Totp::parse(text).is_ok(),
+    }
+}
+
 /// The QR looked for in the frame, at half size first (faster), then whole.
-pub fn read(f: &Frame) -> Option<String> {
+pub fn read(f: &Frame, for_: ScanFor) -> Option<String> {
     if f.width >= 960 {
         let (w, h) = (f.width / 2, f.height / 2);
         let mut half = vec![0u8; w * h];
@@ -165,11 +176,11 @@ pub fn read(f: &Frame) -> Option<String> {
                 half[y * w + x] = (s / 4) as u8;
             }
         }
-        if let Some(t) = cleis_places::pair::read_qr(&half, w, h, w) {
+        if let Some(t) = cleis_places::pair::read_qr_with(&half, w, h, w, |t| accepts(for_, t)) {
             return Some(t);
         }
     }
-    cleis_places::pair::read_qr(&f.gray, f.width, f.height, f.width)
+    cleis_places::pair::read_qr_with(&f.gray, f.width, f.height, f.width, |t| accepts(for_, t))
 }
 
 /// The captures' frame (`--pair camera`): a screen with a QR-like pattern (finder squares and
@@ -222,28 +233,52 @@ pub fn demo_frame() -> Frame {
     }
 }
 
+/// What the camera looks for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScanFor {
+    /// The computer's QR on the first screen (85a).
+    Pair,
+    /// An item's 2FA key (78b): an `otpauth://` QR, in the 2FA sheet of the item's form.
+    Totp,
+}
+
 impl MobileApp {
-    /// At each drawing: the camera runs while the first screen of "Add this phone" is shown.
+    /// What the screen shown wants the camera for (`None`: nothing).
+    fn scan_wanted(&self) -> Option<ScanFor> {
+        if self.camera_stand_in.is_none() && !source::exists() {
+            return None;
+        }
+        match &self.phase {
+            Phase::Welcome(w)
+                if w.join.is_none()
+                    && w.browse.is_none()
+                    && w.pair.is_none()
+                    && w.waiting.is_none() =>
+            {
+                Some(ScanFor::Pair)
+            }
+            Phase::Main(s) if matches!(s.sheet, Some(crate::app::Sheet::ScanTotp)) => {
+                Some(ScanFor::Totp)
+            }
+            _ => None,
+        }
+    }
+
+    /// At each drawing: the camera runs while a screen wants it (D-294, D-295).
     pub fn follow_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.scan_wanted();
+        if self.scan.as_ref().map(|s| s.for_) != wanted {
+            self.scan = None;
+        }
+        let Some(for_) = wanted else { return };
+        if self.scan.is_some() {
+            return;
+        }
         let stand_in = self.camera_stand_in.clone();
-        let Phase::Welcome(w) = &mut self.phase else {
-            return;
-        };
-        let wanted = w.join.is_none()
-            && w.browse.is_none()
-            && w.pair.is_none()
-            && w.waiting.is_none()
-            && (stand_in.is_some() || source::exists());
-        if !wanted {
-            w.scan = None;
-            return;
-        }
-        if w.scan.is_some() {
-            return;
-        }
         let permitted = stand_in.is_some() || source::permitted();
         let mut scan = Scan {
             cam: Cam::Asking,
+            for_,
             seq: 0,
             image: None,
             old: Vec::new(),
@@ -258,7 +293,7 @@ impl MobileApp {
             source::ask();
         }
         let stop = scan.stop.clone();
-        w.scan = Some(Box::new(scan));
+        self.scan = Some(Box::new(scan));
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -280,22 +315,55 @@ impl MobileApp {
 
     /// The camera's box tapped while the camera is refused or still asked about.
     pub fn scan_tapped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Phase::Welcome(w) = &mut self.phase
-            && let Some(s) = &mut w.scan
+        if let Some(s) = &self.scan
             && s.cam == Cam::Asking
         {
             source::ask();
             return;
         }
-        self.open_pair(window, cx);
+        match self.scan.as_ref().map(|s| s.for_) {
+            Some(ScanFor::Totp) => self.set(cx, |s| s.sheet = None),
+            _ => self.open_pair(window, cx),
+        }
+    }
+
+    /// The text read by the camera, where it was wanted.
+    fn scanned(
+        &mut self,
+        for_: ScanFor,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.scan = None;
+        match for_ {
+            ScanFor::Pair => {
+                self.open_pair(window, cx);
+                if let Phase::Welcome(w) = &mut self.phase
+                    && let Some(f) = &w.pair
+                {
+                    f.input
+                        .update(cx, |i, cx| i.set_value(text.clone(), window, cx));
+                }
+                self.pair_continue(cx);
+            }
+            ScanFor::Totp => {
+                if let Some(s) = self.session() {
+                    s.sheet = None;
+                    if let Some(f) = &s.edit {
+                        let input = f.totp.clone();
+                        input.update(cx, |i, cx| i.set_value(text.clone(), window, cx));
+                    }
+                    s.toast = Some(tr("2FA key read").into());
+                }
+                cx.notify();
+            }
+        }
     }
 
     /// A tenth of a second: the answer to the question, the latest frame, the QR found.
     pub fn scan_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Phase::Welcome(w) = &mut self.phase else {
-            return;
-        };
-        let Some(s) = &mut w.scan else { return };
+        let Some(s) = &mut self.scan else { return };
         for old in s.old.drain(..) {
             let _ = window.drop_image(old);
         }
@@ -308,15 +376,8 @@ impl MobileApp {
         }
         let found = s.found.lock().ok().and_then(|mut f| f.take());
         if let Some(text) = found {
-            w.scan = None;
-            self.open_pair(window, cx);
-            if let Phase::Welcome(w) = &mut self.phase
-                && let Some(f) = &w.pair
-            {
-                f.input
-                    .update(cx, |i, cx| i.set_value(text.clone(), window, cx));
-            }
-            self.pair_continue(cx);
+            let for_ = s.for_;
+            self.scanned(for_, text, window, cx);
             return;
         }
         let next = match &s.stand_in {
@@ -340,9 +401,9 @@ impl MobileApp {
             }
         }
         if !s.reading.swap(true, Ordering::AcqRel) {
-            let (reading, found) = (s.reading.clone(), s.found.clone());
+            let (reading, found, for_) = (s.reading.clone(), s.found.clone(), s.for_);
             std::thread::spawn(move || {
-                if let Some(t) = read(&frame)
+                if let Some(t) = read(&frame, for_)
                     && let Ok(mut f) = found.lock()
                 {
                     *f = Some(t);

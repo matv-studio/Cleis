@@ -1852,10 +1852,234 @@ fn computer_qr_read_by_the_camera(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(seen, Some(asking.words), "the same words");
-    let camera_off = app.read_with(cx, |a, _| match &a.phase {
-        Phase::Welcome(w) => w.scan.is_none(),
-        _ => false,
-    });
+    let camera_off = app.read_with(cx, |a, _| a.scan.is_none());
     assert!(camera_off, "the camera stopped once the code was read");
     asking.refuse();
+}
+
+/// A phone's Java for the tests (D-295): a fingerprint that always matches, a keystore that
+/// "seals" by a mark, the lists kept here.
+#[derive(Default)]
+struct FakeJava {
+    bio: std::sync::Mutex<Option<String>>,
+    kept: std::sync::Mutex<Option<String>>,
+    calls: std::sync::Mutex<Vec<String>>,
+}
+
+impl cleis_mobile::native::Java for FakeJava {
+    fn call(&self, name: &str, args: &[&str]) -> Option<String> {
+        self.calls.lock().unwrap().push(name.to_owned());
+        match name {
+            "bioState" => Some("ready".into()),
+            "bioSeal" => {
+                *self.bio.lock().unwrap() = Some(format!("ok:AAAA:{}", args[2]));
+                Some(String::new())
+            }
+            "bioOpen" => {
+                *self.bio.lock().unwrap() = Some(format!("ok:{}", args[3]));
+                Some(String::new())
+            }
+            "bioTake" => self.bio.lock().unwrap().take(),
+            "ksSeal" => Some(format!("ks{}", args[0])),
+            "ksOpen" => args[0].strip_prefix("ks").map(str::to_owned),
+            "keep" => {
+                *self.kept.lock().unwrap() = Some(args[0].to_owned());
+                Some("ok".into())
+            }
+            "autofillOn" | "permitted" => Some("no".into()),
+            "callerOn" => Some("no".into()),
+            "permission" => Some("asked".into()),
+            _ => Some(String::new()),
+        }
+    }
+}
+
+/// 78a, D-295: Security › Open with › Fingerprint, then the lock screen asks for it and opens
+/// the vault; the widget's names and the caller names handed to the Java at the unlock;
+/// Password again forgets it.
+#[gpui_kit::test]
+fn fingerprint_opens_the_vault(cx: &mut TestAppContext) {
+    let (dir, h, app) = open(cx);
+    let java = std::sync::Arc::new(FakeJava::default());
+    app.update(cx, |a, _| a.java = java.clone());
+    unlock(cx, h, &app);
+    let kept: serde_json::Value =
+        serde_json::from_str(&java.kept.lock().unwrap().clone().expect("lists kept")).unwrap();
+    let codes: Vec<&str> = kept["codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        codes,
+        ["GitHub"],
+        "the favourites with a 2FA key, names only"
+    );
+    assert!(
+        kept["calls"].as_object().is_some_and(|c| !c.is_empty()),
+        "contacts' numbers"
+    );
+    act(cx, h, |w, cx| {
+        w.click("m-tab-More", cx);
+        w.click("m-more-security", cx);
+    });
+    assert!(has(cx, h, "m-sec-autofill"), "the phone's own services");
+    act(cx, h, |w, cx| {
+        w.click("m-sec-open", cx);
+        w.click("m-open-bio", cx);
+    });
+    for _ in 0..10 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
+    }
+    let bio = dir.path().join("demo.cleis.bio");
+    assert!(bio.exists(), "the key kept behind the fingerprint");
+    act(cx, h, |w, cx| app.update(cx, |a, cx| a.lock(w, cx)));
+    assert!(
+        has(cx, h, "m-bio"),
+        "the fingerprint offered on the lock screen"
+    );
+    let mut opened = false;
+    for _ in 0..50 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
+        opened = app.read_with(cx, |a, _| matches!(a.phase, Phase::Main(_)));
+        if opened {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(opened, "opened by the fingerprint, nothing typed");
+    act(cx, h, |w, cx| {
+        w.click("m-tab-More", cx);
+        w.click("m-more-security", cx);
+        w.click("m-sec-open", cx);
+        w.click("m-open-password", cx);
+    });
+    assert!(!bio.exists(), "Password: the fingerprint's key forgotten");
+}
+
+/// 78b, D-295: a new item's 2FA key read by the camera (the QR a site shows), then saved.
+#[gpui_kit::test]
+fn totp_key_read_by_the_camera(cx: &mut TestAppContext) {
+    let (_dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    let camera: cleis_mobile::scan::StandIn = Default::default();
+    app.update(cx, |a, _| a.camera_stand_in = Some(camera.clone()));
+    act(cx, h, |w, cx| {
+        w.click("m-new-item", cx);
+        w.click("m-edit-name-box", cx);
+        w.input("Example Shop", cx);
+        w.click("m-edit-add-field", cx);
+    });
+    act(cx, h, |w, cx| w.click("m-add-totp", cx));
+    act(cx, h, |w, cx| w.click("m-edit-totp-scan", cx));
+    assert!(has(cx, h, "m-scan-totp"), "the camera's sheet");
+    let uri = "otpauth://totp/Example%20Shop:lea@example-studio.com?secret=JBSWY3DPEHPK3PXP&issuer=Example%20Shop";
+    let q = qrcode::QrCode::new(uri.as_bytes()).unwrap();
+    let (n, colors) = (q.width(), q.to_colors());
+    let (fw, fh, m, ox, oy) = (1280usize, 720usize, 7usize, 420usize, 120usize);
+    let mut gray = vec![170u8; fw * fh];
+    for y in 0..fh {
+        for x in 0..fw {
+            if x >= ox && y >= oy && (x - ox) / m < n && (y - oy) / m < n {
+                let i = ((y - oy) / m) * n + (x - ox) / m;
+                gray[y * fw + x] = if colors[i] == qrcode::Color::Dark {
+                    20
+                } else {
+                    220
+                };
+            }
+        }
+    }
+    *camera.lock().unwrap() = Some(cleis_mobile::scan::Frame {
+        width: fw,
+        height: fh,
+        gray,
+        rotation: 90,
+    });
+    let mut read = false;
+    for _ in 0..200 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
+        read = !has(cx, h, "m-scan-totp");
+        if read {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(read, "the sheet closed once the QR was read");
+    act(cx, h, |w, cx| w.click("m-edit-save", cx));
+    let made = entry(cx, &app, "Example Shop");
+    assert!(made.totp.is_some(), "the key kept");
+    assert!(app.read_with(cx, |a, _| a.scan.is_none()), "the camera off");
+}
+
+/// 78i Media, D-295: pictures chosen on the phone become files of the page and blocks; a
+/// picture opens whole over the page.
+#[gpui_kit::test]
+fn pictures_added_to_a_page(cx: &mut TestAppContext) {
+    let (dir, h, app) = open(cx);
+    unlock(cx, h, &app);
+    act(cx, h, |w, cx| w.click("m-tab-Library", cx));
+    let handbook = lib_page(cx, &app, "Studio handbook");
+    act(cx, h, |w, cx| w.click(format!("m-lib-{handbook}"), cx));
+    let text = stored_blocks(cx, &app, handbook)
+        .into_iter()
+        .find(|b| b.kind == cleis_core::library::BlockKind::Text)
+        .unwrap();
+    act(cx, h, |w, cx| w.click(format!("m-block-{}", text.id), cx));
+    act(cx, h, |w, cx| w.click("m-bar-add", cx));
+    act(cx, h, |w, cx| w.click("m-ins-tab-media", cx));
+    assert!(has(cx, h, "m-ins-pictures"), "+ › Media › Pictures");
+    // What the picker hands back: copies named "<n>-<name>".
+    let pic = dir.path().join("0-Set photo.png");
+    image::RgbaImage::from_pixel(8, 6, image::Rgba([200, 40, 40, 255]))
+        .save(&pic)
+        .unwrap();
+    app.update(cx, |a, cx| a.add_files(std::slice::from_ref(&pic), cx));
+    cx.run_until_parked();
+    assert!(!pic.exists(), "the picker's copy erased once kept");
+    let blocks = stored_blocks(cx, &app, handbook);
+    let block = blocks
+        .iter()
+        .find(|b| b.kind == cleis_core::library::BlockKind::File)
+        .expect("a file block")
+        .clone();
+    let file = session_of(cx, &app, |s| {
+        s.lib
+            .nodes
+            .iter()
+            .find(|(_, n)| n.meta.title == "Set photo.png")
+            .map(|(id, n)| (*id, n.meta.file.clone().unwrap()))
+    })
+    .expect("a file of the page");
+    assert_eq!(file.1.ext, "png");
+    assert_eq!(
+        block.target.as_deref(),
+        Some(format!("page:{}", file.0).as_str())
+    );
+    // The toast gone (it covers the page's bottom for a moment).
+    app.update(cx, |a, _| {
+        if let Some(s) = a.session() {
+            s.toast = None;
+        }
+    });
+    act(cx, h, |w, cx| w.click(format!("m-block-{}", block.id), cx));
+    let mut shown = false;
+    for _ in 0..50 {
+        cx.run_until_parked();
+        shown = has(cx, h, "m-picture");
+        if shown {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(shown, "the picture over the page");
+    act(cx, h, |w, cx| w.click("m-picture-close", cx));
+    assert!(!has(cx, h, "m-picture"));
 }

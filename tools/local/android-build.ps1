@@ -1,7 +1,9 @@
 # Cleis: the phone app's Android package (D-282), built on the user's PC with the tools that
 # setup-android.ps1 installs (NDK r28c, build tools 36.0.0, platform 36, cargo-ndk, a JDK).
-# No Gradle: the app is a NativeActivity with no Java code, so aapt2 links the manifest, the
-# library goes in under lib/arm64-v8a, then zipalign and apksigner (a debug key made here once).
+# No Gradle: aapt2 links the manifest and the resources (and writes R.java), javac and d8 turn
+# packaging/android/java (D-295: the activity, fingerprint, autofill, widget, reminders, caller
+# names) into classes.dex, the library goes in under lib/<abi>, then zipalign and apksigner (a
+# debug key made here once).
 # Usage: android-build.ps1 -Sha <commit> [-Release] [-Abis arm64-v8a,x86_64]
 #   -Abis: the processors built for (arm64-v8a: phones; x86_64: the emulator on the PC).
 #   Output: C:\MATV_LOCAL\_Interne\Cleis\ci\android\<short sha>\cleis-mobile-debug.apk
@@ -79,10 +81,16 @@ $jar = "$sdk\platforms\android-36\android.jar"
 $debugArgs = @(); if (-not $Release) { $debugArgs = @('--debug-mode') }
 # The launcher's icon (packaging/android/res, made from the Windows icon).
 Run 'aapt2 compile' { aapt2 compile --dir "$depot\packaging\android\res" -o "$stage\res.zip" }
-Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidManifest.xml" -I $jar -R "$stage\res.zip" --auto-add-overlay $debugArgs }
-Run 'add the library' {
+Run 'aapt2 link' { aapt2 link -o "$stage\base.apk" --manifest "$stage\AndroidManifest.xml" -I $jar -R "$stage\res.zip" --auto-add-overlay --java "$stage\gen" $debugArgs }
+# The Java (D-295): compiled against the platform, then dexed for Android 9 and up.
+$sources = @(Get-ChildItem -Recurse -Filter *.java "$depot\packaging\android\java", "$stage\gen" | ForEach-Object { $_.FullName })
+New-Item -ItemType Directory -Force "$stage\classes" | Out-Null
+Run 'javac' { javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath $jar -d "$stage\classes" $sources 2>&1 | ForEach-Object { "$_" } }
+Run 'jar the classes' { jar cf "$stage\classes.jar" -C "$stage\classes" . }
+Run 'd8' { d8.bat --release --min-api 28 --lib $jar --output $stage "$stage\classes.jar" 2>&1 | ForEach-Object { "$_" } }
+Run 'add the library and the code' {
   Push-Location $stage
-  try { jar uf base.apk lib } finally { Pop-Location }
+  try { jar uf base.apk lib classes.dex } finally { Pop-Location }
 }
 Run 'zipalign' { zipalign -p -f 4 "$stage\base.apk" "$stage\aligned.apk" }
 $ks = "$base\debug.keystore"

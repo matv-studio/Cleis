@@ -34,6 +34,11 @@ impl Jni {
         Some(Self { env, table })
     }
 
+    /// The environment JNI handed to a native method.
+    pub(crate) fn from_env(env: Obj, table: *const *const c_void) -> Self {
+        Self { env, table }
+    }
+
     pub(crate) unsafe fn f<T: Copy>(&self, index: usize) -> T {
         unsafe { std::mem::transmute_copy(&*self.table.add(index)) }
     }
@@ -226,7 +231,7 @@ impl Jni {
         }
     }
 
-    fn rust_string(&self, s: Obj) -> Option<String> {
+    pub(crate) fn rust_string(&self, s: Obj) -> Option<String> {
         if s.is_null() {
             return None;
         }

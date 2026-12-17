@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cleis on Android (D-282): a NativeActivity that loads libcleis_mobile.so (android_main of
-     crates/cleis-mobile/src/android.rs). No Java code. Built by tools/local/android-build.ps1,
-     which fills in the version. -->
+<!-- Cleis on Android (D-282, D-295): a NativeActivity (app.matv.cleis.CleisActivity) that loads
+     libcleis_mobile.so (android_main of crates/cleis-mobile/src/android.rs), plus the Java of
+     packaging/android/java: fingerprint and keystore, autofill, 2FA widget, reminders, caller
+     names. Built by tools/local/android-build.ps1, which fills in the version. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.matv.cleis"
     android:versionCode="@VERSION_CODE@"
@@ -13,16 +14,25 @@
     <!-- The computer's QR read on the first screen (D-294); asked when that screen shows. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Open with › Fingerprint (78a). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Reminders (78c), asked when the first one is kept; again after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Import from the phone's address book (78l), asked when chosen. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="false" />
     <application
         android:label="Cleis"
         android:icon="@mipmap/ic_launcher"
-        android:hasCode="false"
+        android:hasCode="true"
         android:extractNativeLibs="true"
         android:allowBackup="false">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name="app.matv.cleis.CleisActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|density"
             android:windowSoftInputMode="adjustResize">
@@ -32,5 +42,42 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Autofill and the widget's codes: the vault opened for a moment (fingerprint or
+             password), drawn as the system's dialogs. -->
+        <activity
+            android:name="app.matv.cleis.FillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+        <service
+            android:name="app.matv.cleis.CleisAutofill"
+            android:label="Cleis"
+            android:exported="true"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/autofill" />
+        </service>
+        <service
+            android:name="app.matv.cleis.CallScreen"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+        <receiver android:name="app.matv.cleis.Reminders" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name="app.matv.cleis.CodesWidget" android:label="Cleis 2FA" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/codes_widget_info" />
+        </receiver>
     </application>
 </manifest>

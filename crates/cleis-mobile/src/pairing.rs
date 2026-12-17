@@ -110,7 +110,11 @@ pub const PIN_TRIES: u8 = 5;
 #[derive(Serialize, Deserialize)]
 struct PinFile {
     salt: String,
+    /// The secret mixed with the PIN; empty when the phone's keystore keeps it (`secret_ks`,
+    /// D-295): the file copied off the phone then opens nothing, whatever the PIN.
     secret: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    secret_ks: String,
     sealed: String,
     kdf: seamline_crypto::KdfParams,
     tries_left: u8,
@@ -131,6 +135,7 @@ pub fn set_pin(
     v: &Vault,
     pin: &str,
     kdf: seamline_crypto::KdfParams,
+    java: &dyn crate::native::Java,
 ) -> Result<(), String> {
     let salt: [u8; 16] = seamline_crypto::random_bytes().map_err(|e| e.to_string())?;
     let secret: Zeroizing<[u8; 32]> =
@@ -138,9 +143,15 @@ pub fn set_pin(
     let key =
         seamline_crypto::derive_pin_key(pin, &salt, &secret, kdf).map_err(|e| e.to_string())?;
     let sealed = v.seal_for_device(&key).map_err(|e| e.to_string())?;
+    let kept = crate::native::ks_seal(java, &*secret);
     let f = PinFile {
         salt: b64(&salt),
-        secret: b64(&*secret),
+        secret: if kept.is_some() {
+            String::new()
+        } else {
+            b64(&*secret)
+        },
+        secret_ks: kept.unwrap_or_default(),
         sealed: b64(&sealed),
         kdf,
         tries_left: PIN_TRIES,
@@ -159,7 +170,11 @@ pub enum PinError {
 }
 
 /// The vault opened with this phone's PIN; a wrong one counted.
-pub fn open_pin(vault_path: &Path, pin: &str) -> Result<Vault, PinError> {
+pub fn open_pin(
+    vault_path: &Path,
+    pin: &str,
+    java: &dyn crate::native::Java,
+) -> Result<Vault, PinError> {
     let p = pin_path(vault_path);
     let mut f: PinFile = std::fs::read(&p)
         .ok()
@@ -169,11 +184,13 @@ pub fn open_pin(vault_path: &Path, pin: &str) -> Result<Vault, PinError> {
     let salt: [u8; 16] = unb64(&f.salt)
         .and_then(|s| s.try_into().ok())
         .ok_or_else(bad)?;
-    let secret: Zeroizing<[u8; 32]> = Zeroizing::new(
+    let plain = if f.secret_ks.is_empty() {
         unb64(&f.secret)
-            .and_then(|s| s.try_into().ok())
-            .ok_or_else(bad)?,
-    );
+    } else {
+        crate::native::ks_open(java, &f.secret_ks)
+    };
+    let secret: Zeroizing<[u8; 32]> =
+        Zeroizing::new(plain.and_then(|s| s.try_into().ok()).ok_or_else(bad)?);
     let sealed = unb64(&f.sealed).ok_or_else(bad)?;
     let key = seamline_crypto::derive_pin_key(pin, &salt, &secret, f.kdf)
         .map_err(|e| PinError::Other(e.to_string()))?;
@@ -448,8 +465,9 @@ impl MobileApp {
         let Some(v) = a.vault.take() else { return };
         a.busy = true;
         cx.notify();
+        let java = self.java.clone();
         let task = cx.background_spawn(async move {
-            let r = set_pin(&path, &v, &pin, kdf);
+            let r = set_pin(&path, &v, &pin, kdf, &*java);
             if r.is_ok() {
                 // A PIN replaces opening with nothing (D-96).
                 let _ = std::fs::remove_file(crate::places::key_path(&path));

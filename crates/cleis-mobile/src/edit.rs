@@ -466,7 +466,20 @@ pub fn edit_screen(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<Mobil
             .test_support(),
         )
         .when(f.totp_on, |d| {
-            d.child(boxed("m-edit-totp", "2FA key", &f.totp, true, t))
+            d.child(
+                boxed("m-edit-totp", "2FA key", &f.totp, true, t).child(
+                    div()
+                        .id("m-edit-totp-scan")
+                        .ml(px(8.))
+                        .p(px(6.))
+                        .cursor_pointer()
+                        .child(crate::app::icon("qr", 18., t.muted))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set(cx, |s| s.sheet = Some(Sheet::ScanTotp))
+                        }))
+                        .test_support(),
+                ),
+            )
         });
     let mut cols = ui::group(t);
     for (c, i) in &f.cols {
@@ -785,4 +798,20 @@ pub fn add_field_sheet(s: &Session, f: &ItemForm, t: &Tokens, cx: &mut Context<M
                     .test_support(),
             ),
     )
+}
+
+/// The 2FA key read by the camera (78b, D-295): the camera's frame, the QR that a site shows
+/// when 2FA is turned on.
+pub fn scan_sheet(
+    scan: Option<&crate::scan::Scan>,
+    t: &Tokens,
+    cx: &mut Context<MobileApp>,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .child(sheet_title(tr("Scan the 2FA code"), t))
+        .child(crate::pairing::camera_box(scan, t, cx))
+        .child(div().h(px(12.)))
+        .child(div().id("m-scan-totp").test_support())
 }

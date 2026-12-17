@@ -68,8 +68,10 @@ pub struct LibUi {
     pub hidden: BTreeMap<PageId, BTreeSet<String>>,
     /// Toggles unfolded on this phone.
     pub unfolded: BTreeSet<String>,
-    /// The group of blocks shown by the "+" sheet (Basic, Tables, Links).
+    /// The group of blocks shown by the "+" sheet (Basic, Media, Tables, Links).
     pub insert_tab: usize,
+    /// A picture of the page open over it (D-295): its name and image.
+    pub picture: Option<(String, std::sync::Arc<gpui_kit::RenderImage>)>,
 }
 
 impl LibUi {
@@ -1584,7 +1586,15 @@ fn block_view(
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(icon("file", 18., t.muted))
+                    .child(icon(
+                        if library::FileType::of(&f.ext) == library::FileType::Image {
+                            "image"
+                        } else {
+                            "file"
+                        },
+                        18.,
+                        t.muted,
+                    ))
                     .child(
                         div()
                             .flex()
@@ -1595,6 +1605,14 @@ fn block_view(
                                 cleis_core::library::FileType::of(&f.ext).name(),
                                 size_text(f.size)
                             ))),
+                    )
+                    .when_some(
+                        file.filter(|_| library::FileType::of(&f.ext) == library::FileType::Image),
+                        |d, p| {
+                            d.cursor_pointer().on_click(
+                                cx.listener(move |this, _, _, cx| this.open_picture(p, cx)),
+                            )
+                        },
                     )
                     .test_support()
                     .into_any_element(),
@@ -1996,7 +2014,7 @@ fn edit_bar(t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
 
 /// "+" (78i "Insert"): the blocks in groups.
 pub fn insert_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
-    const TABS: [&str; 3] = ["Basic", "Tables", "Links"];
+    const TABS: [&str; 4] = ["Basic", "Media", "Tables", "Links"];
     let tab = s.lib.insert_tab.min(TABS.len() - 1);
     let mut head = div()
         .mx(px(14.))
@@ -2081,6 +2099,13 @@ pub fn insert_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div
             }
         }
         1 => {
+            d = d.child(
+                line("m-ins-pictures", "image", "Pictures", "")
+                    .on_click(cx.listener(|this, _, window, cx| this.insert_pictures(window, cx)))
+                    .test_support(),
+            );
+        }
+        2 => {
             d = d.child(
                 line("m-ins-grid", "table", "Simple table", "3 × 3")
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -2168,4 +2193,268 @@ pub fn library_screen(
         Some((id, NodeKind::Table)) => table_screen(s, id, t, cx).into_any_element(),
         Some((id, _)) => page_screen(s, id, t, cx).into_any_element(),
     }
+}
+
+// ---------- Pictures from the phone (78i "Media", D-295) ----------
+
+/// A file's content kept in sealed pieces of the vault (as the computer does, D-157).
+pub fn store_file(
+    vault: &cleis_store::Vault,
+    space: SpaceId,
+    id: PageId,
+    name: &str,
+    bytes: &[u8],
+) -> Result<library::FileInfo, String> {
+    use sha2::Digest;
+    let key = vault.blob_key(space).map_err(|e| e.to_string())?;
+    let pieces: Vec<&[u8]> = if bytes.is_empty() {
+        vec![&[]]
+    } else {
+        bytes.chunks(library::CHUNK).collect()
+    };
+    for (n, p) in pieces.iter().enumerate() {
+        let sealed = key.seal(id, n as u32, p).map_err(|e| e.to_string())?;
+        vault
+            .put_sealed_blob(space, id, n as u32, &sealed)
+            .map_err(|e| e.to_string())?;
+    }
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    let hash = sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok(library::FileInfo {
+        size: bytes.len() as u64,
+        ext,
+        hash,
+        chunks: pieces.len() as u32,
+    })
+}
+
+impl MobileApp {
+    /// "+" › Media › Pictures: the phone's picker; the pictures chosen are added under the
+    /// block being written (or at the end of the page).
+    pub fn insert_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.java.call("pickImages", &[]).is_none() {
+            return;
+        }
+        if let Some(s) = self.session() {
+            s.sheet = None;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            // The picker answers when the person comes back (five minutes at most).
+            for _ in 0..1000 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(300))
+                    .await;
+                let got = this
+                    .update(cx, |this, _| this.java.call("takePicked", &[]))
+                    .ok()
+                    .flatten();
+                if let Some(list) = got {
+                    let paths: Vec<std::path::PathBuf> = list
+                        .lines()
+                        .filter(|l| !l.is_empty())
+                        .map(std::path::PathBuf::from)
+                        .collect();
+                    this.update(cx, |this, cx| this.add_files(&paths, cx)).ok();
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Files on this phone added to the page shown, each a file of the page and a block;
+    /// the copies the picker made are erased once kept.
+    pub fn add_files(&mut self, paths: &[std::path::PathBuf], cx: &mut Context<Self>) {
+        let Some(page) = self.session().and_then(|s| s.lib.shown()) else {
+            return;
+        };
+        let after = self
+            .session()
+            .and_then(|s| s.lib.editing.as_ref().map(|e| e.block.clone()));
+        self.commit_block(cx);
+        let mut blocks = vec![];
+        if let Some(s) = self.session() {
+            let Some(space) = s.lib.nodes.get(&page).map(|n| n.space) else {
+                return;
+            };
+            for (k, p) in paths.iter().enumerate() {
+                let Ok(bytes) = std::fs::read(p) else {
+                    continue;
+                };
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Picture".into());
+                // The picker's copies are named "<n>-<name>": the name alone is kept.
+                let name = name
+                    .split_once('-')
+                    .filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit()))
+                    .map_or(name.clone(), |(_, rest)| rest.to_owned());
+                let id = PageId::new();
+                let Ok(info) = store_file(&s.vault, space, id, &name, &bytes) else {
+                    continue;
+                };
+                let doc = PageDoc::new_file(id, &name, Some(page), &info);
+                let ty = library::FileType::of(&info.ext);
+                let _ = doc.set_icon(Some(&format!("cleis:{}", ty.icon())));
+                let _ = doc.set_order(k as f64);
+                let meta = doc.meta_info();
+                let _ = s
+                    .vault
+                    .put_page(id, space, cleis_core::now(), &doc.to_bytes());
+                s.lib.nodes.insert(id, LibNode { space, doc, meta });
+                let mut b = Block::new(BlockKind::File, "");
+                b.target = Some(format!("page:{id}"));
+                blocks.push(b);
+                let _ = std::fs::remove_file(p);
+            }
+            s.dirty = true;
+            s.sheet = None;
+            s.toast =
+                Some(crate::i18n::plural(blocks.len(), "picture added", "pictures added").into());
+        }
+        if blocks.is_empty() {
+            cx.notify();
+            return;
+        }
+        self.lib_change(
+            page,
+            |d| {
+                let mut place = after.map_or(Place::End, Place::After);
+                let mut last = None;
+                for b in &blocks {
+                    last = d.insert(place.clone(), b).ok();
+                    if let Some(id) = &last {
+                        place = Place::After(id.clone());
+                    }
+                }
+                last.ok_or(library::PageError::NoBlock)
+            },
+            cx,
+        );
+        cx.notify();
+    }
+}
+
+impl MobileApp {
+    /// A picture of the page shown whole (D-295): read and checked away from the screen.
+    pub fn open_picture(&mut self, file: PageId, cx: &mut Context<Self>) {
+        use sha2::Digest;
+        let Some(s) = self.session() else { return };
+        let Some(n) = s.lib.nodes.get(&file) else {
+            return;
+        };
+        let Some(info) = n.meta.file.clone() else {
+            return;
+        };
+        let name = title_of(n);
+        let Ok(key) = s.vault.blob_key(n.space) else {
+            return;
+        };
+        let mut pieces = vec![];
+        for k in 0..info.chunks {
+            match s.vault.sealed_blob(file, k) {
+                Ok(Some((_, b))) => pieces.push(b),
+                _ => {
+                    s.toast = Some(tr("This file has not come yet").into());
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        let task = cx.background_spawn(async move {
+            let mut out = vec![];
+            for (k, p) in pieces.iter().enumerate() {
+                out.extend(key.open(file, k as u32, p).map_err(|e| e.to_string())?);
+            }
+            let hash: String = sha2::Sha256::digest(&out)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            if hash != info.hash {
+                return Err("damaged".to_owned());
+            }
+            let mut img = image::load_from_memory(&out)
+                .map_err(|e| e.to_string())?
+                .into_rgba8();
+            // GPUI draws BGRA.
+            for px in img.pixels_mut() {
+                px.0.swap(0, 2);
+            }
+            Ok(std::sync::Arc::new(gpui_kit::RenderImage::new(vec![
+                image::Frame::new(img),
+            ])))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.session() {
+                    match r {
+                        Ok(img) => s.lib.picture = Some((name, img)),
+                        Err(_) => s.toast = Some(tr("This file is damaged").into()),
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+/// The picture open over the page (tap to close).
+pub fn picture_layer(
+    s: &Session,
+    t: &Tokens,
+    cx: &mut Context<MobileApp>,
+) -> Option<gpui_kit::AnyElement> {
+    let (name, img) = s.lib.picture.clone()?;
+    Some(
+        div()
+            .id("m-picture")
+            .absolute()
+            .inset_0()
+            .bg(gpui_kit::black())
+            .occlude()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(px(48.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_color(gpui_kit::white())
+                    .child(div().truncate().child(name))
+                    .child(
+                        div()
+                            .id("m-picture-close")
+                            .p(px(8.))
+                            .cursor_pointer()
+                            .child(icon("x", 18., gpui_kit::white()))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.lib(cx, |l| l.picture = None)),
+                            )
+                            .test_support(),
+                    ),
+            )
+            .child(
+                div().flex_1().min_h_0().p(px(8.)).child(
+                    gpui_kit::img(img)
+                        .size_full()
+                        .object_fit(gpui_kit::ObjectFit::Contain),
+                ),
+            )
+            .child(div().h(px(24.)).bg(t.scrim.opacity(0.)))
+            .test_support()
+            .into_any_element(),
+    )
 }

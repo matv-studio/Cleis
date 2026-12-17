@@ -131,6 +131,17 @@ pub fn parse_scanned(s: &str) -> Option<(Option<SocketAddr>, Code)> {
 /// The pairing QR in a camera frame (D-294): the frame's brightness (Y plane), `stride` bytes a
 /// row. Only a text `parse_scanned` accepts is returned, so another QR in view is ignored.
 pub fn read_qr(gray: &[u8], width: usize, height: usize, stride: usize) -> Option<String> {
+    read_qr_with(gray, width, height, stride, |t| parse_scanned(t).is_some())
+}
+
+/// A QR in a camera frame whose text `accept` takes (an item's `otpauth://` key, D-295).
+pub fn read_qr_with(
+    gray: &[u8],
+    width: usize,
+    height: usize,
+    stride: usize,
+    accept: impl Fn(&str) -> bool,
+) -> Option<String> {
     if width == 0 || height == 0 || stride < width || gray.len() < stride * (height - 1) + width {
         return None;
     }
@@ -139,7 +150,7 @@ pub fn read_qr(gray: &[u8], width: usize, height: usize, stride: usize) -> Optio
     img.detect_grids()
         .into_iter()
         .filter_map(|g| g.decode().ok().map(|(_, text)| text))
-        .find(|t| parse_scanned(t).is_some())
+        .find(|t| accept(t))
 }
 
 /// The id the beacons carry: names the code without giving it away.

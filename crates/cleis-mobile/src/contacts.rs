@@ -610,7 +610,17 @@ pub fn place_sheet(s: &Session, t: &Tokens, cx: &mut Context<MobileApp>) -> Div 
             .test_support(),
         );
     }
-    d
+    // 78l: the phone's address book (Android only: nothing answers elsewhere).
+    d.child(
+        sheet_line(
+            "m-cplace-import".into(),
+            tr("Import from the phone").into(),
+            false,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.import_phone_book(cx)))
+        .test_support(),
+    )
 }
 
 /// Favorites, with a number, and one label.

@@ -60,6 +60,8 @@ impl Tab {
 /// The sheet risen from the bottom (mockup 78f).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sheet {
+    /// An item's 2FA key read by the camera (78b, D-295).
+    ScanTotp,
     Place,
     Filters,
     /// Settings › Swipe actions: an action for a slot of the side shown (`None`: added).
@@ -131,6 +133,9 @@ pub struct Unlock {
     pub recovery: bool,
     /// This phone's PIN asked rather than the password (85a).
     pub pin: bool,
+    /// Open with › Fingerprint is on (`<vault>.bio`, D-295), and it was asked already.
+    pub bio: bool,
+    pub bio_asked: bool,
 }
 
 impl Unlock {
@@ -159,6 +164,8 @@ impl Unlock {
                 key: false,
                 recovery: false,
                 pin: false,
+                bio: false,
+                bio_asked: false,
             },
             sub,
         )
@@ -283,6 +290,14 @@ pub struct MobileApp {
     pub camera_stand_in: Option<crate::scan::StandIn>,
     /// The cost of this phone's PIN (cheap in the tests).
     pub pin_kdf: seamline_crypto::KdfParams,
+    /// The app's Java on Android (D-295; a test's own in the tests).
+    pub java: crate::native::JavaRef,
+    /// The fingerprint prompt open, and what for.
+    pub bio_wait: Option<crate::bio::BioWait>,
+    /// What the phone's system says (Security, D-295).
+    pub native: crate::phone::NativeState,
+    /// The camera, while a screen wants it (D-294, D-295).
+    pub scan: Option<Box<crate::scan::Scan>>,
 }
 
 impl MobileApp {
@@ -295,6 +310,7 @@ impl MobileApp {
             let (mut u, sub) = Unlock::new(None, window, cx);
             u.key = crate::places::opens_with_key(&path);
             u.set_pin(crate::pairing::pin_path(&path).exists(), window, cx);
+            u.bio = crate::bio::is_on(&path);
             (Phase::Unlock(u), vec![sub])
         } else {
             (Phase::Welcome(crate::places::Welcome::default()), vec![])
@@ -323,6 +339,10 @@ impl MobileApp {
             pair_port: cleis_places::pair::BEACON_PORT,
             camera_stand_in: None,
             pin_kdf: seamline_crypto::KdfParams::default(),
+            java: crate::native::platform(),
+            bio_wait: None,
+            native: Default::default(),
+            scan: None,
         };
         me.apply_look(window, cx);
         me
@@ -350,7 +370,9 @@ impl MobileApp {
         let path = self.path.clone();
         cx.notify();
         if pin {
-            let task = cx.background_spawn(async move { crate::pairing::open_pin(&path, &pw) });
+            let java = self.java.clone();
+            let task =
+                cx.background_spawn(async move { crate::pairing::open_pin(&path, &pw, &*java) });
             cx.spawn_in(window, async move |this, cx| {
                 let result = task.await;
                 this.update_in(cx, |this, window, cx| this.pin_tried(result, window, cx))
@@ -495,6 +517,7 @@ impl MobileApp {
             self.second_ticker(cx);
         }
         self.check_leaks(cx);
+        self.keep_lists();
         cx.notify();
     }
 
@@ -845,6 +868,7 @@ impl Render for MobileApp {
             self.ensure_org_field(i, window, cx);
         }
         self.follow_scan(window, cx);
+        self.follow_bio(window, cx);
         let t = self.tokens.clone();
         let (top, bottom) = safe_area();
         if window.focused(cx).is_none() {
@@ -888,10 +912,23 @@ impl Render for MobileApp {
                 }),
             );
         match &self.phase {
-            Phase::Welcome(w) => root.child(crate::places::welcome_screen(w, &t, cx)),
+            Phase::Welcome(w) => root.child(crate::places::welcome_screen(
+                w,
+                self.scan.as_deref(),
+                &t,
+                cx,
+            )),
             Phase::Unlock(u) => root.child(unlock_screen(u, &t, cx)),
             Phase::Added(a) => root.child(crate::pairing::added_screen(a, &t, cx)),
-            Phase::Main(s) => root.child(main_screen(s, &self.phone, &t, window, cx)),
+            Phase::Main(s) => root.child(main_screen(
+                s,
+                &self.phone,
+                &self.native,
+                self.scan.as_deref(),
+                &t,
+                window,
+                cx,
+            )),
         }
     }
 }
@@ -969,6 +1006,23 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
                 .on_click(cx.listener(|this, _, window, cx| this.unlock(window, cx)))
                 .test_support(),
         )
+        .when(u.bio && !u.key, |d| {
+            d.child(
+                div()
+                    .id("m-bio")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .py(px(6.))
+                    .text_size(TEXT_SM)
+                    .text_color(t.muted)
+                    .cursor_pointer()
+                    .child(icon("fingerprint", 18., t.muted))
+                    .child(tr("Fingerprint"))
+                    .on_click(cx.listener(|this, _, window, cx| this.bio_open(window, cx)))
+                    .test_support(),
+            )
+        })
         .when(u.pin && !u.key, |d| {
             d.child(
                 div()
@@ -1030,6 +1084,8 @@ fn unlock_screen(u: &Unlock, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
 fn main_screen(
     s: &Session,
     phone: &crate::phone::PhoneSettings,
+    native: &crate::phone::NativeState,
+    scan: Option<&crate::scan::Scan>,
     t: &Tokens,
     window: &mut Window,
     cx: &mut Context<MobileApp>,
@@ -1101,7 +1157,7 @@ fn main_screen(
                 crate::health::health_screen(s, t, cx).into_any_element()
             }
             Some(crate::settings::Page::Security) => {
-                crate::phone::security_screen(phone, t, cx).into_any_element()
+                crate::phone::security_screen(phone, native, t, cx).into_any_element()
             }
             Some(crate::settings::Page::Admin(i, p)) => {
                 crate::admin::admin_screen(s, i, p, t, cx).into_any_element()
@@ -1122,9 +1178,12 @@ fn main_screen(
         .flex_col()
         .child(div().flex_1().min_h_0().flex().flex_col().child(body))
         .child(bottom(s, thin, t, cx))
+        .when(s.tab == Tab::Library, |d| {
+            d.children(crate::library::picture_layer(s, t, cx))
+        })
         .when_some(s.sheet, |d, sheet| match sheet {
             Sheet::Hold(row) => d.child(crate::item::hold_layer(s, row, t, cx)),
-            _ => d.child(sheet_layer(s, phone, sheet, t, cx)),
+            _ => d.child(sheet_layer(s, phone, native, scan, sheet, t, cx)),
         })
         .when_some(s.toast.clone(), |d, msg| {
             d.child(
@@ -1630,6 +1689,9 @@ fn go_page(
 ) -> impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static {
     cx.listener(move |this, _, _, cx| {
         this.set(cx, |s| s.page = Some(p));
+        if p == crate::settings::Page::Security {
+            this.refresh_native();
+        }
         if p == crate::settings::Page::Health {
             this.check_leaks(cx);
         }
@@ -1816,6 +1878,8 @@ fn bottom(s: &Session, thin: bool, t: &Tokens, cx: &mut Context<MobileApp>) -> i
 fn sheet_layer(
     s: &Session,
     phone: &crate::phone::PhoneSettings,
+    native: &crate::phone::NativeState,
+    scan: Option<&crate::scan::Scan>,
     sheet: Sheet,
     t: &Tokens,
     cx: &mut Context<MobileApp>,
@@ -1853,8 +1917,9 @@ fn sheet_layer(
             None => div().into_any_element(),
         },
         Sheet::Hold(_) => div().into_any_element(),
-        Sheet::Phone(c) => crate::phone::choose_sheet(phone, c, t, cx).into_any_element(),
+        Sheet::Phone(c) => crate::phone::choose_sheet(phone, native, c, t, cx).into_any_element(),
         Sheet::Insert => crate::library::insert_sheet(s, t, cx).into_any_element(),
+        Sheet::ScanTotp => crate::edit::scan_sheet(scan, t, cx).into_any_element(),
         Sheet::LibTrash(id) => crate::library::trash_sheet(s, id, t, cx).into_any_element(),
         Sheet::Member(i, m) => crate::admin::member_sheet(s, i, m, t, cx).into_any_element(),
         Sheet::Share(id) => crate::admin::share_sheet(s, id, t, cx).into_any_element(),
@@ -1892,6 +1957,7 @@ fn sheet_layer(
                         Sheet::LibTrash(_) => "m-sheet-libtrash",
                         Sheet::Member(..) => "m-sheet-member",
                         Sheet::Share(_) => "m-sheet-share",
+                        Sheet::ScanTotp => "m-sheet-scan",
                     }))
                     .occlude()
                     .rounded_t(px(22.))

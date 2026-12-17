@@ -23,6 +23,7 @@ cleis-store.workspace = true
 cleis-places.workspace = true
 serde.workspace = true
 zeroize.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 seamline-net.workspace = true
 uuid.workspace = true
@@ -31,7 +32,7 @@ seamline-crypto.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 anyhow = "1"
 # The camera's picture in the first screen's box (D-294).
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Pinned exactly as in cleis-app: GPUI is pre-1.0 and gpui-kit fixes the gpui-pre snapshot (D-33).
 gpui-kit = { version = "=0.11.0" }

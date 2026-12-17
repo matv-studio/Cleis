@@ -48,6 +48,21 @@ pub struct PhoneSettings {
     pub added: Option<i64>,
     /// The interface's language (`en`, `fr`), More › Language.
     pub lang: String,
+    /// Android's leave to notify was asked once (the reminders, D-295).
+    pub asked_notify: bool,
+}
+
+/// What the phone's system says (D-295), read when Security opens and each second while it
+/// shows: empty `bio` off Android.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NativeState {
+    /// "ready", "none", "absent"; "" where there is no Java.
+    pub bio: String,
+    pub bio_on: bool,
+    pub autofill: bool,
+    /// "yes", "no", "absent".
+    pub caller: String,
+    pub notify: bool,
 }
 
 impl Default for PhoneSettings {
@@ -59,6 +74,7 @@ impl Default for PhoneSettings {
             look: Look::Dark,
             added: None,
             lang: "en".into(),
+            asked_notify: false,
         }
     }
 }
@@ -140,6 +156,7 @@ pub fn apply_secure(on: bool) {
 /// Which sheet of the Security page is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choose {
+    OpenWith,
     LockAfter,
     ClearAfter,
     Forget,
@@ -230,6 +247,9 @@ impl MobileApp {
     /// again. Its copies elsewhere (the place, the computers, the organizations) stay.
     pub fn forget_phone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_sync(cx);
+        // What the Java keeps (widget, caller names, reminders) and the fingerprint's key.
+        self.java.call("forgetKept", &[]);
+        self.java.call("bioForget", &[]);
         // The vault closed first: Windows does not erase a file still open.
         self.phase = Phase::Welcome(Default::default());
         for f in files_of(&self.path) {
@@ -258,8 +278,20 @@ fn opens(
 }
 
 /// More › Security (78k).
-pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+pub fn security_screen(
+    p: &PhoneSettings,
+    n: &NativeState,
+    t: &Tokens,
+    cx: &mut Context<MobileApp>,
+) -> Div {
     let secure = p.secure;
+    let android = !n.bio.is_empty();
+    let open_with = if n.bio_on {
+        tr("Fingerprint")
+    } else {
+        tr("Password")
+    };
+    let on_off = |on: bool| if on { tr("On") } else { tr("Off") };
     div()
         .flex_1()
         .min_h_0()
@@ -277,7 +309,17 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
                 .overflow_y_scroll()
                 .child(
                     ui::group(t)
-                        .child(ui::row("m-sec-open", tr("Open with"), "Password", t).test_support())
+                        .child(
+                            ui::row(
+                                "m-sec-open",
+                                tr("Open with"),
+                                ui::chosen(open_with.to_owned(), t),
+                                t,
+                            )
+                            .cursor_pointer()
+                            .on_click(opens(Choose::OpenWith, cx))
+                            .test_support(),
+                        )
                         .child(
                             ui::row(
                                 "m-sec-lock",
@@ -318,6 +360,57 @@ pub fn security_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
                         .test_support(),
                     ),
                 )
+                .when(android, |d| {
+                    // The phone's own services (78b, 78c, 78l): turned on in Android's settings.
+                    let mut g = ui::group(t)
+                        .child(
+                            ui::row(
+                                "m-sec-autofill",
+                                tr("Autofill"),
+                                ui::chosen(on_off(n.autofill).to_owned(), t),
+                                t,
+                            )
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.java.call("openAutofill", &[]);
+                                cx.notify();
+                            }))
+                            .test_support(),
+                        )
+                        .child(
+                            ui::row(
+                                "m-sec-notify",
+                                tr("Reminders"),
+                                ui::chosen(on_off(n.notify).to_owned(), t),
+                                t,
+                            )
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.java
+                                    .call("permission", &["android.permission.POST_NOTIFICATIONS"]);
+                                cx.notify();
+                            }))
+                            .test_support(),
+                        );
+                    if n.caller != "absent" {
+                        g = g.child(
+                            ui::row(
+                                "m-sec-caller",
+                                tr("Names on calls"),
+                                ui::chosen(on_off(n.caller == "yes").to_owned(), t),
+                                t,
+                            )
+                            .border_b_0()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.java.call("askCaller", &[]);
+                                cx.notify();
+                            }))
+                            .test_support(),
+                        );
+                    }
+                    d.child(g)
+                })
                 .child(
                     ui::group(t)
                         .child(ui::row(
@@ -416,9 +509,46 @@ pub fn language_screen(p: &PhoneSettings, t: &Tokens, cx: &mut Context<MobileApp
 }
 
 /// A choice of the Security page, in a sheet.
-pub fn choose_sheet(p: &PhoneSettings, c: Choose, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+pub fn choose_sheet(
+    p: &PhoneSettings,
+    n: &NativeState,
+    c: Choose,
+    t: &Tokens,
+    cx: &mut Context<MobileApp>,
+) -> Div {
     let mut d = div().flex().flex_col();
     match c {
+        Choose::OpenWith => {
+            d = d.child(sheet_title(tr("Open with"), t)).child(
+                sheet_line(
+                    "m-open-password".into(),
+                    tr("Password").to_owned(),
+                    !n.bio_on,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.bio_turn_off(cx);
+                    this.refresh_native();
+                    this.set(cx, |s| s.sheet = None);
+                }))
+                .test_support(),
+            );
+            if n.bio == "ready" || n.bio == "none" {
+                d = d.child(
+                    sheet_line(
+                        "m-open-bio".into(),
+                        tr("Fingerprint").to_owned(),
+                        n.bio_on,
+                        t,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.set(cx, |s| s.sheet = None);
+                        this.bio_turn_on(window, cx);
+                    }))
+                    .test_support(),
+                );
+            }
+        }
         Choose::LockAfter => {
             d = d.child(sheet_title(tr("Lock after"), t));
             for (i, v) in LOCK_AFTER.into_iter().enumerate() {
@@ -480,4 +610,24 @@ pub fn choose_sheet(p: &PhoneSettings, c: Choose, t: &Tokens, cx: &mut Context<M
         }
     }
     d.child(div().id(SharedString::from("m-phone-sheet")).test_support())
+}
+
+impl MobileApp {
+    /// What the system says now (Security shown, D-295).
+    pub fn refresh_native(&mut self) {
+        let j = self.java.clone();
+        self.native = match j.call("bioState", &[]) {
+            None => NativeState::default(),
+            Some(bio) => NativeState {
+                bio,
+                bio_on: crate::bio::is_on(&self.path),
+                autofill: j.call("autofillOn", &[]).as_deref() == Some("yes"),
+                caller: j.call("callerOn", &[]).unwrap_or_else(|| "absent".into()),
+                notify: j
+                    .call("permitted", &["android.permission.POST_NOTIFICATIONS"])
+                    .as_deref()
+                    == Some("yes"),
+            },
+        };
+    }
 }

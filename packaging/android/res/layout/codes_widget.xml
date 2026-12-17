@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The 2FA widget (78b, D-295): the favourites with a 2FA key; a touch asks for the
+     fingerprint, then shows and copies the code. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Cleis · 2FA"
+        android:textColor="#99F2F2F2"
+        android:textSize="12sp" />
+    <TextView
+        android:id="@+id/code_row0"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_row"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:drawableEnd="@android:drawable/ic_lock_lock"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#FFF2F2F2"
+        android:textSize="14sp"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/code_row1"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_row"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:drawableEnd="@android:drawable/ic_lock_lock"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#FFF2F2F2"
+        android:textSize="14sp"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/code_row2"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_row"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:drawableEnd="@android:drawable/ic_lock_lock"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#FFF2F2F2"
+        android:textSize="14sp"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/code_row3"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_row"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:drawableEnd="@android:drawable/ic_lock_lock"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#FFF2F2F2"
+        android:textSize="14sp"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/code_none"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Open Cleis once"
+        android:textColor="#99F2F2F2"
+        android:textSize="13sp" />
+</LinearLayout>

@@ -506,7 +506,9 @@ pub fn admin_screen(
                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                 .cursor_pointer()
                                 .child(tr("Approve"))
-                                .on_click(cx.listener(move |this, _, _, cx| this.approve(i, m, cx)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.approve_checked(i, m, window, cx)
+                                }))
                                 .test_support(),
                         ),
                 );

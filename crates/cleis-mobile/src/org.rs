@@ -500,6 +500,7 @@ impl MobileApp {
             this.update(cx, |this, cx| {
                 if this.org_done(&key, &device, out, push, cx) {
                     this.follow_conflicts(mine, cx);
+                    this.keep_lists();
                 }
             })
             .ok();
