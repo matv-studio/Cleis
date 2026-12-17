@@ -7867,22 +7867,22 @@ M.;Tom;Durand;Example Legal;Avocat;tom.d@example-legal.com;;+33 1 99 00 31 40;8 
         // Mockups 62a, 62a2: reached through the 1 GbE card, the 10 GbE one not answering.
         "addresses" | "addresses-menu" | "addresses-down" => {
             if let Some(o) = org_mut(app) {
-                o.m.address = "192.168.5.216:8443".into();
+                o.m.address = "192.168.1.216:8443".into();
                 o.m.addresses = vec![
-                    "192.168.5.38:8443".into(),
-                    "192.168.5.216:8443".into(),
+                    "192.168.1.38:8443".into(),
+                    "192.168.1.216:8443".into(),
                     "vault.example-studio.lan:8443".into(),
                 ];
-                o.ui.reach.insert("192.168.5.38:8443".into(), false);
+                o.ui.reach.insert("192.168.1.38:8443".into(), false);
                 if m == "addresses-menu" {
                     o.ui.menu = Some(OrgMenu::Policy("addresses"));
-                    o.ui.addr_menu = Some("192.168.5.38:8443".into());
+                    o.ui.addr_menu = Some("192.168.1.38:8443".into());
                 }
                 // The address in use not reached either (orange, 09/12/2026).
                 if m == "addresses-down" {
                     o.ui.menu = Some(OrgMenu::Policy("addresses"));
                     o.error = Some("Not reached".into());
-                    o.ui.reach.insert("192.168.5.216:8443".into(), false);
+                    o.ui.reach.insert("192.168.1.216:8443".into(), false);
                 }
             }
         }

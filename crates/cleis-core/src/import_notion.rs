@@ -1911,9 +1911,9 @@ mod tests {
     fn a_social_media_planning_becomes_the_template() {
         let id = "0123456789abcdef0123456789abcdef";
         let csv = "\u{feff}Remarques,Contenu,Date,Personne,Réseau,Sujet,Texte,Thème,État\n\
-            LIEN,\"Reel, Vidéo\",25/09/2025,\"Fab, Camille\",\"Instagram, Linkedin, Tiktok\",Teaser,\"Nouveau projet !\n\nRendez-vous\",Pépite Film,Publié\n\
-            ,Carrousel,17/09/2026,,Linkedin,,\"Alunites lance Cadence, sa content factory dédiée à l'exécution créative !\",,Programmé\n\
-            ,Annonce,18/09/2026,Camille,Instagram,Annonce,,Pépite Film,Programmé\n";
+            LIEN,\"Reel, Vidéo\",25/09/2025,\"Hugo, Camille\",\"Instagram, Linkedin, Tiktok\",Teaser,\"Nouveau projet !\n\nRendez-vous\",Example Films,Publié\n\
+            ,Carrousel,17/09/2026,,Linkedin,,\"Example Studio lance Example Lab, son offre dédiée à la création vidéo !\",,Programmé\n\
+            ,Annonce,18/09/2026,Camille,Instagram,Annonce,,Example Films,Programmé\n";
         let files = vec![f(&format!("Septembre {id}_all.csv"), csv)];
         let tr = |s: &str| s.to_owned();
         let camille = MemberId::new();
@@ -1965,12 +1965,12 @@ mod tests {
             .iter()
             .find(|f| f.name == "Personne (names)")
             .unwrap();
-        assert_eq!(rows[0].cell(&names.id), Some(Cell::Text("Fab".into())));
+        assert_eq!(rows[0].cell(&names.id), Some(Cell::Text("Hugo".into())));
         assert_eq!(rows[2].cell(&names.id), None);
         // No subject: the start of its text.
         assert_eq!(
             rows[1].title(),
-            "Alunites lance Cadence, sa content factory dédiée à l'exécut…"
+            "Example Studio lance Example Lab, son offre dédiée à la créa…"
         );
         let theme = fields.iter().find(|f| f.name == "Thème").unwrap();
         assert_eq!(theme.kind.key(), "choice");

@@ -313,8 +313,8 @@ pub fn demo_view() -> ServerAddresses {
     ServerAddresses {
         port: 8443,
         list: vec![
-            card("192.168.5.38", "eth0", 10_000, true),
-            card("192.168.5.216", "eth1", 1000, true),
+            card("192.168.1.38", "eth0", 10_000, true),
+            card("192.168.1.216", "eth1", 1000, true),
             card("10.6.0.1", "qvpn", 100, false),
             ServerAddress {
                 address: "vault.example-studio.lan".into(),

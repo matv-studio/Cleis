@@ -66,7 +66,7 @@ morceaux SFTP de 32 Kio, verrouillage suivi aussitôt, sauvegarde qui échoue, c
 défaut, Quick Access sur l'écran de la fenêtre au Mac) et Settings en roue dentée (D-284,
 maquette 83a-A). `check.ps1` vert sur `74ae977` (un essai de fondu instable sous Windows,
 `unticked_calendar_fades_its_cards_only`, repassé 3/3), étiquette v0.4.9, brouillon « Cleis v0.4.9 » fait (Windows, deux Mac, `SHA256SUMS`) : l'utilisateur publie.
-Reste : coffre abîmé du MacBook Pro de Steph (dans un dossier synchronisé `DRIVE_FAMILLE`,
+Reste : coffre abîmé d'un Mac de l'équipe (dans un dossier synchronisé,
 commandes données), contacts d'organisation chez les autres membres à revérifier.
 
 ## 15/12/2026 — 0.4.8 (D-269)
@@ -99,14 +99,14 @@ main (son `.uninstall.sh` avait une fonction vide : corrigé dans Seamline, `88d
   la boîte (refus « Rétabli ») ; contacts de la boîte de nouveau écrits ; mot de passe de la
   session Windows sans nom d'utilisateur ; serveur Windows par SSH reconnu par `%OS%` et
   installé par `setup.cmd` ; sauvegarde qui échoue relancée une heure après, un seul message ;
-  comptes de calendrier écrits par défaut, tâches comprises. Reste : coffre abîmé chez Steph
+  comptes de calendrier écrits par défaut, tâches comprises. Reste : coffre abîmé d'un Mac de l'équipe
   (commandes données), Quick Access sur l'écran de la page (Mac), Settings en roue dentée
   (fait, D-284), contacts d'organisation chez les autres membres à revérifier sur la vraie
   boîte.
 - Essai instable relevé le 15/12 : `subpages_and_folders_shown_in_their_page` (« Ctrl+Z: its
   link goes ») a échoué une fois sur la CI Linux (`1b782c0`), passé à la relance ; la frappe
   groupée à 900 ms (D-155) dépend sans doute du temps réel.
-- PC → iMac : le câble direct (`imac`, 10.10.10.2) ne répond plus le 15/12 ; `check.ps1 -Mac
+- PC → iMac : le câble direct (`imac`) ne répond plus le 15/12 ; `check.ps1 -Mac
   imac-wifi` passe par le Wi-Fi. Hors 0.4.8 si
   l'utilisateur ne le demande pas : suite de la passe de style écran par écran (D-279), 82b dans
   Billing et le formulaire de tâche. Ensuite (demande de 12:57) : scripts
@@ -304,7 +304,7 @@ leurs cartes pleine largeur (tableaux ou listes).
   Import… ouvrait l'import du Vault ; menu des colonnes de l'import CSV sans défilement (Skip
   caché en bas : Skip en tête, la molette fait défiler le menu) ; export Outlook en français
   (deux « Titre », « Adresse de courrier », adresses Exchange). Contacts de l'équipe :
-  `Contacts Alunites - Cleis.csv` (3 135 lignes → 3 120 contacts, 15 doublons fusionnés).
+  un export CSV de contacts réel (3 135 lignes → 3 120 contacts, 15 doublons fusionnés).
 - Après-midi (D-233) : 3 000 contacts fluides (doublons gardés, listes virtuelles), import des
   contacts d'une organisation, mot de passe Windows quand Windows Hello manque, onglets de vues à
   la molette, sous-menu Views, projets sans le planning. Maquettes 69a à 69e validées (D-234) :
@@ -356,7 +356,7 @@ leurs cartes pleine largeur (tableaux ou listes).
   onglets, lot 63 (D-201 : verrouiller une partie de Cleis). Version 0.3.8 commitée ; essais
   Windows + Mac OK (iMac revenu à 12 h 45) ; v0.3.8 = 9213b14, étiquette par tag.yml, brouillon
   fait en local en 37 min. Reste : publication par l'utilisateur, serveur du NAS en 0.3.8 puis
-  192.168.5.216 ajoutée dans Server › Addresses, données absentes chez Stéphane.
+  l'adresse de la seconde carte ajoutée dans Server › Addresses, données absentes chez un membre.
 - 0.3.9 (07/12) : correctif VPN quand le Mac du collègue sera accessible (Tunnelblick, `dev tun`,
   routes poussées par le serveur VPN ; tests `nc`, `route`, `PUSH_REPLY`). Maquettes 64 et 65
   validées (D-202, D-203). Fait et poussé : poignée du lecteur, flèches hors de la fenêtre, vue
@@ -383,7 +383,7 @@ leurs cartes pleine largeur (tableaux ou listes).
   `check.ps1 -Sha e33312f` (Windows + Mac, lancé 16:5x), étiquette, `r.ps1`.
   À faire côté utilisateur : Entra (`Contacts.Read`), Google (portées agenda + contacts,
   People API, vérification).
-  Ouvert : Stéphane, membre unique, « Synced » sur 5.216 mais aucun élément : cause à trouver
+  Ouvert : un membre, membre unique, « Synced » sur la seconde adresse mais aucun élément : cause à trouver
   (sa version, ce que montre son Vault demandés).
 - Ensuite : version 0.3.8, `check.ps1`, étiquette et brouillon (demandés par l'utilisateur).
 
@@ -772,7 +772,7 @@ leurs cartes pleine largeur (tableaux ou listes).
 - D-104 : coffre synchronisé dans OneDrive (dossier d'application) ou Google Drive (appDataFolder),
   connexion par le navigateur (PKCE, 127.0.0.1), depuis Account ou le premier écran ; Revoke access ;
   e-mail du profil facultatif même avec une organisation. Applications Microsoft et Google publiées,
-  pages matv.app/cleis faites. À essayer sur Windows : compte Microsoft perso, compte alunites.com,
+  pages matv.app/cleis faites. À essayer sur Windows : compte Microsoft perso, compte de l'entreprise,
   compte Google (création, nouvel ordinateur, révocation). Rien ne part en brouillon de version avant
   la validation de l'utilisateur (validée le 27/11 : brouillon v0.2.3 préparé sur d8a229f, étiquette
   posée par `tag.yml`, à publier par l'utilisateur). Preuve d'identité Google / Microsoft d'un serveur d'organisation

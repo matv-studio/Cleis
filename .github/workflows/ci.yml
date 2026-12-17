@@ -41,7 +41,7 @@ jobs:
         include:
           - os: ubuntu-latest
             on: ubuntu-latest
-          # 07/12/2026: Windows on the user's PC (self-hosted runner ALUNITES_PC, service under
+          # 07/12/2026: Windows on the user's PC (self-hosted runner, service under
           # the account that has Rust and MSVC): its build stays between runs. This workflow
           # runs only on pushes to main and by hand. A fork's pull request can bring its own
           # workflow: the repository requires approval for all external contributors (D-221).

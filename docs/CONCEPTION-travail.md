@@ -363,7 +363,7 @@ gardé en bas, rangée « Backup ».
   « 5–6 » qu'un clic déplie), réglage par défaut dans Settings › Calendar.
 - Deux barres distinctes : `Day · Week · Month` (la période) et `Grid · Agenda · Team` (la forme).
   **Team** = une ligne par personne affichée, la semaine en colonnes, avec la charge (somme des
-  durées) : remplace les onglets « Planning Rox / Camille / Matthis » de Notion. L'ancien écran
+  durées) : remplace les onglets « Planning <prénom> » par personne de Notion. L'ancien écran
   « trouver un créneau » disparaît : les disponibilités s'affichent dans la fenêtre de création
   d'un événement.
 - Couleurs (D-130) : la couleur d'un calendrier n'est que sur la **barre gauche** d'une carte, le

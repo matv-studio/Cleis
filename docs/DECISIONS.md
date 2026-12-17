@@ -898,7 +898,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
 - **D-103 Microsoft multi-locataire par « common »** (27/11/2026, demande de l'utilisateur). Un
   émetteur `https://login.microsoftonline.com/{tenantid}/v2.0` passe par `common` (page de connexion
   donnée aux applis et clés du serveur, `oidc::reach`) au lieu d'`organizations` : comptes pro de tout
-  locataire (alunites.com : locataire `eb1faf27-…`) et comptes personnels Microsoft (locataire
+  locataire (domaine de l'entreprise) et comptes personnels Microsoft (locataire
   `9188040d-6c67-4c5b-b112-36a304b66dad`, déjà accepté par le filtre `{tenantid}`). Inscription
   Cleis-Sync (locataire personnel de l'utilisateur, ID `ab08c5d7-e197-4b7d-beea-105b96bc68b5`,
   public, sans secret) : `signInAudience = AzureADandPersonalMicrosoftAccount`, adresse de retour
@@ -2637,8 +2637,8 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   plusieurs volumes (SSD, disques, USB) et l'utilisateur veut décider où vit l'organisation.
   En suspens : les dossiers créés ici et non utilisés restent sur la machine.
 - **D-200 (04/12/2026) — 0.3.8 : un serveur joignable par plusieurs adresses (maquettes 62,
-  validées ; option 2 choisie).** Cas réel : un NAS avec une carte 10 GbE (192.168.5.38) et une
-  carte 1 GbE (192.168.5.216), seule la seconde joignable par le VPN. Le serveur lit ses cartes
+  validées ; option 2 choisie).** Cas réel : un NAS avec une carte 10 GbE et une
+  carte 1 GbE, seule la seconde joignable par le VPN. Le serveur lit ses cartes
   (`addresses.rs`, crate `if-addrs` ; IPv4, ni boucle, ni lien local, ni pont virtuel ; vitesse
   par `/sys/class/net` sous Linux ; seulement les adresses écoutées si `listen` en nomme) et les
   donne dans `/v1/hello` (`Hello::addresses`, port pris de l'en-tête Host), moins celles que
@@ -2913,7 +2913,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   rôles : un Admin ne change pas celle d'un administrateur, un Super Admin oui. Ajout à un menu
   existant, sans maquette (demandé tel quel). Un serveur plus ancien ignore la photo.
 - **D-221 (07/12/2026, choix de 17:30) — CI Windows sur le PC de l'utilisateur.** Le job
-  `test` Windows de `ci.yml` tourne sur un runner auto-hébergé (`ALUNITES_PC`, étiquettes
+  `test` Windows de `ci.yml` tourne sur un runner auto-hébergé (étiquettes
   `self-hosted, Windows, X64`, service sous le compte `matv` qui a Rust et MSVC) : sa compilation
   reste d'une fois à l'autre (le job hébergé prenait ~21 min, plus à chaque nouvelle dépendance).
   Linux, lint, audit restent chez GitHub. Sûreté : le dépôt est public, mais ce workflow ne se
@@ -3440,7 +3440,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   connexion entière.
 
 - **D-251 (13/12/2026, demande de 01:09) — Reelin dans la même organisation ; Billing sort de
-  Cleis.** Reelin (dépôt `Alunites/Reelin`, note « Reelin sur le serveur de Cleis » du 11/12)
+  Cleis.** Reelin (son propre dépôt, note « Reelin sur le serveur de Cleis » du 11/12)
   garde ses données dans l'organisation de Cleis. Ce que Cleis en porte dès la 0.4.6 :
   - Sortes `r.` puis 1 à 32 minuscules ou `_` (`cleis_core::is_record_kind`), acceptées par
     le serveur (`push`) et par le coffre (`org.rs`, copie reçue), scellées comme les autres ;
@@ -3551,10 +3551,10 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     `cleis-core` ; Reelin passe à Seamline de son côté.
 
 - **D-258 (14/12/2026, 14:24) — Calendriers ajoutés par un membre : jamais publiés comme les
-  siens.** Dans l'équipe, les jours « Anouk OFF », « Krystel Off »… paraissaient dans le
-  calendrier de Stéphane : Graph donne pour propriétaire d'un calendrier celui qui l'a créé
+  siens.** Dans l'équipe, les jours « <prénom> OFF »… paraissaient dans le
+  calendrier de un membre : Graph donne pour propriétaire d'un calendrier celui qui l'a créé
   *ou ajouté*, donc un calendrier de collègue ou de groupe ajouté (Teams, Outlook) portait
-  l'adresse de Stéphane, et Cleis le prenait pour le sien (D-249 ne regardait que `owner`).
+  l'adresse de un membre, et Cleis le prenait pour le sien (D-249 ne regardait que `owner`).
   Seul le créateur d'un calendrier peut le partager : `canShare` faux, hors calendrier par
   défaut, en fait un calendrier d'autrui (propriétaire inconnu, `owner` vide), jamais publié aux
   membres. Effet chez les autres quand le Cleis de la personne qui l'avait ajouté est passé en
@@ -3839,7 +3839,7 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   l'écran de la fenêtre en front (`macos_ax::window_display` : milieu de `AXFocusedWindow`,
   `CGGetDisplaysWithPoint`), comme sous Windows ; avant, `monitor` vide les mettait sur l'écran
   principal.
-  En suspens : coffre abîmé du MacBook Pro de Steph (vérification `PRAGMA integrity_check` à
+  En suspens : coffre abîmé d'un Mac de l'équipe (vérification `PRAGMA integrity_check` à
   faire chez lui) ; Quick Access sur deux écrans à essayer sur le MacBook Pro ;
   Settings en roue dentée : D-284.
 
@@ -4042,9 +4042,9 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   volet `MONTH_KEYS`, `HOURS_KEYS`). Barre de défilement : `track_active` = `track_hover`.
   Time scale 60 par défaut (`time_scale`, l'ancien `scale` de la 0.5.0 n'est plus lu). Into et
   Its folders retirés (menu en double). Publication aux membres : un événement d'un
-  calendrier absent de la liste ou éteint n'est plus publié (« Anouk OFF » sous Stéphane sur un
+  calendrier absent de la liste ou éteint n'est plus publié (« <calendrier> OFF » sous un membre sur un
   Mac neuf, 17:37).
-  En suspens : vérifier chez Stéphane, après la 0.5.1, que ces jours disparaissent ; sinon ce
+  En suspens : vérifier chez un membre, après la 0.5.1, que ces jours disparaissent ; sinon ce
   sont des copies gardées dans Cleis (`Event::kept`) à effacer chez lui.
 - **D-294 (16/12/2026, suite de 17:42 « continue ce qu'il manque sur le tel ») — Caméra du
   téléphone pour le QR de l'ordinateur.** Android : Camera2 du NDK (`libcamera2ndk`) vers un

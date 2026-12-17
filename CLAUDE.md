@@ -61,10 +61,10 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   Méthode commune : doc projet `claude/build-ci-versions.md` (PC, iMac, accès SSH de Claude, outils
   sous `MATV_LOCAL/_Outils`). Scripts du dépôt `tools/local/` (`check.ps1`, `release.ps1`,
   `win-build.ps1`, `mac-package.sh` sur l'iMac, `detach.ps1` : hors de la
-  session SSH), lancés par Claude depuis sa machine virtuelle sur le PC : `ssh -i ~/.ssh/claude_ed25519
-  matv@192.168.5.32` (clé : `C:\MATV_LOCAL\_Interne\_Tools\_ci\ssh\`, à copier dans `~/.ssh`, `chmod 600`).
+  session SSH), lancés par Claude depuis sa machine virtuelle sur le PC, par SSH (adresses, comptes et clé : doc
+  projet `claude/build-ci-versions.md`, jamais dans ce dépôt public).
   Session dans le cloud : par `device_bash` (machine virtuelle du PC, clé déjà dans `~/.ssh`), qui
-  joint aussi l'iMac en direct (`montagealunitesimac20219@192.168.5.41`).
+  joint aussi l'iMac en direct (même doc projet).
   Ordre : notes **en anglais seulement** (D-86) dans `docs/notes/vX.Y.Z.md`, commit « Version », CI
   verte ; `check.ps1 -Sha <sha>` (essais Windows + Mac) ; **quand l'utilisateur valide** :
   `gh api -X POST repos/matv-studio/Cleis/actions/workflows/tag.yml/dispatches -f ref=main -f
@@ -614,7 +614,7 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `html_static`. Vérifier le crate : `cargo clippy -p cleis-webview --target
   x86_64-pc-windows-msvc` (le Mac ne se vérifie que sur l'iMac). Démo `--lib viewer-html`,
   `viewer-html-code` ; aperçu en page : `preview_text`.
-- CI Windows (D-221) : runner du PC `ALUNITES_PC` (`[self-hosted, Windows, X64]`) ; ne jamais
+- CI Windows (D-221) : runner auto-hébergé du PC (`[self-hosted, Windows, X64]`) ; ne jamais
   ajouter de déclencheur `pull_request` (ou `pull_request_target`) à un workflow qui l'emploie
   (dépôt public). PC éteint : le job attend. Éviter de pousser pendant un `release.ps1` (même
   machine).
