@@ -2,18 +2,29 @@
 //! HTTPS port 5006 by default), Nextcloud or ownCloud serve it. The vault is a file in a folder
 //! there, read and written with the account's user and password (HTTP Basic, inside TLS).
 //! A NAS usually has a certificate of its own: its SHA-256 is shown at the first connection and
-//! pinned once trusted (`seamline_net`, as for an organization's server).
+//! pinned once trusted (`seamline_net`, as for an organization's server). On the local network
+//! only, a NAS may also be reached in plain `http://` (D-300, mockup 93): the address can be
+//! typed without a scheme, `probe` says what answers.
 
 use crate::remote::{RemoteError, Version};
 use data_encoding::BASE64;
 use seamline_net::{Client, NetError, Trust};
 
-/// `https://host:port/a/b` → (`host:port`, `/a/b`).
-pub fn split_url(url: &str) -> Result<(String, String), RemoteError> {
-    let rest = url
-        .trim()
-        .strip_prefix("https://")
-        .ok_or_else(|| RemoteError::Other("The address starts with https://".into()))?;
+/// `https://host:port/a/b` → (`host:port`, `/a/b`, plain). An address without a scheme is
+/// https; `http://` is accepted on the local network only (D-300).
+pub fn split_url(url: &str) -> Result<(String, String, bool), RemoteError> {
+    let url = url.trim();
+    let (rest, plain) = if let Some(r) = url.strip_prefix("https://") {
+        (r, false)
+    } else if let Some(r) = url.strip_prefix("http://") {
+        (r, true)
+    } else if url.contains("://") {
+        return Err(RemoteError::Other(
+            "The address starts with https:// (or http:// on the local network)".into(),
+        ));
+    } else {
+        (url, false)
+    };
     let (host, path) = match rest.split_once('/') {
         Some((h, p)) => (h.to_owned(), format!("/{}", p.trim_end_matches('/'))),
         None => (rest.to_owned(), String::new()),
@@ -21,12 +32,40 @@ pub fn split_url(url: &str) -> Result<(String, String), RemoteError> {
     let host = if host.contains(':') && !host.ends_with(']') {
         host
     } else {
-        format!("{host}:443")
+        format!("{host}:{}", if plain { 80 } else { 443 })
     };
     if host.starts_with(':') {
         return Err(RemoteError::Other("The address has no server".into()));
     }
-    Ok((host, path))
+    if plain && !seamline_net::is_private_host(host_only(&host)) {
+        return Err(RemoteError::Other(
+            "http:// is for an address of the local network; elsewhere, https://".into(),
+        ));
+    }
+    Ok((host, path, plain))
+}
+
+/// `host` of `host:port`.
+fn host_only(host: &str) -> &str {
+    match host.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => host,
+    }
+}
+
+/// The address written with its scheme (`https://` when none was typed).
+pub fn with_scheme(url: &str) -> String {
+    let u = url.trim().trim_end_matches('/');
+    if u.contains("://") {
+        u.to_owned()
+    } else {
+        format!("https://{u}")
+    }
+}
+
+/// Whether this address is a NAS's plain `http://` (local network).
+pub fn is_plain(url: &str) -> bool {
+    url.trim().starts_with("http://")
 }
 
 /// A path's segments made safe for the request line (spaces, accents…).
@@ -51,11 +90,22 @@ struct Dav {
     client: Client,
     base: String,
     auth: String,
+    plain: bool,
 }
 
 impl Dav {
     fn new(url: &str, user: &str, password: &str, cert: &str) -> Result<Self, RemoteError> {
-        let (host, base) = split_url(url)?;
+        let (host, base, plain) = split_url(url)?;
+        if plain {
+            let mut client = Client::new(&host, Trust::FirstSight);
+            client.timeout = std::time::Duration::from_secs(60);
+            return Ok(Dav {
+                client,
+                base,
+                auth: basic(user, password),
+                plain,
+            });
+        }
         let pin = data_encoding::HEXLOWER_PERMISSIVE
             .decode(cert.as_bytes())
             .ok()
@@ -68,10 +118,8 @@ impl Dav {
         Ok(Dav {
             client,
             base,
-            auth: format!(
-                "Basic {}",
-                BASE64.encode(format!("{user}:{password}").as_bytes())
-            ),
+            auth: basic(user, password),
+            plain,
         })
     }
 
@@ -88,10 +136,12 @@ impl Dav {
     ) -> Result<seamline_net::Response, RemoteError> {
         let mut headers = vec![("Authorization", self.auth.as_str())];
         headers.extend_from_slice(extra);
-        let r = self
-            .client
-            .request(method, path, &headers, body)
-            .map_err(net_error)?;
+        let r = if self.plain {
+            self.client.request_plain(method, path, &headers, body)
+        } else {
+            self.client.request(method, path, &headers, body)
+        }
+        .map_err(net_error)?;
         match r.status {
             401 | 403 => Err(RemoteError::Other(
                 "The server refused the user or the password".into(),
@@ -99,6 +149,13 @@ impl Dav {
             _ => Ok(r),
         }
     }
+}
+
+fn basic(user: &str, password: &str) -> String {
+    format!(
+        "Basic {}",
+        BASE64.encode(format!("{user}:{password}").as_bytes())
+    )
 }
 
 fn net_error(e: NetError) -> RemoteError {
@@ -109,8 +166,12 @@ fn net_error(e: NetError) -> RemoteError {
 }
 
 /// The SHA-256 of the certificate the server shows (first connection), in hex.
+/// Nothing for a plain `http://` address (no certificate to trust).
 pub fn first_sight(url: &str) -> Result<String, RemoteError> {
-    let (host, base) = split_url(url)?;
+    let (host, base, plain) = split_url(url)?;
+    if plain {
+        return Ok(String::new());
+    }
     let client = Client::new(&host, Trust::FirstSight);
     let r = client
         .request("HEAD", &encode(&format!("{base}/")), &[], None)
@@ -297,6 +358,77 @@ fn unpct(s: &str) -> String {
 }
 
 /// The folder is there and the user may use it.
+/// What a NAS answers (mockup 93, item 9): https with its certificate, and, on the local
+/// network, plain http; a Synology's other WebDAV port (5005 http, 5006 https) is tried too.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Probe {
+    /// `https://…` and the SHA-256 of its certificate, in hex.
+    pub https: Option<(String, String)>,
+    /// `http://…` (local network only).
+    pub http: Option<String>,
+}
+
+pub fn probe(url: &str) -> Result<Probe, RemoteError> {
+    let typed = url.trim().trim_end_matches('/');
+    let bare = typed
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    let (host, path, _) = split_url(bare)?;
+    let (name, port) = host
+        .rsplit_once(':')
+        .map(|(h, p)| (h.to_owned(), p.to_owned()))
+        .unwrap_or((host.clone(), String::new()));
+    let given = typed.split_once("://").map(|(s, _)| s);
+    let typed_port = bare
+        .split('/')
+        .next()
+        .is_some_and(|h| h.rsplit_once(':').is_some_and(|(_, p)| !p.is_empty()));
+    let at = |scheme: &str, port: &str| format!("{scheme}://{name}:{port}{path}");
+    let mut out = Probe::default();
+    let mut https_ports = vec![port.clone()];
+    let mut http_ports = vec![if typed_port {
+        port.clone()
+    } else {
+        "80".into()
+    }];
+    match port.as_str() {
+        "5005" => https_ports.push("5006".into()),
+        "5006" => http_ports.push("5005".into()),
+        _ => {}
+    }
+    let mut last = None;
+    if given != Some("http") {
+        for p in &https_ports {
+            let u = at("https", p);
+            match first_sight(&u) {
+                Ok(k) => {
+                    out.https = Some((u, k));
+                    break;
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+    }
+    if given != Some("https") && seamline_net::is_private_host(&name) {
+        for p in &http_ports {
+            let u = at("http", p);
+            let (h, b, _) = split_url(&u)?;
+            let c = Client::new(&h, Trust::FirstSight);
+            match c.request_plain("OPTIONS", &encode(&format!("{b}/")), &[], None) {
+                Ok(_) => {
+                    out.http = Some(u);
+                    break;
+                }
+                Err(e) => last = Some(net_error(e)),
+            }
+        }
+    }
+    if out.https.is_none() && out.http.is_none() {
+        return Err(last.unwrap_or_else(|| RemoteError::Other("The NAS does not answer".into())));
+    }
+    Ok(out)
+}
+
 pub fn check(url: &str, user: &str, password: &str, cert: &str) -> Result<(), RemoteError> {
     let d = Dav::new(url, user, password, cert)?;
     let r = d.call(
@@ -329,17 +461,90 @@ mod tests {
         assert_eq!(unpct("cleis%20org.json"), "cleis org.json");
     }
 
+    /// A NAS answering plain http on this machine: the probe finds http (no https there), and
+    /// the folder is read through it with the account's password.
+    #[test]
+    fn plain_http_on_the_local_network() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut first = String::new();
+                if r.read_line(&mut first).is_err() || !first.ends_with("HTTP/1.1\r\n") {
+                    continue; // a TLS greeting: not answered
+                }
+                let (mut auth, mut len) = (false, 0usize);
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                        break;
+                    }
+                    let lower = h.to_ascii_lowercase();
+                    auth |= lower.starts_with("authorization: basic ");
+                    if let Some(v) = lower.strip_prefix("content-length: ") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0; len];
+                let _ = r.read_exact(&mut body);
+                let status = if first.starts_with("OPTIONS") {
+                    "200 OK"
+                } else if !auth {
+                    "401 Unauthorized"
+                } else {
+                    "207 Multi-Status"
+                };
+                let mut s = s;
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+        let p = probe(&format!("127.0.0.1:{port}/Cleis")).unwrap();
+        assert_eq!(p.https, None);
+        let http = p.http.expect("http found");
+        assert_eq!(http, format!("http://127.0.0.1:{port}/Cleis"));
+        assert!(is_plain(&http));
+        assert_eq!(first_sight(&http).unwrap(), "");
+        check(&http, "backup", "S3cret-pass", "").unwrap();
+    }
+
     #[test]
     fn addresses() {
         assert_eq!(
             split_url("https://nas.example-studio.com:5006/home/Cleis/").unwrap(),
-            ("nas.example-studio.com:5006".into(), "/home/Cleis".into())
+            (
+                "nas.example-studio.com:5006".into(),
+                "/home/Cleis".into(),
+                false
+            )
         );
         assert_eq!(
             split_url("https://cloud.example-studio.com").unwrap(),
-            ("cloud.example-studio.com:443".into(), String::new())
+            ("cloud.example-studio.com:443".into(), String::new(), false)
         );
-        assert!(split_url("http://nas:5005/x").is_err());
+        // D-300: no scheme is https; http only on the local network.
+        assert_eq!(
+            split_url("192.168.5.21:5006/Cleis").unwrap(),
+            ("192.168.5.21:5006".into(), "/Cleis".into(), false)
+        );
+        assert_eq!(
+            split_url("http://192.168.5.21:5005/Cleis").unwrap(),
+            ("192.168.5.21:5005".into(), "/Cleis".into(), true)
+        );
+        assert_eq!(
+            split_url("http://nas.local/x").unwrap(),
+            ("nas.local:80".into(), "/x".into(), true)
+        );
+        assert!(split_url("http://nas.example-studio.com:5005/x").is_err());
+        assert!(split_url("ftp://nas/x").is_err());
+        assert_eq!(
+            with_scheme("192.168.5.21:5006/"),
+            "https://192.168.5.21:5006"
+        );
         assert_eq!(
             encode("/home/Mes fichiers/vault.cleis"),
             "/home/Mes%20fichiers/vault.cleis"

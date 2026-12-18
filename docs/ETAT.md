@@ -1,5 +1,17 @@
 # Cleis — état
 
+## 18/12/2026 soir — 0.5.4 en préparation (D-300, maquette 93)
+- Settings › Server › Sync & backups : Move… des données sur la même machine (dialogue 61b
+  servi par le serveur, `Browse::server`), états Moving… / Moved ; + Network folder (SMB) ;
+  NAS sans https forcé (`webdav::probe` : https et certificat, ou http sur le réseau local) ;
+  Every day / week. Members › Show (Not signed in since…, Blocked). Carte Move in progress
+  tirée du serveur (`State.moved_in`, `here_since` pour un déplacement d'avant 0.5.5).
+- Essayé : SMB contre un vrai Samba (`organization_copied_to_a_network_folder`, `#[ignore]`,
+  `CLEIS_SMB_TEST`), http contre un petit serveur (`webdav::tests`), déplacement des données
+  contre le vrai serveur (`organization_kept_on_its_server_only`).
+- Canevas : le nôtre rendait mal (feuille de styles et images restées chez Y9eQ) : assets
+  copiés, références réécrites, anciens fichiers retirés.
+
 ## 18/12/2026 — état des lieux, retours sur la 0.5.3 (D-300)
 
 - 0.5.3 publiée (Seamline 0.5.4). Organisation Alunites déplacée du NAS vers le serveur
@@ -923,15 +935,17 @@ leurs cartes pleine largeur (tableaux ou listes).
 Mises à jour le 18/12/2026 (D-300). Faits et confirmés par l'utilisateur : textes français,
 essais macOS, déplacement vers ou depuis un dossier partagé, serveur sur le NAS puis sur Windows,
 essais sur ses machines, clé de signature des mises à jour, listes virtualisées.
-1. D-300, en cours : carte des membres pas encore déplacés tirée du serveur ; « Move… »
-   d'Organization's data qui change le dossier des données sans toucher au serveur ; chemin
-   sans `\\?\` ; dossier `Stack/<organisation>` laissé par la 0.5.2 effacé.
-2. D-300 : copies vers un NAS local (SMB, WebDAV http local, WebDAV https épinglé), pour le
-   serveur et pour les places de Cleis ; maquette d'abord pour les nouveaux choix.
+1. D-300 (maquette 93 validée le 18/12, sur les deux canevas) : fait le 18/12 dans Cleis et
+   Seamline (commits de `main`, CI à suivre). Cleis dépend de Seamline par `rev` (commit
+   35cf73d) tant que l'étiquette v0.5.5 n'est pas posée ; l'utilisateur lance étiquette et
+   builds sur sa machine. Ensuite : remettre `tag = "v0.5.5"` dans le `Cargo.toml` (les
+   quatre dépendances et le `[patch.crates-io] sspi`), commit « Version 0.5.4 ».
+2. D-300, reste : ligne Stack de Sync & backups et page Stack de l'organisation (maquette 93,
+   items 2 et 12) : attendent le Stack écrit et relu par le serveur (point 3).
 3. D-300 : Stack de l'organisation écrit et relu par le serveur dans son dossier de données
-   (Seamline d'abord, maquette 91 complétée).
-4. Canevas : copier Y9eQ… sur le nôtre dès que le partage en éditeur est fait ; ensuite chaque
-   maquette validée sur les deux.
+   (Seamline d'abord ; dossiers Readable non chiffrés de bout en bout, choix de l'utilisateur).
+4. Canevas : copie faite (feuille de styles et images ré-attachées sur le nôtre, 20 anciens
+   fichiers retirés) ; chaque maquette validée va sur les deux (D-300).
 5. Retirer le code des écrans Billing (facturation passée à Reelin, « En suspens » 22).
 6. Application téléphone : rien sur le disque pour une organisation sur serveur (D-299), vrai
    téléphone, iOS.

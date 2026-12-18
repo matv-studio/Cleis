@@ -28,6 +28,10 @@ pub enum Provider {
     /// File on a server of one's own by WebDAV: a NAS, Nextcloud (D-174).
     #[serde(rename = "webdav")]
     WebDav,
+    /// A shared folder of the local network (SMB): the organization's copies only, made by
+    /// its server (D-300, mockup 93).
+    #[serde(rename = "smb")]
+    Smb,
 }
 
 impl Provider {
@@ -39,6 +43,7 @@ impl Provider {
             Provider::GitHub => "GitHub",
             Provider::Sftp => "SFTP",
             Provider::WebDav => "NAS",
+            Provider::Smb => "Network folder",
         }
     }
 }

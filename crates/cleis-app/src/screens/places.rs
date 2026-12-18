@@ -31,6 +31,12 @@ pub struct PlaceDialog {
     /// Mockup 69c: the place of a shared sync (`true`: a new one, `false`: to join one); the
     /// path is then the folder of the shared syncs.
     pub shared: Option<bool>,
+    /// NAS (D-300, mockup 93): what the address answers (https with its certificate, http on
+    /// the local network), for the address typed then (`.0`); `chosen`: the one to use.
+    pub found: Option<(String, crate::webdav::Probe)>,
+    pub chosen: Option<String>,
+    /// The organization's copies: once a week rather than every day.
+    pub weekly: bool,
 }
 
 fn tip(
@@ -67,7 +73,7 @@ impl CleisApp {
             // D-174: address of the folder, user, password, file.
             Provider::WebDav => vec![
                 make(
-                    "https://nas.example-studio.com:5006/home/Cleis",
+                    "nas.example-studio.com:5006/home/Cleis",
                     "",
                     false,
                     window,
@@ -76,6 +82,13 @@ impl CleisApp {
                 make("", "", false, window, cx),
                 make("", "", true, window, cx),
                 make("", &vault_name, false, window, cx),
+            ],
+            // D-300: machine, share and its folders, account, password.
+            Provider::Smb => vec![
+                make("192.168.5.20", "", false, window, cx),
+                make("Backups/Cleis", "", false, window, cx),
+                make("", "", false, window, cx),
+                make("", "", true, window, cx),
             ],
             _ => vec![
                 make("files.example-studio.com", "", false, window, cx),
@@ -101,6 +114,9 @@ impl CleisApp {
                 api: None,
                 renew: None,
                 shared: None,
+                found: None,
+                chosen: None,
+                weekly: false,
             });
         }
         cx.notify();
@@ -130,6 +146,10 @@ impl CleisApp {
 
     /// Connect, from the dialog: a shared sync's place is checked, then its dialog follows.
     pub fn place_connect_with(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.place_ref().is_some_and(|d| d.kind == Provider::Smb) {
+            self.place_smb(cx);
+            return;
+        }
         let Some((place, secret)) = self.place_values(cx) else {
             return;
         };
@@ -228,6 +248,9 @@ impl CleisApp {
         };
         if let Some(d) = self.place_mut() {
             d.org_backups = true;
+            if kind == Provider::Smb {
+                return;
+            }
             let n = match kind {
                 Provider::GitHub => 1,
                 _ => 3,
@@ -316,7 +339,11 @@ impl CleisApp {
             }
             Provider::WebDav => (
                 RemotePlace::WebDav {
-                    url: v[0].trim_end_matches('/').to_owned(),
+                    // D-300: the address the NAS was found at, while the one typed is unchanged.
+                    url: match (&d.found, &d.chosen) {
+                        (Some((typed, _)), Some(c)) if *typed == v[0] => c.clone(),
+                        _ => crate::webdav::with_scheme(&v[0]),
+                    },
                     user: v[1].clone(),
                     path: v[3].clone(),
                     cert: d.host_key.clone().unwrap_or_default(),
@@ -347,9 +374,106 @@ impl CleisApp {
         })
     }
 
+    /// Mockup 93, item 9: what the NAS at `url` answers; https is picked when it does (its
+    /// certificate to trust), else plain http on the local network.
+    fn place_probe(&mut self, url: String, cx: &mut Context<Self>) {
+        let typed = self
+            .place_ref()
+            .and_then(|d| d.inputs.first().cloned())
+            .map(|i| i.read(cx).value().trim().to_owned())
+            .unwrap_or_default();
+        if let Some(d) = self.place_mut() {
+            d.busy = true;
+            d.error = None;
+        }
+        cx.notify();
+        let fake = self.demo;
+        let task = cx.background_spawn(async move {
+            if fake && !url.contains("127.0.0.1") {
+                return Err(crate::remote::RemoteError::Other(
+                    "The NAS does not answer".into(),
+                ));
+            }
+            crate::webdav::probe(&url)
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                if let Some(d) = app.place_mut() {
+                    d.busy = false;
+                    match r {
+                        Ok(p) => {
+                            d.chosen = p
+                                .https
+                                .as_ref()
+                                .map(|(u, _)| u.clone())
+                                .or_else(|| p.http.clone());
+                            d.host_key = p.https.as_ref().map(|(_, k)| k.clone());
+                            d.found = Some((typed, p));
+                        }
+                        Err(e) => d.error = Some(e.to_string().into()),
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Mockup 93, item 8, "+ Network folder": given to the server, which writes a test file
+    /// there before it keeps the copy.
+    fn place_smb(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.place_mut() else { return };
+        let v: Vec<String> = d
+            .inputs
+            .iter()
+            .map(|i| i.read(cx).value().trim().to_owned())
+            .collect();
+        if v[0].is_empty() || v[1].is_empty() {
+            d.error = Some(tr("The machine and its shared folder").into());
+            cx.notify();
+            return;
+        }
+        d.busy = true;
+        d.error = None;
+        let spec = cleis_core::org::CopySpec {
+            kind: "smb".into(),
+            host: v[0].trim_start_matches('\\').to_owned(),
+            path: v[1].replace('\\', "/"),
+            user: v[2].clone(),
+            password: v[3].clone(),
+            every_hours: if d.weekly { 168 } else { 24 },
+            ..Default::default()
+        };
+        self.org_storage_spec(spec, cx);
+    }
+
+    /// Trust this NAS / Use http (mockup 93): the address picked, then connected.
+    pub fn place_use(&mut self, https: bool, cx: &mut Context<Self>) {
+        let Some(d) = self.place_mut() else { return };
+        let Some((_, p)) = d.found.clone() else {
+            return;
+        };
+        if https {
+            let Some((u, k)) = p.https else { return };
+            d.chosen = Some(u);
+            d.host_key = Some(k);
+        } else {
+            let Some(u) = p.http else { return };
+            d.chosen = Some(u);
+            d.host_key = None;
+        }
+        self.place_connect(cx);
+    }
+
     /// Connect: SFTP shows the server's key first (connect again to trust it); then a first
     /// read checks the place before it is kept.
     pub fn place_connect(&mut self, cx: &mut Context<Self>) {
+        if self.place_ref().is_some_and(|d| d.kind == Provider::Smb) {
+            self.place_smb(cx);
+            return;
+        }
         let Some((place, secret)) = self.place_values(cx) else {
             return;
         };
@@ -367,7 +491,15 @@ impl CleisApp {
             RemotePlace::GoogleDrive { .. } => Provider::GoogleDrive,
         };
         let first_sftp = matches!(&place, RemotePlace::Sftp { host_key, .. } if host_key.is_empty())
-            || matches!(&place, RemotePlace::WebDav { cert, .. } if cert.is_empty());
+            || matches!(&place, RemotePlace::WebDav { url, cert, .. }
+                if cert.is_empty() && !crate::webdav::is_plain(url));
+        // D-300: a NAS is asked what it answers first (https, or http on the local network).
+        if let RemotePlace::WebDav { url, .. } = &place
+            && first_sftp
+        {
+            self.place_probe(url.clone(), cx);
+            return;
+        }
         let cache = crate::sync::remote_cache(&self.path);
         let org_backups = self.place_ref().is_some_and(|d| d.org_backups);
         if org_backups && !first_sftp {
@@ -647,7 +779,7 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         .id("dav-address")
                         .child(field(t, tr("Address of the folder"), inp(0, "dav-url")))
                         .tooltip(tip(
-                            "Synology: WebDAV Server package, HTTPS port 5006; QNAP: WebDAV in File Services; Nextcloud: its WebDAV address",
+                            "Synology: WebDAV Server package, HTTPS port 5006 (HTTP 5005); QNAP: WebDAV in File Services; Nextcloud: its WebDAV address. Typed without https://, Cleis tries https, then http on the local network",
                         )),
                 )
                 .child(
@@ -662,7 +794,10 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                         ))),
                 )
                 .child(field(t, tr("Password"), inp(2, "dav-pass")))
-                .when_some(d.host_key.clone(), |b, k| {
+                .when_some(d.found.clone(), |b, (_, p)| {
+                    b.child(nas_found(t, &p, d.chosen.as_deref(), cx))
+                })
+                .when_some(d.host_key.clone().filter(|_| d.found.is_none()), |b, k| {
                     b.child(
                         row(t, false)
                             .child(
@@ -689,6 +824,48 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
                     )
                 });
             "NAS"
+        }
+        Provider::Smb => {
+            body = body
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .id("smb-host-field")
+                                .flex_1()
+                                .child(field(t, tr("Machine"), inp(0, "smb-host")))
+                                .tooltip(tip(
+                                    "The NAS or the PC that shares the folder, on the local network",
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("smb-share-field")
+                                .flex_1()
+                                .child(field(t, tr("Shared folder"), inp(1, "smb-share")))
+                                .tooltip(tip(
+                                    "The share, then the folders in it; missing folders are made",
+                                )),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .id("smb-user-field")
+                                .flex_1()
+                                .child(field(t, tr("Account"), inp(2, "smb-user")))
+                                .tooltip(tip(
+                                    "An account of the machine that may write there; DOMAIN\\name on a Windows domain",
+                                )),
+                        )
+                        .child(div().flex_1().child(field(t, tr("Password"), inp(3, "smb-pass")))),
+                );
+            "Network folder"
         }
         _ => {
             let pick: super::org::Pick = std::rc::Rc::new(|this, i, cx| {
@@ -761,6 +938,26 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
             "SFTP"
         }
     };
+    if d.org_backups {
+        let pick: super::org::Pick = std::rc::Rc::new(|this, i, cx| {
+            if let Some(d) = this.place_mut() {
+                d.weekly = i == 1;
+            }
+            cx.notify();
+        });
+        body = body.child(field(
+            t,
+            "Every",
+            super::org::segment(
+                "place-every",
+                t,
+                &[tr("Day"), tr("Week")],
+                usize::from(d.weekly),
+                pick,
+                cx,
+            ),
+        ));
+    }
     let card = dialog_box(t)
         .child(
             div()
@@ -817,4 +1014,116 @@ pub fn place_dialog(d: &PlaceDialog, t: &Tokens, cx: &mut Context<CleisApp>) -> 
         .justify_center()
         .bg(t.overlay)
         .child(div().id("place-dialog").occlude().child(card))
+}
+
+/// The local-network http chip (mockup 93): orange, why in its tooltip.
+pub fn local_http_chip(t: &Tokens, id: &'static str) -> impl IntoElement {
+    chip(t, Tone::Warn, tr("Local network · http"), false)
+        .id(id)
+        .tooltip(tip(
+            "http on the local network: the NAS's password and the copies cross the network unencrypted (Cleis's data stays sealed inside)",
+        ))
+}
+
+/// What the NAS answered (mockup 93, item 9): https with its certificate, Trust this NAS;
+/// plain http on the local network, Use http.
+fn nas_found(
+    t: &Tokens,
+    p: &crate::webdav::Probe,
+    chosen: Option<&str>,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let port = |u: &str| {
+        u.split("://")
+            .nth(1)
+            .and_then(|r| r.split('/').next())
+            .and_then(|h| h.rsplit_once(':'))
+            .map(|(_, p)| p.to_owned())
+            .unwrap_or_default()
+    };
+    let line = |id: &'static str| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(t.line_strong)
+            .bg(t.bg)
+    };
+    let mut out = div().flex().flex_col().gap(px(6.)).child(
+        div()
+            .text_size(TEXT_XS)
+            .text_color(t.text_muted)
+            .font_weight(W_MEDIUM)
+            .child(tr("Found")),
+    );
+    if let Some((u, k)) = &p.https {
+        let on = chosen == Some(u.as_str());
+        out = out.child(
+            line("dav-found-https")
+                .child(icon("lock", 14., t.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().font_weight(W_MEDIUM).child(crate::trf!("https, port {}", port(u))))
+                        .child(
+                            div()
+                                .truncate()
+                                .font_family(FONT_MONO)
+                                .text_size(TEXT_XS)
+                                .text_color(t.text_muted)
+                                .child(short_key(&crate::webdav::shown(k))),
+                        ),
+                )
+                .child(
+                    button("dav-trust", t, if on { BtnKind::Primary } else { BtnKind::Default }, true)
+                        .child(tr("Trust this NAS"))
+                        .tooltip(tip(
+                            "Its own certificate, checked at each connection; a change stops the sync. Compare it with the one in the NAS's settings.",
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| this.place_use(true, cx)))
+                        .test_support(),
+                )
+                .test_support(),
+        );
+    }
+    if let Some(u) = &p.http {
+        let on = chosen == Some(u.as_str()) && p.https.is_none();
+        out = out.child(
+            line("dav-found-http")
+                .child(icon("unlock", 14., t.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_weight(W_MEDIUM)
+                        .child(crate::trf!("http, port {}", port(u))),
+                )
+                .child(local_http_chip(t, "dav-http-chip"))
+                .child(
+                    button(
+                        "dav-use-http",
+                        t,
+                        if on {
+                            BtnKind::Primary
+                        } else {
+                            BtnKind::Default
+                        },
+                        true,
+                    )
+                    .child(tr("Use http"))
+                    .on_click(cx.listener(|this, _, _, cx| this.place_use(false, cx)))
+                    .test_support(),
+                )
+                .test_support(),
+        );
+    }
+    out
 }

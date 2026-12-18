@@ -251,6 +251,15 @@ for theme in ${THEMES:-dark}; do
   # Mockup 90: Settings › Server while the members follow the move.
   shot "move-card-$theme" --demo --unlocked --tab settings --page server --menu move-card --theme $theme
   shot "move-card-all-$theme" --demo --unlocked --tab settings --page server --menu move-card-all --theme $theme
+  # Mockup 93 (D-300): data moved on the same machine, copies on the local network.
+  shot "storage93-$theme" --demo --unlocked --tab settings --page org-backups --menu storage-93 --theme $theme
+  shot "storage93-moving-$theme" --demo --unlocked --tab settings --page org-backups --menu storage-moving --theme $theme
+  shot "storage93-moved-$theme" --demo --unlocked --tab settings --page org-backups --menu storage-moved --theme $theme
+  shot "storage93-relocate-$theme" --demo --unlocked --tab settings --page org-backups --menu relocate --theme $theme
+  shot "storage93-smb-$theme" --demo --unlocked --tab settings --page org-backups --menu copy-smb --theme $theme
+  shot "storage93-nas-$theme" --demo --unlocked --tab settings --page org-backups --menu copy-nas --theme $theme
+  shot "moved-before-$theme" --demo --unlocked --tab settings --page server --menu moved-before --theme $theme
+  shot "members-not-since-$theme" --demo --unlocked --tab settings --page members --menu members-not-since --theme $theme
   # Audit of 02/12/2026: every demo state has its capture (they were reachable but never taken).
   for c in day month month-weekends team; do
     shot "cal-$c-$theme" --demo --unlocked --tab calendar --cal $c --theme $theme

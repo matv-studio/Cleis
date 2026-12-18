@@ -124,11 +124,45 @@ pub fn load_records(vault: &cleis_store::Vault) -> std::collections::BTreeMap<St
         .collect()
 }
 
-/// The move of this organization still under way (its card shown, Move… off).
-pub fn under_way<'a>(s: &'a Session, key: &str) -> Option<&'a MoveRecord> {
-    s.org_moves
-        .get(key)
-        .filter(|r| crate::screens::agenda::today() <= r.until)
+/// The move of this organization still under way (its card shown, Move… off): kept in this
+/// vault by the switch, or (0.5.5, D-300) by the new place, for every Admin on any computer. A
+/// move made before 0.5.5 has no last day (`until` 0): it stays until everyone has followed.
+pub fn under_way(s: &Session, key: &str) -> Option<MoveRecord> {
+    let today = crate::screens::agenda::today();
+    if let Some(r) = s.org_moves.get(key).filter(|r| today <= r.until) {
+        return Some(r.clone());
+    }
+    let o = s.org.as_ref().filter(|o| o.m.key() == key)?;
+    let st = o.state.as_ref()?;
+    let others = || {
+        st.members
+            .iter()
+            .filter(|mv| !mv.revoked && mv.id != o.m.member)
+    };
+    let r = match (&st.moved_in, st.here_since) {
+        (Some(m), _) => MoveRecord {
+            to: o.m.address.clone(),
+            at: m.at,
+            until: m.until,
+        },
+        // A move made before 0.5.5: nothing kept it, but members who last signed in before
+        // this place held the organization signed in elsewhere: it came from another place.
+        (None, Some(h)) if others().any(|mv| mv.last_sign_in.is_some_and(|t| t < h - 120)) => {
+            MoveRecord {
+                to: o.m.address.clone(),
+                at: h,
+                until: 0,
+            }
+        }
+        _ => return None,
+    };
+    if r.until > 0 {
+        return (today <= r.until).then_some(r);
+    }
+    // No last day: shown while someone has not followed.
+    others()
+        .any(|mv| !signed_in_since(Some(r.at), mv))
+        .then_some(r)
 }
 
 /// Settings › Server › Move: the entry, for the Super Admin.
@@ -432,10 +466,56 @@ impl CleisApp {
 
     /// Switch members: the old place now only says where the organization went; this app
     /// follows at once, the others at their next sync.
+    /// 0.5.5 (D-300): the new place keeps the move (old place, date, last day), so that every
+    /// Admin, on any computer, sees who has followed (mockup 90).
+    pub fn note_moved_in(&mut self, from: String, rec: MoveRecord, cx: &mut Context<Self>) {
+        let Some(mut conn) = self.org_conn() else {
+            return;
+        };
+        let Some(key) = self
+            .session()
+            .and_then(|s| s.org.as_ref())
+            .map(|o| o.m.key())
+        else {
+            return;
+        };
+        let m = cleis_core::org::MovedIn {
+            from,
+            at: rec.at,
+            until: rec.until,
+        };
+        let task = cx.background_spawn(async move {
+            conn.call::<_, cleis_core::org::MovedIn>("/v1/moved-in", &m)
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                app.in_org(&key, |app| {
+                    if let Ok(m) = r
+                        && let Some(st) = app
+                            .session()
+                            .and_then(|s| s.org.as_mut())
+                            .and_then(|o| o.state.as_mut())
+                    {
+                        st.moved_in = Some(m);
+                    }
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn move_switch(&mut self, cx: &mut Context<Self>) {
         let Some(to) = self.moving().and_then(|m| m.address.clone()) else {
             return;
         };
+        let old = self
+            .session()
+            .and_then(|s| s.org.as_ref())
+            .map(|o| o.m.address.clone())
+            .unwrap_or_default();
         let Some(mut conn) = self.org_conn() else {
             return;
         };
@@ -449,6 +529,7 @@ impl CleisApp {
             this.update(cx, |app, cx| {
                 let path = app.path.clone();
                 let mut install_here = false;
+                let mut new_place = None;
                 match r {
                     Ok(_) => {
                         if let Some(s) = app.session()
@@ -473,7 +554,8 @@ impl CleisApp {
                                 };
                                 let key = o.m.key();
                                 let _ = s.vault.set_org_setting(&format!("{RECORD}{key}"), &rec);
-                                s.org_moves.insert(key, rec);
+                                s.org_moves.insert(key, rec.clone());
+                                new_place = Some(rec);
                             }
                             // Moved here: hosted by this computer from now on.
                             if let Some(dir) = here.clone() {
@@ -486,6 +568,10 @@ impl CleisApp {
                             }
                         }
                         app.toast(crate::trf!("Moved · Now on {}", to), cx);
+                        // 0.5.5 (D-300): the new place keeps the move, for every Admin.
+                        if let Some(rec) = new_place {
+                            app.note_moved_in(old.clone(), rec, cx);
+                        }
                         // It starts with the system: Windows asks for administrator rights
                         // (never in the tests and the demo).
                         if install_here && !app.no_shortcuts {
@@ -514,10 +600,14 @@ pub fn move_button(t: &Tokens, until: Option<i64>, cx: &mut Context<CleisApp>) -
             .opacity(0.45)
             .child(icon("arrowR", 14., t.text))
             .child(tr("Move…"))
-            .tooltip(tip(crate::trf!(
-                "A move is under way until {}",
-                crate::screens::agenda::short_date(day)
-            )))
+            .tooltip(tip(if day > 0 {
+                crate::trf!(
+                    "A move is under way until {}",
+                    crate::screens::agenda::short_date(day)
+                )
+            } else {
+                tr("A move is under way").to_owned()
+            }))
             .test_support()
             .into_any_element();
     }
@@ -1021,7 +1111,7 @@ pub fn moved_card(
     if !o.role().is_some_and(|r| r.is_super()) {
         return None;
     }
-    let rec = under_way(s, &o.m.key())?.clone();
+    let rec = under_way(s, &o.m.key())?;
     let mut members: Vec<_> = o
         .state
         .as_ref()
@@ -1089,7 +1179,6 @@ pub fn moved_card(
         .border_color(t.accent_text)
         .child(head);
     if open {
-        let until = crate::screens::agenda::short_date(rec.until);
         card = card.child(
             div()
                 .flex()
@@ -1105,13 +1194,18 @@ pub fn moved_card(
                         .flex_1()
                         .child(bar(t, moved as f32 / members.len().max(1) as f32)),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(TEXT_SM)
-                        .text_color(t.text_faint)
-                        .child(crate::trf!("Old place read-only until {}", until)),
-                ),
+                .when(rec.until > 0, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(crate::trf!(
+                                "Old place read-only until {}",
+                                crate::screens::agenda::short_date(rec.until)
+                            )),
+                    )
+                }),
         );
         let mut people = div().flex().flex_col();
         for (i, mv) in members.iter().enumerate() {

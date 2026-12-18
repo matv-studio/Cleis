@@ -4314,4 +4314,14 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
       sur le nôtre (LwQHLDxi4UBN999YJBAe6d), et chaque maquette validée ajoutée chez nous est
       reportée sur le sien.
   - Mis de côté : Sign-in methods (l'utilisateur va changer cette fonction, « En suspens » 23).
+  - Fait (soir, maquette 93 validée) : rôles affichés « Admin » seulement (le rôle unique
+    s'appelle encore `super_admin` dans le code). Un déplacement fait avant 0.5.5 n'a laissé
+    aucune trace datée : le nouveau serveur donne `here_since` (date de son fichier, écrite au
+    premier démarrage de 0.5.5, puis par `restore`) et un membre vu pour la dernière fois avant
+    cette date s'est connecté ailleurs : la carte se montre sans dernier jour (`until` 0) tant
+    que quelqu'un attend. Pourquoi pas l'ancienne adresse : elle n'est gardée nulle part de
+    façon sûre (adresse remplacée au suivi du 410). Les copies http passent par
+    `seamline_net::is_private_host` des deux côtés. `smb` 0.13 apportait une version vulnérable
+    de `rsa` (RUSTSEC-2023-0071) et faisait redescendre `russh` : `sspi` copié dans Seamline
+    (`vendor/sspi`, S-14) et pris par `[patch.crates-io]` ici aussi.
 

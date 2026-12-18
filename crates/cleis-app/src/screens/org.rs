@@ -171,6 +171,149 @@ pub struct NasForm {
     pub browse: Option<super::data_place::Browse>,
 }
 
+/// Mockup 93, item 11: the members listed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MemberShow {
+    #[default]
+    Everyone,
+    /// Not signed in since this time (seconds since 1970): who has not followed a move.
+    NotSince(i64),
+    /// Blocked by too many wrong PINs.
+    Blocked,
+}
+
+impl MemberShow {
+    pub fn keeps(self, m: &cleis_core::org::MemberView) -> bool {
+        match self {
+            MemberShow::Everyone => true,
+            MemberShow::NotSince(at) => !m.revoked && m.last_sign_in.is_none_or(|t| t < at - 120),
+            MemberShow::Blocked => m.pin_locked,
+        }
+    }
+}
+
+/// When "Not signed in since…" starts: the move under way, else since when the server holds
+/// the organization, else a week ago.
+fn not_since_default(s: &Session, o: &OrgSession) -> i64 {
+    super::org_move::under_way(s, &o.m.key())
+        .map(|r| r.at)
+        .or_else(|| o.state.as_ref().and_then(|st| st.here_since))
+        .unwrap_or_else(|| cleis_core::now() - 7 * 86_400)
+}
+
+/// Members › Show (mockup 93): Everyone, Not signed in since…, Blocked; the filter in use as a
+/// chip that clears it.
+fn member_show(s: &Session, o: &OrgSession, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let open = o.ui.menu == Some(OrgMenu::Policy("member-show"));
+    let cur = o.ui.member_show;
+    let since = match cur {
+        MemberShow::NotSince(at) => at,
+        _ => not_since_default(s, o),
+    };
+    let when = crate::format::when_short(since, cleis_core::now());
+    let mut menu = menu_box(t).relative().w(px(280.));
+    for (n, (show, label, hint)) in [
+        (MemberShow::Everyone, tr("Everyone").to_owned(), None),
+        (
+            MemberShow::NotSince(since),
+            tr("Not signed in since…").to_owned(),
+            Some(when.clone()),
+        ),
+        (MemberShow::Blocked, tr("Blocked").to_owned(), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        menu = menu.child(
+            menu_item(
+                SharedString::from(format!("member-show-{n}")),
+                t,
+                None,
+                label,
+                false,
+            )
+            .child(div().flex_1())
+            .when_some(hint, |d, h| {
+                d.child(div().text_size(TEXT_SM).text_color(t.text_faint).child(h))
+            })
+            .child(crate::ui::tick_box(
+                t,
+                std::mem::discriminant(&cur) == std::mem::discriminant(&show),
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(o) = org_mut(this) {
+                    o.ui.member_show = show;
+                    o.ui.menu = None;
+                }
+                cx.notify();
+            }))
+            .test_support(),
+        );
+    }
+    let chip_label = match cur {
+        MemberShow::Everyone => None,
+        MemberShow::NotSince(_) => Some(crate::trf!("Not signed in since {}", when)),
+        MemberShow::Blocked => Some(tr("Blocked").to_owned()),
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .when_some(chip_label, |d, l| {
+            d.child(
+                div()
+                    .id("member-show-chip")
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(24.))
+                    .px(px(9.))
+                    .rounded(px(12.))
+                    .bg(t.accent_soft)
+                    .text_color(t.accent_text)
+                    .text_size(TEXT_SM)
+                    .font_weight(W_MEDIUM)
+                    .child(icon("filter", 12., t.accent_text))
+                    .child(l)
+                    .child(icon("x", 12., t.accent_text))
+                    .tooltip(tip(tr("Show everyone")))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(o) = org_mut(this) {
+                            o.ui.member_show = MemberShow::Everyone;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+        })
+        .child(
+            div()
+                .relative()
+                .child(
+                    button("member-show", t, BtnKind::Default, false)
+                        .child(icon("filter", 14., t.text_muted))
+                        .child(tr("Show"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            if this.just_closed("org:member-show") {
+                                return;
+                            }
+                            if let Some(o) = org_mut(this) {
+                                o.ui.menu = Some(OrgMenu::Policy("member-show"));
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                )
+                .when(open, |d| {
+                    d.child(crate::ui::popup_below(
+                        crate::ui::drop_in(menu.id("member-show-menu").occlude()),
+                        CONTROL_MD,
+                    ))
+                }),
+        )
+}
+
 #[derive(Default)]
 pub struct OrgUi {
     pub subs: Vec<Subscription>,
@@ -234,6 +377,12 @@ pub struct OrgUi {
     pub moving: Option<super::org_move::MoveState>,
     /// Mockup 90: the move card unfolded after everyone moved.
     pub move_card_open: bool,
+    /// Mockup 93 (D-300): Members › Show: who is listed.
+    pub member_show: MemberShow,
+    /// Mockup 93: Organization's data › Move… (the server's machine, its folders).
+    pub relocate: Option<super::data_place::Browse>,
+    /// When the data folder last finished moving (shown beside it).
+    pub relocated_at: Option<i64>,
     /// Mockup 91 (S-13): the server's data, backups and copies, as it last said.
     pub storage: Option<cleis_core::org::Storage>,
     pub storage_asked: bool,
@@ -615,6 +764,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .child(crate::ui::search_box(i, "member-search", t, cx)),
                 )
             })
+            .child(member_show(s, o, t, cx))
             .child(member_columns(s, o, t, cx))
             .child(
                 button("invite", t, BtnKind::Primary, false)
@@ -674,10 +824,12 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .when(show_last, |d| d.child(div().w(px(140.)).child(tr("Last sign-in"))))
             .child(div().w(px(28.))),
     );
+    let show = o.ui.member_show;
     for m in st.members.iter().filter(|m| {
-        ql.is_empty()
-            || cleis_core::text::fold(&m.name).contains(&ql)
-            || cleis_core::text::fold(&m.email).contains(&ql)
+        show.keeps(m)
+            && (ql.is_empty()
+                || cleis_core::text::fold(&m.name).contains(&ql)
+                || cleis_core::text::fold(&m.email).contains(&ql))
     }) {
         let id = m.id;
         let me = m.id == st.me.id;
@@ -6355,6 +6507,134 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     }
                 }
                 o.ui.moving = Some(mv);
+            }
+        }
+        // Mockup 93: Sync & backups of an organization on its server, copies on the local
+        // network (SMB, NAS http, NAS https); `storage-moving`: its data being moved;
+        // `storage-moved`: moved; `relocate`: Move…'s dialog; `copy-smb`, `copy-nas`: the
+        // dialogs (the NAS's answer shown).
+        "storage-93" | "storage-moving" | "storage-moved" | "relocate" | "copy-smb"
+        | "copy-nas" => {
+            let now = cleis_core::now();
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Settings;
+                s.settings_page = SYNC_PAGE;
+            }
+            if let Some(o) = org_mut(app) {
+                let copy =
+                    |id: &str, kind: &str, place: &str, every: u32| cleis_core::org::CopyView {
+                        id: id.into(),
+                        kind: kind.into(),
+                        place: place.into(),
+                        every_hours: every,
+                        last_at: Some(now - 9 * 3600),
+                        error: None,
+                    };
+                o.ui.storage_asked = true;
+                o.ui.storage = Some(cleis_core::org::Storage {
+                    data_dir: "E:\\Data\\Example Studio".into(),
+                    data_bytes: 24_700_000,
+                    backups_dir: "E:\\Data\\Example Studio\\backups".into(),
+                    every_hours: 24,
+                    keep: 30,
+                    backups: vec![
+                        cleis_core::org::BackupFile {
+                            name: "server-20261218-113100.db".into(),
+                            at: now - 1800,
+                            bytes: 24_600_000,
+                            by: Some("Matthis Example".into()),
+                            ..Default::default()
+                        },
+                        cleis_core::org::BackupFile {
+                            name: "server-20261218-030000.db".into(),
+                            at: now - 9 * 3600,
+                            bytes: 24_500_000,
+                            copy: Some("c1".into()),
+                            ..Default::default()
+                        },
+                    ],
+                    copies: vec![
+                        copy("c1", "smb", "\\\\192.168.5.20\\Backups\\Cleis", 24),
+                        copy("c2", "webdav", "http://192.168.5.21:5005/Cleis", 24),
+                        copy("c3", "webdav", "https://192.168.5.21:5006/Cleis", 168),
+                    ],
+                    relocating: (m == "storage-moving").then(|| "F:\\Cleis\\Example Studio".into()),
+                    ..Default::default()
+                });
+                if m == "storage-moved" {
+                    if let Some(st) = o.ui.storage.as_mut() {
+                        st.data_dir = "F:\\Cleis\\Example Studio".into();
+                    }
+                    o.ui.relocated_at = Some(now - 600);
+                }
+            }
+            match m {
+                "relocate" => {
+                    app.open_relocate(window, cx);
+                    if let Some(b) = app.browse() {
+                        b.path = "/share/CACHEDEV1_DATA/Cleis".into();
+                        b.folders = Some(vec![
+                            ("Organizations".into(), false),
+                            ("Studio".into(), true),
+                        ]);
+                        b.picked = Some("Studio".into());
+                    }
+                }
+                "copy-smb" => {
+                    app.open_org_backup_place(crate::sync::Provider::Smb, window, cx);
+                    if let Some(d) = app.session().and_then(|s| s.place.as_mut()) {
+                        let vals = ["192.168.5.20", "Backups/Cleis", "backup", "secret-pass"];
+                        for (i, v) in vals.iter().enumerate() {
+                            d.inputs[i].update(cx, |x, cx| x.set_value(*v, window, cx));
+                        }
+                    }
+                }
+                "copy-nas" => {
+                    app.open_org_backup_place(crate::sync::Provider::WebDav, window, cx);
+                    if let Some(d) = app.session().and_then(|s| s.place.as_mut()) {
+                        let typed = "192.168.5.21:5005/Cleis";
+                        d.inputs[0].update(cx, |x, cx| x.set_value(typed, window, cx));
+                        d.inputs[1].update(cx, |x, cx| x.set_value("backup", window, cx));
+                        d.inputs[2].update(cx, |x, cx| x.set_value("secret-pass", window, cx));
+                        d.found = Some((
+                            typed.into(),
+                            crate::webdav::Probe {
+                                https: Some((
+                                    "https://192.168.5.21:5006/Cleis".into(),
+                                    "73a8955c7c195a62a1b2c3d4e5f60718293a4b5c6d7e8f901122334455667788".into(),
+                                )),
+                                http: Some("http://192.168.5.21:5005/Cleis".into()),
+                            },
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Mockup 93, items 10-11: a move made before 0.5.5 found from the server's data;
+        // Members › Show › Not signed in since….
+        "moved-before" | "members-not-since" => {
+            let now = cleis_core::now();
+            if let Some(s) = app.session()
+                && let Some(o) = s.org.as_mut()
+                && let Some(st) = o.state.as_mut()
+            {
+                st.here_since = Some(now - 86_400);
+                let me = o.m.member;
+                for (i, mv) in st.members.iter_mut().enumerate() {
+                    mv.last_sign_in = Some(if mv.id == me || i % 3 != 2 {
+                        now - 600 * (i as i64 + 1)
+                    } else {
+                        now - 86_400 * 3
+                    });
+                }
+                if m == "members-not-since" {
+                    o.ui.member_show = MemberShow::NotSince(now - 86_400);
+                    s.settings_page = "Members";
+                } else {
+                    s.settings_page = "Server";
+                }
+                s.tab = crate::app::Tab::Settings;
             }
         }
         // Mockup 90: Settings › Server while the members follow the move.

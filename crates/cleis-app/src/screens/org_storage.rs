@@ -125,6 +125,11 @@ impl CleisApp {
         cx: &mut Context<Self>,
     ) {
         use crate::remote::RemotePlace;
+        let weekly = self
+            .session()
+            .and_then(|s| s.place.as_ref())
+            .is_some_and(|d| d.weekly);
+        let every_hours = if weekly { 168 } else { 24 };
         let spec = match place {
             RemotePlace::Sftp {
                 host,
@@ -141,7 +146,7 @@ impl CleisApp {
                 password: secret.token,
                 key: secret.key,
                 host_key,
-                every_hours: 24,
+                every_hours,
             },
             RemotePlace::WebDav {
                 url, user, cert, ..
@@ -151,7 +156,7 @@ impl CleisApp {
                 user,
                 password: secret.token,
                 host_key: cert,
-                every_hours: 24,
+                every_hours,
                 ..Default::default()
             },
             _ => {
@@ -163,6 +168,11 @@ impl CleisApp {
                 return;
             }
         };
+        self.org_storage_spec(spec, cx);
+    }
+
+    /// A copy given to the server: added, or put in place of the one being moved.
+    pub fn org_storage_spec(&mut self, spec: CopySpec, cx: &mut Context<Self>) {
         let id = crate::screens::org::org_mut(self).and_then(|o| o.ui.storage_move.take());
         self.org_storage(
             Ask::Copies(CopyChange {
@@ -172,6 +182,101 @@ impl CleisApp {
             }),
             cx,
         );
+    }
+
+    /// Mockup 93, items 6 and 7: the data folder moved to `to` on the same machine. The server
+    /// copies, then starts again from there; its page is asked again until it has.
+    pub fn org_relocate(&mut self, to: String, cx: &mut Context<Self>) {
+        let Some(mut conn) = self.org_conn() else {
+            return;
+        };
+        let Some(key) = crate::screens::org::org_mut(self).map(|o| {
+            o.ui.storage_busy = Some("Moving the data…");
+            o.ui.storage_error = None;
+            o.m.key()
+        }) else {
+            return;
+        };
+        cx.notify();
+        let demo = self.demo;
+        let task = cx.background_spawn(async move {
+            if demo {
+                return Err(tr("Not in the demo").to_owned());
+            }
+            conn.call::<_, Storage>("/v1/storage/relocate", &cleis_core::org::Relocate { to })
+                .map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let mut before = String::new();
+            let started = this
+                .update(cx, |app, cx| {
+                    let mut ok = false;
+                    app.in_org(&key, |app| {
+                        if let Some(o) = crate::screens::org::org_mut(app) {
+                            before =
+                                o.ui.storage
+                                    .as_ref()
+                                    .map(|s| s.data_dir.clone())
+                                    .unwrap_or_default();
+                            match r {
+                                Ok(st) => {
+                                    o.ui.storage = Some(st);
+                                    ok = true;
+                                }
+                                Err(e) => {
+                                    o.ui.storage_busy = None;
+                                    o.ui.storage_error = Some(e);
+                                }
+                            }
+                        }
+                    });
+                    cx.notify();
+                    ok
+                })
+                .unwrap_or(false);
+            if !started {
+                return;
+            }
+            // Asked again until the copy is over (the server stops a moment to start again).
+            for _ in 0..450 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
+                let Some(mut conn) = this
+                    .update(cx, |app, _| app.in_org(&key, |a| a.org_conn()).flatten())
+                    .ok()
+                    .flatten()
+                else {
+                    return;
+                };
+                let st = cx
+                    .background_spawn(async move { conn.get::<Storage>("/v1/storage").ok() })
+                    .await;
+                let Some(st) = st else { continue };
+                let done = st.relocating.is_none();
+                let moved = done && st.data_dir != before;
+                this.update(cx, |app, cx| {
+                    app.in_org(&key, |app| {
+                        if let Some(o) = crate::screens::org::org_mut(app) {
+                            if done {
+                                o.ui.storage_busy = None;
+                                if moved {
+                                    o.ui.relocated_at = Some(cleis_core::now());
+                                }
+                            }
+                            o.ui.storage = Some(st);
+                        }
+                    });
+                    cx.notify();
+                })
+                .ok();
+                if done {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     fn org_storage_download(&mut self, name: String, cx: &mut Context<Self>) {
@@ -207,6 +312,57 @@ impl CleisApp {
         })
         .detach();
     }
+}
+
+/// An element id made once per row and kept (ids are `&'static str` for some helpers).
+fn leak_id(prefix: &str, i: usize) -> &'static str {
+    Box::leak(format!("{prefix}-{i}").into_boxed_str())
+}
+
+/// Organization's data (mockup 93, items 1 and 7): where the server keeps it, its size; while
+/// it moves, the old folder, the new one and Moving…; then Moved and the time.
+fn data_place_line(d: Div, st: &Storage, moved_at: Option<i64>, t: &Tokens) -> Div {
+    let mono = |p: &str, c| {
+        div()
+            .min_w_0()
+            .truncate()
+            .font_family(FONT_MONO)
+            .text_size(TEXT_SM)
+            .text_color(c)
+            .child(crate::format::path_shown(p))
+    };
+    if let Some(to) = &st.relocating {
+        return d
+            .child(mono(&st.data_dir, t.text_faint))
+            .child(icon("arrowR", 12., t.text_faint))
+            .child(mono(to, t.text))
+            .child(chip(t, Tone::Set, tr("Moving…"), false));
+    }
+    d.child(mono(&st.data_dir, t.text))
+        .when(st.data_bytes > 0, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .child(crate::format::size(st.data_bytes)),
+            )
+        })
+        .when_some(moved_at, |d, at| {
+            d.child(chip(
+                t,
+                Tone::Ok,
+                crate::trf!("Moved {}", crate::format::when_short(at, cleis_core::now())),
+                true,
+            ))
+        })
+        .when_some(st.relocate_error.clone(), |d, e| {
+            d.child(
+                chip(t, Tone::Danger, tr("Not moved"), true)
+                    .id("st-move-error")
+                    .tooltip(tip(e)),
+            )
+        })
 }
 
 fn dirs_download() -> std::path::PathBuf {
@@ -275,35 +431,23 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         ))),
                 )
                 .child(div().flex_1())
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(FONT_MONO)
-                        .text_size(TEXT_SM)
-                        .child(crate::format::path_shown(&st.data_dir)),
-                )
-                .when(st.data_bytes > 0, |d| {
-                    d.child(
-                        div()
-                            .flex_none()
-                            .text_size(TEXT_SM)
-                            .text_color(t.text_muted)
-                            .child(crate::format::size(st.data_bytes)),
-                    )
-                })
-                .child(
+                .map(|d| data_place_line(d, &st, o.ui.relocated_at, t))
+                .child({
+                    let moving = st.relocating.is_some() || busy.is_some();
                     button("st-move", t, BtnKind::Default, true)
+                        .when(moving, |b| b.opacity(0.45))
                         .child(icon("arrowR", 13., t.text))
                         .child(tr("Move…"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(o) = crate::screens::org::org_mut(this) {
-                                o.ui.moving = Some(crate::screens::org_move::MoveState::new());
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
-                ),
+                        .tooltip(tip(tr(
+                            "Another folder of this server's machine: the server stays, with its address",
+                        )))
+                        .when(!moving, |b| {
+                            b.on_click(cx.listener(|this, _, window, cx| {
+                                this.open_relocate(window, cx)
+                            }))
+                        })
+                        .test_support()
+                }),
         );
     let mut copies = div().flex().flex_col().child(
         div()
@@ -327,9 +471,23 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 button("st-add-nas", t, BtnKind::Default, true)
                     .child(icon("plus", 13., t.text))
                     .child(tr("NAS"))
-                    .tooltip(tip(tr("Synology, QNAP, Nextcloud over WebDAV")))
+                    .tooltip(tip(tr(
+                        "Synology, QNAP, Nextcloud: WebDAV, https or http on the local network",
+                    )))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_org_backup_place(crate::sync::Provider::WebDav, window, cx)
+                    }))
+                    .test_support(),
+            )
+            .child(
+                button("st-add-smb", t, BtnKind::Default, true)
+                    .child(icon("plus", 13., t.text))
+                    .child(tr("Network folder"))
+                    .tooltip(tip(tr(
+                        "A shared folder of the local network (SMB): a NAS, a Windows PC",
+                    )))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_org_backup_place(crate::sync::Provider::Smb, window, cx)
                     }))
                     .test_support(),
             ),
@@ -337,11 +495,13 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     for (i, c) in st.copies.iter().enumerate() {
         let id_move = c.id.clone();
         let id_off = c.id.clone();
-        let kind = if c.kind == "sftp" {
-            crate::sync::Provider::Sftp
-        } else {
-            crate::sync::Provider::WebDav
+        let kind = match c.kind.as_str() {
+            "sftp" => crate::sync::Provider::Sftp,
+            "smb" => crate::sync::Provider::Smb,
+            _ => crate::sync::Provider::WebDav,
         };
+        let plain = c.kind == "webdav" && c.place.starts_with("http://");
+        let pinned = c.kind == "webdav" && c.place.starts_with("https://");
         copies = copies.child(
             row(t, false)
                 .child(
@@ -357,8 +517,30 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .flex_none()
                         .text_size(TEXT_SM)
                         .text_color(t.text_faint)
-                        .child(if c.kind == "sftp" { "SFTP" } else { "NAS" }),
+                        .child(crate::trf!(
+                            "{} · {}",
+                            tr(kind.name()),
+                            if c.every_hours >= 168 {
+                                tr("weekly")
+                            } else {
+                                tr("daily")
+                            }
+                        )),
                 )
+                .when(plain, |d| {
+                    d.child(crate::screens::places::local_http_chip(t, leak_id("st-copy-http", i)))
+                })
+                .when(pinned, |d| {
+                    d.child(
+                        chip(t, Tone::Neutral, tr("Own certificate"), false)
+                            .id(SharedString::from(format!("st-copy-cert-{i}")))
+                            .child(icon("lock", 11., t.text_muted))
+                            .flex_row_reverse()
+                            .tooltip(tip(tr(
+                                "The NAS's own certificate, trusted at the first connection and checked at each copy",
+                            ))),
+                    )
+                })
                 .child(div().flex_1())
                 .child(
                     div()

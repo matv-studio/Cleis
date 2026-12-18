@@ -1494,6 +1494,8 @@ pub fn org(s: &mut crate::app::Session) {
         providers: vec![],
         pin_set: false,
         access_secret: None,
+        moved_in: None,
+        here_since: None,
     };
     // The organization's contact folders belong to it too (audit L-13).
     let names = spaces

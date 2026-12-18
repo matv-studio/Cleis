@@ -349,7 +349,7 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                             this.start_cloud(crate::cloud::Cloud::Microsoft, window, cx)
                         }
                         Provider::Folder => this.choose_sync_folder(Provider::Folder, cx),
-                        Provider::GitHub | Provider::Sftp | Provider::WebDav => {
+                        Provider::GitHub | Provider::Sftp | Provider::WebDav | Provider::Smb => {
                             this.open_place(p, window, cx)
                         }
                     }

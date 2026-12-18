@@ -37,6 +37,21 @@ pub struct Browse {
     pub asked: u64,
     /// Demo and tests: a machine without the network (folder → its folders).
     pub fake: Option<BTreeMap<String, Vec<(String, bool)>>>,
+    /// Mockup 93 (D-300): the machine of an organization's running server, read and changed
+    /// through it (Move… of its data); `None`: a machine reached by SSH (mockup 61).
+    pub server: Option<ServerSide>,
+}
+
+/// The server's machine, as the server shows it (`/v1/storage/folders`).
+pub struct ServerSide {
+    /// The organization (its key), whose server is asked.
+    pub key: String,
+    pub windows: bool,
+    /// "192.168.5.5 · Windows".
+    pub who: String,
+    pub disks: Vec<Disk>,
+    /// The data folder now: not offered.
+    pub current: String,
 }
 
 /// `name` in `dir`, written the machine's way.
@@ -143,7 +158,69 @@ impl CleisApp {
     }
 
     pub(crate) fn browse(&mut self) -> Option<&mut Browse> {
+        let relocating = self
+            .session()
+            .and_then(|s| s.org.as_ref())
+            .is_some_and(|o| o.ui.relocate.as_ref().is_some_and(|b| b.shown));
+        if relocating {
+            return self
+                .session()
+                .and_then(|s| s.org.as_mut())
+                .and_then(|o| o.ui.relocate.as_mut());
+        }
         self.nas_form().and_then(|n| n.browse.as_mut())
+    }
+
+    /// Mockup 93, item 6: Organization's data › Move…: a folder of the same machine, read
+    /// through the server (which stays, with its address).
+    pub fn open_relocate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = cx.focus_handle();
+        let fake = self.demo;
+        let Some(o) = crate::screens::org::org_mut(self) else {
+            return;
+        };
+        let current =
+            o.ui.storage
+                .as_ref()
+                .map(|st| st.data_dir.clone())
+                .unwrap_or_default();
+        let windows = !fake
+            && (current.starts_with("\\\\?\\")
+                || current.as_bytes().get(1) == Some(&b':')
+                || current.starts_with("\\\\"));
+        let host =
+            o.m.address
+                .rsplit_once(':')
+                .map_or(o.m.address.clone(), |(h, _)| h.to_owned());
+        let shown = crate::format::path_shown(&current);
+        let (path, picked) = match parent(&shown, windows) {
+            Some((dir, name)) => (dir, Some(name)),
+            None => (shown.clone(), None),
+        };
+        o.ui.relocate = Some(Browse {
+            shown: true,
+            focus: focus.clone(),
+            disk: 0,
+            path: path.clone(),
+            folders: None,
+            picked: None,
+            made: BTreeSet::new(),
+            naming: None,
+            menu: None,
+            error: None,
+            asked: 0,
+            fake: fake.then(fake_tree),
+            server: Some(ServerSide {
+                key: o.m.key(),
+                windows,
+                who: format!("{host} · {}", if windows { "Windows" } else { "Linux" }),
+                disks: if fake { fake_disks() } else { vec![] },
+                current: shown,
+            }),
+        });
+        let _ = picked;
+        self.browse_to(path, cx);
+        window.focus(&focus, cx);
     }
 
     /// The machine as typed, and what it runs.
@@ -201,6 +278,7 @@ impl CleisApp {
             error: None,
             asked: 0,
             fake: kept_fake.or_else(|| fake.then(fake_tree)),
+            server: None,
         });
         if !fake && self.nas_form().is_some_and(|n| n.disks.is_empty()) {
             self.load_disks(cx);
@@ -260,6 +338,10 @@ impl CleisApp {
         }
         b.folders = None;
         cx.notify();
+        if b.server.is_some() {
+            self.server_folders(path, asked, cx);
+            return;
+        }
         let Some((nas, found)) = machine else { return };
         cx.spawn(async move |this, cx| {
             let r = cx
@@ -285,20 +367,87 @@ impl CleisApp {
     }
 
     pub fn browse_disk(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(n) = self.nas_form() else { return };
-        let Some(mount) = n.disks.get(i).map(|d| d.mount.clone()) else {
-            return;
+        let mount = match self.browse().and_then(|b| b.server.as_ref()) {
+            Some(sv) => sv.disks.get(i).map(|d| d.mount.clone()),
+            None => self
+                .nas_form()
+                .and_then(|n| n.disks.get(i).map(|d| d.mount.clone())),
         };
-        if let Some(b) = n.browse.as_mut() {
+        let Some(mount) = mount else { return };
+        if let Some(b) = self.browse() {
             b.disk = i;
         }
         self.browse_to(mount, cx);
     }
 
     fn windows(&mut self) -> bool {
+        if let Some(sv) = self.browse().and_then(|b| b.server.as_ref()) {
+            return sv.windows;
+        }
         self.nas_form()
             .and_then(|n| n.found.as_ref())
             .is_some_and(|f| f.system == System::Windows)
+    }
+
+    /// The folders of `path` on the server's machine, and its disks.
+    fn server_folders(&mut self, path: String, asked: u64, cx: &mut Context<Self>) {
+        let Some(mut conn) = self.org_conn() else {
+            return;
+        };
+        let q = format!("/v1/storage/folders?at={}", query_escape(&path));
+        let task = cx.background_spawn(async move {
+            conn.get::<cleis_core::org::Folders>(&q)
+                .map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |app, cx| {
+                app.server_listed(r, Some(asked));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A listing from the server: its disks, and the folders of the folder asked.
+    fn server_listed(&mut self, r: Result<cleis_core::org::Folders, String>, asked: Option<u64>) {
+        let Some(b) = self.browse() else { return };
+        if asked.is_some_and(|a| a != b.asked) {
+            return;
+        }
+        match r {
+            Ok(f) => {
+                if let Some(sv) = b.server.as_mut() {
+                    sv.disks = f
+                        .disks
+                        .iter()
+                        .map(|d| Disk {
+                            name: d.name.clone(),
+                            mount: d.mount.clone(),
+                            free: d.free,
+                            total: d.total,
+                        })
+                        .collect();
+                    let cur = sv.current.clone();
+                    b.disk = disk_of(&sv.disks, &b.path).unwrap_or(0);
+                    b.folders = Some(
+                        f.folders
+                            .into_iter()
+                            .filter(|e| {
+                                join(&b.path, &e.name, sv.windows).to_lowercase()
+                                    != cur.to_lowercase()
+                            })
+                            .map(|e| (e.name, e.empty))
+                            .collect(),
+                    );
+                }
+            }
+            Err(e) => {
+                b.folders = Some(vec![]);
+                b.error = Some(e);
+            }
+        }
     }
 
     /// The folder "Use this folder" would take.
@@ -451,6 +600,45 @@ impl CleisApp {
             }
             return;
         }
+        if b.server.is_some() {
+            let Some(mut conn) = self.org_conn() else {
+                return;
+            };
+            let name_of = |p: &str| parent(p, win).map(|(_, n)| n).unwrap_or_default();
+            let req = cleis_core::org::FolderChange {
+                path: target.clone(),
+                rename_to: match &change {
+                    FolderChange::RenameTo(to) => Some(name_of(to)),
+                    _ => None,
+                },
+                remove: matches!(change, FolderChange::Remove),
+            };
+            let task = cx.background_spawn(async move {
+                conn.call::<_, cleis_core::org::Folders>("/v1/storage/folders", &req)
+                    .map_err(|e| e.to_string())
+            });
+            cx.spawn(async move |this, cx| {
+                let r = task.await;
+                this.update(cx, |app, cx| {
+                    let Some(b) = app.browse() else { return };
+                    match r {
+                        Ok(f) => {
+                            let picked = pick_after(&change, &target, win);
+                            note(b, &change);
+                            app.server_listed(Ok(f), None);
+                            if let Some(b) = app.browse() {
+                                b.picked = picked;
+                            }
+                        }
+                        Err(e) => b.error = Some(e),
+                    }
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
         let Some((nas, found)) = machine else { return };
         cx.spawn(async move |this, cx| {
             let r = cx
@@ -487,6 +675,13 @@ impl CleisApp {
         let Some(chosen) = self.browse_chosen() else {
             return;
         };
+        if self.browse().is_some_and(|b| b.server.is_some()) {
+            if let Some(b) = self.browse() {
+                b.shown = false;
+            }
+            self.org_relocate(chosen, cx);
+            return;
+        }
         let Some(n) = self.nas_form() else { return };
         let usual = n.found.as_ref().map(|f| f.data.clone()).unwrap_or_default();
         n.data = (chosen != usual).then_some(chosen);
@@ -507,6 +702,19 @@ impl CleisApp {
         cx.notify();
         true
     }
+}
+
+/// A path in a query string (`?at=`).
+fn query_escape(p: &str) -> String {
+    let mut out = String::new();
+    for b in p.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// The folder picked once `change` is done.
@@ -578,21 +786,38 @@ pub fn data_row(n: &NasForm, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<D
 
 /// The dialog (mockup 61b), drawn over the window.
 pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<AnyElement> {
-    let n = app.join_form_ref()?.nas.as_ref()?;
-    let b = n.browse.as_ref().filter(|b| b.shown)?;
-    let f = n.found.as_ref()?;
-    let win = f.system == System::Windows;
-    let what = match f.system {
-        System::Qnap => "QNAP",
-        System::Systemd | System::Plain => "Linux",
-        System::Mac => "macOS",
-        System::Windows => "Windows",
+    let relocate = match &app.phase {
+        crate::app::Phase::Main(s) => s
+            .org
+            .as_ref()
+            .and_then(|o| o.ui.relocate.as_ref())
+            .filter(|b| b.shown),
+        _ => None,
     };
-    let who = format!(
-        "{}@{} · {what}",
-        n.user.read(cx).value().trim(),
-        n.address.read(cx).value().trim()
-    );
+    let (b, all_disks, win, who) = match relocate {
+        Some(b) => {
+            let sv = b.server.as_ref()?;
+            (b, &sv.disks, sv.windows, sv.who.clone())
+        }
+        None => {
+            let n = app.join_form_ref()?.nas.as_ref()?;
+            let b = n.browse.as_ref().filter(|b| b.shown)?;
+            let f = n.found.as_ref()?;
+            let what = match f.system {
+                System::Qnap => "QNAP",
+                System::Systemd | System::Plain => "Linux",
+                System::Mac => "macOS",
+                System::Windows => "Windows",
+            };
+            let who = format!(
+                "{}@{} · {what}",
+                n.user.read(cx).value().trim(),
+                n.address.read(cx).value().trim()
+            );
+            (b, &n.disks, f.system == System::Windows, who)
+        }
+    };
+    let moving = b.server.is_some();
     // Disks, on the left.
     let mut disks = div()
         .w(px(240.))
@@ -611,7 +836,7 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                 .text_color(t.text_muted)
                 .child(tr("Disks")),
         );
-    if n.disks.is_empty() {
+    if all_disks.is_empty() {
         disks = disks.child(
             div()
                 .text_size(TEXT_SM)
@@ -619,7 +844,7 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                 .child(tr("Reading the disks…")),
         );
     }
-    for (i, d) in n.disks.iter().enumerate() {
+    for (i, d) in all_disks.iter().enumerate() {
         let on = i == b.disk;
         let used = if d.total == 0 {
             0.
@@ -682,7 +907,7 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
         );
     }
     // Breadcrumb: the disk, then each folder under it.
-    let disk = n.disks.get(b.disk);
+    let disk = all_disks.get(b.disk);
     let mut crumbs = div().flex().items_center().gap(px(4.)).min_w_0().flex_1();
     let mut steps: Vec<(String, String)> = vec![];
     match disk {
@@ -886,7 +1111,7 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
         None => b.path.clone(),
     };
     // A disk's top is never taken whole: a folder in it is.
-    let at_top = b.picked.is_none() && n.disks.iter().any(|d| d.mount == b.path);
+    let at_top = b.picked.is_none() && all_disks.iter().any(|d| d.mount == b.path);
     let card = div()
         .w(px(860.))
         .h(px(560.))
@@ -911,7 +1136,11 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                     div()
                         .text_size(TEXT_LG)
                         .font_weight(W_MEDIUM)
-                        .child(tr("Where its data goes")),
+                        .child(if moving {
+                            tr("Move the organization's data")
+                        } else {
+                            tr("Where its data goes")
+                        }),
                 )
                 .child(div().text_size(TEXT_SM).text_color(t.text_muted).child(who))
                 .child(div().flex_1())
@@ -984,7 +1213,16 @@ pub fn dialog(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<
                 )
                 .child(
                     button("data-use", t, BtnKind::Primary, at_top)
-                        .child(tr("Use this folder"))
+                        .child(if moving {
+                            tr("Move here")
+                        } else {
+                            tr("Use this folder")
+                        })
+                        .when(moving && !at_top, |d| {
+                            d.tooltip(tip(tr(
+                                "An empty or new folder: the server copies its data there, then starts again from it",
+                            )))
+                        })
                         .when(at_top, |d| d.tooltip(tip(tr("Choose or make a folder on this disk"))))
                         .when(!at_top, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.browse_use(cx)))

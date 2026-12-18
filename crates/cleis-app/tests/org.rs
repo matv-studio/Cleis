@@ -2493,7 +2493,7 @@ fn organization_moves_here(cx: &mut TestAppContext) {
         assert_eq!(rec.to, address);
         assert_eq!(
             cleis_app::screens::org_move::load_records(&s.vault).get(&o.m.key()),
-            Some(rec)
+            Some(&rec)
         );
         let hugo = o
             .state
@@ -2504,6 +2504,15 @@ fn organization_moves_here(cx: &mut TestAppContext) {
             .find(|m| m.name == "Hugo Bernard")
             .unwrap();
         assert!(hugo.last_sign_in.is_some_and(|t| t >= rec.at - 120));
+        // 0.5.5 (D-300): the new place keeps the move too, for every Admin.
+        let kept = o
+            .state
+            .as_ref()
+            .unwrap()
+            .moved_in
+            .clone()
+            .expect("kept by the new place");
+        assert_eq!((kept.at, kept.until), (rec.at, rec.until));
     });
     app.update(cx, |a, cx| {
         if let Phase::Main(s) = &mut a.phase
@@ -2766,6 +2775,111 @@ fn organization_kept_on_its_server_only(cx: &mut TestAppContext) {
     session(cx, &app, |s| {
         let b = &s.org.as_ref().unwrap().ui.storage.as_ref().unwrap().backups[0];
         assert_eq!(b.by.as_deref(), Some("Lea Martin"));
+    });
+    // Mockup 93: Move… the data: the server's machine read through the server (its disks, the
+    // folders of one), then the data copied to an empty folder of the same machine; the
+    // server keeps its address (here it does not start again: the copy and the pointer).
+    seamline_server::relocate::hold_restart();
+    let target = dir.path().join("disk2");
+    std::fs::create_dir_all(&target).unwrap();
+    let a2 = app.clone();
+    act(cx, h, move |w, cx| {
+        a2.update(cx, |a, cx| a.open_relocate(w, cx))
+    });
+    let listed = |cx: &mut TestAppContext| {
+        session(cx, &app, |s| {
+            s.org
+                .as_ref()
+                .unwrap()
+                .ui
+                .relocate
+                .as_ref()
+                .is_some_and(|b| {
+                    b.folders.is_some() && b.server.as_ref().is_some_and(|sv| !sv.disks.is_empty())
+                })
+        })
+    };
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if listed(cx) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(listed(cx), "the server's disks and folders");
+    assert!(window_has(cx, h, "data-dialog"));
+    let shown = target.display().to_string();
+    app.update(cx, |a, cx| a.browse_to(shown, cx));
+    for _ in 0..100 {
+        cx.run_until_parked();
+        let ready = session(cx, &app, |s| {
+            s.org
+                .as_ref()
+                .unwrap()
+                .ui
+                .relocate
+                .as_ref()
+                .is_some_and(|b| {
+                    b.folders.as_ref().is_some_and(|f| f.is_empty()) && b.path.ends_with("disk2")
+                })
+        });
+        if ready {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    app.update(cx, |a, cx| a.browse_use(cx));
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if target.join("server.db").exists()
+            && session(cx, &app, |s| {
+                s.org.as_ref().unwrap().ui.storage_busy.is_none()
+            })
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(target.join("server.db").exists(), "the data copied there");
+    assert!(
+        dir.path()
+            .join("srv")
+            .join("seamline-data-moved.json")
+            .exists(),
+        "the old folder points to the new one"
+    );
+    assert!(!window_has(cx, h, "data-dialog"), "the dialog closed");
+    // Mockup 93, items 10-11: a move made before 0.5.5 shows from the server's data alone (a
+    // member last seen before this place held the organization), and People lists who has not
+    // signed in since.
+    let key = session(cx, &app, |s| s.org.as_ref().unwrap().m.key());
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            let o = s.org.as_mut().unwrap();
+            let st = o.state.as_mut().unwrap();
+            let now = cleis_core::now();
+            st.here_since = Some(now - 3_600);
+            let mut other = st.members[0].clone();
+            other.id = cleis_core::MemberId::new();
+            other.name = "Rob Example".into();
+            other.last_sign_in = Some(now - 86_400);
+            st.members.push(other);
+        }
+        cx.notify();
+    });
+    session(cx, &app, |s| {
+        let r = cleis_app::screens::org_move::under_way(s, &key).expect("a move under way");
+        assert_eq!(r.until, 0, "no last day for an earlier move");
+        let o = s.org.as_ref().unwrap();
+        let st = o.state.as_ref().unwrap();
+        let show = cleis_app::screens::org::MemberShow::NotSince(r.at);
+        let waiting: Vec<_> = st
+            .members
+            .iter()
+            .filter(|m| show.keeps(m))
+            .map(|m| m.name.clone())
+            .collect();
+        assert_eq!(waiting, vec!["Rob Example".to_owned()]);
     });
 }
 
@@ -3355,4 +3469,67 @@ fn work_account_and_shared_mailbox(cx: &mut TestAppContext) {
             .any(|p| p.contains("/users/team@example-studio.com/calendar")),
         "its calendars are not read: {paths:?}"
     );
+}
+
+/// Mockup 93, item 8: + Network folder gives the server a copy to a share of the local
+/// network (SMB); the server writes a test file there before it keeps it. Needs a share:
+/// `CLEIS_SMB_TEST='host,share/folder,user,password'` (a Samba of this machine).
+#[gpui_kit::test]
+#[ignore]
+fn organization_copied_to_a_network_folder(cx: &mut TestAppContext) {
+    let Ok(spec) = std::env::var("CLEIS_SMB_TEST") else {
+        return;
+    };
+    let v: Vec<String> = spec.split(',').map(str::to_owned).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("srv"));
+    let (h, app) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, h, &addr, &code, Some("Lea Martin"));
+    sync(cx, &app);
+    let a2 = app.clone();
+    act(cx, h, move |w, cx| {
+        a2.update(cx, |a, cx| {
+            a.open_org_backup_place(cleis_app::sync::Provider::Smb, w, cx)
+        })
+    });
+    for (id, val) in [
+        ("smb-host", &v[0]),
+        ("smb-share", &v[1]),
+        ("smb-user", &v[2]),
+        ("smb-pass", &v[3]),
+    ] {
+        let val = val.clone();
+        act(cx, h, move |w, cx| {
+            w.click(id, cx);
+            w.input(&val, cx);
+        });
+    }
+    act(cx, h, |w, cx| w.click("place-connect", cx));
+    let copied = |cx: &mut TestAppContext| {
+        session(cx, &app, |s| {
+            s.place.is_none()
+                && s.org
+                    .as_ref()
+                    .unwrap()
+                    .ui
+                    .storage
+                    .as_ref()
+                    .is_some_and(|st| st.copies.iter().any(|c| c.kind == "smb"))
+        })
+    };
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if copied(cx) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let why = session(cx, &app, |s| {
+        (
+            s.place.as_ref().and_then(|d| d.error.clone()),
+            s.org.as_ref().unwrap().ui.storage_error.clone(),
+        )
+    });
+    assert!(copied(cx), "the copy kept by the server: {why:?}");
 }

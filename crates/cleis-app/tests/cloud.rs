@@ -3360,7 +3360,7 @@ fn shared_sync_on_a_nas(cx: &mut TestAppContext) {
         });
         act(cx, h, |w, cx| w.click("place-connect", cx));
         until(cx, "the certificate shown", |cx| {
-            window_has(cx, h, "dav-cert-label")
+            window_has(cx, h, "dav-found-https")
         });
         act(cx, h, |w, cx| w.click("place-connect", cx));
         until(cx, "the place checked", |cx| {
@@ -3479,7 +3479,7 @@ fn a_nas_by_webdav(cx: &mut TestAppContext) {
     fill(cx, "wrong");
     act(cx, h, |w, cx| w.click("place-connect", cx));
     until(cx, "the certificate shown", |cx| {
-        window_has(cx, h, "dav-cert-label")
+        window_has(cx, h, "dav-found-https")
     });
     act(cx, h, |w, cx| w.click("place-connect", cx));
     until(cx, "the password refused", |cx| {

@@ -994,3 +994,19 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Split view (D-299) : une clé d'animation ou une mesure d'un jour passe par `in_pane` /
   `room_of` (sinon les volets se partagent les places). Copies des tâches : `no_task_twice`
   avant tout envoi Microsoft.
+- Données d'un serveur déplacées sur sa machine (D-300, maquette 93) : `open_relocate` ouvre le
+  dialogue 61b avec `Browse::server` (`ServerSide`) ; `browse()` rend celui de l'organisation
+  montrée s'il est ouvert ; listes par `/v1/storage/folders`, déplacement par
+  `org_relocate` (`/v1/storage/relocate`, puis `/v1/storage` toutes les 2 s). Essais :
+  `seamline_server::relocate::hold_restart()` (pas de redémarrage du serveur de l'essai).
+- NAS (D-300) : `webdav::split_url` rend `(hôte, chemin, plain)` ; sans schéma = https ;
+  `http://` seulement sur le réseau local ; le premier Connect passe par `place_probe`
+  (`PlaceDialog::found`, `chosen` ; ids `dav-found-https`, `dav-trust`, `dav-use-http`).
+  Copies SMB : `Provider::Smb` (copies de l'organisation seulement), `place_smb` →
+  `org_storage_spec`.
+- Seamline par `rev` tant que son étiquette attend ; `[patch.crates-io] sspi` vers le même
+  commit (S-14) : à changer avec les quatre dépendances.
+- Déplacement en cours (D-300) : `org_move::under_way(s, clé)` rend un `MoveRecord` (coffre,
+  `State.moved_in`, ou déduit de `here_since`) ; `until` 0 = pas de dernier jour.
+  Members › Show : `OrgUi::member_show` (`MemberShow::keeps`).
+
