@@ -3933,26 +3933,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
 9. ~~Onglets de coffre~~ (D-69). L'essai à deux serveurs réels n'est pas demandé pour l'instant.
 10 à 14. ~~Choix de fin d'audit~~ (D-71).
 15. ~~Format monétaire régional en français~~ (D-183 : `69,99 €`).
-17. ~~Agenda Outlook / Teams~~ (D-163) et Google (D-165) ; reste : déclarer
-    `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de consentement Google
-    et demander la vérification (utilisateur).
-16. Signature des paquets de mise à jour (D-74) : clé Ed25519 gardée dans les secrets du dépôt,
-    à créer par l'utilisateur.
+17. ~~Agenda Outlook / Teams~~ (D-163) et Google (D-165) ; droits déclarés sur l'écran de
+    consentement (18/12/2026) ; reste la vidéo de démonstration demandée par la vérification de
+    Google (utilisateur).
+16. ~~Signature des paquets de mise à jour (D-74)~~ (clé créée par l'utilisateur, 18/12/2026).
 18. ~~Maquettes de cohérence~~ (D-184) ; ~~déplacement d'une organisation~~ (D-185, serveur →
     serveur).
 19. ~~Filtres des Contacts ; flèches dans People / Project du formulaire~~ (D-184 : menu Filter
     des Contacts — Favorites, With a birthday, With an e-mail, With a phone, étiquettes —, et
     `KeyNav` dans les deux menus du formulaire).
-20. Déplacer une organisation vers ou depuis un dossier partagé (D-185) ; arrêter l'ancienne
-    place depuis l'appli.
-22. Facturation (D-245) : plateforme agréée (réception obligatoire depuis le 01/09/2026, émission
-    au 01/09/2027 pour une petite entreprise) ; passer un PDF Factur-X émis par veraPDF.
-21. Essais de fenêtre de l'appli sur macOS (D-188) : jamais passés (job `test-macos` de la CI
-    toujours sauté). Lancés par SSH sur l'iMac : trousseau verrouillé (cloud), et une trentaine
-    d'e2e refusent le mot de passe retapé après verrouillage (`first_launch_creates_vault` :
-    « Wrong password »). `check.ps1` ne lance donc sur le Mac que les autres crates et
-    `cleis-app --lib`. À comprendre (harnais de test GPUI sur macOS ou vrai défaut) avant de les
-    ajouter.
+20. ~~Déplacer une organisation vers ou depuis un dossier partagé (D-185)~~ (fait, confirmé
+    par l'utilisateur le 18/12/2026).
+22. ~~Facturation (D-245)~~ : abandonnée dans Cleis (18/12/2026), elle passe par Reelin ; le
+    code des écrans Billing encore compilé (D-251) est à retirer.
+21. ~~Essais de fenêtre de l'appli sur macOS (D-188)~~ (faits, confirmé par l'utilisateur le
+    18/12/2026).
+23. Sign-in methods (Settings › Server : Microsoft, Google…) : l'utilisateur va changer cette
+    fonction (18/12/2026) ; rien à y toucher d'ici là, ni à l'étendre.
+24. Coffre abîmé d'un Mac de l'équipe (15/12/2026, commandes données) : repris lundi 21/12.
 - **D-290 (16/12/2026, demandes de 11:03 à 12:11) — Stack, appareils oubliés, couleurs fusionnées.**
   Library s'affiche Stack (Carnet en français) : les clés, ids et enregistrements gardent
   Library ; l'anglais affiché autrement que sa clé vient de `i18n/en.json` (lu aussi par le
@@ -4285,4 +4283,35 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     (adoption par `transactionId`, doublons effacés).
   - En suspens : l'app téléphone garde encore les organisations sur le disque ; onglet Mail
     (puce Mail du verrouillage) à venir avec l'onglet.
+
+- **D-300 (18/12/2026, retours sur la 0.5.3 et choix de l'utilisateur) — Données du serveur,
+  copies sur un NAS local, Stack de l'organisation sur le serveur, canevas.**
+  - Constats : la carte « Move in progress » (maquette 90) ne s'affiche que si le coffre du
+    Super Admin a noté le basculement, ce qui n'existe que depuis la 0.5.3 (`45761b5`) ; un
+    basculement fait avant n'a pas de carte. « Move… » d'Organization's data ouvrait
+    l'assistant de déplacement du serveur (`o.ui.moving`) au lieu de changer le dossier des
+    données sur le même serveur. Le chemin affiché gardait le préfixe Windows `\\?\`. Le
+    dossier `Stack/<organisation>` écrit par la 0.5.2 restait sur l'ordinateur (le nettoyage ne
+    partait que si un tour avait quelque chose à écrire). Les copies du serveur ne
+    connaissaient que SFTP et WebDAV en `https://` (« En suspens » de D-174 jamais tranché).
+  - Acté :
+    - Le déplacement en cours est gardé par le nouveau serveur (Seamline), pour tout Super
+      Admin, sur tout ordinateur ; la carte en est tirée.
+    - « Move… » d'Organization's data change le dossier des données sur la même machine
+      (Seamline : le serveur copie, se repointe, redémarre ; dialogue des disques et dossiers de
+      la maquette 61) ; il n'ouvre jamais le déplacement du serveur.
+    - Copies vers un NAS local, les trois voies (choix de l'utilisateur) : dossier réseau SMB
+      (`\\nas\partage` + compte du NAS), WebDAV en `http://` pour une adresse privée seulement,
+      WebDAV en `https://` avec le certificat du NAS épinglé à la première connexion (adresse
+      tapée sans `https://`). Valable pour les copies du serveur et pour les places de Cleis
+      (sauvegardes comprises).
+    - Stack de l'organisation sur le serveur (étape 3 de D-296) : c'est le serveur qui écrit et
+      relit l'arbre lisible dans son dossier de données (`Stack/`) ; les dossiers Readable d'une
+      organisation ne sont donc plus chiffrés de bout en bout (choix de l'utilisateur : « Le
+      serveur, espaces lisibles »). Les dossiers Encrypted restent scellés dans la base.
+    - Canevas : celui de l'utilisateur (« Cleis — maquettes », Y9eQTWzQgwtWhrfcXAVsCM, autre
+      organisation) est partagé en éditeur avec le compte de la session ; son contenu est copié
+      sur le nôtre (LwQHLDxi4UBN999YJBAe6d), et chaque maquette validée ajoutée chez nous est
+      reportée sur le sien.
+  - Mis de côté : Sign-in methods (l'utilisateur va changer cette fonction, « En suspens » 23).
 

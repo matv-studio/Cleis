@@ -1,5 +1,13 @@
 # Cleis — état
 
+## 18/12/2026 — état des lieux, retours sur la 0.5.3 (D-300)
+
+- 0.5.3 publiée (Seamline 0.5.4). Organisation Alunites déplacée du NAS vers le serveur
+  Windows ; Stack personnel déplacé sans souci.
+- Retours : carte des membres pas encore déplacés absente, « Move… » des données qui ouvre le
+  déplacement du serveur, copies NAS refusées sans https, dossier Stack de l'organisation
+  resté sur le PC, pas de dossier Stack côté serveur. Diagnostic et choix : D-300.
+
 ## 17/12/2026 soir — 0.5.3 (D-299)
 
 - Organisation sur serveur gardée en mémoire seulement (S-13), départ du disque au premier
@@ -912,18 +920,24 @@ leurs cartes pleine largeur (tableaux ou listes).
   Preferences, captures `UI_LANG=fr design/tools/appshots.sh`). L'audit est terminé.
 
 ## Prochaines étapes
-1. Brouillons 0.3.3 et 0.3.4 non publiés ; 0.3.5 (D-186, D-187 : kit, e-mails, envoi du serveur
-   réglé depuis Cleis) à publier par l'utilisateur à leur place.
-2. Maquettes 56 validées et codées (D-186) : kit d'urgence complet, feuille de la clé
-   d'organisation, e-mails HTML ; Library plus rapide avec beaucoup de fichiers. Si de très
-   gros dossiers restent lents : listes virtualisées (fichiers d'un dossier, arbre). Ensuite
-   mise en place réelle d'un serveur d'organisation sur le QNAP de l'utilisateur (SMTP OVH),
-   puis déplacement vers Windows ; En suspens 20.
-3. Essais sur les machines de l'utilisateur : collage unique (Windows, macOS, D-177), NAS réel
-   (D-174), Windows Hello / Touch ID, SMTP, passerelle SMS.
-4. Google : déclarer `calendar.calendarlist.readonly` et `calendar.events` sur l'écran de
-   consentement et demander la vérification (utilisateur, D-165).
-5. Format monétaire régional en français (`69,99 €`, « En suspens » 15).
+Mises à jour le 18/12/2026 (D-300). Faits et confirmés par l'utilisateur : textes français,
+essais macOS, déplacement vers ou depuis un dossier partagé, serveur sur le NAS puis sur Windows,
+essais sur ses machines, clé de signature des mises à jour, listes virtualisées.
+1. D-300, en cours : carte des membres pas encore déplacés tirée du serveur ; « Move… »
+   d'Organization's data qui change le dossier des données sans toucher au serveur ; chemin
+   sans `\\?\` ; dossier `Stack/<organisation>` laissé par la 0.5.2 effacé.
+2. D-300 : copies vers un NAS local (SMB, WebDAV http local, WebDAV https épinglé), pour le
+   serveur et pour les places de Cleis ; maquette d'abord pour les nouveaux choix.
+3. D-300 : Stack de l'organisation écrit et relu par le serveur dans son dossier de données
+   (Seamline d'abord, maquette 91 complétée).
+4. Canevas : copier Y9eQ… sur le nôtre dès que le partage en éditeur est fait ; ensuite chaque
+   maquette validée sur les deux.
+5. Retirer le code des écrans Billing (facturation passée à Reelin, « En suspens » 22).
+6. Application téléphone : rien sur le disque pour une organisation sur serveur (D-299), vrai
+   téléphone, iOS.
+7. Utilisateur : vidéo de la vérification Google ; coffre abîmé d'un Mac de l'équipe (lundi
+   21/12).
+8. Mis de côté : Sign-in methods (va changer, « En suspens » 23) ; onglet Mail (maquettes 89).
 
 ## Historique
 
