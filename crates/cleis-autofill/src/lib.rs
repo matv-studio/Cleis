@@ -29,6 +29,12 @@ pub fn copy_once(text: &str, keep: Option<Duration>) -> Result<(), String> {
     platform::copy_once(text, keep)
 }
 
+/// D-300: `path` (a file or a folder) to the Recycle Bin (Windows) or the Trash (macOS), where
+/// the person can still take it back. Elsewhere an error: the caller leaves it in place.
+pub fn recycle(path: &std::path::Path) -> Result<(), String> {
+    platform::recycle(path)
+}
+
 /// Whether `mailto:` links open in a web browser rather than a mail app (30/11/2026): the
 /// program chosen for them is a browser's (Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc,
 /// Internet Explorer). `None`: not known (no choice, or not Windows).

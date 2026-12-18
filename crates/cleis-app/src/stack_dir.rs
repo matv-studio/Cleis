@@ -563,6 +563,79 @@ pub fn erase_stale_open(stack: &Path) {
 }
 
 /// The state shown in Settings › Stack and kept between rounds.
+/// What `clear_left` did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Cleared {
+    /// Files Cleis wrote, untouched since, erased.
+    pub erased: usize,
+    /// Files changed or put there by hand: the folder sent to the Recycle Bin or the Trash.
+    pub recycled: usize,
+    pub error: Option<String>,
+}
+
+/// D-300: the folder `top` (an organization's, written before its data moved to its server
+/// only, 0.5.2) taken off this computer. What Cleis wrote and nobody changed is erased; if
+/// anything else is left, the folder goes to the Recycle Bin (Trash), never erased outright;
+/// with no Recycle Bin here, it stays and the error says so.
+pub fn clear_left(stack: &Path, top: &str) -> Cleared {
+    let mut out = Cleared::default();
+    let dir = stack.join(top);
+    if !dir.is_dir() {
+        return out;
+    }
+    let mut index = Index::read(stack);
+    let prefix = format!("{top}/");
+    let ours: Vec<String> = index
+        .files
+        .keys()
+        .filter(|k| k.starts_with(&prefix))
+        .cloned()
+        .collect();
+    for rel in ours {
+        let path = stack.join(&rel);
+        let same = std::fs::read(&path)
+            .map(|b| hex(&sha2::Sha256::digest(&b)) == index.files[&rel].hash)
+            .unwrap_or(false);
+        if same && std::fs::remove_file(&path).is_ok() {
+            out.erased += 1;
+            index.files.remove(&rel);
+        } else if !path.exists() {
+            index.files.remove(&rel);
+        }
+    }
+    let left = files_under(&dir);
+    if left == 0 {
+        let _ = std::fs::remove_dir_all(&dir);
+    } else {
+        match cleis_autofill::recycle(&dir) {
+            Ok(()) => {
+                out.recycled = left;
+                index.files.retain(|k, _| !k.starts_with(&prefix));
+            }
+            Err(e) => out.error = Some(e),
+        }
+    }
+    if let Err(e) = index.write(stack) {
+        out.error.get_or_insert(e.to_string());
+    }
+    out
+}
+
+fn files_under(d: &Path) -> usize {
+    let Ok(rd) = std::fs::read_dir(d) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                files_under(&e.path())
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
 #[derive(Default)]
 pub struct StackState {
     /// A round under way.
@@ -580,6 +653,8 @@ pub struct StackState {
     pub folder: Option<PathBuf>,
     /// When the Markdown files were last looked at for edits made outside Cleis.
     pub scanned: Option<std::time::Instant>,
+    /// D-300: the organizations kept on their server whose old folder was looked at.
+    pub cleared: std::collections::HashSet<String>,
 }
 
 /// A cheap mark of what the tree depends on: pages, titles, places, protections, files.
@@ -635,6 +710,41 @@ impl CleisApp {
         }
         if s.stack.busy {
             return;
+        }
+        // D-300: an organization kept on its server only leaves nothing in this folder.
+        let tops: std::collections::HashSet<String> = plan_full(s).1.into_keys().collect();
+        let left: Vec<(String, String)> = crate::org::memberships(&s.vault)
+            .into_iter()
+            .map(|m| (m.key(), m.name.clone()))
+            .filter(|(k, _)| s.vault.is_volatile_org(k) && !s.stack.cleared.contains(k))
+            .collect();
+        for (key, name) in left {
+            s.stack.cleared.insert(key);
+            let top = safe(&name);
+            // A Private folder of the same name stays.
+            if tops
+                .iter()
+                .any(|d| d == &top || d.starts_with(&format!("{top}/")))
+            {
+                continue;
+            }
+            let c = clear_left(&stack, &top);
+            if let Some(e) = c.error {
+                s.stack.error = Some(e);
+            } else if c.erased + c.recycled > 0 {
+                s.stack.usage = Some(usage(&stack));
+                s.toast_tone(
+                    if c.recycled > 0 {
+                        crate::trf!(
+                            "{} removed from this computer · files changed here in the Recycle Bin",
+                            name
+                        )
+                    } else {
+                        crate::trf!("{} removed from this computer", name)
+                    },
+                    true,
+                );
+            }
         }
         // The tree needs every page: read once (never a round on a partly read Library,
         // which would take its files for removed).
@@ -1024,6 +1134,42 @@ mod tests {
         assert_eq!(safe(".hidden"), "_.hidden");
         assert_eq!(safe("  "), "file");
         assert_eq!(safe("Trailing. "), "Trailing");
+    }
+
+    #[test]
+    fn an_organizations_old_folder_is_taken_off() {
+        let d = tempfile::tempdir().unwrap();
+        let stack = d.path();
+        let mut index = Index::default();
+        for (rel, text) in [("Org/A.md", "# A"), ("Org/Sub/B.csv", "x,y")] {
+            let p = stack.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            index.files.insert(
+                rel.into(),
+                Written {
+                    id: "1".into(),
+                    hash: hex(&sha2::Sha256::digest(text.as_bytes())),
+                    size: text.len() as u64,
+                    mtime: 0,
+                },
+            );
+        }
+        std::fs::create_dir_all(stack.join("Private")).unwrap();
+        std::fs::write(stack.join("Private").join("Mine.md"), "# Mine").unwrap();
+        index.write(stack).unwrap();
+        let c = clear_left(stack, "Org");
+        assert_eq!((c.erased, c.recycled, c.error), (2, 0, None));
+        assert!(!stack.join("Org").exists());
+        assert!(stack.join("Private").join("Mine.md").exists());
+        assert!(Index::read(stack).files.is_empty());
+        // Changed here: never erased outright (no Recycle Bin on Linux: it stays, said).
+        std::fs::create_dir_all(stack.join("Org")).unwrap();
+        std::fs::write(stack.join("Org").join("Hand.txt"), "mine").unwrap();
+        let c = clear_left(stack, "Org");
+        assert_eq!(c.erased, 0);
+        assert!(stack.join("Org").join("Hand.txt").exists() || c.recycled == 1);
+        assert_eq!(clear_left(stack, "Absent"), Cleared::default());
     }
 
     #[test]

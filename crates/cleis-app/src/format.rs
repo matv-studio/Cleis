@@ -329,3 +329,28 @@ mod time_tests {
         assert_eq!(super::stamp(1_795_564_800), "20261125-000000");
     }
 }
+
+/// D-300: a path as people read it: Windows' long-path prefix (`\\?\C:\…`,
+/// `\\?\UNC\nas\share`) left out.
+pub fn path_shown(p: &str) -> String {
+    if let Some(rest) = p.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = p.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        p.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    #[test]
+    fn long_path_prefix_left_out() {
+        assert_eq!(
+            super::path_shown(r"\\?\E:\DATA\BDD Cleis"),
+            r"E:\DATA\BDD Cleis"
+        );
+        assert_eq!(super::path_shown(r"\\?\UNC\nas\share"), r"\\nas\share");
+        assert_eq!(super::path_shown("/var/lib/seamline"), "/var/lib/seamline");
+    }
+}

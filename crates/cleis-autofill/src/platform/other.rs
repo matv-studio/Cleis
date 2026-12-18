@@ -122,3 +122,8 @@ pub fn front_program() -> Option<String> {
 pub fn copy_once(_: &str, _: Option<Duration>) -> Result<(), String> {
     Err("not on this system".into())
 }
+
+/// D-300: no Trash reached from here; the caller leaves the file in place.
+pub fn recycle(_: &std::path::Path) -> Result<(), String> {
+    Err("not on this system".into())
+}

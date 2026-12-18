@@ -3923,5 +3923,7 @@
   "Too many wrong tries: Unblock in the member's menu": "Trop d'essais erronés : Débloquer dans le menu du membre",
   "Unblock": "Débloquer",
   "Server not reached": "Serveur injoignable",
-  "Retry": "Réessayer"
+  "Retry": "Réessayer",
+  "{} removed from this computer · files changed here in the Recycle Bin": "{} retiré de cet ordinateur · fichiers modifiés ici dans la Corbeille",
+  "{} removed from this computer": "{} retiré de cet ordinateur"
 }

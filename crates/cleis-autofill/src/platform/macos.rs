@@ -403,3 +403,13 @@ pub fn mail_handler() -> Option<String> {
 pub fn animations_enabled() -> bool {
     true
 }
+
+/// D-300: to the Trash (`NSFileManager trashItemAtURL`).
+pub fn recycle(path: &std::path::Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let p = NSString::from_str(&path.to_string_lossy());
+    let url = NSURL::fileURLWithPath(&p);
+    let fm = NSFileManager::defaultManager();
+    fm.trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| e.localizedDescription().to_string())
+}

@@ -281,7 +281,7 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .truncate()
                         .font_family(FONT_MONO)
                         .text_size(TEXT_SM)
-                        .child(st.data_dir.clone()),
+                        .child(crate::format::path_shown(&st.data_dir)),
                 )
                 .when(st.data_bytes > 0, |d| {
                     d.child(

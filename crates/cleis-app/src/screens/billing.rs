@@ -343,11 +343,9 @@ impl CleisApp {
                             let v = st.read(cx).value().to_string();
                             this.bill_commit(&k, v, window, cx);
                         }
-                        InputEvent::Change => {
-                            // Searches and the line picker follow the typing.
-                            if k.starts_with("s.") || k.starts_with("add.") {
-                                cx.notify();
-                            }
+                        // Searches and the line picker follow the typing.
+                        InputEvent::Change if k.starts_with("s.") || k.starts_with("add.") => {
+                            cx.notify();
                         }
                         _ => {}
                     }

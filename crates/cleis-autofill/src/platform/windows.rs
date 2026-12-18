@@ -755,3 +755,30 @@ pub fn retire_view(_: usize) {}
 pub fn front_program() -> Option<String> {
     foreground().map(|f| f.context.program)
 }
+
+/// D-300: to the Recycle Bin, without a question or a progress window (`SHFileOperationW`,
+/// `FOF_ALLOWUNDO`).
+pub fn recycle(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NO_UI, SHFILEOPSTRUCTW, SHFileOperationW,
+    };
+    // The list of paths ends with two NULs.
+    let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+    from.extend([0, 0]);
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: windows::core::PCWSTR(from.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO.0 | FOF_NO_UI.0) as u16,
+        ..Default::default()
+    };
+    // SAFETY: `op` and the buffer it points to live through the call; no window is given.
+    let r = unsafe { SHFileOperationW(&mut op) };
+    if r != 0 {
+        return Err(format!("Recycle Bin: error {r}"));
+    }
+    if op.fAnyOperationsAborted.as_bool() {
+        return Err("Recycle Bin: stopped".into());
+    }
+    Ok(())
+}
