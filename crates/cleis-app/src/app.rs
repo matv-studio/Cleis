@@ -1259,6 +1259,8 @@ impl CleisApp {
                     app.agenda_tick(cx);
                     // D-296: the Readable folders written in the Stack folder.
                     app.stack_tick(cx);
+                    // D-303: an organization kept on its server only, its Stack there.
+                    app.stack_org_tick(cx);
                     app.idle_lock_due().then_some(app.main_window).flatten()
                 }) else {
                     break;

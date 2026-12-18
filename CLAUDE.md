@@ -1019,3 +1019,9 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   (`PanelDrag`, lâcher par `end_panel_resize`) ; `hour_h()` vaut 40 sauf Fit the hours in use
   (`fit_hours`, plage `AgendaUi::in_use_last`, mesurée à l'image d'avant) ; en Split view tous
   les volets suivent `HOURS_KEYS[1]` et seuls ceux de rang 1 ont la gouttière (`gutter_w`).
+- Stack d'une organisation sur son serveur (D-303) : `stack_org.rs` (`Remote` dans
+  `StackState::remote`, `stack_org_tick` appelé après `stack_tick`) ; l'arbre par
+  `stack_dir::plan_where` (espaces de l'organisation), jamais `plan_full` (sans les organisations
+  volatiles). Essais : `stand_in` posé (sinon rien ne part avec `no_shortcuts`), `r.read = None`
+  pour relire l'index tout de suite ; essai `organization_stack_kept_by_its_server`.
+

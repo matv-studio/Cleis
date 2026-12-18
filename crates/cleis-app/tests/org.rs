@@ -3539,3 +3539,121 @@ fn organization_copied_to_a_network_folder(cx: &mut TestAppContext) {
     });
     assert!(copied(cx), "the copy kept by the server: {why:?}");
 }
+
+/// D-303 (Seamline S-15): an organization kept on its server only has its Stack there: a page
+/// written as Markdown in the server's `Stack` folder (never on this computer), changed on
+/// the server's machine and merged into the page, renamed in Cleis and moved there.
+#[gpui_kit::test]
+fn organization_stack_kept_by_its_server(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, NodeKind, PageDoc, Place};
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("srv"));
+    let (h, app) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, h, &addr, &code, Some("Lea Martin"));
+    sync(cx, &app);
+    act(cx, h, |w, cx| w.click("new-space", cx));
+    act(cx, h, |w, cx| {
+        w.click("space-name", cx);
+        w.input("General", cx);
+        w.click("space-create", cx);
+    });
+    sync(cx, &app);
+    let key = session(cx, &app, |s| s.org.as_ref().unwrap().m.key());
+    let space = session(cx, &app, |s| {
+        let o = s.org.as_ref().unwrap();
+        o.state
+            .as_ref()
+            .unwrap()
+            .spaces
+            .iter()
+            .find(|x| o.space_name(x.id) == "General")
+            .unwrap()
+            .id
+    });
+    let here = dir.path().join("here").join("Stack");
+    let page = cleis_core::PageId::new();
+    let h2 = here.clone();
+    app.update(cx, |a, _| {
+        a.load_library();
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        assert!(s.vault.is_volatile_org(&key));
+        s.stack.stand_in = Some(h2);
+        let doc = PageDoc::new(page, NodeKind::Page, "Brief", None);
+        doc.insert(Place::End, &Block::new(BlockKind::Text, "Shoot on Monday"))
+            .unwrap();
+        s.library
+            .nodes
+            .insert(page, cleis_app::screens::library::Node::new(space, doc));
+        cleis_app::screens::library::save(s, page);
+    });
+    sync(cx, &app);
+    let stack = dir.path().join("srv").join("Stack");
+    let find = |name: &str| -> Option<PathBuf> {
+        fn walk(d: &Path, name: &str) -> Option<PathBuf> {
+            for e in std::fs::read_dir(d).ok()?.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if let Some(f) = walk(&p, name) {
+                        return Some(f);
+                    }
+                } else if e.file_name().to_string_lossy() == name {
+                    return Some(p);
+                }
+            }
+            None
+        }
+        walk(&stack, name)
+    };
+    // Rounds until `done` (the server's index read again at once).
+    let rounds = |cx: &mut TestAppContext, done: &dyn Fn(&mut TestAppContext) -> bool| {
+        for _ in 0..300 {
+            app.update(cx, |a, cx| {
+                if let Phase::Main(s) = &mut a.phase {
+                    for r in s.stack.remote.values_mut() {
+                        r.read = None;
+                    }
+                }
+                a.stack_org_tick(cx);
+            });
+            cx.run_until_parked();
+            if done(cx) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("not done");
+    };
+    rounds(cx, &|_| {
+        find("Brief.md")
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .is_some_and(|t| t.contains("Shoot on Monday"))
+    });
+    assert!(
+        !here.join("General").exists(),
+        "nothing of it on this computer"
+    );
+    // Changed on the server's machine: taken back into the page.
+    let file = find("Brief.md").unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("Monday", "Tuesday")).unwrap();
+    rounds(cx, &|cx| {
+        session(cx, &app, |s| {
+            s.library.nodes[&page]
+                .blocks
+                .iter()
+                .any(|b| b.text == "Shoot on Tuesday")
+        })
+    });
+    // Renamed in Cleis: written under its new name, the old file gone.
+    app.update(cx, |a, cx| {
+        a.lib_change(page, |d| d.set_title("Brief v2"), cx)
+    });
+    rounds(cx, &|_| {
+        find("Brief v2.md").is_some() && find("Brief.md").is_none()
+    });
+    let t = std::fs::read_to_string(find("Brief v2.md").unwrap()).unwrap();
+    assert!(t.contains("Shoot on Tuesday"), "{t}");
+}

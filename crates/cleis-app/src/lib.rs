@@ -12,6 +12,7 @@ pub mod contact_editor;
 pub mod demo;
 pub mod editor;
 pub mod stack_dir;
+pub mod stack_org;
 #[rustfmt::skip]
 mod emoji_words;
 pub mod account_contacts;

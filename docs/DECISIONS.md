@@ -4361,4 +4361,25 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     20:19, choix « layers » parmi quatre essais) : jusqu'à +0,14 au centre ; barres latérales
     × 0,55, cadre × 0,35, cartes, survols et traits un peu plus que le centre (× 1 à 1,35),
     creux et textes inchangés : seuls les fonds bougent, le pourtour reste sombre.
+- **D-303 (18/12/2026, option B de D-300, validée par l'utilisateur) — Le Stack d'une
+  organisation tenue par son serveur seul.**
+  - Constat (rapport de 21:53) : le dossier de l'organisation avait été retiré des ordinateurs
+    (D-300, `clear_left`) sans que le serveur tienne l'arbre lisible : les fichiers n'existaient
+    plus nulle part en clair (sauvegarde de l'utilisateur). `clear_left` ne part plus
+    (`SERVER_KEEPS_STACK` faux) : l'ancien dossier reste, à retirer à la main.
+  - Acté : le serveur (Seamline 0.5.6, S-15) tient les dossiers Readable de l'organisation dans
+    `<données>/Stack` ; chaque Cleis d'un membre y écrit l'arbre (`stack_org.rs` : index du
+    serveur, puis ce qui diffère, puis écritures, reprises et retraits en fond, toutes les 5 s ou
+    quand la Library change), en clair dans TLS. Une modification faite sur la machine du
+    serveur est prise par un seul Cleis (`take`) et fusionnée comme pour le dossier local
+    (`merge_markdown`, `merge_csv`, fichier par une copie temporaire effacée une fois lue).
+    Dossiers Encrypted jamais. Rien de l'organisation dans le dossier Stack de l'ordinateur
+    (S-13).
+  - Un Cleis ne retire du serveur que ce qu'il a lui-même prévu pendant cette session (un autre
+    membre peut connaître une page qu'il n'a pas encore reçue) ; une écriture est refusée par le
+    serveur tant qu'un changement fait sur sa machine n'a pas été repris.
+  - Organisations gardées sur le disque (non volatiles) : inchangé, dossier Stack local.
+  - En suspens : un fichier posé à la main dans le dossier du serveur (sans page) n'entre pas
+    encore dans la Library ; une page supprimée pendant que tous les Cleis étaient fermés laisse
+    son fichier sur le serveur.
 

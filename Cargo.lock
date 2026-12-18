@@ -10493,7 +10493,7 @@ checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 [[package]]
 name = "seamline-crypto"
 version = "0.5.6"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#26950febbab6d74d2192c6c8c023f13e350af0a2"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#4a468224a13ddee92ef1b696ac37fcc324b9f207"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -10515,7 +10515,7 @@ dependencies = [
 [[package]]
 name = "seamline-net"
 version = "0.5.6"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#26950febbab6d74d2192c6c8c023f13e350af0a2"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#4a468224a13ddee92ef1b696ac37fcc324b9f207"
 dependencies = [
  "rustls",
  "seamline-crypto",
@@ -10528,7 +10528,7 @@ dependencies = [
 [[package]]
 name = "seamline-proto"
 version = "0.5.6"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#26950febbab6d74d2192c6c8c023f13e350af0a2"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#4a468224a13ddee92ef1b696ac37fcc324b9f207"
 dependencies = [
  "data-encoding",
  "hmac 0.13.0",
@@ -10546,7 +10546,7 @@ dependencies = [
 [[package]]
 name = "seamline-server"
 version = "0.5.6"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#26950febbab6d74d2192c6c8c023f13e350af0a2"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#4a468224a13ddee92ef1b696ac37fcc324b9f207"
 dependencies = [
  "axum",
  "data-encoding",
@@ -11357,7 +11357,7 @@ dependencies = [
 [[package]]
 name = "sspi"
 version = "0.23.1"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#26950febbab6d74d2192c6c8c023f13e350af0a2"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.6#4a468224a13ddee92ef1b696ac37fcc324b9f207"
 dependencies = [
  "async-dnssd",
  "async-recursion",

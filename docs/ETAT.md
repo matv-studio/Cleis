@@ -1,5 +1,16 @@
 # Cleis — état
 
+## 18/12/2026, 23 h — 0.5.4 refaite (Seamline 0.5.6 réétiquetée, D-303)
+- Étiquettes et brouillons Cleis 0.5.4 et Seamline 0.5.6 supprimés par l'utilisateur, refaits
+  sur les nouveaux commits. Option B (D-303, S-15) : le serveur tient le Stack d'une
+  organisation volatile ; `clear_left` ne part plus.
+- Calendrier : cartes de plusieurs jours sur le haut des jours, cartes d'un jour collées
+  dessous, une hauteur, plus de défilement par jour, « +N » toujours là ; poignée posée sur le
+  bas de la bande (jamais de balayage) ; Split view : une colonne d'heures, molette sans
+  défilement de côté ; repli des groupes plus large ; ligne Fit du menu tenue dans le menu.
+- Débordements : `audit_overflow` (e2e, ignoré par défaut) mesure chaque élément de chaque état
+  de démo contre son parent ; à lancer par tranches avant une version.
+
 ## 18/12/2026 nuit — 0.5.4 (Seamline 0.5.6, D-301, D-302)
 - Maquettes 94 et 95 codées (People par groupe, groupes en dernier en Split view, moi une
   fois en Team ; poignée de la bande des tâches, heures communes aux volets, Fit the hours in

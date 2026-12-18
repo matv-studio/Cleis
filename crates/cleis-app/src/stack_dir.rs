@@ -110,6 +110,18 @@ pub type Dirs = HashMap<String, (SpaceId, Option<PageId>)>;
 
 /// The tree and its folders (each folder of the tree, by its path).
 pub fn plan_full(s: &Session) -> (Vec<(String, String, Out)>, Dirs) {
+    // S-13: nothing of an organization kept in memory goes to this computer's folder (its
+    // server keeps it, D-303: `stack_org`).
+    plan_where(s, &|s, space| {
+        !s.hides("library", space) && !s.vault.is_volatile(space).unwrap_or(false)
+    })
+}
+
+/// The tree of the Readable folders of the spaces `keep` takes.
+pub fn plan_where(
+    s: &Session,
+    keep: &dyn Fn(&Session, SpaceId) -> bool,
+) -> (Vec<(String, String, Out)>, Dirs) {
     let ui = &s.library;
     let mut kids: HashMap<Option<PageId>, Vec<PageId>> = HashMap::new();
     for (id, n) in &ui.nodes {
@@ -138,8 +150,7 @@ pub fn plan_full(s: &Session) -> (Vec<(String, String, Out)>, Dirs) {
         let Some(space) = spaces.get(&n.space) else {
             continue;
         };
-        // S-13: nothing of an organization kept in memory goes to this computer's folder.
-        if s.hides("library", n.space) || s.vault.is_volatile(n.space).unwrap_or(false) {
+        if !keep(s, n.space) {
             continue;
         }
         let dir = safe(space);
@@ -228,7 +239,7 @@ fn walk(
 }
 
 /// A title as a file or folder name.
-fn safe(name: &str) -> String {
+pub(crate) fn safe(name: &str) -> String {
     let n = crate::screens::lib_files::safe_name(name.trim());
     let n = n.trim_end_matches(['.', ' ']).to_owned();
     if n.is_empty() || n.starts_with('.') {
@@ -238,7 +249,7 @@ fn safe(name: &str) -> String {
     }
 }
 
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -573,8 +584,9 @@ pub struct Cleared {
     pub error: Option<String>,
 }
 
-/// D-303: the organization's server keeps the readable tree of its Stack; until it does, an
-/// organization's old folder here stays as it is.
+/// D-303: the server keeps the readable tree of an organization kept there only
+/// (`stack_org`); the old folder of this computer stays as it is all the same (18/12/2026:
+/// never taken off by Cleis, the user removes it).
 const SERVER_KEEPS_STACK: bool = false;
 
 /// D-300: the folder `top` (an organization's, written before its data moved to its server
@@ -659,10 +671,12 @@ pub struct StackState {
     pub scanned: Option<std::time::Instant>,
     /// D-300: the organizations kept on their server whose old folder was looked at.
     pub cleared: std::collections::HashSet<String>,
+    /// D-303: the organizations whose server keeps their Stack, by key.
+    pub remote: HashMap<String, crate::stack_org::Remote>,
 }
 
 /// A cheap mark of what the tree depends on: pages, titles, places, protections, files.
-fn mark(s: &Session) -> u64 {
+pub(crate) fn mark(s: &Session) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for (id, n) in &s.library.nodes {
@@ -969,6 +983,17 @@ impl CleisApp {
     /// A file of the tree changed outside Cleis: its new content read in, piece by piece, in
     /// place of the old (the same file of the Library, its pages keep showing it).
     pub fn replace_file_from(&mut self, id: PageId, path: PathBuf, cx: &mut Context<Self>) {
+        self.replace_file_with(id, path, false, cx);
+    }
+
+    /// The same; `taken`: a copy made for it (D-303), removed once read.
+    pub fn replace_file_with(
+        &mut self,
+        id: PageId,
+        path: PathBuf,
+        taken: bool,
+        cx: &mut Context<Self>,
+    ) {
         use crate::screens::lib_files::{ext_of, read_seal};
         use cleis_core::library::CHUNK;
         let Some(s) = self.session() else { return };
@@ -994,8 +1019,16 @@ impl CleisApp {
                         hasher = h2;
                         pieces.push(sealed);
                     }
-                    Err(_) => return,
+                    Err(_) => {
+                        if taken {
+                            let _ = std::fs::remove_file(&path);
+                        }
+                        return;
+                    }
                 }
+            }
+            if taken {
+                let _ = std::fs::remove_file(&path);
             }
             let info = cleis_core::library::FileInfo {
                 size,
