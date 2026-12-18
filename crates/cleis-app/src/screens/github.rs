@@ -214,6 +214,7 @@ fn setup_card(
     .when(!st.made, |d| {
         d.child(
             button("gh-create", t, BtnKind::Primary, true)
+                .flex_none()
                 .child(icon("external", 14., t.primary_ink))
                 .child(tr("Create on GitHub"))
                 .tooltip(tip(tr(
@@ -352,6 +353,8 @@ fn step(
             div()
                 .id(id)
                 .flex_1()
+                // Wraps rather than pushing the step's button out of the dialog.
+                .min_w_0()
                 .child(title)
                 .when(!done, |d| d.tooltip(tip(tr(tip_text))))
                 .test_support(),

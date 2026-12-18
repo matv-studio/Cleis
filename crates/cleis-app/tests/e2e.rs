@@ -15835,8 +15835,9 @@ fn audit_apply(
 fn overflow_report(cx: &mut TestAppContext, h: WindowHandle<Root>) -> Vec<String> {
     use gpui_kit::test::TestQueryExt;
     // What scrolls sideways: its rows and cells go beyond on purpose.
-    const SCROLLERS: [&str; 9] = [
+    const SCROLLERS: [&str; 10] = [
         "cal-split",
+        "lib-views-x",
         "vault-x",
         "lib-grid",
         "lib-table",
@@ -15846,6 +15847,8 @@ fn overflow_report(cx: &mut TestAppContext, h: WindowHandle<Root>) -> Vec<String
         "table-x",
         "contacts-x",
     ];
+    // Floating over the view from a smaller place (wider than it on purpose).
+    const POPUPS: [&str; 2] = ["day-list", "calendar"];
     // Animations (a dialog that grows in, a menu that drops) settled first.
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1500));
@@ -15882,6 +15885,19 @@ fn overflow_report(cx: &mut TestAppContext, h: WindowHandle<Root>) -> Vec<String
                 .filter(|a| a.path().len() < p.len() && p.starts_with(a.path()))
                 .max_by_key(|a| a.path().len());
             let Some(a) = parent else { continue };
+            if p.iter().any(|x| {
+                let n = name(x);
+                POPUPS
+                    .iter()
+                    .any(|s| n == *s || n.starts_with(&format!("{s}-")))
+            }) {
+                continue;
+            }
+            // A block's box in typing keeps gpui-component's inner margins (D-155, EDIT_INSET):
+            // drawn transparent past the block on purpose.
+            if me.contains("\"input\"") && name(a.path().last().unwrap()) == "blk-editing" {
+                continue;
+            }
             if a.path()
                 .iter()
                 .chain(p.iter())
@@ -15929,45 +15945,75 @@ fn audit_overflow(cx: &mut TestAppContext) {
     let out_path = std::env::var("AUDIT_OUT").unwrap_or_else(|_| "/tmp/overflow.txt".into());
     let mut out = std::fs::File::create(&out_path).unwrap();
     for l in std::fs::read_to_string(file).unwrap().lines() {
-        if !l.contains("--unlocked")
-            || [
-                "--import",
-                "--restore",
-                "--two-orgs",
-                "--update",
-                "--quick-access",
-                "--org-welcome",
-            ]
-            .iter()
-            .any(|f| l.contains(f))
-        {
-            continue;
-        }
-        let w: Vec<&str> = l.split_whitespace().collect();
-        let val = |f: &str| {
-            w.iter()
-                .position(|x| *x == f)
-                .and_then(|i| w.get(i + 1))
-                .map(|v| (*v).to_owned())
-        };
-        let st = AuditState {
-            name: w[0].trim_end_matches("-dark").to_owned(),
-            tab: val("--tab"),
-            page: val("--page"),
-            menu: val("--menu"),
-            lib: val("--lib"),
-            cal: val("--cal"),
-            no_org: w.contains(&"--no-org"),
-        };
-        let (_dir, h, app, reset) = audit_fresh(cx, &st, (1440., 900.));
-        audit_apply(cx, h, &app, &st, &reset);
-        for f in overflow_report(cx, h) {
-            let _ = writeln!(out, "{}: {f}", st.name);
+        for f in overflow_of_state(cx, l) {
+            let _ = writeln!(out, "{f}");
         }
         let _ = out.flush();
-        let _ = cx.update_window(h.into(), |_, w, _| w.remove_window());
-        cx.run_until_parked();
     }
+}
+
+/// The overflow report of one state line of `appshots.sh` (each finding with the state's name).
+fn overflow_of_state(cx: &mut TestAppContext, l: &str) -> Vec<String> {
+    if !l.contains("--unlocked")
+        || [
+            "--import",
+            "--restore",
+            "--two-orgs",
+            "--update",
+            "--quick-access",
+            "--org-welcome",
+        ]
+        .iter()
+        .any(|f| l.contains(f))
+    {
+        return vec![];
+    }
+    let w: Vec<&str> = l.split_whitespace().collect();
+    let val = |f: &str| {
+        w.iter()
+            .position(|x| *x == f)
+            .and_then(|i| w.get(i + 1))
+            .map(|v| (*v).to_owned())
+    };
+    let st = AuditState {
+        name: w[0].trim_end_matches("-dark").to_owned(),
+        tab: val("--tab"),
+        page: val("--page"),
+        menu: val("--menu"),
+        lib: val("--lib"),
+        cal: val("--cal"),
+        no_org: w.contains(&"--no-org"),
+    };
+    let (_dir, h, app, reset) = audit_fresh(cx, &st, (1440., 900.));
+    audit_apply(cx, h, &app, &st, &reset);
+    let out = overflow_report(cx, h)
+        .into_iter()
+        .map(|f| format!("{}: {f}", st.name))
+        .collect();
+    let _ = cx.update_window(h.into(), |_, w, _| w.remove_window());
+    cx.run_until_parked();
+    out
+}
+
+/// 18/12/2026 (user's report: parts out of their containers again): the states where it was
+/// seen stay free of it; the whole list runs with `audit_overflow` before a version.
+#[gpui_kit::test]
+fn no_overflow_where_it_was_seen(cx: &mut TestAppContext) {
+    let states = [
+        "github-create --demo --unlocked --tab settings --page account --menu github-create",
+        "cal-week --demo --unlocked --tab calendar --cal week",
+        "cal-filter --demo --unlocked --tab calendar --menu cal-filter",
+        "cal-split --demo --unlocked --tab calendar --cal split",
+        "cal-week-hours --demo --unlocked --tab calendar --cal week-hours",
+        "calsplit-hours --demo --unlocked --tab calendar --cal split-hours",
+        "cal-plus-open --demo --unlocked --tab calendar --menu cal-plus-open",
+        "org-stack --demo --unlocked --tab settings --page org-stack",
+    ];
+    let found: Vec<String> = states
+        .iter()
+        .flat_map(|l| overflow_of_state(cx, l))
+        .collect();
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 #[gpui_kit::test]
