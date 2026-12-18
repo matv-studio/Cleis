@@ -1,5 +1,20 @@
 # Cleis — état
 
+## 18/12/2026 nuit — 0.5.4 (Seamline 0.5.6, D-301, D-302)
+- Maquettes 94 et 95 codées (People par groupe, groupes en dernier en Split view, moi une
+  fois en Team ; poignée de la bande des tâches, heures communes aux volets, Fit the hours in
+  use, plus d'échelle de temps). Barre de la roue du fond = clarté (maquette 96 à curseurs
+  refusée), contraste du sombre éclairci ajusté seul. Menu « … » sur sa propre ligne de Members ;
+  menu Contact rouvert sur un nom tapé ; fond de la partie personnelle retiré sans organisation.
+- Seamline 0.5.5 étiquetée sur le mauvais commit, jamais construite : 0.5.6 la remplace.
+- PC : WSL refusait son disque (`ERROR_SHARING_VIOLATION`) pendant que FreeFileSync (relancé
+  par RealTimeSync à chaque changement de `C:\MATV_LOCAL`) copiait `_Outils\wsl\...\ext4.vhdx`.
+  Exclus des six configurations (`_Documents\FreeFileSync_config`, copies d'avant dans
+  `_backup_2026-12-18`, script `_Interne\_Tools\_ci\ffs-exclude.ps1`) : `\_Outils\wsl\` et
+  `\_Interne\*\ci\depot\target\`. La machine virtuelle `cowork-vm` (vmmem) est celle de l'app
+  Claude : ne pas l'arrêter. iMac : disque plein (cible de débogage de Cleis, 96 Go) vidée.
+- En suspens : membre fantôme « S » vu par un collègue en 0.5.3 dans Members.
+
 ## 18/12/2026 soir — 0.5.4 en préparation (D-300, maquette 93)
 - Settings › Server › Sync & backups : Move… des données sur la même machine (dialogue 61b
   servi par le serveur, `Browse::server`), états Moving… / Moved ; + Network folder (SMB) ;
