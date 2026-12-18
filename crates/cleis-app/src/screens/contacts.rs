@@ -939,7 +939,7 @@ fn sidebar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> gpui_kit::Sta
         .iter()
         .any(|sp| sp.for_contacts && sp.kind == SpaceKind::Personal && Some(sp.id) != mine_space);
     side = side.child(div().h(px(10.)));
-    let mut part = crate::ui::space_part(t, in_part(None)).child(
+    let mut part = crate::ui::space_part(t, in_part(None) && crate::ui::parts_shaded(s)).child(
         div()
             .id("cf-mine-drop")
             .rounded(RADIUS_MD)

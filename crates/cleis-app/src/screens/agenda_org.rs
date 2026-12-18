@@ -197,8 +197,66 @@ fn colleagues(s: &Session) -> Vec<&MemberView> {
     v
 }
 
-/// The people whose calendars are shown: those ticked under People, and the members of the
-/// groups ticked.
+/// Mockup 94: a group of People folds (kept with the preferences).
+fn fold_group(app: &mut CleisApp, key: &str, cx: &mut Context<CleisApp>) {
+    let k = key.to_owned();
+    app.update_prefs(
+        move |p| {
+            if !p.folded_sections.remove(&k) {
+                p.folded_sections.insert(k);
+            }
+        },
+        cx,
+    );
+}
+
+/// Mockup 94: the members of a group listed in People, without me (I am at the top, never
+/// twice) and without those who left.
+pub fn group_people(s: &Session, g: &cleis_core::work::Group) -> Vec<MemberId> {
+    let me = my_ids(s);
+    g.members
+        .iter()
+        .filter(|m| !me.contains(m) && member(s, **m).is_some())
+        .copied()
+        .collect()
+}
+
+/// Mockup 94: the groups listed in People, in their order.
+pub fn listed_groups(s: &Session) -> Vec<&cleis_core::work::Group> {
+    s.prefs
+        .calendar
+        .groups
+        .iter()
+        .filter_map(|id| s.agenda.groups.iter().find(|g| g.id == *id))
+        .collect()
+}
+
+/// Mockup 94: a group's members ticked (shown) among its members.
+pub fn group_ticked(s: &Session, g: &cleis_core::work::Group) -> Vec<MemberId> {
+    let p = &s.prefs.calendar;
+    group_people(s, g)
+        .into_iter()
+        .filter(|m| !p.hidden.contains(m))
+        .collect()
+}
+
+/// Mockup 94: the people listed who are in none of the groups listed.
+pub fn ungrouped(s: &Session) -> Vec<MemberId> {
+    let inside: std::collections::BTreeSet<MemberId> = listed_groups(s)
+        .into_iter()
+        .flat_map(|g| g.members.iter().copied())
+        .collect();
+    s.prefs
+        .calendar
+        .people
+        .iter()
+        .filter(|m| !inside.contains(m))
+        .copied()
+        .collect()
+}
+
+/// The people whose calendars are shown: those ticked under People, a group's members ticked
+/// with them (mockup 94: what is ticked is what is shown).
 pub fn shown_people(s: &Session) -> Vec<MemberId> {
     let p = &s.prefs.calendar;
     let mut v: Vec<MemberId> = p
@@ -207,15 +265,10 @@ pub fn shown_people(s: &Session) -> Vec<MemberId> {
         .filter(|m| !p.hidden.contains(m))
         .copied()
         .collect();
-    for g in s
-        .agenda
-        .groups
-        .iter()
-        .filter(|g| p.groups_on.contains(&g.id))
-    {
-        for m in &g.members {
-            if !v.contains(m) {
-                v.push(*m);
+    for g in listed_groups(s) {
+        for m in group_ticked(s, g) {
+            if !v.contains(&m) {
+                v.push(m);
             }
         }
     }
@@ -626,7 +679,12 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
     let line = t.focus;
     let mut d = div().flex().flex_col().gap(px(2.));
     let people_order: Vec<_> = p.people.clone();
+    let lone_people = ungrouped(s);
     for (at, id) in p.people.iter().enumerate() {
+        // Mockup 94: a person in a group listed is under that group.
+        if !lone_people.contains(id) {
+            continue;
+        }
         let Some(m) = member(s, *id) else { continue };
         let on = !p.hidden.contains(id);
         let id = *id;
@@ -726,15 +784,24 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                 .test_support(),
         );
     }
+    // Mockup 94: the groups first, each with its members (me never); a group's box ticks or
+    // unticks them all, a dash when only some are.
+    let mut g_part = div().flex().flex_col().gap(px(2.));
     let group_order: Vec<_> = p.groups.clone();
     for (at, gid) in p.groups.iter().enumerate() {
         let Some(g) = s.agenda.groups.iter().find(|g| g.id == *gid) else {
             continue;
         };
-        let on = p.groups_on.contains(gid);
+        let all = group_people(s, g);
+        let ticked = group_ticked(s, g);
+        let on = !all.is_empty() && ticked.len() == all.len();
+        let some = !ticked.is_empty();
         let gid = *gid;
         let order = group_order.clone();
-        d = d.child(
+        let fold_key = format!("cal-grp-{gid}");
+        let closed = folded(&fold_key);
+        let members = all.clone();
+        g_part = g_part.child(
             row_base(format!("group-{gid}"), t)
                 .relative()
                 .group(SharedString::from(format!("cal-group-row-{gid}")))
@@ -756,19 +823,45 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                 .on_drop(cx.listener(move |this, ds: &DraggedSide, _, cx| {
                     this.side_drop(ds.item.clone(), SideItem::Group(gid), cx)
                 }))
-                // 18/12/2026 (user's report: a group could not be unticked in Split view, the
-                // click brought its pane to the middle): the box ticks, the name focuses.
-                .child(tick(
+                .child(
+                    div()
+                        .id(SharedString::from(format!("group-fold-{gid}")))
+                        .w(px(12.))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .child(icon(
+                            if closed { "chevronR" } else { "chevron" },
+                            10.,
+                            t.text_muted,
+                        ))
+                        .on_click({
+                            let k = fold_key.clone();
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                fold_group(this, &k, cx)
+                            })
+                        })
+                        .test_support(),
+                )
+                .child(super::agenda::tick_some(
                     format!("group-tick-{gid}"),
                     t,
                     on,
+                    some,
                     t.text_muted,
                     cx,
                     move |this, cx| {
+                        let m = members.clone();
                         this.calendar_prefs_with(
                             move |p| {
-                                if !p.groups_on.remove(&gid) {
-                                    p.groups_on.insert(gid);
+                                let all_on = m.iter().all(|x| !p.hidden.contains(x));
+                                for x in &m {
+                                    if all_on {
+                                        p.hidden.insert(*x);
+                                    } else {
+                                        p.hidden.remove(x);
+                                    }
                                 }
                             },
                             cx,
@@ -783,14 +876,15 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_color(if on { t.text } else { t.text_muted })
+                        .font_weight(W_MEDIUM)
+                        .text_color(if some { t.text } else { t.text_muted })
                         .child(g.name.clone()),
                 )
                 .child(
                     div()
                         .text_size(TEXT_XS)
                         .text_color(t.text_faint)
-                        .child(crate::trf!("group · {}", g.members.len())),
+                        .child(format!("{}/{}", ticked.len(), all.len())),
                 )
                 // 07/12/2026: a group leaves the list by its cross, as a person does.
                 .child(
@@ -815,26 +909,93 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                                 .test_support(),
                         ),
                 )
+                // Mockup 84c: in Split view, its pane glides to the middle (the arrow folds).
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    // Mockup 84c: in Split view by group, a group shown glides to the middle.
                     if this.session().is_some_and(|s| {
                         !s.prefs.calendar.split.is_empty()
-                            && s.prefs.calendar.groups_on.contains(&gid)
+                            && super::agenda::split_panes(s)
+                                .contains(&super::agenda::Pane::Group(gid))
                     }) {
-                        return this.split_focus(super::agenda::Pane::Group(gid), cx);
+                        this.split_focus(super::agenda::Pane::Group(gid), cx)
                     }
-                    this.calendar_prefs_with(
-                        move |p| {
-                            if !p.groups_on.remove(&gid) {
-                                p.groups_on.insert(gid);
-                            }
-                        },
-                        cx,
-                    )
                 }))
                 .test_support(),
         );
+        if !closed {
+            for id in all {
+                let Some(m) = member(s, id) else { continue };
+                let on = !p.hidden.contains(&id);
+                g_part = g_part.child(
+                    solo_look(
+                        row_base(format!("gperson-{gid}-{id}"), t),
+                        s,
+                        &Solo::Person(id),
+                        t,
+                    )
+                    .pl(px(30.))
+                    .child(tick(
+                        format!("gperson-tick-{gid}-{id}"),
+                        t,
+                        on,
+                        t.text_muted,
+                        cx,
+                        move |this, cx| {
+                            this.calendar_prefs_with(
+                                move |p| {
+                                    if !p.hidden.remove(&id) {
+                                        p.hidden.insert(id);
+                                    }
+                                },
+                                cx,
+                            )
+                        },
+                    ))
+                    .child(face_sized(s, t, &Person::Member(id), 18.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(if on { t.text } else { t.text_muted })
+                            .child(m.name.clone()),
+                    )
+                    .children(solo_mark(s, &Solo::Person(id), t))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this
+                            .session()
+                            .is_some_and(|s| !s.prefs.calendar.split.is_empty())
+                        {
+                            this.split_focus(super::agenda::Pane::Group(gid), cx)
+                        } else {
+                            this.calendar_solo(Solo::Person(id), cx)
+                        }
+                    }))
+                    .test_support(),
+                );
+            }
+        }
     }
+    let has_groups = !p.groups.is_empty();
+    let lone = ungrouped(s);
+    let d = if has_groups {
+        let mut all = div().flex().flex_col().gap(px(2.)).child(g_part);
+        if !lone.is_empty() {
+            all = all.child(
+                div()
+                    .h(px(24.))
+                    .pt(px(6.))
+                    .px(px(8.))
+                    .text_size(TEXT_XS)
+                    .text_color(t.text_faint)
+                    .child(tr("Not in a group")),
+            );
+        }
+        all.child(d)
+    } else {
+        d
+    };
     if !folded("cal-sec-people") {
         out = out.child(crate::ui::unfold("cal-sec-people-in", d));
     }
@@ -1316,25 +1477,25 @@ pub fn team_view(
         .map(|m| m.id)
         .into_iter()
         .collect();
-    for m in &s.prefs.calendar.people {
-        if !people.contains(m) && !s.prefs.calendar.hidden.contains(m) {
-            people.push(*m);
+    // Mockup 94: the people in no group listed here; a group's people in it; me once, on top.
+    for m in ungrouped(s) {
+        if !people.contains(&m) && !s.prefs.calendar.hidden.contains(&m) {
+            people.push(m);
         }
     }
     for m in &people {
         grid = grid.child(person_line(s, *m, days, &shown, t, cx));
     }
-    // Groups, each folded or open (its members' lines).
-    for g in
-        // 18/12/2026 (user's request): a group unticked in People is not shown.
-        s.agenda.groups.iter().filter(|g| {
-            s.prefs.calendar.groups.contains(&g.id) && s.prefs.calendar.groups_on.contains(&g.id)
-        })
-    {
+    // Groups, each folded or open (its members' lines): those with somebody ticked.
+    for g in listed_groups(s) {
+        let members = group_ticked(s, g);
+        if members.is_empty() {
+            continue;
+        }
         let gid = g.id;
         let open = s.agenda.team_open.contains(&gid);
-        let ppl: Vec<Person> = g.members.iter().map(|m| Person::Member(*m)).collect();
-        let hours: u32 = g.members.iter().map(|m| load(s, *m, days)).sum();
+        let ppl: Vec<Person> = members.iter().map(|m| Person::Member(*m)).collect();
+        let hours: u32 = members.iter().map(|m| load(s, *m, days)).sum();
         grid = grid.child(
             div()
                 .id(SharedString::from(format!("team-group-{gid}")))
@@ -1362,7 +1523,7 @@ pub fn team_view(
                         .text_color(t.text_faint)
                         .child(crate::trf!(
                             "{} people · {}",
-                            g.members.len(),
+                            members.len(),
                             work::duration(hours)
                         )),
                 )
@@ -1377,7 +1538,7 @@ pub fn team_view(
                 .test_support(),
         );
         if open {
-            for m in &g.members {
+            for m in &members {
                 grid = grid.child(person_line(s, *m, days, &shown, t, cx));
             }
         }

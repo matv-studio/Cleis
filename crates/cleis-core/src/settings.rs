@@ -571,8 +571,11 @@ pub struct CalendarPrefs {
     pub split: String,
     /// Mockup 84c: the hours' scale of 0.5.0 (30 by default then; no longer read).
     pub scale: u16,
-    /// The hours' scale in minutes (15, 30 or 60; 0: 60), 60 by default (16/12/2026, 17:01).
+    /// The hours' scale in minutes (15, 30 or 60; 0: 60), 60 by default (16/12/2026, 17:01);
+    /// no longer read since mockup 95 (60 minutes always).
     pub time_scale: u16,
+    /// Mockup 95: the hours taken by the cards shown fill the height (off: the 24 hours scroll).
+    pub fit_hours: bool,
     /// Mockup 86: the order of the sidebar's categories (`cal`, `people`, `subs`), dragged by
     /// their heading; empty: that order.
     pub side_order: Vec<String>,
@@ -638,6 +641,7 @@ impl Default for CalendarPrefs {
             split: String::new(),
             scale: 30,
             time_scale: 60,
+            fit_hours: false,
             side_order: Vec::new(),
             cleis: Vec::new(),
             cleis_name: String::new(),

@@ -181,6 +181,14 @@ pub struct AgendaUi {
     pub drop_minute: Option<u16>,
     /// The hours scrolled to the morning once.
     pub hours_placed: std::cell::Cell<u16>,
+    /// Mockup 95: the hours taken by the timed cards drawn (minutes), gathered at this frame,
+    /// and those of the frame before (read by the span's menu and the fitted hours).
+    pub in_use: std::cell::Cell<Option<(u16, u16)>>,
+    pub in_use_last: std::cell::Cell<Option<(u16, u16)>>,
+    /// Mockup 95: the fitted hours placed for that range (scrolled to its first hour once).
+    pub fit_placed: std::cell::Cell<Option<(u16, u16)>>,
+    /// Mockup 95: the most the band of tasks needs, by day (measured at the last frame).
+    pub band_need: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<i64, f32>>>,
     /// The filter's menu (mockup 66b), open while the pointer is over it (its button, its menu).
     pub filter_open: bool,
     pub filter_over: [bool; 2],
@@ -252,48 +260,14 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(s) = this.session() {
                     s.agenda.span_menu = false;
-                    s.agenda.scale_menu = false;
                 }
                 this.calendar_prefs_with(move |p| p.span = key.into(), cx)
             }))
             .test_support()
     };
     let split = p.split.clone();
-    let scale = match p.time_scale {
-        15 | 30 => p.time_scale,
-        _ => 60,
-    };
-    let scale_open = s.agenda.scale_menu;
-    let scales = menu_box(t)
-        .relative()
-        .w(px(130.))
-        .children([15u16, 30, 60].map(|m| {
-            let id: &'static str = match m {
-                15 => "cal-scale-15",
-                30 => "cal-scale-30",
-                _ => "cal-scale-60",
-            };
-            div()
-                .id(id)
-                .h(px(28.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .rounded(RADIUS_SM)
-                .cursor_pointer()
-                .hover(|d| d.bg(t.surface_hover))
-                .child(div().flex_1().child(crate::trf!("{} min", m)))
-                .when(m == scale, |d| d.child(icon("check", 13., t.text_muted)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(s) = this.session() {
-                        s.agenda.span_menu = false;
-                        s.agenda.scale_menu = false;
-                        s.agenda.hours_placed.set(0);
-                    }
-                    this.calendar_prefs_with(move |p| p.time_scale = m, cx)
-                }))
-                .test_support()
-        }));
+    let in_use = s.agenda.in_use_last.get();
+    let fit = p.fit_hours;
     let has_people = s.org.is_some();
     let menu = menu_box(t)
         .relative()
@@ -321,37 +295,27 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
                     .test_support(),
             )
         })
-        .when(span != "month", |d| {
+        // Mockup 95 (user's change of 18/12/2026): no time scale (60 minutes); the hours
+        // taken by the cards shown fill the height, their range beside it.
+        .when(span != "month" && p.hours, |d| {
             d.child(div().my(px(4.)).h(px(1.)).bg(t.line)).child(
-                div()
-                    .relative()
-                    .child(
-                        item("cal-scale", Some("timeScale"), "Time scale", false)
-                            .child(
-                                div()
-                                    .text_size(TEXT_SM)
-                                    .text_color(t.text_faint)
-                                    .child(crate::trf!("{} min", scale)),
-                            )
-                            .child(icon("chevronR", 12., t.text_faint))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                if let Some(s) = this.session() {
-                                    s.agenda.scale_menu = !s.agenda.scale_menu;
-                                }
-                                cx.notify();
-                            }))
-                            .test_support(),
-                    )
-                    .when(scale_open, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left(px(236.))
-                                .child(crate::ui::menu_in("cal-scale-in", scales)),
-                        )
-                    }),
+                item("cal-fit", Some("timeScale"), "Fit the hours in use", false)
+                    .children(in_use.map(|(a, b)| {
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_faint)
+                            .child(format!("{:02}:00–{:02}:00", a / 60, b.div_ceil(60)))
+                    }))
+                    .child(crate::ui::switch("cal-fit-switch", t, fit))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(s) = this.session() {
+                            s.agenda.hours_placed.set(0);
+                            s.agenda.fit_placed.set(None);
+                        }
+                        this.calendar_prefs_with(|p| p.fit_hours = !p.fit_hours, cx)
+                    }))
+                    .test_support(),
             )
         });
     div()
@@ -601,27 +565,39 @@ pub fn hour_h() -> f32 {
     HOUR.with(|h| h.get())
 }
 
-/// Mockup 84c: 15 minutes, tall hours with a line each quarter; 60, short hours.
-fn set_scale(scale: u16) {
-    HOUR.with(|h| {
-        h.set(match scale {
-            15 => 96.,
-            30 => 48.,
-            _ => 40.,
-        })
-    });
+/// The height of an hour: 40 px (mockup 95: 60 minutes always), or, the hours in use fitted,
+/// as tall as the room of the hours allows for them.
+fn set_hour_h(s: &Session) {
+    let mut h = 40.;
+    if s.prefs.calendar.fit_hours
+        && let Some((a, b)) = s.agenda.in_use_last.get()
+    {
+        let room = f32::from(s.scrolls.handle(HOURS_KEYS[0]).bounds().size.height).max(f32::from(
+            s.scrolls.handle(HOURS_KEYS[1]).bounds().size.height,
+        ));
+        let span = (b.div_ceil(60) - a / 60).max(1) as f32;
+        if room > 0. {
+            h = (room / span).clamp(24., 160.);
+        }
+    }
+    HOUR.with(|x| x.set(h));
 }
 
-/// The lines inside an hour, and the step of a click or a sweep in the hours (minutes).
-fn scale_parts(scale: u16) -> (u16, u16) {
-    match scale {
-        15 => (4, 15),
-        30 => (2, 15),
-        _ => (1, 30),
-    }
+/// The step of a click or a sweep in the hours (minutes).
+fn scale_parts(_scale: u16) -> (u16, u16) {
+    (1, 30)
 }
 /// The hours' gutter, left of the days.
 pub const GUTTER: f32 = 48.;
+
+/// Mockup 95: the hours' labels once, left of the first pane of Split view.
+fn gutter_w() -> f32 {
+    if PANE_AT.with(|p| p.get()) > 1 {
+        0.
+    } else {
+        GUTTER
+    }
+}
 
 /// Start and end (minutes) of an item placed in the hours; `None`: no time (the band above).
 fn timed(it: &Item) -> Option<(u16, u16)> {
@@ -1356,17 +1332,17 @@ fn pane_people(s: &Session, pane: &Pane) -> (bool, Vec<cleis_core::MemberId>) {
     match pane {
         Pane::Me => (true, vec![]),
         Pane::Person(m) => (false, vec![*m]),
+        // Mockup 94: its members ticked, never me (I am in my own pane, on top).
         Pane::Group(g) => {
-            let members = s
-                .agenda
-                .groups
-                .iter()
-                .find(|x| x.id == *g)
-                .map(|x| x.members.clone())
-                .unwrap_or_default();
+            let _ = &mine;
             (
-                members.iter().any(|m| mine.contains(m)),
-                members.into_iter().filter(|m| !mine.contains(m)).collect(),
+                false,
+                s.agenda
+                    .groups
+                    .iter()
+                    .find(|x| x.id == *g)
+                    .map(|x| super::agenda_org::group_ticked(s, x))
+                    .unwrap_or_default(),
             )
         }
     }
@@ -1379,22 +1355,23 @@ pub fn split_panes(s: &Session) -> Vec<Pane> {
     if p.split.is_empty() {
         return vec![];
     }
-    // 17/12/2026 (user's request): no By person / By group any more; the panes are what the
-    // sidebar ticks, people and groups alike.
+    // Mockup 94: Me, the people ticked in no group, then the groups with somebody ticked
+    // (always last).
+    let _ = p;
     std::iter::once(Pane::Me)
         .chain(
-            p.people
-                .iter()
-                .filter(|m| !p.hidden.contains(m))
-                .filter(|m| super::agenda_org::member(s, **m).is_some())
-                .map(|m| Pane::Person(*m)),
+            super::agenda_org::ungrouped(s)
+                .into_iter()
+                .filter(|m| !s.prefs.calendar.hidden.contains(m))
+                .filter(|m| !super::agenda_org::my_ids(s).contains(m))
+                .filter(|m| super::agenda_org::member(s, *m).is_some())
+                .map(Pane::Person),
         )
         .chain(
-            p.groups
-                .iter()
-                .filter(|g| p.groups_on.contains(g))
-                .filter(|g| s.agenda.groups.iter().any(|x| x.id == **g))
-                .map(|g| Pane::Group(*g)),
+            super::agenda_org::listed_groups(s)
+                .into_iter()
+                .filter(|g| !super::agenda_org::group_ticked(s, g).is_empty())
+                .map(|g| Pane::Group(g.id)),
         )
         .collect()
 }
@@ -1441,7 +1418,8 @@ fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
         }
         let inner = [
             s.scrolls.handle(MONTH_KEYS[(ix + 1).min(PANE_SCROLLS - 1)]),
-            s.scrolls.handle(HOURS_KEYS[(ix + 1).min(PANE_SCROLLS - 1)]),
+            // Mockup 95: one scroll for the hours of every pane.
+            s.scrolls.handle(HOURS_KEYS[1]),
         ];
         let month_span = s.prefs.calendar.span == "month";
         let hours_on = s.prefs.calendar.hours;
@@ -2350,7 +2328,9 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
         s.agenda.team_flip.cold();
     }
     let p = &s.prefs.calendar;
-    set_scale(p.time_scale);
+    // Mockup 95: the hours taken by the cards drawn at the frame before.
+    s.agenda.in_use_last.set(s.agenda.in_use.take());
+    set_hour_h(s);
     let team_view = p.view == "team";
     let center: AnyElement = if no_calendar(s) {
         no_calendar_view(s, t, cx).into_any_element()
@@ -2693,6 +2673,29 @@ pub(super) fn tick(
         .m(px(-2.))
         .rounded(RADIUS_SM)
         .child(crate::ui::tick_box_coloured(t, on, colour))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            act(this, cx)
+        }))
+        .test_support()
+}
+
+/// Mockup 94: a box that can also show a dash (some ticked).
+pub(super) fn tick_some(
+    id: impl Into<SharedString>,
+    t: &Tokens,
+    on: bool,
+    some: bool,
+    colour: Hsla,
+    cx: &mut Context<CleisApp>,
+    act: impl Fn(&mut CleisApp, &mut Context<CleisApp>) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(gpui_kit::ElementId::Name(id.into()))
+        .p(px(2.))
+        .m(px(-2.))
+        .rounded(RADIUS_SM)
+        .child(crate::ui::tick_box_some_coloured(t, on, some, colour))
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             act(this, cx)
@@ -4278,10 +4281,9 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 .flex_none()
                 .child(
                     div()
-                        .w(px(GUTTER))
+                        .w(px(gutter_w()))
                         .flex_none()
-                        .border_r_1()
-                        .border_color(t.line),
+                        .when(gutter_w() > 0., |d| d.border_r_1().border_color(t.line)),
                 )
                 .child(d.flex_1().min_w_0())
         } else {
@@ -4375,6 +4377,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 _ => total,
             };
             let rooms = s.agenda.rooms.clone();
+            let need = s.agenda.band_need.clone();
             let band = band_h(s);
             let mut inner =
                 div()
@@ -4390,6 +4393,10 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         if cards.is_empty() {
                             return;
                         }
+                        // Mockup 95: what every card of the day would take (double click on
+                        // the grip).
+                        let each = cards.iter().sum::<f32>() / cards.len() as f32 + 3.;
+                        need.borrow_mut().insert(room_key, each * total as f32 + 6.);
                         let (mut used, mut fits) = (0f32, 0usize);
                         for h in &cards {
                             if used + h > band - 6. {
@@ -4421,6 +4428,13 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 .into_iter()
                 .filter_map(|it| timed(&it).map(|(a, b)| (it, a, b)))
                 .collect();
+            for (_, a, b) in &placed {
+                let (a, b) = (*a, (*b).max(*a + 30));
+                s.agenda.in_use.set(Some(match s.agenda.in_use.get() {
+                    Some((x, y)) => (x.min(a), y.max(b)),
+                    None => (a, b),
+                }));
+            }
             hour_cols = hour_cols.child(hour_column(
                 s,
                 t,
@@ -4587,9 +4601,25 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         .id("cal-untimed")
                         .max_h(px(band_h(s)))
                         .overflow_hidden()
-                        .child(untimed_row),
+                        .child(untimed_row)
+                        .on_drag_move::<crate::ui::PanelDrag>(cx.listener(
+                            |this, e: &gpui_kit::DragMoveEvent<crate::ui::PanelDrag>, _, cx| {
+                                let d = e.drag(cx);
+                                if d.key != BAND_KEY {
+                                    return;
+                                }
+                                let h = f32::from(e.event.position.y - e.bounds.top())
+                                    .clamp(d.min, d.max)
+                                    .round();
+                                if let Some(s) = this.session() {
+                                    s.panel_drag = Some((d.key, h));
+                                }
+                                cx.notify();
+                            },
+                        )),
                 ),
             ))
+            .child(band_grip(s, t, cx))
         })
         .child(bodies);
     crate::marquee::begin("cal");
@@ -4629,19 +4659,101 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
     row
 }
 
-/// The most the band of the items without a time takes above the hours.
-fn band_h(_s: &Session) -> f32 {
-    118.
+/// The most the band of the items without a time takes above the hours: the height chosen
+/// with its grip (mockup 95, one for every pane), 118 px at first.
+fn band_h(s: &Session) -> f32 {
+    crate::ui::panel_width(s, BAND_KEY, px(118.)).into()
+}
+
+/// Mockup 95: the grip's key among the panels' sizes.
+const BAND_KEY: &str = "cal-band";
+
+/// Mockup 95: the grip between the tasks and the hours: dragged, the band's room; double
+/// click, room for every task of the days shown. Drawn by the first pane only in Split view.
+fn band_grip(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let line = t.primary;
+    let first = PANE_AT.with(|p| p.get()) <= 1;
+    div()
+        .id(if first {
+            "cal-band-grip"
+        } else {
+            "cal-band-grip-pane"
+        })
+        .h(px(7.))
+        .mt(px(-4.))
+        .mb(px(-3.))
+        .w_full()
+        .relative()
+        .cursor_row_resize()
+        .group("cal-band-grip")
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(3.))
+                .h(px(2.))
+                .invisible()
+                .group_hover("cal-band-grip", |d| d.visible())
+                .bg(line),
+        )
+        .tooltip(tip(tr(
+            "Drag: room for the tasks · double-click: fit them all",
+        )))
+        .on_drag(
+            crate::ui::PanelDrag {
+                key: BAND_KEY,
+                right: false,
+                min: 28.,
+                max: (s.win_h * 0.7).max(120.),
+            },
+            |_, _, _, cx| cx.new(|_| super::dnd::NoGhost),
+        )
+        .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
+            cx.stop_propagation();
+            if ev.click_count() < 2 {
+                return;
+            }
+            let Some(s) = this.session() else { return };
+            let need = s
+                .agenda
+                .band_need
+                .borrow()
+                .values()
+                .fold(0f32, |a, b| a.max(*b));
+            let h = need.clamp(28., (s.win_h * 0.7).max(120.)).round();
+            this.update_prefs(
+                move |p| {
+                    p.panel_widths.insert(BAND_KEY.to_owned(), h as u16);
+                },
+                cx,
+            );
+        }))
+        .test_support()
 }
 
 /// Mockup 66b: the hours of the days shown, in one area that scrolls (the morning shown first),
 /// the hours' labels on its left.
 fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> Div {
-    let at_pane = usize::from(PANE_AT.with(|p| p.get())).min(PANE_SCROLLS - 1);
+    // Mockup 95: in Split view, the hours of every pane scroll together (one handle).
+    let at_pane = usize::from(PANE_AT.with(|p| p.get()).min(1));
     let handle = s.scrolls.handle(HOURS_KEYS[at_pane]);
     let bit = 1u16 << at_pane;
-    // The morning shown first, once the hours are laid out (their height known).
-    if s.agenda.hours_placed.get() & bit == 0 {
+    // Mockup 95: the hours in use fitted, their first hour at the top (once per range).
+    let fitted = s
+        .prefs
+        .calendar
+        .fit_hours
+        .then(|| s.agenda.in_use_last.get())
+        .flatten();
+    if let Some((a, _)) = fitted {
+        if s.agenda.fit_placed.get() != fitted && f32::from(handle.max_offset().y) > 0. {
+            s.agenda.fit_placed.set(fitted);
+            s.agenda.hours_placed.set(s.agenda.hours_placed.get() | bit);
+            let at = ((a / 60) as f32 * hour_h()).min(f32::from(handle.max_offset().y));
+            handle.set_offset(gpui_kit::point(px(0.), px(-at)));
+        }
+    } else if s.agenda.hours_placed.get() & bit == 0 {
         if f32::from(handle.max_offset().y) > 0. {
             s.agenda.hours_placed.set(s.agenda.hours_placed.get() | bit);
             let at = (7.5 * hour_h()).min(f32::from(handle.max_offset().y));
@@ -4651,13 +4763,12 @@ fn hour_grid(s: &Session, t: &Tokens, cols: Div, cx: &mut Context<CleisApp>) -> 
         }
     }
     let mut labels = div()
-        .w(px(GUTTER))
+        .w(px(gutter_w()))
         .flex_none()
         .relative()
         .h(px(24. * hour_h()))
-        .border_r_1()
-        .border_color(t.line);
-    for h in 1..24 {
+        .when(gutter_w() > 0., |d| d.border_r_1().border_color(t.line));
+    for h in (1..24).filter(|_| gutter_w() > 0.) {
         labels = labels.child(
             div()
                 .absolute()

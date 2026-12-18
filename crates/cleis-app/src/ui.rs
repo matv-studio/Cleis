@@ -2263,6 +2263,11 @@ pub fn fold_height_hint(key: &str, h: f32) {
 /// Mockup 87a (17/12/2026): one part of a side panel (the personal one, an organization's).
 /// The part that holds what is shown sits on a shade with a 1 px edge; the others keep the
 /// place of that edge, so nothing moves when the shade goes from one to the other.
+/// 18/12/2026 (user's request): with no organization, the personal part alone gets no shade.
+pub fn parts_shaded(s: &crate::app::Session) -> bool {
+    s.all_orgs().next().is_some()
+}
+
 pub fn space_part(t: &Tokens, active: bool) -> Div {
     div()
         .flex()
@@ -2697,6 +2702,16 @@ pub fn tick_box_coloured(t: &Tokens, on: bool, colour: Hsla) -> Div {
         gpui_kit::white()
     };
     tick_box_in(t, on, false, colour, ink)
+}
+
+/// Mockup 94: the box of a group, a dash when only some of its members are ticked.
+pub fn tick_box_some_coloured(t: &Tokens, on: bool, some: bool, colour: Hsla) -> Div {
+    let ink = if colour.l > 0.62 {
+        t.bg
+    } else {
+        gpui_kit::white()
+    };
+    tick_box_in(t, on, some, colour, ink)
 }
 
 /// What Enter does on a line of a picker.

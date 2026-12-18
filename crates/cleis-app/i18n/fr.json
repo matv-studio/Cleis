@@ -3964,5 +3964,10 @@
   "The NAS does not answer": "Le NAS ne répond pas",
   "Copy the path": "Copier le chemin",
   "Path": "Chemin",
-  "The Readable folders of the organization's Stack, as files: pages in Markdown, tables in CSV, files as they are. Encrypted folders stay sealed in the server's data.": "Les dossiers Lisibles du Stack de l'organisation, en fichiers : pages en Markdown, tableaux en CSV, fichiers tels quels. Les dossiers Chiffrés restent scellés dans les données du serveur."
+  "The Readable folders of the organization's Stack, as files: pages in Markdown, tables in CSV, files as they are. Encrypted folders stay sealed in the server's data.": "Les dossiers Lisibles du Stack de l'organisation, en fichiers : pages en Markdown, tableaux en CSV, fichiers tels quels. Les dossiers Chiffrés restent scellés dans les données du serveur.",
+  "Edit profile…": "Modifier le profil…",
+  "Leave the organization…": "Quitter l'organisation…",
+  "Not in a group": "Hors groupe",
+  "Fit the hours in use": "Ajuster aux heures occupées",
+  "Drag: room for the tasks · double-click: fit them all": "Glisser : place des tâches · double-clic : toutes les montrer"
 }

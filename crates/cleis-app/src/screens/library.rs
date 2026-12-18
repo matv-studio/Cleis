@@ -1215,7 +1215,9 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
             } else {
                 div().h(px(10.))
             });
-            let mut part = crate::ui::space_part(t, shown_space == Some(space)).gap(px(0.));
+            let mut part =
+                crate::ui::space_part(t, shown_space == Some(space) && crate::ui::parts_shaded(s))
+                    .gap(px(0.));
             // Mockup 63: My Library locked: its head with a lock, its pages out of sight.
             if s.hides("library", space) {
                 part = part.child(

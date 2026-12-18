@@ -1121,7 +1121,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     div()
                         .w(px(28.))
                         .relative()
-                        .when(!me && removable, |d| {
+                        .when(me || removable, |d| {
                             d.child(
                                 icon_button(
                                     SharedString::from(format!("more-{id}")),
@@ -1386,6 +1386,33 @@ pub fn member_menu(
                 .test_support(),
             )
             .child(div().h(px(1.)).my(px(4.)).bg(t.line));
+    }
+    // 18/12/2026 (user's request): my own line has its menu too: my profile, leave.
+    if me {
+        menu = menu
+            .child(
+                menu_item("me-profile", t, Some("user"), tr("Edit profile…"), false)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(o) = this.session().and_then(|s| s.org.as_mut()) {
+                            o.ui.menu = None;
+                        }
+                        this.close_ctx(cx);
+                        this.open_profile_edit(window, cx)
+                    }))
+                    .test_support(),
+            )
+            .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+            .child(
+                menu_item(
+                    "me-leave",
+                    t,
+                    Some("logout"),
+                    tr("Leave the organization…"),
+                    true,
+                )
+                .on_click(ask(A::LeaveOrg, cx))
+                .test_support(),
+            );
     }
     if reach && o.can(Perm::Rules) {
         menu = menu.child(

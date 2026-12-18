@@ -2564,7 +2564,7 @@ pub fn cell_view(
             _ => div().into_any_element(),
         },
         // Mockup 82b: a person (its icon), a company of the contacts (its icon, tinted; a click
-        // lists its contacts), or a name typed (dashed; a click edits it in place).
+        // lists its contacts), or a name typed (dashed; a click opens the contact menu with it).
         FieldKind::Contact => match value {
             Some(Cell::Contact(c)) => {
                 let name = s
@@ -2846,10 +2846,6 @@ pub fn cell_view(
                 | FieldKind::Created
                 | FieldKind::Edited
                 | FieldKind::AutoId { .. } => this.open_page(r, window, cx),
-                // Mockup 82b: a name typed (not a contact, not a company) edits in place.
-                FieldKind::Contact if this.session().is_some_and(|s| typed_contact(s, r, &fid)) => {
-                    this.edit_cell(r, &fid, window, cx)
-                }
                 FieldKind::Choice { .. }
                 | FieldKind::Multi { .. }
                 | FieldKind::Relation { .. }
@@ -5796,7 +5792,22 @@ impl CleisApp {
                 "Search"
             }))
         });
-        st.update(cx, |i, cx| i.focus(window, cx));
+        // 18/12/2026 (user's request): a name typed by hand is changed in the contact menu
+        // only, its name in the search box, ready to edit.
+        let typed = self
+            .session()
+            .filter(|s| typed_contact(s, row, field))
+            .and_then(|s| s.library.nodes.get(&row))
+            .and_then(|n| match n.cells.get(field) {
+                Some(Cell::Text(t)) => Some(t.clone()),
+                _ => None,
+            });
+        st.update(cx, |i, cx| {
+            if let Some(t) = &typed {
+                i.set_value(t.clone(), window, cx);
+            }
+            i.focus(window, cx)
+        });
         let fid = field.to_owned();
         let sub = cx.subscribe_in(
             &st,

@@ -187,7 +187,7 @@ pub fn render(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .any(|sp| sp.id == id && sp.kind == SpaceKind::Personal),
             _ => false,
         };
-        let mut part = crate::ui::space_part(t, active);
+        let mut part = crate::ui::space_part(t, active && crate::ui::parts_shaded(s));
         d = d.child(div().h(px(10.)));
         part = part.child(
             div()

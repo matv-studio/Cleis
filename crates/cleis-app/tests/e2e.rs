@@ -9458,8 +9458,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
         s.prefs.calendar.span = "day".into();
         s.prefs.calendar.weekends = true;
         s.prefs.calendar.hours = true;
-        // The 30-minute scale this test was written for (48 px an hour; 60 is the default).
-        s.prefs.calendar.time_scale = 30;
+        // Mockup 95: 60 minutes always, 40 px an hour.
         cx.notify();
     });
     cx.run_until_parked();
@@ -9474,7 +9473,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
         s.agenda.hours_placed.set(1);
         s.scrolls
             .handle("cal-hours")
-            .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-7. * 48.)));
+            .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-7. * 40.)));
         cx.notify();
     });
     cx.run_until_parked();
@@ -9487,7 +9486,7 @@ fn calendar_hours_double_click_sweep_and_filter(cx: &mut TestAppContext) {
                 .with_count(2)
                 .with_offset(gpui_kit::point(
                     gpui_kit::px(40.),
-                    gpui_kit::px(8.5 * 48. + 4.),
+                    gpui_kit::px(8.5 * 40. + 4.),
                 )),
             cx,
         )
@@ -12687,6 +12686,8 @@ fn groups_kept_in_settings(cx: &mut TestAppContext) {
     });
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     assert!(window_has(cx, h, &format!("group-{g}")));
+    // Mockup 94: its members listed under it.
+    assert!(window_has(cx, h, &format!("gperson-{g}-{tom}")));
     act(cx, h, |w, cx| {
         w.hover(format!("group-{g}"), cx);
         w.click(format!("group-x-{g}"), cx)
@@ -19576,7 +19577,7 @@ fn calendar_card_edited_in_place(cx: &mut TestAppContext) {
 }
 
 /// Mockup 82b (15/12/2026, 11:40): a contact field holds a person, a company of the contacts
-/// or a name typed. The name typed edits in place (Contacts… opens the list), the list shows
+/// or a name typed. The name typed opens the list with it in the search (18/12/2026), the list shows
 /// the companies, a company lists its contacts.
 #[gpui_kit::test]
 fn contact_field_typed_value_and_companies(cx: &mut TestAppContext) {
@@ -19627,15 +19628,24 @@ fn contact_field_typed_value_and_companies(cx: &mut TestAppContext) {
             s.library.nodes[&r].cells.get(&field).cloned()
         })
     };
-    // The name typed: edited where it is.
+    // The name typed (18/12/2026): the contact menu, its name in the search box.
     act(cx, h, |w, cx| {
         w.click(format!("lib-cell-{}-{field}", rows[0]), cx)
     });
-    assert!(window_has(cx, h, "lib-cell-input"), "a box, not the list");
-    assert!(
-        window_has(cx, h, "lib-cell-contacts"),
-        "Contacts… in the box"
-    );
+    assert!(!window_has(cx, h, "lib-cell-input"), "the list, not a box");
+    let query = app.read_with(cx, |a, cx| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library
+            .table
+            .pick
+            .as_ref()
+            .unwrap()
+            .query
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    assert!(!query.is_empty(), "the name typed is in the search");
     act(cx, h, |w, cx| {
         w.press("ctrl-a", cx);
         w.input("Pierre Lanier - 1978", cx);
@@ -19645,11 +19655,14 @@ fn contact_field_typed_value_and_companies(cx: &mut TestAppContext) {
         value(cx, rows[0]),
         Some(Cell::Text("Pierre Lanier - 1978".into()))
     );
-    // Contacts… opens the list, its companies first.
+    // The list again, its companies first (search emptied).
     act(cx, h, |w, cx| {
         w.click(format!("lib-cell-{}-{field}", rows[0]), cx)
     });
-    act(cx, h, |w, cx| w.click("lib-cell-contacts", cx));
+    act(cx, h, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.press("backspace", cx);
+    });
     let fold = cleis_core::text::fold(&company);
     assert!(
         window_has(cx, h, &format!("lib-pick-company-{fold}")),
@@ -19818,6 +19831,8 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
         cleis_app::demo::org(s);
         cleis_app::demo::agenda_shared(s);
     });
+    // Mockup 94: no group listed first, each person their own pane.
+    app.update(cx, |a, cx| a.calendar_prefs_with(|p| p.groups.clear(), cx));
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     let prefs = |cx: &mut TestAppContext| {
         app.read_with(cx, |a, _| match &a.phase {
@@ -19848,7 +19863,15 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
         "no By person / By group"
     );
     act(cx, h, |w, cx| w.press("escape", cx));
-    let people = prefs(cx).people;
+    // Mockup 94: the people in no group listed have a pane each; a group's, its group's.
+    let people: Vec<_> = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => cleis_app::screens::agenda_org::ungrouped(s)
+            .into_iter()
+            .filter(|m| !s.prefs.calendar.hidden.contains(m))
+            .collect(),
+        _ => panic!(),
+    });
+    assert!(!people.is_empty());
     assert!(window_has(cx, h, "pane-me"));
     for m in &people {
         assert!(window_has(cx, h, &format!("pane-p-{m}")));
@@ -19889,20 +19912,60 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| {
         w.click(gpui_kit::SharedString::from(format!("group-tick-{g0}")), cx)
     });
-    assert!(!prefs(cx).groups_on.contains(&g0));
+    // Mockup 94: unticking a group unticks its members, and its pane goes.
+    let members: Vec<_> = app.read_with(cx, |a, _| match &a.phase {
+        Phase::Main(s) => s
+            .agenda
+            .groups
+            .iter()
+            .find(|g| g.id == g0)
+            .map(|g| cleis_app::screens::agenda_org::group_people(s, g))
+            .unwrap(),
+        _ => panic!(),
+    });
+    assert!(!members.is_empty());
+    assert!(members.iter().all(|m| prefs(cx).hidden.contains(m)));
     assert!(!window_has(cx, h, &format!("pane-g-{g0}")));
+    // Its members under it, folded by its arrow.
+    let m0 = members[0];
+    assert!(window_has(cx, h, &format!("gperson-{g0}-{m0}")));
+    act(cx, h, |w, cx| {
+        w.click(gpui_kit::SharedString::from(format!("group-fold-{g0}")), cx)
+    });
+    assert!(!window_has(cx, h, &format!("gperson-{g0}-{m0}")));
+    act(cx, h, |w, cx| {
+        w.click(gpui_kit::SharedString::from(format!("group-fold-{g0}")), cx)
+    });
+    // A member ticked alone: the group's pane comes back with that member only.
+    act(cx, h, |w, cx| {
+        w.click(
+            gpui_kit::SharedString::from(format!("gperson-tick-{g0}-{m0}")),
+            cx,
+        )
+    });
+    assert!(window_has(cx, h, &format!("pane-g-{g0}")));
+    assert!(!prefs(cx).hidden.contains(&m0));
+    act(cx, h, |w, cx| {
+        w.click(
+            gpui_kit::SharedString::from(format!("gperson-tick-{g0}-{m0}")),
+            cx,
+        )
+    });
     act(cx, h, |w, cx| {
         w.click(gpui_kit::SharedString::from(format!("group-tick-{g0}")), cx)
     });
     assert!(window_has(cx, h, &format!("pane-g-{g0}")));
-    // The hours' scale: 15 minutes.
-    act(cx, h, |w, cx| {
-        w.click("cal-span", cx);
-        w.click("cal-scale", cx);
-        w.click("cal-scale-15", cx)
-    });
-    assert_eq!(prefs(cx).time_scale, 15);
-    assert_eq!(cleis_app::screens::agenda::hour_h(), 96.);
+    // Mockup 95: no time scale (60 minutes); the hours in use fill the height.
+    assert_eq!(cleis_app::screens::agenda::hour_h(), 40.);
+    if !prefs(cx).hours {
+        app.update(cx, |a, cx| a.calendar_prefs_with(|p| p.hours = true, cx));
+    }
+    assert!(window_has(cx, h, "cal-band-grip"));
+    act(cx, h, |w, cx| w.click("cal-span", cx));
+    assert!(!window_has(cx, h, "cal-scale"));
+    act(cx, h, |w, cx| w.click("cal-fit", cx));
+    assert!(prefs(cx).fit_hours);
+    act(cx, h, |w, cx| w.press("escape", cx));
     // Split view off: one calendar again.
     act(cx, h, |w, cx| {
         w.click("cal-span", cx);
@@ -20171,6 +20234,8 @@ fn calendar_sidebar_in_your_order(cx: &mut TestAppContext) {
         };
         cleis_app::demo::org(s);
         cleis_app::demo::agenda_shared(s);
+        // Mockup 94: no group listed, the people in their own order.
+        s.prefs.calendar.groups.clear();
     });
     act(cx, h, |w, cx| w.click("tab-Calendar", cx));
     let cal = |cx: &mut TestAppContext| {
