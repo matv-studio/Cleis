@@ -398,7 +398,13 @@ impl CleisApp {
         let Some(s) = self.session() else { return };
         if s.wheel.take().is_none() {
             let start = s.prefs.background.as_deref().and_then(parse_hex);
-            s.wheel = Some(Wheel::for_target(start, WheelFor::Background));
+            let mut w = Wheel::for_target(start, WheelFor::Background);
+            // 18/12/2026: the bar sets the background's brightness; a hue chosen before it did
+            // (or none) starts where the brightness stays as it is.
+            if !s.prefs.background_shade {
+                w.v = 0.6;
+            }
+            s.wheel = Some(w);
         } else {
             let prefs = s.prefs.clone();
             self.apply_appearance(&prefs, cx);
@@ -437,6 +443,7 @@ impl CleisApp {
         if w.target == WheelFor::Background {
             let mut prefs = s.prefs.clone();
             prefs.background = Some(hex.clone());
+            prefs.background_shade = true;
             let field = w.hex.as_ref().map(|(i, _)| i.clone());
             let mut a = Appearance::from_prefs(&prefs);
             if let Some(m) = self.forced_mode {
@@ -493,7 +500,13 @@ impl CleisApp {
         let hex = w.hex_text();
         match w.target {
             WheelFor::Accent => self.update_prefs(move |p| p.accent = Some(hex), cx),
-            WheelFor::Background => self.update_prefs(move |p| p.background = Some(hex), cx),
+            WheelFor::Background => self.update_prefs(
+                move |p| {
+                    p.background = Some(hex);
+                    p.background_shade = true;
+                },
+                cx,
+            ),
             WheelFor::NewLabel => {
                 if let Some(ed) = self.session().and_then(|s| s.editor.as_mut()) {
                     ed.sign.color = hex;

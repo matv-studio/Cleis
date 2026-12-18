@@ -276,6 +276,11 @@ fn main() {
                                     "week-hours" => s.prefs.calendar.hours = true,
                                     // Mockup 84c: Split view by person, by group.
                                     "split" => s.prefs.calendar.split = "person".into(),
+                                    // Mockup 95: Split view with the hours.
+                                    "split-hours" => {
+                                        s.prefs.calendar.split = "person".into();
+                                        s.prefs.calendar.hours = true;
+                                    }
                                     "split-month" => {
                                         s.prefs.calendar.split = "person".into();
                                         s.prefs.calendar.span = "month".into();

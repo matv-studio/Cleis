@@ -262,6 +262,9 @@ pub struct Appearance {
     pub scope: AccentScope,
     /// Mockup 73b: the hue of the greys.
     pub tint: Option<Rgba>,
+    /// 18/12/2026: the brightness of the background colour (HSV value, 0 to 1) when it sets
+    /// the greys' lightness too (`Preferences::background_shade`).
+    pub shade: Option<f32>,
     /// Mockups 73b, 73g: a picture under the window and where it shows.
     pub image: Option<Backdrop>,
 }
@@ -294,6 +297,12 @@ impl Appearance {
             scope: p.accent_scope,
             dark_logo: p.dark_logo,
             tint: p.background.as_deref().and_then(parse_hex),
+            shade: p
+                .background
+                .as_deref()
+                .and_then(parse_hex)
+                .filter(|_| p.background_shade)
+                .map(|c| c.r.max(c.g).max(c.b)),
             image: p.background_image.map(|_| Backdrop {
                 frame: p.background_frame,
                 side: p.background_side,
@@ -301,6 +310,23 @@ impl Appearance {
                 backing: f32::from(p.background_backing.min(100)) / 100.,
             }),
         }
+    }
+}
+
+/// 18/12/2026: how much lighter (or darker) the background is for the bar's brightness `v`
+/// (0 to 1): 0.6 leaves it as it is; the dark theme goes from a little darker to a mid-dark
+/// grey, the light theme from a little lighter (none: it is near white) to a light grey.
+pub fn shade_shift(mode: Mode, v: f32) -> f32 {
+    const MID: f32 = 0.6;
+    let v = v.clamp(0., 1.);
+    let (down, up) = match mode {
+        Mode::Dark => (0.07, 0.20),
+        Mode::Light => (0.22, 0.02),
+    };
+    if v >= MID {
+        (v - MID) / (1. - MID) * up
+    } else {
+        -(MID - v) / MID * down
     }
 }
 
@@ -320,7 +346,35 @@ impl Tokens {
     /// Mockup 73b: the greys in the hue chosen. Mockup 73g: with a picture, the frame (`chrome`),
     /// the side panels (`surface`) and the center (`bg`) where it shows keep their colour over
     /// it at the backing's opacity; menus and cards stay as they are.
-    pub fn with_background(mut self, tint: Option<Rgba>, image: Option<Backdrop>) -> Self {
+    pub fn with_background(
+        mut self,
+        tint: Option<Rgba>,
+        shade: Option<f32>,
+        image: Option<Backdrop>,
+    ) -> Self {
+        // 18/12/2026 (user's request): the wheel's bar makes the background lighter or darker
+        // without the other theme: every step moves together, the faint texts half as much.
+        if let Some(v) = shade {
+            let d = shade_shift(self.mode, v);
+            for g in [
+                &mut self.bg,
+                &mut self.surface,
+                &mut self.chrome,
+                &mut self.stage_line,
+                &mut self.surface_raised,
+                &mut self.surface_hover,
+                &mut self.surface_active,
+                &mut self.line,
+                &mut self.line_strong,
+                &mut self.range_track_bg,
+                &mut self.accent_soft,
+            ] {
+                g.l = (g.l + d).clamp(0., 1.);
+            }
+            for g in [&mut self.text_faint, &mut self.text_muted] {
+                g.l = (g.l + d * 0.5).clamp(0., 1.);
+            }
+        }
         if let Some(c) = tint {
             let h: Hsla = c.into();
             for g in [
@@ -380,7 +434,7 @@ pub const FONT_MONO: &str = "Geist Mono";
 pub fn apply(appearance: &Appearance, cx: &mut App) {
     let mode = appearance.mode;
     let mut t = Tokens::for_mode(mode)
-        .with_background(appearance.tint, appearance.image)
+        .with_background(appearance.tint, appearance.shade, appearance.image)
         .with_accent(appearance.accent, appearance.scope);
     t.dark_logo = appearance.dark_logo;
     Theme::change(

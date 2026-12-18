@@ -6273,6 +6273,22 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
         }
         // Mockup 73b: a slate background, then a picture under the window at 18 %.
         "background" => app.update_prefs(|p| p.background = Some("#5b6f96".into()), cx),
+        // 18/12/2026: a grey chosen bright on the wheel's bar: a lighter dark (or darker
+        // light) background.
+        "background-light" => app.update_prefs(
+            |p| {
+                p.background = Some("#f0f0f0".into());
+                p.background_shade = true;
+            },
+            cx,
+        ),
+        "background-dim" => app.update_prefs(
+            |p| {
+                p.background = Some("#333333".into());
+                p.background_shade = true;
+            },
+            cx,
+        ),
         "background-image" => {
             app.update_prefs(|p| p.background = Some("#5b6f96".into()), cx);
             let made = Ok(crate::screens::settings::demo_background());

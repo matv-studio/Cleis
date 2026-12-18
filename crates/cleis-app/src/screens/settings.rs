@@ -829,7 +829,7 @@ fn preferences(
                                 .min_w_0()
                                 .child(tr("Background"))
                                 .tooltip(crate::ui::tip(tr(
-                                    "Its hue; each panel keeps its step lighter or darker",
+                                    "Its hue; the bar under the wheel makes it lighter or darker",
                                 ))),
                         )
                         .child(background_swatches(s, p, t, cx)),
@@ -1366,7 +1366,13 @@ fn background_swatches(
                             if let Some(s) = this.session() {
                                 s.wheel = None;
                             }
-                            this.update_prefs(move |p| p.background = hex.map(str::to_owned), cx);
+                            this.update_prefs(
+                                move |p| {
+                                    p.background = hex.map(str::to_owned);
+                                    p.background_shade = false;
+                                },
+                                cx,
+                            );
                         }))
                         .test_support(),
                 ),

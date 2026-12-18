@@ -438,6 +438,10 @@ pub struct Preferences {
     /// lightness.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    /// 18/12/2026 (user's request): the brightness of `background` (the wheel's bar) also
+    /// makes the whole background lighter or darker; off for a preset hue and for a colour
+    /// chosen before (hue only).
+    pub background_shade: bool,
     /// Mockup 73b: a picture under the window, kept in the vault (setting `background_image`);
     /// when it was chosen (it changes the picture read on every computer).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -910,6 +914,7 @@ impl Default for Preferences {
             search_icon: true,
             swipe: SwipePrefs::default(),
             background: None,
+            background_shade: false,
             background_image: None,
             background_opacity: 100,
             background_frame: true,

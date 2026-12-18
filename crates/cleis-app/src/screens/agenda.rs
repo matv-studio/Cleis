@@ -187,6 +187,9 @@ pub struct AgendaUi {
     pub in_use_last: std::cell::Cell<Option<(u16, u16)>>,
     /// Mockup 95: the fitted hours placed for that range (scrolled to its first hour once).
     pub fit_placed: std::cell::Cell<Option<(u16, u16)>>,
+    /// Mockup 95: the height above the hours of each pane of Split view (rank + 1), measured at
+    /// the last frame; every pane takes the tallest.
+    pub split_tops: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<u8, f32>>>,
     /// Mockup 95: the most the band of tasks needs, by day (measured at the last frame).
     pub band_need: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<i64, f32>>>,
     /// The filter's menu (mockup 66b), open while the pointer is over it (its button, its menu).
@@ -1380,6 +1383,8 @@ pub fn split_panes(s: &Session) -> Vec<Pane> {
 /// scrolls sideways (Shift + wheel, a sideways move, the bar).
 fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
     let panes = split_panes(s);
+    let n = u8::try_from(panes.len()).unwrap_or(u8::MAX);
+    s.agenda.split_tops.borrow_mut().retain(|k, _| *k <= n);
     let room = fit(s).room.max(400.);
     let w = match panes.len() {
         1 => room,
@@ -4562,13 +4567,12 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
     if hours {
         bodies = hour_grid(s, t, hour_cols, cx);
     }
-    let main = div()
-        .flex_1()
-        .min_w_0()
-        .min_h_0()
+    // Mockup 95: what lies above the hours, in one block (in Split view, every pane's as tall
+    // as the tallest, so that the hours line up with the labels of the first pane).
+    let top = div()
+        .flex_none()
         .flex()
         .flex_col()
-        .child(gutter(heads))
         // From Cleis stays at the very top, above the cards over several days (30/11/2026).
         .when(!all.is_empty(), |d| {
             let mut row = div().flex().border_b_1().border_color(t.line);
@@ -4619,8 +4623,38 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         )),
                 ),
             ))
-            .child(band_grip(s, t, cx))
-        })
+        });
+    let at_pane = PANE_AT.with(|p| p.get());
+    let top: AnyElement = if hours && at_pane > 0 {
+        let tops = s.agenda.split_tops.clone();
+        let tallest = tops.borrow().values().fold(0f32, |a, b| a.max(*b));
+        div()
+            .flex_none()
+            .min_h(px(tallest))
+            .child(top)
+            .on_children_prepainted(move |b, window, _| {
+                let Some(h) = b.first().map(|x| f32::from(x.size.height)) else {
+                    return;
+                };
+                let mut m = tops.borrow_mut();
+                if m.get(&at_pane).is_none_or(|x| (x - h).abs() > 0.5) {
+                    m.insert(at_pane, h);
+                    window.refresh();
+                }
+            })
+            .into_any_element()
+    } else {
+        top.into_any_element()
+    };
+    let main = div()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(gutter(heads))
+        .child(top)
+        .when(hours, |d| d.child(band_grip(s, t, cx)))
         .child(bodies);
     crate::marquee::begin("cal");
     let mut row =
@@ -4696,6 +4730,17 @@ fn band_grip(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEl
                 .invisible()
                 .group_hover("cal-band-grip", |d| d.visible())
                 .bg(line),
+        )
+        // Mockup 95: a little handle in the middle, always seen.
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(div().w(px(34.)).h(px(3.)).rounded_full().bg(t.line_strong)),
         )
         .tooltip(tip(tr(
             "Drag: room for the tasks · double-click: fit them all",

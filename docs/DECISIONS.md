@@ -4352,6 +4352,10 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     volets ; défilement des heures commun aux volets, étiquettes une fois. Plus d'échelle de
     temps (60 min). « Fit the whole day » remplacé par Fit the hours in use (demande de
     l'utilisateur) : la plage des cartes affichées, montrée dans le menu, remplit la hauteur.
-  - Maquette 96 (luminosité et contraste du fond, demande du 18/12 à 19:05) : en attente de
-    validation.
+  - Luminosité du fond (demande du 18/12 à 19:05, maquette 96 à curseurs refusée à 19:14) :
+    pas de curseur ; la barre sous la roue chromatique du fond règle aussi sa clarté
+    (`Preferences::background_shade`, mis par la roue, retiré par une teinte proposée ; une
+    couleur choisie avant garde sa seule teinte). `theme::shade_shift` : 0,6 ne change rien ;
+    thème sombre de −0,07 à +0,20 de clarté, thème clair de −0,22 à +0,02 ; tous les paliers
+    bougent ensemble, les textes pâles de moitié.
 

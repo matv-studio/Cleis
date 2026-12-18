@@ -17689,6 +17689,26 @@ fn background_hue_and_picture(cx: &mut TestAppContext) {
         (green_bg.l - grey_bg.l).abs() < 0.001,
         "at the same lightness"
     );
+    // 18/12/2026: the wheel's bar to the right, a lighter dark background; a preset again,
+    // the lightness as before.
+    act(cx, h, |w, cx| w.click("background-own", cx));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase
+            && let Some(w) = s.wheel.as_mut()
+        {
+            assert!(
+                (w.v - 0.6).abs() < 0.001,
+                "the bar starts where nothing changes"
+            );
+            w.v = 1.0;
+        }
+        a.wheel_use(cx)
+    });
+    let light_bg = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
+    assert!(light_bg.l > grey_bg.l + 0.15, "lighter: {light_bg:?}");
+    act(cx, h, |w, cx| w.click("background-Green", cx));
+    let again = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
+    assert!((again.l - grey_bg.l).abs() < 0.001);
     // A picture: kept in the vault, drawn under the window; the page lets it through.
     act(cx, h, |_, _| {});
     app.update(cx, |a, cx| {
