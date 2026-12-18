@@ -4338,4 +4338,20 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     heure montre ce qui tient puis « +N » (mesure par jour, `rooms` en clé négative), et une
     carte courte garde son titre. Maquettes 94 (personnes rangées par groupe) et 95 (poignée de
     la bande, journée entière) en attente de validation.
+- **D-302 (18/12/2026, maquettes 94 et 95 validées avec changements) — Personnes par groupe ;
+  poignée et heures occupées.**
+  - People : chaque groupe liste ses membres (jamais moi), replié par sa flèche ; sa case coche
+    ou décoche tous ses membres (`hidden`), un tiret quand une partie seulement l'est. Un groupe
+    est montré dès qu'un de ses membres est coché (`groups_on` n'est plus lu). Hors groupe : les
+    personnes de `people` qu'aucun groupe listé ne contient.
+  - Split view : moi, les personnes hors groupe, puis les groupes, toujours en dernier ; un
+    volet de groupe ne montre que ses membres cochés. Vue Team : moi en haut, jamais en double
+    dans un groupe (demande de l'utilisateur).
+  - Heures : poignée sous la bande des tâches (hauteur gardée comme la largeur d'un panneau,
+    `panel_widths["cal-band"]` ; double clic : toutes les tâches), une seule pour tous les
+    volets ; défilement des heures commun aux volets, étiquettes une fois. Plus d'échelle de
+    temps (60 min). « Fit the whole day » remplacé par Fit the hours in use (demande de
+    l'utilisateur) : la plage des cartes affichées, montrée dans le menu, remplit la hauteur.
+  - Maquette 96 (luminosité et contraste du fond, demande du 18/12 à 19:05) : en attente de
+    validation.
 

@@ -125,8 +125,8 @@ pub fn load_records(vault: &cleis_store::Vault) -> std::collections::BTreeMap<St
 }
 
 /// The move of this organization still under way (its card shown, Move… off): kept in this
-/// vault by the switch, or (0.5.5, D-300) by the new place, for every Admin on any computer. A
-/// move made before 0.5.5 has no last day (`until` 0): it stays until everyone has followed.
+/// vault by the switch, or (Seamline 0.5.6, D-300) by the new place, for every Admin on any computer. A
+/// move made before Seamline 0.5.6 has no last day (`until` 0): it stays until everyone has followed.
 pub fn under_way(s: &Session, key: &str) -> Option<MoveRecord> {
     let today = crate::screens::agenda::today();
     if let Some(r) = s.org_moves.get(key).filter(|r| today <= r.until) {
@@ -145,7 +145,7 @@ pub fn under_way(s: &Session, key: &str) -> Option<MoveRecord> {
             at: m.at,
             until: m.until,
         },
-        // A move made before 0.5.5: nothing kept it, but members who last signed in before
+        // A move made before Seamline 0.5.6: nothing kept it, but members who last signed in before
         // this place held the organization signed in elsewhere: it came from another place.
         (None, Some(h)) if others().any(|mv| mv.last_sign_in.is_some_and(|t| t < h - 120)) => {
             MoveRecord {
@@ -466,7 +466,7 @@ impl CleisApp {
 
     /// Switch members: the old place now only says where the organization went; this app
     /// follows at once, the others at their next sync.
-    /// 0.5.5 (D-300): the new place keeps the move (old place, date, last day), so that every
+    /// Seamline 0.5.6 (D-300): the new place keeps the move (old place, date, last day), so that every
     /// Admin, on any computer, sees who has followed (mockup 90).
     pub fn note_moved_in(&mut self, from: String, rec: MoveRecord, cx: &mut Context<Self>) {
         let Some(mut conn) = self.org_conn() else {
@@ -568,7 +568,7 @@ impl CleisApp {
                             }
                         }
                         app.toast(crate::trf!("Moved · Now on {}", to), cx);
-                        // 0.5.5 (D-300): the new place keeps the move, for every Admin.
+                        // Seamline 0.5.6 (D-300): the new place keeps the move, for every Admin.
                         if let Some(rec) = new_place {
                             app.note_moved_in(old.clone(), rec, cx);
                         }

@@ -2504,7 +2504,7 @@ fn organization_moves_here(cx: &mut TestAppContext) {
             .find(|m| m.name == "Hugo Bernard")
             .unwrap();
         assert!(hugo.last_sign_in.is_some_and(|t| t >= rec.at - 120));
-        // 0.5.5 (D-300): the new place keeps the move too, for every Admin.
+        // Seamline 0.5.6 (D-300): the new place keeps the move too, for every Admin.
         let kept = o
             .state
             .as_ref()
@@ -2855,7 +2855,7 @@ fn organization_kept_on_its_server_only(cx: &mut TestAppContext) {
         "the old folder points to the new one"
     );
     assert!(!window_has(cx, h, "data-dialog"), "the dialog closed");
-    // Mockup 93, items 10-11: a move made before 0.5.5 shows from the server's data alone (a
+    // Mockup 93, items 10-11: a move made before Seamline 0.5.6 shows from the server's data alone (a
     // member last seen before this place held the organization), and People lists who has not
     // signed in since.
     let key = session(cx, &app, |s| s.org.as_ref().unwrap().m.key());

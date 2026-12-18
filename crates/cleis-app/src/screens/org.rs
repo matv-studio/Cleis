@@ -6643,7 +6643,7 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 _ => {}
             }
         }
-        // Mockup 93, items 10-11: a move made before 0.5.5 found from the server's data;
+        // Mockup 93, items 10-11: a move made before Seamline 0.5.6 found from the server's data;
         // Members › Show › Not signed in since….
         "moved-before" | "members-not-since" => {
             let now = cleis_core::now();

@@ -1010,4 +1010,12 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `State.moved_in`, ou déduit de `here_since`) ; `until` 0 = pas de dernier jour.
   Members › Show : `OrgUi::member_show` (`MemberShow::keeps`). Ligne Stack :
   `org_storage::stack_row` / `stack_card` (page Stack de l'organisation), lus de `Storage.stack`.
-
+- People par groupe (D-302) : `agenda_org::group_people` (sans moi), `group_ticked`,
+  `listed_groups`, `ungrouped` ; jamais `g.members` seul pour un affichage. Split view :
+  `split_panes` (groupes en dernier). Ids `group-fold-<g>`, `group-tick-<g>` (tiret : une
+  partie), `gperson-<g>-<m>`, `gperson-tick-<g>-<m>`. Essais : la démo range Hugo et Ines dans
+  des groupes (vider `p.groups` pour viser `person-<id>`).
+- Heures (D-302) : `band_h` = `panel_width(s, "cal-band", 118)`, poignée `cal-band-grip`
+  (`PanelDrag`, lâcher par `end_panel_resize`) ; `hour_h()` vaut 40 sauf Fit the hours in use
+  (`fit_hours`, plage `AgendaUi::in_use_last`, mesurée à l'image d'avant) ; en Split view tous
+  les volets suivent `HOURS_KEYS[1]` et seuls ceux de rang 1 ont la gouttière (`gutter_w`).
