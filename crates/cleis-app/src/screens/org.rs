@@ -6559,6 +6559,11 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                         copy("c3", "webdav", "https://192.168.5.21:5006/Cleis", 168),
                     ],
                     relocating: (m == "storage-moving").then(|| "F:\\Cleis\\Example Studio".into()),
+                    stack: Some(cleis_core::org::StackPlace {
+                        dir: "E:\\Data\\Example Studio\\Stack".into(),
+                        files: 1240,
+                        bytes: 3_100_000_000,
+                    }),
                     ..Default::default()
                 });
                 if m == "storage-moved" {

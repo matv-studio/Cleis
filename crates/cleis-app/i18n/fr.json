@@ -3961,5 +3961,8 @@
   "Synology: WebDAV Server package, HTTPS port 5006 (HTTP 5005); QNAP: WebDAV in File Services; Nextcloud: its WebDAV address. Typed without https://, Cleis tries https, then http on the local network": "Synology : paquet WebDAV Server, port HTTPS 5006 (HTTP 5005) ; QNAP : WebDAV dans les services de fichiers ; Nextcloud : son adresse WebDAV. Tapée sans https://, Cleis essaie https, puis http sur le réseau local",
   "The address starts with https:// (or http:// on the local network)": "L'adresse commence par https:// (ou http:// sur le réseau local)",
   "http:// is for an address of the local network; elsewhere, https://": "http:// est réservé à une adresse du réseau local ; ailleurs, https://",
-  "The NAS does not answer": "Le NAS ne répond pas"
+  "The NAS does not answer": "Le NAS ne répond pas",
+  "Copy the path": "Copier le chemin",
+  "Path": "Chemin",
+  "The Readable folders of the organization's Stack, as files: pages in Markdown, tables in CSV, files as they are. Encrypted folders stay sealed in the server's data.": "Les dossiers Lisibles du Stack de l'organisation, en fichiers : pages en Markdown, tableaux en CSV, fichiers tels quels. Les dossiers Chiffrés restent scellés dans les données du serveur."
 }

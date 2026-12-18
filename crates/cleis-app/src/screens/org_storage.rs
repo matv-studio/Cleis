@@ -314,6 +314,81 @@ impl CleisApp {
     }
 }
 
+/// Mockup 93, item 2: the organization's Stack as files on the server (its Readable folders):
+/// where, how many, and Copy the path.
+fn stack_row(sp: &cleis_core::org::StackPlace, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let path = crate::format::path_shown(&sp.dir);
+    let copy = path.clone();
+    row(t, true)
+        .child(div().flex_none().child(tr("Stack")))
+        .child(
+            div()
+                .id("st-stack-info")
+                .child(icon("info", 12., t.text_faint))
+                .tooltip(tip(tr(
+                    "The Readable folders of the organization's Stack, as files: pages in Markdown, tables in CSV, files as they are. Encrypted folders stay sealed in the server's data.",
+                ))),
+        )
+        .child(div().flex_1())
+        .child(
+            div()
+                .id("st-stack-dir")
+                .min_w_0()
+                .truncate()
+                .font_family(FONT_MONO)
+                .text_size(TEXT_SM)
+                .child(path)
+                .test_support(),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(TEXT_SM)
+                .text_color(t.text_muted)
+                .child(crate::trf!(
+                    "{} · {}",
+                    crate::i18n::plural(sp.files as usize, "{} file", "{} files"),
+                    crate::format::size(sp.bytes)
+                )),
+        )
+        .child(
+            icon_button("st-stack-copy", t, "copy", true)
+                .tooltip(tip(tr("Copy the path")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.copy_with(copy.clone(), "Path", false, cx)
+                }))
+                .test_support(),
+        )
+}
+
+/// Mockup 93, item 12: the Stack card of the organization's Stack page, once the server keeps
+/// it (asks the server for its storage page the first time).
+pub fn stack_card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div> {
+    let o = s.org.as_ref().filter(|o| on_server(o))?;
+    if !o.can(cleis_core::org::Perm::Backups) {
+        return None;
+    }
+    if !o.ui.storage_asked {
+        let app = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            app.update(cx, |a, cx| a.org_storage_view(cx)).ok();
+        });
+    }
+    let sp = o.ui.storage.as_ref()?.stack.clone()?;
+    Some(
+        section(t)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("layers", 14., t.text_muted))
+                    .child(section_title(t, "On the server")),
+            )
+            .child(stack_row(&sp, t, cx)),
+    )
+}
+
 /// An element id made once per row and kept (ids are `&'static str` for some helpers).
 fn leak_id(prefix: &str, i: usize) -> &'static str {
     Box::leak(format!("{prefix}-{i}").into_boxed_str())
@@ -448,7 +523,8 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         })
                         .test_support()
                 }),
-        );
+        )
+        .when_some(st.stack.clone(), |d, sp| d.child(stack_row(&sp, t, cx)));
     let mut copies = div().flex().flex_col().child(
         div()
             .flex()

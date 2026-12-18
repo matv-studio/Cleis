@@ -2739,6 +2739,10 @@ fn organization_kept_on_its_server_only(cx: &mut TestAppContext) {
         assert!(!s.vault.org_has_dirty(&key).unwrap(), "sent to the server");
         assert!(s.leave_disk.is_none(), "nothing to move out");
     });
+    // Mockup 93, item 2: the Stack the server keeps as files, given with its storage.
+    let stack = dir.path().join("srv").join("Stack").join("Team Films");
+    std::fs::create_dir_all(&stack).unwrap();
+    std::fs::write(stack.join("Brief.md"), b"# Brief").unwrap();
     // Sync & backups: the server's data, Back up now.
     app.update(cx, |a, cx| a.org_storage_view(cx));
     for _ in 0..100 {
@@ -2751,6 +2755,8 @@ fn organization_kept_on_its_server_only(cx: &mut TestAppContext) {
     session(cx, &app, |s| {
         let st = s.org.as_ref().unwrap().ui.storage.clone().unwrap();
         assert!(st.data_bytes > 0);
+        let sp = st.stack.expect("the Stack folder");
+        assert_eq!((sp.files, sp.bytes), (1, 7));
         assert!(st.backups.is_empty());
     });
     app.update(cx, |a, cx| a.org_storage_backup(cx));

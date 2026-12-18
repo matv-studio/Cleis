@@ -1008,5 +1008,6 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   commit (S-14) : à changer avec les quatre dépendances.
 - Déplacement en cours (D-300) : `org_move::under_way(s, clé)` rend un `MoveRecord` (coffre,
   `State.moved_in`, ou déduit de `here_since`) ; `until` 0 = pas de dernier jour.
-  Members › Show : `OrgUi::member_show` (`MemberShow::keeps`).
+  Members › Show : `OrgUi::member_show` (`MemberShow::keeps`). Ligne Stack :
+  `org_storage::stack_row` / `stack_card` (page Stack de l'organisation), lus de `Storage.stack`.
 

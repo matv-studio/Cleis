@@ -937,11 +937,13 @@ essais macOS, déplacement vers ou depuis un dossier partagé, serveur sur le NA
 essais sur ses machines, clé de signature des mises à jour, listes virtualisées.
 1. D-300 (maquette 93 validée le 18/12, sur les deux canevas) : fait le 18/12 dans Cleis et
    Seamline (commits de `main`, CI à suivre). Cleis dépend de Seamline par `rev` (commit
-   35cf73d) tant que l'étiquette v0.5.5 n'est pas posée ; l'utilisateur lance étiquette et
+   3417a4d) tant que l'étiquette v0.5.5 n'est pas posée ; l'utilisateur lance étiquette et
    builds sur sa machine. Ensuite : remettre `tag = "v0.5.5"` dans le `Cargo.toml` (les
    quatre dépendances et le `[patch.crates-io] sspi`), commit « Version 0.5.4 ».
-2. D-300, reste : ligne Stack de Sync & backups et page Stack de l'organisation (maquette 93,
-   items 2 et 12) : attendent le Stack écrit et relu par le serveur (point 3).
+2. D-300 : ligne Stack de Sync & backups et carte « On the server » de la page Stack de
+   l'organisation (maquette 93, items 2 et 12) faites dans Cleis : elles lisent `Storage.stack`
+   (Seamline 0.5.5, donné dès que `<données>/Stack` existe) et se montrent dès que le serveur
+   tiendra le Stack (point 3).
 3. D-300 : Stack de l'organisation écrit et relu par le serveur dans son dossier de données
    (Seamline d'abord ; dossiers Readable non chiffrés de bout en bout, choix de l'utilisateur).
 4. Canevas : copie faite (feuille de styles et images ré-attachées sur le nôtre, 20 anciens

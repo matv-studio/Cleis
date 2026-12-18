@@ -5100,6 +5100,8 @@ pub fn org_settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
     }
     let on = org_protection(s, &key);
     let name = o.m.name.clone();
+    // Mockup 93, item 12: where the server keeps the Readable folders, once it does.
+    let server_stack = super::org_storage::stack_card(s, t, cx);
     div()
         .flex()
         .flex_col()
@@ -5111,6 +5113,7 @@ pub fn org_settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) ->
                 .font_weight(W_STRONG)
                 .child(tr("Library")),
         )
+        .when_some(server_stack, |d, c| d.child(c))
         .child(protection_card(t, "org-files-info", rows))
         .child(
             section(t)
