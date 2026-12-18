@@ -320,7 +320,7 @@ pub fn shade_shift(mode: Mode, v: f32) -> f32 {
     const MID: f32 = 0.6;
     let v = v.clamp(0., 1.);
     let (down, up) = match mode {
-        Mode::Dark => (0.07, 0.20),
+        Mode::Dark => (0.07, 0.14),
         Mode::Light => (0.22, 0.02),
     };
     if v >= MID {
@@ -356,33 +356,46 @@ impl Tokens {
         // without the other theme: every step moves together, the faint texts half as much.
         if let Some(v) = shade {
             let d = shade_shift(self.mode, v);
-            // 18/12/2026 (user's request): a lighter dark theme keeps its contrast (not washed
-            // out): the steps between the panels, lines and wells widen as it gets lighter, and
-            // the texts rise as much as the background (the main text a little).
-            let lift = self.mode == Mode::Dark && d > 0.;
-            let base = self.bg.l;
-            let wide = if lift { 1. + 2.5 * d } else { 1. };
-            for g in [
-                &mut self.bg,
-                &mut self.surface,
-                &mut self.chrome,
-                &mut self.stage_line,
-                &mut self.surface_raised,
-                &mut self.surface_hover,
-                &mut self.surface_active,
-                &mut self.line,
-                &mut self.line_strong,
-                &mut self.range_track_bg,
-                &mut self.accent_soft,
-            ] {
-                g.l = (base + d + (g.l - base) * wide).clamp(0., 1.);
-            }
-            let texts = if lift { 0.8 } else { 0.5 };
-            for g in [&mut self.text_faint, &mut self.text_muted] {
-                g.l = (g.l + d * texts).clamp(0., 1.);
-            }
-            if lift {
-                self.text.l = (self.text.l + d * 0.25).min(0.98);
+            if self.mode == Mode::Dark && d > 0. {
+                // 18/12/2026 (user's choice among four, "layers"): a lighter dark theme lifts
+                // the center most, the side panels and the frame less (they stay darker
+                // around it), the cards, hovers and lines a little more than the center (they
+                // stay above it); the wells and the texts do not move.
+                for (g, k) in [
+                    (&mut self.bg, 1.0),
+                    (&mut self.surface, 0.55),
+                    (&mut self.chrome, 0.35),
+                    (&mut self.stage_line, 0.9),
+                    (&mut self.surface_raised, 1.25),
+                    (&mut self.surface_hover, 1.3),
+                    (&mut self.surface_active, 1.35),
+                    (&mut self.line, 1.0),
+                    (&mut self.line_strong, 1.1),
+                    (&mut self.accent_soft, 1.2),
+                ] {
+                    g.l = (g.l + d * k).clamp(0., 1.);
+                }
+            } else {
+                // Darker: every step together; the faint texts half as much, so that a
+                // darker light theme keeps them readable.
+                for g in [
+                    &mut self.bg,
+                    &mut self.surface,
+                    &mut self.chrome,
+                    &mut self.stage_line,
+                    &mut self.surface_raised,
+                    &mut self.surface_hover,
+                    &mut self.surface_active,
+                    &mut self.line,
+                    &mut self.line_strong,
+                    &mut self.range_track_bg,
+                    &mut self.accent_soft,
+                ] {
+                    g.l = (g.l + d).clamp(0., 1.);
+                }
+                for g in [&mut self.text_faint, &mut self.text_muted] {
+                    g.l = (g.l + d * 0.5).clamp(0., 1.);
+                }
             }
         }
         if let Some(c) = tint {

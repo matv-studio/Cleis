@@ -17705,7 +17705,7 @@ fn background_hue_and_picture(cx: &mut TestAppContext) {
         a.wheel_use(cx)
     });
     let light_bg = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
-    assert!(light_bg.l > grey_bg.l + 0.15, "lighter: {light_bg:?}");
+    assert!(light_bg.l > grey_bg.l + 0.1, "lighter: {light_bg:?}");
     act(cx, h, |w, cx| w.click("background-Green", cx));
     let again = cx.update(|cx| cleis_app::theme::tokens(cx).bg);
     assert!((again.l - grey_bg.l).abs() < 0.001);
