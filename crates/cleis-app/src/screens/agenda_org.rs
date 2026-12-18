@@ -756,7 +756,25 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                 .on_drop(cx.listener(move |this, ds: &DraggedSide, _, cx| {
                     this.side_drop(ds.item.clone(), SideItem::Group(gid), cx)
                 }))
-                .child(crate::ui::tick_box_coloured(t, on, t.text_muted))
+                // 18/12/2026 (user's report: a group could not be unticked in Split view, the
+                // click brought its pane to the middle): the box ticks, the name focuses.
+                .child(tick(
+                    format!("group-tick-{gid}"),
+                    t,
+                    on,
+                    t.text_muted,
+                    cx,
+                    move |this, cx| {
+                        this.calendar_prefs_with(
+                            move |p| {
+                                if !p.groups_on.remove(&gid) {
+                                    p.groups_on.insert(gid);
+                                }
+                            },
+                            cx,
+                        )
+                    },
+                ))
                 .child(icon("users", 14., t.text_muted))
                 .child(
                     div()
@@ -1308,8 +1326,9 @@ pub fn team_view(
     }
     // Groups, each folded or open (its members' lines).
     for g in
+        // 18/12/2026 (user's request): a group unticked in People is not shown.
         s.agenda.groups.iter().filter(|g| {
-            s.prefs.calendar.groups.contains(&g.id) || s.agenda.team_open.contains(&g.id)
+            s.prefs.calendar.groups.contains(&g.id) && s.prefs.calendar.groups_on.contains(&g.id)
         })
     {
         let gid = g.id;

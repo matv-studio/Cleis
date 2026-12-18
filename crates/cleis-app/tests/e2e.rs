@@ -19885,6 +19885,16 @@ fn calendar_span_menu_split_view_and_scale(cx: &mut TestAppContext) {
     let g0 = prefs(cx).groups[0];
     assert!(window_has(cx, h, &format!("pane-g-{g0}")));
     assert!(window_has(cx, h, "pane-me"));
+    // 18/12/2026: its box unticks it in Split view too (the click went to its pane before).
+    act(cx, h, |w, cx| {
+        w.click(gpui_kit::SharedString::from(format!("group-tick-{g0}")), cx)
+    });
+    assert!(!prefs(cx).groups_on.contains(&g0));
+    assert!(!window_has(cx, h, &format!("pane-g-{g0}")));
+    act(cx, h, |w, cx| {
+        w.click(gpui_kit::SharedString::from(format!("group-tick-{g0}")), cx)
+    });
+    assert!(window_has(cx, h, &format!("pane-g-{g0}")));
     // The hours' scale: 15 minutes.
     act(cx, h, |w, cx| {
         w.click("cal-span", cx);

@@ -4325,3 +4325,17 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     de `rsa` (RUSTSEC-2023-0071) et faisait redescendre `russh` : `sspi` copié dans Seamline
     (`vendor/sspi`, S-14) et pris par `[patch.crates-io]` ici aussi.
 
+- **D-301 (18/12/2026, demande de l'utilisateur) — Numéros de dossier tenus par Reelin ;
+  calendrier.**
+  - Option B de Reelin acceptée côté Cleis : Reelin détient les dossiers et leurs numéros. Le
+    moment venu, la colonne « N° » des tableaux de projets de Cleis propose les numéros de
+    dossier de Reelin, comme la colonne Contact propose les contacts (D-280) ; un numéro absent
+    se tape à la main et se montre en pointillés (dossier inconnu de la base). Rien n'est codé :
+    il faut d'abord une lecture des dossiers de Reelin par Cleis (espace et format à convenir,
+    S-05 de Seamline pour le numéro commun).
+  - Calendrier : la case d'un groupe se coche et se décoche aussi en Split view (le nom amène son
+    volet) ; la vue Team cache un groupe décoché ; avec les heures, la bande des tâches sans
+    heure montre ce qui tient puis « +N » (mesure par jour, `rooms` en clé négative), et une
+    carte courte garde son titre. Maquettes 94 (personnes rangées par groupe) et 95 (poignée de
+    la bande, journée entière) en attente de validation.
+

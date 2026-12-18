@@ -3801,14 +3801,22 @@ fn card_sized(
                 d.child(div().flex_none().child(faces_named(s, t, &people, named)))
             });
     } else {
-        let short = height.is_some_and(|h| h < 36.);
+        // 18/12/2026 (user's report: cards of the hours cut through their title): the title
+        // keeps its line (flex_none) at the top; the second line only where it fits whole.
+        let short = height.is_some_and(|h| h < 46.);
         d = d
-            .py(px(if short { 1. } else { 5. }))
+            .py(px(if height.is_some_and(|h| h < 26.) {
+                0.
+            } else if short {
+                2.
+            } else {
+                5.
+            }))
             .when_some(height, |d, h| d.h(px(h)))
             .flex()
             .flex_col()
             .text_size(TEXT_SM)
-            .child(name)
+            .child(name.flex_none())
             // D-184: every card the same height (its second line even empty), as long as the
             // day has room; the thin card otherwise.
             .when(!short, |d| {
@@ -4357,9 +4365,57 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         }
                     }),
                 );
-            for it in rest {
-                cell = cell.child(card(s, t, it, day, true, cx));
+            // 18/12/2026 (user's report: no "+N" with the hours): as many cards as the band
+            // holds (measured at the last frame, as the days without hours), then "+N".
+            let total = rest.len();
+            let room_key = -(room_of(day) + 1);
+            let room = s.agenda.rooms.borrow().get(&room_key).copied();
+            let shown_n = match room {
+                Some(r) if total > r => r.saturating_sub(1).max(1),
+                _ => total,
+            };
+            let rooms = s.agenda.rooms.clone();
+            let band = band_h(s);
+            let mut inner =
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .on_children_prepainted(move |b, window, _| {
+                        let cards: Vec<f32> = b
+                            .iter()
+                            .take(shown_n)
+                            .map(|x| f32::from(x.size.height))
+                            .collect();
+                        if cards.is_empty() {
+                            return;
+                        }
+                        let (mut used, mut fits) = (0f32, 0usize);
+                        for h in &cards {
+                            if used + h > band - 6. {
+                                break;
+                            }
+                            used += h + 3.;
+                            fits += 1;
+                        }
+                        if fits == cards.len() {
+                            let each = cards.iter().sum::<f32>() / cards.len() as f32 + 3.;
+                            fits += ((band - 6. - used + 3.) / each).floor().max(0.) as usize;
+                        }
+                        let fits = fits.max(1);
+                        let mut r = rooms.borrow_mut();
+                        if r.get(&room_key) != Some(&fits) {
+                            r.insert(room_key, fits);
+                            window.refresh();
+                        }
+                    });
+            for it in rest.into_iter().take(shown_n) {
+                inner = inner.child(card(s, t, it, day, true, cx));
             }
+            if total > shown_n {
+                inner = inner.child(plus_chip(s, t, day, total - shown_n, cx));
+            }
+            cell = cell.child(inner);
             untimed_row = untimed_row.child(cell.test_support());
             let placed: Vec<_> = timed_items
                 .into_iter()
@@ -4529,9 +4585,8 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 div().flex_none().child(
                     div()
                         .id("cal-untimed")
-                        .max_h(px(118.))
-                        .overflow_y_scroll()
-                        .restrict_scroll_to_axis()
+                        .max_h(px(band_h(s)))
+                        .overflow_hidden()
                         .child(untimed_row),
                 ),
             ))
@@ -4572,6 +4627,11 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         );
     }
     row
+}
+
+/// The most the band of the items without a time takes above the hours.
+fn band_h(_s: &Session) -> f32 {
+    118.
 }
 
 /// Mockup 66b: the hours of the days shown, in one area that scrolls (the morning shown first),
