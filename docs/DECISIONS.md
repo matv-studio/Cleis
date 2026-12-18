@@ -4357,5 +4357,8 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     (`Preferences::background_shade`, mis par la roue, retiré par une teinte proposée ; une
     couleur choisie avant garde sa seule teinte). `theme::shade_shift` : 0,6 ne change rien ;
     thème sombre de −0,07 à +0,20 de clarté, thème clair de −0,22 à +0,02 ; tous les paliers
-    bougent ensemble, les textes pâles de moitié.
+    bougent ensemble, les textes pâles de moitié. Thème sombre éclairci (demande de 19:35) :
+    le contraste suit seul, pour ne pas paraître délavé : les écarts entre paliers s'élargissent
+    (× 1 + 2,5 × décalage), les textes pâles montent de 0,8 × le décalage, le texte principal de
+    0,25 × (au plus 0,98).
 

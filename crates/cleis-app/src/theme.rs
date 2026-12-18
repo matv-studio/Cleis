@@ -356,6 +356,12 @@ impl Tokens {
         // without the other theme: every step moves together, the faint texts half as much.
         if let Some(v) = shade {
             let d = shade_shift(self.mode, v);
+            // 18/12/2026 (user's request): a lighter dark theme keeps its contrast (not washed
+            // out): the steps between the panels, lines and wells widen as it gets lighter, and
+            // the texts rise as much as the background (the main text a little).
+            let lift = self.mode == Mode::Dark && d > 0.;
+            let base = self.bg.l;
+            let wide = if lift { 1. + 2.5 * d } else { 1. };
             for g in [
                 &mut self.bg,
                 &mut self.surface,
@@ -369,10 +375,14 @@ impl Tokens {
                 &mut self.range_track_bg,
                 &mut self.accent_soft,
             ] {
-                g.l = (g.l + d).clamp(0., 1.);
+                g.l = (base + d + (g.l - base) * wide).clamp(0., 1.);
             }
+            let texts = if lift { 0.8 } else { 0.5 };
             for g in [&mut self.text_faint, &mut self.text_muted] {
-                g.l = (g.l + d * 0.5).clamp(0., 1.);
+                g.l = (g.l + d * texts).clamp(0., 1.);
+            }
+            if lift {
+                self.text.l = (self.text.l + d * 0.25).min(0.98);
             }
         }
         if let Some(c) = tint {
