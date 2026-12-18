@@ -823,13 +823,21 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                 .on_drop(cx.listener(move |this, ds: &DraggedSide, _, cx| {
                     this.side_drop(ds.item.clone(), SideItem::Group(gid), cx)
                 }))
+                // 18/12/2026 (user's request): a wider place to fold (the row's height, the
+                // edge of the row too); the name folds as well outside Split view.
                 .child(
                     div()
                         .id(SharedString::from(format!("group-fold-{gid}")))
-                        .w(px(12.))
+                        .w(px(26.))
+                        .h(px(28.))
+                        .ml(px(-8.))
+                        .mr(px(-6.))
                         .flex_none()
                         .flex()
+                        .items_center()
                         .justify_center()
+                        .rounded(RADIUS_SM)
+                        .hover(|d| d.bg(t.surface_active))
                         .child(icon(
                             if closed { "chevronR" } else { "chevron" },
                             10.,
@@ -917,6 +925,8 @@ pub fn people_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Op
                                 .contains(&super::agenda::Pane::Group(gid))
                     }) {
                         this.split_focus(super::agenda::Pane::Group(gid), cx)
+                    } else {
+                        fold_group(this, &format!("cal-grp-{gid}"), cx)
                     }
                 }))
                 .test_support(),

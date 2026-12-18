@@ -187,6 +187,10 @@ pub struct AgendaUi {
     pub in_use_last: std::cell::Cell<Option<(u16, u16)>>,
     /// Mockup 95: the fitted hours placed for that range (scrolled to its first hour once).
     pub fit_placed: std::cell::Cell<Option<(u16, u16)>>,
+    /// The top of the column of the hours' labels of Split view (the frame before).
+    pub labels_top: std::rc::Rc<std::cell::Cell<f32>>,
+    /// A pane's lines over several days changed while drawn: draw again.
+    pub split_again: std::cell::Cell<bool>,
     /// Mockup 95: the height above the hours of each pane of Split view (rank + 1), measured at
     /// the last frame; every pane takes the tallest.
     pub split_tops: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<u8, f32>>>,
@@ -254,7 +258,15 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
                 Some(i) => icon(i, 14., t.text_muted).into_any_element(),
                 None => div().w(px(14.)).flex_none().into_any_element(),
             })
-            .child(div().flex_1().child(tr(label)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(tr(label)),
+            )
             .when(on, |d| d.child(icon("check", 13., t.text_muted)))
     };
     // 16/12/2026 (user's request): no Work week, the filter shows or hides the weekends.
@@ -274,14 +286,18 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
     let has_people = s.org.is_some();
     let menu = menu_box(t)
         .relative()
-        .w(px(240.))
+        .w(px(290.))
         .child(pick("span-day", "spanDay", "Day", "day"))
         .child(pick("span-week", "spanWeek", "Week", "week"))
         .child(pick("span-month", "spanMonth", "Month", "month"))
         .when(has_people, |d| {
             d.child(div().my(px(4.)).h(px(1.)).bg(t.line)).child(
                 item("cal-split", Some("columns"), "Split view", false)
-                    .child(crate::ui::switch("cal-split-switch", t, !split.is_empty()))
+                    .child(div().flex_none().child(crate::ui::switch(
+                        "cal-split-switch",
+                        t,
+                        !split.is_empty(),
+                    )))
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.calendar_prefs_with(
@@ -305,11 +321,16 @@ fn span_button(s: &Session, span: &str, t: &Tokens, cx: &mut Context<CleisApp>) 
                 item("cal-fit", Some("timeScale"), "Fit the hours in use", false)
                     .children(in_use.map(|(a, b)| {
                         div()
+                            .flex_none()
                             .text_size(TEXT_SM)
                             .text_color(t.text_faint)
                             .child(format!("{:02}:00–{:02}:00", a / 60, b.div_ceil(60)))
                     }))
-                    .child(crate::ui::switch("cal-fit-switch", t, fit))
+                    .child(
+                        div()
+                            .flex_none()
+                            .child(crate::ui::switch("cal-fit-switch", t, fit)),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         if let Some(s) = this.session() {
@@ -543,6 +564,23 @@ const MONTH_KEYS: [&str; PANE_SCROLLS] = [
     "cal-month-8",
 ];
 
+/// Split view: the room the lines over several days take in the tallest pane (this pane's
+/// noted for the next frame; a change draws again).
+fn split_lanes_most(s: &Session, mine: f32) -> f32 {
+    let at = PANE_AT.with(|p| p.get());
+    let mut m = s.agenda.split_tops.borrow_mut();
+    if m.get(&at).is_none_or(|x| (x - mine).abs() > 0.5) {
+        m.insert(at, mine);
+        s.agenda.split_again.set(true);
+    }
+    m.values().fold(0f32, |a, b| a.max(*b))
+}
+
+/// Drawing a pane of Split view.
+fn in_split() -> bool {
+    PANE_AT.with(|p| p.get()) > 0
+}
+
 fn pane_part() -> u8 {
     PANE_AT.with(|p| p.get()).saturating_mul(4)
 }
@@ -595,11 +633,9 @@ pub const GUTTER: f32 = 48.;
 
 /// Mockup 95: the hours' labels once, left of the first pane of Split view.
 fn gutter_w() -> f32 {
-    if PANE_AT.with(|p| p.get()) > 1 {
-        0.
-    } else {
-        GUTTER
-    }
+    // 18/12/2026: in Split view the labels are in their own column, left of the panes
+    // (`split_hours_labels`), never moved sideways.
+    if in_split() { 0. } else { GUTTER }
 }
 
 /// Start and end (minutes) of an item placed in the hours; `None`: no time (the band above).
@@ -1491,6 +1527,12 @@ fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                     let split = split.clone();
                     move |ev: &gpui_kit::ScrollEvent, window, cx| {
                         let d = ev.delta.pixel_delta(window.line_height());
+                        // 18/12/2026 (user's report: two scrolls at once): with the hours, the
+                        // wheel only scrolls them; the row moves by its bar, Shift or the
+                        // trackpad's sideways move.
+                        if hours_on && !month_span {
+                            return;
+                        }
                         if ev.modifiers.shift || d.x != px(0.) || d.y == px(0.) {
                             return;
                         }
@@ -1557,13 +1599,79 @@ fn split_view(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoE
                 .test_support(),
         );
     }
-    crate::ui::table_x(
+    if s.agenda.split_again.take() {
+        cx.notify();
+    }
+    let split_row = crate::ui::table_x(
         "cal-split",
         s.scrolls.handle("cal-split"),
         w * panes.len() as f32 + PANE_GAP * panes.len().saturating_sub(1) as f32,
         t,
         div().flex_1().min_h_0().flex().child(row),
-    )
+    );
+    let hours = s.prefs.calendar.hours && s.prefs.calendar.span != "month";
+    div()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .flex()
+        .when(hours, |d| d.child(split_hours_labels(s, t)))
+        .child(div().flex_1().min_w_0().min_h_0().flex().child(split_row))
+}
+
+/// Mockup 95 (18/12/2026, user's report): in Split view the labels of the hours once, in a
+/// column of their own left of the panes, at the height and the scroll of the panes' hours
+/// (measured at the frame before).
+fn split_hours_labels(s: &Session, t: &Tokens) -> impl IntoElement {
+    let hh = s.scrolls.handle(HOURS_KEYS[1]);
+    let vb = hh.bounds();
+    let col_top = s.agenda.labels_top.clone();
+    let top = (f32::from(vb.origin.y) - col_top.get()).max(0.);
+    let off = f32::from(hh.offset().y);
+    let mut labels = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(off))
+        .h(px(24. * hour_h()));
+    for h in 1..24 {
+        labels = labels.child(
+            div()
+                .absolute()
+                .top(px(h as f32 * hour_h() - 7.))
+                .right(px(6.))
+                .text_size(TEXT_XS)
+                .text_color(t.text_faint)
+                .child(format!("{h:02}:00")),
+        );
+    }
+    div()
+        .id("split-hours-labels")
+        .w(px(GUTTER))
+        .flex_none()
+        .h_full()
+        .relative()
+        .border_r_1()
+        .border_color(t.line)
+        .child(
+            gpui_kit::canvas(
+                move |b, _, _| col_top.set(f32::from(b.origin.y)),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(top))
+                .h(px(f32::from(vb.size.height)))
+                .overflow_hidden()
+                .child(labels),
+        )
+        .test_support()
 }
 
 impl CleisApp {
@@ -3409,7 +3517,7 @@ fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
 // ---------- cards ----------
 
 /// A full card's height: its title, then its time or length and the people (D-184).
-const TALL_H: f32 = 44.;
+const TALL_H: f32 = 47.;
 /// A lane of full cards over several days.
 const LANE_TALL: f32 = TALL_H + 4.;
 
@@ -3820,7 +3928,9 @@ fn card_sized(
             } else {
                 5.
             }))
-            .when_some(height, |d, h| d.h(px(h)))
+            // 18/12/2026 (user's report: cards not lined up from one day to the next): a
+            // full card is always TALL_H high, as a line of cards over several days.
+            .h(px(height.unwrap_or(TALL_H)))
             .flex()
             .flex_col()
             .text_size(TEXT_SM)
@@ -4088,7 +4198,85 @@ fn lanes<'a>(items: Vec<Item<'a>>, days: &[i64]) -> Vec<Vec<(Item<'a>, usize, us
     out
 }
 
-/// The long cards of `days` over their lines; under them, a cell per day that takes drops.
+/// 18/12/2026 (user's request): the cards over several days on their lines, drawn over the
+/// top of the days; each day's own cards start right under the last line that crosses it (no
+/// gap, no band of their own). `occ[i]`: the lines over day `i`.
+struct Lanes<'a> {
+    lines: Vec<Vec<(Item<'a>, usize, usize)>>,
+    step: f32,
+    occ: Vec<usize>,
+}
+
+impl Lanes<'_> {
+    /// The room the lines take over day `i`.
+    fn top(&self, i: usize) -> f32 {
+        self.occ.get(i).copied().unwrap_or(0) as f32 * self.step
+    }
+    fn height(&self) -> f32 {
+        self.occ.iter().copied().max().unwrap_or(0) as f32 * self.step
+    }
+}
+
+fn lanes_of<'a>(s: &Session, long: Vec<Item<'a>>, days: &[i64]) -> Lanes<'a> {
+    let lines = lanes(long, days);
+    // D-184: full cards over several days too, thin ones when room runs out.
+    let tall = lines.len() as f32 * LANE_TALL <= (s.win_h - 200.) * 0.35;
+    let step = if tall { LANE_TALL } else { 28. };
+    let mut occ = vec![0usize; days.len()];
+    for (li, lane) in lines.iter().enumerate() {
+        for (_, first, count) in lane {
+            for o in occ.iter_mut().skip(*first).take(*count) {
+                *o = (*o).max(li + 1);
+            }
+        }
+    }
+    Lanes { lines, step, occ }
+}
+
+/// The cards over several days, over the top of the days (`absolute`, in a `relative` parent
+/// as wide as the days); nothing under them takes the pointer but the cards.
+fn lanes_over(
+    s: &Session,
+    t: &Tokens,
+    lanes: Lanes,
+    days: &[i64],
+    cx: &mut Context<CleisApp>,
+) -> Option<Div> {
+    if lanes.lines.is_empty() {
+        return None;
+    }
+    let n = days.len() as f32;
+    let tall = lanes.step >= LANE_TALL;
+    let mut area = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(lanes.height()));
+    for (li, lane) in lanes.lines.into_iter().enumerate() {
+        for (it, first, count) in lane {
+            // A card's edge dragged or the card moved: it stretches or slides there.
+            let key = in_pane(format!("lane-{}", it.key()));
+            let way = s
+                .agenda
+                .moves
+                .track(&key, [first as f32 / n, count as f32 / n]);
+            area = area.child(crate::ui::move_to(
+                &key,
+                div()
+                    .absolute()
+                    .top(px(4. + li as f32 * lanes.step))
+                    .px(px(4.))
+                    .child(card(s, t, it, days[first], !tall, cx)),
+                way,
+                |d, l, w| d.left(gpui_kit::relative(l)).w(gpui_kit::relative(w)),
+            ));
+        }
+    }
+    Some(area)
+}
+
+/// The month's weeks: the long cards of `days` over their lines; under them, a cell per day that takes drops.
 fn lanes_area(
     s: &Session,
     t: &Tokens,
@@ -4277,6 +4465,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             }
         }
     }
+    let lanes = lanes_of(s, long, &days);
     // Mockup 66b: the hours, unless the filter's Display hours is unticked.
     let hours = p.hours;
     let gutter = |d: Div| {
@@ -4357,8 +4546,9 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     gpui_kit::MouseButton::Right,
                     super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
                 )
-                .min_h(px(26.))
+                .min_h(px(26. + lanes.top(ix)))
                 .p(px(3.))
+                .pt(px(3. + lanes.top(ix)))
                 .flex()
                 .flex_col()
                 .gap(px(3.))
@@ -4377,13 +4567,19 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             let total = rest.len();
             let room_key = -(room_of(day) + 1);
             let room = s.agenda.rooms.borrow().get(&room_key).copied();
+            // 18/12/2026 (user's report): the "+N" always shown, in the last place that fits.
             let shown_n = match room {
-                Some(r) if total > r => r.saturating_sub(1).max(1),
+                Some(r) if total > r => r.saturating_sub(1),
                 _ => total,
             };
             let rooms = s.agenda.rooms.clone();
             let need = s.agenda.band_need.clone();
-            let band = band_h(s);
+            let lane_top = lanes.top(ix);
+            let band = if in_split() {
+                band_h(s).max(split_lanes_most(s, lanes.height()) + 30.)
+            } else {
+                band_h(s).max(lanes.height() + 30.)
+            } - lane_top;
             let mut inner =
                 div()
                     .flex()
@@ -4401,7 +4597,8 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                         // Mockup 95: what every card of the day would take (double click on
                         // the grip).
                         let each = cards.iter().sum::<f32>() / cards.len() as f32 + 3.;
-                        need.borrow_mut().insert(room_key, each * total as f32 + 6.);
+                        need.borrow_mut()
+                            .insert(room_key, each * total as f32 + 6. + lane_top);
                         let (mut used, mut fits) = (0f32, 0usize);
                         for h in &cards {
                             if used + h > band - 6. {
@@ -4457,9 +4654,10 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 super::ctx::on_right(super::ctx::CtxTarget::Day(day), cx),
             )
             .h_full()
-            .overflow_y_scroll()
-            .restrict_scroll_to_axis()
+            // 18/12/2026 (user's report): no scroll in a day; what does not fit is in "+N".
+            .overflow_hidden()
             .p(px(4.))
+            .pt(px(4. + lanes.top(ix)))
             .flex()
             .flex_col()
             .gap(px(4.))
@@ -4482,10 +4680,11 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         let room_key = room_of(day);
         let room = s.agenda.rooms.borrow().get(&room_key).copied();
         let shown_n = match room {
-            Some(r) if total > r => r.saturating_sub(1).max(1),
+            Some(r) if total > r => r.saturating_sub(1),
             _ => total,
         };
         let rooms = s.agenda.rooms.clone();
+        let lane_top = lanes.top(ix);
         let col_h = std::rc::Rc::new(std::cell::Cell::new(0f32));
         let col_h2 = col_h.clone();
         // The column's height (a canvas over it), then the cards' (their list).
@@ -4513,7 +4712,7 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                     }
                     // The cards shown, one after the other, while they fit; then as many more of
                     // their average height as the rest of the column holds.
-                    let room = col_h.get() - 8.;
+                    let room = col_h.get() - 8. - lane_top;
                     let (mut used, mut fits) = (0f32, 0usize);
                     for h in &cards {
                         if used + h > room {
@@ -4564,8 +4763,12 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         body = body.child(inner);
         bodies = bodies.child(body.test_support());
     }
+    let lanes_h = lanes.height();
+    let mut over = lanes_over(s, t, lanes, &days, cx);
     if hours {
         bodies = hour_grid(s, t, hour_cols, cx);
+    } else if let Some(o) = over.take() {
+        bodies = bodies.relative().child(o);
     }
     // Mockup 95: what lies above the hours, in one block (in Split view, every pane's as tall
     // as the tallest, so that the hours line up with the labels of the first pane).
@@ -4592,20 +4795,27 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
             }
             d.child(gutter(row))
         })
-        // Full cards over several days while they leave the days most of the height.
-        .children({
-            let n_lanes = lanes(long.clone(), &days).len() as f32;
-            let tall = n_lanes * LANE_TALL <= (s.win_h - 200.) * 0.35;
-            lanes_area(s, t, long, &days, tall, cx).map(gutter)
-        })
         .when(hours, |d| {
             d.child(gutter(
                 div().flex_none().child(
                     div()
                         .id("cal-untimed")
-                        .max_h(px(band_h(s)))
+                        .relative()
+                        .map(|d| {
+                            // Mockup 95: one band height for every pane of Split view (the
+                            // tallest lines over several days of them all), the days' lines
+                            // down to the hours (18/12/2026, user's report: no black gap).
+                            if in_split() {
+                                let most = split_lanes_most(s, lanes_h);
+                                d.h(px(band_h(s).max(most + 30.)))
+                            } else {
+                                d.max_h(px(band_h(s).max(lanes_h + 30.)))
+                            }
+                        })
                         .overflow_hidden()
-                        .child(untimed_row)
+                        .child(untimed_row.min_h_full())
+                        .children(over)
+                        .child(band_grip(s, t, cx))
                         .on_drag_move::<crate::ui::PanelDrag>(cx.listener(
                             |this, e: &gpui_kit::DragMoveEvent<crate::ui::PanelDrag>, _, cx| {
                                 let d = e.drag(cx);
@@ -4624,28 +4834,6 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
                 ),
             ))
         });
-    let at_pane = PANE_AT.with(|p| p.get());
-    let top: AnyElement = if hours && at_pane > 0 {
-        let tops = s.agenda.split_tops.clone();
-        let tallest = tops.borrow().values().fold(0f32, |a, b| a.max(*b));
-        div()
-            .flex_none()
-            .min_h(px(tallest))
-            .child(top)
-            .on_children_prepainted(move |b, window, _| {
-                let Some(h) = b.first().map(|x| f32::from(x.size.height)) else {
-                    return;
-                };
-                let mut m = tops.borrow_mut();
-                if m.get(&at_pane).is_none_or(|x| (x - h).abs() > 0.5) {
-                    m.insert(at_pane, h);
-                    window.refresh();
-                }
-            })
-            .into_any_element()
-    } else {
-        top.into_any_element()
-    };
     let main = div()
         .flex_1()
         .min_w_0()
@@ -4654,7 +4842,6 @@ fn week(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement
         .flex_col()
         .child(gutter(heads))
         .child(top)
-        .when(hours, |d| d.child(band_grip(s, t, cx)))
         .child(bodies);
     crate::marquee::begin("cal");
     let mut row =
@@ -4713,11 +4900,11 @@ fn band_grip(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEl
         } else {
             "cal-band-grip-pane"
         })
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
         .h(px(7.))
-        .mt(px(-4.))
-        .mb(px(-3.))
-        .w_full()
-        .relative()
         .cursor_row_resize()
         .group("cal-band-grip")
         .child(
@@ -4749,7 +4936,7 @@ fn band_grip(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoEl
             crate::ui::PanelDrag {
                 key: BAND_KEY,
                 right: false,
-                min: 28.,
+                min: 30.,
                 max: (s.win_h * 0.7).max(120.),
             },
             |_, _, _, cx| cx.new(|_| super::dnd::NoGhost),
@@ -5046,6 +5233,10 @@ fn hour_column(
         .on_mouse_down(
             gpui_kit::MouseButton::Left,
             cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                // 18/12/2026 (user's report): never a sweep while the band's grip is dragged.
+                if cx.has_active_drag() || this.session().is_some_and(|s| s.panel_drag.is_some()) {
+                    return;
+                }
                 let Some(b) = cells.borrow().get(&day).copied() else {
                     return;
                 };
@@ -5059,7 +5250,7 @@ fn hour_column(
         )
         .on_mouse_move(
             cx.listener(move |this, ev: &gpui_kit::MouseMoveEvent, _, cx| {
-                if ev.pressed_button != Some(gpui_kit::MouseButton::Left) {
+                if ev.pressed_button != Some(gpui_kit::MouseButton::Left) || cx.has_active_drag() {
                     return;
                 }
                 let Some(b) = cells2.borrow().get(&day).copied() else {

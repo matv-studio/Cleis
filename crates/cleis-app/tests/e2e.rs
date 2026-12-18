@@ -8955,9 +8955,11 @@ fn calendar_full_day_plus_n(cx: &mut TestAppContext) {
             cx.notify();
         })
     });
-    // Measured at a frame, applied at the next.
-    act(cx, h, |_, _| {});
-    act(cx, h, |_, _| {});
+    // Measured at a frame, applied at the next (the column, then its cards).
+    for _ in 0..4 {
+        let _ = cx.update_window(h.into(), |_, w, cx| w.render_frame(cx));
+        cx.run_until_parked();
+    }
     let day = app.read_with(cx, |a, _| {
         let Phase::Main(s) = &a.phase else { panic!() };
         cleis_app::screens::agenda::week_of(s) + 2
@@ -15768,6 +15770,15 @@ fn audit_apply(
                             p.hours = true;
                             p.span = "day".into();
                         }
+                        "split" => p.split = "person".into(),
+                        "split-hours" => {
+                            p.split = "person".into();
+                            p.hours = true;
+                        }
+                        "split-month" => {
+                            p.split = "person".into();
+                            p.span = "month".into();
+                        }
                         "tasks" => p.panel = true,
                         _ => {}
                     }
@@ -15815,6 +15826,148 @@ fn audit_apply(
     cx.run_until_parked();
     let _ = cx.update_window(h.into(), |_, w, cx| w.render_frame(cx));
     cx.run_until_parked();
+}
+
+/// 18/12/2026 (user's request: elements stick out of their containers again): every
+/// element registered for the tests that goes beyond its nearest registered parent, sideways
+/// (more than 4 px: a tick's or an edge's small negative margin is meant), or out of the
+/// window. Horizontal scrollers are left out (what they hold goes beyond on purpose).
+fn overflow_report(cx: &mut TestAppContext, h: WindowHandle<Root>) -> Vec<String> {
+    use gpui_kit::test::TestQueryExt;
+    // What scrolls sideways: its rows and cells go beyond on purpose.
+    const SCROLLERS: [&str; 9] = [
+        "cal-split",
+        "vault-x",
+        "lib-grid",
+        "lib-table",
+        "lib-row",
+        "lib-cellbox",
+        "lib-head",
+        "table-x",
+        "contacts-x",
+    ];
+    // Animations (a dialog that grows in, a menu that drops) settled first.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1500));
+    cx.run_until_parked();
+    let _ = cx.update_window(h.into(), |_, w, cx| w.render_frame(cx));
+    cx.run_until_parked();
+    cx.update_window(h.into(), |_, w, _| {
+        let all: Vec<_> = w.elements().into_iter().filter(|e| e.visible()).collect();
+        let name = |id: &gpui_kit::ElementId| match id {
+            gpui_kit::ElementId::Name(n) => n.to_string(),
+            other => format!("{other:?}"),
+        };
+        let win = w.viewport_size();
+        let mut out = vec![];
+        for e in &all {
+            let b = e.bounds();
+            if f32::from(b.size.width) < 1. || f32::from(b.size.height) < 1. {
+                continue;
+            }
+            let p = e.path();
+            let Some(last) = p.last() else { continue };
+            let me = name(last);
+            let (l, r) = (f32::from(b.origin.x), f32::from(b.origin.x + b.size.width));
+            let scrolled = p
+                .iter()
+                .any(|x| SCROLLERS.iter().any(|s| name(x).starts_with(s)));
+            if (l < -4. || r > f32::from(win.width) + 4.) && !scrolled {
+                out.push(format!("{me}: out of the window ({l:.0}..{r:.0})"));
+                continue;
+            }
+            // The nearest registered parent.
+            let parent = all
+                .iter()
+                .filter(|a| a.path().len() < p.len() && p.starts_with(a.path()))
+                .max_by_key(|a| a.path().len());
+            let Some(a) = parent else { continue };
+            if a.path()
+                .iter()
+                .chain(p.iter())
+                .any(|x| SCROLLERS.iter().any(|s| name(x).starts_with(s)))
+            {
+                continue;
+            }
+            let ab = a.bounds();
+            let (al, ar) = (
+                f32::from(ab.origin.x),
+                f32::from(ab.origin.x + ab.size.width),
+            );
+            if f32::from(ab.size.width) < 1. {
+                continue;
+            }
+            // Wholly beside it: a menu or a card drawn over the window from it, not a part
+            // that sticks out.
+            if r <= al || l >= ar {
+                continue;
+            }
+            if l < al - 4. || r > ar + 4. {
+                out.push(format!(
+                    "{me} goes beyond {} ({l:.0}..{r:.0} in {al:.0}..{ar:.0})",
+                    name(a.path().last().unwrap())
+                ));
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    })
+    .unwrap_or_default()
+}
+
+/// The overflow audit over the states of `design/tools/appshots.sh`, like `audit_crawl`:
+/// `AUDIT_STATES=file AUDIT_OUT=file cargo test -p cleis-app --test e2e audit_overflow --
+/// --ignored`.
+#[gpui_kit::test]
+#[ignore = "audit tool: writes a report"]
+fn audit_overflow(cx: &mut TestAppContext) {
+    use std::io::Write;
+    let Ok(file) = std::env::var("AUDIT_STATES") else {
+        return;
+    };
+    let out_path = std::env::var("AUDIT_OUT").unwrap_or_else(|_| "/tmp/overflow.txt".into());
+    let mut out = std::fs::File::create(&out_path).unwrap();
+    for l in std::fs::read_to_string(file).unwrap().lines() {
+        if !l.contains("--unlocked")
+            || [
+                "--import",
+                "--restore",
+                "--two-orgs",
+                "--update",
+                "--quick-access",
+                "--org-welcome",
+            ]
+            .iter()
+            .any(|f| l.contains(f))
+        {
+            continue;
+        }
+        let w: Vec<&str> = l.split_whitespace().collect();
+        let val = |f: &str| {
+            w.iter()
+                .position(|x| *x == f)
+                .and_then(|i| w.get(i + 1))
+                .map(|v| (*v).to_owned())
+        };
+        let st = AuditState {
+            name: w[0].trim_end_matches("-dark").to_owned(),
+            tab: val("--tab"),
+            page: val("--page"),
+            menu: val("--menu"),
+            lib: val("--lib"),
+            cal: val("--cal"),
+            no_org: w.contains(&"--no-org"),
+        };
+        let (_dir, h, app, reset) = audit_fresh(cx, &st, (1440., 900.));
+        audit_apply(cx, h, &app, &st, &reset);
+        for f in overflow_report(cx, h) {
+            let _ = writeln!(out, "{}: {f}", st.name);
+        }
+        let _ = out.flush();
+        let _ = cx.update_window(h.into(), |_, w, _| w.remove_window());
+        cx.run_until_parked();
+    }
 }
 
 #[gpui_kit::test]

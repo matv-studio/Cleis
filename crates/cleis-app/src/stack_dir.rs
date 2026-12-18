@@ -573,6 +573,10 @@ pub struct Cleared {
     pub error: Option<String>,
 }
 
+/// D-303: the organization's server keeps the readable tree of its Stack; until it does, an
+/// organization's old folder here stays as it is.
+const SERVER_KEEPS_STACK: bool = false;
+
 /// D-300: the folder `top` (an organization's, written before its data moved to its server
 /// only, 0.5.2) taken off this computer. What Cleis wrote and nobody changed is erased; if
 /// anything else is left, the folder goes to the Recycle Bin (Trash), never erased outright;
@@ -712,11 +716,15 @@ impl CleisApp {
             return;
         }
         // D-300: an organization kept on its server only leaves nothing in this folder.
+        // 18/12/2026 (user's report): never while its server does not keep the readable tree
+        // itself (D-303): nothing of this computer's folder is taken off before.
         let tops: std::collections::HashSet<String> = plan_full(s).1.into_keys().collect();
         let left: Vec<(String, String)> = crate::org::memberships(&s.vault)
             .into_iter()
             .map(|m| (m.key(), m.name.clone()))
-            .filter(|(k, _)| s.vault.is_volatile_org(k) && !s.stack.cleared.contains(k))
+            .filter(|(k, _)| {
+                SERVER_KEEPS_STACK && s.vault.is_volatile_org(k) && !s.stack.cleared.contains(k)
+            })
             .collect();
         for (key, name) in left {
             s.stack.cleared.insert(key);

@@ -6146,6 +6146,12 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                         ("Busy", Some(1080)),
                         ("Client call", Some(570)),
                         ("Rushes check", Some(750)),
+                        ("Colour pass", Some(780)),
+                        ("Review cut", Some(810)),
+                        ("Deliver masters", Some(990)),
+                        ("Call the agency", Some(1020)),
+                        ("Prepare the shoot", Some(1050)),
+                        ("Archive rushes", None),
                     ]
                     .into_iter()
                     .enumerate()
